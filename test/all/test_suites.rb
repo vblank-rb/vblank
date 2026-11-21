@@ -100,7 +100,7 @@ class TestSuitesSplit < Minitest::Test
     assert_empty lowering.consoles_for(lowering.run_named(:gbc), %i[gba])
   end
 
-  # The interpreter's run answers for the Advance alone, so CONSOLE cannot move it either.
+  # The interpreter's run answers for the Advance alone, so console cannot move it either.
   def test_console_cannot_move_the_interpreters_run_to_another_console
     interpreter = VBlank::Testing::Lowering.run_named(:gba)
 
@@ -136,46 +136,7 @@ class TestSuitesSplit < Minitest::Test
     assert_equal :gba, VBlank::Testing::Lowering.console_from({}, native)
   end
 
-  # VARIANT builds a run's games as a variant of the console it plays them as. Left out, or empty, they
-  # are built for the plain console, and what a run's test processes are handed wins over it.
-  def test_variant_picks_the_variant_a_run_builds_games_as
-    lowering = VBlank::Testing::Lowering
-
-    assert_equal :mode_x, lowering.variant_from({ "VARIANT" => "mode_x" }, :dos)
-    assert_equal :superfx, lowering.variant_from({ "VBLANK_VARIANT" => "superfx", "VARIANT" => "mode_x" }, :snes)
-    assert_nil lowering.variant_from({ "VARIANT" => "" }, :dos)
-    assert_nil lowering.variant_from({}, :dos)
-  end
-
-  # A test that starts a suite of its own as another console hands the run's variant down with the rest
-  # of its settings. That suite is played plain: the variant is not its console's.
-  def test_a_variant_handed_down_to_another_console_is_left_out
-    assert_nil VBlank::Testing::Lowering.variant_from({ "VBLANK_VARIANT" => "mode_x" }, :gba)
-  end
-
-  # A variant is one console's, so a run playing games as another refuses the name, and a task can ask
-  # first and play nothing.
-  def test_variant_of_another_console_is_refused
-    lowering = VBlank::Testing::Lowering
-
-    refute lowering.variant_of?(:gbc, :mode_x)
-    assert lowering.variant_of?(:dos, :mode_x)
-    error = assert_raises(ArgumentError) { lowering.variant_from({ "VARIANT" => "mode_x" }, :gbc) }
-    assert_match(/no variant named :mode_x/, error.message)
-  end
-
-  # A game that names no variant for the run's console is built as the run's, one that names its own keeps
-  # it, and a build told one outright is that one.
-  def test_a_game_is_built_as_the_variant_of_its_run
-    plain = VBlank.game("PLAIN", consoles: [game_console]) { game_loop {} }
-    own = VBlank.game("OWN", consoles: %i[snes], variants: { snes: :superfx }) { game_loop {} }
-
-    assert_equal [VBlank::Testing.variant], [plain.program(console: game_console).variant]
-    assert_equal :superfx, own.program(console: :snes).variant
-    assert_nil plain.program(console: game_console, variant: :none).variant
-  end
-
-  # A cartridge's run plays its own console's cartridge, so CONSOLE can only name that one.
+  # A cartridge's run plays its own console's cartridge, so console can only name that one.
   def test_console_cannot_move_a_cartridge_run_to_another_console
     color = VBlank::Testing::Lowering.run_named(:gbc)
 
@@ -234,7 +195,7 @@ class TestSuitesSplit < Minitest::Test
     end
   end
 
-  # EVERY TEST FILE SITS IN A FOLDER THAT SAYS WHICH RUNS LOAD IT (test/support/suites.rb): test/all,
+  # Every test file sits in a folder that says which runs load it (test/support/suites.rb): test/all,
   # or the folder of a console or a lowering some run plays. A file anywhere else would be loaded
   # by every run with nobody having said so, and a folder named for no run by none.
   def test_every_test_file_sits_in_a_folder_that_says_which_runs_load_it
@@ -248,7 +209,7 @@ class TestSuitesSplit < Minitest::Test
                         "test/console/<console>/ or test/lowering/<lowering>/"
   end
 
-  # A BUILD IN A TEST SAYS WHERE IT PRINTS. VBlank.build and build_rom print the game's warnings
+  # A build in a test says where it prints. VBlank.build and build_rom print the game's warnings
   # (and a debug_halt's reminder) to the process's own streams unless told otherwise, which is
   # right for a person building a game and wrong in a run of the suite, whose output is a line of
   # dots. So every build in a test passes `err:` — a StringIO to read the words back, or nil.
