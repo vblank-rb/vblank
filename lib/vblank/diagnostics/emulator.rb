@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "digest"
 require "tmpdir"
 
 module VBlank
@@ -210,38 +211,41 @@ module VBlank
         named
       end
 
-      # DOS'S EMULATOR is a gem of its own too, ruby-dos-emulator: DOSBox, built as a libretro core
-      # with a patch that hands over the PC's memories, played through a C extension. It is loaded the same way,
-      # the gem first and this repository's checkout second, and when it is missing it says how to get it.
-      def load_dos!
-        return true if dos_loaded?
-
-        require "ruby_dos_emulator"
-        true
-      rescue LoadError
-        lib = VBlank.root.join("ruby-dos-emulator", "lib").to_s
-        unless File.directory?(lib)
-          raise LoadError, "An emulator is required to run a DOS program, and ruby-dos-emulator will " \
-                           "not load. To fix this, add it to the git block that names vblank in your Gemfile: " \
-                           "widen its glob to \"{,ruby-gba-emulator/,ruby-dos-emulator/}*.gemspec\" and add " \
-                           "`gem \"ruby-dos-emulator\"` inside it. Then run `rake compile compile_core` in " \
-                           "ruby-dos-emulator/ to build the DOSBox core it plays programs in."
-        end
-
-        $LOAD_PATH.unshift(lib) unless $LOAD_PATH.include?(lib)
-        require "ruby_dos_emulator"
-        true
+      # ### Which build of each emulator is loaded
+      #
+      # A fingerprint of the emulator a console plays in, for what an emulator wrote and only the
+      # same emulator can read back as it was: a snapshot of a whole console. Each gem compiles the
+      # fingerprint of its C source into BUILT_FROM. The Super Nintendo, the Genesis and the
+      # PlayStation play in a libretro core built beside that, so the core's own file is part of it
+      # too. The Advance's libmgba is the system's library, which nothing here can fingerprint, so
+      # a libmgba installed again is not seen: a snapshot it will not take is played to again.
+      def advance_build
+        load!
+        ::RubyGBAEmulator.const_defined?(:BUILT_FROM) ? ::RubyGBAEmulator::BUILT_FROM : ::RubyGBAEmulator::VERSION
       end
 
-      def dos_loaded? = !defined?(::RubyDOSEmulator::Core).nil?
+      def snes_build
+        load_snes!
+        core_build(::RubySNESEmulator::BUILT_FROM, ::RubySNESEmulator::CoreLibrary.path)
+      end
 
-      # A DOS machine running a program, an .EXE or a .COM (see RubyDOSEmulator::Core). The program's
-      # folder is the machine's drive C:: a copy of it, and a file the program saves is read back from the
-      # core, or with +in_place+ the folder itself, where the file is once the machine is shut. With +hold+
-      # the program waits at its start until the core's gate is released.
-      def open_dos(program_path, hold: false, in_place: false)
-        load_dos!
-        RubyDOSEmulator::Core.new(program_path, hold: hold, in_place: in_place)
+      def genesis_build
+        load_genesis!
+        core_build(::RubyGenesisEmulator::BUILT_FROM, ::RubyGenesisEmulator::CoreLibrary.path)
+      end
+
+      def ps1_build
+        load_ps1!
+        core_build(::RubyPS1Emulator::BUILT_FROM, ::RubyPS1Emulator::CoreLibrary.path)
+      end
+
+      # The C source's fingerprint and the core's file's, read once in each Ractor for each file as
+      # it is on disk now: a core built again is another file, by its size or its time.
+      def core_build(built_from, core_path)
+        stat = File.stat(core_path)
+        digests = (::Ractor.current[:vblank_core_digests] ||= {})
+        core = digests[[core_path, stat.size, stat.mtime.to_r]] ||= Digest::SHA256.file(core_path).hexdigest
+        "#{built_from} #{core}"
       end
 
       # Open an emulator core on a ROM file path.
