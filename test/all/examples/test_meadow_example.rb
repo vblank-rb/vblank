@@ -1,7 +1,10 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require VBlank.root.join("examples/meadow").to_s
+require "differential"
+
+require "stringio"
+ShareableConstants.require_file(VBlank.root.join("examples/meadow").to_s)
 
 # The Meadow example (examples/meadow.rb): a hero walks out of a one-screen cabin into a
 # meadow of 120x100 cells, far bigger than the console's grid. The streaming itself is
