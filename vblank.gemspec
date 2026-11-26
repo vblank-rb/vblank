@@ -9,6 +9,7 @@ Gem::Specification.new do |spec|
   spec.summary       = "Ruby DSL for building GBA ROMs"
   spec.description   = "A Ruby DSL that generates valid Game Boy Advance ROM files"
   spec.homepage      = "https://github.com/vblank-rb/vblank"
+  spec.metadata["documentation_uri"] = "https://vblank.app/docs/"
   # MIT, but for ruby-snes-emulator/core/bsnes-vblank-probe.patch, a change to bsnes and so under
   # bsnes's licence, and ruby-dos-emulator/core/dosbox-vblank-probe.patch, a change to DOSBox and so
   # under DOSBox's (each folder's core/LICENSE.md says more).
