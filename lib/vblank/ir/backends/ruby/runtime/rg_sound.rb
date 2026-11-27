@@ -443,7 +443,7 @@ end
 # --- the log ---
 
 # The moment the log's next lines are made at, printed before the first of them (rg_sound.c's print_sound_moment).
-RG_AT_KINDS = %w[own here_own here blank].freeze
+RG_AT_KINDS = Ractor.make_shareable(%w[own here_own here blank])
 RG_AT_OWN = 0
 RG_AT_HERE_OWN = 1
 RG_AT_HERE = 2
