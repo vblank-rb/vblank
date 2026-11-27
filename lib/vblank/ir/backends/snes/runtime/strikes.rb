@@ -9,8 +9,8 @@ module VBlank
           # driver runs its effects on the sound unit's timer, not on the console's frames: the
           # SPC700 has three timers of its own (fullsnes, "SNES APU SPC700 I/O Ports", $FA-$FF),
           # and a driver sets timer 0 to its tick and plays each tick's notes the moment it comes,
-          # part way through a frame. So does this runtime, for a game whose effects say
-          # `on_timer: true` (IR::Tunes.effect_clock_step).
+          # part way through a frame. So does this runtime, for a game whose sound driver
+          # names a timer (IR::Tunes.effect_clock_step).
           #
           # ### Who decides, and who strikes
           #

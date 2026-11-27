@@ -176,7 +176,7 @@ module VBlank
           # next frame: the catching up and the tune's first frame, here, so the next frame plays
           # its second. Sound effects are not moved on — they had this frame already. Naming the
           # tune already playing changes nothing, as it does at a frame. +level+ is the music
-          # volume, as #advance is given it.
+          # volume, as #blank_wake is given it.
           def start_song_here(level:)
             play_song_frame(level) if switch_to_wanted_song && @playing
           end
