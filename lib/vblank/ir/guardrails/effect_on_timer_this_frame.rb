@@ -6,13 +6,11 @@ module VBlank
       module Checks
         # An error about a sound effect on a timer asked to start on the frame it is asked for:
         #
-        # > Sound effect list :<list> is played with `this_frame: true`, and its sound effects have
-        # > `on_timer: true`. An effect on the timer starts when the next frame's sound plays. Remove
-        # > `this_frame:`.
+        # > Sound effect list :<list> is played with `this_frame: true`, and the game's sound driver has a
+        # > timer. An effect on the timer starts on the driver's next wake. Remove `this_frame:`.
         #
-        # An effect on a timer starts as the player plays the next frame, where the frame's ticks of the
-        # timer are counted, so it has no first frame to play where it is asked. The build stops at the
-        # line that asks.
+        # An effect on the driver's timer starts on the first wake after it is asked for, so it has no
+        # first frame to play where it is asked. The build stops at the line that asks.
         #
         #--
         # Builder#play_sound_effect refuses the same as the game is written; this holds a tree made
@@ -40,8 +38,8 @@ module VBlank
           private
 
           def message(list)
-            "Sound effect list :#{list} is played with `this_frame: true`, and its sound effects have `on_timer: true`. " \
-              "An effect on the timer starts when the next frame's sound plays. Remove `this_frame:`."
+            "Sound effect list :#{list} is played with `this_frame: true`, and the game's sound driver has a timer. " \
+              "An effect on the timer starts on the driver's next wake. Remove `this_frame:`."
           end
         end
       end
