@@ -210,6 +210,10 @@ module VBlank
           BUILTIN_CHECKS + @registered_checks
         end
 
+        # The checks of the program a build runs: the default set, and for a build that makes a
+        # cartridge CARTRIDGE_CHECKS beside it. The checks that need the build are #build_checks.
+        def program_checks_for_build(cartridge:) = default_checks + (cartridge ? CARTRIDGE_CHECKS : [])
+
         # The checks that cannot run until the program has been lowered, built with the
         # cost model that knows how the build turned out.
         # What needs the build, rather than just the program. This one reads a decision the

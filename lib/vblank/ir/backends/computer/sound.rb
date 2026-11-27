@@ -98,19 +98,21 @@ module VBlank
           # that starts the pass, in units of the sound program's clock (IR::SoundTimeline#wake_clock), worked
           # out here, since the build knows its console.
           def row_moment(node)
-            line = sound_clock.line or
+            line = timer_wake_clock.line or
               raise LoweringError, "The #{@program.described_console.title} does not say how long a screen line lasts, so a request at a row has no moment."
 
             Statements::Int.new((Rational(node.sent_after_rows) * line).to_i)
           end
 
-          # The sound program's clock in whole numbers, or nil on the blank clock.
-          def sound_clock
-            @sound_clock ||= begin
-              timeline = SoundTimeline.of(@program)
-              timeline.wake_clock if timeline.timer?
-            end
+          # The sound program's timer clock in whole numbers (SoundTimeline#wake_clock), or nil on the blank
+          # clock. Worked out once a build, the nil of a blank-clock game too.
+          def timer_wake_clock
+            return @timer_wake_clock if defined?(@timer_wake_clock)
+
+            timeline = SoundTimeline.of(@program)
+            @timer_wake_clock = (timeline.wake_clock if timeline.timer?)
           end
+
           def lower_stop_music(_node) = [eval_call("rg_music_stop")]
           def lower_hold_music(node) = [eval_call("rg_music_hold", Statements::Int.new(node.held ? 1 : 0))]
 
@@ -575,11 +577,11 @@ module VBlank
           # tempo count adds a wake on that clock, nought on the blank clock (Reference::Player::TimerCounting);
           # 1 where they cut their own notes, else nought (IR::Tunes.effects_cut_notes?); where a song's start
           # sets the tempo count, -1 for nowhere (IR::Tunes.effect_count_at_song_start); the sound driver's
-          # habits as bits (IR::Tunes.driver_habit_bits, and KEEPS_LAST_REQUEST);
+          # habits as bits (IR::Tunes.driver_habit_bits, and KEEPS_LAST_REQUEST_BIT);
           # then each one's song, where its notes are, rank, group,
           # priority and whether it keeps its voices; and then the effects again, highest rank
           # first, which is the order a frame plays them in. On the timer clock, the clock's numbers after
-          # them (#sound_clock_numbers).
+          # them (#timer_wake_clock_numbers).
           def effects_table
             songs = @sound_log.sound_effects.map { |name| @sound_log.song(name) }
             groups = songs.filter_map(&:group).uniq
@@ -593,27 +595,27 @@ module VBlank
             # note names a waveform of its own.
             plays_wave = songs.any? { |song| Tunes.parts_on(song, :wave).positive? } || !@sound_log.note_waves.empty? ||
                          !@sound_log.waves_of_records.empty?
-            timer = sound_clock ? 1 : 0
-            effect_step = sound_clock ? Tunes.effect_tempo_step(@program) || Tunes::CLOCK_MODULUS : 0
+            timer = timer_wake_clock ? 1 : 0
+            effect_step = timer_wake_clock ? Tunes.effect_tempo_step(@program) || Tunes::CLOCK_MODULUS : 0
             cuts = Tunes.effects_cut_notes?(@program) ? 1 : 0
-            habits = Tunes.driver_habit_bits(@program) | (Tunes.keeps_last_request?(@program) ? KEEPS_LAST_REQUEST : 0)
+            habits = Tunes.driver_habit_bits(@program) | (Tunes.keeps_last_request?(@program) ? KEEPS_LAST_REQUEST_BIT : 0)
             counts = [Tunes.effect_count_at_song_start(@program) || -1, habits]
             sound_table("effects", [rows.size, plays_wave ? 1 : 0, timer, effect_step, cuts, *counts, *rows.flatten, *by_rank,
-                                    *(sound_clock_numbers(7 + rows.flatten.size + by_rank.size) if sound_clock)])
+                                    *(timer_wake_clock_numbers(7 + rows.flatten.size + by_rank.size) if timer_wake_clock)])
           end
 
           # The sound driver's habit of hearing only the last effect and the last song asked before a wake
           # (Audio::SoundDriver's +keeps_last_request+), the bit above IR::Tunes.driver_habit_bits'
           # (rg_music.c's HABIT_KEEPS_LAST_REQUEST).
-          KEEPS_LAST_REQUEST = 8
+          KEEPS_LAST_REQUEST_BIT = 8
 
           # The numbers of the timer clock, written from +at+ in the effects table: a wake and a frame in the
           # clock's units (IR::SoundTimeline#wake_clock), the first wake in two halves, the high first; then
           # for each song, by its number, where its stretches are in the table; then each song's stretches, how
           # many and then each one's first tick and what the song's tempo count adds a wake from there
           # (IR::Tunes.song_wake_steps).
-          def sound_clock_numbers(at)
-            clock = sound_clock
+          def timer_wake_clock_numbers(at)
+            clock = timer_wake_clock
             refuse_wake_clock_too_fine!(clock)
             songs = @sound_log.songs
             stretches = songs.map { |song| Tunes.song_wake_steps(song, SoundTimeline.of(@program).wakes_a_second) }

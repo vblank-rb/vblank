@@ -161,8 +161,8 @@ module VBlank
                                                hidden_variable_notes: hidden_variable_notes,
                                                collections_from_arrays: collections_from_arrays,
                                                arrays_made_each_pass: @builder.arrays_made_each_pass)
-        told_checks = IR::Guardrails.default_checks.map { |check| check.respond_to?(:told_of) ? check.told_of(facts) : check }
-        told_checks + game_pack_checks + (cartridge ? IR::Guardrails::CARTRIDGE_CHECKS : []) +
+        told_checks = IR::Guardrails.program_checks_for_build(cartridge: cartridge).map { |check| check.respond_to?(:told_of) ? check.told_of(facts) : check }
+        told_checks + game_pack_checks +
           [IR::Guardrails::Checks::OrphanedCondition.new(unused_conditions, tests_thrown_away),
            IR::Guardrails::Checks::OrphanedExpression.new(expressions),
            IR::Guardrails::Checks::DroppedFrameSync.new(dropped_syncs, @builder.dropped_handler_syncs),

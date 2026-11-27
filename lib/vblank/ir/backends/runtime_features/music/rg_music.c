@@ -35,7 +35,7 @@
  * its priority (IR::Tunes.priority_of) and whether it keeps its voices — then every effect's number
  * again, highest rank first (IR::Tunes.effects_by_rank). An effect plays its parts' notes once each as
  * written, so only the first list of each part of its entry is walked. On the timer clock, the clock's
- * numbers follow (Computer::Sound#sound_clock_numbers): a wake and a frame in its units, the first wake
+ * numbers follow (Computer::Sound#timer_wake_clock_numbers): a wake and a frame in its units, the first wake
  * in two halves, the high first, then for each song where its tempo's stretches are, and the stretches.
  *
  * rg_game_music:
@@ -423,8 +423,8 @@ static void pick_up_before(int64_t at, int32_t rank, int last_only) {
 
 /* Every request kept so far, picked up where the game asks for something to be played at once
  * (`this_frame: true`, Reference::SoundProgram#play_here), after the game's own sound. */
-static void play_here_begins(void) {
-  rg_sound_play_here_begins();
+static void pick_up_requests_here(void) {
+  rg_sound_play_own_for_here();
   pick_up_before(INT64_MAX, RANK_TIMER_WAKE, 0);
 }
 
@@ -1354,7 +1354,7 @@ static void step_tempo_counts(int32_t *song_tick, int32_t *effects_tick) {
 /* The effects that start on this wake, into effect_asked_now (Reference::Player#effects_starting):
  * those picked up, or for a driver that keys an effect only on a tick, those waiting when the effects'
  * count comes round. */
-static void effects_starting(int32_t effects_tick) {
+static void mark_effects_starting(int32_t effects_tick) {
   for (int32_t effect = 0; effect < EFFECT_COUNT; effect++) {
     if (EFFECTS_START_ON_TICK) {
       effect_waiting[effect] |= effect_asked[effect];
@@ -1367,6 +1367,13 @@ static void effects_starting(int32_t effects_tick) {
   }
 }
 
+/* On a song's tick the song walks a tick at the music volume picked up; on any other wake the notes it
+ * holds follow that volume. */
+static void walk_song_or_follow_level(int32_t song_tick) {
+  if (song_tick && playing >= 0) play_song_frame(level_picked);
+  else if (level_picked >= 0) follow_level(level_picked);
+}
+
 /* One wake of the timer clock (Reference::Player#timer_wake): the counts stepped, each effect starting
  * keyed, each a group cut off let go, and on an effects' tick every other effect sounding walked a tick;
  * on a song's tick the song walked between the effects that outrank it and the rest; then the voices
@@ -1374,21 +1381,15 @@ static void effects_starting(int32_t effects_tick) {
 static void timer_wake(void) {
   int32_t song_tick, effects_tick;
   step_tempo_counts(&song_tick, &effects_tick);
-  effects_starting(effects_tick);
+  mark_effects_starting(effects_tick);
   const int32_t *by_rank = effects_by_rank();
   int32_t above = effects_above_tune(by_rank);
   for (int32_t at = 0; at < EFFECT_COUNT; at++) {
-    if (at == above) {
-      if (song_tick && playing >= 0) play_song_frame(level_picked);
-      else if (level_picked >= 0) follow_level(level_picked);
-    }
+    if (at == above) walk_song_or_follow_level(song_tick);
     int32_t effect = by_rank[at];
     if (effect_asked_now[effect] || effect_stopping[effect] || effects_tick) play_effect_frame(effect);
   }
-  if (above == EFFECT_COUNT) {
-    if (song_tick && playing >= 0) play_song_frame(level_picked);
-    else if (level_picked >= 0) follow_level(level_picked);
-  }
+  if (above == EFFECT_COUNT) walk_song_or_follow_level(song_tick);
   for (int32_t effect = 0; effect < EFFECT_COUNT; effect++) effect_asked_now[effect] = 0;
   finish_wake();
 }
@@ -1435,9 +1436,9 @@ static void rg_music_sound_frame_ended(void) {
  * on — they had this frame already. */
 void rg_music_start_here(void) {
   if (level < 0) level = FULL_LEVEL;
-  play_here_begins();
+  pick_up_requests_here();
   if (switch_to_wanted_song() && playing >= 0) play_song_frame(level_variable ? *level_variable : -1);
-  rg_sound_play_here_ends();
+  rg_sound_log_at_pass_end();
 }
 
 /* An effect asked for `this_frame: true`, started where the game asks rather than at the next frame
@@ -1445,7 +1446,7 @@ void rg_music_start_here(void) {
  * off is cut off, and this one plays its first frame. Nothing sounding is moved on. One not played
  * because another of its group outranks it is not asked for, and nothing happens. */
 void rg_effect_start_here_one_of(const int32_t *effects, int32_t count, int32_t which) {
-  play_here_begins();
+  pick_up_requests_here();
   if (which >= 0 && which < count) {
     int32_t asked = effects[which];
     request_effect(asked);
@@ -1465,18 +1466,18 @@ void rg_effect_start_here_one_of(const int32_t *effects, int32_t count, int32_t 
       }
     }
   }
-  rg_sound_play_here_ends();
+  rg_sound_log_at_pass_end();
 }
 
 void rg_music_start_here_one_of(const int32_t *songs, int32_t count, int32_t which) {
   if (level < 0) level = FULL_LEVEL;
-  play_here_begins();
+  pick_up_requests_here();
   if (which >= 0 && which < count) {
     refuse_unknown_song(songs[which]);
     wanted = songs[which];
     if (switch_to_wanted_song() && playing >= 0) play_song_frame(level_variable ? *level_variable : -1);
   }
-  rg_sound_play_here_ends();
+  rg_sound_log_at_pass_end();
 }
 
 /* The frame a note of the song is struck on: a note of a loop that keeps its fraction of a frame holds how far past

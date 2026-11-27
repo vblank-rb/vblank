@@ -256,8 +256,8 @@ def rg_pick_up_before(at, rank, last_only)
   end
 end
 
-def rg_play_here_begins
-  rg_sound_play_here_begins
+def rg_pick_up_requests_here
+  rg_sound_play_own_for_here
   rg_pick_up_before(Float::INFINITY, RG_RANK_TIMER_WAKE, false)
 end
 
@@ -1028,7 +1028,7 @@ def rg_step_tempo_counts
   [song_tick, rg_effects_on_tune_tempo? ? song_tick : rg_tempo_stepped(@rg_effects_tempo, rg_effect_step)]
 end
 
-def rg_effects_starting(effects_tick)
+def rg_mark_effects_starting(effects_tick)
   rg_effect_count.times do |effect|
     if rg_effects_start_on_tick?
       @rg_effect_waiting[effect] ||= @rg_effect_asked[effect]
@@ -1041,7 +1041,7 @@ def rg_effects_starting(effects_tick)
   end
 end
 
-def rg_song_on_wake(song_tick)
+def rg_walk_song_or_follow_level(song_tick)
   if song_tick && @rg_playing >= 0
     rg_play_song_frame(@rg_level_picked)
   elsif @rg_level_picked >= 0
@@ -1051,15 +1051,15 @@ end
 
 def rg_timer_wake
   song_tick, effects_tick = rg_step_tempo_counts
-  rg_effects_starting(effects_tick)
+  rg_mark_effects_starting(effects_tick)
   by_rank = rg_effects_by_rank
   above = rg_effects_above_tune(by_rank)
   rg_effect_count.times do |at|
-    rg_song_on_wake(song_tick) if at == above
+    rg_walk_song_or_follow_level(song_tick) if at == above
     effect = @rg_game_effects[by_rank + at]
     rg_play_effect_frame(effect) if @rg_effect_asked_now[effect] || @rg_effect_stopping[effect] || effects_tick
   end
-  rg_song_on_wake(song_tick) if above == rg_effect_count
+  rg_walk_song_or_follow_level(song_tick) if above == rg_effect_count
   @rg_effect_asked_now.fill(false)
   rg_finish_wake
 end
@@ -1099,15 +1099,15 @@ end
 
 def rg_music_start_here
   @rg_level = rg_full_level if @rg_level < 0
-  rg_play_here_begins
+  rg_pick_up_requests_here
   rg_play_song_frame(@rg_level_variable ? @rg_level_variable.call : -1) if rg_switch_to_wanted_song && @rg_playing >= 0
-  rg_sound_play_here_ends
+  rg_sound_log_at_pass_end
 end
 
 def rg_effect_start_here_one_of(effects, count, which)
-  rg_play_here_begins
+  rg_pick_up_requests_here
   rg_start_effect_here(effects[which]) if which >= 0 && which < count
-  rg_sound_play_here_ends
+  rg_sound_log_at_pass_end
 end
 
 def rg_start_effect_here(asked)
@@ -1131,13 +1131,13 @@ end
 
 def rg_music_start_here_one_of(songs, count, which)
   @rg_level = rg_full_level if @rg_level < 0
-  rg_play_here_begins
+  rg_pick_up_requests_here
   if which >= 0 && which < count
     rg_refuse_unknown_song(songs[which])
     @rg_wanted = songs[which]
     rg_play_song_frame(@rg_level_variable ? @rg_level_variable.call : -1) if rg_switch_to_wanted_song && @rg_playing >= 0
   end
-  rg_sound_play_here_ends
+  rg_sound_log_at_pass_end
 end
 
 # The frame a note of the song is struck on (rg_music.c's note_due).

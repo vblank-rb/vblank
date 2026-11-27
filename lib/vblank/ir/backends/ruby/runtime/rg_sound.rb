@@ -589,13 +589,13 @@ def rg_sound_frame
   rg_sound_log_at(RG_AT_OWN, @rg_sound_blank + 1)
 end
 
-def rg_sound_play_here_begins
+def rg_sound_play_own_for_here
   rg_sound_log_at(RG_AT_HERE_OWN, @rg_sound_blank)
   rg_play_own_sounds
   rg_sound_log_at(RG_AT_HERE, @rg_sound_blank)
 end
 
-def rg_sound_play_here_ends = rg_sound_log_at(RG_AT_OWN, @rg_sound_blank + 1)
+def rg_sound_log_at_pass_end = rg_sound_log_at(RG_AT_OWN, @rg_sound_blank + 1)
 
 def rg_sound_finish_run = rg_play_own_sounds
 

@@ -623,10 +623,10 @@ module VBlank
                                             rows = []
                 when "end" then rows = []
                 when /\Ajit (\w+)\z/ then @running_jit = Regexp.last_match(1).to_sym
-                when /\Asound @ / then @sound_at = sound_moment_in(line)
+                when /\Asound @ / then @sound_at = parse_sound_moment(line)
                 when /\Asound / then @audio_played << @sound_log.entry_from(line)
                                      @audio << @audio_played.last
-                                     @timed_played << sound_at_moment(@audio_played.last)
+                                     @timed_played << placed_at_printed_moment(@audio_played.last)
                 when "buttons?" then record_frame_and_send_buttons(stdin, frame, rows)
                 else rows << line
                 end
@@ -636,25 +636,31 @@ module VBlank
             end
           end
 
-          # The moment a line "sound @ <kind> <number>" or "sound @ timer <wake> <frame> <distance>" prints,
-          # as [moment, rank, wake].
-          def sound_moment_in(line)
+          # A moment the program printed: where it is on the console's timeline, its place among the things
+          # at that moment (MOMENT_RANKS), and the wake that made it (a Reference::Wake), or nil for the
+          # game's own sound.
+          PrintedMoment = Data.define(:moment, :rank, :wake)
+
+          # The PrintedMoment of a line "sound @ <kind> <number>" or "sound @ timer <wake> <frame> <distance>".
+          def parse_sound_moment(line)
             kind, number, frame, distance = line.split[2..]
             number = Integer(number)
             rank = MOMENT_RANKS.fetch(kind) { raise Computer::Error, "the program printed a sound moment of a kind there is not: #{line}" }
-            return [@sound_timeline.blank(number), rank, (Reference::Wake.blank(number) if %w[here blank].include?(kind))] unless kind == "timer"
+            unless kind == "timer"
+              wake = Reference::Wake.blank(number) if %w[here blank].include?(kind)
+              return PrintedMoment.new(moment: @sound_timeline.blank(number), rank: rank, wake: wake)
+            end
 
             moment = @sound_timeline.blank(Integer(frame)) + Rational(Integer(distance), @sound_timeline.wake_clock.unit)
-            [moment, rank, Reference::Wake.timer(number)]
+            PrintedMoment.new(moment: moment, rank: rank, wake: Reference::Wake.timer(number))
           end
 
-          # +entry+ with the moment last printed.
-          def sound_at_moment(entry)
-            raise Computer::Error, "the program logged a sound before it printed the moment of any" unless @sound_at
+          # +entry+ as a PlacedSound at the moment last printed.
+          def placed_at_printed_moment(entry)
+            at = @sound_at or raise Computer::Error, "the program logged a sound before it printed the moment of any"
 
-            moment, rank, wake = @sound_at
-            PlacedSound.new(moment: moment, rank: rank,
-                            sound: Reference::TimedSound.new(moment: moment, wake: wake, sample: @sound_timeline.sample(moment), entry: entry))
+            PlacedSound.new(moment: at.moment, rank: at.rank,
+                            sound: Reference::TimedSound.new(moment: at.moment, wake: at.wake, sample: @sound_timeline.sample(at.moment), entry: entry))
           end
 
           # A frame boundary: the game as it stands is recorded, that frame's buttons are decided,
