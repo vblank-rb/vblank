@@ -58,6 +58,7 @@ require_relative "ir/see_through"           # The layers a program can be seen t
 require_relative "ir/fading"                # The one rule saying which part of the display a fade uses
 require_relative "ir/light_scenes"          # Which scenes a light is off in, to let one of those have it
 require_relative "ir/tunes"                 # Which tunes a program plays, and the mixer voices they keep
+require_relative "ir/sound_timeline"        # Where a game's passes, requests and sound wakes fall on the master clock
 require_relative "ir/mixing"                # How recordings are added together into one stream
 require_relative "ir/rules_only"            # A program with nothing to see or hear, for a bot to play fast
 require_relative "ir/loop_jumps"            # Which loop a `break` or `next` belongs to

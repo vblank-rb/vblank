@@ -1,0 +1,109 @@
+# frozen_string_literal: true
+
+module VBlank
+  module IR
+    # A game's sound, laid on one timeline: where each pass starts and ends, where a request the game
+    # sends is stamped, and where the sound program wakes to play what was asked. Every backend reads
+    # the same numbers from here, as every backend reads IR::Tunes, so the interpreter and each build
+    # agree to the cycle about which wake hears which request.
+    #
+    # ### Moments
+    #
+    # A moment is a count of the console's master clock cycles (Console::Description#cycles_a_second)
+    # from the start of pass 0, kept as an Integer or a Rational and never a Float, so nothing drifts
+    # however long a game runs. The vertical blank that starts frame k is at #blank(k): frame k counts
+    # the frames the screen has shown, not passes of the game loop, so a pass that takes three frames
+    # spans three.
+    #
+    # A request with no row is stamped at the blank that ends the pass that sent it. A request sent
+    # at a row (`sent_after_rows: r`) is stamped r screen lines after the blank that starts the pass
+    # (#row): a console draws its lines one after another at a fixed rate, so the row is a moment.
+    #
+    # ### Wakes
+    #
+    # A game whose sound driver names no timer wakes at every vertical blank: the blank clock, which
+    # is how a console's own games most often ran their sound (GBATEK "LCD I/O Interrupts and Status";
+    # Pan Docs "Interrupt Sources"). A game whose driver names one (`sound_driver interrupts_per_second:
+    # W`) wakes on that timer instead: the timer clock. Its wakes are #wake_period apart, the first one
+    # wake after the first frame is shown, unless the driver names where (`first_wake_at:`).
+    #
+    # The rate W is the one the original's code names: a divider of the sound unit's timer. Where the
+    # sound unit runs off a clock of its own, a little off the rate its documentation names
+    # (Console::Description#sound_clock_ratio), the timer comes that much more or less often. On the
+    # Super Nintendo the timers divide the sound unit's 32,040 a second where its output is named for
+    # 32,000 (fullsnes, "SNES Timing Oscillators"; SNESdev wiki, "Timing").
+    #
+    # ### Whole numbers, for a runtime
+    #
+    # #wake_clock gives the three numbers a runtime keeps the timer with in whole numbers: a wake, a
+    # frame and a line, each times the wake's denominator. A runtime keeps the next wake's distance
+    # past the current frame's blank in those units, adds a wake each wake and takes off a frame each
+    # frame: no division, no rounding, and no drift.
+    class SoundTimeline
+      # The timer clock in whole numbers: every length times +unit+, the wake period's denominator.
+      WakeClock = Data.define(:unit, :wake, :frame, :line)
+
+      # The timeline of +program+'s sound on +console+: the timer its driver names, or the blank clock.
+      def self.of(program, console = program.described_console)
+        new(console: console, wakes_a_second: Tunes.effect_interrupt_rate(program))
+      end
+
+      attr_reader :wakes_a_second
+
+      # +wakes_a_second+ is the driver's timer as its code names it, or nil for the blank clock.
+      # +first_wake_at+ is where its first wake is, in seconds from the start of pass 0, or nil for
+      # one wake after the first frame is shown.
+      def initialize(console:, wakes_a_second: nil, first_wake_at: nil)
+        @console = console
+        @wakes_a_second = wakes_a_second && Rational(wakes_a_second)
+        @first_wake_at = first_wake_at && Rational(first_wake_at)
+      end
+
+      # Whether the sound program wakes on a timer of the driver's, rather than at every blank.
+      def timer? = !@wakes_a_second.nil?
+
+      # The vertical blank that ends frame +frame+ - 1 and starts frame +frame+.
+      def blank(frame) = frame * @console.cycles_a_frame
+
+      # +rows+ screen lines after the blank that starts frame +frame+.
+      def row(frame, rows)
+        line = @console.cycles_a_line or
+          raise ArgumentError, "The #{@console.title} does not say how long a screen line lasts, so a request at a row has no moment."
+
+        blank(frame) + (Rational(rows) * line)
+      end
+
+      # How far apart the timer's wakes are, in master clock cycles.
+      def wake_period = Rational(@console.cycles_a_second) / (@wakes_a_second * @console.sound_clock_ratio)
+
+      # The moment of the timer's first wake.
+      def first_wake = @first_wake_at ? @first_wake_at * @console.cycles_a_second : blank(1) + wake_period
+
+      # The moment of the timer's wake +number+, counted from 1.
+      def timer_wake(number) = first_wake + ((number - 1) * wake_period)
+
+      # How many of the timer's wakes come before +moment+, not counting one exactly at it.
+      def wakes_before(moment)
+        return 0 unless moment > first_wake
+
+        ((moment - first_wake) / wake_period).ceil
+      end
+
+      # Where on the sound unit's own clock +moment+ falls, in its samples, or nil on a console whose
+      # sound unit keeps no clock of its own.
+      def sample(moment)
+        hz = @console.sound_unit_hz or return nil
+
+        Rational(moment) * hz / @console.cycles_a_second
+      end
+
+      # The timer clock in whole numbers (WakeClock), for a runtime that counts it.
+      def wake_clock
+        period = wake_period
+        unit = period.denominator
+        WakeClock.new(unit: unit, wake: (period * unit).to_i, frame: @console.cycles_a_frame * unit,
+                      line: @console.cycles_a_line && (@console.cycles_a_line * unit))
+      end
+    end
+  end
+end
