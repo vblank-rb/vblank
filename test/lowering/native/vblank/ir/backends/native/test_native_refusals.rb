@@ -105,7 +105,55 @@ class TestNativeRefusals < Minitest::Test
     assert_native_matches_reference program, frames: 2
   end
 
+  # The runtimes count the sound driver's timer in whole units of one size, a frame in a 32-bit number. At
+  # 300.01 wakes a second on the Advance a wake is 1,677,721,600/30,001 cycles, so a frame would be 280,896
+  # times 30,001 units, too many. A wake of 55,922 whole cycles, the nearest, is 300.011 wakes a second,
+  # which the build names.
+  def test_a_timer_too_fine_for_the_runtimes_names_the_nearest_rate_that_fits
+    error = assert_raises(LoweringError) { Native.new.lower(timer_program(interrupts_per_second: Rational(30_001, 100))) }
+
+    assert_match(/300\.01 times a second/, error.message)
+    assert_match(/300\.011/, error.message)
+  end
+
+  # A wake of whole cycles fits, but a first wake 1/30,001 of a second in is 16,777,216/30,001 cycles, which
+  # needs the same unit as above: the build names a first wake on a whole cycle, 559 of them.
+  def test_a_first_wake_between_two_cycles_names_one_on_a_whole_cycle
+    between = timer_program(interrupts_per_second: Rational(16_777_216, 55_922), first_wake_at: Rational(1, 30_001))
+    error = assert_raises(LoweringError) { Native.new.lower(between) }
+
+    assert_match(/whole cycle/, error.message)
+    assert_match(%r{559r / 16777216}, error.message)
+  end
+
+  # JavaScript keeps the first wake's distance in a number exact only below 2**53 units, so every computer
+  # build refuses a first wake later than that. At 16,777,216 / 55,922 wakes a second a unit is a cycle, and
+  # 2**53 cycles are 536,870,912 seconds.
+  def test_a_first_wake_too_late_for_the_runtimes_is_refused
+    late = timer_program(interrupts_per_second: Rational(16_777_216, 55_922), first_wake_at: 536_870_912)
+    error = assert_raises(LoweringError) { Native.new.lower(late) }
+    assert_match(/first wake/, error.message)
+    assert_match(/536870911/, error.message)
+
+    Native.new.lower(timer_program(interrupts_per_second: Rational(16_777_216, 55_922), first_wake_at: 536_870_911))
+  end
+
   private
+
+  # A game on the Advance whose sound driver wakes on a timer of the given settings, with a sound effect.
+  def timer_program(**driver)
+    chime = VBlank::Audio::Score.new(tempo: 125, length: 2, plays_once: true,
+                                     parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :A5)])])
+    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
+    builder.instance_eval do
+      enable_sound
+      sound_driver(**driver)
+      effects = sound_effects :sfx, { chime: chime }
+      game_loop { effects.play :chime }
+    end
+    builder.finalize_program
+    builder.program
+  end
 
   def three_sprites_and_a_list
     program_of do

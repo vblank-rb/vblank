@@ -85,6 +85,10 @@ module VBlank
       # How far apart the timer's wakes are, in master clock cycles.
       def wake_period = Rational(@console.cycles_a_second) / (@wakes_a_second * @console.sound_clock_ratio)
 
+      # The rate nearest the driver's whose wakes are a whole number of master clock cycles apart, so its
+      # wake clock's unit is 1 wherever the first wake falls on a whole cycle too.
+      def nearest_whole_cycle_rate = Rational(@console.cycles_a_second) / (wake_period.round * @console.sound_clock_ratio)
+
       # The moment of the timer's first wake.
       def first_wake = @first_wake_at ? @first_wake_at * @console.cycles_a_second : blank(1) + wake_period
 
