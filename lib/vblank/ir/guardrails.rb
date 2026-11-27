@@ -418,7 +418,6 @@ module VBlank
         Checks::EffectTimerTooFast.new,
         Checks::EffectOnTimerThisFrame.new,
         Checks::EffectTuneTempoUnknown.new,
-        Checks::SoundDriverNotMadeYet.new,
         Checks::ExactLoopNotMadeYet.new,
         Checks::PartLoopNotMadeYet.new,
         Checks::FallingNoteNotMadeYet.new,
@@ -461,6 +460,10 @@ module VBlank
         Checks::BiggerPixelsNotMadeYet.new,
         Checks::BlackShowsBackdrop.new,
       ])
+
+      # The checks a build that makes a cartridge runs beside those: what a console's cartridge does not
+      # make yet, where the C, JavaScript and Ruby builds, which play the game as any console, make it.
+      CARTRIDGE_CHECKS = Ractor.make_shareable([Checks::SoundDriverNotMadeYet.new])
     end
   end
 end

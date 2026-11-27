@@ -46,10 +46,13 @@ module VBlank
       # Raised when a test plays a program built for one console on the run of another.
       class BuiltForAnotherConsole < StandardError; end
 
-      def self.refuse_unbuildable!(program)
+      # A cartridge's player asks the checks only a build that makes a cartridge runs too
+      # (Guardrails::CARTRIDGE_CHECKS), as VBlank.build does.
+      def self.refuse_unbuildable!(program, cartridge: false)
         return unless checked?(program)
 
-        IR::ProgramChecks.findings_for!(program).raise_on_error!
+        checks = IR::Guardrails.default_checks + (cartridge ? IR::Guardrails::CARTRIDGE_CHECKS : [])
+        IR::ProgramChecks.findings_for!(program, checks: checks).raise_on_error!
       end
 
       # Refuses +program+ when it was built for a console other than +console+, the one the run
@@ -283,7 +286,7 @@ module VBlank
       def run(program, max_steps: nil, frames: nil)
         BuildChecks.refuse_other_console!(program, self.class.console)
         program = self.class.program_played(program)
-        BuildChecks.refuse_unbuildable!(program)
+        BuildChecks.refuse_unbuildable!(program, cartridge: true)
         super
       rescue IR::Backends::RunComparison::CannotAnswer => e
         raise MissingFeature, cannot_answer_reason(e.message)

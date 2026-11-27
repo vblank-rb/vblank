@@ -156,13 +156,13 @@ module VBlank
 
       # The checks a build makes of this game, told what the run learned: the default ones, the game's packs' own, and
       # those that ask what is not in the tree. VBlank.build runs them, and this library's own tests of game code.
-      def checks
+      def checks(cartridge: false)
         facts = IR::Guardrails::BuildFacts.new(variables_with_no_var_line: variables_with_no_var_line,
                                                hidden_variable_notes: hidden_variable_notes,
                                                collections_from_arrays: collections_from_arrays,
                                                arrays_made_each_pass: @builder.arrays_made_each_pass)
         told_checks = IR::Guardrails.default_checks.map { |check| check.respond_to?(:told_of) ? check.told_of(facts) : check }
-        told_checks + game_pack_checks +
+        told_checks + game_pack_checks + (cartridge ? IR::Guardrails::CARTRIDGE_CHECKS : []) +
           [IR::Guardrails::Checks::OrphanedCondition.new(unused_conditions, tests_thrown_away),
            IR::Guardrails::Checks::OrphanedExpression.new(expressions),
            IR::Guardrails::Checks::DroppedFrameSync.new(dropped_syncs, @builder.dropped_handler_syncs),

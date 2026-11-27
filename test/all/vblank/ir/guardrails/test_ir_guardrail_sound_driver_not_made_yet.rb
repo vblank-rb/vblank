@@ -2,9 +2,10 @@
 
 require "test_helper"
 
-# A sound driver's habit no build makes yet is refused by name, on every console, and a request at a row in
-# a game whose driver has no wakes is refused, rather than either playing other beats than the interpreter.
-# Sound on the driver's timer is one: only the interpreter plays it on its exact moments yet.
+# A sound driver's habit no console's cartridge makes yet is refused by name, on every console, and a request
+# at a row in a game whose driver has no wakes is refused, rather than either playing other beats than the
+# interpreter. Sound on the driver's timer is one: the interpreter and the C, JavaScript and Ruby builds play
+# it on its exact moments, and the check is a cartridge build's alone.
 class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
   include VBlank::IR::Build
 
@@ -46,5 +47,26 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     assert_equal 1, findings.length
     assert_match(/interrupts_per_second/, findings.first.message)
     assert_empty Rows.new.detect(game(:gba, rows: 30))
+  end
+  # Built as the program a computer plays (`cartridge: false`), a game on the timer builds; built as the
+  # Advance's cartridge, it stops naming the timer.
+  def test_only_a_cartridge_build_refuses_the_timer
+    chime = VBlank::Audio::Score.new(tempo: 125, length: 2, plays_once: true, parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :A5)])])
+    build = lambda do |cartridge, err|
+      VBlank.build("TIMER", console: :gba, cartridge: cartridge, out: StringIO.new, err: err) do
+        enable_sound
+        sound_driver interrupts_per_second: 100
+        effects = sound_effects :sfx, { chime: chime }
+        game_loop do
+          effects.play :chime
+          wait_vblank
+        end
+      end
+    end
+
+    assert_equal :program, build.(false, StringIO.new).kind
+    err = StringIO.new
+    assert_raises(VBlank::StoppedByChecks) { build.(true, err) }
+    assert_match(/a timer \(`interrupts_per_second:`\)/, err.string)
   end
 end

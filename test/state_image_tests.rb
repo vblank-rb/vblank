@@ -448,12 +448,12 @@ module StateImageTests
   end
 
   def test_sound_effects_on_a_timer_come_back_from_the_state
-    skip_on_builds("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
+    skip_on_cartridge_builds("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
     assert_sound_comes_back(sounding_game(on_timer: true))
   end
 
   def test_sound_effects_counted_on_a_drivers_interrupt_come_back_from_the_state
-    skip_on_builds("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
+    skip_on_cartridge_builds("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
     assert_sound_comes_back(sounding_game(on_timer: true, interrupts: true))
   end
 

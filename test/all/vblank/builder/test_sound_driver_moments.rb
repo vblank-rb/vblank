@@ -4,9 +4,9 @@ require "test_helper"
 require "sound_moments_game"
 
 # Where the interpreter's sound program hears each request on its sound driver's timer: the timer clock
-# of exact moments (IR::SoundTimeline, Reference::SoundProgram). Every build refuses a game on the
-# timer until its own sound program is made (Guardrails::Checks::SoundDriverNotMadeYet), so these skip on
-# the builds' runs and play on the interpreter's.
+# of exact moments (IR::SoundTimeline, Reference::SoundProgram). The C, JavaScript and Ruby builds play
+# it on the same moments, and every console's cartridge refuses a game on the timer until its own sound
+# program is made (Guardrails::Checks::SoundDriverNotMadeYet), so these skip on the cartridges' runs.
 #
 # On the Super Nintendo a frame is 357,366 master cycles and a line 1,364, and the timer of 8000/96 a
 # second wakes every 22,909,088/89 cycles, its wake j at 357,366 + j * 22,909,088/89 (the first one wake
@@ -15,7 +15,7 @@ require "sound_moments_game"
 class TestSoundDriverMoments < Minitest::Test
   Wake = VBlank::IR::Backends::Reference::Wake
 
-  def setup = skip_on_builds("sound on the sound driver's timer")
+  def setup = skip_on_cartridge_builds("sound on the sound driver's timer")
 
   SNES_FRAME = 357_366
   SNES_WAKE = Rational(22_909_088, 89)

@@ -18,9 +18,9 @@ require "test_helper"
 # Each game is played by the run's own player, which holds it to the interpreter frame by frame, and
 # what was heard is read from the interpreter's log.
 class TestSoundDriverOnTheSuperNintendo < Minitest::Test
-  # No build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
-  # interpreter's sound program does (test/interpreter/vblank/builder/test_sound_driver_moments.rb).
-  def setup = skip_on_builds("sound on the sound driver's timer")
+  # No cartridge build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
+  # interpreter's sound program does, and the C, JavaScript and Ruby builds' runs play these.
+  def setup = skip_on_cartridge_builds("sound on the sound driver's timer")
 
   Score = VBlank::Audio::Score
 
