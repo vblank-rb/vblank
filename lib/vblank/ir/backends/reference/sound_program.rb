@@ -119,10 +119,10 @@ module VBlank
             kept.each { |request| pick_up(request) }
           end
 
-          # A pass is over, and it ended at blank +frame+: its plain requests and the game's own sound it
-          # made are stamped there.
-          def end_pass(frame)
-            stamp = Stamp.new(moment: @timeline.blank(frame), rank: PASS_END_RANK)
+          # The pass from blank +started+ to blank +ended+ is over: its plain requests and the game's own
+          # sound it made are stamped (IR::SoundTimeline#plain_stamp_frame).
+          def end_pass(started, ended)
+            stamp = Stamp.new(moment: @timeline.blank(@timeline.plain_stamp_frame(started, ended)), rank: PASS_END_RANK)
             @requests.concat(@plain.map { |sent| SoundRequest.new(**sent.to_h, stamp: stamp) })
             @plain.clear
             time_logged(stamp, nil)
