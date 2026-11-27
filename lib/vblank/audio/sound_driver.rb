@@ -75,12 +75,18 @@ module VBlank
       end
 
       # What a sound effect's song node carries of the driver's timer, for a Score of one tempo: its tick
-      # rate (+timer_rate+), the wakes (+interrupt_rate+), and how the driver counts (IR::Tunes).
+      # rate (+timer_rate+), and how the driver counts (IR::Tunes), with what every song carries.
       def effect_fields(score)
-        { timer_rate: score.tick_rate, interrupt_rate: Rational(interrupts_per_second), on_tune_tempo: effects_tempo == :song,
-          tick_count_at_song_start: tick_count_at_song_start && Rational(tick_count_at_song_start),
-          starts_on_tick: starts_on_tick?, silent_music_stops_ticks: silent_music_stops_ticks,
-          first_wake_at: first_wake_at && Rational(first_wake_at), keeps_last_request: keeps_last_request }
+        song_fields.merge(timer_rate: score.tick_rate, on_tune_tempo: effects_tempo == :song,
+                          tick_count_at_song_start: tick_count_at_song_start && Rational(tick_count_at_song_start),
+                          starts_on_tick: starts_on_tick?, silent_music_stops_ticks: silent_music_stops_ticks)
+      end
+
+      # ...and what every song node carries of it, so a game with songs and no effects wakes on the timer
+      # too: the wakes (+interrupt_rate+), the first one, and which requests a wake hears.
+      def song_fields
+        { interrupt_rate: Rational(interrupts_per_second), first_wake_at: first_wake_at && Rational(first_wake_at),
+          keeps_last_request: keeps_last_request }
       end
 
       # ...and of a song's: how its notes fade, and whether a voice an effect sounded on stays silent for it.

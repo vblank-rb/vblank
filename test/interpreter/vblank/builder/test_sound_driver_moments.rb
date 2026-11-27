@@ -94,6 +94,25 @@ class TestSoundDriverMoments < Minitest::Test
 
   ADVANCE_DRIVER = { interrupts_per_second: 100, effects_tempo: :song }.freeze
 
+  # A game with songs on the driver's timer and no sound effects wakes on the timer all the same. The song
+  # named as the game sets up is stamped at blank 1 (280,896) and picked up on wake 1 (448,668.2), and at
+  # half a tick a wake it walks its ticks on wakes 2, 4 and 6.
+  def test_a_game_of_songs_alone_wakes_on_the_timer
+    music = SoundMomentsGame.tune
+    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
+    b.instance_eval do
+      enable_sound
+      sound_driver interrupts_per_second: 100
+      tunes = songs :music, [music]
+      tunes.play 0
+      game_loop { wait_vblank }
+    end
+    b.finalize_program
+    player = Reference.new.run(b.program, frames: 8)
+
+    assert_equal [[:timer, 2], [:timer, 4], [:timer, 6]], SoundMomentsGame.notes_of(player, :"music.0").first(3).map(&:wake)
+  end
+
   private def wakes_of(player, name) = SoundMomentsGame.notes_of(player, name).map { |t| t.wake.last }
 
   # The song starts on wake 2 (as above). With the count set to 255/256 of a tick (0xFF00) at its start,
