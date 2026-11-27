@@ -305,6 +305,10 @@ module VBlank
         # What each node of the program turned into, once #lower has run. See {Attribution}.
         attr_reader :attribution
 
+        # How many bytes of code the lowering has emitted so far. Public for the watcher in
+        # tools/emitted_attribution.rb, which measures each statement by it.
+        def code_size = @emit.pos
+
         # Each func's byte span in @code (for dump_func) — lives on @functions.
         def func_ranges = @functions.func_ranges
 
