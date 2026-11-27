@@ -18,9 +18,10 @@ module VBlank
     #   ticks.
     # - +effects_tempo+: `:own`, the effects at their own Scores' tempo, or `:song`, every effect at the
     #   tempo of the song playing, and not at all while none plays.
-    # - +tick_count_at_song_start+: where a song's start sets the song's count, a share of a tick from 0 up
-    #   to 1 (255/256r is a count of $FF out of $100). It adds that share each wake until it comes round,
-    #   so the song's first tick comes at once, and its tempo from then.
+    # - +tick_count_at_song_start+: where a song's start sets the count the effects tick on, a share of a
+    #   tick from 0 up to 1 (255/256r is a count of $FF out of $100): the one count of the songs and the
+    #   effects under `effects_tempo: :song`, and the effects' own under `:own`. It adds that share each wake
+    #   until it comes round, so a tick comes at once, and the tempo from then.
     # - +effects_start+: `:at_once`, an effect's first note on the first wake after it is asked for, or
     #   `:on_next_tick`, on the first wake whose count comes round, as a driver that keys its effects
     #   only on a tick does.

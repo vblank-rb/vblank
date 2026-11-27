@@ -133,6 +133,23 @@ class TestSoundDriverMoments < Minitest::Test
     assert_equal [3, 5, 7, 9], wakes_of(free, :"music.0").first(4)
   end
 
+  # With the effects on their own tempo (`effects_tempo: :own`), a song's start sets the effects' count. The
+  # chime, 50 ticks a second, adds half a tick a wake from power-on, so its count comes round on the even
+  # wakes. The song and the chime pass 0 asks for are both picked up on wake 2, where the song's start sets
+  # the effects' count to 255/256 of a tick (0xFF00): adding that share comes round at once, and leaves
+  # 0xFE00, so the ticks after are on wakes 3, 5, 7. The chime is keyed on wake 2 and moves on on the ticks
+  # of wakes 3 and 5, its second hit two ticks on: on wake 5. With no count named, the ticks stay on the even
+  # wakes and its second hit is on wake 6.
+  def test_on_their_own_tempo_a_songs_start_sets_the_effects_count
+    own = { interrupts_per_second: 100, effects_tempo: :own }
+    set = game_player.run(SoundMomentsGame.program(console: :gba, driver: own.merge(tick_count_at_song_start: 255/256r),
+                                                   song_on: { 0 => nil }, chime_on: { 0 => nil }), frames: 8)
+    free = game_player.run(SoundMomentsGame.program(console: :gba, driver: own, song_on: { 0 => nil }, chime_on: { 0 => nil }), frames: 8)
+
+    assert_equal [2, 5], wakes_of(set, :"sfx.chime")
+    assert_equal [2, 6], wakes_of(free, :"sfx.chime")
+  end
+
   # On the song's tempo the effects tick only while a song plays. The chime asked for in pass 0, with no
   # song, keys its first hit on its pick-up, wake 2 (`effects_start: :at_once`), and its second never comes.
   # With the song stopped in pass 10 (stamped at blank 12, 3,370,752: wake 19 at 3,468,567.0 picks it up), a
