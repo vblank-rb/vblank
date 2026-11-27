@@ -602,6 +602,7 @@ module VBlank
               @spc_channels = compact_songs_played.channels(row)
               []
             when program::STOPPED then [[:stop_music, songs.fetch(row - 1).name]]
+            when program::WOBBLED then [[:wobble, row + 1, level >= 0x80 ? level - 0x100 : level]]
             else
               number = what & 0x1F
               channel = @spc_channels.fetch(number)
@@ -615,8 +616,8 @@ module VBlank
               volume = kind == :square ? written : part.volume
               name = @spc_song.name
               heard = levels ? [[:loudness, channel, level & 0x0F]] : []
-              [[:note, name, frequency], IR::Tunes.voice_entry(channel, name, frequency, volume), *heard,
-               *own_voice_words(kind, part, frequency)]
+              [[:note, name, frequency], IR::Tunes.voice_entry(channel, name, frequency, volume, vibrato: logged_vibrato(what, row)),
+               *heard, *own_voice_words(kind, part, frequency)]
             end
           end
 
@@ -625,8 +626,21 @@ module VBlank
             program = Runtime::SoundProgram
             return 0 unless (what & program::RESTED).zero?
 
-            high = (what & program::NOTE_HIGH_ROW).zero? ? 0 : 0x100
-            compact_songs_played.rows.fetch(row | high).last
+            logged_row(what, row)[2]
+          end
+
+          # The vibrato of a note the sound program logged as +what+ and +row+ (CompactSongs, "Wobbles"),
+          # nil for none or a rest.
+          def logged_vibrato(what, row)
+            return nil unless (what & Runtime::SoundProgram::RESTED).zero?
+
+            logged_row(what, row)[3]
+          end
+
+          # The pitch table's row a note the sound program logged as +what+ and +row+ names.
+          def logged_row(what, row)
+            high = (what & Runtime::SoundProgram::NOTE_HIGH_ROW).zero? ? 0 : 0x100
+            compact_songs_played.rows.fetch(row | high)
           end
 
           # One entry of the program's log of the sound effect +number+ (in rank order, EffectPlan), as
@@ -651,7 +665,8 @@ module VBlank
               kind = IR::Tunes.part_kind(part)
               frequency = logged_frequency(what, row)
               volume = kind == :square ? level / DSPWrites::VOLUME_STEP : part.volume
-              [[:note, name, frequency], IR::Tunes.voice_entry(channel, name, frequency, volume), *own_voice_words(kind, part, frequency)]
+              [[:note, name, frequency], IR::Tunes.voice_entry(channel, name, frequency, volume, vibrato: logged_vibrato(what, row)),
+               *own_voice_words(kind, part, frequency)]
             end
           end
 
