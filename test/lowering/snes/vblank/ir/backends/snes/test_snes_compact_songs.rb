@@ -88,7 +88,7 @@ class TestSNESCompactSongs < Minitest::Test
     error = assert_raises(SNES::LoweringError) { SNES.new.build(big.program(console: :snes)) }
 
     assert_match(/sound does not fit in the Super Nintendo's sound memory/, error.message)
-    assert_match(/songs and sound effects use 680\d\d bytes/, error.message)
-    assert_match(/room for 64448 bytes/, error.message)
+    assert_match(/The songs use 680\d\d bytes/, error.message)
+    assert_match(/room for 64320 bytes/, error.message)
   end
 end

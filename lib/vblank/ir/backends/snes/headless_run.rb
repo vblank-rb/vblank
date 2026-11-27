@@ -59,6 +59,19 @@ module VBlank
           # Whether +program+'s pictures are held within a step (NearPicture).
           def self.near_pictures?(program) = !SeeThrough.layers(program).empty?
 
+          # A count the cartridge keeps in two bytes (the sound program's wakes and log, the marks
+          # sent), read as the whole count it stands for: past 65,535 the two bytes start again from
+          # nought, and the reader keeps counting.
+          module SixteenBitCount
+            module_function
+
+            # The whole count +word+ stands for, read on from +total+, never behind it.
+            def forward(total, word) = total + ((word - total) & 0xFFFF)
+
+            # The whole count +word+ stands for nearest +total+, ahead of it or behind.
+            def nearest(total, word) = total + (((word - total + 0x8000) & 0xFFFF) - 0x8000)
+          end
+
           # +watch_picture+ reads the picture after every frame the console draws, not only at the end
           # of each pass, to find which were all black (#black_frames). It is a whole screen read each
           # frame, so only a test that asks for it pays for it.
@@ -203,7 +216,8 @@ module VBlank
             @cpu_entries = [] # in a game on the sound program, the console's entries, each with its marks
             @spc_entries = [] # ...and the sound program's, each with its wake
             @spc_read = 0
-            @spc_wake = 0
+            @wakes_done = 0
+            @unfinished_wakes = 0
             @spc_song = nil
             @sounds = 0
             @audio = []
@@ -322,9 +336,9 @@ module VBlank
             @lists = lists
             @screen = picture
             if sound_program? && frame != :end
-              logged = logged_by_pass(frame)
+              logged = console_logged(logged_by_pass(frame))
               read_sound_entries(logged)
-              @sounds = merged_count(logged, marks_by_pass(frame))
+              @sounds = merged_count(logged, marks_total(marks_by_pass(frame)))
             else
               @sounds = frame == :end || !sound? ? sounds : logged_by_pass(frame)
               read_sound_entries(@sounds) if sound? && !sound_program?
@@ -346,8 +360,9 @@ module VBlank
             return 0 unless sound?
 
             logged = half(runtime_place(Runtime::Sound::LOGGED))
+            return read_sounds_of_program(console_logged(logged)) if sound_program?
+
             read_sound_entries(logged)
-            return read_sounds_of_program(logged) if sound_program?
 
             unless sound_writes_waiting?
               @dsp_reads << [logged, dsp_registers_after_strikes]
@@ -358,13 +373,35 @@ module VBlank
 
           # #read_sounds in a game whose songs play on the sound unit (Runtime::SoundProgram): the
           # console's +logged+ entries and the program's from every wake it has finished, its
-          # registers held to them only when it has finished every wake marked.
+          # registers held to them only when it has finished every wake marked. A pass that found it
+          # part way through a wake is counted (#unfinished_wakes), so a checked run that would hold
+          # the registers to the log nowhere says so rather than passing.
           def read_sounds_of_program(logged)
-            done = spc_word(Runtime::SoundProgram::WAKES_DONE)
+            read_sound_entries(logged)
+            done = wakes_done
             count = merged_count(logged, done)
-            @dsp_reads << [count, @core.dsp_registers] if done == half(runtime_place(Runtime::SoundProgram::MARKS))
+            if done == marks_total(half(runtime_place(Runtime::SoundProgram::MARKS)))
+              @dsp_reads << [count, @core.dsp_registers]
+            else
+              @unfinished_wakes += 1
+            end
             count
           end
+
+          # How many passes ended with the sound program part way through a wake (#read_sounds_of_program).
+          attr_reader :unfinished_wakes
+
+          # The wakes the sound program has finished, as a whole count (SixteenBitCount).
+          def wakes_done
+            @wakes_done = SixteenBitCount.forward(@wakes_done, spc_word(Runtime::SoundProgram::WAKES_DONE))
+          end
+
+          # A count of marks the console kept in two bytes, as a whole count: marks and wakes stay
+          # within a few of each other.
+          def marks_total(word) = SixteenBitCount.nearest(@wakes_done, word)
+
+          # The console's count of its log's entries, kept in two bytes, as a whole count.
+          def console_logged(word) = SixteenBitCount.nearest(@cpu_entries.size, word)
 
           def sound_program? = @places.runtime.key?(Runtime::SoundProgram::MARKS)
 
@@ -468,7 +505,7 @@ module VBlank
             return true unless sound?
             return false unless half(logged_slot(pass)) == (pass & 0xFFFF)
 
-            !sound_program? || spc_word(Runtime::SoundProgram::WAKES_DONE) >= marks_by_pass(pass)
+            !sound_program? || wakes_done >= marks_total(marks_by_pass(pass))
           end
 
           def logged_slot(pass)
@@ -478,7 +515,7 @@ module VBlank
 
           # The cartridge's sound log read into the interpreter's words as far as +logged+ entries.
           def read_sound_entries(logged)
-            if logged - @logged_entries.size > Runtime::Sound::LOG_LENGTH
+            if logged - (sound_program? ? @cpu_entries : @logged_entries).size > Runtime::Sound::LOG_LENGTH
               raise CannotAnswer, "the Super Nintendo cartridge logged more than #{Runtime::Sound::LOG_LENGTH} sounds in " \
                                   "one pass, more than its sound log holds"
             end
@@ -498,18 +535,21 @@ module VBlank
             marks = runtime_place(Runtime::SoundProgram::LOG_MARKS)
             (@cpu_entries.size...logged).each do |count|
               at = (count % Runtime::Sound::LOG_LENGTH) * 2
-              @cpu_entries << [@places.sound_entries.fetch(half(ring + at)), half(marks + at)]
+              @cpu_entries << [@places.sound_entries.fetch(half(ring + at)), marks_total(half(marks + at))]
             end
             read_spc_entries
             @logged_entries = merged_sound_entries
           end
 
           # The sound program's log read on from where it was last read, in the cartridge's words, each
-          # with the wake that wrote it (Runtime::SoundProgram, "What is logged, for a reader").
+          # with the wake that wrote it (Runtime::SoundProgram, "What is logged, for a reader"). The
+          # counts are two bytes each, read as whole counts (SixteenBitCount): an entry's wake is the
+          # one nearest the wakes finished, which it is at most one ahead of.
           def read_spc_entries
             program = Runtime::SoundProgram
             ram = @core.apu_ram
-            logged = spc_word(program::LOGGED, ram)
+            wakes_done
+            logged = SixteenBitCount.forward(@spc_read, spc_word(program::LOGGED, ram))
             if logged - @spc_read > program::LOG_ENTRIES
               raise CannotAnswer, "the Super Nintendo's sound program logged more than #{program::LOG_ENTRIES} sounds " \
                                   "between two reads, more than its log holds"
@@ -517,9 +557,9 @@ module VBlank
 
             (@spc_read...logged).each do |count|
               at = program::LOG_AT + ((count % program::LOG_ENTRIES) * program::ENTRY_BYTES)
-              low, what, row, level = (0...4).map { |plus| ram.getbyte(at + plus) }
-              @spc_wake += (low - @spc_wake) & 0xFF
-              @spc_entries.concat(spc_entry_words(what, row, level).map { |entry| [@spc_wake, entry] })
+              wake = SixteenBitCount.nearest(@wakes_done, spc_word(at, ram))
+              what, row, level = (2...program::ENTRY_BYTES).map { |plus| ram.getbyte(at + plus) }
+              @spc_entries.concat(spc_entry_words(what, row, level).map { |entry| [wake, entry] })
             end
             @spc_read = logged
           end

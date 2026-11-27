@@ -58,19 +58,23 @@ module VBlank
           # level, and the two sides' levels where they differ; no pitch for a rest. +sides+ is nil for
           # both at +level+. A rest's level is the volume its part logs it at, which the sound unit's
           # program keeps for its log (Runtime::SoundProgram) and writes nowhere.
-          Sound = Data.define(:pitch, :source, :level, :sides, :frequency) do
+          EventSound = Data.define(:pitch, :source, :level, :sides, :frequency) do
             def initialize(pitch:, source:, level:, sides: nil, frequency: nil) = super
             def row = [pitch, source, frequency]
           end
 
           # A rest with no level of its own.
-          RESTING = Sound.new(pitch: nil, source: nil, level: nil)
+          RESTING = EventSound.new(pitch: nil, source: nil, level: nil)
 
           # One part's stream, the song's +channel+ (Reference::Player#console_channel) for it.
           Part = Data.define(:channel, :stream, :loop_at)
 
+          # The volume register's level and the two sides' levels a stream last set, each :unknown at
+          # the way back, which the part's last event reaches too.
+          LastSet = Data.define(:level, :sides)
+
           # +songs+ are song nodes in the order the player numbers them. +sound_of+ is handed a part and
-          # an event of it, and gives the event's Sound: a square part's by default (#square_sound).
+          # an event of it, and gives the event's EventSound: a square part's by default (#square_sound).
           def initialize(songs, &sound_of)
             @songs = songs
             @sound_of = sound_of || ->(part, event) { CompactSongs.square_sound(part, event) }
@@ -87,10 +91,10 @@ module VBlank
           def self.square_sound(part, event)
             frequency = event[1]
             level = (event[3] || part.volume) * DSPWrites::VOLUME_STEP
-            return Sound.new(pitch: nil, source: nil, level: level) unless frequency.positive?
+            return EventSound.new(pitch: nil, source: nil, level: level) unless frequency.positive?
 
             wave = DSPWrites.wave_for(frequency)
-            Sound.new(pitch: DSPWrites.pitch_for(frequency, wave), source: Samples.source(part.duty, wave),
+            EventSound.new(pitch: DSPWrites.pitch_for(frequency, wave), source: Samples.source(part.duty, wave),
                       level: level, frequency: frequency)
           end
 
@@ -165,15 +169,16 @@ module VBlank
             loop_time = (timeline[back_to].first + round if back_to)
             sides = timeline.any? { |_, event| @sound_of.call(part, event).sides }
             bytes = []
-            last = { level: nil, sides: nil }
+            last = LastSet.new(level: nil, sides: nil)
             loop_at = nil
             bytes.concat(wait(timeline.empty? ? 0 : timeline.first.first))
             timeline.each_with_index do |(time, event), index|
               if index == back_to
                 loop_at = bytes.size
-                last = { level: :unknown, sides: (:unknown if sides) } # reached from the last event too
+                last = LastSet.new(level: :unknown, sides: (:unknown if sides))
               end
-              bytes.concat(event_bytes(part, event, last))
+              written, last = event_bytes(part, event, last)
+              bytes.concat(written)
               following = timeline[index + 1]
               if following
                 bytes.concat(wait(following.first - time))
@@ -188,23 +193,24 @@ module VBlank
             Part.new(channel: channel, stream: bytes, loop_at: loop_at)
           end
 
+          # An event's bytes, and the LastSet after it.
           def event_bytes(part, event, last)
             sound = @sound_of.call(part, event)
             bytes = []
-            if sound.level && sound.level != last[:level]
+            if sound.level && sound.level != last.level
               bytes.push(VOLUME, sound.level)
-              last[:level] = sound.level
+              last = last.with(level: sound.level)
             end
-            if sound.pitch && sound.sides != last[:sides]
+            if sound.pitch && sound.sides != last.sides
               bytes.push(PAN, *(sound.sides || [sound.level, sound.level]))
-              last[:sides] = sound.sides
+              last = last.with(sides: sound.sides)
             end
-            return bytes << REST unless sound.pitch
+            return [bytes << REST, last] unless sound.pitch
 
             row = @rows[sound.row] ||= @rows.size
             raise ArgumentError, "more than #{MOST_ROWS} pitches" if row >= MOST_ROWS
 
-            bytes.concat(row < ROW_LIMIT ? [row] : [LONG_ROW, row - ROW_LIMIT])
+            [bytes.concat(row < ROW_LIMIT ? [row] : [LONG_ROW, row - ROW_LIMIT]), last]
           end
 
           def wait(frames)

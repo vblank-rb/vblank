@@ -73,11 +73,15 @@ module VBlank
             end
 
             # The song settings the sound unit's program plays as the interpreter does (#sound_program?).
+            # `plays_once` stays out until the program's STOP meets the interpreter's silence at the end
+            # of a song that plays once.
             PLAIN_SONG_SETTINGS = %i[name voices total_frames loop_frame low_notes_intended].freeze
 
-            # A song of #sound_program?'s kind: square parts, plain notes, nothing set but its frames.
+            # A song of #sound_program?'s kind: square parts, plain notes, nothing set but its frames. A
+            # setting left nil or false is one not set.
             def self.plain_square_song?(song)
-              return false unless (song.attrs.compact.keys - PLAIN_SONG_SETTINGS).empty?
+              set = song.attrs.reject { |_, value| value.nil? || value == false }.keys
+              return false unless (set - PLAIN_SONG_SETTINGS).empty?
               return false if song.voices.size > DSPWrites::SQUARE_VOICES.size
 
               song.voices.all? do |part|
