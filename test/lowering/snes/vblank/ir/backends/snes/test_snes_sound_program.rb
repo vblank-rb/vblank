@@ -289,6 +289,22 @@ class TestSNESSoundProgram < Minitest::Test
     assert_equal [1, 2, 3], wobbles.map { |entry| entry[1] }.uniq.sort, "both square voices and the wave voice"
   end
 
+  # Square notes that step their shape a frame at a time (Reference::Player#step_shapes): a part
+  # whose notes step four shapes, one stepping two, a note over them of one shape, a rest, a held
+  # tune that stands them still, and an effect that steps its shapes over the song and gives its
+  # voice back, with a vibrato beside them: every [:duty ...] entry and the source registers after
+  # every pass are the interpreter's.
+  def test_notes_stepping_their_shapes_agree_with_the_interpreter
+    program = shimmering_band.program(console: :snes)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 120)
+
+    shapes = run.audio.select { |entry| entry.first == :duty }
+    assert_operator shapes.size, :>=, 60
+    assert_equal [1, 2], shapes.map { |entry| entry[1] }.uniq.sort, "both square voices"
+  end
+
   # A note wobbling through a pass of about 30 frames: it moves on the frames the interpreter's
   # wobble moves it, a wake at each blank inside the pass.
   def test_a_note_wobbles_on_through_a_pass_thirty_frames_long
@@ -366,6 +382,45 @@ class TestSNESSoundProgram < Minitest::Test
 
   private
 
+  # #test_notes_stepping_their_shapes_agree_with_the_interpreter's game: a lead stepping four shapes
+  # with a note of one shape and a rest among them, a bass stepping two that wobbles too, the tune
+  # held from pass 50 to 60, and :shimmer, an effect stepping its shapes, asked on passes 20 and 52.
+  def shimmering_band
+    score = VBlank::Audio::Score
+    shimmer = score.new(tempo: 150, parts: [score::Part.new(duty: %i[eighth half],
+                                                           notes: [score::Note.new(at: 0, key: :A5), score::Note.new(at: 9, key: :E5)])],
+                        length: 20)
+    VBlank.game("SHAPES", consoles: %i[gba snes]) do
+      enable_sound
+      song :band do
+        tempo 150
+        voice :lead do |v|
+          v.duty %i[eighth quarter half three_quarter]
+          v.note :C5, :eighth
+          v.note :E5, :eighth, duty: :half
+          v.rest :eighth
+          v.note :G5, :eighth, duty: %i[quarter quarter half half]
+          v.note :C6, :half
+        end
+        voice :bass do |v|
+          v.duty %i[quarter half]
+          v.vibrato depth: 2, speed: 3, after: 4
+          v.note :A3, :half
+          v.note :E3, :half
+        end
+      end
+      sfx = sound_effects :sfx, { shimmer: shimmer }
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        play_song :band
+        sfx.play :shimmer if pass == 20 || pass == 52
+        hold_music if pass == 50
+        release_music if pass == 60
+      end
+    end
+  end
+
   # #test_wobbling_notes_agree_with_the_interpreter's game: a lead whose vibrato carries, a bass
   # whose notes wobble after a wait with one note held still and a rest, a wave part that wobbles,
   # the tune held from pass 60 to 75, and :warble, an effect that wobbles, asked on passes 30, 62 and 100.
@@ -402,7 +457,7 @@ class TestSNESSoundProgram < Minitest::Test
       game_loop do
         pass += 1
         play_song :band
-        sfx.play :warble if [30, 62, 100].include?(pass)
+        sfx.play :warble if pass == 30 || pass == 62 || pass == 100
         hold_music if pass == 60
         release_music if pass == 75
       end
