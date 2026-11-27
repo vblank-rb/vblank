@@ -17,8 +17,8 @@ module VBlank
           # rather than drawn from tiles (Paint). +saves+ is how many bytes of save memory it reaches
           # (IR::SaveLayout.memory_of), nil where it reaches none. +sound+ makes sound,
           # +songs+ has songs, whose player (Music, or the sound unit's SoundProgram) follows the music
-          # volume with +follows_level+, and the console's player shares the voices with +effects+ sound effects; +samples+ plays its own recordings, on
-          # +recording_voices+. +holds_music+, +wobbles+, +steps_shapes+, +swells+, +slides+ and +sides+
+          # volume with +follows_level+, and the console's player shares the voices with +effects+ sound
+          # effects; +samples+ plays its own recordings, on +recording_voices+. +holds_music+, +wobbles+, +steps_shapes+, +swells+, +slides+ and +sides+
           # are the parts of the player its songs use. +status_bar+ has a status bar (Picture's
           # rt_bar_place), on the third layer with +third_layer+ (a screen shows it beside two other
           # backgrounds), and +row_held+ a background held above a row, which takes the same line table;
