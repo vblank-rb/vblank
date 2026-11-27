@@ -99,23 +99,42 @@ class TestSoundDriverMoments < Minitest::Test
 
   ADVANCE_DRIVER = { interrupts_per_second: 100, effects_tempo: :song }.freeze
 
-  # A game with songs on the driver's timer and no sound effects wakes on the timer all the same. The song
-  # named as the game sets up is stamped at blank 1 (280,896) and picked up on wake 1 (448,668.2), and at
-  # half a tick a wake it walks its ticks on wakes 2, 4 and 6.
-  def test_a_game_of_songs_alone_wakes_on_the_timer
+  # A game with songs on the driver's timer and no sound effects, the driver described by +driver+, naming
+  # its song as it sets up and setting the music silent there when +silent+.
+  private def songs_alone(driver, silent: false)
     music = SoundMomentsGame.tune
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
     b.instance_eval do
       enable_sound
-      sound_driver interrupts_per_second: 100
+      sound_driver(**driver)
       tunes = songs :music, [music]
       tunes.play 0
+      music_volume 0 if silent
       game_loop { wait_vblank }
     end
     b.finalize_program
-    player = game_player.run(b.program, frames: 8)
+    b.program
+  end
+
+  # A game of songs alone wakes on the timer all the same. The song named as the game sets up is stamped
+  # at blank 1 (280,896) and picked up on wake 1 (448,668.2), and at half a tick a wake it walks its ticks
+  # on wakes 2, 4 and 6.
+  def test_a_game_of_songs_alone_wakes_on_the_timer
+    player = game_player.run(songs_alone({ interrupts_per_second: 100 }), frames: 8)
 
     assert_equal [Wake.timer(2), Wake.timer(4), Wake.timer(6)], SoundMomentsGame.notes_of(player, :"music.0").first(3).map(&:wake)
+  end
+
+  # ...and keeps the driver's habits about its count. On the song's tempo, its start on wake 1 sets the
+  # count to 255/256 of a tick, which comes round at once: ticks on wakes 1, 2, 4. Set silent as it sets up,
+  # with the ticks stopped while the music is silent, it never ticks.
+  def test_a_game_of_songs_alone_keeps_the_drivers_count
+    song_tempo = { interrupts_per_second: 100, effects_tempo: :song }
+    set = game_player.run(songs_alone(song_tempo.merge(tick_count_at_song_start: 255/256r)), frames: 8)
+    silent = game_player.run(songs_alone(song_tempo.merge(silent_music_stops_ticks: true), silent: true), frames: 8)
+
+    assert_equal [1, 2, 4], SoundMomentsGame.notes_of(set, :"music.0").first(3).map { |timed| timed.wake.number }
+    assert_empty SoundMomentsGame.notes_of(silent, :"music.0")
   end
 
   private def wakes_of(player, name) = SoundMomentsGame.notes_of(player, name).map { |t| t.wake.number }

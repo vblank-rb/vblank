@@ -618,7 +618,7 @@ module VBlank
       # before it counts that frame's ticks (Reference::Player#switch_to_wanted_song). From there the count
       # adds that same share each interrupt until it comes round, and then the tempo again.
       def effect_count_at_song_start(program)
-        share = program.walk.find { |node| node.kind == :song && node.timer_rate && node.tick_count_at_song_start }
+        share = program.walk.find { |node| node.kind == :song && node.tick_count_at_song_start }
         (share.tick_count_at_song_start * CLOCK_MODULUS).floor if share
       end
 
