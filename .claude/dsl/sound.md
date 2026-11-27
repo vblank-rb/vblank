@@ -37,7 +37,8 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
   and the game's sound then plays on the beats the original did. Every setting left out keeps VBlank's own way, so
   a game that names none sounds as it always did. **`interrupts_per_second:` puts the game's sound on the driver's
   timer**: the number is how often the original's driver wakes, as its code names it (8000 counts a second over a
-  divider of 0x60 is 83 and a third). The game's sound program then wakes on that timer and at nothing else, its
+  divider of 0x60 is 83 and a third), a whole number or a fraction: one with a decimal point is not exact, and is
+  refused. The game's sound program then wakes on that timer and at nothing else, its
   wakes on a grid of exact moments from the first frame shown (on the Super Nintendo the timer runs off the sound
   unit's 32040 a second, not the 32000 named, so it wakes that much faster). Songs and sound effects both walk on
   those wakes: every Score is laid out in its own ticks, and each wake adds each tempo to a count, a
@@ -55,7 +56,8 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
   tick does. `silent_music_stops_ticks: true` skips the tick while the music is at volume 0, from `music_volume 0`
   or a fade out that has reached silence: the counts stand still and the effects wait until the music is heard
   again. `cuts_own_notes:` and `note_fade_out:` are the Score settings of those names, for every effect and every
-  Score. `first_wake_at: 1/2r` says where the timer first wakes, in seconds from the start of the first pass, for
+  Score. `first_wake_at: 1/2r` says where the timer first wakes, in seconds from the start of the first pass (a whole
+  number or a fraction too), for
   an original that started its timer elsewhere than one wake after the first frame is shown; a port measures it in
   the emulator. Describing the driver twice or after the sound is a friendly error, and so is `sfx.play ...,
   this_frame: true` on its timer. **A request is heard on the first wake after it is sent**: a plain one is sent as

@@ -74,6 +74,15 @@ class TestSoundDriver < Minitest::Test
     assert_match(/above nought/, error.message)
   end
 
+  # Moments are exact, so a rate or a first wake with a decimal point, which is not, is refused.
+  def test_a_timer_or_first_wake_with_a_decimal_point_is_refused
+    rate = assert_raises(ArgumentError) { VBlank::Audio::SoundDriver.new(interrupts_per_second: 83.33) }
+    first = assert_raises(ArgumentError) { VBlank::Audio::SoundDriver.new(interrupts_per_second: WAKES, first_wake_at: 0.5) }
+
+    assert_match(/8000 \/ 96r/, rate.message)
+    assert_match(/1 \/ 2r/, first.message)
+  end
+
   # The tempo count adds its step on each wake, so an effect cannot tick more often than the driver wakes.
   def test_an_effect_ticking_faster_than_the_wakes_is_refused
     assert_match(/cannot tick as often/, refusal({ chime: chime }, wakes: 30).message)

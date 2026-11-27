@@ -122,6 +122,7 @@ module VBlank
       end
 
       def refuse_bad_rate!
+        refuse_inexact!(:interrupts_per_second, interrupts_per_second, "8000 / 96r")
         return if interrupts_per_second.nil? || (interrupts_per_second.is_a?(Numeric) && interrupts_per_second.positive?)
 
         raise ArgumentError, "The sound driver has `interrupts_per_second: #{interrupts_per_second.inspect}`. It must be a " \
@@ -139,10 +140,21 @@ module VBlank
 
       # The first wake is a moment of the game's own, from its first pass on.
       def refuse_bad_first_wake!
+        refuse_inexact!(:first_wake_at, first_wake_at, "1 / 2r")
         return if first_wake_at.nil? || (first_wake_at.is_a?(Numeric) && !first_wake_at.is_a?(Complex) && first_wake_at >= 0)
 
         raise ArgumentError, "The sound driver has `first_wake_at: #{first_wake_at.inspect}`. It is where the timer first " \
                              "wakes, in seconds from the start of the game's first pass: a number from 0."
+      end
+
+      # The wakes are moments worked out exactly (IR::SoundTimeline), and a Float is not exact: its error
+      # would move every wake further from its moment the longer a game runs.
+      def refuse_inexact!(word, given, example)
+        return unless given.is_a?(Float)
+
+        raise ArgumentError, "The sound driver has `#{word}: #{given.inspect}`. A number with a decimal point is not exact, " \
+                             "so the wakes of the timer move away from their correct moments. Give a whole number or a " \
+                             "fraction, for example `#{example}`."
       end
 
       # What the driver does on its wakes needs the wakes.
