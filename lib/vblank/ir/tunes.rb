@@ -605,7 +605,8 @@ module VBlank
       # of a tick, rounded down; nil for effects with no interrupt named, whose clock is the tick's own.
       def effect_tempo_step(program)
         interrupts = effect_interrupt_rate(program) or return nil
-        (effect_timer_rate(program) / interrupts * CLOCK_MODULUS).floor
+        rate = effect_timer_rate(program) or return nil # songs on the timer, and no effects
+        (rate / interrupts * CLOCK_MODULUS).floor
       end
 
       # Do the game's sound effects cut their own notes (Audio::Score's +cuts_own_notes+): each recorded

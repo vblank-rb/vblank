@@ -25,7 +25,7 @@ module VBlank
 
           def detect(program)
             row = program.walk.find { |node| Tunes::ROW_REQUESTS.include?(node.kind) && node.sent_after_rows } or return []
-            return [] if Tunes.effect_tempo_step(program)
+            return [] if Tunes.effect_interrupt_rate(program)
 
             [Finding.new(check: NAME, severity: :error, node: row, message: MESSAGE)]
           end

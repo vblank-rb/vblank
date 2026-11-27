@@ -447,7 +447,9 @@ module VBlank
         # A part that reads its notes from the data pack as the game starts keeps its handle until here (PackScores).
         reads_at_start = score.parts.any? { |part| part.notes.is_a?(DSL::PackNotes) }
         song = reads_at_start ? song_reading_notes_at_start(score, frame_rate) : score.to_song(frame_rate: frame_rate)
-        fields = effect && driver_interrupts ? @sound_driver.effect_fields(score) : {}
+        fields = if driver_interrupts then effect ? @sound_driver.effect_fields(score) : @sound_driver.song_fields
+                 else {}
+                 end
         record(Build.song(member, **song, **fields, laid_in_ticks: in_ticks))
         member
       end
