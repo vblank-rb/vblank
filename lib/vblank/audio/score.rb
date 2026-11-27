@@ -62,10 +62,10 @@ module VBlank
     # falling in that silence is lost. It means nothing for a song.
     #
     # A Score on a sound driver's timer. Where the game describes its driver's timer (`sound_driver
-    # interrupts_per_second:`, Audio::SoundDriver), every Score of one tempo is laid out in its own ticks
+    # interrupts_per_second:`, Audio::SoundDriver), every Score is laid out in its own ticks
     # and walks a tick each time the driver's tempo count comes round on its wakes, as a cartridge's own
-    # sound engine does (#frame_timing at its #tick_rate). How the driver counts is the driver's, said once
-    # there.
+    # sound engine does (#one_tick_a_frame). How the driver counts is the driver's, named once on
+    # `sound_driver`.
     #
     # A part's next recorded note on the voice of the one before. A recorded note with a shape
     # normally falls away on its own voice while the part's next note takes another, so the two
@@ -132,9 +132,8 @@ module VBlank
       end
 
       # The tempo a Score's ticks are turned into frames by when the game is built, laid out +frame_rate+
-      # frames a second: its own at FRAME_RATE. A Score on a sound driver's timer is laid out at its own
-      # tick rate (#tick_rate), one tick a frame: its tempo is moved by as much, and Timing, which counts
-      # FRAME_RATE frames a second, puts each tick on a frame of its own.
+      # frames a second: its own at FRAME_RATE, and moved by as much at another rate. A Score on a sound
+      # driver's timer is laid out a tick a frame instead (#one_tick_a_frame).
       def frame_timing(frame_rate = FRAME_RATE)
         return self if frame_rate == FRAME_RATE
 
@@ -142,9 +141,20 @@ module VBlank
         with(tempo: tempo.is_a?(Array) ? tempo.map { |at, bpm| [at, bpm * scale] } : tempo * scale)
       end
 
-      # How many times a second the Score ticks at its tempo, or nil for one whose tempo changes: what a
-      # sound driver's tempo count adds for it on each wake (IR::Tunes.song_wake_step).
+      # How many times a second the Score ticks at its tempo, or nil for one whose tempo changes.
       def tick_rate = (Rational(tempo) * ticks_per_beat / 60 unless tempo.is_a?(Array))
+
+      # ...and from each tick its tempo changes at, as [tick, ticks a second], first tick first: what a
+      # sound driver's tempo count adds for it on each wake, a stretch at a time (IR::Tunes.song_wake_steps).
+      def tick_rates
+        changes = tempo.is_a?(Array) ? tempo.sort_by(&:first) : [[0, tempo]]
+        changes.map { |at, bpm| [at, Rational(bpm) * ticks_per_beat / 60] }
+      end
+
+      # The Score laid out a tick a frame: its tempo made FRAME_RATE ticks a second, so Timing puts its
+      # tick t on frame t. A Score on a sound driver's timer is laid out so, since the driver walks a tick
+      # each time its tempo count comes round, at the tempo #tick_rates keeps.
+      def one_tick_a_frame = with(tempo: Rational(FRAME_RATE * 60, ticks_per_beat))
 
       # The parts, with +note_fade_out+, with no release in the shape each note or part gives, since the
       # note falls away within a frame of its end. A shape a recording was declared with keeps its

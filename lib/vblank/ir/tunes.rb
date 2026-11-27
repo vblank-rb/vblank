@@ -635,13 +635,14 @@ module VBlank
       end
 
       # What a song's tempo count adds on each wake of a driver waking +wakes_a_second+ times a second, on
-      # the timer clock (Reference::Player#timer_wake): its ticks a second over the wakes', in 65536ths,
-      # floored as a driver adds a whole number, and at most a whole tick less one. A song laid out in its
-      # own ticks (a Score of one tempo in a game on the timer, +laid_in_ticks+) counts at its tick rate; one
-      # laid out in frames (a `song` block, a tempo that changes) at Audio::Score::FRAME_RATE, a frame a tick.
-      def song_wake_step(song, wakes_a_second)
-        rate = song.laid_in_ticks ? song.tick_rate : Audio::Score::FRAME_RATE
-        [(Rational(rate) / wakes_a_second * CLOCK_MODULUS).floor, CLOCK_MODULUS - 1].min
+      # the timer clock (Reference::Player#timer_wake), a stretch of its tempo at a time: [tick, step] from
+      # each tick its tempo changes at, the step its ticks a second over the wakes', in 65536ths, floored as
+      # a driver adds a whole number, and at most a whole tick less one. A Score in a game on the timer is
+      # laid out in its own ticks (+laid_in_ticks+) and counts at its tempo (+tick_rates+); a `song` block,
+      # laid out in frames, at Audio::Score::FRAME_RATE, a frame a tick.
+      def song_wake_steps(song, wakes_a_second)
+        rates = song.laid_in_ticks ? song.tick_rates : [[0, Audio::Score::FRAME_RATE]]
+        rates.map { |at, rate| [at, [(Rational(rate) / wakes_a_second * CLOCK_MODULUS).floor, CLOCK_MODULUS - 1].min] }
       end
 
       # ...for every song the program declares, in the order declared (#declared_songs, whose place one up

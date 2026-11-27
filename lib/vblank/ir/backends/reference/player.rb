@@ -35,7 +35,7 @@ module VBlank
 
           # How a game's sound driver counts its tempo on the timer clock (#count_on_timer), read once from
           # the program: what the effects' count adds a wake (+effect_step+, in 65536ths of a tick), what a
-          # song's adds while it plays (+song_steps+, by its name), where a song's start sets the count (or
+          # song's adds while it plays (+song_steps+, by its name, a stretch of its tempo at a time), where a song's start sets the count (or
           # nil), and the driver's habits (Audio::SoundDriver): the effects ticking on the song's count, an
           # effect keyed only on a tick, and silent music stopping the ticks.
           TimerCounting = Data.define(:effect_step, :song_steps, :count_at_song_start, :effects_on_song_tempo,
@@ -43,7 +43,7 @@ module VBlank
             # ...for +program+, whose driver wakes +wakes_a_second+ times a second.
             def self.of(program, wakes_a_second)
               new(effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
-                  song_steps: IR::Tunes.declared_songs(program).to_h { |song| [song.name, IR::Tunes.song_wake_step(song, wakes_a_second)] },
+                  song_steps: IR::Tunes.declared_songs(program).to_h { |song| [song.name, IR::Tunes.song_wake_steps(song, wakes_a_second)] },
                   count_at_song_start: IR::Tunes.effect_count_at_song_start(program),
                   effects_on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program),
                   starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
@@ -79,6 +79,7 @@ module VBlank
             @song_end = 0       # the frame this time round ends on (IR::Tunes.exact_loop moves it each time round)
             @loop_fraction = 0  # where its count of the loop's fraction of a frame has got to, in 65536ths
             @phase = 0          # ...and where it stood as this time round started (IR::Tunes.due_frame)
+            @walked = nil       # ...and the frame it walked last, or nil before its first
             @events = []        # the events each of its parts is walking now
             @cursors = []       # each of its parts' next event
             @part_frames = []   # for a song whose parts loop on their own (IR::Tunes.part_loops?): how far into its own loop each part is
@@ -256,8 +257,8 @@ module VBlank
           #    on an effects tick every effect sounding walks one.
           # 5. The voices step: swells, wobbles and shapes, once a wake.
           #
-          # A song laid out in ticks walks one of them a tick; one laid out in frames walks a frame a tick,
-          # its tick coming sixty times a second (IR::Tunes.song_wake_step).
+          # A song laid out in ticks walks one of them a tick, at the step of its tempo's stretch; a `song`
+          # block, laid out in frames, walks a frame a tick, sixty times a second (IR::Tunes.song_wake_steps).
           def timer_wake(level: nil)
             song_tick, effects_tick = step_tempo_counts(level)
             starting = effects_starting(effects_tick)
@@ -294,11 +295,20 @@ module VBlank
             end
             return [false, false] if @timer.silent_stops_ticks && level&.zero?
 
-            @song_count, song_tick = @song_count.stepped(@playing ? @timer.song_steps.fetch(@playing, 0) : 0)
+            @song_count, song_tick = @song_count.stepped(@playing ? song_step : 0)
             return [song_tick, song_tick] if @timer.effects_on_song_tempo
 
             @effect_count, effects_tick = @effect_count.stepped(@timer.effect_step)
             [song_tick, effects_tick]
+          end
+
+          # What the song playing's count adds a wake: the step of the stretch of its tempo that the tick it
+          # walked last is in, since the wait after a tick is at that tick's tempo, and the first stretch's
+          # before it walks one.
+          def song_step
+            stretches = @timer.song_steps.fetch(@playing)
+            tick = @walked || 0
+            (stretches.reverse_each.find { |at, _| at <= tick } || stretches.first).last
           end
 
           # Step 3's effects: those picked up on this wake, or, for a driver that keys an effect only on a
@@ -330,6 +340,7 @@ module VBlank
             apply_music_volume(level) if level
             return if @held
 
+            @walked = @frame
             song = @songs[@playing]
             rank = IR::Tunes.song_rank(song)
             recorded = 0
@@ -636,6 +647,7 @@ module VBlank
             @song_end = @playing ? @songs[@playing].total_frames : 0
             @loop_fraction = IR::Tunes.exact_loop(@songs[@playing])&.first_fraction || 0 if @playing
             @phase = IR::Tunes.exact_loop(@songs[@playing])&.start_fraction || 0 if @playing
+            @walked = nil
             @events = @playing ? passes(@playing).map(&:first) : []
             @cursors = Array.new(@events.size, 0)
             @part_frames = Array.new(@events.size, 0)

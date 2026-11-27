@@ -14,8 +14,8 @@ module VBlank
     # - +interrupts_per_second+: how often the driver wakes, from a timer of the sound chip, as the
     #   original's code names it. On each wake it adds each tempo to a count, and a tick is where the
     #   count comes round, so every note of the songs and the effects falls on a wake. Naming it puts the
-    #   game's sound on that timer (IR::SoundTimeline), and lays every Score of one tempo out in its own
-    #   ticks.
+    #   game's sound on that timer (IR::SoundTimeline), and lays every Score out in its own ticks, each stretch of
+    #   its tempo walked at that tempo.
     # - +effects_tempo+: `:own`, the effects at their own Scores' tempo, or `:song`, every effect at the
     #   tempo of the song playing, and not at all while none plays.
     # - +tick_count_at_song_start+: where a song's start sets the count the effects tick on, a share of a

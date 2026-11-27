@@ -41,14 +41,13 @@ module VBlank
       private
 
       # +scores+ (a list or a Hash of Audio::Score, for `songs` or `sound_effects`) with each part
-      # whose notes are a slot of the pack given the notes the slot holds. +verb+ names the line, and
-      # +frame_rate+ gives the frames a second each Score is laid out in (Audio::Score#frame_timing).
-      def scores_with_pack_notes(scores, verb, frame_rate: ->(_score) { Audio::Score::FRAME_RATE })
-        read = ->(score) { score.is_a?(Audio::Score) ? score_with_pack_notes(score, verb, frame_rate.call(score)) : score }
+      # whose notes are a slot of the pack given the notes the slot holds. +verb+ names the line.
+      def scores_with_pack_notes(scores, verb)
+        read = ->(score) { score.is_a?(Audio::Score) ? score_with_pack_notes(score, verb) : score }
         scores.is_a?(Hash) ? scores.transform_values(&read) : Array(scores).map(&read)
       end
 
-      def score_with_pack_notes(score, verb, frame_rate)
+      def score_with_pack_notes(score, verb)
         return score unless score.parts.any? { |part| pack_notes?(part.notes) || part.plays.is_a?(DSL::PackWave) || part.plays.is_a?(DSL::PackFMInstrument) } || pack_timing?(score)
         refuse_looped_part_from_pack!(score, verb) if pack_left_out?
         return score_reading_notes_at_start(score, verb) if pack_left_out?
@@ -60,7 +59,7 @@ module VBlank
           pack_part_loop(part, verb)
         end
         read = score.with(parts: parts, length: pack_setting_value(score.length, "#{verb} reading a song's length", nil))
-        read.with(**pack_loop_settings(read, "#{verb} reading where a song comes round", frame_rate))
+        read.with(**pack_loop_settings(read, "#{verb} reading where a song comes round"))
       end
 
       def refuse_looped_part_from_pack!(score, verb)
@@ -85,7 +84,7 @@ module VBlank
       # game wrote is refused. One with every bit set is no loop (IR::StartFile.no_loop?), as a
       # sound driver's unpacking writes a song that ends, so the song plays once; one below 0 is 0;
       # and one at or past the song's end comes round to its start.
-      def pack_loop_settings(score, subject, frame_rate)
+      def pack_loop_settings(score, subject)
         loop_from = score.loop_from
         return { loop_from: loop_from } unless loop_from.is_a?(DSL::PackNumber)
 
@@ -93,7 +92,7 @@ module VBlank
         return { loop_from: nil, plays_once: true } if IR::StartFile.no_loop?(tick, loop_from.slot.layout.width)
 
         held = [tick, 0].max
-        { loop_from: (held if score.comes_round_to?(held, frame_rate: frame_rate)) }
+        { loop_from: (held if score_laid_out(score).comes_round_to?(held)) }
       end
 
       def pack_notes?(notes)
@@ -197,12 +196,12 @@ module VBlank
       #
       # A song whose length or loop is a number of the pack is made as one +longest+ ticks long that
       # comes round to its start, and keeps where those numbers are (an IR::StartFile::SongLength).
-      def song_reading_notes_at_start(score, frame_rate)
+      def song_reading_notes_at_start(score)
         emptied = score.with(parts: score.parts.map { |part| part.notes.is_a?(DSL::PackNotes) ? part.with(notes: []) : part },
                              length: score.length.is_a?(DSL::PackNumber) ? score.longest : score.length,
                              loop_from: (score.loop_from unless score.loop_from.is_a?(DSL::PackNumber)))
-        song = emptied.to_song(frame_rate: frame_rate)
-        timing = score.frame_timing(frame_rate) # the tempo the start file turns ticks into frames by
+        song = emptied.to_song
+        timing = score.frame_timing # the tempo the start file turns ticks into frames by
         # Only the song's first square part slides (Guardrails::Checks::SlideOffFirstSquare).
         sliding = song.fetch(:voices).index { |voice| IR::Tunes.part_kind(voice) == :square }
         voices = song.fetch(:voices).each_with_index.map do |voice, number|

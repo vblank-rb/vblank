@@ -232,7 +232,7 @@ module VBlank
       # * `scores` - the tunes, as a list or a hash.
       def songs(name, scores)
         turn_sound_on
-        scores = scores_with_pack_notes(scores, "songs :#{name}", frame_rate: ->(score) { song_frame_rate(score) })
+        scores = scores_with_pack_notes(scores, "songs :#{name}")
         keys, members = record_scores(name: name, scores: scores, verb: :songs, entry: "Song") do |key, score|
           refuse_song_keeping_voices!(name, key, score)
           refuse_song_cutting_notes!(name, key, score)
@@ -277,10 +277,11 @@ module VBlank
                              "effect, or remove it from all."
       end
 
-      # On the driver's timer a game's sound effects tick at one rate, since the driver keeps one tempo
-      # count for them all (IR::Tunes.effect_tempo_step), and below the timer's, since the count adds its
-      # step on each wake. So the first effect a game declares sets the rate for every effect after it.
-      private def refuse_effect_off_timer!(effect, score)
+      # On the driver's timer a game's sound effects tick at one tempo that does not change, since the
+      # driver keeps one tempo count for them all (IR::Tunes.effect_tempo_step), and below the timer's rate,
+      # since the count adds its step on each wake. So an effect whose tempo changes is refused, and the
+      # first effect a game declares sets the rate for every effect after it.
+      private def refuse_effect_tempo_on_timer!(effect, score)
         return unless driver_interrupts
 
         rate = score.tick_rate or
@@ -359,7 +360,7 @@ module VBlank
         keys, members = record_scores(name: name, scores: scores, verb: :sound_effects,
                                       entry: "Sound effect") do |key, score|
           refuse_looping_sound_effect!(effect: "Sound effect #{key.inspect} of :#{name}", score: score)
-          refuse_effect_off_timer!("Sound effect #{key.inspect} of :#{name}", score)
+          refuse_effect_tempo_on_timer!("Sound effect #{key.inspect} of :#{name}", score)
           refuse_mixed_note_cutting!("Sound effect #{key.inspect} of :#{name}", score)
         end
         record(Build.sound_effect_list(name, members))
@@ -428,39 +429,42 @@ module VBlank
 
           score = score_under_driver(score, effect: verb == :sound_effects)
           yield key, score if block_given?
-          record_score(member: :"#{name}.#{key}", score: score, frame_rate: song_frame_rate(score), in_ticks: song_in_ticks?(score),
-                       effect: verb == :sound_effects)
+          record_score(member: :"#{name}.#{key}", score: score, effect: verb == :sound_effects)
         end
         @song_lists[name] = members
         [entries.map(&:first), members]
       end
 
-      # +frame_rate+ is the frames a second the Score's ticks are laid out in (Audio::Score#frame_timing),
-      # and +in_ticks+ whether that is one tick a frame. A sound effect on the driver's timer carries how the
-      # driver counts it (Audio::SoundDriver#effect_fields).
-      def record_score(member:, score:, frame_rate:, in_ticks: false, effect: false)
+      # +score+ as a song node, laid out in frames (#score_laid_out), with what it carries of the driver's
+      # timer (#driver_fields): a sound effect's as an effect's.
+      def record_score(member:, score:, effect: false)
         @songs[member] = score
+        laid = score_laid_out(score)
         # A part that reads its notes from the data pack as the game starts keeps its handle until here (PackScores).
         reads_at_start = score.parts.any? { |part| part.notes.is_a?(DSL::PackNotes) }
-        song = reads_at_start ? song_reading_notes_at_start(score, frame_rate) : score.to_song(frame_rate: frame_rate)
-        fields = if driver_interrupts then effect ? @sound_driver.effect_fields(score) : @sound_driver.song_fields
-                 else {}
-                 end
-        record(Build.song(member, **song, **fields, laid_in_ticks: in_ticks))
+        song = reads_at_start ? song_reading_notes_at_start(laid) : laid.to_song
+        record(Build.song(member, **song, **driver_fields(score, effect: effect)))
         member
+      end
+
+      # What +score+'s song node carries of the sound driver's timer, where the game names one: the driver's
+      # habits (Audio::SoundDriver#song_fields, and #effect_fields for a sound effect), and the Score's own
+      # tempo, since it is laid out a tick a frame (Audio::Score#tick_rates).
+      def driver_fields(score, effect:)
+        return {} unless driver_interrupts
+
+        habits = effect ? @sound_driver.effect_fields(score) : @sound_driver.song_fields
+        habits.merge(laid_in_ticks: true, tick_rate: score.tick_rate, tick_rates: score.tick_rates)
       end
 
       # The timer the game's sound driver wakes on (`sound_driver interrupts_per_second:`), or nil for none.
       def driver_interrupts = @sound_driver&.interrupts_per_second
 
-      # The frames a second a Score is laid out in: one tick a frame where the game names its driver's
-      # timer, since the driver walks every song and effect a tick each time its tempo count comes round
-      # on its wakes (IR::Tunes.song_wake_step), and the round Audio::Score::FRAME_RATE elsewhere, or for
-      # a song whose tempo changes.
-      def song_frame_rate(score) = song_in_ticks?(score) ? score.tick_rate : VBlank::Audio::Score::FRAME_RATE
-
-      # Whether a Score is laid out in its own ticks (#song_frame_rate).
-      def song_in_ticks?(score) = !driver_interrupts.nil? && !score.tick_rate.nil?
+      # +score+ as its notes are laid out in frames: as written, at Audio::Score::FRAME_RATE, or a tick a
+      # frame where the game names its driver's timer (Audio::Score#one_tick_a_frame), since the driver walks
+      # every song and effect a tick each time its tempo count comes round on its wakes
+      # (IR::Tunes.song_wake_steps).
+      def score_laid_out(score) = driver_interrupts ? score.one_tick_a_frame : score
 
       # +score+ with the sound driver's settings for its notes (Audio::SoundDriver#effect_settings,
       # #song_settings), where the game describes one.

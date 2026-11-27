@@ -40,9 +40,10 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
   divider of 0x60 is 83 and a third). The game's sound program then wakes on that timer and at nothing else, its
   wakes on a grid of exact moments from the first frame shown (on the Super Nintendo the timer runs off the sound
   unit's 32040 a second, not the 32000 named, so it wakes that much faster). Songs and sound effects both walk on
-  those wakes: every Score of one tempo is laid out in its own ticks, and each wake adds each tempo to a count, a
+  those wakes: every Score is laid out in its own ticks, and each wake adds each tempo to a count, a
   tick where the count comes round, so a song's note and an effect's due on one tick sound on one wake however long
-  the game runs. A `song` block, or a Score whose tempo changes, walks a frame a tick, sixty times a second. A sound
+  the game runs. A Score whose tempo changes walks each stretch at that stretch's tempo, and a `song` block walks a frame a tick,
+  sixty times a second. A sound
   effect's tempo is one for every effect of the game and below the wake rate, or the build says so, and an effect
   whose tempo changes is refused. `effects_tempo:` is `:own` (the effects at their Scores' tempo) or `:song` (every
   effect at the tempo of the song playing, and not at all while none plays); `tick_count_at_song_start:` is where a
