@@ -341,6 +341,31 @@ class TestSNESCheckedRun < Minitest::Test
     assert_equal [*1..60, :end], run.moments.map(&:frame)
   end
 
+  # The same game with no beep plays its song on the sound unit's program, where a pass ending in the
+  # blank publishes its requests after that blank's mark has gone (Runtime::SoundProgram).
+  private def passes_ending_in_the_blank_on_the_sound_program
+    program_of do
+      screen :bitmap
+      enable_sound
+      song(:tune) { voice(:lead) { 64.times { note :C4, :eighth; note :E4, :sixteenth } } }
+      play_song :tune
+      work = var :work, 0
+      size = var :size, 0
+      game_loop do
+        size = (size + 13) % 700
+        repeat(size + 100) { work += 1 }
+      end
+    end
+  end
+
+  def test_every_pass_is_checked_where_passes_end_in_the_blank_on_the_sound_program
+    program = passes_ending_in_the_blank_on_the_sound_program
+    run = SNES::CheckedRun.new.run(program, frames: 60)
+
+    assert SNES::Lowering::Sound.sound_program?(program)
+    assert_equal [*1..60, :end], run.moments.map(&:frame)
+  end
+
   def test_the_headless_run_names_each_pass_by_the_cartridges_count_and_the_passes_it_missed
     run = SNES::HeadlessRun.new.run(passes_ending_in_the_blank, frames: 60)
 

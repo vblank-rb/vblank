@@ -30,6 +30,7 @@ module VBlank
 
           def further_difference(program, before)
             difference = self.class.sounds_difference(@interpreter_sounds, audio_played)
+            difference ||= unfinished_wakes_difference
             difference ||= dsp_difference(strikes: !IR::Tunes.effect_clock_step(program, program.described_console).nil?)
             difference || (self.class.save_difference(before, @save) if SaveLayout.named_by?(program))
           end
@@ -89,6 +90,17 @@ module VBlank
               return "the wait at the end of pass #{i + 1}: the sound unit's DSP registers: #{wrong.join(', ')}"
             end
             nil
+          end
+
+          # A run built to sleep at the end of every pass finds the sound program done with every wake
+          # marked, so its DSP registers are held to the log at each pass. A pass that found it part way
+          # through one would leave the registers there unchecked (HeadlessRun#read_sounds_of_program),
+          # so it fails the run.
+          def unfinished_wakes_difference
+            return if unfinished_wakes.zero?
+
+            "the sound unit was part way through a wake at the end of #{unfinished_wakes} passes, so its DSP " \
+              "registers could not be held to the sound log there"
           end
 
           # Why KON, where it is not held to the log's last key-on (#dsp_difference), still holds nothing the game

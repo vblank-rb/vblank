@@ -32,23 +32,24 @@ module VBlank
           #
           # ### What is logged, for a reader
           #
-          # The program writes what it played into a ring of its own (LOG_AT), an entry of four bytes:
-          # the low byte of its count of wakes, then what, its row and its level. What is a part's number
+          # The program writes what it played into a ring of its own (LOG_AT), an entry of five bytes:
+          # its count of wakes, two bytes, then what, its row and its level. The whole count, not its low
+          # byte: a reader puts an entry after a long silence by it, and a byte would wrap in four seconds. What is a part's number
           # for a note (NOTE_HIGH_ROW set for a row past 255), the part's number and RESTED for a rest,
           # STARTED for a song started (the row is its number) and STOPPED for one silenced. The
           # console's own sound log (Sound's rt_sound_log) keeps beside each entry how many marks had
           # gone (LOG_MARKS), and beside each pass's count the marks at its end (MARKS_BY_PASS), so a
           # reader puts the two logs in the interpreter's order (HeadlessRun#merged_sound_entries).
           module SoundProgram
-            WANTED = "rt spc wanted" # The song the pass asked for, by its number; nought for none
-            STOPS = "rt spc stops" # Stops asked for, counted
-            STOPS_PUBLISHED = "rt spc stops published"
-            PUBLISHED = "rt spc published" # What the next blank's mark sends
-            MARKS = "rt spc marks" # Marks sent, counted
-            BUSY = "rt spc busy" # 1 while a command of the game's is set out in the mailboxes
-            OWED = "rt spc owed" # 1 where a blank came while BUSY, its mark not sent yet
-            LOG_MARKS = "rt spc log marks"
-            MARKS_BY_PASS = "rt spc marks by pass"
+            WANTED = "rt spc wanted"                   # The song the pass asked for, by its number; nought for none
+            STOPS = "rt spc stops"                     # Stops asked for, counted
+            STOPS_PUBLISHED = "rt spc stops published" # The stops counted as last published
+            PUBLISHED = "rt spc published"             # What the next blank's mark sends
+            MARKS = "rt spc marks"                     # Marks sent, counted
+            BUSY = "rt spc busy"                       # 1 while a command of the game's is set out in the mailboxes
+            OWED = "rt spc owed"                       # Blanks that came while BUSY, their marks not sent yet
+            LOG_MARKS = "rt spc log marks"             # Marks sent as each sound log entry was written
+            MARKS_BY_PASS = "rt spc marks by pass"     # Marks sent as each pass's wait ended
 
             # The command the blank's mark is, beside Sound's.
             FRAME_MARK = 15
@@ -84,7 +85,7 @@ module VBlank
             # The program's log, the last LOG_ENTRIES of it, below the end of what is sent
             # (Sound::MEMORY_END), so nothing sent there is written over.
             LOG_ENTRIES = 128
-            ENTRY_BYTES = 4
+            ENTRY_BYTES = 5
             LOG_AT = Sound::MEMORY_END - (LOG_ENTRIES * ENTRY_BYTES)
 
             NOTE_HIGH_ROW = 0x20
@@ -186,6 +187,11 @@ module VBlank
             # Around a command of the game's (Sound#emit_write), the mailboxes held from the blank's
             # interrupt: BUSY set before it, and after it every mark a blank left OWED sent, until none
             # is, BUSY clear and looked at once more (a blank between the two sends its own).
+            #
+            # Each mark sent takes one off OWED with a single DEC, which the interrupt cannot come
+            # inside: a blank coming while the mark goes out adds its own to OWED, and the loop sends
+            # that too. Clearing OWED instead would lose a mark the interrupt added between the read
+            # and the clear, and the sound unit would stay a frame behind from then on.
             def emit_busy(asm, memory)
               asm.inc(asm.abs(memory[BUSY]))
             end
@@ -195,8 +201,8 @@ module VBlank
               asm.label("rt_spc_free_owed")
               asm.lda(at.call(OWED))
               asm.beq("rt_spc_free")
-              asm.stz(at.call(OWED))
               emit_mark_sent(asm, memory, "rt_spc_owed_mark")
+              asm.dec(at.call(OWED))
               asm.bra("rt_spc_free_owed")
               asm.label("rt_spc_free")
               asm.stz(at.call(BUSY))
@@ -530,6 +536,9 @@ module VBlank
                 movw direct(LOG_PLACE), :ya
                 mov :y, imm(0)
                 mov :a, direct(WAKES)
+                mov direct_ind_y(LOG_PLACE), :a
+                inc :y
+                mov :a, direct(WAKES + 1)
                 mov direct_ind_y(LOG_PLACE), :a
                 inc :y
                 mov :a, direct(LOG_WHAT)

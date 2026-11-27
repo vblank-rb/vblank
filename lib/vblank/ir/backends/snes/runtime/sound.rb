@@ -313,6 +313,8 @@ module VBlank
                                  scene_bytes: [])
               end
 
+              raise ArgumentError, "songs on the sound program with recordings loaded by scene" if songs
+
               laid = Samples.image_with_scenes(table_at, waves, recordings, scenes.map(&:count))
               refuse_shared_sounds_too_big!(table_at, laid.bytes.size) if table_at + laid.bytes.size > MEMORY_END
               groups = laid.scene_bytes.map { |bytes| bytes + Array.new(-bytes.size % 3, 0) }
@@ -335,12 +337,12 @@ module VBlank
                             "it starts, and only one at a time must fit."
             end
 
-            # A game whose songs and effects go into the sound memory beside its program and its recordings
+            # A game whose songs go into the sound memory beside its program and its recordings
             # (#image's +songs+), and do not fit there: each part's size, +program+ bytes counted from
             # DRIVER_AT to the page the recordings start on.
             def refuse_songs_too_big!(program, recordings, songs)
               raise TooBig, "This game's sound does not fit in the Super Nintendo's sound memory. The sound program " \
-                            "uses #{program} bytes. The recordings use #{recordings} bytes. The songs and sound effects " \
+                            "uses #{program} bytes. The recordings use #{recordings} bytes. The songs " \
                             "use #{songs} bytes. The total is #{program + recordings + songs} bytes, but the sound memory has " \
                             "room for #{SoundProgram::LOG_AT - DRIVER_AT} bytes. To fix this, make the songs shorter or use fewer songs. " \
                             "You can also use shorter recordings."
