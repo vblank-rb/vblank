@@ -318,6 +318,18 @@ class TestCheckedRun < Minitest::Test
     OneWakeLate.new(built: game.(first)).run(game.(first), frames: 20)
   end
 
+  # A first wake one unit of the wake clock late (IR::SoundTimeline#wake_clock, 1/89 of a cycle here) moves
+  # every wake by that unit and no request to another wake, so the log is the same entry for entry: only
+  # the moments the runtime gives its entries differ (RunComparison#timed_sounds_difference).
+  def test_a_runtime_whose_timer_wakes_one_unit_late_disagrees_on_the_moments
+    first = Rational(357_366 * 89 + 22_909_088, 89 * 21_477_270)
+    late = first + Rational(1, 89 * 21_477_270)
+    game = ->(at) { SoundMomentsGame.program(driver: { interrupts_per_second: SoundMomentsGame::WAKES, first_wake_at: at }, song_on: { 0 => nil }) }
+
+    error = assert_raises(CheckedRun::Disagreement) { OneWakeLate.new(built: game.(late)).run(game.(first), frames: 20) }
+    assert_match(/sound log in moment order/, error.message)
+  end
+
   def test_the_first_sound_at_another_moment_is_named
     timed = VBlank::IR::Backends::Reference::TimedSound
     wake = VBlank::IR::Backends::Reference::Wake
