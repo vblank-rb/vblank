@@ -57,7 +57,8 @@ module VBlank
           # where a song's start sets the effects' tempo count, or nil (IR::Tunes.effect_count_at_song_start), and
           # +tune_tempo_steps+ what the count adds while each song plays, or nil (IR::Tunes.tune_tempo_steps).
           # +driver_habits+ are the sound driver's habits that put the effects on its wakes, or nil
-          # (DriverWakes::Habits).
+          # (DriverWakes::Habits). +sound_program+ plays the songs on the sound unit (SoundProgram), and
+          # +songs+ is then false: the console carries no player of its own.
           Carries = Data.define(:collides,:board, :painted, :saves, :sound, :songs, :follows_level, :effects, :samples, :recording_voices,
                                 :holds_music, :wobbles, :steps_shapes, :swells, :slides, :sides, :status_bar, :row_held,
                                 :alone_flag_in_line_table, :held_hides_sprites, :bends, :scene_bends, :tile_runs, :straight_tile_runs, :held_runs, :changing_colors,
@@ -66,7 +67,7 @@ module VBlank
                                 :paint_turns, :third_layer, :chip_envelopes, :mosaic, :recorded_pans, :shown_band,
                                 :doubled, :boxes, :sprites_over_picture, :effect_clock_step, :effect_tempo_step,
                                 :effects_cut_notes, :note_fades, :effect_count_at_song_start, :tune_tempo_steps,
-                                :driver_habits) do
+                                :driver_habits, :sound_program) do
             # What +program+ needs on +board+. The rest are what the build chose: +screen_colors+ and
             # +sprite_colors+ bring colours in by scene, +sprite_tiles+ and +background_tiles+ tiles.
             # +handover+ is what each of its scenes hands the next (SceneHandover) and +stacking+ how
@@ -75,7 +76,8 @@ module VBlank
             def self.of(program, board:, screen_colors:, sprite_colors:, sprite_tiles:, background_tiles:,
                         handover: IR::SceneHandover.of(program), stacking: Stacking.picture(program), row_bends: RowBends.new(program))
               picture = Lowering::Picture
-              songs = Lowering::Sound.songs?(program)
+              sound_program = Lowering::Sound.sound_program?(program, chip: board.name == :super_fx)
+              songs = Lowering::Sound.songs?(program) && !sound_program # the console's player (Music)
               backdrops = picture.scene_backdrops?(program, handover)
               walks_areas = picture.walks_areas?(program) # an area's tiles and colours come in as the scene's do
               new(board: board, painted: Lowering::Paint.painted?(program), collides: Lowering::Collision.pixels_overlap_named?(program),
@@ -113,7 +115,7 @@ module VBlank
                   note_fades: program.walk.any? { |node| node.kind == :song && node.note_fade_out },
                   effect_count_at_song_start: IR::Tunes.effect_count_at_song_start(program),
                   tune_tempo_steps: IR::Tunes.tune_tempo_steps(program),
-                  driver_habits: DriverWakes::Habits.named_in(program))
+                  driver_habits: DriverWakes::Habits.named_in(program), sound_program: sound_program)
             end
 
             # A Super FX on the board (Chip).

@@ -190,12 +190,21 @@ module VBlank
           def kit = Console.for(:snes)
 
           # The Super Nintendo's player keeps the interpreter's fields (CartridgeHeadlessRun#song_taken_up).
-          def next_song_number = song_taken_up(Runtime::Music)
+          def next_song_number
+            return half(runtime_place(Runtime::SoundProgram::WANTED)) if sound_program?
+
+            song_taken_up(Runtime::Music)
+          end
 
           def start_run(program)
             @near = HeadlessRun.near_pictures?(program)
             @pixel_size = program.described_console.pixel_size
             @logged_entries = []
+            @cpu_entries = [] # in a game on the sound program, the console's entries, each with its marks
+            @spc_entries = [] # ...and the sound program's, each with its wake
+            @spc_read = 0
+            @spc_wake = 0
+            @spc_song = nil
             @sounds = 0
             @audio = []
             @audio_handed = 0
@@ -312,8 +321,14 @@ module VBlank
             @vars = variables
             @lists = lists
             @screen = picture
-            @sounds = frame == :end || !sound? ? sounds : logged_by_pass(frame)
-            read_sound_entries(@sounds) if sound?
+            if sound_program? && frame != :end
+              logged = logged_by_pass(frame)
+              read_sound_entries(logged)
+              @sounds = merged_count(logged, marks_by_pass(frame))
+            else
+              @sounds = frame == :end || !sound? ? sounds : logged_by_pass(frame)
+              read_sound_entries(@sounds) if sound? && !sound_program?
+            end
             @apu_ram = @core.apu_ram if frame == :end && sound?
             @sounding = recordings_at(frame)
             @drops = drops_now
@@ -332,12 +347,38 @@ module VBlank
 
             logged = half(runtime_place(Runtime::Sound::LOGGED))
             read_sound_entries(logged)
+            return read_sounds_of_program(logged) if sound_program?
+
             unless sound_writes_waiting?
               @dsp_reads << [logged, dsp_registers_after_strikes]
               @listed_key_ons_each_read << (@places.runtime.key?(Runtime::Strikes::FROM_SENT) ? Runtime::Strikes.key_ons_listed(@core.apu_ram) : [])
             end
             logged
           end
+
+          # #read_sounds in a game whose songs play on the sound unit (Runtime::SoundProgram): the
+          # console's +logged+ entries and the program's from every wake it has finished, its
+          # registers held to them only when it has finished every wake marked.
+          def read_sounds_of_program(logged)
+            done = spc_word(Runtime::SoundProgram::WAKES_DONE)
+            count = merged_count(logged, done)
+            @dsp_reads << [count, @core.dsp_registers] if done == half(runtime_place(Runtime::SoundProgram::MARKS))
+            count
+          end
+
+          def sound_program? = @places.runtime.key?(Runtime::SoundProgram::MARKS)
+
+          # A word of the sound unit's memory.
+          def spc_word(at, ram = @core.apu_ram) = ram.getbyte(at) | (ram.getbyte(at + 1) << 8)
+
+          # How many marks had gone as pass +pass+'s wait ended (Runtime::SoundProgram::MARKS_BY_PASS).
+          def marks_by_pass(pass)
+            half(runtime_place(Runtime::SoundProgram::MARKS_BY_PASS) + ((pass % Runtime::Frame::STEPS_KEPT) * 2))
+          end
+
+          # The entries of the merged log (#merged_sound_entries) as far as the console's +logged+ and
+          # the program's wakes up to +wake+.
+          def merged_count(logged, wake) = logged + @spc_entries.count { |at, _| at <= wake }
 
           def sound? = @places.runtime.key?(Runtime::Sound::LOGGED)
 
@@ -423,7 +464,12 @@ module VBlank
 
           # Whether the cartridge has kept that count for +pass+ yet: its slot carries the pass's
           # number. True for a game that makes no sound.
-          def sounds_counted?(pass) = !sound? || half(logged_slot(pass)) == (pass & 0xFFFF)
+          def sounds_counted?(pass)
+            return true unless sound?
+            return false unless half(logged_slot(pass)) == (pass & 0xFFFF)
+
+            !sound_program? || spc_word(Runtime::SoundProgram::WAKES_DONE) >= marks_by_pass(pass)
+          end
 
           def logged_slot(pass)
             runtime_place(Runtime::Sound::LOGGED_BY_PASS) +
@@ -438,9 +484,77 @@ module VBlank
             end
 
             ring = runtime_place(Runtime::Sound::LOG)
+            return read_program_entries(logged, ring) if sound_program?
+
             (@logged_entries.size...logged).each do |count|
               @logged_entries << @places.sound_entries.fetch(half(ring + ((count % Runtime::Sound::LOG_LENGTH) * 2)))
             end
+          end
+
+          # #read_sound_entries in a game whose songs play on the sound unit: the console's entries
+          # each with how many marks had gone (Runtime::SoundProgram::LOG_MARKS), then the program's
+          # own (#read_spc_entries), and the two merged.
+          def read_program_entries(logged, ring)
+            marks = runtime_place(Runtime::SoundProgram::LOG_MARKS)
+            (@cpu_entries.size...logged).each do |count|
+              at = (count % Runtime::Sound::LOG_LENGTH) * 2
+              @cpu_entries << [@places.sound_entries.fetch(half(ring + at)), half(marks + at)]
+            end
+            read_spc_entries
+            @logged_entries = merged_sound_entries
+          end
+
+          # The sound program's log read on from where it was last read, in the cartridge's words, each
+          # with the wake that wrote it (Runtime::SoundProgram, "What is logged, for a reader").
+          def read_spc_entries
+            program = Runtime::SoundProgram
+            ram = @core.apu_ram
+            logged = spc_word(program::LOGGED, ram)
+            if logged - @spc_read > program::LOG_ENTRIES
+              raise CannotAnswer, "the Super Nintendo's sound program logged more than #{program::LOG_ENTRIES} sounds " \
+                                  "between two reads, more than its log holds"
+            end
+
+            (@spc_read...logged).each do |count|
+              at = program::LOG_AT + ((count % program::LOG_ENTRIES) * program::ENTRY_BYTES)
+              low, what, row, level = (0...4).map { |plus| ram.getbyte(at + plus) }
+              @spc_wake += (low - @spc_wake) & 0xFF
+              @spc_entries.concat(spc_entry_words(what, row, level).map { |entry| [@spc_wake, entry] })
+            end
+            @spc_read = logged
+          end
+
+          # One entry of the program's log as the cartridge's sound log words it: a song taken up says
+          # nothing, a song silenced is its [:stop_music, name], and a part's note or rest is the
+          # interpreter's [:note ...] and [:voice ...] (Reference::Player#play_song_frame).
+          def spc_entry_words(what, row, level)
+            program = Runtime::SoundProgram
+            songs = IR::Tunes.declared_songs(@rom.built.source_program)
+            case what
+            when program::STARTED
+              @spc_song = songs.fetch(row - 1).name
+              []
+            when program::STOPPED then [[:stop_music, songs.fetch(row - 1).name]]
+            else
+              @spc_rows ||= CompactSongs.of(@rom.built.source_program).rows
+              high = what & program::NOTE_HIGH_ROW == 0 ? 0 : 0x100
+              frequency = (what & program::RESTED).zero? ? @spc_rows.fetch(row | high).last : 0
+              channel = (what & 0x1F) + 1
+              [[:note, @spc_song, frequency],
+               IR::Tunes.voice_entry(channel, @spc_song, frequency, level / DSPWrites::VOLUME_STEP)]
+            end
+          end
+
+          # The console's entries and the program's in the interpreter's order: an entry the console
+          # logged with m marks gone comes after every wake up to the m-th, and before the rest.
+          def merged_sound_entries
+            merged = []
+            waiting = @spc_entries.dup
+            @cpu_entries.each do |entry, marks|
+              merged << waiting.shift.last while waiting.first && waiting.first.first <= marks
+              merged << entry
+            end
+            merged.concat(waiting.map(&:last))
           end
 
           def in_interpreter_words(entries) = entries.map { |entry| Music.interpreter_entry(entry) }

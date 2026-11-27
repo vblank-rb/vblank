@@ -53,8 +53,11 @@ module VBlank
             #
             # Covered now: songs of square parts, at most two (DSPWrites::SQUARE_VOICES), each note a
             # pitch and a volume and nothing more, that come round at their end, started with
-            # `play_song` at the end of the pass and stopped with `stop_music`; and `enable_sound`.
-            def self.sound_program?(program)
+            # `play_song` at the end of the pass and stopped with `stop_music`; and `enable_sound`. Not on a
+            # board with a Super FX (+chip+), whose copy of the blank's interrupt in work RAM sends no mark.
+            def self.sound_program?(program, chip: false)
+              return false if chip
+
               nodes = program.walk.to_a
               return false unless nodes.any? { |node| node.kind == :play_song }
 
@@ -80,7 +83,10 @@ module VBlank
               song.voices.all? do |part|
                 IR::Tunes.part_kind(part) == :square &&
                   [part.fade, part.slide, part.vibrato, part.pan, part.duties, part.chip_envelope, part.from_file].all?(&:nil?) &&
-                  part.events.all? { |event| event.drop(VBlank::Audio::Music::Part::FADE_SLOT).compact.empty? && event[2].nil? && event[4].nil? }
+                  part.events.all? do |event|
+                    event.drop(VBlank::Audio::Music::Part::FADE_SLOT).compact.empty? && event[2].nil? && event[4].nil? &&
+                      (event[1].zero? || (event[3] || part.volume).positive?) # a note at nought is the console's rest
+                  end
               end
             end
 
@@ -207,7 +213,7 @@ module VBlank
 
             # The game's songs as the sound unit's own program reads them (CompactSongs), for a game whose
             # songs play there (Sound.sound_program?); nil for any other.
-            def compact_songs = (CompactSongs.of(@program) if Sound.sound_program?(@program))
+            def compact_songs = (CompactSongs.of(@program) if sound_program?)
 
             # What the DSP writes for this game's sound-log entries are worked out with.
             def sound_voicing = DSPWrites::Voicing.new(waves: @sound_waves, parts: @music.parts, effects: @music.effect_names)
@@ -598,6 +604,7 @@ module VBlank
             # Reference#exec_play_song: the tune named, from the next frame or from here.
             def emit_play_song(node)
               tune = Build.int(@music.number(node.name))
+              return runtime_call("rt_spc_play", [tune]) if sound_program?
               return runtime_call("rt_music_play_at_row", [tune, row_share(node)]) if node.sent_after_rows
 
               routine = node.this_frame ? "rt_music_play_now" : "rt_music_play"
@@ -608,7 +615,13 @@ module VBlank
             # of a wake of the sound driver, worked out here (IR::Tunes.request_row_share; Runtime::DriverWakes).
             def row_share(node) = Build.int(IR::Tunes.request_row_share(@program, node.sent_after_rows))
 
-            def emit_stop_music(_node) = runtime_call("rt_music_stop", [])
+            def emit_stop_music(_node) = runtime_call(sound_program? ? "rt_spc_stop" : "rt_music_stop", [])
+
+            # Whether this game's songs play on the sound unit (Sound.sound_program?).
+            def sound_program?
+              @sound_program = Sound.sound_program?(@program, chip: @chip) if @sound_program.nil?
+              @sound_program
+            end
             def emit_hold_music(node) = runtime_call(node.held ? "rt_music_hold_tune" : "rt_music_release_tune", [])
 
             # Reference#exec_play_from_list: the song at the place the game works out, of the list.

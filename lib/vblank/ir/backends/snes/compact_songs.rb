@@ -54,14 +54,16 @@ module VBlank
           MOST_ROWS = ROW_LIMIT + 0x100
 
           # What one event plays: the pitch register and the source number (one row of the pitch
-          # table), the volume register's level, and the two sides' levels where they differ; nil
-          # for a rest. +sides+ is nil for both at +level+.
-          Sound = Data.define(:pitch, :source, :level, :sides) do
-            def initialize(pitch:, source:, level:, sides: nil) = super
-            def row = [pitch, source]
+          # table, with the +frequency+ the interpreter's log names the note by), the volume register's
+          # level, and the two sides' levels where they differ; no pitch for a rest. +sides+ is nil for
+          # both at +level+. A rest's level is the volume its part logs it at, which the sound unit's
+          # program keeps for its log (Runtime::SoundProgram) and writes nowhere.
+          Sound = Data.define(:pitch, :source, :level, :sides, :frequency) do
+            def initialize(pitch:, source:, level:, sides: nil, frequency: nil) = super
+            def row = [pitch, source, frequency]
           end
 
-          # A rest's level: the volume register is left alone.
+          # A rest with no level of its own.
           RESTING = Sound.new(pitch: nil, source: nil, level: nil)
 
           # One part's stream, the song's +channel+ (Reference::Player#console_channel) for it.
@@ -81,15 +83,15 @@ module VBlank
 
           # A square note as the voice plays it (DSPWrites.song_note): the recording of the part's width
           # on the wave length the pitch needs, and eight steps of the volume register a step of the
-          # note's volume. A note at volume nought sounds nothing: it is a rest's key-off.
+          # note's volume. A rest keeps its volume for the log.
           def self.square_sound(part, event)
             frequency = event[1]
-            volume = event[3] || part.volume
-            return RESTING unless frequency.positive? && volume.positive?
+            level = (event[3] || part.volume) * DSPWrites::VOLUME_STEP
+            return Sound.new(pitch: nil, source: nil, level: level) unless frequency.positive?
 
             wave = DSPWrites.wave_for(frequency)
             Sound.new(pitch: DSPWrites.pitch_for(frequency, wave), source: Samples.source(part.duty, wave),
-                      level: volume * DSPWrites::VOLUME_STEP)
+                      level: level, frequency: frequency)
           end
 
           # The pitch table's rows, in the order their numbers name them.
@@ -116,13 +118,16 @@ module VBlank
               heads.push(at & 0xFF, at >> 8)
               at += 1 + (parts.size * 3)
             end
-            rows = @rows.keys.flat_map { |pitch, source| [pitch & 0xFF, pitch >> 8, source] }
+            rows = @rows.keys.flat_map { |pitch, source, _| [pitch & 0xFF, pitch >> 8, source] }
             [@songs.size, *heads, *rows, *part_tables, *streams].tap do |laid|
               next if origin + laid.size <= 0x10000
 
               raise ArgumentError, "the songs run past the end of the sound unit's memory"
             end
           end
+
+          # Where the pitch table is, laid out from +origin+.
+          def rows_at(origin) = origin + 1 + (@songs.size * 2)
 
           # How many bytes the songs take, wherever they are laid out.
           def size = 1 + (@songs.size * 2) + (@rows.size * 3) + @parts.sum { |parts| 1 + parts.sum { |part| 3 + part.stream.size } }
