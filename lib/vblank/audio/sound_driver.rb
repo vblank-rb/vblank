@@ -75,19 +75,25 @@ module VBlank
         { cuts_own_notes: cuts_own_notes || score.cuts_own_notes, note_fade_out: score.note_fade_out || note_fade_out }
       end
 
-      # What a sound effect's song node carries of the driver's timer, for a Score of one tempo: its tick
-      # rate (+timer_rate+), and how the driver counts (IR::Tunes), with what every song carries.
-      def effect_fields(score)
-        song_fields.merge(timer_rate: score.tick_rate, on_tune_tempo: effects_tempo == :song,
-                          tick_count_at_song_start: tick_count_at_song_start && Rational(tick_count_at_song_start),
-                          starts_on_tick: starts_on_tick?, silent_music_stops_ticks: silent_music_stops_ticks)
-      end
+      # What a sound effect's song node carries of the driver's timer: its tick rate (+timer_rate+), with
+      # what every song node carries.
+      def effect_fields(score) = song_fields.merge(timer_rate: score.tick_rate)
 
-      # ...and what every song node carries of it, so a game with songs and no effects wakes on the timer
-      # too: the wakes (+interrupt_rate+), the first one, and which requests a wake hears.
+      # What every song node carries of the driver's timer, so a game of songs and no effects keeps every
+      # habit too: the wakes (+interrupt_rate+), the first one, how the driver counts (IR::Tunes), and which
+      # requests a wake hears.
+      #--
+      # The settings are the driver's, one for the game, and every song node carries them, found again by
+      # walking the program (IR::Tunes.effect_interrupt_rate and its neighbours). They are not on the
+      # program node itself because every console's lowering reads them from the song nodes through those
+      # helpers, and each console's slice of the sound program's own clock rewrites how its lowering reads
+      # them: moving them is a change to every lowering at once, so it waits for those slices.
+      #++
       def song_fields
         { interrupt_rate: Rational(interrupts_per_second), first_wake_at: first_wake_at && Rational(first_wake_at),
-          keeps_last_request: keeps_last_request }
+          keeps_last_request: keeps_last_request, on_tune_tempo: effects_tempo == :song,
+          tick_count_at_song_start: tick_count_at_song_start && Rational(tick_count_at_song_start),
+          starts_on_tick: starts_on_tick?, silent_music_stops_ticks: silent_music_stops_ticks }
       end
 
       # ...and of a song's: how its notes fade, and whether a voice an effect sounded on stays silent for it.
