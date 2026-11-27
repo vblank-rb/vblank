@@ -16,8 +16,8 @@ module VBlank
           # +board+ is the cartridge's (Cartridge::SNESROM::BOARDS). +painted+ is a screen painted
           # rather than drawn from tiles (Paint). +saves+ is how many bytes of save memory it reaches
           # (IR::SaveLayout.memory_of), nil where it reaches none. +sound+ makes sound,
-          # +songs+ has songs, whose player (Music) follows the music volume with +follows_level+ and
-          # shares the voices with +effects+ sound effects; +samples+ plays its own recordings, on
+          # +songs+ has songs, whose player (Music, or the sound unit's SoundProgram) follows the music
+          # volume with +follows_level+, and the console's player shares the voices with +effects+ sound effects; +samples+ plays its own recordings, on
           # +recording_voices+. +holds_music+, +wobbles+, +steps_shapes+, +swells+, +slides+ and +sides+
           # are the parts of the player its songs use. +status_bar+ has a status bar (Picture's
           # rt_bar_place), on the third layer with +third_layer+ (a screen shows it beside two other
@@ -82,7 +82,7 @@ module VBlank
               walks_areas = picture.walks_areas?(program) # an area's tiles and colours come in as the scene's do
               new(board: board, painted: Lowering::Paint.painted?(program), collides: Lowering::Collision.pixels_overlap_named?(program),
                   saves: (SaveLayout.memory_of(program).size if SaveLayout.named_by?(program)),
-                  sound: Lowering::Sound.sounds?(program), songs: songs, follows_level: songs && SNES::Music.follows_level?(program),
+                  sound: Lowering::Sound.sounds?(program), songs: songs, follows_level: (songs || sound_program) && SNES::Music.follows_level?(program),
                   effects: IR::Tunes.effects(program).uniq.size, samples: Lowering::Sound.samples?(program),
                   recording_voices: SNES::Music.recording_voices(program), holds_music: Lowering::Sound.holds_music?(program),
                   wobbles: SNES::Music.wobbles?(program), steps_shapes: SNES::Music.steps_shapes?(program),

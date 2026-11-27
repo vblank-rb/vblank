@@ -19,6 +19,12 @@ module VBlank
         #   the pitch table: [pitch low, pitch high, source] a row, each sound once
         #   each song's part table: [part count], then a row a part: [stream address, two bytes][channel]
         #   each part's stream
+        #   in a game that sets the music volume, each loudness table, once each
+        #
+        # In a game that sets the music volume, a part's row goes on: [the volume its wave or noise
+        # notes are written at][its loudness table's address, two bytes]. A loudness table is sixteen
+        # bytes, what a note at each volume from 0 to 15 writes (#loudness_table): a square or noise
+        # part's volume registers, or the wave part's source, its waveform recorded at that loudness.
         #
         # A stream starts with how many frames to wait before its first event. Then each event is one
         # of these, and the wait after it:
@@ -77,8 +83,19 @@ module VBlank
           # A rest with no level of its own.
           RESTING = EventSound.new(pitch: nil, source: nil, level: nil)
 
-          # One part's stream, the song's +channel+ (Reference::Player#console_channel) for it.
-          Part = Data.define(:channel, :stream, :loop_at)
+          # One part's stream, the song's +channel+ (Reference::Player#console_channel) for it, and in a
+          # game that sets the music volume the volume its wave or noise notes are written at and its
+          # loudness table's number (+own_volume+, +table+).
+          Part = Data.define(:channel, :stream, :loop_at, :own_volume, :table) do
+            def initialize(channel:, stream:, loop_at:, own_volume: nil, table: nil) = super
+          end
+
+          # A part's row in its song's part table: without the music volume, and with it.
+          PART_ROW_BYTES = 3
+          LEVEL_PART_ROW_BYTES = 6
+
+          # What a loudness table holds: a note at each volume from nought to this.
+          LOUDNESS_STEPS = 16
 
           # The volume register's level and the two sides' levels a stream last set, each :unknown at
           # the way back, which the part's last event reaches too.
@@ -87,15 +104,43 @@ module VBlank
           # +songs+ are song nodes in the order the player numbers them. +sound_of+ is handed a part and
           # an event of it, and gives the event's EventSound: by default #part_sound's, with +waves+ the
           # game's wave voice's waveforms in the order its build recorded them (DSPWrites::Voicing).
-          def initialize(songs, waves: [], &sound_of)
+          # +follows_level+ for a game that sets the music volume, whose parts' rows carry their
+          # loudness tables.
+          def initialize(songs, waves: [], follows_level: false, &sound_of)
             @songs = songs
+            @waves = waves
+            @follows_level = follows_level
             @sound_of = sound_of || ->(part, event) { CompactSongs.part_sound(part, event, waves) }
             @rows = {}
+            @tables = {}
             @parts = songs.map { |song| encode_song(song) }
           end
 
+          # Whether the parts' rows carry loudness tables, for a game that sets the music volume.
+          def follows_level? = @follows_level
+
           # The songs of +program+, in the order IR::Tunes.declared_songs numbers them.
-          def self.of(program, waves: [], &) = new(IR::Tunes.declared_songs(program), waves: waves, &)
+          def self.of(program, waves: [], &)
+            new(IR::Tunes.declared_songs(program), waves: waves, follows_level: SNES::Music.follows_level?(program), &)
+          end
+
+          # What a note of +part+ (of +kind+) at each volume from 0 to 15 writes, as the music volume
+          # reaches it (DSPWrites.loudness_at): a square or noise part's volume registers, the noise
+          # generator's scaled for its swing; the wave part's source, its waveform at that volume.
+          def self.loudness_table(part, kind, waves)
+            (0...LOUDNESS_STEPS).map do |volume|
+              level = volume * DSPWrites::VOLUME_STEP
+              case kind
+              when :square then level
+              when :noise then part.metallic ? level : (level * DSPWrites::HISS_SCALE).round
+              when :wave
+                steps = DSPWrites.wave_steps({ shape: part.wave, volume: volume })
+                index = waves.index(steps) or raise ArgumentError, "the waveform #{steps.inspect} was not recorded for this game"
+                Samples::FIRST_WAVE + index
+              else raise ArgumentError, "a part of kind #{kind.inspect} has no loudness table"
+              end
+            end
+          end
 
           # An event of a square, wave or noise part as its voice plays it.
           def self.part_sound(part, event, waves)
@@ -166,13 +211,18 @@ module VBlank
             table_at = origin + 1 + (@songs.size * 2)
             parts_at = table_at + (@rows.size * 3)
             part_tables = []
-            streams_at = parts_at + @parts.sum { |parts| 1 + (parts.size * 3) }
+            streams_at = parts_at + @parts.sum { |parts| 1 + (parts.size * part_row_bytes) }
+            tables_at = streams_at + @parts.sum { |parts| parts.sum { |part| part.stream.size } }
             streams = []
             @parts.each do |parts|
               part_tables << parts.size
               parts.each do |part|
                 at = streams_at + streams.size
                 part_tables.push(at & 0xFF, at >> 8, part.channel)
+                if @follows_level
+                  loudness_at = tables_at + (part.table * LOUDNESS_STEPS)
+                  part_tables.push(part.own_volume, loudness_at & 0xFF, loudness_at >> 8)
+                end
                 streams.concat(placed_stream(part, at))
               end
             end
@@ -180,10 +230,10 @@ module VBlank
             at = parts_at
             @parts.each do |parts|
               heads.push(at & 0xFF, at >> 8)
-              at += 1 + (parts.size * 3)
+              at += 1 + (parts.size * part_row_bytes)
             end
             rows = @rows.keys.flat_map { |pitch, source, _| [pitch & 0xFF, pitch >> 8, source] }
-            [@songs.size, *heads, *rows, *part_tables, *streams].tap do |laid|
+            [@songs.size, *heads, *rows, *part_tables, *streams, *@tables.keys.flatten].tap do |laid|
               next if origin + laid.size <= 0x10000
 
               raise ArgumentError, "the songs run past the end of the sound unit's memory"
@@ -194,9 +244,14 @@ module VBlank
           def rows_at(origin) = origin + 1 + (@songs.size * 2)
 
           # How many bytes the songs take, wherever they are laid out.
-          def size = 1 + (@songs.size * 2) + (@rows.size * 3) + @parts.sum { |parts| 1 + parts.sum { |part| 3 + part.stream.size } }
+          def size
+            1 + (@songs.size * 2) + (@rows.size * 3) + @parts.sum { |parts| 1 + parts.sum { |part| part_row_bytes + part.stream.size } } +
+              (@tables.size * LOUDNESS_STEPS)
+          end
 
           private
+
+          def part_row_bytes = @follows_level ? LEVEL_PART_ROW_BYTES : PART_ROW_BYTES
 
           # Every part of +song+ (a Part each), with the channel the interpreter's player names it by.
           def encode_song(song)
@@ -250,7 +305,16 @@ module VBlank
               end
             end
             bytes.push(STOP) if timeline.empty?
-            Part.new(channel: channel, stream: bytes, loop_at: loop_at)
+            Part.new(channel: channel, stream: bytes, loop_at: loop_at, **part_loudness(part))
+          end
+
+          # A part's own volume and loudness table's number, where the game sets the music volume.
+          def part_loudness(part)
+            return {} unless @follows_level
+
+            kind = IR::Tunes.part_kind(part)
+            table = CompactSongs.loudness_table(part, kind, @waves)
+            { own_volume: kind == :square ? 0 : part.volume, table: @tables[table] ||= @tables.size }
           end
 
           # An event's bytes, and the LastSet after it.

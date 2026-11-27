@@ -36,6 +36,20 @@ module VBlank
           # interrupt must never write into them while one is being set out. A write marks itself BUSY;
           # an interrupt that finds it so leaves its mark OWED, and the write sends it as it finishes.
           #
+          # ### The music volume
+          #
+          # In a game that sets it (SNES::Music.follows_level?), the level the pass left goes with the
+          # mark (PUBLISHED_LEVEL), the command LEVEL_MARK with the level in its low five bits, and the
+          # program plays the music at it as the interpreter does (Reference::Player#apply_music_volume,
+          # #record_note_volume): each note and rest at its written volume times the level over
+          # FULL_LEVEL, and at a new level every note held on a square or the wave voice again, in the
+          # parts' order (every part's first time round starts with an event at its song's first frame,
+          # a rest if nothing else, IR::Tunes.loop_passes, so that is the order they first held a note
+          # in). A square note's level is in its volume registers; the wave
+          # voice's is in its waveform, so a new level changes its source to the waveform recorded at
+          # that loudness. Each part's loudness table (CompactSongs) says what a volume writes. A drum
+          # hit takes the level as it is struck and rings out by itself, so a new level leaves it.
+          #
           # ### What is logged, for a reader
           #
           # The program writes what it played into a ring of its own (LOG_AT), an entry of five bytes:
@@ -44,8 +58,11 @@ module VBlank
           # in four seconds.
           #
           # What is a part's number for a note (NOTE_HIGH_ROW set for a row past 255), the part's number
-          # and RESTED for a rest,
-          # STARTED for a song started (the row is its number) and STOPPED for one silenced. The
+          # and RESTED for a rest, the part's number and RELEVELED for a held note given a new music
+          # volume, STARTED for a song started (the row is its number) and STOPPED for one silenced. A
+          # note's or rest's level is its volume register's; in a game that sets the music volume, its
+          # written volume in the high four bits and the volume heard in the low four, and a
+          # RELEVELED entry's level is the volume heard. The
           # console's own sound log (Sound's rt_sound_log) keeps beside each entry how many marks had
           # gone (LOG_MARKS), and beside each pass's count the marks at its end (MARKS_BY_PASS), so a
           # reader puts the two logs in the interpreter's order (HeadlessRun#merged_sound_entries).
@@ -58,14 +75,18 @@ module VBlank
             HOLDS_PUBLISHED = "rt spc holds published" # The holds counted as last published
             PUBLISHING = "rt spc publishing"           # A word rt_spc_publish works in
             PUBLISHED = "rt spc published"             # What the next blank's mark sends
+            PUBLISHED_LEVEL = "rt spc published level" # The music volume the next mark sends, in a game that sets it
             MARKS = "rt spc marks"                     # Marks sent, counted
             BUSY = "rt spc busy"                       # 1 while a command of the game's is set out in the mailboxes
             OWED = "rt spc owed"                       # Blanks that came while BUSY, their marks not sent yet
             LOG_MARKS = "rt spc log marks"             # Marks sent as each sound log entry was written
             MARKS_BY_PASS = "rt spc marks by pass"     # Marks sent as each pass's wait ended
 
-            # The command the blank's mark is, beside Sound's.
+            # The command the blank's mark is, beside Sound's; in a game that sets the music volume,
+            # LEVEL_MARK with the level in its low five bits.
             FRAME_MARK = 15
+            LEVEL_MARK = 0x80
+            LEVEL_BITS = 0x1F
 
             # The published word's high byte (the frame mark, above): the passes that stopped the music,
             # the passes that held or let go of it, and whether the last held it.
@@ -94,16 +115,31 @@ module VBlank
             SONG_VOICES = 0x29 # The voices the song playing's parts play on, a bit each
             HELD = 0x2A        # Nought, or HELD_BIT's high byte where the song is held
             HOLDS_SEEN = 0x2B  # The holds field of the last mark acted on
+            # In a game that sets the music volume ("The music volume", below): where the loudness
+            # table of the part being played is, the level its notes sounding were set at (its
+            # FULL_LEVEL bit turned over, so nought is full), the level the last mark asked for, and
+            # what a note writes to its volume registers and its source.
+            LOUDNESS_AT = 0x2C
+            LEVEL_NOW = 0x2E
+            ASKED_LEVEL = 0x2F
+            VOLUME_NOW = 0x30
+            SOURCE_NOW = 0x31
             # Each part's place: where its stream reads next, the frames before its next event, its
-            # volume register's level, its voice, whether it has stopped, and a noise part's ADSR2.
-            PARTS = 0x30
-            PART_BYTES = 8
+            # volume register's level, its voice, whether it has stopped, and a noise part's ADSR2;
+            # in a game that sets the music volume, the written volume of the note it holds (nought
+            # for a rest or none), the volume its wave or noise notes are written at, and where its
+            # loudness table is.
+            PARTS = 0x34
+            PART_BYTES = 12
             STREAM = 0
             LEFT = 2
             LEVEL = 4
             VOICE = 5
             STOPPED_PART = 6
             ENVELOPE_SET = 7
+            WRITTEN = 8
+            OWN_VOLUME = 9
+            LOUDNESS_TABLE = 10
 
             # The program's log, the last LOG_ENTRIES of it, below the end of what is sent
             # (Sound::MEMORY_END), so nothing sent there is written over.
@@ -113,22 +149,25 @@ module VBlank
 
             NOTE_HIGH_ROW = 0x20
             RESTED = 0x40
+            RELEVELED = 0x80
             STARTED = 0xFE
             STOPPED = 0xFF
 
             module_function
 
-            def reserve(memory)
+            def reserve(memory, follows_level: false)
               [WANTED, STOPS, STOPS_PUBLISHED, HELD_WANTED, HOLDS, HOLDS_PUBLISHED, PUBLISHING, PUBLISHED, MARKS, BUSY,
                OWED].each { |name| memory.reserve(name, 2) }
+              memory.reserve(PUBLISHED_LEVEL, 2) if follows_level
               memory.reserve_table(LOG_MARKS, Sound::LOG_LENGTH * 2)
               memory.reserve_table(MARKS_BY_PASS, Frame::STEPS_KEPT * 2)
             end
 
             # The console's side: rt_spc_play (song R0 asked for), rt_spc_stop, rt_spc_publish (the
             # pass's requests made the next mark's, as the pass ends), and rt_spc_frame_mark, the blank's
-            # interrupt's (a subroutine, A 16 bits wide).
-            def emit(asm, memory)
+            # interrupt's (a subroutine, A 16 bits wide). +level_at+ is where a game that sets the music
+            # volume keeps it (IR::Tunes::LEVEL), which rt_spc_publish publishes beside the requests.
+            def emit(asm, memory, level_at: nil)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
               asm.label("rt_spc_play")
               asm.lda(asm.direct(Sound::R0))
@@ -162,6 +201,10 @@ module VBlank
               asm.tya
               asm.ora(at.call(WANTED))
               asm.sta(at.call(PUBLISHED)) # one write, so no blank finds it half made
+              if level_at
+                asm.lda(asm.abs(level_at))
+                asm.sta(at.call(PUBLISHED_LEVEL))
+              end
               asm.rtl
 
               # No mark before the blank that ends the first pass, frame 1 (Frame::SETTING_UP is set just
@@ -224,7 +267,12 @@ module VBlank
               asm.sta(asm.abs(h::APUIO2))
               asm.lda(at.call(PUBLISHED, 1))
               asm.sta(asm.abs(h::APUIO3))
-              asm.lda(FRAME_MARK)
+              if memory.reserved?(PUBLISHED_LEVEL)
+                asm.lda(at.call(PUBLISHED_LEVEL))
+                asm.ora(LEVEL_MARK)
+              else
+                asm.lda(FRAME_MARK)
+              end
               asm.sta(asm.abs(h::APUIO1))
               asm.lda(at.call(Sound::SENT))
               asm.inc
@@ -271,22 +319,32 @@ module VBlank
             # taken up (#switch_to_wanted_song: the one playing silenced, logged, and the new one from its
             # first frame), then each part's event on this frame played (#play_song_frame) and the frame
             # counted. A part waits its event's frames before the next (CompactSongs, "Times").
-            def emit_player(spc, songs_at:, rows_at:)
+            def emit_player(spc, songs_at:, rows_at:, levels: false)
               ports = Sound::PORTS
-              emit_wake(spc, ports)
-              emit_switch(spc, songs_at)
-              emit_part_walk(spc, rows_at)
+              emit_wake(spc, ports, levels)
+              emit_switch(spc, songs_at, levels)
+              emit_part_walk(spc, rows_at, levels)
               emit_log_routine(spc)
+              emit_level_routines(spc) if levels
               spc.label("player_voice_bits")
               spc.data_bytes((0...8).map { |voice| 1 << voice })
             end
 
-            def emit_wake(spc, ports)
+            def emit_wake(spc, ports, levels)
               spc.instance_eval do
                 label "frame_command"
+                if levels
+                  cmp :a, imm(LEVEL_MARK)
+                  bcs "frame_level"
+                end
                 cmp :a, imm(FRAME_MARK)
                 beq "frame"
                 jmp "answer"
+                if levels
+                  label "frame_level"
+                  and_ :a, imm(LEVEL_BITS)
+                  mov direct(ASKED_LEVEL), :a
+                end
                 label "frame"
                 mov direct(ASKED_SONG), direct(ports[2])
                 mov direct(ASKED_STOPS), direct(ports[3])
@@ -312,7 +370,7 @@ module VBlank
               end
             end
 
-            def emit_switch(spc, songs_at)
+            def emit_switch(spc, songs_at, levels)
               dsp = DSPWrites
               spc.instance_eval do
                 label "frame_switch"
@@ -375,9 +433,21 @@ module VBlank
                 or_ :a, direct(SONG_VOICES)
                 mov direct(SONG_VOICES), :a
                 pop :y
+                if levels # the part's own volume and loudness table, and no note held yet
+                  inc :y
+                  mov :a, direct_ind_y(WORK)
+                  mov direct_x(OWN_VOLUME), :a
+                  inc :y
+                  mov :a, direct_ind_y(WORK)
+                  mov direct_x(LOUDNESS_TABLE), :a
+                  inc :y
+                  mov :a, direct_ind_y(WORK)
+                  mov direct_x(LOUDNESS_TABLE + 1), :a
+                end
                 mov :a, imm(0)
                 mov direct_x(LEVEL), :a
                 mov direct_x(STOPPED_PART), :a
+                mov direct_x(WRITTEN), :a if levels
                 push :y
                 call "player_read_wait"
                 pop :y
@@ -390,9 +460,31 @@ module VBlank
               end
             end
 
-            def emit_part_walk(spc, rows_at)
+            def emit_part_walk(spc, rows_at, levels)
+              full = IR::Tunes::FULL_LEVEL
               spc.instance_eval do
                 label "frame_walk"
+                if levels # a new level reaches the notes held, a held song's too (Reference::Player#apply_music_volume)
+                  mov :a, direct(ASKED_LEVEL)
+                  eor :a, imm(full)
+                  cmp :a, direct(LEVEL_NOW)
+                  beq "frame_level_kept"
+                  mov direct(LEVEL_NOW), :a
+                  mov :x, imm(PARTS)
+                  mov direct(PART), imm(0)
+                  label "frame_relevel_part"
+                  mov :a, direct(PART)
+                  cmp :a, direct(PART_COUNT)
+                  beq "frame_level_kept"
+                  call "player_relevel"
+                  mov :a, :x
+                  clrc
+                  adc :a, imm(PART_BYTES)
+                  mov :x, :a
+                  inc direct(PART)
+                  bra "frame_relevel_part"
+                  label "frame_level_kept"
+                end
                 mov :a, direct(HELD) # a held song's frame stands still, and none of its notes start
                 bne "frame_done"
                 mov :x, imm(PARTS)
@@ -412,14 +504,14 @@ module VBlank
                 incw direct(WAKES_DONE)
                 jmp "wait"
               end
-              emit_part(spc, rows_at)
-              emit_noise_note(spc)
+              emit_part(spc, rows_at, levels)
+              emit_noise_note(spc, levels)
               emit_reads(spc)
             end
 
             # One part's frame, X its place: its event played where its wait has run out, and the frame
             # counted off.
-            def emit_part(spc, rows_at)
+            def emit_part(spc, rows_at, levels)
               compact = CompactSongs
               dsp = DSPWrites
               spc.instance_eval do
@@ -477,8 +569,18 @@ module VBlank
                 mov :a, direct(Sound::DSP_DATA)
                 or_ :a, direct(BITS)
                 mov direct(Sound::DSP_DATA), :a
-                mov :a, direct_x(LEVEL)
-                mov direct(LOG_LEVEL), :a
+                if levels # logged at its written volume, and heard at nought
+                  call "player_written"
+                  xcn :a
+                  mov direct(LOG_LEVEL), :a
+                  mov :a, imm(0)
+                  mov direct_x(WRITTEN), :a
+                  call "player_table_value"
+                  call "player_loudness_write"
+                else
+                  mov :a, direct_x(LEVEL)
+                  mov direct(LOG_LEVEL), :a
+                end
                 mov :a, direct(PART)
                 or_ :a, imm(RESTED)
                 mov :y, imm(0)
@@ -504,6 +606,7 @@ module VBlank
                 mov direct(WORK + 1), imm(rows_at >> 8)
                 addw :ya, direct(WORK)
                 movw direct(WORK), :ya
+                call "player_note_loudness" if levels
                 mov :a, direct_x(VOICE)
                 cmp :a, imm(dsp::NOISE_VOICE)
                 bne "player_tone"
@@ -513,7 +616,7 @@ module VBlank
                 mov :a, direct_x(VOICE) # the voice's registers, as DSPWrites.song_note and .wave write them
                 xcn :a
                 mov direct(Sound::DSP_ADDRESS), :a
-                mov :a, direct_x(LEVEL)
+                mov :a, (levels ? direct(VOLUME_NOW) : direct_x(LEVEL))
                 mov direct(Sound::DSP_DATA), :a
                 inc direct(Sound::DSP_ADDRESS)
                 mov direct(Sound::DSP_DATA), :a
@@ -526,7 +629,7 @@ module VBlank
                 inc direct(Sound::DSP_ADDRESS)
                 mov direct(Sound::DSP_DATA), :a
                 inc :y
-                mov :a, direct_ind_y(WORK)
+                mov :a, (levels ? direct(SOURCE_NOW) : direct_ind_y(WORK))
                 inc direct(Sound::DSP_ADDRESS)
                 mov direct(Sound::DSP_DATA), :a
                 inc direct(Sound::DSP_ADDRESS)
@@ -544,8 +647,10 @@ module VBlank
                 mov direct(Sound::DSP_DATA), :a
                 mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_ON)
                 mov direct(Sound::DSP_DATA), direct(BITS)
-                mov :a, direct_x(LEVEL)
-                mov direct(LOG_LEVEL), :a
+                unless levels # player_note_loudness set it
+                  mov :a, direct_x(LEVEL)
+                  mov direct(LOG_LEVEL), :a
+                end
                 mov :a, direct(ROW + 1)
                 beq "player_note_logged_low"
                 mov :a, imm(NOTE_HIGH_ROW)
@@ -573,13 +678,13 @@ module VBlank
             # FLG's low five bits are the generator's clock and the rest are left as they are, and NON
             # switches the noise voice to the generator or back to its recording (fullsnes, "SNES APU
             # DSP Noise").
-            def emit_noise_note(spc)
+            def emit_noise_note(spc, levels)
               dsp = DSPWrites
               base = dsp::NOISE_VOICE << 4
               spc.instance_eval do
                 label "player_noise"
                 mov direct(Sound::DSP_ADDRESS), imm(base + dsp::VOLUME_LEFT)
-                mov :a, direct_x(LEVEL)
+                mov :a, (levels ? direct(VOLUME_NOW) : direct_x(LEVEL))
                 mov direct(Sound::DSP_DATA), :a
                 inc direct(Sound::DSP_ADDRESS)
                 mov direct(Sound::DSP_DATA), :a
@@ -661,6 +766,126 @@ module VBlank
                 mov direct_x(LEFT), :a
                 call "player_read"
                 mov direct_x(LEFT + 1), :a
+                ret
+              end
+            end
+
+            # The music volume's routines, X a part's place ("The music volume", above):
+            #
+            # - player_written: A the written volume of the part's event, 0 to 15 (its volume register's
+            #   level over DSPWrites::VOLUME_STEP on a square voice, the part's own on the wave or noise
+            #   voice);
+            # - player_scaled: A that volume at the level now (IR::Tunes.scaled_volume: multiplied, and
+            #   four shifts down, since FULL_LEVEL is sixteen);
+            # - player_table_value: A what the part's loudness table holds for the volume in A;
+            # - player_loudness_write: that written to the voice, its volume registers or, on the wave
+            #   voice, its source (DSPWrites.loudness_at);
+            # - player_relevel: a held note given the level now, logged as RELEVELED (a rest, none, and
+            #   a drum hit, which rings out by itself, are left alone: Reference::Player#apply_music_volume);
+            # - player_note_loudness: the note about to be played at the level now, its written and its
+            #   heard volume logged, and what it writes to its volume registers and its source.
+            #
+            # Y is lost by each; X is kept.
+            def emit_level_routines(spc)
+              dsp = DSPWrites
+              full = IR::Tunes::FULL_LEVEL
+              spc.instance_eval do
+                label "player_written"
+                mov :a, direct_x(VOICE)
+                cmp :a, imm(dsp::NOISE_VOICE)
+                beq "player_written_own"
+                cmp :a, imm(dsp::WAVE_VOICE)
+                beq "player_written_own"
+                mov :a, direct_x(LEVEL)
+                (dsp::VOLUME_STEP.bit_length - 1).times { lsr :a } # VOLUME_STEP steps of the register a volume
+                ret
+                label "player_written_own"
+                mov :a, direct_x(OWN_VOLUME)
+                ret
+
+                label "player_scaled"
+                mov :a, direct(LEVEL_NOW)
+                eor :a, imm(full)
+                mov :y, :a
+                mov :a, direct_x(WRITTEN)
+                mul :ya # at most 15 x 16, so all in A
+                IR::Tunes::LEVEL_SHIFT.times { lsr :a }
+                ret
+
+                label "player_table_value"
+                mov :y, :a
+                mov :a, direct_x(LOUDNESS_TABLE)
+                mov direct(LOUDNESS_AT), :a
+                mov :a, direct_x(LOUDNESS_TABLE + 1)
+                mov direct(LOUDNESS_AT + 1), :a
+                mov :a, direct_ind_y(LOUDNESS_AT)
+                ret
+
+                label "player_loudness_write"
+                push :a
+                mov :a, direct_x(VOICE)
+                cmp :a, imm(dsp::WAVE_VOICE)
+                beq "player_loudness_source"
+                xcn :a
+                mov direct(Sound::DSP_ADDRESS), :a
+                pop :a
+                mov direct(Sound::DSP_DATA), :a
+                inc direct(Sound::DSP_ADDRESS)
+                mov direct(Sound::DSP_DATA), :a
+                ret
+                label "player_loudness_source"
+                xcn :a
+                or_ :a, imm(dsp::SOURCE)
+                mov direct(Sound::DSP_ADDRESS), :a
+                pop :a
+                mov direct(Sound::DSP_DATA), :a
+                ret
+
+                label "player_relevel"
+                mov :a, direct_x(WRITTEN)
+                bne "player_relevel_held"
+                ret
+                label "player_relevel_held"
+                mov :a, direct_x(VOICE)
+                cmp :a, imm(dsp::NOISE_VOICE)
+                bne "player_relevel_on"
+                ret
+                label "player_relevel_on"
+                call "player_scaled"
+                mov direct(LOG_LEVEL), :a
+                call "player_table_value"
+                call "player_loudness_write"
+                mov :a, direct(PART)
+                or_ :a, imm(RELEVELED)
+                mov :y, imm(0)
+                call "player_log"
+                ret
+
+                label "player_note_loudness"
+                call "player_written"
+                mov direct_x(WRITTEN), :a
+                xcn :a
+                mov direct(LOG_LEVEL), :a
+                call "player_scaled"
+                or_ :a, direct(LOG_LEVEL)
+                mov direct(LOG_LEVEL), :a
+                and_ :a, imm(0x0F)
+                call "player_table_value"
+                push :a
+                mov :a, direct_x(LEVEL)
+                mov direct(VOLUME_NOW), :a
+                mov :y, imm(2)
+                mov :a, direct_ind_y(WORK)
+                mov direct(SOURCE_NOW), :a
+                mov :a, direct_x(VOICE)
+                cmp :a, imm(dsp::WAVE_VOICE)
+                beq "player_note_loudness_wave"
+                pop :a
+                mov direct(VOLUME_NOW), :a
+                ret
+                label "player_note_loudness_wave"
+                pop :a
+                mov direct(SOURCE_NOW), :a
                 ret
               end
             end

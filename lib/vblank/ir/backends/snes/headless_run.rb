@@ -589,7 +589,9 @@ module VBlank
           #
           # A wave or noise part's note is logged after it as that voice's own entry, at the part's
           # volume (Reference::Player#log_wave_or_noise): the program's level there is the volume
-          # register's, which the waveform or the generator's swing scales.
+          # register's, which the waveform or the generator's swing scales. In a game that sets the
+          # music volume, each note's loudness at the level comes between (Reference::Player#log_loudness),
+          # and a held note given a new level is its loudness alone.
           def spc_entry_words(what, row, level)
             program = Runtime::SoundProgram
             songs = IR::Tunes.declared_songs(@rom.built.source_program)
@@ -600,14 +602,20 @@ module VBlank
               []
             when program::STOPPED then [[:stop_music, songs.fetch(row - 1).name]]
             else
+              number = what & 0x1F
+              channel = @spc_channels.fetch(number)
+              return [[:loudness, channel, level]] if what.anybits?(program::RELEVELED)
+
               high = what & program::NOTE_HIGH_ROW == 0 ? 0 : 0x100
               frequency = (what & program::RESTED).zero? ? compact_songs_played.rows.fetch(row | high).last : 0
-              number = what & 0x1F
               part = @spc_song.voices.fetch(number)
               kind = IR::Tunes.part_kind(part)
-              volume = kind == :square ? level / DSPWrites::VOLUME_STEP : part.volume
+              levels = compact_songs_played.follows_level?
+              written = levels ? level >> 4 : level / DSPWrites::VOLUME_STEP
+              volume = kind == :square ? written : part.volume
               name = @spc_song.name
-              [[:note, name, frequency], IR::Tunes.voice_entry(@spc_channels.fetch(number), name, frequency, volume),
+              heard = levels ? [[:loudness, channel, level & 0x0F]] : []
+              [[:note, name, frequency], IR::Tunes.voice_entry(channel, name, frequency, volume), *heard,
                *own_voice_words(kind, part, frequency)]
             end
           end
