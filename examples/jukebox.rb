@@ -103,6 +103,11 @@ module Jukebox
     screen :bitmap, tear_free: true
     enable_sound
 
+    # How the sound driver keeps time, said once and before any tune. A port names the habits of
+    # the original's driver here, such as a timer it woke on. Named with none, as here, the tunes
+    # and effects step once a frame, at the blank, which is VBlank's own way.
+    sound_driver
+
     # --- The three tunes, each a plain note/tempo score ---
 
     # Beethoven, "Ode to Joy" (Symphony No. 9) — stepwise and instantly familiar.
