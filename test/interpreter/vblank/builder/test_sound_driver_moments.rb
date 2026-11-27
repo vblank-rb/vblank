@@ -171,4 +171,28 @@ class TestSoundDriverMoments < Minitest::Test
     assert_empty started(silent)
     assert_equal [Wake.timer(3)], started(heard).map(&:wake)
   end
+
+  # The music volume is a request too, stamped at the end of the pass that sets it. Pass 29 sets it to 0
+  # and ends at blank 31 (11,078,346). Wake 41 (10,910,990.8) falls inside that pass and still plays the
+  # song at full; wake 42 (11,168,396.3) is the first to hear the silence, and writes the sounding note
+  # quiet there.
+  def test_a_wake_inside_a_pass_hears_the_music_volume_of_its_own_moment
+    player = Reference.new.run(SoundMomentsGame.program(song_on: { 0 => nil }, silent_on: 29), frames: 40)
+    quiet = player.timed_audio.find { |timed| timed.entry.first == :loudness && timed.entry.last.zero? }
+
+    assert_equal Wake.timer(42), quiet.wake
+  end
+
+  # The game's own beep in pass 28 is stamped at that pass's end, blank 30 (10,720,980), after wakes 39
+  # (10,396,180.0) and 40 (10,653,585.3), which fall inside the pass, and at 0.6 of a tick a wake the song
+  # ticks on one of them at least: so the log has that note before the beep, as the two happened, and the
+  # whole log is in the order of its moments.
+  def test_the_games_own_sound_is_logged_in_the_order_of_its_moment
+    player = Reference.new.run(SoundMomentsGame.program(song_on: { 0 => nil }, beep_on: [28]), frames: 40)
+    beep = player.timed_audio.find { |timed| timed.entry.first == :beep }
+
+    assert_equal 30 * SNES_FRAME, beep.moment
+    refute_empty SoundMomentsGame.notes_of(player, :"music.0").select { |timed| [39, 40].include?(timed.wake.number) }
+    assert_equal player.timed_audio.map(&:entry), player.audio
+  end
 end
