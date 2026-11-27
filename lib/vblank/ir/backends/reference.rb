@@ -690,13 +690,9 @@ module VBlank
         # written, since it is its timer's from power-on (see Nodes::OnTimer.of).
         def collect_definitions(node)
           @timer_handlers = Nodes::OnTimer.of(node)
-          @sound = SoundProgram.new(player: @player, log: @audio, timeline: IR::SoundTimeline.of(node, @console))
-          @player.effect_clock_step = @effect_clock_step = IR::Tunes.effect_clock_step(node, @console)
-          @player.effect_tempo_step = IR::Tunes.effect_tempo_step(node)
-          @player.set_effect_tempo_counting(at_song_start: IR::Tunes.effect_count_at_song_start(node),
-                                            tune_steps: IR::Tunes.tune_tempo_steps_by_name(node))
-          @player.set_driver_habits(starts_on_tick: IR::Tunes.effects_start_on_tick?(node),
-                                    silent_stops_ticks: IR::Tunes.silent_music_stops_ticks?(node))
+          timeline = IR::SoundTimeline.of(node, @console)
+          @sound = SoundProgram.new(player: @player, log: @audio, timeline: timeline)
+          @player.count_on_timer(Player::TimerCounting.of(node, timeline.wakes_a_second)) if timeline.timer?
           node.walk do |n|
             case n.kind
             when :func
@@ -1356,8 +1352,7 @@ module VBlank
         # Names the tune; the sound program picks it up at the wake after its stamp (SoundProgram), or
         # here when the game set `this_frame: true`.
         def exec_play_song(node)
-          return @sound.deliver(:song_at_row, [node.name, row_share(node.sent_after_rows)]) if node.sent_after_rows
-          return @sound.deliver(:song, [node.name]) unless node.this_frame
+          return @sound.deliver(:song, [node.name], at_row: row_stamp(node)) unless node.this_frame
 
           @sound.pick_up_all
           @player.request_song(node.name)
@@ -1368,8 +1363,7 @@ module VBlank
         # expression, and evaluating one is the interpreter's business, not the player's.
         def exec_play_from_list(node)
           which = eval_value(node.which)
-          return @sound.deliver(:song_at_row_in_list, [node.name, which, row_share(node.sent_after_rows)]) if node.sent_after_rows
-          return @sound.deliver(:song_in_list, [node.name, which]) unless node.this_frame
+          return @sound.deliver(:song_in_list, [node.name, which], at_row: row_stamp(node)) unless node.this_frame
 
           @sound.pick_up_all
           start_song_here if @player.request_song_at(node.name, which)
@@ -1379,15 +1373,15 @@ module VBlank
 
         def exec_play_sound_effect(node)
           which = eval_value(node.which)
-          return @sound.deliver(:effect_at_row, [node.name, which, row_share(node.sent_after_rows)]) if node.sent_after_rows
-          return @sound.deliver(:effect, [node.name, which]) unless node.this_frame
+          return @sound.deliver(:effect, [node.name, which], at_row: row_stamp(node)) unless node.this_frame
 
           @sound.pick_up_all
           @player.request_effect(node.name, which, this_frame: true)
         end
 
-        # How far into the frame a request at +rows+ is, in the driver's wakes (IR::Tunes.row_share).
-        def row_share(rows) = IR::Tunes.row_share(rows, @effect_clock_step || 0, @console)
+        # The moment a request sent at a row (`sent_after_rows:`) is stamped with: that many screen lines
+        # after the blank that started this pass (IR::SoundTimeline#row). Nil for a plain request.
+        def row_stamp(node) = node.sent_after_rows && @sound.row_stamp(@screen_frame, node.sent_after_rows)
 
         def exec_stop_music(node)
           @sound.deliver(:stop, [])
@@ -1527,10 +1521,13 @@ module VBlank
           # the pass sent stamped (SoundProgram). A program that never called `music_volume` has no
           # level, rather than a level of 0.
           level = @vars.fetch(IR::Tunes::LEVEL, nil)
+          # On the timer clock, the wakes inside a frame run before its blank's mix, so a recording keyed
+          # on one is heard from the slice the blank makes.
           @sound.end_pass(@screen_frame + took)
           (@screen_frame + 1..@screen_frame + took).each do |blank|
+            @sound.run_wakes_before(blank, level: level)
             @mixer.mix
-            @sound.run_to_blank(blank, level: level)
+            @sound.wake_at_blank(blank, level: level)
             @mixer.step_envelopes
             @sound.time_blank(blank)
             step_motor

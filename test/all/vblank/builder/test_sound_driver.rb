@@ -35,9 +35,10 @@ class TestSoundDriver < Minitest::Test
     b.program
   end
 
-  # What the game sounds, each [frame, entry], as the log of the run's own player has it.
+  # What the game sounds, each [frame, entry], as the interpreter's log has it: no build plays sound on the
+  # driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet), so the interpreter plays it by name.
   private def heard(program)
-    player = game_player
+    player = Reference.new
     heard = []
     logged = 0
     player.each_vblank do |frame|

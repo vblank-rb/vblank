@@ -14,6 +14,10 @@ require "test_helper"
 # round. An effect starts on the first interrupt of the frame it is taken up on, and a tick on that same
 # interrupt does not move it on.
 class TestSoundEffectOnTimerOnTheSuperNintendo < Minitest::Test
+  # No build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
+  # interpreter's sound program does (test/interpreter/vblank/builder/test_sound_driver_moments.rb).
+  def setup = skip_on_every_build("sound on the sound driver's timer")
+
   Score = VBlank::Audio::Score
 
   NOMINAL = Rational(8000, 0x60) # a sound unit timer's interrupts a second, as the driver names them

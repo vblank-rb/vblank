@@ -33,9 +33,35 @@ module VBlank
           # on every frame it plays.
           EffectRun = Struct.new(:frame, :cursors, keyword_init: true)
 
-          # The effects' tempo count on a driver's wakes, and the share it adds until it next comes round
-          # after a song's start, nought for the tempo.
-          TempoCount = Data.define(:count, :share)
+          # How a game's sound driver counts its tempo on the timer clock (#count_on_timer), read once from
+          # the program: what the effects' count adds a wake (+effect_step+, in 65536ths of a tick), what a
+          # song's adds while it plays (+song_steps+, by its name), where a song's start sets the count (or
+          # nil), and the driver's habits (Audio::SoundDriver): the effects ticking on the song's count, an
+          # effect keyed only on a tick, and silent music stopping the ticks.
+          TimerCounting = Data.define(:effect_step, :song_steps, :count_at_song_start, :effects_on_song_tempo,
+                                      :starts_on_tick, :silent_stops_ticks) do
+            # ...for +program+, whose driver wakes +wakes_a_second+ times a second.
+            def self.of(program, wakes_a_second)
+              new(effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
+                  song_steps: IR::Tunes.declared_songs(program).to_h { |song| [song.name, IR::Tunes.song_wake_step(song, wakes_a_second)] },
+                  count_at_song_start: IR::Tunes.effect_count_at_song_start(program),
+                  effects_on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program),
+                  starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
+                  silent_stops_ticks: IR::Tunes.silent_music_stops_ticks?(program))
+            end
+          end
+
+          # A tempo count: where it stands, in 65536ths of a tick, and the share it adds until it next comes
+          # round after a song's start set it, nought for its tempo.
+          TempoCount = Data.define(:count, :share) do
+            # The count after one wake adding +step+ (or its share), and whether it came round: a tick.
+            def stepped(step)
+              added = share.nonzero? || step
+              total = count + added
+              ticked = total >= IR::Tunes::CLOCK_MODULUS && added.positive?
+              [with(count: total % IR::Tunes::CLOCK_MODULUS, share: ticked ? 0 : share), ticked]
+            end
+          end
 
           def initialize(mixer:, log:)
             @mixer = mixer
@@ -73,45 +99,14 @@ module VBlank
             @stepping_shapes = {}        # a square voice -> the shapes its note steps through, and its frame (#step_shapes)
             @fm_patches = {}    # an FM voice -> the instrument its last note loaded, forgotten as the tune starts or comes round
             @swells = {}        # a square voice -> the song's swelling note it holds under the music volume (IR::Tunes::Swell)
-            @effect_clock_step = nil # what the sound effects' timer adds a frame, nil for no timer (IR::Tunes.effect_clock_step)
-            @effect_clock = 0        # ...and its count, from power-on
-            @effect_tempo_step = nil # what the tempo adds on each interrupt of the driver's own, or nil (IR::Tunes.effect_tempo_step)
-            @effect_tempo = 0        # ...and its count, from power-on
-            @effect_count_at_song_start = nil # where a song's start sets the tempo count, or nil (#set_effect_tempo_counting)
-            @tune_tempo_steps = nil  # what the tempo count adds while each song plays, by name, or nil for the effects' own
-            @effect_tempo_now = 0    # ...and what it adds until it next comes round after a song's start, nought for the tempo
-            @tick_on_first_interrupt = false # whether this frame's first interrupt holds a tick
-            @starts_on_tick = false  # the driver keys an effect only on a tick (IR::Tunes.effects_start_on_tick?)
-            @silent_stops_ticks = false # ...and skips its tick while the music is silent (IR::Tunes.silent_music_stops_ticks?)
-            # This frame's wakes: its clock's count as it began, which wakes held a tick, and the music volume
-            # the frame plays at (#effect_starts_on_wakes, #count_wakes).
-            @frame_clock_start = 0
-            @frame_ticked = []
-            @frame_level = nil
-            @effects_at_rows = [] # effects asked for at a row this pass: [list, which, share into the frame]
-            @song_at_row = nil    # ...and the song, its share into the frame, while it is still the one named last
-            @count_before_switch = TempoCount.new(count: 0, share: 0) # the tempo count and its share as a frame began, before a song's start set it
-            @song_count_reset_pending = false # a song named at a row past its frame's last wake sets the count before the next frame's first
+            @timer = nil                # how the driver counts on the timer clock (TimerCounting), or nil on the blank clock
+            @song_count = TempoCount.new(count: 0, share: 0)   # ...the song's tempo count there
+            @effect_count = TempoCount.new(count: 0, share: 0) # ...and the effects' own
+            @waiting = []               # ...and the effects picked up and waiting for a tick to start on
           end
 
-          # The sound effects count their ticks on a timer that adds this a frame
-          # (IR::Tunes.effect_clock_step), or on frames, for nil.
-          attr_writer :effect_clock_step, :effect_tempo_step
-
-          # How the tempo count on a driver's interrupt is counted: where a song's start sets it, in 65536ths
-          # of a tick, or nil (IR::Tunes.effect_count_at_song_start), and what it adds while each song plays,
-          # by the song's name, or nil where the effects keep a tempo of their own (IR::Tunes.tune_tempo_steps).
-          def set_effect_tempo_counting(at_song_start:, tune_steps:)
-            @effect_count_at_song_start = at_song_start
-            @tune_tempo_steps = tune_steps
-          end
-
-          # The sound driver's habits that are not counts (Audio::SoundDriver): it keys an effect only on a
-          # tick, and it skips its tick while the music is silent.
-          def set_driver_habits(starts_on_tick:, silent_stops_ticks:)
-            @starts_on_tick = starts_on_tick
-            @silent_stops_ticks = silent_stops_ticks
-          end
+          # Count on the timer clock, as +counting+ (TimerCounting) says, rather than once a blank.
+          def count_on_timer(counting) = @timer = counting
 
           # The name of the tune the player is on, or nil for none. It takes up what the program
           # named at the next frame, and drops a tune that played once on the frame after its end.
@@ -155,32 +150,10 @@ module VBlank
             start_effect_here(name) if this_frame
           end
 
-          # An effect asked for at a screen row (`sent_after_rows:`), +share+ 65536ths of a wake into the frame
-          # (IR::Tunes.row_share): kept until the pass ends, where the driver's next wake picks it up
-          # (#take_up_requests_at_rows).
-          def request_effect_at_row(list, which, share)
-            @effects_at_rows << [list, which, share]
-          end
-
-          # ...and a song named at a row: named now, as `play_song` names it, and its start, if it is still the
-          # one named last when the pass ends, taken up at the wake that row precedes.
-          def request_song_at_row(name, share)
-            request_song(name)
-            @song_at_row = [name, share]
-          end
-
-          # ...a song by its place in a list. True when it named one.
-          def request_song_at_row_in_list(list, which, share)
-            named = request_song_at(list, which)
-            @song_at_row = [@wanted, share] if named
-            named
-          end
-
-          # Name the tune playing now. The player takes it up at the next frame, so this can be
+          # Name the tune playing now. The player takes it up at its next wake, so this can be
           # written once or every frame, from a branch or a scene, and it is the same tune.
           def request_song(name)
             @songs[name] || raise(ProgramError, "play_song for undefined song #{name.inspect}")
-            @song_at_row = nil
             @wanted = name
           end
 
@@ -193,7 +166,6 @@ module VBlank
                     raise(ProgramError, "play_from_list of undefined list #{list.inspect}")
             return false unless which >= 0 && which < songs.length
 
-            @song_at_row = nil
             @wanted = songs[which]
             true
           end
@@ -219,7 +191,6 @@ module VBlank
           # No tune. Counted as well as set, so a stop and a play in the same frame still reach
           # the player as a stop — which is how a tune starts over.
           def stop
-            @song_at_row = nil
             @wanted = nil
             @stops += 1
           end
@@ -256,31 +227,44 @@ module VBlank
           # its voice to one due on the same frame is never written at all, rather than written
           # and then covered — whoever writes a voice first on a frame is whoever keeps it.
           #
-          # In a game whose sound effects are on a timer (IR::Tunes.effect_clock_step), an effect asked
-          # for starts at once, on the frame it is taken up, as a sound driver strikes an effect's
-          # first note the moment it is told; from there it moves on only on the timer's ticks, each
-          # tick as far as one tick, from the frame after (#play_effects_first_pass). A frame with
-          # several ticks plays them in order (IR::Tunes, "Several ticks in one frame").
-          def advance(level: nil)
-            song_before = @playing
-            @count_before_switch = TempoCount.new(count: @effect_tempo, share: @effect_tempo_now)
+          # This is the blank clock's wake: the one a game naming no timer has at every vertical blank.
+          def blank_wake(level: nil)
             switch_to_wanted_song
-            @frame_level = level
-            ticks = step_effect_clock(song_before)
-            if @effect_tempo_step
-              play_effects_on_wakes(level, effect_starts_on_wakes, ticks)
-              return finish_frame
-            end
-
             asked = @asked.uniq
             @asked.clear
             tune = @playing ? IR::Tunes.song_rank(@songs[@playing]) : -1
             above, below = ranked_effects.partition { |_, rank| rank > tune }
-            play_effects_first_pass(above, asked, ticks)
+            above.each { |name, rank| play_effect_frame(name, rank, asked) }
             play_song_frame(level) if @playing
-            play_effects_first_pass(below, asked, ticks)
-            later = (above + below).reject { |name, _| @effect_clock_step && !@effect_tempo_step && asked.include?(name) }
-            (ticks - 1).times { later.each { |name, rank| play_effect_frame(name, rank, []) } }
+            below.each { |name, rank| play_effect_frame(name, rank, asked) }
+            finish_frame
+          end
+
+          # One wake of the timer clock, a driver's interrupt (#count_on_timer), the requests it picks up
+          # already handed over. In this order, as a driver's interrupt does it:
+          #
+          # 1. A song picked up starts: the old one silenced, the new one at its first tick, and the song's
+          #    count set where a song's start sets it.
+          # 2. Each tempo count adds its step, the song's at the song playing's tempo and the effects' at
+          #    theirs (or the song's, under `effects_tempo: :song`); nothing is added while the music is
+          #    silent under `silent_music_stops_ticks`. A count that comes round is a tick.
+          # 3. Each effect picked up starts: on this wake (`effects_start: :at_once`), or on the first
+          #    effects' tick from here (`:on_next_tick`). An effect started on this wake does not also
+          #    move on with its tick.
+          # 4. On a song tick the song walks one tick, between the effects that outrank it and the rest;
+          #    on an effects tick every effect sounding walks one.
+          # 5. The voices step: swells, wobbles and shapes, once a wake.
+          #
+          # A song laid out in ticks walks one of them a tick; one laid out in frames walks a frame a tick,
+          # its tick coming sixty times a second (IR::Tunes.song_wake_step).
+          def timer_wake(level: nil)
+            song_tick, effects_tick = step_tempo_counts(level)
+            starting = effects_starting(effects_tick)
+            tune = @playing ? IR::Tunes.song_rank(@songs[@playing]) : -1
+            above, below = ranked_effects.partition { |_, rank| rank > tune }
+            walk_effects_on_wake(above, starting, effects_tick)
+            song_tick && @playing ? play_song_frame(level) : (apply_music_volume(level) if level)
+            walk_effects_on_wake(below, starting, effects_tick)
             finish_frame
           end
 
@@ -294,181 +278,44 @@ module VBlank
 
           private
 
-          # Whether the frame's first tick is too soon for an effect started on it: always, on the
-          # effects' own timer; on the driver's interrupt (IR::Tunes.effect_tempo_step), where that tick
-          # is on the first interrupt, the one it started on. Its later ticks are on later interrupts.
-          def skips_started_effects_first_tick? = !@effect_tempo_step || @tick_on_first_interrupt
+          # Steps 1 and 2 of a timer wake: the song picked up started, and the two counts stepped. Whether
+          # the song's count came round, and the effects'.
+          def step_tempo_counts(level)
+            started = switch_to_wanted_song && @playing
+            at_start = @timer.count_at_song_start
+            @song_count = TempoCount.new(count: at_start, share: at_start) if started && at_start
+            return [false, false] if @timer.silent_stops_ticks && level&.zero?
 
-          # One side of the tune in the frame's first pass over the effects. Counted in frames, each
-          # effect plays its frame, what was asked for starting. On a timer, what was asked for starts
-          # at once, with what it cuts off of its group, and then, on a frame with a tick, every other
-          # effect moves on that tick. One that has just started does not where the tick is too soon
-          # after its start (#skips_started_effects_first_tick?): a sound driver never moves an effect
-          # on in the moment it starts it. On its own timer that is every tick of the frame, so it moves
-          # on from the next frame's ticks; on a driver's interrupt, only a tick on the interrupt it
-          # started on.
-          def play_effects_first_pass(side, asked, ticks)
-            return side.each { |name, rank| play_effect_frame(name, rank, asked) } unless @effect_clock_step
+            @song_count, song_tick = @song_count.stepped(@playing ? @timer.song_steps.fetch(@playing, 0) : 0)
+            return [song_tick, song_tick] if @timer.effects_on_song_tempo
 
-            side.each { |name, rank| play_effect_frame(name, rank, asked) if asked.include?(name) || @stopping.include?(name) }
-            side.each { |name, rank| play_effect_frame(name, rank, []) unless asked.include?(name) && skips_started_effects_first_tick? } if ticks.positive?
+            @effect_count, effects_tick = @effect_count.stepped(@timer.effect_step)
+            [song_tick, effects_tick]
           end
 
-          # The sound effects' timer moved on a frame: how many ticks the frame has, one on every frame
-          # in a game whose effects count frames.
-          def step_effect_clock(song_before = @playing)
-            return 1 unless @effect_clock_step
-
-            @frame_clock_start = @effect_clock
-            @effect_clock += @effect_clock_step
-            ticks = @effect_clock / IR::Tunes::CLOCK_MODULUS
-            @effect_clock %= IR::Tunes::CLOCK_MODULUS
-            @effect_tempo_step ? count_ticks_on_interrupts(ticks, song_before) : ticks
-          end
-
-          # With the tempo counted on the driver's own interrupt (IR::Tunes.effect_tempo_step), the frame's
-          # +interrupts+ each add the tempo's step, and those whose count comes round hold a tick: how
-          # many do, and whether the first is one of them.
-          #
-          # Each interrupt adds the tempo's step: the effects' own, or the song playing's, with nothing added
-          # while none plays (+@tune_tempo_steps+); and after a song's start that set the count, the share it
-          # set until the count next comes round (+@effect_tempo_now+).
-          #
-          # A song named at a row (`sent_after_rows:`) is picked up on the first wake past it: the wakes before
-          # count as the song before it had them, and the song's start sets the count on that wake. Past the
-          # frame's last wake, it sets it before the next frame's first.
-          def count_ticks_on_interrupts(interrupts, song_before = @playing)
-            change = song_change_wake(song_before, interrupts)
-            @frame_ticked = []
-            if change
-              wake, saved = change
-              @effect_tempo = saved.count
-              @effect_tempo_now = saved.share
-              @effect_tempo, @effect_tempo_now, before = count_wakes(@effect_tempo, @effect_tempo_now, [wake - 1, interrupts].min, tune_tempo(song_before))
-              @frame_ticked.concat(before)
-              @effect_tempo = @effect_tempo_now = @effect_count_at_song_start if @effect_count_at_song_start && @playing && wake <= interrupts
-              @song_count_reset_pending = wake > interrupts
-            end
-            @effect_tempo, @effect_tempo_now, after = count_wakes(@effect_tempo, @effect_tempo_now, interrupts - @frame_ticked.length, tune_tempo(@playing))
-            @frame_ticked.concat(after)
-            @tick_on_first_interrupt = @frame_ticked.first == true
-            @frame_ticked.count(true)
-          end
-
-          # Where a song named at a row this pass is picked up, and the count as it stood before the song's
-          # start set it: [wake, [count, share]], or nil for a frame whose song changed with no row, or not at
-          # all. A count the song's start left for the next frame is set before this frame's first.
-          def song_change_wake(song_before, interrupts)
-            if @song_count_reset_pending
-              @song_count_reset_pending = false
-              @effect_tempo = @effect_tempo_now = @effect_count_at_song_start if @effect_count_at_song_start && @playing
-            end
-            name, share = @song_at_row
-            @song_at_row = nil
-            return unless name && name == @playing && name != song_before
-
-            [wake_after(share), @count_before_switch]
-          end
-
-          # What the tempo count adds on a wake while +song+ plays: the effects' own step, or the song's.
-          def tune_tempo(song) = @tune_tempo_steps ? @tune_tempo_steps.fetch(song, 0) : @effect_tempo_step
-
-          # The tempo count from +count+ (and +now+, its share from a song's start) over +wakes+ wakes adding
-          # +tempo+: the count and share after, and which wakes held a tick. While the music is silent, a
-          # driver that skips its tick then adds nothing (Audio::SoundDriver's +silent_music_stops_ticks+).
-          def count_wakes(count, now, wakes, tempo)
-            silent = @silent_stops_ticks && @frame_level&.zero?
-            ticked = Array.new(wakes) do
-              step = silent ? 0 : now.nonzero? || tempo
-              count += step
-              carried = count >= IR::Tunes::CLOCK_MODULUS && step.positive?
-              count %= IR::Tunes::CLOCK_MODULUS
-              now = 0 if carried
-              carried
-            end
-            [count, now, ticked]
-          end
-
-          # The wake of this frame, counted from 1, that a request +share+ 65536ths of a wake into it comes
-          # before (IR::Tunes.row_share): one past the frame's last when none does. The frame's first wake
-          # is where its clock, from what the frame before left, first comes round.
-          def wake_after(share) = ((@frame_clock_start + share) / IR::Tunes::CLOCK_MODULUS) + 1
-
-          # The wake each sound effect asked for starts on this frame (IR::Tunes, "Requests at a row"). The
-          # pass that asked ran in this frame, so a request sent at a row lands in it: the driver picks it up
-          # on the first wake past the row, and an effect asked for with no row on the frame's first. A
-          # driver that keys an effect only on a tick starts it on the first wake from there that holds one.
-          # One whose wake is past the frame's waits for the next frame's first, as an effect asked for
-          # then does. Two requests sent at rows reaching the port before one wake: the last sent is the one
-          # heard.
-          def effect_starts_on_wakes
-            rows = @effects_at_rows
-            @effects_at_rows = []
-            plain = @asked.uniq
-            from_rows = rows.group_by { |_, _, share| wake_after(share) }.to_h do |wake, requests|
-              list, which, = requests.each_with_index.max_by { |(_, _, share), place| [share, place] }.first
-              request_effect(list, which)
-              [effect_named(list, which), wake]
-            end
+          # Step 3's effects: those picked up on this wake, or, for a driver that keys an effect only on a
+          # tick, those waiting when the effects' count comes round.
+          def effects_starting(effects_tick)
             asked = @asked.uniq
             @asked.clear
-            asked.each_with_object({}) do |name, starts|
-              plainly = plain.include?(name)
-              start = starting_wake(plainly ? 1 : from_rows.fetch(name), plain: plainly)
-              start ? starts[name] = start : @asked << name
+            return asked unless @timer.starts_on_tick
+
+            @waiting = (@waiting + asked).uniq
+            return [] unless effects_tick
+
+            @waiting.shift(@waiting.size)
+          end
+
+          # One side of the tune on a timer wake: each effect starting keyed, each a group cut off let go,
+          # and on an effects' tick every other effect sounding walked a tick.
+          def walk_effects_on_wake(side, starting, effects_tick)
+            side.each do |name, rank|
+              if starting.include?(name) || @stopping.include?(name)
+                play_effect_frame(name, rank, starting)
+              elsif effects_tick
+                play_effect_frame(name, rank, [])
+              end
             end
-          end
-
-          # ...the wake an effect asked for from +wake+ starts on, or nil to wait for the next frame. One asked
-          # for with no row starts this frame even where the frame has no wake, as it always has.
-          def starting_wake(wake, plain:)
-            wakes = @frame_ticked.length
-            return @frame_ticked.each_index.find { |at| at + 1 >= wake && @frame_ticked[at] }&.+(1) if @starts_on_tick
-            return wake if wake <= wakes || plain && wake == 1
-
-            nil
-          end
-
-          # The effect number +which+ of +list+ names, or nil for none.
-          def effect_named(list, which)
-            effects = @effect_lists.fetch(list)
-            effects[which] if which >= 0 && which < effects.length
-          end
-
-          # How many of this frame's ticks come on wakes before +wake+.
-          def ticks_before(wake) = @frame_ticked.first(wake - 1).count(true)
-
-          # A frame of the sound effects on a driver's wakes. The frame's ticks are played in order, each a
-          # walk of every effect: the first around the song, by rank, as a frame of one tick is, and each
-          # later one after it. An effect starts just before the first tick on or after the wake it starts
-          # on: with what was asked for at the frame's start where no tick comes before its wake, else just
-          # before that tick's walk, or after the frame's last tick. A tick on the wake an effect starts on
-          # does not move it on; every tick after does.
-          def play_effects_on_wakes(level, starts, ticks)
-            tune = @playing ? IR::Tunes.song_rank(@songs[@playing]) : -1
-            above, below = ranked_effects.partition { |_, rank| rank > tune }
-            tick_wakes = @frame_ticked.each_index.select { |at| @frame_ticked[at] }.map { |at| at + 1 }
-            first = starts.select { |_, wake| ticks_before(wake).zero? }
-            play_side_on_wakes(above, first, tick_wakes.first)
-            play_song_frame(level) if @playing
-            play_side_on_wakes(below, first, tick_wakes.first)
-            (1...ticks).each do |ordinal|
-              joining = starts.select { |_, wake| ticks_before(wake) == ordinal }
-              ranked_effects.each { |name, rank| play_effect_frame(name, rank, [name]) if joining.key?(name) }
-              ranked_effects.each { |name, rank| play_effect_frame(name, rank, []) unless joining[name] == tick_wakes[ordinal] }
-            end
-            last = ticks.positive? ? starts.select { |_, wake| ticks_before(wake) == ticks } : {}
-            ranked_effects.each { |name, rank| play_effect_frame(name, rank, [name]) if last.key?(name) }
-          end
-
-          # One side of the tune in the frame's first walk: what starts before the first tick, and what a
-          # group cuts off, and then, on a frame with a tick, every effect moved on, but one started on the
-          # tick's own wake.
-          def play_side_on_wakes(side, first, first_tick)
-            side.each { |name, rank| play_effect_frame(name, rank, first.keys) if first.key?(name) || @stopping.include?(name) }
-            return unless first_tick
-
-            side.each { |name, rank| play_effect_frame(name, rank, []) unless first[name] == first_tick }
           end
 
           def play_song_frame(level)
@@ -777,7 +624,6 @@ module VBlank
             @taken_from_song.clear
             silence_song if @playing
             @playing = @wanted
-            @effect_tempo = @effect_tempo_now = @effect_count_at_song_start if @playing && @effect_count_at_song_start
             @frame = 0
             @song_end = @playing ? @songs[@playing].total_frames : 0
             @loop_fraction = IR::Tunes.exact_loop(@songs[@playing])&.first_fraction || 0 if @playing

@@ -13,6 +13,10 @@ require "stringio"
 # requests at rows, a second walk to note which were asked with no row, and each row's request asked
 # for as the frame takes it up. A walk of two live effects is about a line of the frame.
 class TestSNESSoundDriverCost < Minitest::Test
+  # No build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
+  # interpreter's sound program does (test/interpreter/vblank/builder/test_sound_driver_moments.rb).
+  def setup = skip_on_every_build("sound on the sound driver's timer")
+
   Score = VBlank::Audio::Score
 
   FRAME_CLOCKS = 262 * 1364 # A frame's master clocks: 262 lines of 1364

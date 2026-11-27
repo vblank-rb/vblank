@@ -232,7 +232,7 @@ module VBlank
       # * `scores` - the tunes, as a list or a hash.
       def songs(name, scores)
         turn_sound_on
-        scores = scores_with_pack_notes(scores, "songs :#{name}", frame_rate: song_frame_rate)
+        scores = scores_with_pack_notes(scores, "songs :#{name}", frame_rate: ->(score) { song_frame_rate(score) })
         keys, members = record_scores(name: name, scores: scores, verb: :songs, entry: "Song") do |key, score|
           refuse_song_keeping_voices!(name, key, score)
           refuse_song_cutting_notes!(name, key, score)
@@ -457,7 +457,6 @@ module VBlank
         end
 
         entries = score_entries(name: name, scores: scores, verb: verb)
-        frame_rate = verb == :songs ? song_frame_rate : VBlank::Audio::Score::FRAME_RATE
         members = entries.map do |key, score|
           unless score.is_a?(VBlank::Audio::Score)
             raise ArgumentError, "#{entry} #{key.inspect} of :#{name} is #{score.inspect}, which is not a " \
@@ -467,19 +466,22 @@ module VBlank
           score = score_under_driver(score, effect: verb == :sound_effects, entry: "#{entry} #{key.inspect} of :#{name}")
           yield key, score if block_given?
           @song_before_interrupts ||= "#{entry} #{key.inspect} of :#{name}" if verb == :songs && !driver_interrupts
-          record_score(member: :"#{name}.#{key}", score: score, frame_rate: frame_rate)
+          in_ticks = verb == :songs ? song_in_ticks?(score) : score.on_timer
+          frame_rate = verb == :songs ? song_frame_rate(score) : VBlank::Audio::Score::FRAME_RATE
+          record_score(member: :"#{name}.#{key}", score: score, frame_rate: frame_rate, in_ticks: in_ticks)
         end
         @song_lists[name] = members
         [entries.map(&:first), members]
       end
 
-      # +frame_rate+ is the frames a second the Score's ticks are laid out in (Audio::Score#frame_timing).
-      def record_score(member:, score:, frame_rate:)
+      # +frame_rate+ is the frames a second the Score's ticks are laid out in (Audio::Score#frame_timing),
+      # and +in_ticks+ whether that is one tick a frame.
+      def record_score(member:, score:, frame_rate:, in_ticks: false)
         @songs[member] = score
         # A part that reads its notes from the data pack as the game starts keeps its handle until here (PackScores).
         reads_at_start = score.parts.any? { |part| part.notes.is_a?(DSL::PackNotes) }
         song = reads_at_start ? song_reading_notes_at_start(score, frame_rate) : score.to_song(frame_rate: frame_rate)
-        record(Build.song(member, **song, **driver_song_flags(score)))
+        record(Build.song(member, **song, **driver_song_flags(score), laid_in_ticks: in_ticks ? true : false))
         member
       end
 
@@ -487,12 +489,14 @@ module VBlank
       # Score (`interrupts_per_second:`), or nil for none named yet.
       def driver_interrupts = @sound_driver&.interrupts_per_second || (@effect_interrupts if defined?(@effect_interrupts))
 
-      # The frames a second a song's Score is laid out in: on the driver's interrupt where the game names
-      # one, since a driver runs every song on its one timer, and the round Audio::Score::FRAME_RATE
-      # elsewhere (IR::Tunes.driver_song_frame_rate).
-      def song_frame_rate
-        driver_interrupts ? IR::Tunes.driver_song_frame_rate(@console) : VBlank::Audio::Score::FRAME_RATE
-      end
+      # The frames a second a song's Score is laid out in: one tick a frame where the game names its
+      # driver's timer, since the driver walks every song a tick each time its tempo count comes round
+      # on its wakes (IR::Tunes.song_wake_step), and the round Audio::Score::FRAME_RATE elsewhere, or for
+      # a Score whose tempo changes.
+      def song_frame_rate(score) = song_in_ticks?(score) ? score.tick_rate : VBlank::Audio::Score::FRAME_RATE
+
+      # Whether a song's Score is laid out in its own ticks (#song_frame_rate).
+      def song_in_ticks?(score) = !driver_interrupts.nil? && !score.tick_rate.nil?
 
       # A song is laid out as it is declared, so a song declared before the sound effect that first names
       # the driver's interrupt could not keep time on it.
