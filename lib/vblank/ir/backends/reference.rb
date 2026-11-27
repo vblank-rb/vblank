@@ -1524,7 +1524,7 @@ module VBlank
           level = @vars.fetch(IR::Tunes::LEVEL, nil)
           # On the timer clock, the wakes inside a frame run before its blank's mix, so a recording keyed
           # on one is heard from the slice the blank makes.
-          @sound.end_pass(@screen_frame + took)
+          @sound.end_pass(@screen_frame, @screen_frame + took)
           (@screen_frame + 1..@screen_frame + took).each do |blank|
             @sound.run_wakes_before(blank, level: level)
             @mixer.mix

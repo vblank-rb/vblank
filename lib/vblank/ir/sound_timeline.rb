@@ -15,7 +15,9 @@ module VBlank
     # the frames the screen has shown, not passes of the game loop, so a pass that takes three frames
     # spans three.
     #
-    # A request with no row is stamped at the blank that ends the pass that sent it. A request sent
+    # A request with no row is stamped at the blank that ends the pass that sent it, on a console whose
+    # build waits for the pass's end, and at the first blank after the pass starts on the rest
+    # (#plain_stamp_frame): the same blank for a pass that keeps up. A request sent
     # at a row (`sent_after_rows: r`) is stamped r screen lines after the blank that starts the pass
     # (#row): a console draws its lines one after another at a fixed rate, so the row is a moment.
     #
@@ -66,6 +68,11 @@ module VBlank
 
       # The vertical blank that ends frame +frame+ - 1 and starts frame +frame+.
       def blank(frame) = frame * @console.cycles_a_frame
+
+      # The frame whose blank stamps a plain request of the pass from blank +started+ to blank +ended+:
+      # +ended+ where the console's build hands such requests over as the pass ends
+      # (Console::Description#sound_requests_wait_for_pass_end), and the pass's first blank elsewhere.
+      def plain_stamp_frame(started, ended) = @console.sound_requests_wait_for_pass_end ? ended : started + 1
 
       # +rows+ screen lines after the blank that starts frame +frame+.
       def row(frame, rows)
