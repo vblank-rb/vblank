@@ -24,6 +24,12 @@ module VBlank
           # every part a frame (#emit_player). A pass that takes several frames sends the same word at
           # each blank inside it, so the song plays on through the pass, a note at its own frame.
           #
+          # The high byte holds two counts and a bit: in its low four bits the passes that stopped the
+          # music, in the next three the passes that held or let go of it (`hold_music`), and in its top
+          # bit whether the last of those held it. The program acts on a count that has moved since the
+          # mark before, so a word sent again at each blank of a long pass changes nothing more. A count
+          # moves by one a pass, and a mark comes at every blank, so it never laps itself between two.
+          #
           # ### One command at a time
           #
           # The game's own commands (a DSP write, Sound's rt_sound_write) use the same mailboxes, so the
@@ -44,6 +50,10 @@ module VBlank
             WANTED = "rt spc wanted"                   # The song the pass asked for, by its number; nought for none
             STOPS = "rt spc stops"                     # Stops asked for, counted
             STOPS_PUBLISHED = "rt spc stops published" # The stops counted as last published
+            HELD_WANTED = "rt spc held wanted"         # $8000 where the last hold_music held the tune, else nought
+            HOLDS = "rt spc holds"                     # Holds and lets go asked for, counted
+            HOLDS_PUBLISHED = "rt spc holds published" # The holds counted as last published
+            PUBLISHING = "rt spc publishing"           # A word rt_spc_publish works in
             PUBLISHED = "rt spc published"             # What the next blank's mark sends
             MARKS = "rt spc marks"                     # Marks sent, counted
             BUSY = "rt spc busy"                       # 1 while a command of the game's is set out in the mailboxes
@@ -53,6 +63,12 @@ module VBlank
 
             # The command the blank's mark is, beside Sound's.
             FRAME_MARK = 15
+
+            # The published word's high byte (the frame mark, above): the passes that stopped the music,
+            # the passes that held or let go of it, and whether the last held it.
+            STOPS_FIELD = 0x0F00
+            HOLDS_FIELD = 0x7000
+            HELD_BIT = 0x8000
 
             # The program's place in its direct page, after Sound's.
             PLAYING = 0x10
@@ -72,8 +88,11 @@ module VBlank
             LOG_LEVEL = 0x24
             LOG_PLACE = 0x26
             BITS = 0x28
+            SONG_VOICES = 0x29 # The voices the song playing's parts play on, a bit each
+            HELD = 0x2A        # Nought, or HELD_BIT's high byte where the song is held
+            HOLDS_SEEN = 0x2B  # The holds field of the last mark acted on
             # Each part's place: where its stream reads next, the frames before its next event, its
-            # volume register's level, its voice, and whether it has stopped.
+            # volume register's level, its voice, whether it has stopped, and a noise part's ADSR2.
             PARTS = 0x30
             PART_BYTES = 8
             STREAM = 0
@@ -81,6 +100,7 @@ module VBlank
             LEVEL = 4
             VOICE = 5
             STOPPED_PART = 6
+            ENVELOPE_SET = 7
 
             # The program's log, the last LOG_ENTRIES of it, below the end of what is sent
             # (Sound::MEMORY_END), so nothing sent there is written over.
@@ -96,7 +116,8 @@ module VBlank
             module_function
 
             def reserve(memory)
-              [WANTED, STOPS, STOPS_PUBLISHED, PUBLISHED, MARKS, BUSY, OWED].each { |name| memory.reserve(name, 2) }
+              [WANTED, STOPS, STOPS_PUBLISHED, HELD_WANTED, HOLDS, HOLDS_PUBLISHED, PUBLISHING, PUBLISHED, MARKS, BUSY,
+               OWED].each { |name| memory.reserve(name, 2) }
               memory.reserve_table(LOG_MARKS, Sound::LOG_LENGTH * 2)
               memory.reserve_table(MARKS_BY_PASS, Frame::STEPS_KEPT * 2)
             end
@@ -114,19 +135,26 @@ module VBlank
               asm.stz(at.call(WANTED))
               asm.inc(at.call(STOPS))
               asm.rtl
+              asm.label("rt_spc_hold")
+              asm.lda(HELD_BIT)
+              asm.sta(at.call(HELD_WANTED))
+              asm.inc(at.call(HOLDS))
+              asm.rtl
+              asm.label("rt_spc_release")
+              asm.stz(at.call(HELD_WANTED))
+              asm.inc(at.call(HOLDS))
+              asm.rtl
 
               asm.label("rt_spc_publish")
               asm.lda(at.call(PUBLISHED))
               asm.and_a(0xFF00)
               asm.tay
-              asm.lda(at.call(STOPS))
-              asm.cmp(at.call(STOPS_PUBLISHED))
-              asm.beq("rt_spc_publish_song")
-              asm.sta(at.call(STOPS_PUBLISHED))
-              asm.tya
-              asm.clc
-              asm.adc(0x0100)
-              asm.tay
+              emit_count_published(asm, at, STOPS, STOPS_PUBLISHED, STOPS_FIELD, "rt_spc_publish_holds")
+              asm.label("rt_spc_publish_holds")
+              emit_count_published(asm, at, HOLDS, HOLDS_PUBLISHED, HOLDS_FIELD, "rt_spc_publish_song") do
+                asm.and_a(~HELD_BIT & 0xFFFF)
+                asm.ora(at.call(HELD_WANTED))
+              end
               asm.label("rt_spc_publish_song")
               asm.tya
               asm.ora(at.call(WANTED))
@@ -148,6 +176,26 @@ module VBlank
               asm.label("rt_spc_frame_mark_send")
               emit_mark_sent(asm, memory, "rt_spc_mark")
               asm.rts
+            end
+
+            # In rt_spc_publish, Y the published word's high byte: where +count+ has moved since it was last
+            # published, its field (+field+, a mask of the word) one more, wrapping inside the field, and
+            # the block given the word in A to change the rest. +done+ is the label after.
+            def emit_count_published(asm, at, count, published, field, done)
+              asm.lda(at.call(count))
+              asm.cmp(at.call(published))
+              asm.beq(done)
+              asm.sta(at.call(published))
+              asm.tya
+              asm.clc
+              asm.adc(field & -field) # the field's lowest bit
+              asm.and_a(field)
+              asm.sta(at.call(PUBLISHING))
+              asm.tya
+              asm.and_a(~field & 0xFF00)
+              asm.ora(at.call(PUBLISHING))
+              yield if block_given?
+              asm.tay
             end
 
             # The mark sent, A 16 bits wide before and after: once the command before has been answered
@@ -228,8 +276,6 @@ module VBlank
               emit_log_routine(spc)
               spc.label("player_voice_bits")
               spc.data_bytes((0...8).map { |voice| 1 << voice })
-              spc.label("player_count_bits")
-              spc.data_bytes((0..8).map { |count| (1 << count) - 1 })
             end
 
             def emit_wake(spc, ports)
@@ -244,7 +290,16 @@ module VBlank
                 mov :a, direct(Sound::LAST_ANSWERED) # answered: the console can set out its next
                 mov direct(ports[0]), :a
                 incw direct(WAKES)
+                mov :a, direct(ASKED_STOPS) # a hold asked: Reference::Player#hold, before the song is caught up with
+                and_ :a, imm((HOLDS_FIELD | HELD_BIT) >> 8)
+                cmp :a, direct(HOLDS_SEEN)
+                beq "frame_held_seen"
+                mov direct(HOLDS_SEEN), :a
+                and_ :a, imm(HELD_BIT >> 8)
+                mov direct(HELD), :a
+                label "frame_held_seen"
                 mov :a, direct(ASKED_STOPS)
+                and_ :a, imm(STOPS_FIELD >> 8)
                 cmp :a, direct(STOPS_SEEN)
                 bne "frame_switch"
                 mov :a, direct(ASKED_SONG)
@@ -258,15 +313,15 @@ module VBlank
               dsp = DSPWrites
               spc.instance_eval do
                 label "frame_switch"
-                mov direct(STOPS_SEEN), direct(ASKED_STOPS)
+                mov :a, direct(ASKED_STOPS)
+                and_ :a, imm(STOPS_FIELD >> 8)
+                mov direct(STOPS_SEEN), :a
+                mov direct(HELD), imm(0) # whatever changes the tune lets it go
                 mov :a, direct(PLAYING)
                 beq "frame_start"
-                mov :x, direct(PART_COUNT) # the voices the song's parts play on let go
-                mov :a, abs_x("player_count_bits")
-                mov direct(BITS), :a
-                mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_OFF)
+                mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_OFF) # the voices the song's parts play on let go
                 mov :a, direct(Sound::DSP_DATA)
-                or_ :a, direct(BITS)
+                or_ :a, direct(SONG_VOICES)
                 mov direct(Sound::DSP_DATA), :a
                 mov direct(LOG_LEVEL), imm(0)
                 mov :y, direct(PLAYING)
@@ -294,6 +349,7 @@ module VBlank
                 mov :y, imm(0)
                 mov :a, direct_ind_y(WORK)
                 mov direct(PART_COUNT), :a
+                mov direct(SONG_VOICES), imm(0)
                 mov :x, imm(PARTS)
                 mov direct(PART), imm(0)
                 label "frame_set_up_part"
@@ -307,9 +363,15 @@ module VBlank
                 mov :a, direct_ind_y(WORK)
                 mov direct_x(STREAM + 1), :a
                 inc :y
-                mov :a, direct_ind_y(WORK) # the channel, from 1: a square part's voice is one less
+                mov :a, direct_ind_y(WORK) # the channel, from 1: its voice is one less (DSPWrites::CHANNEL_VOICES)
                 dec :a
                 mov direct_x(VOICE), :a
+                push :y
+                mov :y, :a
+                mov :a, abs_y("player_voice_bits")
+                or_ :a, direct(SONG_VOICES)
+                mov direct(SONG_VOICES), :a
+                pop :y
                 mov :a, imm(0)
                 mov direct_x(LEVEL), :a
                 mov direct_x(STOPPED_PART), :a
@@ -328,6 +390,8 @@ module VBlank
             def emit_part_walk(spc, rows_at)
               spc.instance_eval do
                 label "frame_walk"
+                mov :a, direct(HELD) # a held song's frame stands still, and none of its notes start
+                bne "frame_done"
                 mov :x, imm(PARTS)
                 mov direct(PART), imm(0)
                 label "frame_walk_part"
@@ -346,6 +410,7 @@ module VBlank
                 jmp "wait"
               end
               emit_part(spc, rows_at)
+              emit_noise_note(spc)
               emit_reads(spc)
             end
 
@@ -372,6 +437,12 @@ module VBlank
                 mov direct_x(LEVEL), :a
                 bra "player_event"
                 label "player_not_volume"
+                cmp :a, imm(compact::ENVELOPE)
+                bne "player_not_envelope"
+                call "player_read"
+                mov direct_x(ENVELOPE_SET), :a
+                bra "player_event"
+                label "player_not_envelope"
                 cmp :a, imm(compact::PAN)
                 bne "player_not_pan"
                 call "player_read"
@@ -430,7 +501,13 @@ module VBlank
                 mov direct(WORK + 1), imm(rows_at >> 8)
                 addw :ya, direct(WORK)
                 movw direct(WORK), :ya
-                mov :a, direct_x(VOICE) # the voice's registers, as DSPWrites.song_note writes them
+                mov :a, direct_x(VOICE)
+                cmp :a, imm(dsp::NOISE_VOICE)
+                bne "player_tone"
+                call "player_noise"
+                bra "player_key_on"
+                label "player_tone"
+                mov :a, direct_x(VOICE) # the voice's registers, as DSPWrites.song_note and .wave write them
                 xcn :a
                 mov direct(Sound::DSP_ADDRESS), :a
                 mov :a, direct_x(LEVEL)
@@ -454,6 +531,7 @@ module VBlank
                 inc direct(Sound::DSP_ADDRESS)
                 inc direct(Sound::DSP_ADDRESS)
                 mov direct(Sound::DSP_DATA), imm(dsp::FIXED_TOP)
+                label "player_key_on"
                 mov :y, direct_x(VOICE) # key-off's bit cleared, then key-on (DSPWrites.key_on)
                 mov :a, abs_y("player_voice_bits")
                 mov direct(BITS), :a
@@ -482,6 +560,70 @@ module VBlank
                 mov :a, direct_x(LEFT + 1)
                 sbc :a, imm(0)
                 mov direct_x(LEFT + 1), :a
+                ret
+              end
+            end
+
+            # player_noise: a noise part's hit, X its place and WORK its row, as DSPWrites.noise writes it
+            # but for the key-on: the volume registers, then the generator at the row's clock (a row of
+            # CompactSongs::GENERATOR_ROW) or the metallic recording at the row's pitch, and the fade.
+            # FLG's low five bits are the generator's clock and the rest are left as they are, and NON
+            # switches the noise voice to the generator or back to its recording (fullsnes, "SNES APU
+            # DSP Noise").
+            def emit_noise_note(spc)
+              dsp = DSPWrites
+              base = dsp::NOISE_VOICE << 4
+              spc.instance_eval do
+                label "player_noise"
+                mov direct(Sound::DSP_ADDRESS), imm(base + dsp::VOLUME_LEFT)
+                mov :a, direct_x(LEVEL)
+                mov direct(Sound::DSP_DATA), :a
+                inc direct(Sound::DSP_ADDRESS)
+                mov direct(Sound::DSP_DATA), :a
+                mov :y, imm(1)
+                mov :a, direct_ind_y(WORK)
+                bmi "player_noise_generator"
+                dec :y # a rattle: the row's pitch and recording, and the voice off the generator
+                mov :a, direct_ind_y(WORK)
+                inc direct(Sound::DSP_ADDRESS)
+                mov direct(Sound::DSP_DATA), :a
+                inc :y
+                mov :a, direct_ind_y(WORK)
+                inc direct(Sound::DSP_ADDRESS)
+                mov direct(Sound::DSP_DATA), :a
+                inc :y
+                mov :a, direct_ind_y(WORK)
+                inc direct(Sound::DSP_ADDRESS)
+                mov direct(Sound::DSP_DATA), :a
+                mov direct(Sound::DSP_ADDRESS), imm(dsp::NOISE_ON)
+                mov direct(Sound::DSP_DATA), imm(0)
+                bra "player_noise_envelope"
+                label "player_noise_generator"
+                inc direct(Sound::DSP_ADDRESS) # the looping recording beside the generator, at $1000
+                mov direct(Sound::DSP_DATA), imm(0)
+                inc direct(Sound::DSP_ADDRESS)
+                mov direct(Sound::DSP_DATA), imm(dsp::PITCH_ONE >> 8)
+                inc :y
+                mov :a, direct_ind_y(WORK)
+                inc direct(Sound::DSP_ADDRESS)
+                mov direct(Sound::DSP_DATA), :a
+                mov direct(Sound::DSP_ADDRESS), imm(dsp::FLAGS)
+                mov :a, direct(Sound::DSP_DATA)
+                and_ :a, imm(dsp::SWITCHES)
+                mov direct(BITS), :a
+                mov :y, imm(0)
+                mov :a, direct_ind_y(WORK)
+                and_ :a, imm(dsp::NOISE_CLOCK)
+                or_ :a, direct(BITS)
+                mov direct(Sound::DSP_DATA), :a
+                mov direct(Sound::DSP_ADDRESS), imm(dsp::NOISE_ON)
+                mov direct(Sound::DSP_DATA), imm(1 << dsp::NOISE_VOICE)
+                label "player_noise_envelope"
+                mov direct(Sound::DSP_ADDRESS), imm(base + dsp::ADSR1)
+                mov direct(Sound::DSP_DATA), imm(dsp::ATTACK)
+                inc direct(Sound::DSP_ADDRESS)
+                mov :a, direct_x(ENVELOPE_SET)
+                mov direct(Sound::DSP_DATA), :a
                 ret
               end
             end

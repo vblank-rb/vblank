@@ -51,10 +51,11 @@ module VBlank
             # plays on it only where it covers every sound the game makes; any other game keeps the
             # console's player until the sound unit's covers it too, and the console's is removed.
             #
-            # Covered now: songs of square parts, at most two (DSPWrites::SQUARE_VOICES), each note a
-            # pitch and a volume and nothing more, that come round at their end, started with
-            # `play_song` at the end of the pass and stopped with `stop_music`; and `enable_sound`. Not on a
-            # board with a Super FX (+chip+), whose copy of the blank's interrupt in work RAM sends no mark.
+            # Covered now: songs of at most two square parts (DSPWrites::SQUARE_VOICES), a wave part and a
+            # noise part, each note a pitch (and a square note a volume) and nothing more, that come round
+            # at their end, started with `play_song` at the end of the pass, stopped with `stop_music` and
+            # held with `hold_music`; and `enable_sound`. Not on a board with a Super FX (+chip+), whose
+            # copy of the blank's interrupt in work RAM sends no mark.
             def self.sound_program?(program, chip: false)
               return false if chip
 
@@ -63,9 +64,9 @@ module VBlank
 
               nodes.all? do |node|
                 case node.kind
-                when :enable_sound, :stop_music then true
+                when :enable_sound, :stop_music, :hold_music then true
                 when :play_song then !node.sent_after_rows && !node.this_frame
-                when :song then plain_square_song?(node)
+                when :song then plain_song?(node)
                 when :sample, :define_sound then false
                 else !STATEMENT_KINDS.include?(node.kind)
                 end
@@ -77,20 +78,31 @@ module VBlank
             # of a song that plays once.
             PLAIN_SONG_SETTINGS = %i[name voices total_frames loop_frame low_notes_intended].freeze
 
-            # A song of #sound_program?'s kind: square parts, plain notes, nothing set but its frames. A
-            # setting left nil or false is one not set.
-            def self.plain_square_song?(song)
+            # The parts of each kind a song of #sound_program?'s kind has at most: a voice each.
+            PLAIN_SONG_PARTS = { square: DSPWrites::SQUARE_VOICES.size, wave: 1, noise: 1 }.freeze
+
+            # A song of #sound_program?'s kind: square, wave and noise parts, plain notes, nothing set but
+            # its frames. A setting left nil or false is one not set. A wave or noise note keeps the
+            # part's volume, which its voice's own entry logs (Reference::Player#log_wave_or_noise), and a
+            # wave part's volume is one the voice can be heard at.
+            def self.plain_song?(song)
               set = song.attrs.reject { |_, value| value.nil? || value == false }.keys
               return false unless (set - PLAIN_SONG_SETTINGS).empty?
-              return false if song.voices.size > DSPWrites::SQUARE_VOICES.size
 
-              song.voices.all? do |part|
-                IR::Tunes.part_kind(part) == :square &&
-                  [part.fade, part.slide, part.vibrato, part.pan, part.duties, part.chip_envelope, part.from_file].all?(&:nil?) &&
-                  part.events.all? do |event|
-                    event.drop(VBlank::Audio::Music::Part::FADE_SLOT).compact.empty? && event[2].nil? && event[4].nil? &&
-                      (event[1].zero? || (event[3] || part.volume).positive?) # a note at nought is the console's rest
-                  end
+              kinds = song.voices.map { |part| IR::Tunes.part_kind(part) }
+              return false unless kinds.tally.all? { |kind, count| count <= PLAIN_SONG_PARTS.fetch(kind, 0) }
+
+              song.voices.zip(kinds).all? { |part, kind| plain_part?(part, kind) }
+            end
+
+            def self.plain_part?(part, kind)
+              return false unless [part.fade, part.slide, part.vibrato, part.pan, part.duties, part.chip_envelope, part.from_file].all?(&:nil?)
+              return false if kind == :wave && VBlank::Audio::Sound.wave_level(part.volume) == :mute
+
+              part.events.all? do |event|
+                event.drop(VBlank::Audio::Music::Part::FADE_SLOT).compact.empty? && event[2].nil? && event[4].nil? &&
+                  (kind == :square || event[3].nil?) &&
+                  (event[1].zero? || (event[3] || part.volume).positive?) # a note at nought is the console's rest
               end
             end
 
@@ -217,7 +229,7 @@ module VBlank
 
             # The game's songs as the sound unit's own program reads them (CompactSongs), for a game whose
             # songs play there (Sound.sound_program?); nil for any other.
-            def compact_songs = (CompactSongs.of(@program) if sound_program?)
+            def compact_songs = (CompactSongs.of(@program, waves: @sound_waves) if sound_program?)
 
             # What the DSP writes for this game's sound-log entries are worked out with.
             def sound_voicing = DSPWrites::Voicing.new(waves: @sound_waves, parts: @music.parts, effects: @music.effect_names)
@@ -626,7 +638,11 @@ module VBlank
               @sound_program = Sound.sound_program?(@program, chip: @chip) if @sound_program.nil?
               @sound_program
             end
-            def emit_hold_music(node) = runtime_call(node.held ? "rt_music_hold_tune" : "rt_music_release_tune", [])
+            def emit_hold_music(node)
+              return runtime_call(node.held ? "rt_spc_hold" : "rt_spc_release", []) if sound_program?
+
+              runtime_call(node.held ? "rt_music_hold_tune" : "rt_music_release_tune", [])
+            end
 
             # Reference#exec_play_from_list: the song at the place the game works out, of the list.
             def emit_play_from_list(node)

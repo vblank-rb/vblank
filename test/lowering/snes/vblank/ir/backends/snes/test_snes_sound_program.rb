@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "slow_pass_games"
+require "stringio"
 
 # Songs played by the program on the Super Nintendo's sound unit (SNES::Runtime::SoundProgram), as
 # the console's own games played theirs: the console's processor keeps the pass's requests and sends
@@ -119,10 +121,106 @@ class TestSNESSoundProgram < Minitest::Test
     song = VBlank::IR::Nodes.build(:song, name: :tune, voices: [VBlank::Audio::Music::Part.new(events: [[0, 440]], duty: :half, volume: 12)],
                                           total_frames: 8, keeps_voices: false, cuts_own_notes: false)
 
-    assert SNES::Lowering::Sound.plain_square_song?(song)
+    assert SNES::Lowering::Sound.plain_song?(song)
+  end
+
+  # A square, a wave and a noise part, held from pass 30 and let go at 45, then a song of rattles,
+  # held to the interpreter's log and the DSP's registers after every pass.
+  def test_wave_and_noise_parts_and_a_hold_agree_with_the_interpreter
+    program = band.program(console: :snes)
+    run = SNES::CheckedRun.new.run(program, frames: 90)
+
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS)
+    assert_operator run.audio.count { |entry| entry.first == :wave }, :>=, 3
+    assert_operator run.audio.count { |entry| entry.first == :noise }, :>=, 10
+  end
+
+  # A pass made about 30 frames long by a busy loop: the song plays on through it, the lead keying
+  # its voice on every second frame, as the interpreter told each pass's length plays it, where a
+  # player that waits for the pass to end would stand still and then key every note at once.
+  def test_a_song_plays_on_through_a_pass_thirty_frames_long
+    turns = SlowPassGames.slow_pass_turns(:snes) * 20 # a pass of a frame and a half, twenty times over
+    program = song_over_a_long_pass(turns).program(console: :snes)
+    run = SNES::CheckedRun.new.run(program, frames: 4)
+    assert_operator run.frames_took(2), :>=, 25, "the pass is long"
+
+    lead = key_on_frames(program, frames: 120, voice: 0).select { |frame| frame.between?(40, 110) }
+    assert_operator lead.size, :>=, 30
+    assert_equal [2], lead.each_cons(2).map { |a, b| b - a }.uniq, "the lead's key-ons: #{lead.inspect}"
   end
 
   private
+
+  # The frames, from 1, on which +program+'s cartridge keyed voice +voice+ on, over +frames+ frames.
+  def key_on_frames(program, frames:, voice:)
+    rom = SNES.new.build(program, title: "LONG PASS")
+    VBlank::Playthroughs::Probe.open(rom) do |probe|
+      probe.watch_sound
+      (1..frames).select do
+        probe.step.sound_writes.any? do |write|
+          write.chip == :dsp && write.address == KEY_ON && write.value.anybits?(1 << voice)
+        end
+      end
+    end
+  end
+
+  def band
+    VBlank.game("BAND", consoles: %i[gba snes]) do
+      enable_sound
+      song :band do
+        tempo 450 # an eighth of four frames
+        voice(:lead) { 8.times { |i| i == 5 ? rest(:eighth) : note(i.even? ? :C5 : :E5, :eighth) } }
+        voice(:pad, plays: :sine) do
+          volume 10
+          note :A3, :quarter
+          rest :quarter
+          note :E3, :half
+        end
+        voice(:drum, plays: :noise) do
+          decay :medium
+          note :C2, :eighth
+          rest :eighth
+          note :A5, :eighth
+          note :C6, :eighth
+        end
+      end
+      song :rattle do
+        tempo 450
+        voice(:hat, plays: :noise) do
+          metallic true
+          4.times { |i| note(i.even? ? :C6 : :C4, :eighth) }
+        end
+      end
+      n = 0
+      game_loop do
+        n += 1
+        if n < 60
+          play_song :band
+        else
+          play_song :rattle
+        end
+        hold_music if n == 30
+        release_music if n == 45
+      end
+    end
+  end
+
+  # A song with a note every second frame on its lead, beside a wave and a noise part, and a pass of
+  # +turns+ turns of a busy loop.
+  def song_over_a_long_pass(turns)
+    VBlank.game("LONG PASS", consoles: %i[gba snes]) do
+      enable_sound
+      song :tune do
+        tempo 900 # an eighth of two frames
+        voice(:lead) { 30.times { |i| note(i.even? ? :C5 : :E5, :eighth) } }
+        voice(:pad, plays: :wave) { 15.times { note :A3, :quarter } }
+        voice(:drum, plays: :noise) { 15.times { note :C2, :eighth; rest :eighth } }
+      end
+      play_song :tune
+      work = var :work, 0
+      game_loop { repeat(turns) { work += 3 } }
+    end
+  end
 
   # Every kind of event a square part's stream has (CompactSongs, "The layout"). The held part's
   # first note waits 257 frames, and it has nothing after the loop frame. The running part plays

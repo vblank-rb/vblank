@@ -219,6 +219,8 @@ module VBlank
             @wakes_done = 0
             @unfinished_wakes = 0
             @spc_song = nil
+            @compact_songs_played = nil
+            @last_pass_read = nil
             @sounds = 0
             @audio = []
             @audio_handed = 0
@@ -339,6 +341,9 @@ module VBlank
               logged = console_logged(logged_by_pass(frame))
               read_sound_entries(logged)
               @sounds = merged_count(logged, marks_total(marks_by_pass(frame)))
+              @last_pass_read = frame
+            elsif sound_program? && @last_pass_read
+              @sounds = sounds_at_end
             else
               @sounds = frame == :end || !sound? ? sounds : logged_by_pass(frame)
               read_sound_entries(@sounds) if sound? && !sound_program?
@@ -351,6 +356,19 @@ module VBlank
                                    sounds: @sounds, sprites: @sprites, collections: game_state.except(:vars),
                                    sounding: active_samples.map { |name| [name, level_of(name)] })
             @on_vblank&.call(frame) unless frame == :end
+          end
+
+          # The merged log's entries at the moment the run ended on: the console's, and the program's
+          # from the wakes up to the end of the last pass read. That moment is read at the end of the
+          # pass after it, whose blanks the interpreter never plays, though the sound program wakes at
+          # each of them; so the DSP's registers read there are not held to the log either.
+          def sounds_at_end
+            logged = console_logged(half(runtime_place(Runtime::Sound::LOGGED)))
+            read_sound_entries(logged)
+            count = merged_count(logged, marks_total(marks_by_pass(@last_pass_read)))
+            @dsp_reads.pop if @dsp_reads.last && @dsp_reads.last.first > count
+            @unfinished_wakes -= 1 if @last_read_unfinished
+            count
           end
 
           # How many entries the cartridge's sound log holds now, those read into the log in the
@@ -380,10 +398,11 @@ module VBlank
             read_sound_entries(logged)
             done = wakes_done
             count = merged_count(logged, done)
-            if done == marks_total(half(runtime_place(Runtime::SoundProgram::MARKS)))
-              @dsp_reads << [count, @core.dsp_registers]
-            else
+            @last_read_unfinished = done != marks_total(half(runtime_place(Runtime::SoundProgram::MARKS)))
+            if @last_read_unfinished
               @unfinished_wakes += 1
+            else
+              @dsp_reads << [count, @core.dsp_registers]
             end
             count
           end
@@ -567,21 +586,46 @@ module VBlank
           # One entry of the program's log as the cartridge's sound log words it: a song taken up says
           # nothing, a song silenced is its [:stop_music, name], and a part's note or rest is the
           # interpreter's [:note ...] and [:voice ...] (Reference::Player#play_song_frame).
+          #
+          # A wave or noise part's note is logged after it as that voice's own entry, at the part's
+          # volume (Reference::Player#log_wave_or_noise): the program's level there is the volume
+          # register's, which the waveform or the generator's swing scales.
           def spc_entry_words(what, row, level)
             program = Runtime::SoundProgram
             songs = IR::Tunes.declared_songs(@rom.built.source_program)
             case what
             when program::STARTED
-              @spc_song = songs.fetch(row - 1).name
+              @spc_song = songs.fetch(row - 1)
+              @spc_channels = compact_songs_played.channels(row)
               []
             when program::STOPPED then [[:stop_music, songs.fetch(row - 1).name]]
             else
-              @spc_rows ||= CompactSongs.of(@rom.built.source_program).rows
               high = what & program::NOTE_HIGH_ROW == 0 ? 0 : 0x100
-              frequency = (what & program::RESTED).zero? ? @spc_rows.fetch(row | high).last : 0
-              channel = (what & 0x1F) + 1
-              [[:note, @spc_song, frequency],
-               IR::Tunes.voice_entry(channel, @spc_song, frequency, level / DSPWrites::VOLUME_STEP)]
+              frequency = (what & program::RESTED).zero? ? compact_songs_played.rows.fetch(row | high).last : 0
+              number = what & 0x1F
+              part = @spc_song.voices.fetch(number)
+              kind = IR::Tunes.part_kind(part)
+              volume = kind == :square ? level / DSPWrites::VOLUME_STEP : part.volume
+              name = @spc_song.name
+              [[:note, name, frequency], IR::Tunes.voice_entry(@spc_channels.fetch(number), name, frequency, volume),
+               *own_voice_words(kind, part, frequency)]
+            end
+          end
+
+          # The songs as the build laid them out for the sound program, read once a run.
+          def compact_songs_played
+            @compact_songs_played ||= CompactSongs.of(@rom.built.source_program, waves: @rom.built.sound_voicing.waves)
+          end
+
+          # The wave or noise voice's own entry for a note of +part+ (Reference::Player#log_wave_or_noise).
+          def own_voice_words(kind, part, frequency)
+            case kind
+            when :wave
+              frequency.zero? ? [[:stop_wave]] : [[:wave, { shape: part.wave, frequency: frequency, volume: part.volume }]]
+            when :noise
+              hit = { pitch: frequency, decay: part.decay, volume: part.volume, metallic: part.metallic }
+              [[:noise, (hit unless frequency.zero?)]]
+            else []
             end
           end
 

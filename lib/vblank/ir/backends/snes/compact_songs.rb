@@ -28,6 +28,12 @@ module VBlank
         #   [REST]           a rest
         #   [VOLUME][level]  before an event whose volume register level differs from the one before
         #   [PAN][left][right] before an event whose two sides differ from the ones before
+        #   [ENVELOPE][ADSR2]  before a noise part's first event, the fade every hit of it takes
+        #
+        # A noise part's row is the S-DSP's noise generator where its pitch's high byte has
+        # GENERATOR_ROW set: its low byte is then the generator's clock, FLG's low five bits (DSPWrites,
+        # "Noise"), and the pitch registers read the looping recording beside it at $1000. Any other
+        # noise row is a metallic rattle, its recording read at that pitch.
         #
         # and a wait is [frames], or [LONG_WAIT][frames low][frames high] for one of LONG_WAIT or more.
         # After an event's wait can come [LOOP][address, two bytes], the way back to the part's events
@@ -48,18 +54,23 @@ module VBlank
           LOOP = 0xE3
           STOP = 0xE4
           LONG_ROW = 0xE5
+          ENVELOPE = 0xE6
           LONG_WAIT = 0xFF
 
           # The most rows the pitch table holds, a byte of LONG_ROW's past ROW_LIMIT.
           MOST_ROWS = ROW_LIMIT + 0x100
 
+          # A noise row's pitch with this set is the generator's (above PITCH_TOP, so never a pitch).
+          GENERATOR_ROW = 0x8000
+
           # What one event plays: the pitch register and the source number (one row of the pitch
           # table, with the +frequency+ the interpreter's log names the note by), the volume register's
           # level, and the two sides' levels where they differ; no pitch for a rest. +sides+ is nil for
           # both at +level+. A rest's level is the volume its part logs it at, which the sound unit's
-          # program keeps for its log (Runtime::SoundProgram) and writes nowhere.
-          EventSound = Data.define(:pitch, :source, :level, :sides, :frequency) do
-            def initialize(pitch:, source:, level:, sides: nil, frequency: nil) = super
+          # program keeps for its log (Runtime::SoundProgram) and writes nowhere. +envelope+ is a noise
+          # part's ADSR2, nil for any other.
+          EventSound = Data.define(:pitch, :source, :level, :sides, :frequency, :envelope) do
+            def initialize(pitch:, source:, level:, sides: nil, frequency: nil, envelope: nil) = super
             def row = [pitch, source, frequency]
           end
 
@@ -71,19 +82,68 @@ module VBlank
 
           # The volume register's level and the two sides' levels a stream last set, each :unknown at
           # the way back, which the part's last event reaches too.
-          LastSet = Data.define(:level, :sides)
+          LastSet = Data.define(:level, :sides, :envelope)
 
           # +songs+ are song nodes in the order the player numbers them. +sound_of+ is handed a part and
-          # an event of it, and gives the event's EventSound: a square part's by default (#square_sound).
-          def initialize(songs, &sound_of)
+          # an event of it, and gives the event's EventSound: by default #part_sound's, with +waves+ the
+          # game's wave voice's waveforms in the order its build recorded them (DSPWrites::Voicing).
+          def initialize(songs, waves: [], &sound_of)
             @songs = songs
-            @sound_of = sound_of || ->(part, event) { CompactSongs.square_sound(part, event) }
+            @sound_of = sound_of || ->(part, event) { CompactSongs.part_sound(part, event, waves) }
             @rows = {}
             @parts = songs.map { |song| encode_song(song) }
           end
 
           # The songs of +program+, in the order IR::Tunes.declared_songs numbers them.
-          def self.of(program, &) = new(IR::Tunes.declared_songs(program), &)
+          def self.of(program, waves: [], &) = new(IR::Tunes.declared_songs(program), waves: waves, &)
+
+          # An event of a square, wave or noise part as its voice plays it.
+          def self.part_sound(part, event, waves)
+            case IR::Tunes.part_kind(part)
+            when :square then square_sound(part, event)
+            when :wave then wave_sound(part, event, waves)
+            when :noise then noise_sound(part, event)
+            else raise ArgumentError, "a part of kind #{IR::Tunes.part_kind(part).inspect} is not played from the sound unit's program"
+            end
+          end
+
+          # A wave note as DSPWrites.wave plays it: the part's waveform at the part's volume, its
+          # recording read on the long wave length, and the voice at the loudness of a beep at 15,
+          # since the waveform holds the loudness.
+          def self.wave_sound(part, event, waves)
+            frequency = event[1]
+            level = VBlank::Audio::Sound::WAVE_STEP_MAX * DSPWrites::VOLUME_STEP
+            return EventSound.new(pitch: nil, source: nil, level: level) unless frequency.positive?
+
+            steps = DSPWrites.wave_steps({ shape: IR::Tunes.said_wave(part, event), volume: part.volume })
+            index = waves.index(steps) or raise ArgumentError, "the waveform #{steps.inspect} was not recorded for this game"
+            EventSound.new(pitch: DSPWrites.pitch_for(frequency, Samples::LONG_WAVE), source: Samples::FIRST_WAVE + index,
+                           level: level, frequency: frequency)
+          end
+
+          # A noise hit as DSPWrites.noise plays it: the generator at the clock nearest the note's (a
+          # GENERATOR_ROW pitch), or the metallic recording read at that clock; the volume registers
+          # scaled for the generator's swing; the fade of the part's decay.
+          def self.noise_sound(part, event)
+            frequency = event[1]
+            metallic = IR::Tunes.said_metallic(part, event)
+            level = part.volume * DSPWrites::VOLUME_STEP
+            level = (level * DSPWrites::HISS_SCALE).round unless metallic
+            envelope = DSPWrites::SUSTAIN_AT_TOP | DSPWrites.fade_rate(part.volume, part.decay)
+            return EventSound.new(pitch: nil, source: nil, level: level, envelope: envelope) unless frequency.positive?
+
+            clock = DSPWrites.noise_clock(frequency)
+            if metallic
+              pitch = (clock * DSPWrites::PITCH_ONE / DSPWrites::DSP_RATE.to_f).round.clamp(1, DSPWrites::PITCH_TOP)
+              return EventSound.new(pitch: pitch, source: Samples::METALLIC, level: level, frequency: frequency, envelope: envelope)
+            end
+
+            EventSound.new(pitch: GENERATOR_ROW | DSPWrites.noise_rate(clock), source: Samples.source(:half, Samples::LONG_WAVE),
+                           level: level, frequency: frequency, envelope: envelope)
+          end
+
+          # The channel each part of song +number+ (from 1) plays on, in the song's order.
+          def channels(number) = @parts.fetch(number - 1).map(&:channel)
 
           # A square note as the voice plays it (DSPWrites.song_note): the recording of the part's width
           # on the wave length the pitch needs, and eight steps of the volume register a step of the
@@ -169,13 +229,13 @@ module VBlank
             loop_time = (timeline[back_to].first + round if back_to)
             sides = timeline.any? { |_, event| @sound_of.call(part, event).sides }
             bytes = []
-            last = LastSet.new(level: nil, sides: nil)
+            last = LastSet.new(level: nil, sides: nil, envelope: nil)
             loop_at = nil
             bytes.concat(wait(timeline.empty? ? 0 : timeline.first.first))
             timeline.each_with_index do |(time, event), index|
               if index == back_to
                 loop_at = bytes.size
-                last = LastSet.new(level: :unknown, sides: (:unknown if sides))
+                last = last.with(level: :unknown, sides: (:unknown if sides))
               end
               written, last = event_bytes(part, event, last)
               bytes.concat(written)
@@ -197,6 +257,10 @@ module VBlank
           def event_bytes(part, event, last)
             sound = @sound_of.call(part, event)
             bytes = []
+            if sound.envelope && sound.envelope != last.envelope
+              bytes.push(ENVELOPE, sound.envelope)
+              last = last.with(envelope: sound.envelope)
+            end
             if sound.level && sound.level != last.level
               bytes.push(VOLUME, sound.level)
               last = last.with(level: sound.level)
