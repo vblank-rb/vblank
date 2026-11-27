@@ -52,7 +52,7 @@ module VBlank
             # console's player until the sound unit's covers it too, and the console's is removed.
             #
             # Covered now: songs of at most two square parts (DSPWrites::SQUARE_VOICES), a wave part and a
-            # noise part, each note a pitch (and a square note a volume, a square or wave note a vibrato) and nothing more, that come round
+            # noise part, each note a pitch (and a square note a volume and shapes, a square or wave note a vibrato) and nothing more, that come round
             # at their end, started with `play_song` at the end of the pass, stopped with `stop_music` and
             # held with `hold_music`; `enable_sound`; the music volume, `music_volume` and the fades
             # (Runtime::SoundProgram, "The music volume"); and sound effects of the same plain parts, with
@@ -109,20 +109,23 @@ module VBlank
               song.voices.zip(kinds).all? { |part, kind| plain_part?(part, kind) }
             end
 
-            # A part of #plain_song?'s, of kind +kind+: no fade, slide, pan, duty changes, chip envelope
-            # or file of its own, a wave part loud enough to hear, and each event a plain note or rest:
-            # no instrument, envelope or anything after them of its own (Music::Part::FADE_SLOT on) but
-            # a vibrato, a volume of its own on a square note alone, and no note at a volume of nought,
-            # which the console plays as a rest. A square or wave part's notes can wobble (CompactSongs,
-            # "Wobbles"); the noise voice has no pitch to wobble.
+            # A part of #plain_song?'s, of kind +kind+: no fade, slide, pan, chip envelope or file of its
+            # own, a wave part loud enough to hear, and each event a plain note or rest: no instrument,
+            # envelope or anything after them of its own (Music::Part::FADE_SLOT on) but a vibrato and a
+            # square note's shape, a volume of its own on a square note alone, and no note at a volume
+            # of nought, which the console plays as a rest. A square or wave part's notes can wobble,
+            # and a square part's can step their shapes (CompactSongs, "Wobbles"); the noise voice has
+            # no pitch to wobble.
             def self.plain_part?(part, kind)
-              return false unless [part.fade, part.slide, part.pan, part.duties, part.chip_envelope, part.from_file].all?(&:nil?)
+              return false unless [part.fade, part.slide, part.pan, part.chip_envelope, part.from_file].all?(&:nil?)
+              return false if part.duties && kind != :square
               return false if kind == :wave && VBlank::Audio::Sound.wave_level(part.volume) == :mute
               return false if kind == :noise && part.vibrato
 
               part.events.all? do |event|
                 said = event.drop(VBlank::Audio::Music::Part::FADE_SLOT)
                 said[VBlank::Audio::Music::Part::VIBRATO_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil unless kind == :noise
+                said[VBlank::Audio::Music::Part::DUTY_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil if kind == :square
                 said.compact.empty? && event[2].nil? && event[4].nil? &&
                   (kind == :square || event[3].nil?) &&
                   (event[1].zero? || (event[3] || part.volume).positive?) # a note at nought is the console's rest

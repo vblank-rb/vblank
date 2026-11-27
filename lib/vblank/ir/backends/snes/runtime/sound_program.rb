@@ -264,6 +264,7 @@ module VBlank
             EFFECT_STARTED = 0xFD  # The row is the effect's number in rank order
             EFFECT_RELEASED = 0xFC # The row is the voice given back
             WOBBLED = 0xFB         # The row is the voice, the level its steps from the note's pitch
+            SHAPED = 0xFA          # The row is the voice, the level its shape's number (Audio::Duty::NUMBERS)
 
             module_function
 
@@ -696,21 +697,23 @@ module VBlank
             # counted. A part waits its event's frames before the next (CompactSongs, "Times").
             #
             # With +effects+ (an EffectPlan naming any), the sound effects too ("Sound effects", above);
-            # with +wobbles_at+, where the wobble table is (CompactSongs#wobbles_at), the notes that
-            # wobble (#emit_wobbles).
-            def emit_player(spc, songs_at:, rows_at:, levels: false, effects: nil, store: 0, wobbles_at: nil)
+            # with +wobbles_at+ and +shapes_at+, where the wobble and shape tables are
+            # (CompactSongs#wobbles_at, #shapes_at), the notes that wobble and that step their shapes
+            # (#emit_wobbles, #emit_shapes). Below, +steps+ is whether either is played: a voice
+            # stepped at the end of every wake.
+            def emit_player(spc, songs_at:, rows_at:, levels: false, effects: nil, store: 0, wobbles_at: nil, shapes_at: nil)
               ports = Sound::PORTS
               plan = effects unless effects.nil? || effects.effects.empty?
-              wobbles = !wobbles_at.nil?
+              steps = !(wobbles_at.nil? && shapes_at.nil?)
               emit_wake(spc, ports, levels, plan)
-              emit_switch(spc, songs_at, levels, plan, wobbles)
-              emit_part_walk(spc, rows_at, levels, plan, wobbles)
+              emit_switch(spc, songs_at, levels, plan, steps)
+              emit_part_walk(spc, rows_at, levels, plan, steps)
               emit_log_routine(spc)
               emit_level_routines(spc) if levels
-              emit_wobbles(spc, wobbles_at, plan) if wobbles
+              emit_voice_steps(spc, wobbles_at, shapes_at, plan) if steps
               if plan
                 emit_effect_bits_command(spc, ports)
-                emit_effect_frame(spc, songs_at, levels, wobbles)
+                emit_effect_frame(spc, songs_at, levels, steps)
                 emit_claims(spc, levels)
                 emit_effect_tables(spc, plan, store)
               end
@@ -770,7 +773,7 @@ module VBlank
               end
             end
 
-            def emit_switch(spc, songs_at, levels, plan, wobbles)
+            def emit_switch(spc, songs_at, levels, plan, steps)
               dsp = DSPWrites
               spc.instance_eval do
                 label "frame_switch"
@@ -801,7 +804,7 @@ module VBlank
                   or_ :a, direct(SONG_VOICES)
                   mov direct(Sound::DSP_DATA), :a
                 end
-                SoundProgram.emit_wobbles_stopped(self, plan) if wobbles
+                SoundProgram.emit_voices_stopped(self, plan) if steps
                 mov direct(LOG_LEVEL), imm(0)
                 mov :y, direct(PLAYING)
                 mov :a, imm(STOPPED)
@@ -890,9 +893,9 @@ module VBlank
               end
             end
 
-            def emit_part_walk(spc, rows_at, levels, plan, wobbles)
+            def emit_part_walk(spc, rows_at, levels, plan, steps)
               if plan
-                emit_ranked_walk(spc, plan, wobbles)
+                emit_ranked_walk(spc, plan, steps)
                 spc.label("song_frame")
                 emit_song_frame(spc, levels, plan, "song_frame_end")
                 spc.label("song_frame_end")
@@ -901,11 +904,11 @@ module VBlank
                 spc.label("frame_walk")
                 emit_song_frame(spc, levels, nil, "frame_done")
                 spc.label("frame_done")
-                spc.call("player_wobbles") if wobbles
+                spc.call("player_voice_steps") if steps
                 spc.incw(spc.direct(WAKES_DONE))
                 spc.jmp("wait")
               end
-              emit_part(spc, rows_at, levels, plan, wobbles)
+              emit_part(spc, rows_at, levels, plan, steps)
               emit_noise_note(spc, levels)
               emit_reads(spc)
             end
@@ -913,7 +916,7 @@ module VBlank
             # The wake's walk in a game with sound effects (Reference::Player#blank_wake): every effect,
             # highest rank first, and the song's frame before the first that does not outrank the tune,
             # or after them all.
-            def emit_ranked_walk(spc, plan, wobbles)
+            def emit_ranked_walk(spc, plan, steps)
               count = plan.effects.size
               spc.instance_eval do
                 label "frame_walk"
@@ -947,7 +950,7 @@ module VBlank
                 bne "frame_done"
                 call "song_frame"
                 label "frame_done"
-                call "player_wobbles" if wobbles
+                call "player_voice_steps" if steps
                 incw direct(WAKES_DONE)
                 jmp "wait"
               end
@@ -1028,7 +1031,7 @@ module VBlank
             #
             # With +plan+ the event takes its voice first (player_claim), and plays nothing where it may
             # not; and an effect's note is played at its own volume, never the music's.
-            def emit_part(spc, rows_at, levels, plan, wobbles)
+            def emit_part(spc, rows_at, levels, plan, steps)
               compact = CompactSongs
               dsp = DSPWrites
               spc.instance_eval do
@@ -1086,9 +1089,9 @@ module VBlank
                   jmp "player_wait"
                   label "player_rest_claimed"
                 end
-                if wobbles # and holds it still
+                if steps # and holds it still
                   mov :y, direct_x(VOICE)
-                  call "player_wobble_stop"
+                  call "player_voice_stop"
                 end
                 mov :y, direct_x(VOICE) # a rest lets the voice go
                 mov :a, abs_y("player_voice_bits")
@@ -1217,7 +1220,7 @@ module VBlank
                 or_ :a, direct(PART)
                 mov :y, direct(ROW)
                 call "player_log"
-                call "player_wobble_start" if wobbles
+                call "player_voice_start" if steps
                 label "player_wait"
                 call "player_read_wait"
                 label "player_count"
@@ -1596,7 +1599,7 @@ module VBlank
             # go of the voices it still holds; and sounding, each part plays whatever is due, at the
             # effect's rank, and the frame is counted. Its parts are walked in EFFECT_WORK, copied there
             # from its record and back.
-            def emit_effect_frame(spc, songs_at, levels, wobbles)
+            def emit_effect_frame(spc, songs_at, levels, steps)
               row_bytes = levels ? CompactSongs::LEVEL_PART_ROW_BYTES : CompactSongs::PART_ROW_BYTES
               spc.instance_eval do
                 label "effect_frame"
@@ -1792,9 +1795,9 @@ module VBlank
                 mov :a, direct(Sound::DSP_DATA)
                 or_ :a, direct(BITS)
                 mov direct(Sound::DSP_DATA), :a
-                if wobbles
+                if steps
                   mov :y, direct(CLAIM_VOICE)
-                  call "player_wobble_stop"
+                  call "player_voice_stop"
                 end
                 mov direct(LOG_LEVEL), imm(0)
                 mov :y, direct(CLAIM_VOICE)
@@ -1935,12 +1938,11 @@ module VBlank
             # A note's wobble, in a game whose notes wobble (CompactSongs, "Wobbles"), as
             # Reference::Player#set_voice, #stop_wobble and #step_wobbles keep it, a voice at a time:
             #
-            # - player_wobble_start, X a part's place and ROW its note's row (lost): the voice wobbling
-            #   from its first frame where the row's vibrato moves, and still where it does not. A
-            #   vibrato that carries takes up the swing the voice's last wobble left, where it had one
-            #   (wobble_swung), and starts only its wait over. X is kept.
-            # - player_wobble_stop, Y a voice: it wobbles no more, its swing kept for a vibrato that
-            #   carries. X is kept.
+            # - player_wobble_start, X a voice and ROW its note's row's place in the wobble table: the
+            #   voice wobbling from its first frame where the row's vibrato moves, and still where it
+            #   does not. A vibrato that carries takes up the swing the voice's last wobble left, where
+            #   it had one (wobble_swung), and starts only its wait over. A voice stopped
+            #   (player_voice_stop) keeps its swing for a vibrato that carries.
             # - player_wobbles, at the end of every wake, the voices in order: each wobbling voice not
             #   held still (Reference::Player#held_still?: the tune held, and the voice not an effect's)
             #   stepped a frame (IR::Tunes::Wobble#stepped), its pitch registers written and the steps
@@ -1951,13 +1953,6 @@ module VBlank
               compact = CompactSongs
               spc.instance_eval do
                 label "player_wobble_start"
-                push :x
-                mov :a, direct_x(VOICE)
-                mov :x, :a
-                (CompactSongs::WOBBLE_BYTES.bit_length - 1).times do # the row's wobble: WOBBLE_BYTES a row
-                  asl direct(ROW)
-                  rol direct(ROW + 1)
-                end
                 mov direct(READ_AT), imm(wobbles_at & 0xFF)
                 mov direct(READ_AT + 1), imm(wobbles_at >> 8)
                 movw :ya, direct(ROW)
@@ -1968,7 +1963,6 @@ module VBlank
                 bmi "player_wobble_moves"
                 mov :a, imm(0)
                 mov abs_x("wobble_on"), :a
-                pop :x
                 ret
                 label "player_wobble_moves"
                 mov direct(BITS), :a
@@ -1996,12 +1990,6 @@ module VBlank
                   mov :a, direct_ind_y(READ_AT)
                   mov abs_x("wobble_#{field}"), :a
                 end
-                pop :x
-                ret
-
-                label "player_wobble_stop"
-                mov :a, imm(0)
-                mov abs_y("wobble_on"), :a
                 ret
 
                 label "player_wobbles"
@@ -2089,15 +2077,184 @@ module VBlank
               end
             end
 
-            # In the wake's silencing of a song, every voice an effect does not hold wobbling no more
+            # In the wake's silencing of a song, every voice an effect does not hold stepping no more
             # (Reference::Player#silence_song). Y is lost.
-            def emit_wobbles_stopped(spc, plan)
+            def emit_voices_stopped(spc, plan)
               spc.instance_eval do
                 (0...DSPWrites::CHANNEL_VOICES.size).each do |voice|
-                  bbs direct_bit(EFFECT_VOICES, voice), "frame_wobble_kept_#{voice}" if plan
+                  bbs direct_bit(EFFECT_VOICES, voice), "frame_voice_kept_#{voice}" if plan
                   mov :y, imm(voice)
-                  call "player_wobble_stop"
-                  label "frame_wobble_kept_#{voice}" if plan
+                  call "player_voice_stop"
+                  label "frame_voice_kept_#{voice}" if plan
+                end
+              end
+            end
+
+            # What a note starts and every wake steps on its voice (Reference::Player#set_voice,
+            # #finish_frame), in a game whose notes wobble (+wobbles_at+) or step their shapes
+            # (+shapes_at+):
+            #
+            # - player_voice_start, X a part's place and ROW its note's row (lost): the note's wobble
+            #   and shape taken up on its voice (player_wobble_start, player_shape_start, X the voice
+            #   and ROW its row's place in the tables, which are a byte apart a row). X is kept.
+            # - player_voice_stop, Y a voice: neither moves it any more. X is kept.
+            # - player_voice_steps, at the end of every wake: every voice's wobble, then every
+            #   voice's shape, in the voices' order.
+            def emit_voice_steps(spc, wobbles_at, shapes_at, plan)
+              raise ArgumentError, "the wobble and shape tables are not a byte apart a row alike" unless
+                CompactSongs::WOBBLE_BYTES == CompactSongs::SHAPE_BYTES
+
+              spc.instance_eval do
+                label "player_voice_start"
+                push :x
+                mov :a, direct_x(VOICE)
+                mov :x, :a
+                (CompactSongs::WOBBLE_BYTES.bit_length - 1).times do
+                  asl direct(ROW)
+                  rol direct(ROW + 1)
+                end
+                call "player_wobble_start" if wobbles_at
+                call "player_shape_start" if shapes_at
+                pop :x
+                ret
+
+                label "player_voice_stop"
+                mov :a, imm(0)
+                mov abs_y("wobble_on"), :a if wobbles_at
+                mov abs_y("shape_on"), :a if shapes_at
+                ret
+
+                label "player_voice_steps"
+                call "player_wobbles" if wobbles_at
+                call "player_shapes" if shapes_at
+                ret
+              end
+              emit_wobbles(spc, wobbles_at, plan) if wobbles_at
+              emit_shapes(spc, shapes_at, plan) if shapes_at
+            end
+
+            # A square note's shapes, in a game whose notes step them (CompactSongs, "Wobbles"), as
+            # Reference::Player#set_voice and #step_shapes keep them, a voice at a time:
+            #
+            # - player_shape_start, X a voice and ROW its note's row's place in the shape table: the
+            #   voice stepping from the note's first frame where the row's shape steps, and still
+            #   where it does not.
+            # - player_shapes, at the end of every wake after the wobbles, the voices in order: each
+            #   stepping voice not held still (as player_wobbles) counted a frame, and from its second
+            #   frame on, where the frame's shape differs from the frame's before, its source written
+            #   (DSPWrites.shape) and the shape logged (SHAPED).
+            #
+            # The state is kept in the program beside its code: whether each voice steps, whether its
+            # note is past its first frame, its frame of four, and the source and shape's number of each
+            # of the four frames, by the frame and then the voice.
+            def emit_shapes(spc, shapes_at, plan)
+              voices = DSPWrites::CHANNEL_VOICES.size
+              frames = VBlank::Audio::Duty::FRAMES
+              spc.instance_eval do
+                label "player_shape_start"
+                mov direct(READ_AT), imm(shapes_at & 0xFF)
+                mov direct(READ_AT + 1), imm(shapes_at >> 8)
+                movw :ya, direct(ROW)
+                addw :ya, direct(READ_AT)
+                movw direct(READ_AT), :ya
+                mov :y, imm(frames)
+                mov :a, direct_ind_y(READ_AT)
+                bmi "player_shape_steps"
+                mov :a, imm(0)
+                mov abs_x("shape_on"), :a
+                ret
+                label "player_shape_steps"
+                mov :a, imm(1)
+                mov abs_x("shape_on"), :a
+                mov :a, imm(0)
+                mov abs_x("shape_started"), :a
+                mov abs_x("shape_frame"), :a
+                mov direct(BITS), :x # the voice, and its place among each frame's
+                frames.times do |frame|
+                  { "shape_sources" => frame, "shape_numbers" => frames + frame }.each do |field, at|
+                    mov :y, imm(at)
+                    mov :a, direct_ind_y(READ_AT)
+                    and_ :a, imm(0xFF ^ CompactSongs::SHAPE_STEPS) if field == "shape_numbers"
+                    push :a
+                    mov :a, direct(BITS)
+                    clrc
+                    adc :a, imm(frame * voices)
+                    mov :y, :a
+                    pop :a
+                    mov abs_y(field), :a
+                  end
+                end
+                ret
+
+                label "player_shapes"
+                mov :x, imm(0)
+                label "player_shapes_voice"
+                mov :a, abs_x("shape_on")
+                beq "player_shapes_next"
+                mov :a, direct(HELD)
+                beq "player_shapes_moves"
+                if plan # an effect's voice moves under a held tune
+                  mov :a, abs_x("player_voice_bits")
+                  and_ :a, direct(EFFECT_VOICES)
+                  bne "player_shapes_moves"
+                end
+                bra "player_shapes_next"
+                label "player_shapes_moves"
+                mov :a, abs_x("shape_frame") # Y this frame's place, BITS the frame before's
+                asl :a
+                asl :a
+                mov direct(BITS), :a
+                mov :a, :x
+                or_ :a, direct(BITS)
+                mov :y, :a
+                mov :a, direct(BITS)
+                clrc
+                adc :a, imm((frames - 1) * voices) # the frame before, round the four
+                and_ :a, imm((frames * voices) - 1)
+                mov direct(BITS), :a
+                mov :a, :x
+                or_ :a, direct(BITS)
+                mov direct(BITS), :a
+                mov :a, abs_x("shape_started")
+                beq "player_shapes_counted"
+                mov :a, abs_y("shape_numbers")
+                push :y
+                mov :y, direct(BITS)
+                cmp :a, abs_y("shape_numbers")
+                pop :y
+                beq "player_shapes_counted"
+                mov direct(LOG_LEVEL), :a
+                mov :a, :x # its source
+                xcn :a
+                or_ :a, imm(DSPWrites::SOURCE)
+                mov direct(Sound::DSP_ADDRESS), :a
+                mov :a, abs_y("shape_sources")
+                mov direct(Sound::DSP_DATA), :a
+                mov :a, :x
+                mov :y, :a
+                mov :a, imm(SHAPED)
+                call "player_log"
+                label "player_shapes_counted"
+                mov :a, imm(1)
+                mov abs_x("shape_started"), :a
+                mov :a, abs_x("shape_frame")
+                inc :a
+                and_ :a, imm(frames - 1)
+                mov abs_x("shape_frame"), :a
+                label "player_shapes_next"
+                inc :x
+                cmp :x, imm(voices)
+                bne "player_shapes_voice"
+                ret
+
+                noughts = [0] * voices
+                %w[on started frame].each do |field|
+                  label "shape_#{field}"
+                  data_bytes(noughts)
+                end
+                %w[sources numbers].each do |field|
+                  label "shape_#{field}"
+                  data_bytes(noughts * frames)
                 end
               end
             end
