@@ -4,7 +4,7 @@ require "test_helper"
 
 # A game describes how its original's sound driver keeps time once, for every song and sound effect
 # (`sound_driver`). What it names is refused here where it cannot be played; where each request is heard is
-# the sound program's (test/interpreter/vblank/builder/test_sound_driver_moments.rb).
+# the sound program's (test/all/vblank/builder/test_sound_driver_moments.rb).
 class TestSoundDriver < Minitest::Test
   Score = VBlank::Audio::Score
 

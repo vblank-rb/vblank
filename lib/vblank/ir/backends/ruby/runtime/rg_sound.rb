@@ -442,14 +442,14 @@ end
 
 # --- the log ---
 
-# The moment the log's next lines are made at, told before the first of them (rg_sound.c's tell_moment).
+# The moment the log's next lines are made at, printed before the first of them (rg_sound.c's print_sound_moment).
 RG_AT_KINDS = %w[own here_own here blank].freeze
 RG_AT_OWN = 0
 RG_AT_HERE_OWN = 1
 RG_AT_HERE = 2
 RG_AT_BLANK = 3
 RG_AT_TIMER = 4
-RgSoundAt = Struct.new(:kind, :number, :frame, :distance, :said)
+RgSoundAt = Struct.new(:kind, :number, :frame, :distance, :printed)
 
 def rg_sound_log_at(kind, number)
   at = @rg_sound_at
@@ -457,7 +457,7 @@ def rg_sound_log_at(kind, number)
 
   at.kind = kind
   at.number = number
-  at.said = false
+  at.printed = false
 end
 
 def rg_sound_log_at_wake(wake, distance)
@@ -466,17 +466,17 @@ def rg_sound_log_at_wake(wake, distance)
   at.number = wake
   at.frame = @rg_sound_blank
   at.distance = distance
-  at.said = false
+  at.printed = false
 end
 
-def rg_tell_moment
+def rg_print_sound_moment
   at = @rg_sound_at
-  at.said = true
+  at.printed = true
   rg_driver_sound_logged(at.kind == RG_AT_TIMER ? "@ timer #{at.number} #{at.frame} #{at.distance}" : "@ #{RG_AT_KINDS[at.kind]} #{at.number}")
 end
 
 def rg_sound_log(line)
-  rg_tell_moment unless @rg_sound_at.said
+  rg_print_sound_moment unless @rg_sound_at.printed
   rg_driver_sound_logged(line)
 end
 
