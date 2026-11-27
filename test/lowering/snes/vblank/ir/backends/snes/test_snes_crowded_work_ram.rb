@@ -120,7 +120,7 @@ class TestSNESCrowdedWorkRAM < Minitest::Test
   def test_sound_effects_on_the_sound_program_leave_the_first_8k
     places = built(self.class.crowded(effects: 110, variables: 4))
 
-    assert places.runtime.key?(SNES::Runtime::SoundProgram::EFFECT_QUEUE)
+    assert places.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS)
     assert_operator places.runtime.fetch(SNES::Runtime::Sound::LOG), :<, 0x10000
   end
 end

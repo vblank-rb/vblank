@@ -68,25 +68,36 @@ class TestSNESEffectOnset < Minitest::Test
     end
   end
 
-  def test_an_effect_starts_at_the_same_sample_however_many_effects_are_declared
-    few = onset(game(1))
+  # The counts of effects declared beside the one played that the tests compare.
+  DECLARED = [1, 2, 8, 9, 16, 24].freeze
 
-    assert_same_onset few, onset(game(24)), "24 effects declared beside it, against 1"
+  def test_an_effect_starts_at_the_same_sample_however_many_effects_are_declared
+    assert_same_onsets(nil)
   end
 
   # An effect of a group looks for the one of its group sounding before it starts.
   def test_an_effect_of_a_group_starts_at_the_same_sample_however_many_its_group_has
-    few = onset(game(1, group: :menu))
-
-    assert_same_onset few, onset(game(24, group: :menu)), "24 of its group declared beside it, against 1"
+    assert_same_onsets(:menu)
   end
 
-  # The same frame, and the same sample within a sample: a frame is not a whole number of the sound
-  # chip's 32,000 samples a second (fullsnes, "SNES APU DSP"), so where a frame's first sample falls
-  # moves by part of one from one frame to the next, and two cartridges whose sound turns on at
-  # different frames reach the effect's frame at different parts of a sample.
-  private def assert_same_onset(expected, actual, message)
-    assert_equal expected.first, actual.first, message
-    assert_in_delta expected.last, actual.last, 1, message
+  # Games of each count in DECLARED, all of +group+: the effect is first heard on the same frame
+  # counted from the sound turning on, and at the same sample of it in every game whose sound turns on
+  # at the same frame from power-on. A game of more effects sends more to the sound unit first, so
+  # its sound can turn on a frame later; a frame is not a whole number of the sound chip's samples
+  # (fullsnes, "SNES APU DSP"), so where a frame's first sample falls moves by part of one from
+  # frame to frame, and only games turning their sound on at the same frame are held to the sample.
+  # Several counts boot together, so each count is held to another.
+  private def assert_same_onsets(group)
+    heard = DECLARED.to_h do |unplayed|
+      cartridge = game(unplayed, group: group)
+      [unplayed, [sound_on_frame(cartridge), onset(cartridge)]]
+    end
+    assert_equal [heard.fetch(1).last.first], heard.values.map { |(_, at)| at.first }.uniq, "the frame, from the sound turning on"
+    booted = heard.group_by { |_, (boot, _)| boot }.values.select { |games| games.size > 1 }
+    assert_equal DECLARED.size, booted.sum(&:size), "every count shares its boot frame with another: #{heard.inspect}"
+    booted.each do |games|
+      samples = games.to_h { |unplayed, (_, at)| [unplayed, at.last] }
+      assert_equal 1, samples.values.uniq.size, "the sample, among games booting on one frame: #{samples.inspect}"
+    end
   end
 end

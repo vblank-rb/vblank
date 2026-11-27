@@ -273,7 +273,140 @@ class TestSNESSoundProgram < Minitest::Test
     assert_equal heard.map { |wake| wake + late }.take_while { |frame| frame <= 120 }, keyed
   end
 
+  # A game on the sound program with many effects, whose image takes the sound unit longer to be sent
+  # at power-on, counting frames since power-on: the frames its start took are the interpreter's too
+  # (CartridgeHeadlessRun#setting_up_counted), on every pass.
+  def test_frames_since_power_on_agree_on_a_game_of_many_effects
+    score = VBlank::Audio::Score
+    effects = Array.new(40) { |n| [:"tone#{n}", score.new(tempo: 150, parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :C5)])])] }.to_h
+    game = VBlank.game("POWER ON", consoles: %i[gba snes]) do
+      enable_sound
+      sfx = sound_effects :sfx, effects
+      seen = var :seen, 0
+      game_loop do
+        seen = frames_since_power_on
+        sfx.play :tone3 if seen == 12
+      end
+    end
+    program = game.program(console: :snes)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS)
+
+    run = SNES::CheckedRun.new.run(program, frames: 20)
+
+    assert_operator run[:seen], :>, 20, "counted from power-on"
+    assert_includes run.audio, [:sound_effect, :"sfx.tone3"]
+  end
+
+  # A game on the console's own player (its recorded part is one the sound program does not play
+  # yet) asking for a song in a pass about 30 frames long: the interpreter hands the request over at
+  # the blank ending the pass (Console::Description#sound_requests_wait_for_pass_end), and so must the
+  # player.
+  def test_a_song_asked_in_a_long_pass_on_the_console_player_is_heard_at_its_end
+    skip_on_snes "the console-side sound player takes a long pass's requests at its first frame; the sound program replaces it"
+    turns = SlowPassGames.slow_pass_turns(:snes) * 20
+    program = console_player_long_pass(turns).program(console: :snes)
+    refute SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the console's player"
+
+    run = SNES::CheckedRun.new.run(program, frames: 7)
+
+    assert_operator run.frames_took(3), :>=, 25, "the pass is long"
+  end
+
+  # Many asks in one pass, as the interpreter decides them (Reference::Player#request_effect): twelve
+  # pings and a pong, fifteen pings, twenty asks of two effects with a third after the sixteenth, and
+  # a group asked over and over, low and high, while one of it sounds and after. Every pass takes one
+  # frame: the asks go to the sound unit in a command for each eight effects, so the blank is left
+  # for the picture.
+  def test_many_asks_in_a_pass_agree_with_the_interpreter
+    run = SNES::CheckedRun.new.run(many_asks.program(console: :snes), frames: 60)
+
+    assert_equal [1] * 59, (1..59).map { |pass| run.frames_took(pass) }
+    started = run.audio.select { |entry| entry.first == :sound_effect }.map(&:last)
+    assert_equal %i[sfx.hi sfx.lo sfx.mid sfx.ping sfx.pong], started.uniq.sort
+  end
+
   private
+
+  # A song with a recorded part, another song asked for on the third pass, and every pass a busy
+  # loop of +turns+ turns.
+  def console_player_long_pass(turns)
+    VBlank.game("LONG PASS", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :piano, pcm: [60, -60] * 200, rate: 8000, note: :C4, holds_from: 100
+      song :tune do
+        tempo 900
+        voice(:lead) { 8.times { |i| note(i.even? ? :C5 : :E5, :sixteenth) } }
+        voice(:pad, plays: :piano) { note :A3, :half }
+      end
+      song :other do
+        tempo 900
+        voice(:lead) { 8.times { |i| note(i.even? ? :G4 : :B4, :sixteenth) } }
+      end
+      play_song :tune
+      work = var :work, 0
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        play_song :other if pass == 3
+        repeat(turns) { work += 3 }
+      end
+    end
+  end
+
+  # A song of one square part, and five effects: :ping and :pong of no group, and :lo, :mid and :hi
+  # of one group, in that order of priority, :hi lasting 24 frames. #test_many_asks_in_a_pass_agree_with_the_interpreter
+  # says what each pass asks.
+  def many_asks
+    score = VBlank::Audio::Score
+    one = ->(key, **settings) { score.new(tempo: 150, **settings, parts: [score::Part.new(notes: [score::Note.new(at: 0, key: key)])]) }
+    effects = { ping: one.call(:G5), pong: one.call(:C4), lo: one.call(:D5, group: :ui, priority: 1),
+                mid: one.call(:F5, group: :ui, priority: 2), hi: one.call(:A5, group: :ui, priority: 3, length: 24) }
+    VBlank.game("ASKS", consoles: %i[gba snes]) do
+      enable_sound
+      song :tune do
+        tempo 900
+        voice(:lead) { 8.times { |i| note(i.even? ? :C5 : :E5, :sixteenth) } }
+      end
+      sfx = sound_effects :sfx, effects
+      play_song :tune
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        sfx.play :lo if pass == 2 # nothing of its group pending
+        if pass == 3
+          repeat(12) { sfx.play :ping }
+          sfx.play :pong
+        end
+        repeat(15) { sfx.play :ping } if pass == 6
+        if pass == 9
+          repeat(8) do
+            sfx.play :ping
+            sfx.play :lo
+          end
+          sfx.play :pong
+          sfx.play :hi
+          sfx.play :lo # refused: :hi of its group is higher
+          sfx.play :hi
+        end
+        if pass == 12 # :hi sounds: :lo and :mid refused, :hi again starts again
+          sfx.play :lo
+          sfx.play :mid
+          sfx.play :hi
+          sfx.play :lo
+        end
+        if pass == 15
+          sfx.play :mid
+          sfx.play :mid
+        end
+        if pass == 45 # :hi is over: a chain of :lo, :lo and :mid
+          sfx.play :lo
+          sfx.play :lo
+          sfx.play :mid
+          sfx.play :lo
+        end
+      end
+    end
+  end
 
   # A song of a wave and a noise part, an effect of 24 square notes (C5 and E5, LEAD_FREQUENCIES) a
   # frame apart asked on the first pass, and every pass a busy loop of +turns+ turns.
