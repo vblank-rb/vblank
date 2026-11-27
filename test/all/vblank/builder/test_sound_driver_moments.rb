@@ -100,9 +100,8 @@ class TestSoundDriverMoments < Minitest::Test
   ADVANCE_DRIVER = { interrupts_per_second: 100, effects_tempo: :song }.freeze
 
   # A game with songs on the driver's timer and no sound effects, the driver described by +driver+, naming
-  # its song as it sets up and setting the music silent there when +silent+.
-  private def songs_alone(driver, silent: false)
-    music = SoundMomentsGame.tune
+  # its song (+music+) as it sets up and setting the music silent there when +silent+.
+  private def songs_alone(driver, silent: false, music: SoundMomentsGame.tune)
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
     b.instance_eval do
       enable_sound
@@ -128,6 +127,18 @@ class TestSoundDriverMoments < Minitest::Test
   # ...and keeps the driver's habits about its count. On the song's tempo, its start on wake 1 sets the
   # count to 255/256 of a tick, which comes round at once: ticks on wakes 1, 2, 4. Set silent as it sets up,
   # with the ticks stopped while the music is silent, it never ticks.
+  # A song whose tempo changes walks each stretch at its own step. At 200 wakes a second (wake j at 280,896
+  # + j * 83,886.08) its first four ticks, at 50 a second, add a quarter of a tick a wake, and from tick 4 at
+  # 100 a second half. Named as the game sets up (stamped at blank 1, 280,896), it is picked up on wake 1
+  # (364,782.1) and its count, from nought, comes round on wakes 4, 8, 12 and 16 (ticks 0 to 3). The wait
+  # after tick 3 is at tick 3's tempo, so tick 4 is on wake 20, and ticks 5 to 7 on wakes 22, 24 and 26.
+  def test_a_song_whose_tempo_changes_walks_each_stretch_at_its_own_step
+    changing = SoundMomentsGame.tune.with(tempo: [[0, 125], [4, 250]])
+    player = game_player.run(songs_alone({ interrupts_per_second: 200 }, music: changing), frames: 12)
+
+    assert_equal [4, 8, 12, 16, 20, 22, 24, 26], SoundMomentsGame.notes_of(player, :"music.0").first(8).map { |timed| timed.wake.number }
+  end
+
   def test_a_game_of_songs_alone_keeps_the_drivers_count
     song_tempo = { interrupts_per_second: 100, effects_tempo: :song }
     set = game_player.run(songs_alone(song_tempo.merge(tick_count_at_song_start: 255/256r)), frames: 8)

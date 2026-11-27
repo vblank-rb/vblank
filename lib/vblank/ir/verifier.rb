@@ -87,6 +87,8 @@ module VBlank
         file_shading: ->(v) { v.is_a?(StartFile::Shading) },          # ...and where a shading's colours and levels are
         file_recording_settings: ->(v) { v.is_a?(StartFile::RecordingSettings) }, # ...and where a recording's settings are
         file_song_length: ->(v) { v.is_a?(StartFile::SongLength) }, # ...and where a song's length is
+        # A song's tempo a stretch at a time: [tick, ticks a second] from each tick it changes at.
+        tempo_table: ->(v) { v.is_a?(Array) && v.all? { |at, rate| at.is_a?(Integer) && rate.is_a?(Numeric) } },
         file_painted_tiles: ->(v) { v.is_a?(StartFile::PaintedTiles) }, # ...and tiles a table holds as painted tiles
       })
 
