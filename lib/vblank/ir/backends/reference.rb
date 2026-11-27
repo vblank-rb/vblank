@@ -284,13 +284,14 @@ module VBlank
           @shaded_pictures = {}    # name -> the Bitmap of a picture given as numbers into a shading's colours
           @timers = {}            # name -> { hz:, running:, parts: } (a hardware timer; see #accrue_timer)
           @timer_handlers = {}    # name -> on_timer node whose body runs on each overflow
-          @audio = []             # observable audio: [:enabled], [:beep, ..], [:note, ..]
+          @sound_log = SoundLog.new # every sound made, in order (#audio), handed on to the sound program as it is timed
+          @audio = @sound_log.entries # observable audio: [:enabled], [:beep, ..], [:note, ..]
           # Sound is not kept here. The voices several recorded sounds share are {Mixer}'s, and
           # the tune walking its parts is {Player}'s — which holds the mixer, because a recorded
           # part's note sounds on one of its voices. Both write what happened into the one audio
           # log above, so everything a run made a noise about stays in order.
-          @mixer = Mixer.new(log: @audio)
-          @player = Player.new(mixer: @mixer, log: @audio)
+          @mixer = Mixer.new(log: @sound_log)
+          @player = Player.new(mixer: @mixer, log: @sound_log)
           @on_vblank = nil         # optional ->(frame) { } called each vblank, to watch a run frame by frame
         end
 
@@ -690,8 +691,8 @@ module VBlank
         # written, since it is its timer's from power-on (see Nodes::OnTimer.of).
         def collect_definitions(node)
           @timer_handlers = Nodes::OnTimer.of(node)
-          timeline = IR::SoundTimeline.of(node, @console)
-          @sound = SoundProgram.new(player: @player, log: @audio, timeline: timeline, keeps_last_request: IR::Tunes.keeps_last_request?(node))
+          timeline = @sound_timeline = IR::SoundTimeline.of(node, @console)
+          @sound = SoundProgram.new(player: @player, log: @sound_log, timeline: timeline, keeps_last_request: IR::Tunes.keeps_last_request?(node))
           @player.count_on_timer(Player::TimerCounting.of(node, timeline.wakes_a_second)) if timeline.timer?
           node.walk do |n|
             case n.kind
@@ -1302,7 +1303,7 @@ module VBlank
         # (Program#main_volume), which a console with one writes as it switches its sound on: the
         # log says it only where the game named one.
         def exec_enable_sound(node)
-          @audio << [:enabled, *@read_program&.main_volume]
+          @sound_log << [:enabled, *@read_program&.main_volume]
         end
 
         # Shake the player's hands (Nodes::Rumble): the motor runs on the frames the screen shows
@@ -1331,21 +1332,21 @@ module VBlank
         end
 
         def exec_beep(node)
-          @audio << [:beep, resolve_effect(node)]
+          @sound_log << [:beep, resolve_effect(node)]
           @player.game_sound_on(Player::BEEP_CHANNEL)
         end
 
         def exec_noise(node)
-          @audio << [:noise, resolve_noise(node)]
+          @sound_log << [:noise, resolve_noise(node)]
         end
 
         def exec_wave(node)
-          @audio << [:wave, { shape: node.shape, frequency: node.frequency, volume: node.volume }]
+          @sound_log << [:wave, { shape: node.shape, frequency: node.frequency, volume: node.volume }]
           @player.game_sound_on(Player::WAVE_CHANNEL)
         end
 
         def exec_stop_wave(node)
-          @audio << [:stop_wave]
+          @sound_log << [:stop_wave]
           @player.game_sound_on(Player::WAVE_CHANNEL)
         end
 
@@ -1381,7 +1382,7 @@ module VBlank
 
         # The moment a request sent at a row (`sent_after_rows:`) is stamped with: that many screen lines
         # after the blank that started this pass (IR::SoundTimeline#row). Nil for a plain request.
-        def row_stamp(node) = node.sent_after_rows && @sound.row_stamp(@screen_frame, node.sent_after_rows)
+        def row_stamp(node) = node.sent_after_rows && @sound_timeline.row(@screen_frame, node.sent_after_rows)
 
         def exec_stop_music(node)
           @sound.deliver(:stop, [])

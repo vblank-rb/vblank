@@ -6,6 +6,8 @@ require "test_helper"
 # made it (Reference#timed_audio). A moment is master clock cycles from the start of pass 0, and an
 # Advance frame is 280,896 of them (Console::Description), so blank k is at k * 280,896.
 class TestSoundProgram < Minitest::Test
+  Wake = VBlank::IR::Backends::Reference::Wake
+
   Score = VBlank::Audio::Score
 
   FRAME = 280_896
@@ -50,8 +52,8 @@ class TestSoundProgram < Minitest::Test
     song = notes_of(player, :"music.0")
     effect = player.timed_audio.find { |timed| timed.entry == [:sound_effect, :"sfx.chime"] }
 
-    assert_equal [[2 * FRAME, [:blank, 2]], [12 * FRAME, [:blank, 12]], [22 * FRAME, [:blank, 22]]], song.map { |t| [t.moment, t.wake] }
-    assert_equal [3 * FRAME, [:blank, 3]], [effect.moment, effect.wake]
+    assert_equal [[2 * FRAME, Wake.blank(2)], [12 * FRAME, Wake.blank(12)], [22 * FRAME, Wake.blank(22)]], song.map { |t| [t.moment, t.wake] }
+    assert_equal [3 * FRAME, Wake.blank(3)], [effect.moment, effect.wake]
     player.timed_audio.each do |timed|
       assert_equal 0, timed.moment % FRAME, "#{timed.entry.inspect} is on a blank"
       assert_nil timed.sample, "the Advance's sound unit keeps no clock of its own"
@@ -68,7 +70,7 @@ class TestSoundProgram < Minitest::Test
     song = notes_of(player, :"music.0")
     effect = player.timed_audio.find { |timed| timed.entry == [:sound_effect, :"sfx.chime"] }
 
-    assert_equal [60, 70, 80].map { |k| [k * FRAME, [:blank, k]] }, song.map { |t| [t.moment, t.wake] }
-    assert_equal [90 * FRAME, [:blank, 90]], [effect.moment, effect.wake]
+    assert_equal [60, 70, 80].map { |k| [k * FRAME, Wake.blank(k)] }, song.map { |t| [t.moment, t.wake] }
+    assert_equal [90 * FRAME, Wake.blank(90)], [effect.moment, effect.wake]
   end
 end
