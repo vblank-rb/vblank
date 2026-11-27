@@ -125,6 +125,7 @@ static void rg_hook_sound_wakes_before_blank(void);              /* the pass is 
 static void rg_hook_sound_frame(void);                           /* the frame begins */
 static void rg_hook_sound_frame_ended(void);                     /* ...and what follows the tune's frame */
 static void rg_hook_voice_taken_by_game(int32_t voice);          /* a beep, wave or stop_wave took a voice */
+static int32_t rg_hook_own_voices_late(void);                    /* the game's own sound waits for the pass's end */
 static int32_t rg_hook_mixed_slice(const int32_t **samples);     /* the newest mixed slice, or 0 for none */
 static int32_t rg_hook_mixed_sample_shift(void);                 /* ...and how far the speaker takes it down */
 static inline void rg_hook_recordings_told(void);               /* the chip told what each mixer voice plays */
@@ -570,31 +571,40 @@ void rg_sound_enabled(void) {
  * then wobbles no more nor steps its shapes (Reference::Player#game_sound_on, handed to the features
  * through rg_hook_voice_taken_by_game), comes as the pass that made it ends: before the blank's mix and
  * after any timer wake in the pass (Reference::SoundProgram#play_own_sound_before), or where the game
- * asks for something to be played at once. Each is kept here till then, in the order made. */
+ * asks for something to be played at once. Each is kept here till then, in the order made.
+ *
+ * On the timer clock the voice waits too (rg_hook_own_voices_late). The wakes inside a pass run as it
+ * ends, so a sound the game wrote at once would be under any note a wake keyed on its voice, where the
+ * interpreter hears the game's own sound after those wakes. Written as the pass ends, it is on its voice
+ * after them, as the interpreter has it. */
 enum { OWN_BEEP, OWN_WAVE, OWN_STOP_WAVE, OWN_NOISE };
-#define OWN_SOUNDS_MOST 256
-static int32_t own_kinds[OWN_SOUNDS_MOST], own_values[OWN_SOUNDS_MOST];
-static int32_t own_count;
+static int32_t *own_kinds, *own_values;
+static int32_t own_count, own_room;
+
+/* Room for +count+ of the game's own sounds: a pass keeps as many as it makes, as the interpreter does. */
+static void make_own_room(int32_t count) {
+  if (count <= own_room) return;
+  own_room = count > 2 * own_room ? count : 2 * own_room;
+  own_kinds = realloc(own_kinds, (size_t)own_room * sizeof *own_kinds);
+  own_values = realloc(own_values, (size_t)own_room * sizeof *own_values);
+  if (!own_kinds || !own_values) rg_fault("there is no memory left for the game's own sound");
+}
 
 static void keep_own(int32_t kind, int32_t which) {
-  if (own_count == OWN_SOUNDS_MOST) rg_fault("a pass makes more than %d sounds of its own", OWN_SOUNDS_MOST);
+  make_own_room(own_count + 1);
   own_kinds[own_count] = kind, own_values[own_count] = which;
   own_count++;
 }
 
-void rg_sound_beep(int32_t which) {
-  if (which < 0 || which >= rg_game_beeps[0]) rg_fault("there is no beep number %d", (int)which);
+static void write_beep(int32_t which) {
   const int32_t *beep = &rg_game_beeps[1 + (which * NUMBERS_PER_BEEP)];
-  keep_own(OWN_BEEP, which);
   sides[BEEP_VOICE] = 0;
   square_start(BEEP_VOICE, beep[0], beep[1], beep[2], beep[3], 0);
   game_voice_struck(BEEP_VOICE);
 }
 
-void rg_sound_wave(int32_t which) {
-  if (which < 0 || which >= rg_game_waves[0]) rg_fault("there is no wave number %d", (int)which);
+static void write_wave(int32_t which) {
   const int32_t *said = &rg_game_waves[1 + (which * NUMBERS_PER_WAVE)];
-  keep_own(OWN_WAVE, which);
   sides[RG_WAVE_VOICE] = 0;
   wave_load(said[0]);
   wave_start(said[1], said[2]);
@@ -602,24 +612,55 @@ void rg_sound_wave(int32_t which) {
   loaded_waveform = -1; /* no player's waveform is there now (see the music feature's wave_put_in) */
 }
 
-void rg_sound_stop_wave(void) {
-  keep_own(OWN_STOP_WAVE, 0);
+static void write_stop_wave(void) {
   wave_switch_off();
   loaded_waveform = -1;
 }
 
-void rg_sound_noise(int32_t which) {
-  if (which < 0 || which >= rg_game_hits[0]) rg_fault("there is no hit number %d", (int)which);
+static void write_noise(int32_t which) {
   const int32_t *hit = &rg_game_hits[1 + (which * NUMBERS_PER_HIT)];
-  keep_own(OWN_NOISE, which);
   sides[RG_NOISE_VOICE] = 0;
   noise_start(hit[0], hit[1], hit[2], hit[3]);
   game_voice_struck(RG_NOISE_VOICE);
 }
 
-/* What the sound program hears of the game's own sound kept so far, in the order made. */
+/* +kind+'s sound written on its voice. */
+static void write_own_voice(int32_t kind, int32_t which) {
+  switch (kind) {
+  case OWN_BEEP: write_beep(which); break;
+  case OWN_WAVE: write_wave(which); break;
+  case OWN_STOP_WAVE: write_stop_wave(); break;
+  default: write_noise(which); break;
+  }
+}
+
+static void make_own(int32_t kind, int32_t which) {
+  keep_own(kind, which);
+  if (!rg_hook_own_voices_late()) write_own_voice(kind, which);
+}
+
+void rg_sound_beep(int32_t which) {
+  if (which < 0 || which >= rg_game_beeps[0]) rg_fault("there is no beep number %d", (int)which);
+  make_own(OWN_BEEP, which);
+}
+
+void rg_sound_wave(int32_t which) {
+  if (which < 0 || which >= rg_game_waves[0]) rg_fault("there is no wave number %d", (int)which);
+  make_own(OWN_WAVE, which);
+}
+
+void rg_sound_stop_wave(void) { make_own(OWN_STOP_WAVE, 0); }
+
+void rg_sound_noise(int32_t which) {
+  if (which < 0 || which >= rg_game_hits[0]) rg_fault("there is no hit number %d", (int)which);
+  make_own(OWN_NOISE, which);
+}
+
+/* What the sound program hears of the game's own sound kept so far, in the order made: on the timer clock
+ * each written on its voice first. */
 static void play_own_sounds(void) {
   for (int32_t i = 0; i < own_count; i++) {
+    if (rg_hook_own_voices_late()) write_own_voice(own_kinds[i], own_values[i]);
     switch (own_kinds[i]) {
     case OWN_BEEP:
       rg_sound_log("beep %d", (int)own_values[i]);
@@ -699,9 +740,10 @@ void rg_sound_visit_state(void) {
   for (int32_t voice = 1; voice <= RG_NOISE_VOICE; voice++) general[2 + voice] = sides[voice];
   general[3 + RG_NOISE_VOICE] = sound_blank, general[4 + RG_NOISE_VOICE] = own_count;
   rg_state_numbers("sound", general, SOUND_STATE_NUMBERS);
-  if (general[3 + RG_NOISE_VOICE] < 0 || general[4 + RG_NOISE_VOICE] < 0 || general[4 + RG_NOISE_VOICE] > OWN_SOUNDS_MOST)
+  if (general[3 + RG_NOISE_VOICE] < 0 || general[4 + RG_NOISE_VOICE] < 0 || general[4 + RG_NOISE_VOICE] > INT32_MAX / 2)
     rg_state_refuse_damaged("the sound is somewhere it cannot be");
   sound_blank = (int32_t)general[3 + RG_NOISE_VOICE], own_count = (int32_t)general[4 + RG_NOISE_VOICE];
+  make_own_room(own_count);
   if (rg_state_reading()) at_kind = AT_OWN, at_number = sound_blank + 1, at_printed = 0;
   if (general[0] < 0 || general[0] >= RG_CONSOLE_TICKS_A_SECOND || general[1] < 0 || general[1] >= SLIDE_TICK_SAMPLES ||
       general[2] < -1 || general[2] >= rg_game_waveforms[0])
@@ -750,13 +792,14 @@ void rg_sound_visit_state(void) {
   hiss = (noise_voice){(int32_t)noise_numbers[0], (int32_t)noise_numbers[1], (uint32_t)noise_numbers[2], (int32_t)noise_numbers[3],
                        (int32_t)noise_numbers[4], loudness_from(noise_numbers + NOISE_LOUDNESS_AT), noise_numbers[5], noise_numbers[6]};
 
-  int64_t own[OWN_SOUNDS_MOST * 2];
+  int64_t *own = rg_state_room((int64_t)own_count * 2);
   for (int32_t i = 0; i < own_count; i++) own[2 * i] = own_kinds[i], own[(2 * i) + 1] = own_values[i];
   rg_state_numbers("sound.own", own, own_count * 2);
   for (int32_t i = 0; i < own_count; i++) {
     if (own[2 * i] < OWN_BEEP || own[2 * i] > OWN_NOISE) rg_state_refuse_damaged("a sound of the game's own is of a kind there is not");
     own_kinds[i] = (int32_t)own[2 * i], own_values[i] = (int32_t)own[(2 * i) + 1];
   }
+  free(own);
 
   rg_spu_visit_state();
   rg_hook_visit_sound_state();

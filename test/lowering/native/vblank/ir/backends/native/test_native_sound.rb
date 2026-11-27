@@ -2,10 +2,11 @@
 
 require "test_helper"
 require "native_comparison"
+require "sound_moments_game"
 
 # What the game as C says it played — the sound log a test reads with `audio` — matches what the
-# interpreter says, entry for entry. Nothing comes out of a speaker in these runs; the log is
-# what the player did, which is what the tests of the music check.
+# interpreter says, entry for entry. The log is what the player did, which is what the tests of the
+# music check; one test reads what a voice plays, where the order of the log and the voice can differ.
 class TestNativeSound < Minitest::Test
   include NativeComparison
 
@@ -210,5 +211,19 @@ class TestNativeSound < Minitest::Test
     end
 
     assert_same_sounds program, frames: 26, about: %i[wave stop_wave noise stop_music]
+  end
+
+  # On the sound driver's timer the game's own beep is heard after the wakes of the pass that made it
+  # (Reference::SoundProgram#play_own_sound_before), so a song's note keyed on the beep's voice at one of
+  # those wakes does not take the voice from it. The song's second part holds one long C3 on the second
+  # square voice, keyed on a wake of the pass that beeps 1500 Hz there: from then on the voice plays the
+  # beep, its level changing about fifty times a frame, where C3 changes about four.
+  def test_on_the_timer_the_games_own_beep_is_heard_after_the_wakes_of_its_pass
+    program = SoundMomentsGame.beep_beside_note_program
+    run = HeadlessRun.new.recording_sound(only: 2).run(program, frames: 40)
+    a_frame = run.sound.length / 40
+    changes = run.sound.each_slice(a_frame).map { |frame| frame.each_cons(2).count { |was, now| was != now } }
+
+    assert changes[20..36].all? { |count| count > 25 }, "the voice's changes each frame: #{changes.inspect}"
   end
 end

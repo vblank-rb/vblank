@@ -95,6 +95,34 @@ class TestSoundDriverTimer < Minitest::Test
     assert_equal({ 5 => [659], 6 => [988], 17 => [659], 18 => [988] }, by_wake.slice(5, 6, 17, 18))
   end
 
+  # The sound program keeps all a pass sends, as many as it sends: here 300 beeps of the game's own and
+  # 1,100 asks for an effect, all in pass 2. The beeps are heard as the pass ends, every one of them, and
+  # the effect starts once, on the first wake after it.
+  def test_a_pass_that_sends_many_requests_keeps_them_all
+    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
+    effect = run_of_four
+    b.instance_eval do
+      enable_sound
+      sound_driver interrupts_per_second: 240
+      define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
+      effects = sound_effects :sfx, { chime: effect }
+      count = var(:count, 0)
+      game_loop do
+        if count == 2
+          repeat(300) { beep :ping }
+          repeat(1100) { effects.play :chime }
+        end
+        count.store! count + 1
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    player = game_player.run(b.program, frames: 8)
+
+    assert_equal 300, player.audio.count { |entry| entry.first == :beep }
+    assert_equal 1, player.audio.count { |entry| entry == [:sound_effect, :"sfx.chime"] }
+  end
+
   ADVANCE_DRIVER = { interrupts_per_second: 100, effects_tempo: :song }.freeze
 
   private def wakes_of(player, name) = SoundMomentsGame.notes_of(player, name).map { |timed| timed.wake.number }

@@ -487,32 +487,24 @@ def rg_sound_enabled
   @rg_sides.fill(0)
 end
 
-# On its voice at once; heard by the sound program as the pass ends (rg_sound.c's keep_own).
+# Kept for the sound program, which hears each as the pass ends; on its voice at once, or on the timer
+# clock as the pass ends too, after the wakes inside it (rg_sound.c's keep_own and rg_hook_own_voices_late).
+# A pass keeps as many as it makes, as the interpreter does.
 RG_OWN_BEEP = 0
 RG_OWN_WAVE = 1
 RG_OWN_STOP_WAVE = 2
 RG_OWN_NOISE = 3
-RG_OWN_SOUNDS_MOST = 256
 
-def rg_keep_own(kind, which)
-  rg_fault("a pass makes more than #{RG_OWN_SOUNDS_MOST} sounds of its own") if @rg_own_sounds.length == RG_OWN_SOUNDS_MOST
-  @rg_own_sounds << [kind, which]
-end
-
-def rg_sound_beep(which)
-  rg_fault("there is no beep number #{which}") if which < 0 || which >= @rg_game_beeps[0]
+def rg_write_beep(which)
   beep = 1 + (which * RG_NUMBERS_PER_BEEP)
-  rg_keep_own(RG_OWN_BEEP, which)
   @rg_sides[RG_BEEP_VOICE] = 0
   rg_square_start(RG_BEEP_VOICE, @rg_game_beeps[beep], @rg_game_beeps[beep + 1], @rg_game_beeps[beep + 2],
                   @rg_game_beeps[beep + 3], 0)
   rg_game_voice_struck(RG_BEEP_VOICE)
 end
 
-def rg_sound_wave(which)
-  rg_fault("there is no wave number #{which}") if which < 0 || which >= @rg_game_waves[0]
+def rg_write_wave(which)
   said = 1 + (which * RG_NUMBERS_PER_WAVE)
-  rg_keep_own(RG_OWN_WAVE, which)
   @rg_sides[RG_WAVE_VOICE] = 0
   rg_wave_load(@rg_game_waves[said])
   rg_wave_start(@rg_game_waves[said + 1], @rg_game_waves[said + 2])
@@ -520,23 +512,53 @@ def rg_sound_wave(which)
   @rg_loaded_waveform = -1
 end
 
-def rg_sound_stop_wave
-  rg_keep_own(RG_OWN_STOP_WAVE, 0)
+def rg_write_stop_wave
   rg_wave_switch_off
   @rg_loaded_waveform = -1
 end
 
-def rg_sound_noise(which)
-  rg_fault("there is no hit number #{which}") if which < 0 || which >= @rg_game_hits[0]
+def rg_write_noise(which)
   hit = 1 + (which * RG_NUMBERS_PER_HIT)
-  rg_keep_own(RG_OWN_NOISE, which)
   @rg_sides[RG_NOISE_VOICE] = 0
   rg_noise_start(@rg_game_hits[hit], @rg_game_hits[hit + 1], @rg_game_hits[hit + 2], @rg_game_hits[hit + 3])
   rg_game_voice_struck(RG_NOISE_VOICE)
 end
 
+def rg_write_own_voice(kind, which)
+  case kind
+  when RG_OWN_BEEP then rg_write_beep(which)
+  when RG_OWN_WAVE then rg_write_wave(which)
+  when RG_OWN_STOP_WAVE then rg_write_stop_wave
+  else rg_write_noise(which)
+  end
+end
+
+def rg_make_own(kind, which)
+  @rg_own_sounds << [kind, which]
+  rg_write_own_voice(kind, which) if rg_hook_own_voices_late.zero?
+end
+
+def rg_sound_beep(which)
+  rg_fault("there is no beep number #{which}") if which < 0 || which >= @rg_game_beeps[0]
+  rg_make_own(RG_OWN_BEEP, which)
+end
+
+def rg_sound_wave(which)
+  rg_fault("there is no wave number #{which}") if which < 0 || which >= @rg_game_waves[0]
+  rg_make_own(RG_OWN_WAVE, which)
+end
+
+def rg_sound_stop_wave = rg_make_own(RG_OWN_STOP_WAVE, 0)
+
+def rg_sound_noise(which)
+  rg_fault("there is no hit number #{which}") if which < 0 || which >= @rg_game_hits[0]
+  rg_make_own(RG_OWN_NOISE, which)
+end
+
 def rg_play_own_sounds
+  late = rg_hook_own_voices_late != 0
   @rg_own_sounds.each do |kind, which|
+    rg_write_own_voice(kind, which) if late
     case kind
     when RG_OWN_BEEP
       rg_sound_log("beep #{which}")
@@ -628,7 +650,7 @@ def rg_visit_sound_fields
                                                       @rg_sound_blank, @rg_own_sounds.length))
   unless fields.sample_carry.between?(0, RG_CONSOLE_TICKS_A_SECOND - 1) && fields.slide_clock.between?(0, RG_SLIDE_TICK_SAMPLES - 1) &&
          fields.loaded_waveform.between?(-1, @rg_game_waveforms[0] - 1) && fields.sound_blank >= 0 &&
-         fields.own_sounds.between?(0, RG_OWN_SOUNDS_MOST)
+         fields.own_sounds >= 0
     rg_state_refuse_damaged("the sound is somewhere it cannot be")
   end
   sides = [fields.first_square_side, fields.second_square_side, fields.wave_side, fields.noise_side]

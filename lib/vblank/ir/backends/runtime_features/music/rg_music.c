@@ -320,11 +320,20 @@ typedef struct {
   int64_t at;    /* its stamp, in units past the pass's first blank */
 } sound_request;
 
-/* A pass keeps a few requests; a game asking for many more in one is a game that went wrong. */
-#define REQUESTS_MOST 1024
-static sound_request requests[REQUESTS_MOST];
-static int32_t request_count;
+/* The program keeps every request until a wake picks it up, as many as the game sends, as the interpreter
+ * does: a pass keeps a few, and a first wake far into the game keeps all sent before it. */
+static sound_request *requests, *due_requests;
+static int32_t request_count, request_room;
 static int32_t requests_sent;
+
+/* Room for +count+ requests, and for as many picked up at one wake. */
+static void make_request_room(int32_t count) {
+  if (count <= request_room) return;
+  request_room = count > 2 * request_room ? count : 2 * request_room;
+  requests = realloc(requests, (size_t)request_room * sizeof *requests);
+  due_requests = realloc(due_requests, (size_t)request_room * sizeof *due_requests);
+  if (!requests || !due_requests) rg_fault("there is no memory left for the requests to the sound program");
+}
 
 static void request_effect(int32_t effect);
 
@@ -354,8 +363,23 @@ static void deliver(int32_t kind, int32_t value, int64_t at, int32_t rank) {
     pick_up(&request);
     return;
   }
-  if (request_count == REQUESTS_MOST) rg_fault("a pass sends more than %d requests to the sound program", REQUESTS_MOST);
+  make_request_room(request_count + 1);
   requests[request_count++] = request;
+}
+
+/* The music volume a pass leaves, sent as it ends. On the timer clock, where the next wake is not before
+ * this one's stamp, a volume still kept from an earlier pass is picked up by that same wake, which hears
+ * only the later: so this one takes its place, and a first wake far into the game keeps one volume rather
+ * than one a pass. */
+static void deliver_level(int32_t value) {
+  if (TIMER_CLOCK && next_wake >= FRAME_UNITS) {
+    for (int32_t i = 0; i < request_count; i++) {
+      if (requests[i].kind != REQUEST_LEVEL) continue;
+      requests[i] = (sound_request){REQUEST_LEVEL, value, RANK_PASS_END, ++requests_sent, FRAME_UNITS};
+      return;
+    }
+  }
+  deliver(REQUEST_LEVEL, value, FRAME_UNITS, RANK_PASS_END);
 }
 
 static void deliver_plain(int32_t kind, int32_t value) { deliver(kind, value, FRAME_UNITS, RANK_PASS_END); }
@@ -373,7 +397,7 @@ static int32_t request_slot(int32_t kind) { return kind == REQUEST_EFFECT ? 1 : 
 /* Every request stamped before +at+ and +rank+, picked up in stamp order; with +last_only+, only the last
  * of each slot of those (Reference::SoundProgram#pick_up_before, #play_here). */
 static void pick_up_before(int64_t at, int32_t rank, int last_only) {
-  static sound_request due[REQUESTS_MOST];
+  sound_request *due = due_requests;
   int32_t count = 0, kept = 0;
   for (int32_t i = 0; i < request_count; i++) {
     const sound_request *request = &requests[i];
@@ -1377,10 +1401,10 @@ static void timer_wake(void) {
 static void rg_music_sound_wakes_before_blank(void) {
   if (level < 0) level = FULL_LEVEL;
   refuse_too_many_effects();
-  if (level_variable) deliver_plain(REQUEST_LEVEL, *level_variable);
+  if (TIMER_CLOCK && next_wake < 0) next_wake = FIRST_UNITS;
+  if (level_variable) deliver_level(*level_variable);
   if (!TIMER_CLOCK) return;
 
-  if (next_wake < 0) next_wake = FIRST_UNITS;
   while (next_wake < FRAME_UNITS) {
     rg_sound_log_at_wake(++woken, next_wake);
     pick_up_before(next_wake, RANK_TIMER_WAKE, KEEPS_LAST_REQUEST);
@@ -1534,6 +1558,10 @@ static void rg_music_voice_taken_by_game(int32_t voice) {
   shape_stop(voice);
 }
 
+/* On the timer clock the wakes inside a pass run as it ends, before the game's own sound is heard, so the
+ * game's own sound is written on its voice then too, after them (rg_sound.c's own sound). */
+static int32_t rg_music_own_voices_late(void) { return TIMER_CLOCK != 0; }
+
 /* A windowless run prints a moment: the tune the player is on, by the number the log names it by,
  * -1 for none (Reference#music_playing). */
 static void rg_music_moment_printed(void) { printf("music_playing %d\n", (int)playing); }
@@ -1577,7 +1605,7 @@ static void rg_music_visit_sound_state(void) {
   rg_state_numbers("music", general, MUSIC_STATE_NUMBERS);
   if (general[MUSIC_AT_WANTED] < -1 || general[MUSIC_AT_WANTED] >= SONG_COUNT || general[MUSIC_AT_PLAYING] < -1 || general[MUSIC_AT_PLAYING] >= SONG_COUNT || general[MUSIC_AT_ENDED] < -1 ||
       general[MUSIC_AT_ENDED] >= SONG_COUNT || general[MUSIC_AT_HOLDING_COUNT] < 0 || general[MUSIC_AT_HOLDING_COUNT] > PARTS_MOST || general[MUSIC_AT_HOLDER_COUNT] < 0 || general[MUSIC_AT_HOLDER_COUNT] > RG_NOISE_VOICE ||
-      general[MUSIC_AT_REQUEST_COUNT] < 0 || general[MUSIC_AT_REQUEST_COUNT] > REQUESTS_MOST || general[MUSIC_AT_SONG_COUNT] < 0 ||
+      general[MUSIC_AT_REQUEST_COUNT] < 0 || general[MUSIC_AT_REQUEST_COUNT] > INT32_MAX / REQUEST_STATE_NUMBERS || general[MUSIC_AT_SONG_COUNT] < 0 ||
       general[MUSIC_AT_SONG_COUNT] >= CLOCK_MODULUS || general[MUSIC_AT_EFFECT_COUNT] < 0 || general[MUSIC_AT_EFFECT_COUNT] >= CLOCK_MODULUS)
     rg_state_refuse_damaged("the music holds more than it can");
   wanted = (int32_t)general[MUSIC_AT_WANTED], playing = (int32_t)general[MUSIC_AT_PLAYING], ended = (int32_t)general[MUSIC_AT_ENDED], stops = (int32_t)general[MUSIC_AT_STOPS];
@@ -1590,6 +1618,7 @@ static void rg_music_visit_sound_state(void) {
   request_count = (int32_t)general[MUSIC_AT_REQUEST_COUNT], requests_sent = (int32_t)general[MUSIC_AT_REQUESTS_SENT];
   song_end = (int32_t)general[MUSIC_AT_SONG_END], loop_fraction = (int32_t)general[MUSIC_AT_LOOP_FRACTION], voices_taken = (int32_t)general[MUSIC_AT_VOICES_TAKEN];
   loop_phase = (int32_t)general[MUSIC_AT_LOOP_PHASE];
+  make_request_room(request_count);
 
   /* The playing tune's parts, read again from the song, each from where the image says. */
   if (reading) {

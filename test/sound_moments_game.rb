@@ -62,6 +62,18 @@ module SoundMomentsGame
     b.program
   end
 
+  # A song of two long notes, one on each square voice, played once.
+  def self.long_two_part_tune
+    parts = %i[C4 C3].map { |key| Score::Part.new(notes: [Score::Note.new(at: 0, key: key, length: 400)]) }
+    Score.new(tempo: 125, length: 400, plays_once: true, parts: parts)
+  end
+
+  # On the Advance, the game names the long two-part tune in pass 0, which is stamped at blank 2
+  # (561,792), picked up on wake 2 (280,896 + 2 * 201,326.6 = 683,549.2) and keyed on wake 3 (884,875.8),
+  # its first tick at 0.6 of a tick a wake. Wake 3 falls in pass 2, from blank 3 (842,688) to blank 4,
+  # and the game beeps on the second square voice in that pass too.
+  def self.beep_beside_note_program = program(console: :gba, tune: long_two_part_tune, song_on: { 0 => nil }, beep_on: [2])
+
   # What +player+ logged of +name+'s notes that sound, each a Reference::TimedSound.
   def self.notes_of(player, name)
     player.timed_audio.select { |timed| timed.entry[0] == :note && timed.entry[1] == name && timed.entry[2].positive? }

@@ -2,6 +2,7 @@
 
 ShareableConstants.require_file(VBlank.root.join("examples/pong").to_s)
 ShareableConstants.require_file(VBlank.root.join("examples/jukebox").to_s)
+require "sound_moments_game"
 
 # The sound a runtime written again makes, sample for sample: what would come out of the speaker,
 # played by a lowering's runtime and by the native one's, which is already held to the cartridge in
@@ -316,6 +317,12 @@ module RuntimeSounds
     end
 
     assert_sounds_like_the_native_runtime program, frames: 70
+  end
+
+  # On the sound driver's timer, the game's own beep written on its voice after a song's note keyed there
+  # by a wake of the same pass (test_native_sound.rb holds the native runtime to it).
+  def test_a_beep_beside_a_timer_wakes_note_sounds_as_on_the_native_runtime
+    assert_sounds_like_the_native_runtime SoundMomentsGame.beep_beside_note_program, frames: 40, only: :square2
   end
 
   # Whole games. Pong: START, the zoom, and a rally long enough for its song to come round and the
