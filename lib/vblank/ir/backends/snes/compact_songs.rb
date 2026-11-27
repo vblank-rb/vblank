@@ -20,6 +20,8 @@ module VBlank
         #   each song's part table: [part count], then a row a part: [stream address, two bytes][channel]
         #   each part's stream
         #   in a game that sets the music volume, each loudness table, once each
+        #   in a game with sound effects, each effect's record (EffectPlan), noughts the program keeps
+        #   the effect's state in
         #
         # In a game that sets the music volume, a part's row goes on: [the volume its wave or noise
         # notes are written at][its loudness table's address, two bytes]. A loudness table is sixteen
@@ -90,6 +92,10 @@ module VBlank
             def initialize(channel:, stream:, loop_at:, own_volume: nil, table: nil) = super
           end
 
+          # A sound effect's part as #encode_part reads a song's (IR::Tunes.loop_passes): its events
+          # once, and nothing every time round.
+          EffectPass = Data.define(:first, :again)
+
           # A part's row in its song's part table: without the music volume, and with it.
           PART_ROW_BYTES = 3
           LEVEL_PART_ROW_BYTES = 6
@@ -106,22 +112,30 @@ module VBlank
           # game's wave voice's waveforms in the order its build recorded them (DSPWrites::Voicing).
           # +follows_level+ for a game that sets the music volume, whose parts' rows carry their
           # loudness tables.
-          def initialize(songs, waves: [], follows_level: false, &sound_of)
+          # +effect_lists+ are the game's sound_effect_list nodes, which #effects lays out.
+          def initialize(songs, waves: [], follows_level: false, effect_lists: [], &sound_of)
             @songs = songs
             @waves = waves
             @follows_level = follows_level
             @sound_of = sound_of || ->(part, event) { CompactSongs.part_sound(part, event, waves) }
             @rows = {}
             @tables = {}
-            @parts = songs.map { |song| encode_song(song) }
+            effect_names = effect_lists.flat_map(&:effects)
+            @parts = songs.map { |song| encode_song(song, effect: effect_names.include?(song.name)) }
+            @effects = EffectPlan.new(songs, effect_lists, channels_of: ->(number) { channels(number) })
           end
 
           # Whether the parts' rows carry loudness tables, for a game that sets the music volume.
           def follows_level? = @follows_level
 
+          # Where the sound unit's program keeps each sound effect, and what it knows of each (EffectPlan).
+          attr_reader :effects
+
           # The songs of +program+, in the order IR::Tunes.declared_songs numbers them.
           def self.of(program, waves: [], &)
-            new(IR::Tunes.declared_songs(program), waves: waves, follows_level: SNES::Music.follows_level?(program), &)
+            lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
+            new(IR::Tunes.declared_songs(program), waves: waves, follows_level: SNES::Music.follows_level?(program),
+                                                   effect_lists: lists, &)
           end
 
           # What a note of +part+ (of +kind+) at each volume from 0 to 15 writes, as the music volume
@@ -233,7 +247,8 @@ module VBlank
               at += 1 + (parts.size * part_row_bytes)
             end
             rows = @rows.keys.flat_map { |pitch, source, _| [pitch & 0xFF, pitch >> 8, source] }
-            [@songs.size, *heads, *rows, *part_tables, *streams, *@tables.keys.flatten].tap do |laid|
+            store = Array.new(@effects.store_bytes, 0)
+            [@songs.size, *heads, *rows, *part_tables, *streams, *@tables.keys.flatten, *store].tap do |laid|
               next if origin + laid.size <= 0x10000
 
               raise ArgumentError, "the songs run past the end of the sound unit's memory"
@@ -246,17 +261,24 @@ module VBlank
           # How many bytes the songs take, wherever they are laid out.
           def size
             1 + (@songs.size * 2) + (@rows.size * 3) + @parts.sum { |parts| 1 + parts.sum { |part| part_row_bytes + part.stream.size } } +
-              (@tables.size * LOUDNESS_STEPS)
+              (@tables.size * LOUDNESS_STEPS) + @effects.store_bytes
           end
+
+          # Where the effects' records are, laid out from +origin+: last.
+          def store_at(origin) = origin + size - @effects.store_bytes
 
           private
 
           def part_row_bytes = @follows_level ? LEVEL_PART_ROW_BYTES : PART_ROW_BYTES
 
           # Every part of +song+ (a Part each), with the channel the interpreter's player names it by.
-          def encode_song(song)
+          #
+          # A sound effect's parts are their events as written, played once from the effect's first
+          # frame (Reference::Player#play_effect_frame), with no time round.
+          def encode_song(song, effect: false)
             squares = 0
-            song.voices.zip(IR::Tunes.loop_passes(song)).map do |part, pass|
+            passes = effect ? song.voices.map { |part| EffectPass.new(first: part.events, again: []) } : IR::Tunes.loop_passes(song)
+            song.voices.zip(passes).map do |part, pass|
               channel = case IR::Tunes.part_kind(part)
                         when :square then squares += 1
                         when :wave then Reference::Player::WAVE_CHANNEL

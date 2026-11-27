@@ -229,7 +229,136 @@ class TestSNESSoundProgram < Minitest::Test
     assert_long_pass_agrees(:hold)
   end
 
+  def test_an_effect_asked_in_a_long_pass_is_heard_at_its_end
+    assert_long_pass_agrees(:effect)
+  end
+
+  # Sound effects over a song of a square, a wave and a noise part, played on the sound program and
+  # held to the interpreter's log and the DSP's registers after every pass: an effect takes a voice
+  # from the song and gives it back at its end, the song heard again from its next note; one of a
+  # group cuts off a lower one of its group and refuses a lower one asked while it sounds; an effect
+  # of lower rank waits silently on a voice a higher one holds; and the same with the music volume
+  # moving under them.
+  def test_effects_over_a_song_agree_with_the_interpreter
+    program = effects_band.program(console: :snes)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS)
+
+    run = SNES::CheckedRun.new.run(program, frames: 120)
+
+    assert_equal 121, run.dsp_reads.size
+    started = run.audio.select { |entry| entry.first == :sound_effect }.map(&:last)
+    assert_equal %i[sfx.blip sfx.boom sfx.chime sfx.zap], started.uniq.sort
+    assert_includes run.audio, [:voice, 4, :"sfx.boom", 0, 0], "the drum's voice given back"
+  end
+
+  def test_effects_under_the_music_volume_agree_with_the_interpreter
+    run = SNES::CheckedRun.new.run(effects_band(levels: true).program(console: :snes), frames: 120)
+
+    assert_equal 121, run.dsp_reads.size
+    assert_operator run.audio.count { |entry| entry.first == :loudness }, :>=, 20
+  end
+
+  # An effect of square notes a frame apart over a pass of about 30 frames: each frame's key-on of its
+  # voice is the interpreter's, the effect asked at the end of the pass before.
+  def test_an_effect_plays_on_through_a_pass_thirty_frames_long
+    turns = SlowPassGames.slow_pass_turns(:snes) * 20
+    program = effect_over_a_long_pass(turns).program(console: :snes)
+    run = SNES::CheckedRun.new.run(program, frames: 4)
+    assert_operator run.frames_took(2), :>=, 25, "the pass is long"
+
+    keyed = key_on_frames(program, frames: 120, voice: 0)
+    heard = lead_note_wakes(program, run)
+    late = keyed.first - heard.first
+    assert_operator keyed.size, :>=, 20
+    assert_equal heard.map { |wake| wake + late }.take_while { |frame| frame <= 120 }, keyed
+  end
+
   private
+
+  # A song of a wave and a noise part, an effect of 24 square notes (C5 and E5, LEAD_FREQUENCIES) a
+  # frame apart asked on the first pass, and every pass a busy loop of +turns+ turns.
+  def effect_over_a_long_pass(turns)
+    score = VBlank::Audio::Score
+    ping = score.new(tempo: 150, parts: [score::Part.new(notes: Array.new(24) { |i| score::Note.new(at: i * 2, key: i.even? ? :C5 : :E5) })])
+    VBlank.game("LONG PASS", consoles: %i[gba snes]) do
+      enable_sound
+      song :tune do
+        tempo 900
+        voice(:pad, plays: :wave) { 15.times { note :A3, :quarter } }
+        voice(:drum, plays: :noise) { 15.times { note :C2, :eighth; rest :eighth } }
+      end
+      sfx = sound_effects :sfx, { ping: ping }
+      play_song :tune
+      work = var :work, 0
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        sfx.play :ping if pass == 1
+        repeat(turns) { work += 3 }
+      end
+    end
+  end
+
+  # The band of #band without its rattles, and four effects asked over it: :blip and :chime of one
+  # group, :chime the higher, each a square note or two (and :chime a wave note too); :zap, of no
+  # group and the lowest rank, on the first square voice; and :boom, a drum hit on the noise voice.
+  # With +levels+ the music volume moves under them.
+  def effects_band(levels: false)
+    score = VBlank::Audio::Score
+    piece = score::Part
+    tone = score::Note
+    effects = {
+      blip: score.new(tempo: 150, group: :ui, priority: 1,
+                      parts: [piece.new(volume: 9, notes: [tone.new(at: 0, key: :G5), tone.new(at: 6, key: :B5), tone.new(at: 12)])]),
+      chime: score.new(tempo: 150, group: :ui, priority: 3,
+                       parts: [piece.new(notes: [tone.new(at: 0, key: :C6), tone.new(at: 8, key: :A5, volume: 7)]),
+                               piece.new(plays: :sine, volume: 15, notes: [tone.new(at: 0, key: :G4), tone.new(at: 10)])],
+                       length: 16),
+      zap: score.new(tempo: 150, parts: [piece.new(duty: :quarter, notes: [tone.new(at: 0, key: :A5), tone.new(at: 3, key: :F5),
+                                                                          tone.new(at: 6, key: :D5)])]),
+      boom: score.new(tempo: 150, priority: 2, parts: [piece.new(plays: :noise, volume: 14, notes: [tone.new(at: 0, key: :C3),
+                                                                                                    tone.new(at: 5, key: :C2)])])
+    }
+    VBlank.game("EFFECTS", consoles: %i[gba snes]) do
+      enable_sound
+      song :band do
+        tempo 450
+        voice(:lead) { 8.times { |i| i == 5 ? rest(:eighth) : note(i.even? ? :C5 : :E5, :eighth) } }
+        voice(:pad, plays: :sine) do
+          volume 10
+          note :A3, :quarter
+          rest :quarter
+          note :E3, :half
+        end
+        voice(:drum, plays: :noise) do
+          decay :medium
+          note :C2, :eighth
+          rest :eighth
+          note :A5, :eighth
+          note :C6, :eighth
+        end
+      end
+      sfx = sound_effects :sfx, effects
+      n = 0
+      game_loop do
+        n += 1
+        play_song :band
+        sfx.play :blip if n == 10 || n == 50 || (n >= 70 && n <= 80)
+        sfx.play :chime if n == 14 || n == 60 || n == 61
+        sfx.play :blip if n == 16 # refused: :chime of its group outranks it
+        sfx.play :zap if n == 18 || n == 50
+        sfx.play :boom if n == 30 || n == 95
+        sfx.play :zap if n == 100
+        sfx.play :chime if n == 100
+        if levels
+          music_volume 60 if n == 20
+          fade_music_out frames: 15 if n == 40
+          music_volume 80 if n == 65
+          fade_music_in frames: 10 if n == 90
+        end
+      end
+    end
+  end
 
   # The game of a request inside a long pass (#long_pass_requests), built on the sound program and
   # played through SNES::CheckedRun, its third pass long.
@@ -262,12 +391,17 @@ class TestSNESSoundProgram < Minitest::Test
         tempo 900
         voice(:lead) { 8.times { |i| note(i.even? ? :G4 : :B4, :sixteenth) } }
       end
+      score = VBlank::Audio::Score
+      ping = score.new(tempo: 150, parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :G5), score::Note.new(at: 9, key: :D5)])])
+      sfx = sound_effects :sfx, { ping: ping } if asked == :effect
       play_song :tune
       work = var :work, 0
       pass = var :pass, 0
       game_loop do
         pass += 1
-        if asked == :level
+        if asked == :effect
+          sfx.play :ping if pass == 3
+        elsif asked == :level
           music_volume 20 if pass == 3
           music_volume 90 if pass == 5
         elsif asked == :song

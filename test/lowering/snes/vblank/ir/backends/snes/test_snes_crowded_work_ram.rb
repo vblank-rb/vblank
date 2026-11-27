@@ -21,10 +21,13 @@ class TestSNESCrowdedWorkRAM < Minitest::Test
   # of them busy every pass and +approaches+ of them stepping towards another; a bar as long as a
   # sum of them shows what the game worked out. With +all_stepped+ every one of the numbers is stepped
   # once a pass, and in a loop of 16 turns HOT numbers are each read twice, more than the direct
-  # page holds, and a number `looped` once.
-  def self.crowded(effects:, variables:, approaches: 0, variants: {}, all_stepped: false)
+  # page holds, and a number `looped` once. With +console_player+ each effect is heard from the left,
+  # which keeps the game on the console's own player (Lowering::Sound.sound_program?), whose effects
+  # keep their state in work RAM; the sound unit's program keeps theirs in its own memory.
+  def self.crowded(effects:, variables:, approaches: 0, variants: {}, all_stepped: false, console_player: false)
     scores = Array.new(effects) do |i|
-      Score.new(tempo: 150, priority: 10, parts: [Part.new(notes: [Note.new(at: 0, key: KEYS[i % KEYS.size], length: 2 + (i % 3))])])
+      Score.new(tempo: 150, priority: 10, parts: [Part.new(notes: [Note.new(at: 0, key: KEYS[i % KEYS.size], length: 2 + (i % 3))],
+                                                           pan: (:left if console_player))])
     end
     VBlank.game("CROWDED", consoles: %i[gba snes], variants: variants) do
       enable_sound
@@ -80,7 +83,6 @@ class TestSNESCrowdedWorkRAM < Minitest::Test
   def test_the_tables_go_further_on_before_the_busy_variables
     places = built(crowded_game)
 
-    assert_operator places.runtime.fetch(SNES::Runtime::Sound::QUEUE), :>, 0xFFFF
     assert_operator places.runtime.fetch(SNES::Runtime::Sound::LOG), :>, 0xFFFF
     assert_operator places.variables.fetch(:busy), :<, 0x10000
     assert_operator places.variables.fetch(:number900), :>, 0xFFFF
@@ -104,13 +106,21 @@ class TestSNESCrowdedWorkRAM < Minitest::Test
   def test_a_game_with_room_keeps_its_tables_near
     places = built(self.class.crowded(effects: 4, variables: 40))
 
-    assert_operator places.runtime.fetch(SNES::Runtime::Sound::QUEUE), :<, 0x10000
+    assert_operator places.runtime.fetch(SNES::Runtime::Sound::LOG), :<, 0x10000
     assert_operator places.variables.fetch(:number39), :<, 0x10000
   end
 
   def test_sound_effects_that_fill_the_first_8k_are_refused_in_plain_words
-    error = assert_raises(SNES::LoweringError) { built(self.class.crowded(effects: 110, variables: 4)) }
+    error = assert_raises(SNES::LoweringError) { built(self.class.crowded(effects: 110, variables: 4, console_player: true)) }
 
     assert_match(/fewer sound effects/, error.message)
+  end
+
+  # The same effects played from the sound unit's program keep their state in its memory.
+  def test_sound_effects_on_the_sound_program_leave_the_first_8k
+    places = built(self.class.crowded(effects: 110, variables: 4))
+
+    assert places.runtime.key?(SNES::Runtime::SoundProgram::EFFECT_QUEUE)
+    assert_operator places.runtime.fetch(SNES::Runtime::Sound::LOG), :<, 0x10000
   end
 end
