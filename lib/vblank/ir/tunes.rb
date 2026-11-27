@@ -667,6 +667,14 @@ module VBlank
       # ...and skip its tick while the music is at volume 0 (Audio::SoundDriver's +silent_music_stops_ticks+)?
       def silent_music_stops_ticks?(program) = program.walk.any? { |node| node.kind == :song && node.silent_music_stops_ticks }
 
+      # ...and hear only the last effect and the last song of the requests reaching it before one wake
+      # (Audio::SoundDriver's +keeps_last_request+)?
+      def keeps_last_request?(program) = program.walk.any? { |node| node.kind == :song && node.keeps_last_request }
+
+      # Where the driver's timer first wakes, in seconds from the start of the first pass, or nil for one
+      # wake after the first frame is shown (Audio::SoundDriver's +first_wake_at+).
+      def first_wake_at(program) = program.walk.find { |node| node.kind == :song && node.first_wake_at }&.first_wake_at
+
       # Does any request say the screen row it is sent at (`sent_after_rows:`)?
       def requests_at_rows?(program) = program.walk.any? { |node| ROW_REQUESTS.include?(node.kind) && node.sent_after_rows }
 
