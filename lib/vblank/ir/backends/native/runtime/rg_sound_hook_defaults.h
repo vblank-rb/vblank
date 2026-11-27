@@ -20,6 +20,11 @@ static void rg_hook_sound_frame_ended(void) {}
 static void rg_hook_voice_taken_by_game(int32_t voice) { (void)voice; }
 #endif
 
+/* No sound program on a timer: the game's own sound is on its voice at once. */
+#ifndef RG_HOOK_OWN_VOICES_LATE_TAKEN
+static int32_t rg_hook_own_voices_late(void) { return 0; }
+#endif
+
 /* No slice at all: the render has nothing to add to the voices. */
 #ifndef RG_HOOK_MIXED_SLICE_TAKEN
 static int32_t rg_hook_mixed_slice(const int32_t **samples) {

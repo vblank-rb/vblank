@@ -10,8 +10,9 @@
 #
 # The sound runtime calls it through its hooks: rg_music_sound_wakes_before_blank for the timer's wakes
 # before a blank, rg_music_sound_frame for the blank's own wake, rg_music_sound_frame_ended once the
-# blank is past, rg_music_voice_taken_by_game when the game's own beep or wave takes a voice, and
-# rg_music_moment_printed when a windowless run prints a moment.
+# blank is past, rg_music_voice_taken_by_game when the game's own beep or wave takes a voice,
+# rg_music_own_voices_late when the game makes a sound of its own, and rg_music_moment_printed when a
+# windowless run prints a moment.
 
 RG_PARTS_MOST = 20
 RG_NUMBERS_PER_NOTE = 6
@@ -140,6 +141,9 @@ def rg_music_voice_taken_by_game(voice)
   rg_shape_stop(voice)
 end
 
+# On the timer clock the game's own sound is written on its voice after the pass's wakes (rg_music.c's).
+def rg_music_own_voices_late = rg_timer_clock? ? 1 : 0
+
 # A windowless run prints a moment (rg_headless.rb): the tune the player is on, by the number the
 # log names it by, -1 for none (Reference#music_playing).
 def rg_music_moment_printed
@@ -191,7 +195,6 @@ RG_RANK_PASS_END = 0
 RG_RANK_BLANK_WAKE = 1
 RG_RANK_ROW = 2
 RG_RANK_TIMER_WAKE = 3
-RG_REQUESTS_MOST = 1024
 
 # A request kept for a wake: its kind, the effect or song (-1 naming none), whether held or the level,
 # its rank and order, and its stamp in units past the pass's first blank.
@@ -215,8 +218,17 @@ def rg_deliver(kind, value, at, rank)
   request = RgRequest.new(kind, value, rank, @rg_requests_sent += 1, at)
   return rg_pick_up(request) unless rg_requests_wait?
 
-  rg_fault("a pass sends more than #{RG_REQUESTS_MOST} requests to the sound program") if @rg_requests.length == RG_REQUESTS_MOST
   @rg_requests << request
+end
+
+# The music volume a pass leaves: on the timer clock it takes the place of one kept for the same wake
+# (rg_music.c's deliver_level).
+def rg_deliver_level(value)
+  if rg_timer_clock? && @rg_next_wake >= rg_frame_units
+    kept = @rg_requests.index { |request| request.kind == RG_REQUEST_LEVEL }
+    return @rg_requests[kept] = RgRequest.new(RG_REQUEST_LEVEL, value, RG_RANK_PASS_END, @rg_requests_sent += 1, rg_frame_units) if kept
+  end
+  rg_deliver(RG_REQUEST_LEVEL, value, rg_frame_units, RG_RANK_PASS_END)
 end
 
 def rg_deliver_plain(kind, value) = rg_deliver(kind, value, rg_frame_units, RG_RANK_PASS_END)
@@ -1057,10 +1069,10 @@ end
 def rg_music_sound_wakes_before_blank
   @rg_level = rg_full_level if @rg_level < 0
   rg_refuse_too_many_effects
-  rg_deliver_plain(RG_REQUEST_LEVEL, @rg_level_variable.call) if @rg_level_variable
+  @rg_next_wake = rg_first_units if rg_timer_clock? && @rg_next_wake.negative?
+  rg_deliver_level(@rg_level_variable.call) if @rg_level_variable
   return unless rg_timer_clock?
 
-  @rg_next_wake = rg_first_units if @rg_next_wake.negative?
   frame = rg_frame_units
   while @rg_next_wake < frame
     rg_sound_log_at_wake(@rg_woken += 1, @rg_next_wake)
@@ -1242,7 +1254,7 @@ def rg_music_visit_sound_state
   songs = (-1...rg_song_count)
   unless [fields.wanted, fields.playing, fields.ended].all? { |song| songs.cover?(song) } &&
          fields.held_notes.between?(0, RG_PARTS_MOST) && fields.held_voices.between?(0, RG_NOISE_VOICE) &&
-         fields.requests.between?(0, RG_REQUESTS_MOST) && fields.song_count.between?(0, RG_CLOCK_MODULUS - 1) &&
+         fields.requests >= 0 && fields.song_count.between?(0, RG_CLOCK_MODULUS - 1) &&
          fields.effect_count.between?(0, RG_CLOCK_MODULUS - 1)
     rg_state_refuse_damaged("the music holds more than it can")
   end

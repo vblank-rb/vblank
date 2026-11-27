@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "all/vblank/builder/test_recolor_several_lists"
+require "sound_moments_game"
 
 # The state image of the C, JavaScript and Ruby builds (runtime/rg_state.h, Computer::StateFields):
 # a game's whole state written at a frame boundary and read into a fresh run of the same build,
@@ -450,6 +451,19 @@ module StateImageTests
   def test_sound_effects_on_a_timer_come_back_from_the_state
     skip_on_cartridge_builds("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
     assert_sound_comes_back(sounding_game(on_timer: true))
+  end
+
+  # A game whose sound driver first wakes two seconds in sends its music volume as each pass ends, and no
+  # wake picks one up before then. Each takes the place of the one before, which the same wake would hear
+  # only to hear the next: so after 60 passes the state keeps two requests, that volume and the song the
+  # first pass named, and not 61.
+  def test_a_late_first_wake_keeps_one_music_volume
+    program = SoundMomentsGame.program(console: game_console, driver: { interrupts_per_second: 100, first_wake_at: 2 },
+                                       silent_on: 5, song_on: { 0 => nil })
+    state = state_run.writing_state_after(60).run(program, frames: 61).state
+    requests = state.lines.find { |line| line.start_with?("music.requests\t") }
+
+    assert_equal 2 * 5, Integer(requests.split("\t").last.split.first)
   end
 
   def test_sound_effects_counted_on_a_drivers_interrupt_come_back_from_the_state
