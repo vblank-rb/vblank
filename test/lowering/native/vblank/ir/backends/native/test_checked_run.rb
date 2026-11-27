@@ -5,6 +5,7 @@ require "native_comparison"
 require "open3"
 require "rbconfig"
 require "tempfile"
+require "sound_moments_game"
 
 # The game played as C, and then the same buttons played on the interpreter, with the run
 # stopped at the first frame the two do not agree on (Native::CheckedRun) — which is what a test
@@ -293,5 +294,37 @@ class TestCheckedRun < Minitest::Test
 
     assert_match(/entry 1 of the sound log: C has \[:note, :tune, 294\], Reference \[:note, :tune, 262\]/, difference)
     assert_nil CheckedRun.sounds_difference([[:enabled]], [[:enabled]])
+  end
+  # A build of the game whose sound driver's timer first wakes one wake late, played and checked against
+  # the game as written: a runtime keeping its wakes on another grid than the interpreter's.
+  class OneWakeLate < CheckedRun
+    def initialize(built:)
+      super()
+      @built = built
+    end
+
+    private def headless_program(_program) = super(@built)
+  end
+
+  # The Super Nintendo's first wake is a wake after blank 1: (357,366 + 22,909,088/89) cycles of
+  # 21,477,270 a second, and a wake later is 22,909,088/89 cycles more.
+  def test_a_runtime_whose_timer_wakes_a_wake_late_disagrees
+    first = Rational(357_366 * 89 + 22_909_088, 89 * 21_477_270)
+    late = first + Rational(22_909_088, 89 * 21_477_270)
+    game = ->(at) { SoundMomentsGame.program(driver: { interrupts_per_second: SoundMomentsGame::WAKES, first_wake_at: at }, song_on: { 0 => nil }) }
+
+    error = assert_raises(CheckedRun::Disagreement) { OneWakeLate.new(built: game.(late)).run(game.(first), frames: 20) }
+    assert_match(/sound log/, error.message)
+    OneWakeLate.new(built: game.(first)).run(game.(first), frames: 20)
+  end
+
+  def test_the_first_sound_at_another_moment_is_named
+    timed = VBlank::IR::Backends::Reference::TimedSound
+    wake = VBlank::IR::Backends::Reference::Wake
+    want = [timed.new(moment: 10, wake: wake.timer(1), sample: nil, entry: [:note, :tune, 262])]
+    got = [timed.new(moment: 12, wake: wake.timer(1), sample: nil, entry: [:note, :tune, 262])]
+
+    assert_match(/entry 0 of the sound log in moment order: C has \[12, /, CheckedRun.timed_sounds_difference(want, got))
+    assert_nil CheckedRun.timed_sounds_difference(want, want)
   end
 end

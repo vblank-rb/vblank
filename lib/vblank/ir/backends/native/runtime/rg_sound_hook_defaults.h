@@ -4,6 +4,10 @@
  * features (rg_sound_features.h), each of which marks the hooks it took with RG_HOOK_<NAME>_TAKEN.
  */
 
+#ifndef RG_HOOK_SOUND_WAKES_BEFORE_BLANK_TAKEN
+static void rg_hook_sound_wakes_before_blank(void) {}
+#endif
+
 #ifndef RG_HOOK_SOUND_FRAME_TAKEN
 static void rg_hook_sound_frame(void) {}
 #endif

@@ -77,6 +77,18 @@ void rg_sound_noise(int32_t which);
  * mixer's slice, then the tune, then every sounding note's shape, for the features a game has. */
 void rg_sound_frame(void);
 
+/* Something is played where the game asks for it at once (`this_frame: true`): the game's own sound
+ * so far is heard first, and what is made until the end is made at the blank that started the pass. */
+void rg_sound_play_here_begins(void);
+void rg_sound_play_here_ends(void);
+
+/* The run stops in a pass: the game's own sound it made is heard, as the pass's end would hear it. */
+void rg_sound_finish_run(void);
+
+/* The sound program's timer wake number +wake+ runs, +distance+ units of its clock past the blank that
+ * started the pass: what the log says next is made there. */
+void rg_sound_log_at_wake(int32_t wake, int64_t distance);
+
 /* What the sound features print of their own state for a windowless run (rg_headless.c). */
 void rg_sound_print_moment(void);
 

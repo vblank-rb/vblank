@@ -193,11 +193,11 @@ def rg_frame_begins
   0
 end
 
-# The sound features (the mix, then the tune, then every sounding note's shape), and then the frame
-# is counted, which moves a clock started at a test's moment.
+# The sound (the sound program's wakes before the blank, the game's own sound, the mix, then the tune,
+# then every sounding note's shape), and then the frame is counted, which moves a clock started at a
+# test's moment.
 def rg_frame_ends
-  rg_hook_sound_frame
-  rg_hook_sound_frame_ended
+  rg_sound_frame
   rg_motor_frame
   rg_clock_frame
 end

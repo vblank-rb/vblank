@@ -8,8 +8,9 @@
 # that file says every one of them and the layout of every table the lowering writes
 # (@rg_game_music, @rg_game_effects); this one reads them the same way.
 #
-# The sound runtime calls it through three hooks: rg_music_sound_frame as a frame begins,
-# rg_music_voice_taken_by_game when the game's own beep or wave takes a voice, and
+# The sound runtime calls it through its hooks: rg_music_sound_wakes_before_blank for the timer's wakes
+# before a blank, rg_music_sound_frame for the blank's own wake, rg_music_sound_frame_ended once the
+# blank is past, rg_music_voice_taken_by_game when the game's own beep or wave takes a voice, and
 # rg_music_moment_printed when a windowless run prints a moment.
 
 RG_PARTS_MOST = 20
@@ -115,24 +116,21 @@ def rg_music_setup
   # the sound effects
   @rg_effect_asked = Array.new(RG_EFFECTS_MOST, false)
   @rg_effect_asked_now = Array.new(RG_EFFECTS_MOST, false)
-  @rg_effect_started_now = Array.new(RG_EFFECTS_MOST, false) # rg_music.c's effect_started_now
+  @rg_effect_waiting = Array.new(RG_EFFECTS_MOST, false) # rg_music.c's effect_waiting
   @rg_effect_stopping = Array.new(RG_EFFECTS_MOST, false)
   @rg_effect_running = Array.new(RG_EFFECTS_MOST, false)
   @rg_effect_frame = Array.new(RG_EFFECTS_MOST, 0)
   @rg_effect_cursors = Array.new(RG_EFFECTS_MOST)
-  @rg_effect_clock = 0 # the effects' timer, from power-on (rg_step_effect_clock)
-  @rg_effect_tempo = 0 # the tempo counted on a driver's interrupt, from power-on (rg_count_ticks_on_interrupts)
-  @rg_effect_tempo_now = 0 # what the count adds until it next comes round after a song's start, 0 for the tempo
-  # The frame's wakes, on a driver's own interrupt, and what is asked for at a row (rg_music.c's)
-  @rg_frame_clock_start = 0
-  @rg_frame_ticked = []
-  @rg_effect_start_wake = Array.new(RG_EFFECTS_MOST, 0)
-  @rg_count_before_switch = 0 # the count as the frame began, before a song's start set it
-  @rg_share_before_switch = 0 # ...and the share it added until it came round
-  @rg_song_count_reset_pending = false
-  @rg_row_requests = []
-  @rg_song_at_row = -1
-  @rg_song_at_row_share = 0
+  # the sound program's clock and its requests (rg_music.c's)
+  @rg_song_level = -1   # the level the song's notes play at on this wake
+  @rg_level_picked = -1 # the music volume the program last picked up
+  @rg_next_wake = -1    # the next timer wake, in units past the pass's first blank
+  @rg_woken = 0
+  @rg_walked = -1
+  @rg_song_tempo = RgTempoCount.new(0, 0)
+  @rg_effects_tempo = RgTempoCount.new(0, 0)
+  @rg_requests = []
+  @rg_requests_sent = 0
 end
 
 # The game's own beep, wave or stop_wave took +voice+: a note held there wobbles no more and steps
@@ -155,8 +153,6 @@ def rg_counted_a_frame = @rg_game_sound_rules[RG_WAVE_QUARTERS + RG_VOLUMES + 1]
 def rg_song_count = @rg_game_music[0]
 def rg_effect_count = @rg_game_effects[0]
 def rg_notes_put_in_waveforms = @rg_game_effects[1]
-def rg_effect_clock_step = @rg_game_effects[2] # What the effects' timer adds a frame, 0 for none
-def rg_effect_tempo_step = @rg_game_effects[3] # What the tempo adds on each of a driver's interrupts, 0 for none
 def rg_effects_cut_notes = @rg_game_effects[4] # 1 where an effect's note takes its part's own voice
 def rg_effect_count_at_song_start = @rg_game_effects[5] # Where a song's start sets the tempo count, -1 for nowhere
 # The sound driver's habits, a bit each (rg_music.c's EFFECT_DRIVER_HABITS and HABIT_ bits)
@@ -164,44 +160,122 @@ RG_HABIT_TUNE_TEMPO = 1
 RG_HABIT_STARTS_ON_TICK = 2
 RG_HABIT_SILENT_STOPS_TICKS = 4
 RG_HABIT_EFFECTS_TAKE_VOICES = 8
+RG_HABIT_KEEPS_LAST_REQUEST = 16
 def rg_effects_on_tune_tempo? = @rg_game_effects[6].anybits?(RG_HABIT_TUNE_TEMPO) # Whether the count is the tune's tempo
 def rg_effects_start_on_tick? = @rg_game_effects[6].anybits?(RG_HABIT_STARTS_ON_TICK) # Whether an effect starts only on a wake holding a tick
 def rg_effects_take_voices? = @rg_game_effects[6].anybits?(RG_HABIT_EFFECTS_TAKE_VOICES) # Whether a voice an effect sounded on stays silent for the song
 def rg_silent_music_stops_ticks? = @rg_game_effects[6].anybits?(RG_HABIT_SILENT_STOPS_TICKS) # Whether the count stands still while the music is at volume 0
+def rg_keeps_last_request? = @rg_game_effects[6].anybits?(RG_HABIT_KEEPS_LAST_REQUEST) # Whether a wake hears only the last effect and song asked before it
 
 # --- the player ---
 
-def rg_music_request(number)
+
+# --- the program's clock and the requests (rg_music.c says how each is kept) ---
+
+def rg_timer_clock? = @rg_game_effects[2] != 0
+def rg_timer_numbers_at = RG_EFFECT_ROWS + (rg_effect_count * RG_NUMBERS_PER_EFFECT) + rg_effect_count
+def rg_wake_units = @rg_game_effects[rg_timer_numbers_at]
+def rg_frame_units = rg_timer_clock? ? @rg_game_effects[rg_timer_numbers_at + 1] : 1
+
+def rg_first_units
+  at = rg_timer_numbers_at
+  ((@rg_game_effects[at + 2] & 0xFFFF_FFFF) << 32) | (@rg_game_effects[at + 3] & 0xFFFF_FFFF)
+end
+
+RG_REQUEST_EFFECT = 0
+RG_REQUEST_SONG = 1
+RG_REQUEST_STOP = 2
+RG_REQUEST_HOLD = 3
+RG_REQUEST_LEVEL = 4
+RG_RANK_PASS_END = 0
+RG_RANK_BLANK_WAKE = 1
+RG_RANK_ROW = 2
+RG_RANK_TIMER_WAKE = 3
+RG_REQUESTS_MOST = 1024
+
+# A request kept for a wake: its kind, the effect or song (-1 naming none), whether held or the level,
+# its rank and order, and its stamp in units past the pass's first blank.
+RgRequest = Struct.new(:kind, :value, :rank, :order, :at)
+
+def rg_requests_wait? = rg_timer_clock? || rg_keeps_last_request?
+
+def rg_pick_up(request)
+  case request.kind
+  when RG_REQUEST_EFFECT then rg_request_effect(request.value) if request.value >= 0
+  when RG_REQUEST_SONG then @rg_wanted = request.value if request.value >= 0
+  when RG_REQUEST_STOP
+    @rg_wanted = -1
+    @rg_stops += 1
+  when RG_REQUEST_HOLD then @rg_music_held = request.value != 0
+  else @rg_level_picked = request.value
+  end
+end
+
+def rg_deliver(kind, value, at, rank)
+  request = RgRequest.new(kind, value, rank, @rg_requests_sent += 1, at)
+  return rg_pick_up(request) unless rg_requests_wait?
+
+  rg_fault("a pass sends more than #{RG_REQUESTS_MOST} requests to the sound program") if @rg_requests.length == RG_REQUESTS_MOST
+  @rg_requests << request
+end
+
+def rg_deliver_plain(kind, value) = rg_deliver(kind, value, rg_frame_units, RG_RANK_PASS_END)
+
+def rg_request_slot(kind)
+  return 1 if kind == RG_REQUEST_EFFECT
+
+  kind == RG_REQUEST_SONG || kind == RG_REQUEST_STOP ? 2 : 0
+end
+
+# A wake with nothing kept, which is most of them, makes no objects.
+def rg_pick_up_before(at, rank, last_only)
+  return if @rg_requests.empty?
+
+  due = nil
+  @rg_requests.delete_if { |request| (request.at < at || (request.at == at && request.rank < rank)) && (due ||= []) << request }
+  return unless due
+
+  due.sort_by! { |request| [request.at, request.rank, request.order] } if due.length > 1
+  last = [-1, -1, -1]
+  due.each_with_index { |request, i| last[rg_request_slot(request.kind)] = i } if last_only
+  due.each_with_index do |request, i|
+    slot = rg_request_slot(request.kind)
+    rg_pick_up(request) if !last_only || slot.zero? || last[slot] == i
+  end
+end
+
+def rg_play_here_begins
+  rg_sound_play_here_begins
+  rg_pick_up_before(Float::INFINITY, RG_RANK_TIMER_WAKE, false)
+end
+
+def rg_refuse_unknown_song(number)
   rg_fault("there is no song number #{number}") if number < 0 || number >= rg_song_count
-  @rg_song_at_row = -1
-  @rg_wanted = number
+end
+
+def rg_music_request(number)
+  rg_refuse_unknown_song(number)
+  rg_deliver_plain(RG_REQUEST_SONG, number)
 end
 
 def rg_music_request_one_of(songs, count, which)
-  rg_music_request(songs[which]) if which >= 0 && which < count
+  rg_refuse_unknown_song(songs[which]) if which >= 0 && which < count
+  rg_deliver_plain(RG_REQUEST_SONG, which >= 0 && which < count ? songs[which] : -1)
 end
 
-# A song named at a screen row (rg_music.c's rg_music_request_at_row).
-def rg_music_request_at_row(number, share)
-  rg_music_request(number)
-  @rg_song_at_row = number
-  @rg_song_at_row_share = share
+def rg_music_request_at_row(number, at)
+  rg_refuse_unknown_song(number)
+  rg_deliver(RG_REQUEST_SONG, number, at, RG_RANK_ROW)
 end
 
-def rg_music_row_request_one_of(songs, count, which, share)
-  rg_music_request_at_row(songs[which], share) if which >= 0 && which < count
+def rg_music_row_request_one_of(songs, count, which, at)
+  rg_refuse_unknown_song(songs[which]) if which >= 0 && which < count
+  rg_deliver(RG_REQUEST_SONG, which >= 0 && which < count ? songs[which] : -1, at, RG_RANK_ROW)
 end
 
-def rg_music_stop
-  @rg_song_at_row = -1
-  @rg_wanted = -1
-  @rg_stops += 1
-end
+def rg_music_stop = rg_deliver_plain(RG_REQUEST_STOP, 0)
 
-# The tune stays where it is, or carries on (Reference::Player#hold).
-def rg_music_hold(held)
-  @rg_music_held = held != 0
-end
+def rg_music_hold(held) = rg_deliver_plain(RG_REQUEST_HOLD, held != 0 ? 1 : 0)
 
 # Is the note on +voice+ the held tune's? A sound effect on a voice keeps moving.
 # An FM voice is never a sound effect's, so the held tune holds it still.
@@ -498,7 +572,7 @@ def rg_switch_to_wanted_song
   @rg_voices_taken = 0
   rg_silence_song if @rg_playing >= 0
   @rg_playing = @rg_wanted
-  rg_set_song_start_count if @rg_playing >= 0
+  @rg_walked = -1
   @rg_song_frame = 0
   @rg_part_count = 0
   return true if @rg_playing < 0
@@ -529,7 +603,7 @@ def rg_play_recorded_note(part, note)
     rg_mix_release_music(-1, part.tone)
   else
     numbers = 1 + (sound * RG_NUMBERS_PER_NOTE_SOUND)
-    heard_loudness = @rg_level_variable ? rg_scaled_volume(loudness) : loudness
+    heard_loudness = @rg_song_level >= 0 ? rg_scaled_volume(loudness) : loudness
     heard = if music[note + 5].anybits?(RG_GLIDES)
               rg_mix_glide_music_note(-1, part.tone, numbers,
                                       music[note + 5].anybits?(RG_GLIDE_KEEPS_LOUDNESS) ? -1 : heard_loudness)
@@ -539,7 +613,7 @@ def rg_play_recorded_note(part, note)
     return if heard == 0
   end
   rg_sound_log("note #{@rg_playing} #{pitch}")
-  rg_hold_note(RgHeldNote.new(0, part.tone, pitch == 0 ? 0 : loudness, 0, 0, 0)) if @rg_level_variable
+  rg_hold_note(RgHeldNote.new(0, part.tone, pitch == 0 ? 0 : loudness, 0, 0, 0)) if @rg_song_level >= 0
 end
 
 # How a note on a square or the noise voice fades or swells (rg_sound.c's note_fade says how).
@@ -627,7 +701,7 @@ def rg_play_note(part, note)
   return unless rg_claim_voice(part.voice, music[@rg_song + 3], rg_note_sounds(part.kind, pitch, volume, rg_note_fade(part, note)))
 
   written = pitch == 0 ? 0 : volume
-  sounded = @rg_level_variable ? rg_scaled_volume(written) : written
+  sounded = @rg_song_level >= 0 ? rg_scaled_volume(written) : written
   fade = rg_note_fade(part, note)
   rg_sound_log("note #{@rg_playing} #{pitch}")
   rg_log_voice_set(part.voice, @rg_playing, pitch, volume, note, rg_fall_shift(note))
@@ -636,7 +710,7 @@ def rg_play_note(part, note)
   @rg_sides[part.voice] = rg_note_pan(note)
   case part.kind
   when RG_PART_WAVE
-    rg_hold_note(RgHeldNote.new(part.voice, 0, written, 0, 0, 0)) if @rg_level_variable
+    rg_hold_note(RgHeldNote.new(part.voice, 0, written, 0, 0, 0)) if @rg_song_level >= 0
     if pitch == 0
       rg_sound_log("stop_wave")
       rg_rest_on(part)
@@ -647,7 +721,7 @@ def rg_play_note(part, note)
       rg_voice_struck(RG_WAVE_VOICE)
     end
   when RG_PART_NOISE
-    rg_sound_log("loudness #{part.voice} #{sounded}") if @rg_level_variable
+    rg_sound_log("loudness #{part.voice} #{sounded}") if @rg_song_level >= 0
     if pitch == 0
       rg_sound_log("noise_rest")
       rg_rest_on(part)
@@ -655,19 +729,19 @@ def rg_play_note(part, note)
       rg_log_wave_or_noise("part_noise", @rg_playing, part, pitch, note)
       rg_noise_start(ticks, rg_note_noise_bits(part, note), sounded, fade)
       rg_voice_struck(RG_NOISE_VOICE)
-      rg_swell_start(part.voice, note, rg_note_noise_bits(part, note), sounded, fade) if @rg_level_variable
+      rg_swell_start(part.voice, note, rg_note_noise_bits(part, note), sounded, fade) if @rg_song_level >= 0
     end
   else
     # A note that fades, swells or slides by itself is left to it (rg_sound.c's play_note says why).
-    if @rg_level_variable && ((fade & RG_FADE_STEP_BITS) != 0 || rg_note_slide(note) != 0 || (rg_note_falls?(note) && rg_note_fall(note)[0].positive?))
+    if @rg_song_level >= 0 && ((fade & RG_FADE_STEP_BITS) != 0 || rg_note_slide(note) != 0 || (rg_note_falls?(note) && rg_note_fall(note)[0].positive?))
       rg_drop_held_note(part.voice)
       rg_sound_log("loudness #{part.voice} #{sounded}")
-    elsif @rg_level_variable
+    elsif @rg_song_level >= 0
       rg_hold_note(RgHeldNote.new(part.voice, 0, written, ticks, rg_note_eighths(part, note), fade))
     end
     rg_square_start(part.voice, ticks, rg_note_eighths(part, note), sounded, fade, rg_note_slide(note))
     rg_voice_struck(part.voice) if pitch != 0
-    rg_swell_start(part.voice, note, rg_note_eighths(part, note), sounded, fade) if @rg_level_variable && rg_note_slide(note) == 0
+    rg_swell_start(part.voice, note, rg_note_eighths(part, note), sounded, fade) if @rg_song_level >= 0 && rg_note_slide(note) == 0
   end
 end
 
@@ -710,7 +784,9 @@ end
 
 def rg_effect_field(effect, field) = @rg_game_effects[RG_EFFECT_ROWS + (effect * RG_NUMBERS_PER_EFFECT) + field]
 
-def rg_effect_pending(effect) = @rg_effect_asked[effect] || (@rg_effect_running[effect] && !@rg_effect_stopping[effect])
+def rg_effect_pending(effect)
+  @rg_effect_asked[effect] || @rg_effect_waiting[effect] || (@rg_effect_running[effect] && !@rg_effect_stopping[effect])
+end
 
 def rg_refuse_too_many_effects
   return unless rg_effect_count > RG_EFFECTS_MOST
@@ -727,6 +803,7 @@ def rg_request_effect(effect)
       return if rg_effect_field(effect, RG_EFFECT_PRIORITY) < rg_effect_field(other, RG_EFFECT_PRIORITY)
 
       @rg_effect_asked[other] = false
+      @rg_effect_waiting[other] = false
       @rg_effect_stopping[other] = true
       break
     end
@@ -735,30 +812,11 @@ def rg_request_effect(effect)
 end
 
 def rg_effect_request_one_of(effects, count, which)
-  rg_request_effect(effects[which]) if which >= 0 && which < count
+  rg_deliver_plain(RG_REQUEST_EFFECT, which >= 0 && which < count ? effects[which] : -1)
 end
 
-RG_ROW_WAKES_MOST = 16 # rg_music.c's ROW_WAKES_MOST, never reached by a game a build takes
-
-# One sound effect asked for at a screen row this pass: the wake of the frame its row comes before, the
-# effect (-1 for none) and how far into the frame it was sent (rg_music.c's row_request_wake and the rest).
-RgRowRequest = Struct.new(:wake, :effect, :share)
-
-def rg_wake_after(clock, share) = ((clock + share) >> 16) + 1
-
-# rg_music.c's rg_effect_row_request_one_of: of two before one wake, the last sent is heard.
-def rg_effect_row_request_one_of(effects, count, which, share)
-  effect = which >= 0 && which < count ? effects[which] : -1
-  wake = rg_wake_after(@rg_effect_clock, share)
-  same = @rg_row_requests.find { |request| request.wake == wake }
-  if same
-    same.effect, same.share = effect, share if share >= same.share
-    return
-  end
-  if @rg_row_requests.length == RG_ROW_WAKES_MOST
-    rg_fault("a pass asks for sound effects at more than #{RG_ROW_WAKES_MOST} wakes of the sound driver")
-  end
-  @rg_row_requests << RgRowRequest.new(wake, effect, share)
+def rg_effect_row_request_one_of(effects, count, which, at)
+  rg_deliver(RG_REQUEST_EFFECT, which >= 0 && which < count ? effects[which] : -1, at, RG_RANK_ROW)
 end
 
 def rg_drop_held_note(voice)
@@ -884,257 +942,163 @@ def rg_play_effect_frame(effect)
   @rg_effect_frame[effect] += 1
 end
 
-# --- the frame ---
+# --- the wakes (rg_music.c's) ---
 
 def rg_effects_by_rank = RG_EFFECT_ROWS + (rg_effect_count * RG_NUMBERS_PER_EFFECT)
 
-# rg_music.c's set_song_start_count.
-def rg_set_song_start_count
-  return unless rg_effect_count.positive? && !rg_effect_tempo_step.zero? && rg_effect_count_at_song_start >= 0
-
-  @rg_effect_tempo = @rg_effect_tempo_now = rg_effect_count_at_song_start
+def rg_effects_above_tune(by_rank)
+  tune = @rg_playing >= 0 ? @rg_game_music[@rg_song + 3] : -1
+  at = 0
+  at += 1 while at < rg_effect_count && rg_effect_field(@rg_game_effects[by_rank + at], RG_EFFECT_RANK) > tune
+  at
 end
 
-# rg_music.c's tune_tempo: what the count adds a wake while song number +number+ plays.
-def rg_tune_tempo(number)
-  return rg_effect_tempo_step unless rg_effects_on_tune_tempo?
-  return 0 if number.negative?
-
-  @rg_game_effects[rg_effects_by_rank + rg_effect_count + number]
+def rg_finish_wake
+  rg_step_swells
+  rg_step_wobbles
+  rg_step_shapes
+  rg_mix_record_peak if @rg_music_mixes
 end
 
-RG_WAKES_MOST = 64 # rg_music.c's WAKES_MOST
-
-# rg_music.c's count_wakes.
-def rg_count_wakes(wakes, tempo)
-  silent = rg_silent_music_stops_ticks? && @rg_level_variable && @rg_level_variable.call.zero?
-  wakes.times do
-    step = if silent then 0
-           else
-             @rg_effect_tempo_now.zero? ? tempo : @rg_effect_tempo_now
-           end
-    @rg_effect_tempo += step
-    ticked = @rg_effect_tempo >= 0x10000 && step.positive?
-    @rg_effect_tempo_now = 0 if ticked
-    @rg_effect_tempo &= 0xFFFF
-    @rg_frame_ticked << ticked
-  end
-end
-
-# rg_music.c's song_change_wake.
-def rg_song_change_wake(song_before)
-  if @rg_song_count_reset_pending
-    @rg_song_count_reset_pending = false
-    rg_set_song_start_count if @rg_playing >= 0
-  end
-  named = @rg_song_at_row
-  @rg_song_at_row = -1
-  return 0 if named.negative? || named != @rg_playing || named == song_before
-
-  rg_wake_after(@rg_frame_clock_start, @rg_song_at_row_share)
-end
-
-# rg_music.c's count_ticks_on_interrupts.
-def rg_count_ticks_on_interrupts(interrupts, song_before)
-  rg_fault("the sound driver wakes #{interrupts} times in one frame, and the most is #{RG_WAKES_MOST}") if interrupts > RG_WAKES_MOST
-  wake = rg_song_change_wake(song_before)
-  @rg_frame_ticked = []
-  unless wake.zero?
-    @rg_effect_tempo = @rg_count_before_switch
-    @rg_effect_tempo_now = @rg_share_before_switch
-    rg_count_wakes([wake - 1, interrupts].min, rg_tune_tempo(song_before))
-    rg_set_song_start_count if @rg_playing >= 0 && wake <= interrupts
-    @rg_song_count_reset_pending = wake > interrupts
-  end
-  rg_count_wakes(interrupts - @rg_frame_ticked.length, rg_tune_tempo(@rg_playing))
-  @rg_frame_ticked.count(true)
-end
-
-# The sound effects' timer (rg_music.c's step_effect_clock): how many ticks the frame has.
-def rg_step_effect_clock(song_before)
-  return 1 if rg_effect_clock_step.zero?
-
-  @rg_frame_clock_start = @rg_effect_clock
-  @rg_effect_clock += rg_effect_clock_step
-  ticks = @rg_effect_clock >> 16
-  @rg_effect_clock &= 0xFFFF
-  rg_effect_tempo_step.zero? ? ticks : rg_count_ticks_on_interrupts(ticks, song_before)
-end
-
-# rg_music.c's ticks_before.
-def rg_ticks_before(wake) = @rg_frame_ticked.first(wake - 1).count(true)
-
-# rg_music.c's starting_wake.
-def rg_starting_wake(wake, plain)
-  return (@rg_frame_ticked.each_index.find { |at| at + 1 >= wake && @rg_frame_ticked[at] }&.+(1) || 0) if rg_effects_start_on_tick?
-  return wake if wake <= @rg_frame_ticked.length || (plain && wake == 1)
-
-  0
-end
-
-# rg_music.c's assign_effect_start_wakes.
-def rg_assign_effect_start_wakes
-  plain = @rg_effect_asked.first(rg_effect_count)
-  row_wake = Array.new(rg_effect_count, 0)
-  @rg_row_requests.each do |request|
-    next if request.effect.negative?
-
-    rg_request_effect(request.effect)
-    row_wake[request.effect] = request.wake
-  end
-  @rg_row_requests = []
-  rg_effect_count.times do |effect|
-    @rg_effect_start_wake[effect] = 0
-    next unless @rg_effect_asked[effect]
-
-    start = rg_starting_wake(plain[effect] ? 1 : row_wake[effect], plain[effect])
-    next if start.zero?
-
-    @rg_effect_start_wake[effect] = start
-    @rg_effect_asked[effect] = false
-  end
-end
-
-# Each effect asked for since the last tick, taken up for the tick playing now.
-def rg_move_asked_effects_to_tick
+def rg_blank_wake
+  rg_switch_to_wanted_song
   rg_effect_count.times do |effect|
     @rg_effect_asked_now[effect] = @rg_effect_asked[effect]
     @rg_effect_asked[effect] = false
   end
+  by_rank = rg_effects_by_rank
+  above = rg_effects_above_tune(by_rank)
+  (0...above).each { |at| rg_play_effect_frame(@rg_game_effects[by_rank + at]) }
+  rg_play_song_frame(@rg_level_picked) if @rg_playing >= 0
+  (above...rg_effect_count).each { |at| rg_play_effect_frame(@rg_game_effects[by_rank + at]) }
+  @rg_effect_asked_now.fill(false)
+  rg_finish_wake
 end
 
-# One side of the tune in the frame's first pass over the effects, the effects by rank from +from+
-# up to +to+ (rg_music.c's play_effects_first_pass).
-def rg_play_effects_first_pass(by_rank, from, to, ticks)
-  timed = !rg_effect_clock_step.zero?
-  at = from
-  while timed && at < to
-    effect = @rg_game_effects[by_rank + at]
-    @rg_effect_started_now[effect] = @rg_effect_asked_now[effect]
-    rg_play_effect_frame(effect) if @rg_effect_asked_now[effect] || @rg_effect_stopping[effect]
-    @rg_effect_asked_now[effect] = false
-    at += 1
+# --- the timer clock's tempo counts (rg_music.c's) ---
+
+def rg_effect_step = @rg_game_effects[3]
+RG_CLOCK_MODULUS = 65_536
+
+# A tempo count: where it stands, and the share it adds until it next comes round after a song's start.
+RgTempoCount = Struct.new(:count, :share)
+
+# +tempo+ after one wake adding +step+, or its share; whether it came round.
+def rg_tempo_stepped(tempo, step)
+  added = tempo.share.zero? ? step : tempo.share
+  total = tempo.count + added
+  ticked = total >= RG_CLOCK_MODULUS && added.positive?
+  tempo.count = total % RG_CLOCK_MODULUS
+  tempo.share = 0 if ticked
+  ticked
+end
+
+def rg_song_step
+  stretches = @rg_game_effects[rg_timer_numbers_at + 4 + @rg_playing]
+  tick = @rg_walked >= 0 ? @rg_walked : 0
+  step = @rg_game_effects[stretches + 2]
+  @rg_game_effects[stretches].times do |i|
+    step = @rg_game_effects[stretches + 2 + (2 * i)] if @rg_game_effects[stretches + 1 + (2 * i)] <= tick
   end
-  return if timed && ticks.zero?
+  step
+end
 
-  at = from
-  while at < to
-    effect = @rg_game_effects[by_rank + at]
-    rg_play_effect_frame(effect) unless @rg_effect_started_now[effect]
-    at += 1
+def rg_step_tempo_counts
+  started = rg_switch_to_wanted_song && @rg_playing >= 0
+  at_start = rg_effect_count_at_song_start
+  if started && at_start >= 0
+    tempo = rg_effects_on_tune_tempo? ? @rg_song_tempo : @rg_effects_tempo
+    tempo.count = tempo.share = at_start
   end
+  return [false, false] if rg_silent_music_stops_ticks? && @rg_level_picked.zero?
+
+  song_tick = rg_tempo_stepped(@rg_song_tempo, @rg_playing >= 0 ? rg_song_step : 0)
+  [song_tick, rg_effects_on_tune_tempo? ? song_tick : rg_tempo_stepped(@rg_effects_tempo, rg_effect_step)]
 end
 
-# rg_music.c's start_effect_now.
-def rg_start_effect_now(effect)
-  @rg_effect_asked_now[effect] = true
-  rg_play_effect_frame(effect)
-  @rg_effect_asked_now[effect] = false
-end
-
-# rg_music.c's starts_before_ticks.
-def rg_starts_before_ticks?(effect) = rg_joins_at_tick?(effect, 0)
-
-# Does effect +effect+ join the frame at its tick +ordinal+ (counted from 0)?
-def rg_joins_at_tick?(effect, ordinal)
-  wake = @rg_effect_start_wake[effect]
-  !wake.zero? && rg_ticks_before(wake) == ordinal
-end
-
-# rg_music.c's play_side_on_wakes.
-def rg_play_side_on_wakes(by_rank, from, to, first_tick)
-  (from...to).each do |at|
-    effect = @rg_game_effects[by_rank + at]
-    starts = rg_starts_before_ticks?(effect)
-    next unless starts || @rg_effect_stopping[effect]
-
-    @rg_effect_asked_now[effect] = starts
-    rg_play_effect_frame(effect)
-    @rg_effect_asked_now[effect] = false
-  end
-  return if first_tick.zero?
-
-  (from...to).each do |at|
-    effect = @rg_game_effects[by_rank + at]
-    rg_play_effect_frame(effect) unless rg_starts_before_ticks?(effect) && @rg_effect_start_wake[effect] == first_tick
-  end
-end
-
-# rg_music.c's play_effects_on_wakes.
-def rg_play_effects_on_wakes(by_rank, above, ticks)
-  tick_wakes = @rg_frame_ticked.each_index.select { |at| @rg_frame_ticked[at] }.map { |at| at + 1 }
-  first_tick = tick_wakes.first || 0
-  rg_play_side_on_wakes(by_rank, 0, above, first_tick)
-  rg_play_song_frame if @rg_playing >= 0
-  rg_play_side_on_wakes(by_rank, above, rg_effect_count, first_tick)
-  (1...ticks).each do |ordinal|
-    effects = (0...rg_effect_count).map { |at| @rg_game_effects[by_rank + at] }
-    effects.each { |effect| rg_start_effect_now(effect) if rg_joins_at_tick?(effect, ordinal) }
-    effects.each do |effect|
-      rg_play_effect_frame(effect) unless rg_joins_at_tick?(effect, ordinal) && @rg_effect_start_wake[effect] == tick_wakes[ordinal]
+def rg_effects_starting(effects_tick)
+  rg_effect_count.times do |effect|
+    if rg_effects_start_on_tick?
+      @rg_effect_waiting[effect] ||= @rg_effect_asked[effect]
+      @rg_effect_asked_now[effect] = effects_tick && @rg_effect_waiting[effect]
+      @rg_effect_waiting[effect] = false if effects_tick
+    else
+      @rg_effect_asked_now[effect] = @rg_effect_asked[effect]
     end
-  end
-  return unless ticks.positive?
-
-  rg_effect_count.times do |at|
-    effect = @rg_game_effects[by_rank + at]
-    rg_start_effect_now(effect) if rg_joins_at_tick?(effect, ticks)
+    @rg_effect_asked[effect] = false
   end
 end
 
-# The player's frame: the tune caught up with, then every effect that outranks the tune, the tune,
-# and the effects below it. An effect asked for starts at once, and moves on with each tick of the
-# effects' timer from there; a frame of several ticks plays its later ones after the song
-# (IR::Tunes, "Several ticks in one frame"). On a driver's own interrupt, the effects play on its wakes
-# (rg_play_effects_on_wakes).
-def rg_music_sound_frame
+def rg_song_on_wake(song_tick)
+  if song_tick && @rg_playing >= 0
+    rg_play_song_frame(@rg_level_picked)
+  elsif @rg_level_picked >= 0
+    rg_follow_level(@rg_level_picked)
+  end
+end
+
+def rg_timer_wake
+  song_tick, effects_tick = rg_step_tempo_counts
+  rg_effects_starting(effects_tick)
+  by_rank = rg_effects_by_rank
+  above = rg_effects_above_tune(by_rank)
+  rg_effect_count.times do |at|
+    rg_song_on_wake(song_tick) if at == above
+    effect = @rg_game_effects[by_rank + at]
+    rg_play_effect_frame(effect) if @rg_effect_asked_now[effect] || @rg_effect_stopping[effect] || effects_tick
+  end
+  rg_song_on_wake(song_tick) if above == rg_effect_count
+  @rg_effect_asked_now.fill(false)
+  rg_finish_wake
+end
+
+# --- the hooks of the frame (rg_sound.rb's rg_sound_frame) ---
+
+def rg_music_sound_wakes_before_blank
   @rg_level = rg_full_level if @rg_level < 0
   rg_refuse_too_many_effects
-  song_before = @rg_playing
-  @rg_count_before_switch = @rg_effect_tempo
-  @rg_share_before_switch = @rg_effect_tempo_now
-  rg_switch_to_wanted_song
-  ticks = rg_step_effect_clock(song_before)
-  tune = @rg_playing >= 0 ? @rg_game_music[@rg_song + 3] : -1
-  by_rank = rg_effects_by_rank
-  at = 0
-  at += 1 while at < rg_effect_count && rg_effect_field(@rg_game_effects[by_rank + at], RG_EFFECT_RANK) > tune
-  if rg_effect_tempo_step.zero?
-    rg_play_effects_on_frames(by_rank, at, ticks)
-  else
-    rg_assign_effect_start_wakes
-    rg_play_effects_on_wakes(by_rank, at, ticks)
+  rg_deliver_plain(RG_REQUEST_LEVEL, @rg_level_variable.call) if @rg_level_variable
+  return unless rg_timer_clock?
+
+  @rg_next_wake = rg_first_units if @rg_next_wake.negative?
+  frame = rg_frame_units
+  while @rg_next_wake < frame
+    rg_sound_log_at_wake(@rg_woken += 1, @rg_next_wake)
+    rg_pick_up_before(@rg_next_wake, RG_RANK_TIMER_WAKE, rg_keeps_last_request?)
+    rg_timer_wake
+    @rg_next_wake += rg_wake_units
   end
-  rg_step_swells
-  rg_step_wobbles
-  rg_step_shapes
 end
 
-# The effects counted in frames, or on their own timer: each effect asked for taken up, the first pass
-# around the song, and a frame of several ticks its later ones after it.
-def rg_play_effects_on_frames(by_rank, above, ticks)
-  rg_move_asked_effects_to_tick
-  rg_play_effects_first_pass(by_rank, 0, above, ticks)
-  rg_play_song_frame if @rg_playing >= 0
-  rg_play_effects_first_pass(by_rank, above, rg_effect_count, ticks)
-  (ticks - 1).times do
-    rg_move_asked_effects_to_tick
-    rg_effect_count.times do |place|
-      effect = @rg_game_effects[by_rank + place]
-      rg_play_effect_frame(effect) unless @rg_effect_started_now[effect]
-    end
-  end
+def rg_music_sound_frame
+  return if rg_timer_clock?
+
+  rg_pick_up_before(rg_frame_units, RG_RANK_BLANK_WAKE, rg_keeps_last_request?)
+  rg_blank_wake
+end
+
+def rg_music_sound_frame_ended
+  return unless rg_requests_wait?
+
+  frame = rg_frame_units
+  @rg_next_wake -= frame if rg_timer_clock? && !@rg_next_wake.negative?
+  @rg_requests.each { |request| request.at -= frame }
 end
 
 def rg_music_start_here
   @rg_level = rg_full_level if @rg_level < 0
-  rg_play_song_frame if rg_switch_to_wanted_song && @rg_playing >= 0
+  rg_play_here_begins
+  rg_play_song_frame(@rg_level_variable ? @rg_level_variable.call : -1) if rg_switch_to_wanted_song && @rg_playing >= 0
+  rg_sound_play_here_ends
 end
 
 def rg_effect_start_here_one_of(effects, count, which)
-  return if which < 0 || which >= count
+  rg_play_here_begins
+  rg_start_effect_here(effects[which]) if which >= 0 && which < count
+  rg_sound_play_here_ends
+end
 
-  asked = effects[which]
+def rg_start_effect_here(asked)
   rg_request_effect(asked)
   return unless @rg_effect_asked[asked]
 
@@ -1154,10 +1118,14 @@ def rg_effect_start_here_one_of(effects, count, which)
 end
 
 def rg_music_start_here_one_of(songs, count, which)
-  return if which < 0 || which >= count
-
-  rg_music_request(songs[which])
-  rg_music_start_here
+  @rg_level = rg_full_level if @rg_level < 0
+  rg_play_here_begins
+  if which >= 0 && which < count
+    rg_refuse_unknown_song(songs[which])
+    @rg_wanted = songs[which]
+    rg_play_song_frame(@rg_level_variable ? @rg_level_variable.call : -1) if rg_switch_to_wanted_song && @rg_playing >= 0
+  end
+  rg_sound_play_here_ends
 end
 
 # The frame a note of the song is struck on (rg_music.c's note_due).
@@ -1190,10 +1158,12 @@ def rg_advance_part_frames
   end
 end
 
-def rg_play_song_frame
-  rg_follow_level(@rg_level_variable.call) if @rg_level_variable
+def rg_play_song_frame(at_level)
+  @rg_song_level = at_level
+  rg_follow_level(at_level) if at_level >= 0
   return if @rg_music_held
 
+  @rg_walked = @rg_song_frame
   @rg_part_count.times do |i|
     part = @rg_parts[i]
     next if part.next_note >= part.count
@@ -1237,14 +1207,19 @@ RG_WOBBLE_NUMBERS = 6
 RG_WOBBLED_VOICES = [*1..RG_WAVE_VOICE, *RG_FM_FIRST_VOICE...(RG_FM_FIRST_VOICE + RG_FM_VOICES)].freeze # the voices that can wobble
 RG_SWELL_NUMBERS = 7
 RG_SHAPE_NUMBERS = 3
-RG_EFFECT_STATE_NUMBERS = 5 + RG_PARTS_MOST
+RG_EFFECT_STATE_NUMBERS = 6 + RG_PARTS_MOST
 
 # "music": the tune wanted, playing and ended, the stops asked and seen, whether it is held, how
 # far into the tune, the volume its notes were set at, how many notes and voices are held, the
-# sound effects' timer and tempo counts, and whether a song's start has yet to set its count.
+# sound program's clock and tempo counts, the tick walked last, the level picked up, and how many
+# requests are kept and have been sent.
 RgMusicFields = Data.define(:wanted, :playing, :ended, :stops, :stops_seen, :held, :song_frame, :level, :held_notes,
-                           :held_voices, :effect_clock, :effect_tempo, :effect_tempo_now, :song_count_reset_pending,
+                           :held_voices, :next_wake, :woken, :song_count, :song_share, :effect_count, :effect_share,
+                           :walked, :level_picked, :requests, :requests_sent,
                            :song_end, :loop_fraction, :voices_taken, :loop_phase)
+
+# "music.requests", one a request kept for a wake (rg_music.c's sound_request).
+RgRequestFields = Data.define(:kind, :value, :rank, :order, :at)
 
 # "music.parts", one a part of the playing tune: whether it walks its notes after the first time
 # through, and which comes next. The rest of a part is the song's, read again from it.
@@ -1256,15 +1231,19 @@ def rg_music_visit_sound_state
                                      wanted: @rg_wanted, playing: @rg_playing, ended: @rg_ended, stops: @rg_stops,
                                      stops_seen: @rg_stops_seen, held: rg_state_flag(@rg_music_held),
                                      song_frame: @rg_song_frame, level: @rg_level, held_notes: @rg_holding.length,
-                                     held_voices: @rg_holder_order.length, effect_clock: @rg_effect_clock,
-                                     effect_tempo: @rg_effect_tempo, effect_tempo_now: @rg_effect_tempo_now,
-                                     song_count_reset_pending: rg_state_flag(@rg_song_count_reset_pending),
+                                     held_voices: @rg_holder_order.length, next_wake: @rg_next_wake, woken: @rg_woken,
+                                     song_count: @rg_song_tempo.count, song_share: @rg_song_tempo.share,
+                                     effect_count: @rg_effects_tempo.count, effect_share: @rg_effects_tempo.share,
+                                     walked: @rg_walked, level_picked: @rg_level_picked, requests: @rg_requests.length,
+                                     requests_sent: @rg_requests_sent,
                                      song_end: @rg_song_end, loop_fraction: @rg_loop_fraction, voices_taken: @rg_voices_taken,
                                      loop_phase: @rg_loop_phase
                                    ))
   songs = (-1...rg_song_count)
   unless [fields.wanted, fields.playing, fields.ended].all? { |song| songs.cover?(song) } &&
-         fields.held_notes.between?(0, RG_PARTS_MOST) && fields.held_voices.between?(0, RG_NOISE_VOICE)
+         fields.held_notes.between?(0, RG_PARTS_MOST) && fields.held_voices.between?(0, RG_NOISE_VOICE) &&
+         fields.requests.between?(0, RG_REQUESTS_MOST) && fields.song_count.between?(0, RG_CLOCK_MODULUS - 1) &&
+         fields.effect_count.between?(0, RG_CLOCK_MODULUS - 1)
     rg_state_refuse_damaged("the music holds more than it can")
   end
   @rg_wanted = fields.wanted
@@ -1275,10 +1254,13 @@ def rg_music_visit_sound_state
   @rg_music_held = fields.held != 0
   @rg_song_frame = fields.song_frame
   @rg_level = fields.level
-  @rg_effect_clock = fields.effect_clock
-  @rg_effect_tempo = fields.effect_tempo
-  @rg_effect_tempo_now = fields.effect_tempo_now
-  @rg_song_count_reset_pending = fields.song_count_reset_pending != 0
+  @rg_next_wake = fields.next_wake
+  @rg_woken = fields.woken
+  @rg_song_tempo = RgTempoCount.new(fields.song_count, fields.song_share)
+  @rg_effects_tempo = RgTempoCount.new(fields.effect_count, fields.effect_share)
+  @rg_walked = fields.walked
+  @rg_level_picked = fields.level_picked
+  @rg_requests_sent = fields.requests_sent
   @rg_song_end = fields.song_end
   @rg_loop_fraction = fields.loop_fraction
   @rg_voices_taken = fields.voices_taken
@@ -1287,6 +1269,16 @@ def rg_music_visit_sound_state
   rg_visit_held_notes(fields.held_notes)
   rg_visit_music_voices(fields.held_voices)
   rg_visit_effects
+  rg_visit_requests(fields.requests)
+end
+
+def rg_visit_requests(count)
+  kept = @rg_requests.map { |r| RgRequestFields.new(kind: r.kind, value: r.value, rank: r.rank, order: r.order, at: r.at) }
+  kept = rg_state_records("music.requests", kept, RgRequestFields, count)
+  unless kept.all? { |r| r.kind.between?(RG_REQUEST_EFFECT, RG_REQUEST_LEVEL) && r.rank.between?(RG_RANK_PASS_END, RG_RANK_ROW) }
+    rg_state_refuse_damaged("a sound request is of a kind there is not")
+  end
+  @rg_requests = kept.map { |r| RgRequest.new(r.kind, r.value, r.rank, r.order, r.at) }
 end
 
 def rg_visit_part_walks
@@ -1373,14 +1365,16 @@ end
 
 def rg_visit_effects
   numbers = Array.new(rg_effect_count) do |e|
-    [rg_state_flag(@rg_effect_asked[e]), rg_state_flag(@rg_effect_asked_now[e]), rg_state_flag(@rg_effect_stopping[e]),
-     rg_state_flag(@rg_effect_running[e]), @rg_effect_frame[e], *(@rg_effect_cursors[e] || Array.new(RG_PARTS_MOST, 0))]
+    [rg_state_flag(@rg_effect_asked[e]), rg_state_flag(@rg_effect_asked_now[e]), rg_state_flag(@rg_effect_waiting[e]),
+     rg_state_flag(@rg_effect_stopping[e]), rg_state_flag(@rg_effect_running[e]), @rg_effect_frame[e],
+     *(@rg_effect_cursors[e] || Array.new(RG_PARTS_MOST, 0))]
   end
   numbers = rg_state_numbers("music.effects", numbers.flatten)
   numbers.each_slice(RG_EFFECT_STATE_NUMBERS).with_index do |n, e|
-    @rg_effect_asked[e], @rg_effect_asked_now[e], @rg_effect_stopping[e], @rg_effect_running[e] = n[0, 4].map { |flag| flag != 0 }
-    @rg_effect_frame[e] = n[4]
-    @rg_effect_cursors[e] = n[5, RG_PARTS_MOST]
+    @rg_effect_asked[e], @rg_effect_asked_now[e], @rg_effect_waiting[e], @rg_effect_stopping[e], @rg_effect_running[e] =
+      n[0, 5].map { |flag| flag != 0 }
+    @rg_effect_frame[e] = n[5]
+    @rg_effect_cursors[e] = n[6, RG_PARTS_MOST]
   end
 end
 
