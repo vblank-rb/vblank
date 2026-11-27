@@ -4,9 +4,10 @@ require "test_helper"
 require "sound_moments_game"
 
 # Sound effects and songs walking their notes on a sound driver's timer (`sound_driver
-# interrupts_per_second:`), each note on the wake whose tempo count comes round. Every build refuses a
-# game on the timer until its own sound program is made (Guardrails::Checks::SoundDriverNotMadeYet), so
-# these skip on the builds' runs and play on the interpreter's.
+# interrupts_per_second:`), each note on the wake whose tempo count comes round. The C, JavaScript and
+# Ruby builds play them as the interpreter does, and every console's cartridge refuses a game on the timer
+# until its own sound program is made (Guardrails::Checks::SoundDriverNotMadeYet), so these skip on the
+# cartridges' runs.
 #
 # On the Advance a frame is 280,896 master cycles and a second 16,777,216, so blank k is at k * 280,896,
 # and a timer of W a second wakes every 16,777,216 / W cycles, its wake j at 280,896 + j * 16,777,216 / W
@@ -26,7 +27,7 @@ class TestSoundDriverTimer < Minitest::Test
 
   FRAME = 280_896
 
-  def setup = skip_on_builds("sound on the sound driver's timer")
+  def setup = skip_on_cartridge_builds("sound on the sound driver's timer")
 
   # An effect of 120 ticks a second (tempo 150, 48 ticks a beat), a note on each of its first four ticks.
   private def run_of_four = Score.new(tempo: 150, ticks_per_beat: 48, length: 4, plays_once: true,

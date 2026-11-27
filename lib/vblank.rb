@@ -232,7 +232,7 @@ module VBlank
     if evaluated.debug_halted?
       IR::ProgramChecks.refuse_malformed!(program, progress: progress)
     else
-      findings = IR::ProgramChecks.findings_for!(program, checks: evaluated.checks, progress: progress)
+      findings = IR::ProgramChecks.findings_for!(program, checks: evaluated.checks(cartridge: cartridge), progress: progress)
       if findings.errors.any?
         stopped_by_checks = true
         raise StoppedByChecks, Messages::BuildStopped.fix_findings_line(findings.errors.size)

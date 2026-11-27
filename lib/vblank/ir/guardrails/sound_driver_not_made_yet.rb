@@ -15,9 +15,10 @@ module VBlank
         # them all; a build that does not is refused here, rather than playing the effects on other beats
         # than the interpreter does.
         #
-        # No build plays sound on the driver's timer yet. The interpreter's sound program runs it on the
-        # one clock of exact moments (IR::SoundTimeline, Reference::SoundProgram), and each build plays it
-        # that way once its own slice is made: the C, JavaScript and Ruby runtimes first, then each console.
+        # The interpreter's sound program runs them on the one clock of exact moments (IR::SoundTimeline,
+        # Reference::SoundProgram), and so do the C, JavaScript and Ruby runtimes, which play a game as any
+        # console. So this is a check only a build that makes a cartridge runs (Guardrails::CARTRIDGE_CHECKS),
+        # and each console's cartridge is let through once its own sound program is made.
         class SoundDriverNotMadeYet
           NAME = :sound_driver_not_made_yet
           PLAIN_NAME = "a sound driver's habit that the console's build does not make yet"

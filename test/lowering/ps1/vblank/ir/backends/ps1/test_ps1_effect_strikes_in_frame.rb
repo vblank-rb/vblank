@@ -13,7 +13,7 @@ require "effect_strikes_heard"
 # one before it left, counted in sample pairs from power-on, and the pairs a second the emulator
 # gives out, from how many its frames held.
 class TestPS1EffectStrikesInFrame < Minitest::Test
-  # No build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
+  # No cartridge build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
   # interpreter's sound program does (test/interpreter/vblank/builder/test_sound_driver_moments.rb).
   def setup = skip_on_ps1("sound on the sound driver's timer")
 

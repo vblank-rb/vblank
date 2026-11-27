@@ -57,7 +57,7 @@ end
 class TestSoundProgram < Minitest::Test
   include BlankClockSoundGames
 
-  def setup = skip_on_builds("the moment of each sound (timed_audio)")
+  def setup = skip_on_cartridge_builds("the moment of each sound (timed_audio)")
 
   # The loop's first pass ends at blank 2, so the song starts on blank 2's wake: its notes at ticks 0,
   # 10, 20 are on blanks 2, 12 and 22. The chime asked in the next pass starts at blank 3.

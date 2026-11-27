@@ -68,9 +68,9 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
   one wake is picked up there, in the order sent; with `keeps_last_request: true` the driver hears only the last
   effect and the last song or stop of them, as a driver reading one port that each request writes over does. A row on `fade_music_out` or `fade_music_in` is a friendly error,
   since a fade moves the volume a frame at a time, and so is a row with `this_frame: true`. A row past the frame (262
-  rows on the Super Nintendo) is a friendly error. **No build plays sound on the driver's timer yet**: the
-  interpreter does, and every console and the C, JavaScript and Ruby builds refuse the timer by name, each until its
-  own build plays it. The interpreter's `timed_audio` lists each sound with the moment of the wake that made it, in
+  rows on the Super Nintendo) is a friendly error. **No console's cartridge plays sound on the driver's timer yet**:
+  the interpreter and the C, JavaScript and Ruby builds do, each wake on its exact moment, and every console's
+  cartridge refuses the timer by name until its own build plays it. The interpreter's `timed_audio` lists each sound with the moment of the wake that made it, in
   master clock cycles from the first pass (and the sound unit's sample, on the Super Nintendo), for a test to hold a
   build to.
 - `enable_sound`, `define_sound :name, frequency:, duty:, decay:, volume:`, `beep :tone` — SFX (channel 2).
