@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# The game's own sound on a voice a sound effect on a timer holds, played on a console that strikes the
+# The game's own sound on a voice a sound effect on the sound driver's timer holds, played on a console that strikes the
 # effect's notes inside the frame (IR::Tunes, "The game's own sound against a listed strike"). The
 # effect plays a low note on every tick, and the game plays its own high sound once, on a pass part
 # way through: written after the frame's effects are played and before their strike. Its sound is
@@ -28,8 +28,18 @@ module EffectStrikesHeard
 
   Heard = Data.define(:onset, :held_to_frame_end)
 
+  # The most whole wakes a second of the sound driver that keep each console's frames to eight
+  # (Guardrails::Checks::EffectTimerTooFast), from its frame's length on the driver's clock
+  # (IR::Tunes.driver_seconds_a_frame).
+  MOST_WAKES = { gba: 477, gbc: 477, snes: 480, genesis: 479, ps1: 478 }.freeze
+
+  # How often the sound driver wakes for an effect ticking +rate+ times a second on +console+: twice as
+  # often, or MOST_WAKES where that is more than a frame can play.
+  def driver_wakes(console, rate) = [2 * rate, MOST_WAKES.fetch(console)].min
+
   # Where the game's own +sound+ (:beep or :wave) is first heard, in frames from power-on, and whether
-  # it is still heard at the end of that frame. +on_timer+ false plays the effect at the frame's start.
+  # it is still heard at the end of that frame. +on_timer+ false plays the effect at the frame's start,
+  # with no sound driver's timer.
   def game_sound_heard(console:, on_timer:, sound:, rate: RATE)
     reader = VBlank::Diagnostics::Verifier.new(game_sound_cartridge(console, on_timer, sound, rate), frames: 0)
     frames = Array.new(FRAMES) do
@@ -42,24 +52,27 @@ module EffectStrikesHeard
   end
 
   private def game_sound_cartridge(console, on_timer, sound, rate = RATE)
-    VBlank.build("STRIKES", console: console, out: nil, err: nil, &game_sound_code(on_timer, sound, rate))
+    wakes = driver_wakes(console, rate) if on_timer
+    VBlank.build("STRIKES", console: console, out: nil, err: nil, &game_sound_code(wakes, sound, rate))
   end
 
   # ...as a program for +console+, struck on the timer, for a checked run.
   def game_sound_program(console, sound, rate = RATE)
     builder = VBlank::Builder.new
-    builder.instance_eval(&game_sound_code(true, sound, rate))
+    builder.instance_eval(&game_sound_code(driver_wakes(console, rate), sound, rate))
     builder.finalize_program
     builder.program.copy.tap { |program| program.console = console }
   end
 
-  private def game_sound_code(on_timer, sound, rate)
+  # The game, on a sound driver waking +wakes+ times a second, or with none where +wakes+ is nil.
+  private def game_sound_code(wakes, sound, rate)
     low = (0...TICKS).map { |n| Note.new(at: n, key: :C3, length: 1, volume: 15) }
     quiet = [Note.new(at: 0, key: :C3, length: TICKS, volume: 0)]
     parts = sound == :wave ? [Part.new(plays: :wave, notes: low)] : [Part.new(notes: quiet), Part.new(notes: low)]
-    effect = Score.new(tempo: rate, ticks_per_beat: 60, length: TICKS, plays_once: true, on_timer: on_timer, parts: parts)
+    effect = Score.new(tempo: rate, ticks_per_beat: 60, length: TICKS, plays_once: true, parts: parts)
     proc do
       enable_sound
+      sound_driver interrupts_per_second: wakes if wakes
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       sfx = sound_effects :sfx, { chime: effect }
       started = var :started, 0
@@ -95,7 +108,7 @@ module EffectStrikesHeard
   end
 
   # The game's +sound+ heard within +near+ frames of where it is with the effect at the frame's start,
-  # and still heard at that frame's end, the effect's timer ticking +rate+ times a second.
+  # and still heard at that frame's end, the effect ticking +rate+ times a second on the driver's timer.
   def assert_game_sound_heard_over_effect(console, sound, near:, rate: RATE)
     at_start = game_sound_heard(console: console, on_timer: false, sound: sound, rate: rate)
     struck = game_sound_heard(console: console, on_timer: true, sound: sound, rate: rate)
@@ -122,7 +135,8 @@ module EffectStrikesHeard
   RELEASE_HEARD_FROM = 24
 
   # The longest run of the left speaker's samples on one side of nought, from RELEASE_HEARD_FROM on,
-  # with the effect on the timer or (+on_timer+ false) at the frame's start.
+  # with the effect on a sound driver's timer waking 100 times a second, twice its ticks, or (+on_timer+
+  # false) at the frame's start.
   def longest_run_after_release(console:, on_timer:)
     reader = VBlank::Diagnostics::Verifier.new(release_cartridge(console, on_timer), frames: 0)
     samples = []
@@ -136,14 +150,16 @@ module EffectStrikesHeard
   end
 
   private def release_cartridge(console, on_timer)
-    effect = Score.new(tempo: RELEASE_RATE, ticks_per_beat: 60, length: RELEASED_AFTER, plays_once: true, on_timer: on_timer,
+    effect = Score.new(tempo: RELEASE_RATE, ticks_per_beat: 60, length: RELEASED_AFTER, plays_once: true,
                        priority: 100, parts: [Part.new(notes: [Note.new(at: 0, key: :C3, length: RELEASED_AFTER, volume: 0)]),
                                               Part.new(notes: [Note.new(at: 0, key: :C6, length: RELEASED_AFTER, volume: 15)])])
     tune = Score.new(tempo: 150, ticks_per_beat: 24, length: 240, priority: 0,
                      parts: [Part.new(notes: [Note.new(at: 0, key: :C3, length: 240, volume: 0)]),
                              Part.new(notes: (0...240).map { |n| Note.new(at: n, key: :C3, length: 1, volume: 15) })])
+    wakes = 2 * RELEASE_RATE
     VBlank.build("RELEASE", console: console, out: nil, err: nil) do
       enable_sound
+      sound_driver interrupts_per_second: wakes if on_timer
       music = songs :music, [tune]
       sfx = sound_effects :sfx, { chime: effect }
       started = var :started, 0

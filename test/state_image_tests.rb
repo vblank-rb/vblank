@@ -383,11 +383,12 @@ module StateImageTests
   # voice, a hit on the noise voice, the game's own waveform on the wave voice, and, on a console
   # that mixes recordings, a recording that loops and one that plays once. Mid-note, mid-effect and
   # mid-recording at the state, and changed again after it. +on_timer+ counts the effect, at 50 ticks a
-  # second, on the sound driver's timer, whose count the state keeps too; +interrupts+ wakes the driver
-  # at 83 and a third a second and sets its count again where the tune starts, which the state keeps as well.
+  # second, on the sound driver's timer, waking twice as often, whose count the state keeps too;
+  # +interrupts+ wakes the driver at 83 and a third a second and sets its count again where the tune
+  # starts, which the state keeps as well.
   private def sounding_game(on_timer: false, interrupts: false)
     mixes = VBlank::Console.described(game_console).recordings_at_once.positive?
-    driver = interrupts ? { interrupts_per_second: Rational(8000, 0x60), tick_count_at_song_start: 255/256r } : { interrupts_per_second: 60 }
+    driver = interrupts ? { interrupts_per_second: Rational(8000, 0x60), tick_count_at_song_start: 255/256r } : { interrupts_per_second: 100 }
     state_program("STATE8", frame_sync: :manual) do
       screen :bitmap
       enable_sound
@@ -447,12 +448,12 @@ module StateImageTests
   end
 
   def test_sound_effects_on_a_timer_come_back_from_the_state
-    skip_on_every_build("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
+    skip_on_builds("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
     assert_sound_comes_back(sounding_game(on_timer: true))
   end
 
   def test_sound_effects_counted_on_a_drivers_interrupt_come_back_from_the_state
-    skip_on_every_build("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
+    skip_on_builds("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
     assert_sound_comes_back(sounding_game(on_timer: true, interrupts: true))
   end
 

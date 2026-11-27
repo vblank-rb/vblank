@@ -4,8 +4,9 @@ require "test_helper"
 require "sound_moments_game"
 
 # Where the interpreter's sound program hears each request on its sound driver's timer: the timer clock
-# of exact moments (IR::SoundTimeline, Reference::SoundProgram). Only the interpreter plays a game on the
-# timer yet (Guardrails::Checks::SoundDriverNotMadeYet refuses it on every build), so these play it by name.
+# of exact moments (IR::SoundTimeline, Reference::SoundProgram). Every build refuses a game on the
+# timer until its own sound program is made (Guardrails::Checks::SoundDriverNotMadeYet), so these skip on
+# the builds' runs and play on the interpreter's.
 #
 # On the Super Nintendo a frame is 357,366 master cycles and a line 1,364, and the timer of 8000/96 a
 # second wakes every 22,909,088/89 cycles, its wake j at 357,366 + j * 22,909,088/89 (the first one wake
@@ -13,6 +14,8 @@ require "sound_moments_game"
 # wakes every 4,194,304/25, its wake j at 280,896 + j * 4,194,304/25.
 class TestSoundDriverMoments < Minitest::Test
   Wake = VBlank::IR::Backends::Reference::Wake
+
+  def setup = skip_on_builds("sound on the sound driver's timer")
 
   SNES_FRAME = 357_366
   SNES_WAKE = Rational(22_909_088, 89)
@@ -25,8 +28,8 @@ class TestSoundDriverMoments < Minitest::Test
   # after wake 42. The same request with no row is stamped at the pass's end, blank 31 (11,078,346), and
   # heard on wake 42 (11,168,396.3).
   def test_a_request_at_a_row_is_heard_on_the_first_wake_after_it_in_its_own_frame
-    at_row = Reference.new.run(SoundMomentsGame.program(chime_on: { 29 => 100 }), frames: 40)
-    plain = Reference.new.run(SoundMomentsGame.program(chime_on: { 29 => nil }), frames: 40)
+    at_row = game_player.run(SoundMomentsGame.program(chime_on: { 29 => 100 }), frames: 40)
+    plain = game_player.run(SoundMomentsGame.program(chime_on: { 29 => nil }), frames: 40)
 
     assert_equal [[Rational(971_078_182, 89), Wake.timer(41)]], started(at_row).map { |t| [t.moment, t.wake] }
     assert_equal [Wake.timer(42)], started(plain).map(&:wake)
@@ -37,7 +40,7 @@ class TestSoundDriverMoments < Minitest::Test
   # 49,978.2), and the song's count, at 50 ticks a second over 83 1/3 wakes, comes round on one wake in
   # two or in one, so its last note before then is on wake 49,977 or 49,978.
   def test_the_timers_grid_over_36000_frames_lands_where_the_rationals_say
-    player = Reference.new.run(SoundMomentsGame.program(song_on: { 0 => nil }), frames: 36_000)
+    player = game_player.run(SoundMomentsGame.program(song_on: { 0 => nil }), frames: 36_000)
     timed = player.timed_audio.select { |t| t.wake&.timer? }
 
     timed.each { |t| assert_equal SNES_FRAME + (t.wake.number * SNES_WAKE), t.moment }
@@ -57,7 +60,7 @@ class TestSoundDriverMoments < Minitest::Test
   def test_a_songs_note_and_an_effects_due_on_one_tick_are_on_one_wake_over_ten_minutes
     driver = { interrupts_per_second: 100, effects_tempo: :song, effects_start: :on_next_tick }
     program = SoundMomentsGame.program(console: :gba, driver: driver, chime_on: { 0 => nil, 35_000 => nil }, song_on: { 0 => nil })
-    player = Reference.new.run(program, frames: 35_010)
+    player = game_player.run(program, frames: 35_010)
     chime = SoundMomentsGame.notes_of(player, :"sfx.chime").map { |t| t.wake.number }
     song = SoundMomentsGame.notes_of(player, :"music.0").map { |t| t.wake.number }
 
@@ -73,9 +76,9 @@ class TestSoundDriverMoments < Minitest::Test
   # after the first frame is shown, 54,714,662/89 (614,771.5): before the stamp, so wake 2 (872,177.0)
   # picks it up.
   def test_the_timers_first_wake_can_be_named
-    named = Reference.new.run(SoundMomentsGame.program(driver: { interrupts_per_second: SoundMomentsGame::WAKES, first_wake_at: 1/2r },
+    named = game_player.run(SoundMomentsGame.program(driver: { interrupts_per_second: SoundMomentsGame::WAKES, first_wake_at: 1/2r },
                                                        chime_on: { 0 => nil }), frames: 40)
-    free = Reference.new.run(SoundMomentsGame.program(chime_on: { 0 => nil }), frames: 40)
+    free = game_player.run(SoundMomentsGame.program(chime_on: { 0 => nil }), frames: 40)
 
     assert_equal [[10_738_635, Wake.timer(1)]], started(named).map { |t| [t.moment, t.wake] }
     assert_equal [Wake.timer(2)], started(free).map(&:wake)
@@ -86,9 +89,9 @@ class TestSoundDriverMoments < Minitest::Test
   # only the bell there; VBlank's own way hears both.
   def test_a_driver_keeping_the_last_request_hears_only_the_last_before_a_wake
     asks = { chime_on: { 29 => 10 }, bell_on: { 29 => 100 } }
-    last = Reference.new.run(SoundMomentsGame.program(driver: { interrupts_per_second: SoundMomentsGame::WAKES, keeps_last_request: true },
+    last = game_player.run(SoundMomentsGame.program(driver: { interrupts_per_second: SoundMomentsGame::WAKES, keeps_last_request: true },
                                                       **asks), frames: 40)
-    every = Reference.new.run(SoundMomentsGame.program(**asks), frames: 40)
+    every = game_player.run(SoundMomentsGame.program(**asks), frames: 40)
 
     assert_equal [[:"sfx.bell", Wake.timer(41)]], effects_started(last)
     assert_equal [[:"sfx.chime", Wake.timer(41)], [:"sfx.bell", Wake.timer(41)]], effects_started(every)
@@ -110,7 +113,7 @@ class TestSoundDriverMoments < Minitest::Test
       game_loop { wait_vblank }
     end
     b.finalize_program
-    player = Reference.new.run(b.program, frames: 8)
+    player = game_player.run(b.program, frames: 8)
 
     assert_equal [Wake.timer(2), Wake.timer(4), Wake.timer(6)], SoundMomentsGame.notes_of(player, :"music.0").first(3).map(&:wake)
   end
@@ -122,9 +125,9 @@ class TestSoundDriverMoments < Minitest::Test
   # at 0xFE00, and from there half a tick a wake comes round on wakes 3, 5, 7. With no count named, the
   # count stands at nought as the song starts and comes round on wakes 3, 5, 7, 9.
   def test_a_songs_start_sets_its_tempo_count
-    set = Reference.new.run(SoundMomentsGame.program(console: :gba, driver: ADVANCE_DRIVER.merge(tick_count_at_song_start: 255/256r),
+    set = game_player.run(SoundMomentsGame.program(console: :gba, driver: ADVANCE_DRIVER.merge(tick_count_at_song_start: 255/256r),
                                                      song_on: { 0 => nil }), frames: 8)
-    free = Reference.new.run(SoundMomentsGame.program(console: :gba, driver: ADVANCE_DRIVER, song_on: { 0 => nil }), frames: 8)
+    free = game_player.run(SoundMomentsGame.program(console: :gba, driver: ADVANCE_DRIVER, song_on: { 0 => nil }), frames: 8)
 
     assert_equal [2, 3, 5, 7], wakes_of(set, :"music.0").first(4)
     assert_equal [3, 5, 7, 9], wakes_of(free, :"music.0").first(4)
@@ -136,8 +139,8 @@ class TestSoundDriverMoments < Minitest::Test
   # chime asked for in pass 20 (blank 22, 6,179,712: j >= 21 * 280,896 * 25 / 4,194,304 = 35.2, wake 36)
   # keys there and holds still too.
   def test_on_the_songs_tempo_the_effects_hold_still_while_no_song_plays
-    alone = Reference.new.run(SoundMomentsGame.program(console: :gba, driver: ADVANCE_DRIVER, chime_on: { 0 => nil }), frames: 30)
-    stopped = Reference.new.run(SoundMomentsGame.program(console: :gba, driver: ADVANCE_DRIVER, song_on: { 0 => nil }, stop_on: [10],
+    alone = game_player.run(SoundMomentsGame.program(console: :gba, driver: ADVANCE_DRIVER, chime_on: { 0 => nil }), frames: 30)
+    stopped = game_player.run(SoundMomentsGame.program(console: :gba, driver: ADVANCE_DRIVER, song_on: { 0 => nil }, stop_on: [10],
                                                          chime_on: { 20 => nil }), frames: 40)
 
     assert_equal [2], wakes_of(alone, :"sfx.chime")
@@ -153,7 +156,7 @@ class TestSoundDriverMoments < Minitest::Test
     program = SoundMomentsGame.program(console: :gba, driver: driver, tune: SoundMomentsGame.tune(ticks_per_beat: 12),
                                        chime: SoundMomentsGame.chime(group: :voice), song_on: { 0 => nil },
                                        chime_on: { 0 => nil }, bell_on: { 1 => nil })
-    player = Reference.new.run(program, frames: 10)
+    player = game_player.run(program, frames: 10)
 
     assert_equal [[:"sfx.bell", Wake.timer(5)]], effects_started(player)
   end
@@ -163,9 +166,9 @@ class TestSoundDriverMoments < Minitest::Test
   # game with the music heard keys the chime on wake 3, the song's first tick.
   def test_silent_music_stops_the_ticks
     driver = ADVANCE_DRIVER.merge(effects_start: :on_next_tick, silent_music_stops_ticks: true)
-    silent = Reference.new.run(SoundMomentsGame.program(console: :gba, driver: driver, song_on: { 0 => nil }, chime_on: { 0 => nil },
+    silent = game_player.run(SoundMomentsGame.program(console: :gba, driver: driver, song_on: { 0 => nil }, chime_on: { 0 => nil },
                                                         silent_on: 0), frames: 30)
-    heard = Reference.new.run(SoundMomentsGame.program(console: :gba, driver: driver, song_on: { 0 => nil }, chime_on: { 0 => nil }),
+    heard = game_player.run(SoundMomentsGame.program(console: :gba, driver: driver, song_on: { 0 => nil }, chime_on: { 0 => nil }),
                               frames: 30)
 
     assert_empty started(silent)
@@ -177,7 +180,7 @@ class TestSoundDriverMoments < Minitest::Test
   # song at full; wake 42 (11,168,396.3) is the first to hear the silence, and writes the sounding note
   # quiet there.
   def test_a_wake_inside_a_pass_hears_the_music_volume_of_its_own_moment
-    player = Reference.new.run(SoundMomentsGame.program(song_on: { 0 => nil }, silent_on: 29), frames: 40)
+    player = game_player.run(SoundMomentsGame.program(song_on: { 0 => nil }, silent_on: 29), frames: 40)
     quiet = player.timed_audio.find { |timed| timed.entry.first == :loudness && timed.entry.last.zero? }
 
     assert_equal Wake.timer(42), quiet.wake
@@ -188,7 +191,7 @@ class TestSoundDriverMoments < Minitest::Test
   # ticks on one of them at least: so the log has that note before the beep, as the two happened, and the
   # whole log is in the order of its moments.
   def test_the_games_own_sound_is_logged_in_the_order_of_its_moment
-    player = Reference.new.run(SoundMomentsGame.program(song_on: { 0 => nil }, beep_on: [28]), frames: 40)
+    player = game_player.run(SoundMomentsGame.program(song_on: { 0 => nil }, beep_on: [28]), frames: 40)
     beep = player.timed_audio.find { |timed| timed.entry.first == :beep }
 
     assert_equal 30 * SNES_FRAME, beep.moment

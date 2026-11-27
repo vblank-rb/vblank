@@ -217,7 +217,7 @@ module PackScoresAtStartTests
   LONG_MELODY = [[0, 12, 72, OWN, OWN], [130, 0, 76, OWN, 9], [200, 20, 79, OWN, OWN], [250, 0, 67, OWN, OWN]].freeze
 
   def test_a_song_on_the_drivers_wakes_read_as_the_game_starts_plays_as_written_by_hand
-    skip_on_every_build("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
+    skip_on_builds("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
     parts = { melody: LONG_MELODY }
     driver = { interrupts_per_second: Rational(8000, 0x60) }
     song = proc { |notes_of| { songs: [Score.new(parts: [Part.new(notes: notes_of.(:melody))], tempo: 150, length: 280, plays_once: true)] } }
@@ -344,14 +344,16 @@ module PackScoresAtStartTests
 
   # A sound effect on a timer of 50 ticks a second (Audio::Score's `on_timer:`), its notes read from the
   # pack: they are counted in the timer's ticks there too, not turned into frames as the game starts.
+  # A sound effect at 50 ticks a second on a sound driver's timer that wakes twice as often
+  # (`sound_driver interrupts_per_second:`), its notes read from the pack: they are counted in the
+  # effect's ticks there too, not turned into frames as the game starts.
   STRIKES = [[0, 3, 81, OWN, OWN], [3, 2, 76, OWN, 9], [5, 3, 81, OWN, OWN], [8, 2, 76, OWN, OWN], [10, 10, 81, OWN, 6]].freeze
 
   def test_an_effect_on_a_timer_read_as_the_game_starts_plays_as_written_by_hand
-    skip_on_every_build("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
-    assert_plays_as_written({ strikes: STRIKES }, frames: 60, buttons: %i[b]) do |notes_of|
+    skip_on_builds("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
+    assert_plays_as_written({ strikes: STRIKES }, frames: 60, buttons: %i[b], driver: { interrupts_per_second: 100 }) do |notes_of|
       { songs: [Score.new(parts: [Part.new(notes: [Note.new(at: 0, key: 60)])], tempo: 150, length: 96)],
-        effects: [Score.new(parts: [Part.new(notes: notes_of.(:strikes))], tempo: 125, ticks_per_beat: 24, length: 20,
-                            on_timer: true)] }
+        effects: [Score.new(parts: [Part.new(notes: notes_of.(:strikes))], tempo: 125, ticks_per_beat: 24, length: 20)] }
     end
   end
 
@@ -558,7 +560,7 @@ module PackScoresAtStartTests
   end
 
   def test_a_port_with_a_sound_driver_of_its_own_plays_its_song_through_the_pack
-    skip_on_every_build("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
+    skip_on_builds("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
     Dir.mktmpdir do |folder|
       program, made = own_driver_game(folder)
       unpacking = made.unpacking(release: made.original.releases.with_sha1(Digest::SHA1.hexdigest("made up")))

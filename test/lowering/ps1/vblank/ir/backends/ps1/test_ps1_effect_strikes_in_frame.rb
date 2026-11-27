@@ -3,7 +3,7 @@
 require "test_helper"
 require "effect_strikes_heard"
 
-# A sound effect on a timer, struck inside the frame on the PlayStation (Runtime::Strikes). Its notes
+# A sound effect on the sound driver's timer, struck inside the frame on the PlayStation (Runtime::Strikes). Its notes
 # are as far apart in time as their ticks, not rounded to the frames they fall in: a tick of 50 a
 # second is a frame and a fifth, so notes three ticks apart are 60 milliseconds apart, where frames
 # would put them three or four frames apart, 50 or 67. Each key on waits for its line of the screen on
@@ -15,7 +15,7 @@ require "effect_strikes_heard"
 class TestPS1EffectStrikesInFrame < Minitest::Test
   # No build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
   # interpreter's sound program does (test/interpreter/vblank/builder/test_sound_driver_moments.rb).
-  def setup = skip_on_every_build("sound on the sound driver's timer")
+  def setup = skip_on_ps1("sound on the sound driver's timer")
 
   include EffectStrikesHeard
 
@@ -49,12 +49,16 @@ class TestPS1EffectStrikesInFrame < Minitest::Test
     builder.program.copy.tap { |program| program.console = :ps1 }
   end
 
+  # The sound driver wakes twice as often as the effect ticks, or 478 times a second where that is more
+  # than a frame can play (EffectStrikesHeard#driver_wakes).
   private def game_code(rate:, apart:, lasting:, notes: 5, work: 0, played_on: PLAYED_ON, work_on: nil)
     struck = (0...notes).map { |n| Note.new(at: n * apart, key: :E5, length: lasting) }
-    effect = Score.new(tempo: rate, ticks_per_beat: 60, length: notes * apart, plays_once: true, on_timer: true,
+    effect = Score.new(tempo: rate, ticks_per_beat: 60, length: notes * apart, plays_once: true,
                        parts: [Part.new(notes: struck)])
+    wakes = driver_wakes(:ps1, rate)
     proc do
       enable_sound
+      sound_driver interrupts_per_second: wakes
       sfx = sound_effects :sfx, { chime: effect }
       pass = var :pass, 0
       busy = var :busy, 0
@@ -111,6 +115,8 @@ class TestPS1EffectStrikesInFrame < Minitest::Test
   end
 
   # Four ticks a frame: each note falls on whichever of its frame's ticks it does.
+  # NEAR here is the old model's, a timer at the tick rate; the PlayStation's slice works it out again for
+  # ticks falling on wakes of 478 a second.
   def test_notes_on_later_ticks_of_a_frame_are_struck_at_their_own_ticks
     assert_struck_apart(rate: 240, apart: 5, lasting: 2)
   end
@@ -134,10 +140,10 @@ class TestPS1EffectStrikesInFrame < Minitest::Test
   private def loudness_of_two_notes(fading)
     notes = [Note.new(at: 0, key: :E5, length: 3, volume: 15),
              Note.new(at: 3, key: :A5, length: 9, volume: 10, decay: (1 if fading))]
-    effect = Score.new(tempo: 50, ticks_per_beat: 60, length: 12, plays_once: true, on_timer: true,
-                       parts: [Part.new(notes: notes)])
+    effect = Score.new(tempo: 50, ticks_per_beat: 60, length: 12, plays_once: true, parts: [Part.new(notes: notes)])
     cartridge = VBlank.build("STRIKES", console: :ps1, out: nil, err: nil) do
       enable_sound
+      sound_driver interrupts_per_second: 100
       sfx = sound_effects :sfx, { chime: effect }
       pass = var :pass, 0
       game_loop do

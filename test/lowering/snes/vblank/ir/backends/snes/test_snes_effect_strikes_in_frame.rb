@@ -4,7 +4,7 @@ require "test_helper"
 require "effect_strikes_heard"
 require "slow_pass_games"
 
-# A sound effect on a timer, struck inside the frame on the Super Nintendo (Runtime::Strikes). Its
+# A sound effect on the sound driver's timer, struck inside the frame on the Super Nintendo (Runtime::Strikes). Its
 # notes are as far apart in time as their ticks, not rounded to the frames they fall in: a tick of
 # 50 a second is a frame and a fifth, so notes three ticks apart are 60 milliseconds apart, where
 # frames would put them three or four frames apart, 50 or 67. A console's own sound driver runs its
@@ -17,7 +17,7 @@ require "slow_pass_games"
 class TestSNESEffectStrikesInFrame < Minitest::Test
   # No build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
   # interpreter's sound program does (test/interpreter/vblank/builder/test_sound_driver_moments.rb).
-  def setup = skip_on_every_build("sound on the sound driver's timer")
+  def setup = skip_on_snes("sound on the sound driver's timer")
 
   include EffectStrikesHeard
 
@@ -47,7 +47,9 @@ class TestSNESEffectStrikesInFrame < Minitest::Test
   # on the first pass +played_on+ frames from power-on or later: counted in frames, not passes, since
   # the build with the tune sends a longer sound program and starts its passes later, and its notes
   # are compared with those of the build without at the same moments. With +filled+ the game keeps
-  # that many more variables, each set once before the loop. Without +on_timer+ the effect counts frames.
+  # that many more variables, each set once before the loop. Without +on_timer+ the effect counts frames;
+  # with it the sound driver wakes +interrupts+ times a second, or twice as often as the effect ticks, or
+  # 480 times a second where that is more than a frame can play (EffectStrikesHeard#driver_wakes).
   private def game(**) = VBlank.build("STRIKES", console: :snes, out: nil, err: nil, &game_code(**))
 
   # ...as a program, for a checked run.
@@ -62,10 +64,11 @@ class TestSNESEffectStrikesInFrame < Minitest::Test
                           slow_once_on: nil, filled: 0, on_timer: true, interrupts: nil)
     slow_once_turns = slow_work if slow_once_on
     struck = (0...notes).map { |n| Note.new(at: n * apart, key: keys[n % keys.size], length: lasting) }
-    effect = Score.new(tempo: rate, ticks_per_beat: 60, length: notes * apart, plays_once: true, on_timer: on_timer,
-                       interrupts_per_second: interrupts, parts: [Part.new(notes: struck)])
+    effect = Score.new(tempo: rate, ticks_per_beat: 60, length: notes * apart, plays_once: true, parts: [Part.new(notes: struck)])
+    wakes = (interrupts || driver_wakes(:snes, rate) if on_timer)
     proc do
       enable_sound
+      sound_driver interrupts_per_second: wakes if wakes
       if song
         song(:tune) do
           voice(:low) { 256.times { note :C3, :sixteenth } }
@@ -198,6 +201,8 @@ class TestSNESEffectStrikesInFrame < Minitest::Test
   end
 
   # Four ticks a frame: each note falls on whichever of its frame's ticks it does.
+  # NEAR here is the old model's, a timer at the tick rate; the Super Nintendo's slice works it out again
+  # for ticks falling on wakes of 480 a second.
   def test_notes_on_later_ticks_of_a_frame_are_struck_at_their_own_ticks
     assert_struck_apart(rate: 240, apart: 5, lasting: 2)
   end
@@ -269,14 +274,18 @@ class TestSNESEffectStrikesInFrame < Minitest::Test
   # and the sound unit does each as it comes. The pitch of a note and the note itself are then done in
   # different turns of its wait, and the note still sounds at its own pitch. Measured over frames
   # HELD_FRAMES, while G5 is held: its wave is 61 pairs, C6's before it 46.
+  #
+  # The effect ticks 479 times a second, not 480: a frame plays eight wakes at most
+  # (Guardrails::Checks::EffectTimerTooFast), so the driver wakes 480 times a second, the most that keeps
+  # the Super Nintendo's frames to eight, and the effect must tick less often than it wakes.
   HELD_FRAMES = (20...28)
   private def held_wave_length(burst)
     notes = (0...burst).map { |n| Note.new(at: n, key: n.even? ? :C4 : :C6, length: 1) }
     notes << Note.new(at: burst, key: :G5, length: 120)
-    effect = Score.new(tempo: 480, ticks_per_beat: 60, length: burst + 120, plays_once: true, on_timer: true,
-                       parts: [Part.new(notes: notes)])
+    effect = Score.new(tempo: 479, ticks_per_beat: 60, length: burst + 120, plays_once: true, parts: [Part.new(notes: notes)])
     cartridge = VBlank.build("STRIKES", console: :snes, out: nil, err: nil) do
       enable_sound
+      sound_driver interrupts_per_second: 480
       sfx = sound_effects :sfx, { chime: effect }
       pass = var :pass, 0
       game_loop do
