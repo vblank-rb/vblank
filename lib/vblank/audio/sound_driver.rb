@@ -11,14 +11,16 @@ module VBlank
     # Every setting left out keeps VBlank's own way, so a game that names none sounds as it always
     # did.
     #
-    # - +interrupts_per_second+: how often the driver wakes, from a timer of the sound chip. On each
-    #   wake it adds its tempo to a count, and a tick is where the count comes round, so the effects'
-    #   notes fall on the wakes (Audio::Score's +interrupts_per_second+). Naming it puts every sound
-    #   effect on the timer, and lays every song's Score out on it (IR::Tunes.driver_song_frame_rate).
-    # - +effects_tempo+: `:own`, each effect at its own Score's tempo, or `:song`, every effect at the
-    #   tempo of the song playing, and not at all while none plays (Score's +on_tune_tempo+).
-    # - +tick_count_at_song_start+: where a song's start sets the count, a share of a tick from 0 up to 1
-    #   (Score's +tick_count_at_song_start+).
+    # - +interrupts_per_second+: how often the driver wakes, from a timer of the sound chip, as the
+    #   original's code names it. On each wake it adds each tempo to a count, and a tick is where the
+    #   count comes round, so every note of the songs and the effects falls on a wake. Naming it puts the
+    #   game's sound on that timer (IR::SoundTimeline), and lays every Score of one tempo out in its own
+    #   ticks.
+    # - +effects_tempo+: `:own`, the effects at their own Scores' tempo, or `:song`, every effect at the
+    #   tempo of the song playing, and not at all while none plays.
+    # - +tick_count_at_song_start+: where a song's start sets the song's count, a share of a tick from 0 up
+    #   to 1 (255/256r is a count of $FF out of $100). It adds that share each wake until it comes round,
+    #   so the song's first tick comes at once, and its tempo from then.
     # - +effects_start+: `:at_once`, an effect's first note on the first wake after it is asked for, or
     #   `:on_next_tick`, on the first wake whose count comes round, as a driver that keys its effects
     #   only on a tick does.
@@ -34,7 +36,8 @@ module VBlank
     #
     # A request can also say at which screen row it is sent (`sfx.play :step, sent_after_rows: 32`),
     # counted from the start of the console's vertical blank, which is where the pass asking for it
-    # begins. The driver picks it up on its next wake, part way through the frame (IR::Tunes.row_share).
+    # begins. The driver picks it up on its first wake after that row, part way through the frame
+    # (IR::SoundTimeline#row).
     SoundDriver = Data.define(:interrupts_per_second, :effects_tempo, :tick_count_at_song_start, :effects_start,
                               :silent_music_stops_ticks, :cuts_own_notes, :note_fade_out,
                               :effects_take_voices_from_song)
@@ -53,18 +56,22 @@ module VBlank
         refuse_not_true_or_false!(:cuts_own_notes, cuts_own_notes)
         refuse_not_true_or_false!(:effects_take_voices_from_song, effects_take_voices_from_song)
         refuse_settings_without_interrupts!
+        refuse_bad_rate!
+        refuse_bad_tick_count!
       end
 
-      # The settings of a sound effect's Score under this description: on the driver's timer where it
-      # wakes on one, with the tempo and the count the driver keeps, cutting its own notes as the
+      # The settings of a sound effect's Score under this description: cutting its own notes as the
       # driver does, and fading its notes as the driver does unless the Score gives its own fade.
       def effect_settings(score)
-        settings = { cuts_own_notes: cuts_own_notes || score.cuts_own_notes, note_fade_out: score.note_fade_out || note_fade_out }
-        return settings unless interrupts_per_second
+        { cuts_own_notes: cuts_own_notes || score.cuts_own_notes, note_fade_out: score.note_fade_out || note_fade_out }
+      end
 
-        settings.merge(on_timer: true, interrupts_per_second: interrupts_per_second,
-                       on_tune_tempo: effects_tempo == :song || score.on_tune_tempo,
-                       tick_count_at_song_start: tick_count_at_song_start || score.tick_count_at_song_start)
+      # What a sound effect's song node carries of the driver's timer, for a Score of one tempo: its tick
+      # rate (+timer_rate+), the wakes (+interrupt_rate+), and how the driver counts (IR::Tunes).
+      def effect_fields(score)
+        { timer_rate: score.tick_rate, interrupt_rate: Rational(interrupts_per_second), on_tune_tempo: effects_tempo == :song,
+          tick_count_at_song_start: tick_count_at_song_start && Rational(tick_count_at_song_start),
+          starts_on_tick: starts_on_tick?, silent_music_stops_ticks: silent_music_stops_ticks }
       end
 
       # ...and of a song's: how its notes fade, and whether a voice an effect sounded on stays silent for it.
@@ -90,6 +97,22 @@ module VBlank
         return if [true, false].include?(given)
 
         raise ArgumentError, "The sound driver has `#{word}: #{given.inspect}`. It must be true or false."
+      end
+
+      def refuse_bad_rate!
+        return if interrupts_per_second.nil? || (interrupts_per_second.is_a?(Numeric) && interrupts_per_second.positive?)
+
+        raise ArgumentError, "The sound driver has `interrupts_per_second: #{interrupts_per_second.inspect}`. It must be a " \
+                             "number above nought."
+      end
+
+      # The count's share is from nought up to one: a whole tick would be the next tick itself.
+      def refuse_bad_tick_count!
+        share = tick_count_at_song_start
+        return if share.nil? || (share.is_a?(Numeric) && share >= 0 && share < 1)
+
+        raise ArgumentError, "The sound driver has `tick_count_at_song_start: #{share.inspect}`. It is how far the count " \
+                             "is to its next tick, a share of a tick from 0 up to 1 (255/256r is a count of $FF out of $100)."
       end
 
       # What the driver does on its wakes needs the wakes.

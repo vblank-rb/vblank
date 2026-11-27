@@ -382,14 +382,16 @@ module StateImageTests
   # turned down, faded and turned again, a sound effect over it, a beep that fades on the second
   # voice, a hit on the noise voice, the game's own waveform on the wave voice, and, on a console
   # that mixes recordings, a recording that loops and one that plays once. Mid-note, mid-effect and
-  # mid-recording at the state, and changed again after it. +on_timer+ counts the effect on a timer
-  # of 50 ticks a second (Audio::Score), whose count the state keeps too; +interrupts+ counts its tempo on a
-  # driver's interrupt, set again where the tune starts, which counts the state keeps as well.
+  # mid-recording at the state, and changed again after it. +on_timer+ counts the effect, at 50 ticks a
+  # second, on the sound driver's timer, whose count the state keeps too; +interrupts+ wakes the driver
+  # at 83 and a third a second and sets its count again where the tune starts, which the state keeps as well.
   private def sounding_game(on_timer: false, interrupts: false)
     mixes = VBlank::Console.described(game_console).recordings_at_once.positive?
+    driver = interrupts ? { interrupts_per_second: Rational(8000, 0x60), tick_count_at_song_start: 255/256r } : { interrupts_per_second: 60 }
     state_program("STATE8", frame_sync: :manual) do
       screen :bitmap
       enable_sound
+      sound_driver(**driver) if on_timer
       song :tune do
         tempo 150
         voice(:melody) { duty :half; note :A4, :quarter; note :C5, :eighth; rest :eighth; note :E5, :quarter, slide_up: { every: 2, shift: 7 } }
@@ -398,8 +400,7 @@ module StateImageTests
         voice(:drums, plays: :noise) { note :C3, :quarter; rest :quarter; note :C5, :quarter, pan: :left; rest :quarter }
       end
       score = VBlank::Audio::Score
-      counted = interrupts ? { interrupts_per_second: Rational(8000, 0x60), tick_count_at_song_start: 255/256r } : {}
-      hit = score.new(tempo: 150, ticks_per_beat: on_timer ? 20 : 24, on_timer: on_timer, priority: 68, **counted, parts: [score::Part.new(volume: 12, notes: [
+      hit = score.new(tempo: 150, ticks_per_beat: on_timer ? 20 : 24, priority: 68, parts: [score::Part.new(volume: 12, notes: [
                                                          score::Note.new(at: 0, key: :E5, length: 20), score::Note.new(at: 20, key: :G5, length: 20)
                                                        ])])
       effects = sound_effects :sfx, { hit: hit }

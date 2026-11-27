@@ -238,7 +238,6 @@ module VBlank
         keys, members = record_scores(name: name, scores: scores, verb: :songs, entry: "Song") do |key, score|
           refuse_song_keeping_voices!(name, key, score)
           refuse_song_cutting_notes!(name, key, score)
-          refuse_song_on_timer!(name, key, score)
           next unless score.group
 
           raise ArgumentError, "Song #{key.inspect} of :#{name} has `group:`. A group says which sound effects " \
@@ -280,79 +279,43 @@ module VBlank
                              "effect, or remove it from all."
       end
 
-      private def refuse_song_on_timer!(name, key, score)
-        return unless score.on_timer
-
-        raise ArgumentError, "Song #{key.inspect} of :#{name} has `on_timer:`. Only a sound effect can count its " \
-                             "ticks on a timer. Remove `on_timer:` from this Score."
-      end
-
-      # A game's sound effects are all on the one timer, or none is: a cartridge's sound engine has
-      # the one, and every effect it plays keeps to it. So the first effect a game declares sets the
-      # rate, or no timer, for every effect after it (+@effect_timer_rate+, as it is in Audio::Score's
-      # timer_rate: a rate, or nil).
+      # On the driver's timer a game's sound effects tick at one rate, since the driver keeps one tempo
+      # count for them all (IR::Tunes.effect_tempo_step), and below the timer's, since the count adds its
+      # step on each wake. So the first effect a game declares sets the rate for every effect after it.
       private def refuse_effect_off_timer!(effect, score)
-        rate = score.timer_rate
-        if !defined?(@effect_timer_rate)
-          refuse_interrupts_after_songs!(effect, score)
-          @effect_timer_rate = rate
-          @effect_interrupts = score.interrupts_per_second
-          @effect_tick_counts = effect_tick_counts(score)
+        return unless driver_interrupts
+
+        rate = score.tick_rate or
+          raise ArgumentError, "#{effect} has a tempo that changes, and the game's sound driver has a timer. A timer " \
+                               "ticks at one rate. Give `tempo:` one number."
+        refuse_effect_faster_than_timer!(effect, rate)
+        unless defined?(@effect_tick_rate)
+          @effect_tick_rate = rate
           @first_effect = effect
           return
         end
-        return refuse_other_interrupt!(effect, score) if rate == @effect_timer_rate
+        return if rate == @effect_tick_rate
 
-        raise ArgumentError, effect_off_timer_message(effect, rate)
+        raise ArgumentError, "#{effect} ticks #{IR::Tunes.timer_rate_words(rate)}, and #{@first_effect} ticks " \
+                             "#{IR::Tunes.timer_rate_words(@effect_tick_rate)}. The sound effects of a game are on one " \
+                             "timer, and it ticks at one rate. Give every sound effect the same `tempo:` and `ticks_per_beat:`."
       end
 
-      # ...and on one interrupt, or none: the driver's own, which counts every effect's tempo.
-      private def refuse_other_interrupt!(effect, score)
-        mine = score.interrupts_per_second
-        same = mine == @effect_interrupts || (mine && @effect_interrupts && Rational(mine) == Rational(@effect_interrupts))
-        return refuse_other_tick_count!(effect, score) if same
+      private def refuse_effect_faster_than_timer!(effect, rate)
+        return if Rational(driver_interrupts) > rate
 
-        words = ->(rate) { rate ? "an interrupt #{IR::Tunes.timer_rate_words(Rational(rate))}" : "no interrupt" }
-        raise ArgumentError, "#{effect} has #{words.call(mine)}, and #{@first_effect} has #{words.call(@effect_interrupts)}. " \
-                             "The sound effects of a game are on one timer and its one interrupt. Give every sound " \
-                             "effect the same `interrupts_per_second:`, or none."
+        raise ArgumentError, "#{effect} ticks #{IR::Tunes.timer_rate_words(rate)}, on a sound driver that wakes " \
+                             "#{IR::Tunes.timer_rate_words(Rational(driver_interrupts))}. The tempo is counted on the wakes, " \
+                             "so it cannot tick as often. Give `sound_driver` an `interrupts_per_second:` above the tick rate."
       end
 
-      # ...and with its one tick count, which starts and is set again by a song's start in one way, or none.
-      private def refuse_other_tick_count!(effect, score)
-        return if effect_tick_counts(score) == @effect_tick_counts
-
-        raise ArgumentError, "#{effect} and #{@first_effect} have different `tick_count_at_song_start:` or " \
-                             "`on_tune_tempo:`. The sound effects of a game are on one timer with one count. " \
-                             "Give every sound effect the same ones, or none."
-      end
-
-      # The tick count +score+ names: where a song's start sets it, and whether it is the tune's tempo.
-      private def effect_tick_counts(score)
-        [score.tick_count_at_song_start && Rational(score.tick_count_at_song_start), score.on_tune_tempo]
-      end
-
-      private def effect_off_timer_message(effect, rate)
-        if rate.nil? || @effect_timer_rate.nil?
-          timed, frames = rate ? [effect, @first_effect] : [@first_effect, effect]
-          return "#{timed} has `on_timer: true`, and #{frames} does not. The sound effects of a game are " \
-                 "all on the timer, or none is. Give `on_timer: true` to every sound effect, or remove it from all."
-        end
-
-        "#{effect} ticks #{IR::Tunes.timer_rate_words(rate)}, and #{@first_effect} ticks " \
-          "#{IR::Tunes.timer_rate_words(@effect_timer_rate)}. " \
-          "The sound effects of a game are on one timer, and it ticks at one rate. Give every sound effect the " \
-          "same `tempo:` and `ticks_per_beat:`."
-      end
-
-      # `this_frame:` starts an effect where it is asked for, and an effect on the timer starts as the
-      # player plays the next frame, where that frame's ticks of the timer are counted.
+      # `this_frame:` starts an effect where it is asked for, and on the driver's timer an effect starts on
+      # the first wake after it is asked for.
       private def refuse_this_frame_on_timer!(name, this_frame)
-        return unless this_frame && defined?(@effect_timer_rate) && @effect_timer_rate
+        return unless this_frame && driver_interrupts
 
-        raise ArgumentError, "Sound effect list :#{name} is played with `this_frame: true`, and its sound effects " \
-                             "have `on_timer: true`. An effect on the timer starts when the next frame's sound plays. " \
-                             "Remove `this_frame:`."
+        raise ArgumentError, "Sound effect list :#{name} is played with `this_frame: true`, and the game's sound " \
+                             "driver has a timer. An effect on the timer starts on the driver's next wake. Remove `this_frame:`."
       end
 
       # Describes how the original's sound driver keeps time, once for the whole game, before its songs
@@ -467,77 +430,46 @@ module VBlank
                                  "VBlank::Audio::Score. Give `#{verb}` a list of Scores, or a Hash of them by name."
           end
 
-          score = score_under_driver(score, effect: verb == :sound_effects, entry: "#{entry} #{key.inspect} of :#{name}")
+          score = score_under_driver(score, effect: verb == :sound_effects)
           yield key, score if block_given?
-          @song_before_interrupts ||= "#{entry} #{key.inspect} of :#{name}" if verb == :songs && !driver_interrupts
-          in_ticks = verb == :songs ? song_in_ticks?(score) : score.on_timer
-          frame_rate = verb == :songs ? song_frame_rate(score) : VBlank::Audio::Score::FRAME_RATE
-          record_score(member: :"#{name}.#{key}", score: score, frame_rate: frame_rate, in_ticks: in_ticks)
+          record_score(member: :"#{name}.#{key}", score: score, frame_rate: song_frame_rate(score), in_ticks: song_in_ticks?(score),
+                       effect: verb == :sound_effects)
         end
         @song_lists[name] = members
         [entries.map(&:first), members]
       end
 
       # +frame_rate+ is the frames a second the Score's ticks are laid out in (Audio::Score#frame_timing),
-      # and +in_ticks+ whether that is one tick a frame.
-      def record_score(member:, score:, frame_rate:, in_ticks: false)
+      # and +in_ticks+ whether that is one tick a frame. A sound effect on the driver's timer carries how the
+      # driver counts it (Audio::SoundDriver#effect_fields).
+      def record_score(member:, score:, frame_rate:, in_ticks: false, effect: false)
         @songs[member] = score
         # A part that reads its notes from the data pack as the game starts keeps its handle until here (PackScores).
         reads_at_start = score.parts.any? { |part| part.notes.is_a?(DSL::PackNotes) }
         song = reads_at_start ? song_reading_notes_at_start(score, frame_rate) : score.to_song(frame_rate: frame_rate)
-        record(Build.song(member, **song, **driver_song_flags(score), laid_in_ticks: in_ticks ? true : false))
+        fields = effect && driver_interrupts ? @sound_driver.effect_fields(score) : {}
+        record(Build.song(member, **song, **fields, laid_in_ticks: in_ticks))
         member
       end
 
-      # The interrupt the game's sound driver wakes on, from `sound_driver` or the first sound effect's
-      # Score (`interrupts_per_second:`), or nil for none named yet.
-      def driver_interrupts = @sound_driver&.interrupts_per_second || (@effect_interrupts if defined?(@effect_interrupts))
+      # The timer the game's sound driver wakes on (`sound_driver interrupts_per_second:`), or nil for none.
+      def driver_interrupts = @sound_driver&.interrupts_per_second
 
-      # The frames a second a song's Score is laid out in: one tick a frame where the game names its
-      # driver's timer, since the driver walks every song a tick each time its tempo count comes round
+      # The frames a second a Score is laid out in: one tick a frame where the game names its driver's
+      # timer, since the driver walks every song and effect a tick each time its tempo count comes round
       # on its wakes (IR::Tunes.song_wake_step), and the round Audio::Score::FRAME_RATE elsewhere, or for
-      # a Score whose tempo changes.
+      # a song whose tempo changes.
       def song_frame_rate(score) = song_in_ticks?(score) ? score.tick_rate : VBlank::Audio::Score::FRAME_RATE
 
-      # Whether a song's Score is laid out in its own ticks (#song_frame_rate).
+      # Whether a Score is laid out in its own ticks (#song_frame_rate).
       def song_in_ticks?(score) = !driver_interrupts.nil? && !score.tick_rate.nil?
 
-      # A song is laid out as it is declared, so a song declared before the sound effect that first names
-      # the driver's interrupt could not keep time on it.
-      def refuse_interrupts_after_songs!(effect, score)
-        return unless score.interrupts_per_second && defined?(@song_before_interrupts) && @song_before_interrupts
-
-        raise ArgumentError, "#{effect} has `interrupts_per_second:`, and #{@song_before_interrupts} comes before it. " \
-                             "The songs keep time on the sound driver's wakes too. Declare the sound effects before " \
-                             "the songs, or put `sound_driver interrupts_per_second:` before the songs."
-      end
-
-      # +score+ with the sound driver's settings (Audio::SoundDriver#effect_settings, #song_settings), where
-      # the game describes one. A setting about the driver's wakes is named in one place: a Score that
-      # names one too is refused, naming both.
-      def score_under_driver(score, effect:, entry:)
+      # +score+ with the sound driver's settings for its notes (Audio::SoundDriver#effect_settings,
+      # #song_settings), where the game describes one.
+      def score_under_driver(score, effect:)
         return score unless @sound_driver
 
-        if effect && @sound_driver.interrupts_per_second
-          word = %i[interrupts_per_second on_tune_tempo tick_count_at_song_start].find do |name|
-            given = { interrupts_per_second: score.interrupts_per_second, on_tune_tempo: score.on_tune_tempo || nil,
-                      tick_count_at_song_start: score.tick_count_at_song_start }[name]
-            !given.nil?
-          end
-          if word
-            raise ArgumentError, "#{entry} has `#{word}:`, and the game describes its sound driver's wakes. Say it " \
-                                 "once, in `sound_driver`. Remove `#{word}:` from this Score."
-          end
-        end
         score.with(**(effect ? @sound_driver.effect_settings(score) : @sound_driver.song_settings(score)))
-      end
-
-      # What the sound driver does that a Score cannot say, on a sound effect's song node: it keys the
-      # effect only on a tick, and it skips its tick while the music is silent (Audio::SoundDriver).
-      def driver_song_flags(score)
-        return {} unless @sound_driver && score.timer_rate
-
-        { starts_on_tick: @sound_driver.starts_on_tick?, silent_music_stops_ticks: @sound_driver.silent_music_stops_ticks }
       end
 
       # Refuse a Score a sound effect cannot play. An effect plays every voice a song does, sharing

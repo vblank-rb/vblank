@@ -22,7 +22,7 @@ class TestEffectTuneTempoUnknownGuardrail < Minitest::Test
     assert_equal 1, findings.length
     assert findings.first.error?
     assert_match(/:tune/, findings.first.message)
-    assert_match(/on_tune_tempo/, findings.first.message)
+    assert_match(/effects_tempo/, findings.first.message)
   end
 
   def test_a_song_with_one_tempo_is_quiet

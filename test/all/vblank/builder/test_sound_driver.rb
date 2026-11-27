@@ -2,61 +2,30 @@
 
 require "test_helper"
 
-# A game describes how its original's sound driver keeps time once (`sound_driver`), rather than on each
-# sound effect's Score. The settings a Score already had mean the same described there.
+# A game describes how its original's sound driver keeps time once, for every song and sound effect
+# (`sound_driver`). What it names is refused here where it cannot be played; where each request is heard is
+# the sound program's (test/interpreter/vblank/builder/test_sound_driver_moments.rb).
 class TestSoundDriver < Minitest::Test
   Score = VBlank::Audio::Score
 
   WAKES = Rational(8000, 0x60)
-  SOUNDED = %i[note sound_effect].freeze # the log's entries that say what was heard
 
   private def notes = [Score::Note.new(at: 0, key: :A5), Score::Note.new(at: 3, key: :E5), Score::Note.new(at: 5, key: :A5)]
 
   private def tune = Score.new(tempo: 150, length: 96, parts: [Score::Part.new(plays: :noise, notes: [Score::Note.new(at: 0, key: :C4)])])
 
-  # The game: a tune named on pass 30, and the effect +chime+ asked for every 40 passes.
-  private def game(chime, driver: nil)
-    music = tune
-    b = Builder.new
-    b.instance_eval do
-      enable_sound
-      sound_driver(**driver) if driver
-      list = sound_effects :sfx, { chime: chime }
-      tunes = songs :music, [music]
-      count = var(:count, 0)
-      game_loop do
-        tunes.play 0 if count == 30
-        list.play :chime if count % 40 == 7
-        count = count + 1
-        wait_vblank
+  # An effect of 50 ticks a second (tempo 125, 24 ticks a beat), or as +settings+ say.
+  private def chime(**settings) = Score.new(tempo: 125, plays_once: true, parts: [Score::Part.new(notes: notes)], **settings)
+
+  # The ArgumentError a game on the driver's +wakes+ with sound effects +effects+ raises as it is written.
+  private def refusal(effects, wakes: WAKES)
+    assert_raises(ArgumentError) do
+      Builder.new.instance_eval do
+        enable_sound
+        sound_driver interrupts_per_second: wakes
+        sound_effects :sfx, effects
       end
     end
-    b.finalize_program
-    b.program
-  end
-
-  # What the game sounds, each [frame, entry], as the interpreter's log has it: no build plays sound on the
-  # driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet), so the interpreter plays it by name.
-  private def heard(program)
-    player = Reference.new
-    heard = []
-    logged = 0
-    player.each_vblank do |frame|
-      player.audio.drop(logged).each { |entry| heard << [frame, entry] if SOUNDED.include?(entry.first) }
-      logged = player.audio.size
-    end
-    player.run(program, frames: 400)
-    heard
-  end
-
-  def test_the_driver_described_once_plays_as_the_same_settings_on_the_score
-    on_score = Score.new(tempo: 125, ticks_per_beat: 24, length: 12, plays_once: true, on_timer: true,
-                         interrupts_per_second: WAKES, on_tune_tempo: true, tick_count_at_song_start: 255 / 256r,
-                         parts: [Score::Part.new(notes: notes)])
-    described = Score.new(tempo: 125, ticks_per_beat: 24, length: 12, plays_once: true, parts: [Score::Part.new(notes: notes)])
-    driver = { interrupts_per_second: WAKES, effects_tempo: :song, tick_count_at_song_start: 255 / 256r }
-
-    assert_equal heard(game(on_score)), heard(game(described, driver: driver))
   end
 
   def test_the_driver_is_described_once
@@ -81,18 +50,6 @@ class TestSoundDriver < Minitest::Test
     assert_match(/before/, error.message)
   end
 
-  def test_a_wake_named_on_a_score_and_on_the_driver_is_refused
-    chime = Score.new(parts: [Score::Part.new(notes: notes)], plays_once: true, on_timer: true, interrupts_per_second: WAKES)
-    error = assert_raises(ArgumentError) do
-      Builder.new.instance_eval do
-        enable_sound
-        sound_driver interrupts_per_second: WAKES
-        sound_effects :sfx, { chime: chime }
-      end
-    end
-    assert_match(/interrupts_per_second/, error.message)
-  end
-
   def test_what_the_driver_does_on_its_wakes_needs_the_wakes
     error = assert_raises(ArgumentError) { VBlank::Audio::SoundDriver.new(effects_start: :on_next_tick) }
 
@@ -103,6 +60,44 @@ class TestSoundDriver < Minitest::Test
     error = assert_raises(ArgumentError) { VBlank::Audio::SoundDriver.new(interrupts_per_second: WAKES, effects_start: :later) }
 
     assert_match(/on_next_tick/, error.message)
+  end
+
+  def test_a_tick_count_of_a_whole_tick_is_refused
+    error = assert_raises(ArgumentError) { VBlank::Audio::SoundDriver.new(interrupts_per_second: WAKES, tick_count_at_song_start: 1) }
+
+    assert_match(/from 0 up to 1/, error.message)
+  end
+
+  def test_a_timer_of_no_rate_is_refused
+    error = assert_raises(ArgumentError) { VBlank::Audio::SoundDriver.new(interrupts_per_second: 0) }
+
+    assert_match(/above nought/, error.message)
+  end
+
+  # The tempo count adds its step on each wake, so an effect cannot tick more often than the driver wakes.
+  def test_an_effect_ticking_faster_than_the_wakes_is_refused
+    assert_match(/cannot tick as often/, refusal({ chime: chime }, wakes: 30).message)
+  end
+
+  # The driver keeps one tempo count for its effects.
+  def test_the_effects_tick_at_one_rate
+    assert_match(/ticks at one rate/, refusal({ a: chime, b: chime(tempo: 150) }).message)
+  end
+
+  def test_an_effect_whose_tempo_changes_is_refused_on_the_timer
+    assert_match(/tempo that changes/, refusal({ chime: chime(tempo: [[0, 125], [3, 150]]) }).message)
+  end
+
+  def test_an_effect_on_the_timer_cannot_start_this_frame
+    effect = chime
+    error = assert_raises(ArgumentError) do
+      Builder.new.instance_eval do
+        enable_sound
+        sound_driver interrupts_per_second: WAKES
+        sound_effects(:sfx, { a: effect }).play(:a, this_frame: true)
+      end
+    end
+    assert_match(/next wake/, error.message)
   end
 
   def test_a_row_is_a_number_from_nought_and_not_this_frame_too

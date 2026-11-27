@@ -6,9 +6,9 @@ module VBlank
       module Checks
         # An error about sound effects on the tune's tempo beside a song with no one tempo:
         #
-        # > The sound effects have `on_tune_tempo: true`, and the song :tune has no single tempo. The
+        # > The sound driver has `effects_tempo: :song`, and the song :tune has no single tempo. The
         # > effects count at the tempo of the song that plays, so they stop while :tune plays. To fix
-        # > this, make :tune a Score with one number for `tempo:`. Or remove `on_tune_tempo:`.
+        # > this, make :tune a Score with one number for `tempo:`. Or remove `effects_tempo:`.
         #
         # A driver that keeps one tempo count for its music and its effects moves the effects on at the
         # playing song's tempo. A song made with a `song` block, or a Score whose tempo changes, has no
@@ -36,9 +36,9 @@ module VBlank
           private
 
           def message(name)
-            "The sound effects have `on_tune_tempo: true`, and the song #{name.inspect} has no single tempo. " \
+            "The sound driver has `effects_tempo: :song`, and the song #{name.inspect} has no single tempo. " \
               "The effects count at the tempo of the song that plays, so they stop while #{name.inspect} plays. " \
-              "To fix this, make #{name.inspect} a Score with one number for `tempo:`. Or remove `on_tune_tempo:`."
+              "To fix this, make #{name.inspect} a Score with one number for `tempo:`. Or remove `effects_tempo:`."
           end
         end
       end
