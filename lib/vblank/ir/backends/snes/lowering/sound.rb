@@ -54,19 +54,23 @@ module VBlank
             # Covered now: songs of at most two square parts (DSPWrites::SQUARE_VOICES), a wave part and a
             # noise part, each note a pitch (and a square note a volume) and nothing more, that come round
             # at their end, started with `play_song` at the end of the pass, stopped with `stop_music` and
-            # held with `hold_music`; `enable_sound`; and the music volume, `music_volume` and the fades
-            # (Runtime::SoundProgram, "The music volume"). Not on a board with a Super FX (+chip+), whose
-            # copy of the blank's interrupt in work RAM sends no mark.
+            # held with `hold_music`; `enable_sound`; the music volume, `music_volume` and the fades
+            # (Runtime::SoundProgram, "The music volume"); and sound effects of the same plain parts, with
+            # their ranks and groups, asked with `play_sound_effect` at the end of the pass, each in one
+            # list, as many as the program has room for (EffectPlan#fits?). Not on a board with a Super
+            # FX (+chip+), whose copy of the blank's interrupt in work RAM sends no mark.
             def self.sound_program?(program, chip: false)
               return false if chip
 
               nodes = program.walk.to_a
-              return false unless nodes.any? { |node| node.kind == :play_song }
+              return false unless nodes.any? { |node| %i[play_song play_sound_effect].include?(node.kind) }
+              return false unless effects_fit?(program)
+              return false if IR::Tunes.keeps_last_request?(program) || IR::SoundTimeline.of(program, program.described_console).timer?
 
               nodes.all? do |node|
                 case node.kind
-                when :enable_sound, :stop_music, :hold_music then true
-                when :play_song then !node.sent_after_rows && !node.this_frame
+                when :enable_sound, :stop_music, :hold_music, :sound_effect_list then true
+                when :play_song, :play_sound_effect then !node.sent_after_rows && !node.this_frame
                 when :song then plain_song?(node)
                 when :sample, :define_sound then false
                 else !STATEMENT_KINDS.include?(node.kind)
@@ -77,7 +81,16 @@ module VBlank
             # The song settings the sound unit's program plays as the interpreter does (#sound_program?).
             # `plays_once` stays out until the program's STOP meets the interpreter's silence at the end
             # of a song that plays once.
-            PLAIN_SONG_SETTINGS = %i[name voices total_frames loop_frame low_notes_intended].freeze
+            # A score's +tick_rate+ is read only on a sound driver's timer, which such a game has none of.
+            PLAIN_SONG_SETTINGS = %i[name voices total_frames loop_frame low_notes_intended priority group tick_rate].freeze
+
+            # Whether +program+'s sound effects, each in one list, all have room in the sound program
+            # (EffectPlan#fits?).
+            def self.effects_fit?(program)
+              lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
+              names = lists.flat_map(&:effects)
+              names.uniq.size == names.size && EffectPlan.new(IR::Tunes.declared_songs(program), lists).fits?
+            end
 
             # The parts of each kind a song of #sound_program?'s kind has at most: a voice each.
             PLAIN_SONG_PARTS = { square: DSPWrites::SQUARE_VOICES.size, wave: 1, noise: 1 }.freeze
@@ -661,6 +674,11 @@ module VBlank
 
             # Reference#exec_play_sound_effect: the effect at the place the game works out, of the list.
             def emit_play_sound_effect(node)
+              if sound_program? # the list's first effect, in the order declared, and how many it holds (EffectPlan#lists)
+                first, length = EffectPlan.list_spans(@program).fetch(node.name)
+                return runtime_call("rt_spc_effect", [node.which, Build.int(first), Build.int(length)])
+              end
+
               list = [node.which, Build.int(@music.effect_list_number(node.name))]
               return runtime_call("rt_sfx_play_at_row", [*list, row_share(node)]) if node.sent_after_rows
 

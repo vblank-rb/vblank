@@ -89,6 +89,6 @@ class TestSNESCompactSongs < Minitest::Test
 
     assert_match(/sound does not fit in the Super Nintendo's sound memory/, error.message)
     assert_match(/The songs use 680\d\d bytes/, error.message)
-    assert_match(/room for 64320 bytes/, error.message)
+    assert_match(/room for 64192 bytes/, error.message)
   end
 end

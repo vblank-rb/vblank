@@ -577,8 +577,9 @@ module VBlank
             (@spc_read...logged).each do |count|
               at = program::LOG_AT + ((count % program::LOG_ENTRIES) * program::ENTRY_BYTES)
               wake = SixteenBitCount.nearest(@wakes_done, spc_word(at, ram))
-              what, row, level = (2...program::ENTRY_BYTES).map { |plus| ram.getbyte(at + plus) }
-              @spc_entries.concat(spc_entry_words(what, row, level).map { |entry| [wake, entry] })
+              what, row, level, who = (2...program::ENTRY_BYTES).map { |plus| ram.getbyte(at + plus) }
+              words = who.zero? ? spc_entry_words(what, row, level) : effect_entry_words(who - 1, what, row, level)
+              @spc_entries.concat(words.map { |entry| [wake, entry] })
             end
             @spc_read = logged
           end
@@ -606,8 +607,7 @@ module VBlank
               channel = @spc_channels.fetch(number)
               return [[:loudness, channel, level]] if what.anybits?(program::RELEVELED)
 
-              high = what & program::NOTE_HIGH_ROW == 0 ? 0 : 0x100
-              frequency = (what & program::RESTED).zero? ? compact_songs_played.rows.fetch(row | high).last : 0
+              frequency = logged_frequency(what, row)
               part = @spc_song.voices.fetch(number)
               kind = IR::Tunes.part_kind(part)
               levels = compact_songs_played.follows_level?
@@ -617,6 +617,41 @@ module VBlank
               heard = levels ? [[:loudness, channel, level & 0x0F]] : []
               [[:note, name, frequency], IR::Tunes.voice_entry(channel, name, frequency, volume), *heard,
                *own_voice_words(kind, part, frequency)]
+            end
+          end
+
+          # The frequency of a note or rest the sound program logged as +what+ and +row+.
+          def logged_frequency(what, row)
+            program = Runtime::SoundProgram
+            return 0 unless (what & program::RESTED).zero?
+
+            high = (what & program::NOTE_HIGH_ROW).zero? ? 0 : 0x100
+            compact_songs_played.rows.fetch(row | high).last
+          end
+
+          # One entry of the program's log of the sound effect +number+ (in rank order, EffectPlan), as
+          # Reference::Player#play_effect_frame and #finish_effect log it: its start; a voice given
+          # back at its end (+row+ the voice), quiet, with that voice's own entry; or its part's note
+          # or rest, its [:voice ...] at its own volume (the volume register's +level+ on a square
+          # voice, the part's on the wave or noise voice), and that voice's own entry.
+          def effect_entry_words(number, what, row, level)
+            program = Runtime::SoundProgram
+            effect = compact_songs_played.effects.effects.fetch(number)
+            name = effect.name
+            case what
+            when program::EFFECT_STARTED then [[:sound_effect, name]]
+            when program::EFFECT_RELEASED
+              channel = row + 1
+              [[:note, name, 0], [:voice, channel, name, 0, 0], *([[:noise, nil]] if channel == Reference::Player::NOISE_CHANNEL),
+               *([[:stop_wave]] if channel == Reference::Player::WAVE_CHANNEL)]
+            else
+              index = what & 0x1F
+              channel = effect.channels.fetch(index)
+              part = IR::Tunes.declared_songs(@rom.built.source_program).fetch(effect.song_number - 1).voices.fetch(index)
+              kind = IR::Tunes.part_kind(part)
+              frequency = logged_frequency(what, row)
+              volume = kind == :square ? level / DSPWrites::VOLUME_STEP : part.volume
+              [[:note, name, frequency], IR::Tunes.voice_entry(channel, name, frequency, volume), *own_voice_words(kind, part, frequency)]
             end
           end
 
