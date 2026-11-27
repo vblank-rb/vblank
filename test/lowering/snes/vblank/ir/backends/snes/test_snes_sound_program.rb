@@ -273,6 +273,45 @@ class TestSNESSoundProgram < Minitest::Test
     assert_equal heard.map { |wake| wake + late }.take_while { |frame| frame <= 120 }, keyed
   end
 
+  # Notes that wobble (Reference::Player#step_wobbles) on a square and the wave voice, one whose
+  # vibrato carries its swing from note to note, a note over them that holds still, a rest and a
+  # held tune that stand the wobble still, and an effect that wobbles over the song and gives its
+  # voice back: every [:wobble ...] entry and the pitch registers after every pass are the
+  # interpreter's.
+  def test_wobbling_notes_agree_with_the_interpreter
+    program = wobbling_band.program(console: :snes)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 150)
+
+    wobbles = run.audio.select { |entry| entry.first == :wobble }
+    assert_operator wobbles.size, :>=, 40
+    assert_equal [1, 2, 3], wobbles.map { |entry| entry[1] }.uniq.sort, "both square voices and the wave voice"
+  end
+
+  # A note wobbling through a pass of about 30 frames: it moves on the frames the interpreter's
+  # wobble moves it, a wake at each blank inside the pass.
+  def test_a_note_wobbles_on_through_a_pass_thirty_frames_long
+    turns = SlowPassGames.slow_pass_turns(:snes) * 20
+    game = VBlank.game("LONG WOBBLE", consoles: %i[gba snes]) do
+      enable_sound
+      song :tune do
+        tempo 150
+        voice(:lead) do |v|
+          v.vibrato depth: 4, speed: 2
+          v.note :C5, :whole
+        end
+      end
+      play_song :tune
+      work = var :work, 0
+      game_loop { repeat(turns) { work += 3 } }
+    end
+    run = SNES::CheckedRun.new.run(game.program(console: :snes), frames: 3)
+
+    assert_operator run.frames_took(2), :>=, 25, "the pass is long"
+    assert_operator run.audio.count { |entry| entry.first == :wobble }, :>=, 20
+  end
+
   # A game on the sound program with many effects, whose image takes the sound unit longer to be sent
   # at power-on, counting frames since power-on: the frames its start took are the interpreter's too
   # (CartridgeHeadlessRun#setting_up_counted), on every pass.
@@ -326,6 +365,49 @@ class TestSNESSoundProgram < Minitest::Test
   end
 
   private
+
+  # #test_wobbling_notes_agree_with_the_interpreter's game: a lead whose vibrato carries, a bass
+  # whose notes wobble after a wait with one note held still and a rest, a wave part that wobbles,
+  # the tune held from pass 60 to 75, and :warble, an effect that wobbles, asked on passes 30, 62 and 100.
+  def wobbling_band
+    score = VBlank::Audio::Score
+    warble = score.new(tempo: 150, parts: [score::Part.new(vibrato: { depth: 5, speed: 3 },
+                                                           notes: [score::Note.new(at: 0, key: :A5), score::Note.new(at: 16, key: :E5)])],
+                       length: 30)
+    VBlank.game("WOBBLES", consoles: %i[gba snes]) do
+      enable_sound
+      song :band do
+        tempo 150
+        voice :lead do |v|
+          v.vibrato depth: 2, speed: 4, carries: true
+          6.times { v.note :C5, :sixteenth }
+          v.note :E5, :quarter
+        end
+        voice :bass do |v|
+          v.vibrato depth: :medium, speed: :fast, after: 6
+          v.note :A3, :quarter
+          v.note :E3, :eighth, vibrato: :none
+          v.rest :eighth
+          v.note :C3, :half
+        end
+        voice :pad, plays: :sine do |v|
+          v.volume 12
+          v.vibrato depth: 3, speed: 2, after: 2
+          v.note :E4, :half
+          v.note :G4, :half
+        end
+      end
+      sfx = sound_effects :sfx, { warble: warble }
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        play_song :band
+        sfx.play :warble if [30, 62, 100].include?(pass)
+        hold_music if pass == 60
+        release_music if pass == 75
+      end
+    end
+  end
 
   # A song with a recorded part, another song asked for on the third pass, and every pass a busy
   # loop of +turns+ turns.

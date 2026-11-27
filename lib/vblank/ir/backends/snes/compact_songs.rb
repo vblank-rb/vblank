@@ -20,6 +20,7 @@ module VBlank
         #   each song's part table: [part count], then a row a part: [stream address, two bytes][channel]
         #   each part's stream
         #   in a game that sets the music volume, each loudness table, once each
+        #   in a game whose notes wobble, the wobble table: WOBBLE_BYTES a row of the pitch table
         #   in a game with sound effects, each effect's record (EffectPlan), noughts the program keeps
         #   the effect's state in
         #
@@ -46,6 +47,15 @@ module VBlank
         # and a wait is [frames], or [LONG_WAIT][frames low][frames high] for one of LONG_WAIT or more.
         # After an event's wait can come [LOOP][address, two bytes], the way back to the part's events
         # of every time round, or [STOP], a part with nothing more to play.
+        #
+        # ### Wobbles
+        #
+        # A note's vibrato (IR::Tunes.said_vibrato) is kept with its row: a row is a pitch, a source
+        # and the vibrato together, so the program finds a note's wobble where it finds its pitch. A
+        # row's wobble is [raised pitch, two bytes][lowered pitch, two bytes][after][speed][above]
+        # [below, with WOBBLE_MOVES and WOBBLE_CARRIES], the voice's pitch registers at the steps
+        # above and below the note's pitch (DSPWrites.wobble), and the vibrato's frames and steps
+        # (Audio::Vibrato). A row whose note holds still is noughts.
         #
         # ### Times
         #
@@ -77,10 +87,18 @@ module VBlank
           # both at +level+. A rest's level is the volume its part logs it at, which the sound unit's
           # program keeps for its log (Runtime::SoundProgram) and writes nowhere. +envelope+ is a noise
           # part's ADSR2, nil for any other.
-          EventSound = Data.define(:pitch, :source, :level, :sides, :frequency, :envelope) do
-            def initialize(pitch:, source:, level:, sides: nil, frequency: nil, envelope: nil) = super
-            def row = [pitch, source, frequency]
+          #
+          # +vibrato+ is the note's vibrato as said (nil for none), and +wobble+ its pitch registers
+          # [raised, lowered] where it moves. The row carries them where it said one.
+          EventSound = Data.define(:pitch, :source, :level, :sides, :frequency, :envelope, :vibrato, :wobble) do
+            def initialize(pitch:, source:, level:, sides: nil, frequency: nil, envelope: nil, vibrato: nil, wobble: nil) = super
+            def row = vibrato ? [pitch, source, frequency, vibrato, wobble] : [pitch, source, frequency]
           end
+
+          # A row's wobble's bytes, and the flags its last byte keeps beside the steps below.
+          WOBBLE_BYTES = 8
+          WOBBLE_MOVES = 0x80
+          WOBBLE_CARRIES = 0x40
 
           # A rest with no level of its own.
           RESTING = EventSound.new(pitch: nil, source: nil, level: nil)
@@ -177,7 +195,7 @@ module VBlank
             steps = DSPWrites.wave_steps({ shape: IR::Tunes.said_wave(part, event), volume: part.volume })
             index = waves.index(steps) or raise ArgumentError, "the waveform #{steps.inspect} was not recorded for this game"
             EventSound.new(pitch: DSPWrites.pitch_for(frequency, Samples::LONG_WAVE), source: Samples::FIRST_WAVE + index,
-                           level: level, frequency: frequency)
+                           level: level, frequency: frequency, **wobble_of(part, event, Reference::Player::WAVE_CHANNEL))
           end
 
           # A noise hit as DSPWrites.noise plays it: the generator at the clock nearest the note's (a
@@ -214,8 +232,38 @@ module VBlank
 
             wave = DSPWrites.wave_for(frequency)
             EventSound.new(pitch: DSPWrites.pitch_for(frequency, wave), source: Samples.source(part.duty, wave),
-                      level: level, frequency: frequency)
+                           level: level, frequency: frequency, **wobble_of(part, event, 1))
           end
+
+          # A note's vibrato and, where it moves, its voice's pitch registers at its steps above and
+          # below (DSPWrites.wobble, the same on either square voice), for EventSound.
+          def self.wobble_of(part, event, channel)
+            vibrato = IR::Tunes.said_vibrato(part, event) or return {}
+            return { vibrato: vibrato } unless vibrato.moves?
+
+            pitch = ->(steps) { DSPWrites.wobble(channel, event[1], steps).map(&:last).then { |low, high| low | (high << 8) } }
+            { vibrato: vibrato, wobble: [pitch.call(vibrato.above), pitch.call(-vibrato.below)] }
+          end
+
+          # Whether any note wobbles, so the wobble table is laid out.
+          def wobbles? = @rows.keys.any? { |row| row[4] }
+
+          # The wobble table's bytes (### Wobbles, above).
+          def wobble_bytes
+            return [] unless wobbles?
+
+            @rows.keys.flat_map do |row|
+              vibrato, (raised, lowered) = row[3], row[4]
+              next Array.new(WOBBLE_BYTES, 0) unless raised
+
+              flags = WOBBLE_MOVES | (vibrato.carries ? WOBBLE_CARRIES : 0)
+              [raised & 0xFF, raised >> 8, lowered & 0xFF, lowered >> 8, vibrato.after, vibrato.speed, vibrato.above,
+               flags | vibrato.below]
+            end
+          end
+
+          # Where the wobble table is, laid out from +origin+: just before the effects' records.
+          def wobbles_at(origin) = store_at(origin) - wobble_bytes.size
 
           # The pitch table's rows, in the order their numbers name them.
           def rows = @rows.keys
@@ -248,7 +296,7 @@ module VBlank
             end
             rows = @rows.keys.flat_map { |pitch, source, _| [pitch & 0xFF, pitch >> 8, source] }
             store = Array.new(@effects.store_bytes, 0)
-            [@songs.size, *heads, *rows, *part_tables, *streams, *@tables.keys.flatten, *store].tap do |laid|
+            [@songs.size, *heads, *rows, *part_tables, *streams, *@tables.keys.flatten, *wobble_bytes, *store].tap do |laid|
               next if origin + laid.size <= 0x10000
 
               raise ArgumentError, "the songs run past the end of the sound unit's memory"
@@ -261,7 +309,7 @@ module VBlank
           # How many bytes the songs take, wherever they are laid out.
           def size
             1 + (@songs.size * 2) + (@rows.size * 3) + @parts.sum { |parts| 1 + parts.sum { |part| part_row_bytes + part.stream.size } } +
-              (@tables.size * LOUDNESS_STEPS) + @effects.store_bytes
+              (@tables.size * LOUDNESS_STEPS) + wobble_bytes.size + @effects.store_bytes
           end
 
           # Where the effects' records are, laid out from +origin+: last.
