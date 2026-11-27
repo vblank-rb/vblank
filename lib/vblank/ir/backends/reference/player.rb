@@ -281,10 +281,17 @@ module VBlank
 
           # Steps 1 and 2 of a timer wake: the song picked up started, and the two counts stepped. Whether
           # the song's count came round, and the effects'.
+          #
+          # A song's start sets the count the effects tick on, where the driver names where
+          # (`tick_count_at_song_start:`): the one count of songs and effects on the song's tempo, and the
+          # effects' own on theirs. The song's own count there is left to run.
           def step_tempo_counts(level)
             started = switch_to_wanted_song && @playing
             at_start = @timer.count_at_song_start
-            @song_count = TempoCount.new(count: at_start, share: at_start) if started && at_start
+            if started && at_start
+              set = TempoCount.new(count: at_start, share: at_start)
+              @timer.effects_on_song_tempo ? @song_count = set : @effect_count = set
+            end
             return [false, false] if @timer.silent_stops_ticks && level&.zero?
 
             @song_count, song_tick = @song_count.stepped(@playing ? @timer.song_steps.fetch(@playing, 0) : 0)
