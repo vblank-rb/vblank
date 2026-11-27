@@ -393,6 +393,7 @@ module VBlank
           catch(:halt) { exec(node) }
           self
         ensure
+          @sound&.finish_run(@screen_frame) # what the last pass sent is stamped, and the game's own sound played
           @save.restore_power # a cut is for one run, so the next run turns the console on again
         end
 
@@ -1331,23 +1332,22 @@ module VBlank
           @motor_on = false
         end
 
+        # The game's own sound on a voice is played at its stamp, as the pass's end stamps it
+        # (SoundProgram#deliver): what it is worked out from is read here, as the code reaches it.
         def exec_beep(node)
-          @sound_log << [:beep, resolve_effect(node)]
-          @player.game_sound_on(Player::BEEP_CHANNEL)
+          @sound.deliver(:own_sound, [[:beep, resolve_effect(node)], Player::BEEP_CHANNEL])
         end
 
         def exec_noise(node)
-          @sound_log << [:noise, resolve_noise(node)]
+          @sound.deliver(:own_sound, [[:noise, resolve_noise(node)], nil])
         end
 
         def exec_wave(node)
-          @sound_log << [:wave, { shape: node.shape, frequency: node.frequency, volume: node.volume }]
-          @player.game_sound_on(Player::WAVE_CHANNEL)
+          @sound.deliver(:own_sound, [[:wave, { shape: node.shape, frequency: node.frequency, volume: node.volume }], Player::WAVE_CHANNEL])
         end
 
         def exec_stop_wave(node)
-          @sound_log << [:stop_wave]
-          @player.game_sound_on(Player::WAVE_CHANNEL)
+          @sound.deliver(:own_sound, [[:stop_wave], Player::WAVE_CHANNEL])
         end
 
         # Names the tune; the sound program picks it up at the wake after its stamp (SoundProgram), or
@@ -1355,9 +1355,10 @@ module VBlank
         def exec_play_song(node)
           return @sound.deliver(:song, [node.name], at_row: row_stamp(node)) unless node.this_frame
 
-          @sound.pick_up_all
-          @player.request_song(node.name)
-          start_song_here
+          @sound.play_here(@screen_frame) do
+            @player.request_song(node.name)
+            start_song_here
+          end
         end
 
         # The number is worked out here and handed over: which song a game picks can be an
@@ -1366,8 +1367,7 @@ module VBlank
           which = eval_value(node.which)
           return @sound.deliver(:song_in_list, [node.name, which], at_row: row_stamp(node)) unless node.this_frame
 
-          @sound.pick_up_all
-          start_song_here if @player.request_song_at(node.name, which)
+          @sound.play_here(@screen_frame) { start_song_here if @player.request_song_at(node.name, which) }
         end
 
         def start_song_here = @player.start_song_here(level: @vars.fetch(IR::Tunes::LEVEL, nil))
@@ -1376,8 +1376,7 @@ module VBlank
           which = eval_value(node.which)
           return @sound.deliver(:effect, [node.name, which], at_row: row_stamp(node)) unless node.this_frame
 
-          @sound.pick_up_all
-          @player.request_effect(node.name, which, this_frame: true)
+          @sound.play_here(@screen_frame) { @player.request_effect(node.name, which, this_frame: true) }
         end
 
         # The moment a request sent at a row (`sent_after_rows:`) is stamped with: that many screen lines
@@ -1519,16 +1518,18 @@ module VBlank
           # before it is heard too (Mixer#start).
           #
           # The sound program runs lazily, here, through every blank the pass spanned, with every request
-          # the pass sent stamped (SoundProgram). A program that never called `music_volume` has no
-          # level, rather than a level of 0.
+          # the pass sent stamped (SoundProgram), the music volume it left among them. A program that never
+          # called `music_volume` has no level, rather than a level of 0.
           level = @vars.fetch(IR::Tunes::LEVEL, nil)
-          # On the timer clock, the wakes inside a frame run before its blank's mix, so a recording keyed
-          # on one is heard from the slice the blank makes.
+          @sound.deliver(:level, [level]) unless level.nil?
           @sound.end_pass(@screen_frame, @screen_frame + took)
+          # On the timer clock, the wakes inside a frame run before its blank's mix, so a recording keyed
+          # on one is heard from the slice the blank makes. The game's own sound is in that slice too.
           (@screen_frame + 1..@screen_frame + took).each do |blank|
-            @sound.run_wakes_before(blank, level: level)
+            @sound.run_wakes_before(blank)
+            @sound.play_own_sound_before(blank)
             @mixer.mix
-            @sound.wake_at_blank(blank, level: level)
+            @sound.wake_at_blank(blank)
             @mixer.step_envelopes
             @sound.time_blank(blank)
             step_motor

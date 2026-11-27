@@ -98,11 +98,19 @@ module VBlank
             @requests = []   # what is stamped and the program has not yet picked up (SoundRequest)
             @sent = 0        # how many requests the game has sent, for their order
             @woken = 0       # how many of the timer's wakes have run
+            @level = nil     # the music volume the program last picked up, nil for a game that never sets one
+            @own = []        # the game's own sound the log holds from a pass not yet over, timed as it ends
             @timed = []      # every entry timed so far (PlacedSound)
           end
 
           # A request reached as the game runs, kept until a wake picks it up. +at_row+ is its moment for a
-          # request sent at a row, or nil for a plain one, stamped as its pass ends.
+          # request sent at a row, or nil for a plain one, stamped as its pass ends. The kinds:
+          #
+          # - :effect, :song, :song_in_list, :stop and :hold, which the Player takes (#pick_up);
+          # - :level, the music volume the pass left, which a wake plays the music at;
+          # - :own_sound, the game's own sound on a voice (a beep, a noise, a wave or its stop), given as the
+          #   log entry it makes and the voice it takes, or nil. The game writes the chip itself, so this is
+          #   played at its stamp whether or not a wake comes there (#play_own_sound_before).
           def deliver(kind, details, at_row: nil)
             sent = SentRequest.new(kind: kind, order: @sent += 1, details: details)
             return @plain << sent unless at_row
@@ -110,13 +118,19 @@ module VBlank
             @requests << SoundRequest.new(**sent.to_h, stamp: Stamp.new(moment: at_row, rank: ROW_RANK))
           end
 
-          # Every request kept so far, picked up here and now: for a request the game wants played where
-          # it asks (`this_frame: true`), after everything it asked before.
-          def pick_up_all
+          # A request the game wants played where it asks (`this_frame: true`), in the pass that started at
+          # blank +frame+: every request kept so far is picked up first, after the game's own sound the log
+          # holds already, and then the block plays the request. What it plays is timed at that blank, as
+          # part of its wake.
+          def play_here(frame)
+            @own.concat(@log.take_untimed)
             kept = (@plain + @requests).sort_by(&:order)
             @plain.clear
             @requests.clear
-            kept.each { |request| pick_up(request) }
+            here = Stamp.new(moment: @timeline.blank(frame), rank: ROW_RANK)
+            kept.each { |request| pick_up(request, at: here) }
+            yield
+            time_logged(here, Wake.blank(frame))
           end
 
           # The pass from blank +started+ to blank +ended+ is over: its plain requests and the game's own
@@ -125,29 +139,46 @@ module VBlank
             stamp = Stamp.new(moment: @timeline.blank(@timeline.plain_stamp_frame(started, ended)), rank: PASS_END_RANK)
             @requests.concat(@plain.map { |sent| SoundRequest.new(**sent.to_h, stamp: stamp) })
             @plain.clear
-            time_logged(stamp, nil)
+            time_logged(stamp, nil, @own + @log.take_untimed)
+            @own.clear
+          end
+
+          # The run stopped in the pass that started at blank +frame+, at a halt, a limit or a fault. Its
+          # requests are stamped as its end would stamp them, and the game's own sound it made is played: no
+          # wake comes after it.
+          def finish_run(frame)
+            end_pass(frame, frame + 1)
+            own, @requests = @requests.partition { |request| request.kind == :own_sound }
+            own.sort_by { |request| [request.stamp, request.order] }.each { |request| pick_up(request) }
           end
 
           # The timer clock's wakes before blank +frame+, each picking up what is stamped at or before it.
-          # +level+ is the music volume the pass left, or nil for a game that never sets one.
-          def run_wakes_before(frame, level:)
+          def run_wakes_before(frame)
             return unless @timeline.timer?
 
             last = @timeline.wakes_before(@timeline.blank(frame))
             while @woken < last
               stamp = Stamp.new(moment: @timeline.timer_wake(@woken += 1), rank: TIMER_WAKE_RANK)
               pick_up_before(stamp)
-              @player.timer_wake(level: level)
+              @player.timer_wake(level: @level)
               time_logged(stamp, Wake.timer(@woken))
             end
           end
 
+          # The game's own sound stamped before the wake at blank +frame+, played: before the blank's mix,
+          # which hears it, as it heard what the game played as the pass ran.
+          def play_own_sound_before(frame)
+            blank = Stamp.new(moment: @timeline.blank(frame), rank: BLANK_WAKE_RANK)
+            own, @requests = @requests.partition { |request| request.kind == :own_sound && request.stamp < blank }
+            own.sort_by { |request| [request.stamp, request.order] }.each { |request| pick_up(request) }
+          end
+
           # The blank clock's wake at blank +frame+, picking up what the pass ending there sent.
-          def wake_at_blank(frame, level:)
+          def wake_at_blank(frame)
             return if @timeline.timer?
 
             pick_up_before(Stamp.new(moment: @timeline.blank(frame), rank: BLANK_WAKE_RANK))
-            @player.blank_wake(level: level)
+            @player.blank_wake(level: @level)
           end
 
           # What the frame's steps at blank +frame+ logged that no timer wake did, the mix's and the shapes'
@@ -182,17 +213,19 @@ module VBlank
             end
           end
 
-          # The log's entries since the last timing, made at +stamp+ by +wake+ (nil for the game's own).
-          def time_logged(stamp, wake)
+          # +entries+, the log's since the last timing unless given, made at +stamp+ by +wake+ (nil for the
+          # game's own).
+          def time_logged(stamp, wake, entries = @log.take_untimed)
             sample = @timeline.sample(stamp.moment)
-            @log.take_untimed.each do |entry|
+            entries.each do |entry|
               @timed << PlacedSound.new(stamp: stamp, order: @timed.size,
                                         sound: TimedSound.new(moment: stamp.moment, wake: wake, sample: sample, entry: entry))
             end
           end
 
-          # Hand the Player a request as the game asked it.
-          def pick_up(request)
+          # Act on a request as the game asked it. The game's own sound is logged and timed at its stamp, or
+          # at +at+ where it is played early (#play_here).
+          def pick_up(request, at: request.stamp)
             details = request.details
             case request.kind
             when :effect then @player.request_effect(*details)
@@ -200,8 +233,18 @@ module VBlank
             when :song_in_list then @player.request_song_at(*details)
             when :stop then @player.stop
             when :hold then @player.hold(*details)
+            when :level then @level = details.first
+            when :own_sound then play_own_sound(*details, at)
             else raise ArgumentError, "No sound request is a #{request.kind.inspect}."
             end
+          end
+
+          # The game's own sound: +entry+ logged at +stamp+, and +channel+, the voice it takes, no longer
+          # moved by a song's note (Player#game_sound_on).
+          def play_own_sound(entry, channel, stamp)
+            @log << entry
+            @player.game_sound_on(channel) if channel
+            time_logged(stamp, nil)
           end
         end
       end

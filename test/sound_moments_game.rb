@@ -30,16 +30,18 @@ module SoundMomentsGame
   end
 
   # The game, built for +console+. On each pass of +stop_on+ the game stops the music, and on +silent_on+
-  # it sets the music volume to 0. A second effect, the bell, is the chime again under another name, asked
-  # for on +bell_on+ as the chime is.
+  # it sets the music volume to 0, and on each of +beep_on+ it beeps on the second square voice, which the
+  # tune leaves alone. A second effect, the bell, is the chime again under another name, asked for on
+  # +bell_on+ as the chime is.
   def self.program(console: :snes, driver: { interrupts_per_second: WAKES }, chime_on: {}, song_on: {}, chime: self.chime,
-                   stop_on: [], silent_on: nil, bell_on: {}, tune: self.tune)
+                   stop_on: [], silent_on: nil, bell_on: {}, beep_on: [], tune: self.tune)
     music = tune
     hit = chime
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: console))
     b.instance_eval do
       enable_sound
       sound_driver(**driver)
+      define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       effects = sound_effects :sfx, { chime: hit, bell: hit }
       tunes = songs :music, [music]
       count = var(:count, 0)
@@ -47,6 +49,7 @@ module SoundMomentsGame
         song_on.each { |pass, rows| tunes.play 0, sent_after_rows: rows if count == pass }
         stop_on.each { |pass| stop_music if count == pass }
         music_volume 0 if silent_on && count == silent_on
+        beep_on.each { |pass| beep :ping if count == pass }
         chime_on.each { |pass, rows| effects.play :chime, sent_after_rows: rows if count == pass }
         bell_on.each { |pass, rows| effects.play :bell, sent_after_rows: rows if count == pass }
         count.store! count + 1

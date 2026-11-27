@@ -2,14 +2,14 @@
 
 require "test_helper"
 
-# The interpreter's sound program on the blank clock: each sound event with the moment of the wake that
-# made it (Reference#timed_audio). A moment is master clock cycles from the start of pass 0, and an
-# Advance frame is 280,896 of them (Console::Description), so blank k is at k * 280,896.
-class TestSoundProgram < Minitest::Test
+# The games the sound program's tests on the blank clock play, shared with the interpreter's own tests of
+# passes that take several frames (test/interpreter/vblank/ir/backends/reference/test_slow_pass_sound.rb).
+module BlankClockSoundGames
   Wake = VBlank::IR::Backends::Reference::Wake
-
   Score = VBlank::Audio::Score
 
+  # A moment is master clock cycles from the start of pass 0, and an Advance frame is 280,896 of them
+  # (Console::Description), so blank k is at k * 280,896.
   FRAME = 280_896
 
   # A song of 60 ticks a second (tempo 150, 24 ticks a beat), one frame a tick: notes at ticks 0, 10 and
@@ -19,19 +19,25 @@ class TestSoundProgram < Minitest::Test
   private def chime = Score.new(plays_once: true, parts: [Score::Part.new(plays: :noise, notes: [Score::Note.new(at: 0, key: :A5)])])
 
   # The song named on the game loop's first pass, the chime asked for on its second. The pass that sets
-  # the game up comes before them, so the loop's first pass is the run's second.
-  private def game
+  # the game up comes before them, so the loop's first pass is the run's second. With +this_frame+ the
+  # song is named `this_frame: true`, and on the pass whose count is +halt_on+ the game beeps and halts.
+  private def game(this_frame: false, halt_on: nil)
     music = tune
     bell = chime
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
     b.instance_eval do
       enable_sound
+      define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       effects = sound_effects :sfx, { chime: bell }
       tunes = songs :music, [music]
       count = var(:count, 0)
       game_loop do
-        tunes.play 0 if count == 0
+        tunes.play 0, this_frame: this_frame if count == 0
         effects.play :chime if count == 1
+        if halt_on && count == halt_on
+          beep :ping
+          halt
+        end
         count.store! count + 1
         wait_vblank
       end
@@ -44,11 +50,19 @@ class TestSoundProgram < Minitest::Test
   private def notes_of(player, name)
     player.timed_audio.select { |timed| timed.entry[0] == :note && timed.entry[1] == name && timed.entry[2].positive? }
   end
+end
+
+# The interpreter's sound program on the blank clock: each sound event with the moment of the wake that
+# made it (Reference#timed_audio).
+class TestSoundProgram < Minitest::Test
+  include BlankClockSoundGames
+
+  def setup = skip_on_builds("the moment of each sound (timed_audio)")
 
   # The loop's first pass ends at blank 2, so the song starts on blank 2's wake: its notes at ticks 0,
   # 10, 20 are on blanks 2, 12 and 22. The chime asked in the next pass starts at blank 3.
   def test_a_plain_games_sound_is_all_on_blanks
-    player = Reference.new.run(game, frames: 30)
+    player = game_player.run(game, frames: 30)
     song = notes_of(player, :"music.0")
     effect = player.timed_audio.find { |timed| timed.entry == [:sound_effect, :"sfx.chime"] }
 
@@ -61,32 +75,21 @@ class TestSoundProgram < Minitest::Test
     assert_equal player.audio.size, player.timed_audio.size, "every entry of the log, each once"
   end
 
-  # Every pass set as 30 frames long, so the loop's first spans blanks 30 to 60. Every console's build
-  # hands a pass's plain requests over at the first blank after the pass starts, whatever it is doing
-  # then (Console::Description#sound_requests_wait_for_pass_end is false), so the song it names starts
-  # at blank 31 and its notes at ticks 10 and 20 fall on blanks 41 and 51, still inside the pass, each at
-  # its own blank. The chime the next pass asks for starts at blank 61.
-  def test_a_slow_passs_song_plays_on_at_each_blank_from_its_first
-    player = Reference.new.frames_each_pass { 30 }.run(game, frames: 4)
-    song = notes_of(player, :"music.0")
-    effect = player.timed_audio.find { |timed| timed.entry == [:sound_effect, :"sfx.chime"] }
-  
-    assert_equal [31, 41, 51].map { |k| [k * FRAME, Wake.blank(k)] }, song.map { |t| [t.moment, t.wake] }
-    assert_equal [61 * FRAME, Wake.blank(61)], [effect.moment, effect.wake]
+  # Named `this_frame: true` in the loop's first pass, which starts at blank 1, the song starts there, in
+  # that blank's wake: its first note is at blank 1. Its second, ten ticks on, is on blank 11.
+  def test_a_song_named_this_frame_is_timed_at_the_blank_its_pass_starts_at
+    player = game_player.run(game(this_frame: true), frames: 30)
+
+    assert_equal [[FRAME, Wake.blank(1)], [11 * FRAME, Wake.blank(11)]], notes_of(player, :"music.0").first(2).map { |t| [t.moment, t.wake] }
   end
-  
-  # On a console whose build waits for the pass's end, the song starts at that end, blank 60, and its
-  # notes fall on blanks 70 and 80, inside the next pass. The chime that pass asks for starts at its end,
-  # blank 90.
-  def test_a_slow_passs_request_waits_for_its_end_where_the_console_waits
-    program = game
-    waits = program.described_console.with(sound_requests_wait_for_pass_end: true)
-    program.define_singleton_method(:described_console) { waits }
-    player = Reference.new.frames_each_pass { 30 }.run(program, frames: 4)
-    song = notes_of(player, :"music.0")
-    effect = player.timed_audio.find { |timed| timed.entry == [:sound_effect, :"sfx.chime"] }
-  
-    assert_equal [60, 70, 80].map { |k| [k * FRAME, Wake.blank(k)] }, song.map { |t| [t.moment, t.wake] }
-    assert_equal [90 * FRAME, Wake.blank(90)], [effect.moment, effect.wake]
+
+  # The pass whose count is 2 spans blanks 3 to 4. It beeps and halts, and the beep is the game's own
+  # sound of that pass, stamped at its end, blank 4, with no wake.
+  def test_a_halting_passs_own_sound_is_timed_at_its_end
+    player = game_player.run(game(halt_on: 2), frames: 30)
+    beep = player.timed_audio.find { |timed| timed.entry.first == :beep }
+
+    refute_nil beep, "the beep is timed"
+    assert_equal [4 * FRAME, nil], [beep.moment, beep.wake]
   end
 end
