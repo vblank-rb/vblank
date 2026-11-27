@@ -37,13 +37,14 @@ module VBlank
     #
     # ### Whole numbers, for a runtime
     #
-    # #wake_clock gives the three numbers a runtime keeps the timer with in whole numbers: a wake, a
-    # frame and a line, each times the wake's denominator. A runtime keeps the next wake's distance
-    # past the current frame's blank in those units, adds a wake each wake and takes off a frame each
-    # frame: no division, no rounding, and no drift.
+    # #wake_clock gives the numbers a runtime keeps the timer with in whole numbers: a wake, a frame, a
+    # line and the first wake, each times one unit, the smallest that makes every one of them whole. A
+    # runtime keeps the next wake's distance past the current frame's blank in those units, adds a wake
+    # each wake and takes off a frame each frame: no division, no rounding, and no drift.
     class SoundTimeline
-      # The timer clock in whole numbers: every length times +unit+, the wake period's denominator.
-      WakeClock = Data.define(:unit, :wake, :frame, :line)
+      # The timer clock in whole numbers: every length times +unit+, the smallest number that makes the
+      # wake period and the first wake whole. +first+ is the first wake's moment.
+      WakeClock = Data.define(:unit, :wake, :frame, :line, :first)
 
       # The timeline of +program+'s sound on +console+: the timer its driver names, or the blank clock.
       def self.of(program, console = program.described_console)
@@ -108,9 +109,10 @@ module VBlank
       # The timer clock in whole numbers (WakeClock), for a runtime that counts it.
       def wake_clock
         period = wake_period
-        unit = period.denominator
+        first = Rational(first_wake)
+        unit = period.denominator.lcm(first.denominator)
         WakeClock.new(unit: unit, wake: (period * unit).to_i, frame: @console.cycles_a_frame * unit,
-                      line: @console.cycles_a_line && (@console.cycles_a_line * unit))
+                      line: @console.cycles_a_line && (@console.cycles_a_line * unit), first: (first * unit).to_i)
       end
     end
   end

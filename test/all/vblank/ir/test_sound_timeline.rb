@@ -80,11 +80,19 @@ class TestSoundTimeline < Minitest::Test
   end
 
   # In units of an 89th of a cycle: a wake is 22,909,088, a frame 357,366 * 89 = 31,805,574, and a
-  # line 1,364 * 89 = 121,396.
+  # line 1,364 * 89 = 121,396. The first wake, a wake after blank 1, is 31,805,574 + 22,909,088 = 54,714,662.
   def test_the_wake_clock_is_whole_numbers
     clock = snes_timer.wake_clock
 
-    assert_equal Timeline::WakeClock.new(unit: 89, wake: 22_909_088, frame: 31_805_574, line: 121_396), clock
+    assert_equal Timeline::WakeClock.new(unit: 89, wake: 22_909_088, frame: 31_805_574, line: 121_396, first: 54_714_662), clock
+  end
+
+  # A first wake a third of a cycle in, at a wake of 100 a second on the Advance (167,772.16 cycles,
+  # 4,194,304/25): the unit is 75, the smallest both are whole in. A wake is 12,582,912 and the first 25.
+  def test_the_wake_clock_unit_makes_the_first_wake_whole
+    timeline = Timeline.new(console: ADVANCE, wakes_a_second: 100, first_wake_at: Rational(1, 3 * 16_777_216))
+
+    assert_equal Timeline::WakeClock.new(unit: 75, wake: 12_582_912, frame: 21_067_200, line: nil, first: 25), timeline.wake_clock
   end
 
   def test_a_game_naming_no_timer_is_on_the_blank_clock
