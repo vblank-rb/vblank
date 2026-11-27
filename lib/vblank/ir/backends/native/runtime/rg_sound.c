@@ -699,13 +699,13 @@ void rg_sound_frame(void) {
 
 /* Something is played at once (`this_frame: true`): the game's own sound so far is played first, and
  * what follows is made at the blank that started the pass (Reference::SoundProgram#play_here). */
-void rg_sound_play_here_begins(void) {
+void rg_sound_play_own_for_here(void) {
   sound_log_at(AT_HERE_OWN, sound_blank);
   play_own_sounds();
   sound_log_at(AT_HERE, sound_blank);
 }
 
-void rg_sound_play_here_ends(void) { sound_log_at(AT_OWN, sound_blank + 1); }
+void rg_sound_log_at_pass_end(void) { sound_log_at(AT_OWN, sound_blank + 1); }
 
 /* The run stops in a pass, at a halt or the frames it was asked for: the game's own sound it made is
  * played, as its end would play it (Reference::SoundProgram#finish_run). */

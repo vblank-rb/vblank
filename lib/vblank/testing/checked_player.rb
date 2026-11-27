@@ -51,7 +51,7 @@ module VBlank
       def self.refuse_unbuildable!(program, cartridge: false)
         return unless checked?(program)
 
-        checks = IR::Guardrails.default_checks + (cartridge ? IR::Guardrails::CARTRIDGE_CHECKS : [])
+        checks = IR::Guardrails.program_checks_for_build(cartridge: cartridge)
         IR::ProgramChecks.findings_for!(program, checks: checks).raise_on_error!
       end
 
