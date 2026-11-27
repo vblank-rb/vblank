@@ -142,6 +142,20 @@ class TestSoundDriverMoments < Minitest::Test
     assert_equal [36], wakes_of(stopped, :"sfx.chime")
   end
 
+  # An effect waiting for its tick is its group's one. The song at 25 ticks a second (12 a beat) adds a
+  # quarter of a tick a wake: started on wake 2, it first comes round on wake 5. The chime pass 0 asks for
+  # is picked up on wake 2 and waits; the bell pass 1 asks for (stamped at blank 3, 842,688) is picked up on
+  # wake 4 (951,984.6), cuts the waiting chime off, and alone starts on wake 5.
+  def test_an_effect_waiting_for_its_tick_is_cut_off_by_its_group
+    driver = ADVANCE_DRIVER.merge(effects_start: :on_next_tick)
+    program = SoundMomentsGame.program(console: :gba, driver: driver, tune: SoundMomentsGame.tune(ticks_per_beat: 12),
+                                       chime: SoundMomentsGame.chime(group: :voice), song_on: { 0 => nil },
+                                       chime_on: { 0 => nil }, bell_on: { 1 => nil })
+    player = Reference.new.run(program, frames: 10)
+
+    assert_equal [[:"sfx.bell", [:timer, 5]]], effects_started(player)
+  end
+
   # While the music is silent (`music_volume 0`) a driver with `silent_music_stops_ticks` adds nothing to its
   # counts: the song set silent in pass 0 never ticks, and a chime keyed on a tick never starts. The same
   # game with the music heard keys the chime on wake 3, the song's first tick.
