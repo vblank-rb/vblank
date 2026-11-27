@@ -45,6 +45,45 @@ module VBlank
             # the sound unit.
             def self.sounds?(program) = program.walk.any? { |node| STATEMENT_KINDS.include?(node.kind) }
 
+            # Whether +program+'s songs play from the program on the sound unit (Runtime::SoundProgram),
+            # where the console's own games played theirs, rather than from the console's processor
+            # (Runtime::Music). That program is built up a kind of sound at a time, so for now a game
+            # plays on it only where it covers every sound the game makes; any other game keeps the
+            # console's player until the sound unit's covers it too, and the console's is removed.
+            #
+            # Covered now: songs of square parts, at most two (DSPWrites::SQUARE_VOICES), each note a
+            # pitch and a volume and nothing more, that come round at their end, started with
+            # `play_song` at the end of the pass and stopped with `stop_music`; and `enable_sound`.
+            def self.sound_program?(program)
+              nodes = program.walk.to_a
+              return false unless nodes.any? { |node| node.kind == :play_song }
+
+              nodes.all? do |node|
+                case node.kind
+                when :enable_sound, :stop_music then true
+                when :play_song then !node.sent_after_rows && !node.this_frame
+                when :song then plain_square_song?(node)
+                when :sample, :define_sound then false
+                else !STATEMENT_KINDS.include?(node.kind)
+                end
+              end && !SNES::Music.follows_level?(program)
+            end
+
+            # The song settings the sound unit's program plays as the interpreter does (#sound_program?).
+            PLAIN_SONG_SETTINGS = %i[name voices total_frames loop_frame low_notes_intended].freeze
+
+            # A song of #sound_program?'s kind: square parts, plain notes, nothing set but its frames.
+            def self.plain_square_song?(song)
+              return false unless (song.attrs.compact.keys - PLAIN_SONG_SETTINGS).empty?
+              return false if song.voices.size > DSPWrites::SQUARE_VOICES.size
+
+              song.voices.all? do |part|
+                IR::Tunes.part_kind(part) == :square &&
+                  [part.fade, part.slide, part.vibrato, part.pan, part.duties, part.chip_envelope, part.from_file].all?(&:nil?) &&
+                  part.events.all? { |event| event.drop(VBlank::Audio::Music::Part::FADE_SLOT).compact.empty? && event[2].nil? && event[4].nil? }
+              end
+            end
+
             # Whether +program+ plays songs, and so carries their player (Runtime::Music).
             def self.songs?(program) = program.walk.any? { |node| %i[song play_song stop_music hold_music play_from_list play_sound_effect].include?(node.kind) }
 
@@ -165,6 +204,10 @@ module VBlank
             # The wave voice's waveforms this game plays, each at the loudness it plays it, in the
             # order they are recorded beside the sound program (Samples::FIRST_WAVE on).
             def sound_waves = @sound_waves.dup
+
+            # The game's songs as the sound unit's own program reads them (CompactSongs), for a game whose
+            # songs play there (Sound.sound_program?); nil for any other.
+            def compact_songs = (CompactSongs.of(@program) if Sound.sound_program?(@program))
 
             # What the DSP writes for this game's sound-log entries are worked out with.
             def sound_voicing = DSPWrites::Voicing.new(waves: @sound_waves, parts: @music.parts, effects: @music.effect_names)
