@@ -7,6 +7,7 @@ require_relative "reference/framebuffer"
 require_relative "reference/list_value"
 require_relative "reference/mixer"
 require_relative "reference/player"
+require_relative "reference/sound_program"
 require_relative "reference/reading_back"
 require_relative "reference/save_writing"
 require_relative "reference/sprite_blocks"
@@ -184,6 +185,11 @@ module VBlank
         # Which song is playing, by its name, or nil for none (Player#playing). A song the pass
         # named is playing from the next frame boundary, as the player takes it up there.
         def music_playing = @player.playing
+
+        # Every entry of #audio the sound program has timed, each a TimedSound with the moment of the
+        # wake that made it, in moment order (SoundProgram#timed): what a build's sound is held to
+        # sample by sample. The game's own sound in a pass not yet over is not in it yet.
+        def timed_audio = @sound ? @sound.timed : []
 
         # +save+ is the cartridge's save memory (an IR::SaveImage) — it outlives the
         # interpreter, so passing the same one to two Reference.new(...).run calls models
@@ -685,6 +691,7 @@ module VBlank
         # written, since it is its timer's from power-on (see Nodes::OnTimer.of).
         def collect_definitions(node)
           @timer_handlers = Nodes::OnTimer.of(node)
+          @sound = SoundProgram.new(player: @player, log: @audio, timeline: IR::SoundTimeline.of(node, @console))
           @player.effect_clock_step = @effect_clock_step = IR::Tunes.effect_clock_step(node, @console)
           @player.effect_tempo_step = IR::Tunes.effect_tempo_step(node)
           @player.set_effect_tempo_counting(at_song_start: IR::Tunes.effect_count_at_song_start(node),
@@ -1347,41 +1354,48 @@ module VBlank
           @player.game_sound_on(Player::WAVE_CHANNEL)
         end
 
+        # Names the tune; the sound program picks it up at the wake after its stamp (SoundProgram), or
+        # here when the game set `this_frame: true`.
         def exec_play_song(node)
-          # Names the tune; the player takes it up at the next frame (see Player#advance), or
-          # here when the game set `this_frame: true`.
-          return @player.request_song_at_row(node.name, row_share(node.sent_after_rows)) if node.sent_after_rows
+          return @sound.deliver(:song_at_row, [node.name, row_share(node.sent_after_rows)]) if node.sent_after_rows
+          return @sound.deliver(:song, [node.name]) unless node.this_frame
 
+          @sound.pick_up_all
           @player.request_song(node.name)
-          start_song_here if node.this_frame
+          start_song_here
         end
 
+        # The number is worked out here and handed over: which song a game picks can be an
+        # expression, and evaluating one is the interpreter's business, not the player's.
         def exec_play_from_list(node)
-          # The number is worked out here and handed over: which song a game picks can be an
-          # expression, and evaluating one is the interpreter's business, not the player's.
-          return @player.request_song_at_row_in_list(node.name, eval_value(node.which), row_share(node.sent_after_rows)) if node.sent_after_rows
+          which = eval_value(node.which)
+          return @sound.deliver(:song_at_row_in_list, [node.name, which, row_share(node.sent_after_rows)]) if node.sent_after_rows
+          return @sound.deliver(:song_in_list, [node.name, which]) unless node.this_frame
 
-          named = @player.request_song_at(node.name, eval_value(node.which))
-          start_song_here if named && node.this_frame
+          @sound.pick_up_all
+          start_song_here if @player.request_song_at(node.name, which)
         end
 
         def start_song_here = @player.start_song_here(level: @vars.fetch(IR::Tunes::LEVEL, nil))
 
         def exec_play_sound_effect(node)
-          return @player.request_effect_at_row(node.name, eval_value(node.which), row_share(node.sent_after_rows)) if node.sent_after_rows
+          which = eval_value(node.which)
+          return @sound.deliver(:effect_at_row, [node.name, which, row_share(node.sent_after_rows)]) if node.sent_after_rows
+          return @sound.deliver(:effect, [node.name, which]) unless node.this_frame
 
-          @player.request_effect(node.name, eval_value(node.which), this_frame: node.this_frame)
+          @sound.pick_up_all
+          @player.request_effect(node.name, which, this_frame: true)
         end
 
         # How far into the frame a request at +rows+ is, in the driver's wakes (IR::Tunes.row_share).
         def row_share(rows) = IR::Tunes.row_share(rows, @effect_clock_step || 0, @console)
 
         def exec_stop_music(node)
-          @player.stop
+          @sound.deliver(:stop, [])
         end
 
         def exec_hold_music(node)
-          @player.hold(node.held)
+          @sound.deliver(:hold, [node.held])
         end
 
         def exec_play_sample(node)
@@ -1509,11 +1523,17 @@ module VBlank
           # climbed before it is heard (see GBA::Mixer#emit_envelope_step) — and a sound the game
           # starts with a shape takes its shape's first step as it is played, so it has climbed
           # before it is heard too (Mixer#start).
-          took.times do
+          #
+          # The sound program runs lazily, here, through every blank the pass spanned, with every request
+          # the pass sent stamped (SoundProgram). A program that never called `music_volume` has no
+          # level, rather than a level of 0.
+          level = @vars.fetch(IR::Tunes::LEVEL, nil)
+          @sound.end_pass(@screen_frame + took)
+          (@screen_frame + 1..@screen_frame + took).each do |blank|
             @mixer.mix
-            # A program that never called `music_volume` has no level, rather than a level of 0.
-            @player.advance(level: @vars.fetch(IR::Tunes::LEVEL, nil))
+            @sound.run_to_blank(blank, level: level)
             @mixer.step_envelopes
+            @sound.time_blank(blank)
             step_motor
           end
           read_buttons(took)
