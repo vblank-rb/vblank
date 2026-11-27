@@ -3,13 +3,13 @@
 require "test_helper"
 require "tmpdir"
 
-# A sound effect on a timer, on the Advance's own cartridge: the frames its notes start on, read
-# from the first square voice's volume in the emulator, held to the interpreter's. What every run
-# plays is in test/all/vblank/builder/test_sound_effect_on_timer.rb.
+# A sound effect on the sound driver's timer, on the Advance's own cartridge: the frames its notes
+# start on, read from the first square voice's volume in the emulator, held to the interpreter's. What
+# every run plays is in test/all/vblank/builder/test_sound_driver_timer.rb.
 class TestSoundEffectOnTimerCartridge < Minitest::Test
   # No build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
   # interpreter's sound program does (test/interpreter/vblank/builder/test_sound_driver_moments.rb).
-  def setup = skip_on_every_build("sound on the sound driver's timer")
+  def setup = skip_on_lowering(:gba, "sound on the sound driver's timer")
 
   Score = VBlank::Audio::Score
   Part = Score::Part
@@ -20,18 +20,21 @@ class TestSoundEffectOnTimerCartridge < Minitest::Test
   VOLUMES = [15, 13, 11, 9, 7].freeze
 
   # Five strikes three and two ticks apart, each at a volume of its own so the voice says which it
-  # is on: at 50 ticks a second by default, asked for on the pass counted +asked_on+.
+  # is on: at 50 ticks a second by default, asked for on the pass counted +asked_on+. The sound driver
+  # wakes +interrupts+ times a second, or by default twice as often as the effect ticks; +counts+ are
+  # the driver's other settings (Audio::SoundDriver).
   private def program(tempo: 125, ticks_per_beat: 24, asked_on: 7, interrupts: nil, song_on: nil, song_now: false, **counts)
     notes = VOLUMES.zip([0, 3, 5, 8, 10]).map { |volume, at| Note.new(at: at, key: :A5, volume: volume) }
-    effect = Score.new(tempo: tempo, ticks_per_beat: ticks_per_beat, length: 20, plays_once: true, on_timer: true,
-                       interrupts_per_second: interrupts, **counts, parts: [Part.new(notes: notes)])
+    effect = Score.new(tempo: tempo, ticks_per_beat: ticks_per_beat, length: 20, plays_once: true, parts: [Part.new(notes: notes)])
     tune = Score.new(tempo: 150, length: 96, parts: [Part.new(plays: :noise, notes: [Note.new(at: 0, key: :C4)])])
+    wakes = interrupts || (2 * effect.tick_rate)
     b = Builder.new
     # Nothing to paint as it sets up, so its first pass takes one frame on the cartridge as on the
     # interpreter, and the timer, which counts from power-on, is at the same place on both.
     b.instance_eval do
       screen :bitmap
       enable_sound
+      sound_driver interrupts_per_second: wakes, **counts
       list = sound_effects :sfx, { chime: effect }
       tunes = songs(:music, [tune]) if song_on
       count = var(:count, 0)
@@ -106,14 +109,17 @@ class TestSoundEffectOnTimerCartridge < Minitest::Test
   end
 
   # At 240 ticks a second a frame holds four or five ticks, and two notes can fall in one: the voice
-  # is left at the second, as on the interpreter.
+  # is left at the second, as on the interpreter. The driver wakes 477 times a second, not twice the
+  # ticks: a frame plays eight wakes at most (Guardrails::Checks::EffectTimerTooFast), and 477 is the
+  # most whole wakes a second that keeps the Advance's frames to eight.
   def test_a_timer_faster_than_the_frames_leaves_the_voice_where_the_interpreter_does
-    game = program(tempo: 150, ticks_per_beat: 96)
+    game = program(tempo: 150, ticks_per_beat: 96, interrupts: 477)
     heard = changes(interpreter_volumes(game))
 
     assert_operator heard.size, :<, VOLUMES.size - 1, "two notes share a frame"
     assert_equal heard, changes(cartridge_volumes(game))
   end
+
   # On a driver's own interrupt, 83 and a third a second, a frame holds one or two interrupts and a
   # tick falls on some of them: the notes are as many frames apart as on the interpreter wherever the
   # effect is asked for.
@@ -127,21 +133,8 @@ class TestSoundEffectOnTimerCartridge < Minitest::Test
     end
   end
 
-  # An effect that ticks on every one of the driver's interrupts (its tick rate is the interrupt's): one
-  # tick on each, the beats as many frames apart as on the interpreter.
-  def test_an_effect_ticking_on_every_interrupt_is_as_many_frames_apart_as_on_the_interpreter
-    interrupts = Rational(8000, 0x60)
-    [5, 6, 7, 8].each do |asked_on|
-      game = program(asked_on: asked_on, interrupts: interrupts, tempo: interrupts * 60, ticks_per_beat: 1)
-      heard = changes(interpreter_volumes(game))
-
-      assert_equal 4, heard.size, "asked on #{asked_on}"
-      assert_equal heard, changes(cartridge_volumes(game)), "asked on #{asked_on}"
-    end
-  end
-
-  # Where a tune's start sets the tempo count, or the tune's own tempo counting it, moves the beats;
-  # the cartridge's follow the interpreter's.
+  # Where a tune's start sets the tempo count (`tick_count_at_song_start:`), or the tune's own tempo
+  # counting it (`effects_tempo: :song`), moves the beats; the cartridge's follow the interpreter's.
   COUNTED_ASKS = [5, 6].freeze # Passes the effect is asked on, a frame apart
 
   # A tune started where the game asks (`this_frame: true`) sets the count as one taken up at the
@@ -157,8 +150,8 @@ class TestSoundEffectOnTimerCartridge < Minitest::Test
   end
 
   def test_the_tick_count_moves_the_beats_as_on_the_interpreter
-    { { tick_count_at_song_start: 255/256r } => 3, { on_tune_tempo: true } => 3,
-      { on_tune_tempo: true, tick_count_at_song_start: 255/256r } => 3 }.each do |counts, song_on|
+    { { tick_count_at_song_start: 255/256r } => 3, { effects_tempo: :song } => 3,
+      { effects_tempo: :song, tick_count_at_song_start: 255/256r } => 3 }.each do |counts, song_on|
       COUNTED_ASKS.each do |asked_on|
         game = program(asked_on: asked_on, interrupts: Rational(8000, 0x60), song_on: song_on, **counts)
         heard = changes(interpreter_volumes(game))

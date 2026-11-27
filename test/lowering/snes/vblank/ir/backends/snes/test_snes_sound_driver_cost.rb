@@ -15,7 +15,7 @@ require "stringio"
 class TestSNESSoundDriverCost < Minitest::Test
   # No build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
   # interpreter's sound program does (test/interpreter/vblank/builder/test_sound_driver_moments.rb).
-  def setup = skip_on_every_build("sound on the sound driver's timer")
+  def setup = skip_on_snes("sound on the sound driver's timer")
 
   Score = VBlank::Audio::Score
 

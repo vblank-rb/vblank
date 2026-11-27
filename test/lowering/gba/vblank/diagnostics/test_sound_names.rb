@@ -9,15 +9,16 @@ class TestSoundNames < Minitest::Test
 
   private def console = :gba
 
-  # A game whose effects are on a timer of their own plays them only on its ticks, several in one
+  # A game whose effects are on its sound driver's timer plays them only on its ticks, several in one
   # frame at times; an effect still starts on one frame and is named on it. At 300 beats a minute
-  # and 24 ticks a beat, the timer ticks twice a frame.
+  # and 24 ticks a beat, the effects tick twice a frame, on a driver that wakes 240 times a second.
   def test_effects_on_a_timer_are_named_on_the_frame_the_interpreter_names
-    skip_on_every_build("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
-    blip = Score.new(tempo: 300, on_timer: true, parts: [Part.new(notes: [Note.new(at: 0, key: :C5)])], length: 6)
+    skip_on_lowering(:gba, "sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
+    blip = Score.new(tempo: 300, parts: [Part.new(notes: [Note.new(at: 0, key: :C5)])], length: 6)
     built = VBlank.build("TIMEDNAMES", console: :gba, out: nil, err: nil) do
       screen :bitmap
       enable_sound
+      sound_driver interrupts_per_second: 240
       sfx = sound_effects :sfx, { blip: blip }
       pass = 0
       game_loop do

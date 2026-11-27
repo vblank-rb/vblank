@@ -16,7 +16,7 @@ require "test_helper"
 class TestSoundEffectOnTimerOnTheSuperNintendo < Minitest::Test
   # No build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
   # interpreter's sound program does (test/interpreter/vblank/builder/test_sound_driver_moments.rb).
-  def setup = skip_on_every_build("sound on the sound driver's timer")
+  def setup = skip_on_builds("sound on the sound driver's timer")
 
   Score = VBlank::Audio::Score
 
@@ -31,12 +31,12 @@ class TestSoundEffectOnTimerOnTheSuperNintendo < Minitest::Test
 
   private def game
     notes = NOTE_TICKS.each_with_index.map { |at, n| Score::Note.new(at: at, key: n.even? ? :A5 : :E5) }
-    effect = Score.new(tempo: 125, ticks_per_beat: 24, length: 20, plays_once: true, on_timer: true,
-                       interrupts_per_second: NOMINAL, parts: [Score::Part.new(notes: notes)])
+    effect = Score.new(tempo: 125, ticks_per_beat: 24, length: 20, plays_once: true, parts: [Score::Part.new(notes: notes)])
     b = Builder.new
     b.instance_eval do
       screen :bitmap
       enable_sound
+      sound_driver interrupts_per_second: NOMINAL
       list = sound_effects :sfx, { chime: effect }
       count = var(:count, 0)
       game_loop do

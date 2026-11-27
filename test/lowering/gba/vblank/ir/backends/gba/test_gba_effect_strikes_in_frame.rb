@@ -3,7 +3,7 @@
 require "test_helper"
 require "effect_strikes_heard"
 
-# A sound effect on a timer, struck inside the frame on the Advance (GBA::EffectStrikes). Its notes
+# A sound effect on the sound driver's timer, struck inside the frame on the Advance (GBA::EffectStrikes). Its notes
 # are as far apart in time as their ticks, not rounded to the frames they fall in: a tick of 50 a
 # second is a frame and a fifth, so notes three ticks apart are 60 milliseconds apart, where frames
 # would put them three or four frames apart, 50 or 67. Each note's register writes wait on a list
@@ -19,7 +19,7 @@ require "effect_strikes_heard"
 class TestGBAEffectStrikesInFrame < Minitest::Test
   # No build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
   # interpreter's sound program does (test/interpreter/vblank/builder/test_sound_driver_moments.rb).
-  def setup = skip_on_every_build("sound on the sound driver's timer")
+  def setup = skip_on_lowering(:gba, "sound on the sound driver's timer")
 
   include EffectStrikesHeard
 
@@ -43,12 +43,16 @@ class TestGBAEffectStrikesInFrame < Minitest::Test
   # With +work+ each pass of the game counts that high first. The effect plays on pass +played_on+.
   # +timers+ named timers the game counts with, which take the hardware's every timer at 2.
   # +recordings+ silent recordings looping from the second pass, which the mix works through.
+  # The sound driver wakes twice as often as the effect ticks, or 477 times a second where that is more
+  # than a frame can play (EffectStrikesHeard#driver_wakes).
   private def game(rate:, apart:, lasting:, notes: 5, work: 0, timers: 0, recordings: 0)
     struck = (0...notes).map { |n| Note.new(at: n * apart, key: :E5, length: lasting) }
-    effect = Score.new(tempo: rate, ticks_per_beat: 60, length: notes * apart, plays_once: true, on_timer: true,
+    effect = Score.new(tempo: rate, ticks_per_beat: 60, length: notes * apart, plays_once: true,
                        parts: [Part.new(notes: struck)])
+    wakes = driver_wakes(:gba, rate)
     VBlank.build("STRIKES", console: :gba, out: nil, err: nil) do
       enable_sound
+      sound_driver interrupts_per_second: wakes
       sfx = sound_effects :sfx, { chime: effect }
       pass = var :pass, 0
       busy = var :busy, 0
@@ -109,6 +113,8 @@ class TestGBAEffectStrikesInFrame < Minitest::Test
   # Four ticks a frame: each note falls on whichever of its frame's ticks it does, two and a half
   # frames apart, so each is heard alone: the emulator's speaker takes some 20 milliseconds to
   # settle once a rest switches the voice off.
+  # NEAR_SECONDS here is the old model's, a timer at the tick rate; the Advance's slice works it out again
+  # for ticks falling on wakes of 477 a second.
   def test_notes_on_later_ticks_of_a_frame_are_struck_at_their_own_ticks
     assert_struck_apart(rate: 240, apart: 10, lasting: 3)
   end
@@ -146,10 +152,10 @@ class TestGBAEffectStrikesInFrame < Minitest::Test
   FIRST = Note.new(at: 0, key: :E5, length: 3, volume: 15)
 
   private def writes_of_notes(*notes)
-    effect = Score.new(tempo: 50, ticks_per_beat: 60, length: 12, plays_once: true, on_timer: true,
-                       parts: [Part.new(notes: notes)])
+    effect = Score.new(tempo: 50, ticks_per_beat: 60, length: 12, plays_once: true, parts: [Part.new(notes: notes)])
     cartridge = VBlank.build("STRIKES", console: :gba, out: nil, err: nil) do
       enable_sound
+      sound_driver interrupts_per_second: 100
       sfx = sound_effects :sfx, { chime: effect }
       pass = var :pass, 0
       game_loop do
@@ -197,16 +203,17 @@ class TestGBAEffectStrikesInFrame < Minitest::Test
 
   # SOUNDCNT_L at each frame's end, from the frame after the effect starts. With +song+ a tune's
   # second square part plays from the right on every frame in place of the beep, its note set at the
-  # frame's end by the player.
+  # frame's end by the player. +on_timer+ puts the effect on a sound driver waking 100 times a second.
   private def speaker_switches(on_timer:, song: false)
     notes = ->(key) { (0...8).map { |n| Note.new(at: n * 3, key: key, length: 1, volume: 15) } }
-    effect = Score.new(tempo: 50, ticks_per_beat: 60, length: 24, plays_once: true, on_timer: on_timer,
+    effect = Score.new(tempo: 50, ticks_per_beat: 60, length: 24, plays_once: true,
                        parts: [Part.new(pan: :left, notes: notes.call(:E5)), Part.new(pan: :left, notes: notes.call(:A5))])
     tune = Score.new(tempo: 900, ticks_per_beat: 1, priority: 255,
                      parts: [Part.new(notes: [Note.new(at: 0, key: :C4, length: 1, volume: 2)]),
                              Part.new(pan: :right, notes: [Note.new(at: 0, key: :G4, length: 1, volume: 2)])])
     cartridge = VBlank.build("STRIKES", console: :gba, out: nil, err: nil) do
       enable_sound
+      sound_driver interrupts_per_second: 100 if on_timer
       define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
       music = (songs :music, [tune] if song)
       sfx = sound_effects :sfx, { chime: effect }

@@ -3,7 +3,7 @@
 require "test_helper"
 require "effect_strikes_heard"
 
-# A sound effect on a timer, struck inside the frame on the Genesis (Runtime::Strikes). Its notes are
+# A sound effect on the sound driver's timer, struck inside the frame on the Genesis (Runtime::Strikes). Its notes are
 # as far apart in time as their ticks, not rounded to the frames they fall in: a tick of 50 a second
 # is a frame and a fifth, so notes three ticks apart are 60 milliseconds apart, where frames would put
 # them three or four frames apart, 50 or 67. Each note's chip writes wait on a list for their line of
@@ -15,7 +15,7 @@ require "effect_strikes_heard"
 class TestGenesisEffectStrikesInFrame < Minitest::Test
   # No build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
   # interpreter's sound program does (test/interpreter/vblank/builder/test_sound_driver_moments.rb).
-  def setup = skip_on_every_build("sound on the sound driver's timer")
+  def setup = skip_on_genesis("sound on the sound driver's timer")
 
   include EffectStrikesHeard
 
@@ -44,15 +44,19 @@ class TestGenesisEffectStrikesInFrame < Minitest::Test
   # first. The effect plays on pass +played_on+. With +recording+ a silent recording loops from the
   # second pass, so the sound processor holds the FM chip.
   # With +lead_in+ a first note comes two notes' time before the rest, to be left out of what is measured.
+  # The sound driver wakes twice as often as the effect ticks, or 479 times a second where that is more
+  # than a frame can play (EffectStrikesHeard#driver_wakes).
   private def game_code(rate:, apart:, lasting:, notes: NOTES, work: 0, recording: false, plays: nil, played_on: PLAYED_ON, work_on: nil,
                         lead_in: false)
     first = lead_in ? apart * 2 : 0
     struck = (0...notes).map { |n| Note.new(at: first + (n * apart), key: :E5, length: lasting) }
     struck.unshift(Note.new(at: 0, key: :E5, length: lasting)) if lead_in
-    effect = Score.new(tempo: rate, ticks_per_beat: 60, length: first + (notes * apart), plays_once: true, on_timer: true,
+    effect = Score.new(tempo: rate, ticks_per_beat: 60, length: first + (notes * apart), plays_once: true,
                        parts: [Part.new(plays: plays, notes: struck)])
+    wakes = driver_wakes(:genesis, rate)
     proc do
       enable_sound
+      sound_driver interrupts_per_second: wakes
       sfx = sound_effects :sfx, { chime: effect }
       pass = var :pass, 0
       busy = var :busy, 0
@@ -124,6 +128,8 @@ class TestGenesisEffectStrikesInFrame < Minitest::Test
 
   # Four ticks a frame: each note falls on whichever of its frame's ticks it does, two and a half
   # frames apart, so each is heard alone.
+  # NEAR_SPREAD_SECONDS here is the old model's, a timer at the tick rate; the Genesis's slice works it out
+  # again for ticks falling on wakes of 479 a second.
   def test_notes_on_later_ticks_of_a_frame_are_struck_at_their_own_ticks
     assert_struck_apart(rate: 240, apart: 10, lasting: 3)
   end
@@ -159,10 +165,10 @@ class TestGenesisEffectStrikesInFrame < Minitest::Test
   FIRST = Note.new(at: 0, key: :E5, length: 3, volume: 15)
 
   private def samples_of_notes(*notes)
-    effect = Score.new(tempo: 50, ticks_per_beat: 60, length: 12, plays_once: true, on_timer: true,
-                       parts: [Part.new(notes: notes)])
+    effect = Score.new(tempo: 50, ticks_per_beat: 60, length: 12, plays_once: true, parts: [Part.new(notes: notes)])
     cartridge = VBlank.build("STRIKES", console: :genesis, out: nil, err: nil) do
       enable_sound
+      sound_driver interrupts_per_second: 100
       sfx = sound_effects :sfx, { chime: effect }
       pass = var :pass, 0
       game_loop do
