@@ -8,7 +8,7 @@ require "all/vblank/ir/backends/reference/test_sound_program"
 class TestSlowPassSound < Minitest::Test
   include BlankClockSoundGames
 
-  # Every pass set as 30 frames long, so the loop's first spans blanks 30 to 60. Every console's build
+  # Every pass set as 30 frames long, so the loop's first spans blanks 30 to 60. The Advance's build
   # hands a pass's plain requests over at the first blank after the pass starts, whatever it is doing
   # then (Console::Description#sound_requests_wait_for_pass_end is false), so the song it names starts
   # at blank 31 and its notes at ticks 10 and 20 fall on blanks 41 and 51, still inside the pass, each at
