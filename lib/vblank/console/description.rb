@@ -631,8 +631,9 @@ module VBlank
                                      # apuFrequency = 32040 x 768.
                                      sound_unit_hz: 32_040,
                                      # A pass's sound requests are handed over as it ends, to the sound
-                                     # program (SNES::Runtime::SoundProgram) and to the console's own
-                                     # player (SNES::Runtime::Sound's rt_sound_frame) alike.
+                                     # program (SNES::Runtime::SoundProgram). The console's own player
+                                     # (SNES::Runtime::Sound's rt_sound_frame) still takes a long pass's
+                                     # at its first frame; the sound program is replacing it.
                                      sound_requests_wait_for_pass_end: true,
                                      # Lists and pools go in the 120K of work RAM past the first 8K,
                                      # 64K of it to one.
