@@ -95,6 +95,11 @@ module VBlank
               song.voices.zip(kinds).all? { |part, kind| plain_part?(part, kind) }
             end
 
+            # A part of #plain_song?'s, of kind +kind+: no fade, slide, wobble, pan, duty changes, chip
+            # envelope or file of its own, a wave part loud enough to hear, and each event a plain note
+            # or rest: no instrument, envelope or anything after them of its own (Music::Part::FADE_SLOT
+            # on), a volume of its own on a square note alone, and no note at a volume of nought, which
+            # the console plays as a rest.
             def self.plain_part?(part, kind)
               return false unless [part.fade, part.slide, part.vibrato, part.pan, part.duties, part.chip_envelope, part.from_file].all?(&:nil?)
               return false if kind == :wave && VBlank::Audio::Sound.wave_level(part.volume) == :mute

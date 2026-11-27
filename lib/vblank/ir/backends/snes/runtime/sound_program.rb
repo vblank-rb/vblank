@@ -39,9 +39,12 @@ module VBlank
           # ### What is logged, for a reader
           #
           # The program writes what it played into a ring of its own (LOG_AT), an entry of five bytes:
-          # its count of wakes, two bytes, then what, its row and its level. The whole count, not its low
-          # byte: a reader puts an entry after a long silence by it, and a byte would wrap in four seconds. What is a part's number
-          # for a note (NOTE_HIGH_ROW set for a row past 255), the part's number and RESTED for a rest,
+          # its count of wakes, two bytes, then what, its row and its level. The count is whole, not its
+          # low byte, because a reader places an entry after a long silence by it, and a byte would wrap
+          # in four seconds.
+          #
+          # What is a part's number for a note (NOTE_HIGH_ROW set for a row past 255), the part's number
+          # and RESTED for a rest,
           # STARTED for a song started (the row is its number) and STOPPED for one silenced. The
           # console's own sound log (Sound's rt_sound_log) keeps beside each entry how many marks had
           # gone (LOG_MARKS), and beside each pass's count the marks at its end (MARKS_BY_PASS), so a

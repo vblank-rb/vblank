@@ -131,22 +131,38 @@ class TestSNESSoundProgram < Minitest::Test
     run = SNES::CheckedRun.new.run(program, frames: 90)
 
     assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS)
+    assert_equal 91, run.dsp_reads.size # each pass and the end
     assert_operator run.audio.count { |entry| entry.first == :wave }, :>=, 3
     assert_operator run.audio.count { |entry| entry.first == :noise }, :>=, 10
   end
 
   # A pass made about 30 frames long by a busy loop: the song plays on through it, the lead keying
-  # its voice on every second frame, as the interpreter told each pass's length plays it, where a
-  # player that waits for the pass to end would stand still and then key every note at once.
+  # its voice on every frame the interpreter, told each pass's length, plays its notes on, where a
+  # player that waits for the pass to end would stand still and then key every note at once. The
+  # cartridge's frames are counted from power-on, a few before its first pass, so its key-ons are
+  # held to the interpreter's from its first (whose frame test_the_first_note_keys_its_voice_on holds).
   def test_a_song_plays_on_through_a_pass_thirty_frames_long
     turns = SlowPassGames.slow_pass_turns(:snes) * 20 # a pass of a frame and a half, twenty times over
     program = song_over_a_long_pass(turns).program(console: :snes)
     run = SNES::CheckedRun.new.run(program, frames: 4)
     assert_operator run.frames_took(2), :>=, 25, "the pass is long"
 
-    lead = key_on_frames(program, frames: 120, voice: 0).select { |frame| frame.between?(40, 110) }
-    assert_operator lead.size, :>=, 30
-    assert_equal [2], lead.each_cons(2).map { |a, b| b - a }.uniq, "the lead's key-ons: #{lead.inspect}"
+    lead = key_on_frames(program, frames: 120, voice: 0)
+    heard = lead_note_wakes(program, run)
+    late = lead.first - heard.first
+    assert_operator lead.size, :>=, 50
+    assert_equal heard.map { |wake| wake + late }.take_while { |frame| frame <= 120 }, lead
+  end
+
+  # Held across a change of song and across a stop: a hold at pass 70, during the rattles, let go
+  # by the band starting at 75, and a hold at 85 let go by the stop at 88, the band asked for again
+  # from 92. The DSP's registers are read at every pass's end and the end of the run.
+  def test_a_hold_is_let_go_by_a_change_of_song_and_by_a_stop
+    run = SNES::CheckedRun.new.run(band(holds_across: true).program(console: :snes), frames: 110)
+
+    assert_equal 111, run.dsp_reads.size
+    assert_equal 3, run.audio.count { |entry| entry.first == :stop_music } # the changes at 60 and 75, and the stop
+    assert_operator run.audio.rindex { |entry| entry.first == :note }, :>, run.audio.rindex { |entry| entry.first == :stop_music }
   end
 
   private
@@ -164,7 +180,18 @@ class TestSNESSoundProgram < Minitest::Test
     end
   end
 
-  def band
+  # The frames on which the interpreter, told each pass's length as +run+'s cartridge took it, played
+  # the lead's notes (C5 and E5, which no other part of song_over_a_long_pass plays).
+  def lead_note_wakes(program, run)
+    interpreter = VBlank::IR::Backends::Reference.new
+    interpreter.frames_each_pass { |pass| run.frames_took(pass) }
+    interpreter.run(program, frames: 4)
+    interpreter.timed_audio.select { |timed| timed.entry.first == :note && [523, 659].include?(timed.entry[2]) }
+               .map { |timed| timed.wake.number }
+  end
+
+  # +holds_across+ adds the passes from 60 on of test_a_hold_is_let_go_by_a_change_of_song_and_by_a_stop.
+  def band(holds_across: false)
     VBlank.game("BAND", consoles: %i[gba snes]) do
       enable_sound
       song :band do
@@ -192,15 +219,23 @@ class TestSNESSoundProgram < Minitest::Test
         end
       end
       n = 0
+      last_rattle = holds_across ? 74 : 1_000_000
       game_loop do
         n += 1
         if n < 60
           play_song :band
-        else
+        elsif n <= last_rattle
           play_song :rattle
+        elsif n < 88 || n >= 92
+          play_song :band
         end
         hold_music if n == 30
         release_music if n == 45
+        if holds_across
+          hold_music if n == 70
+          hold_music if n == 85
+          stop_music if n == 88
+        end
       end
     end
   end
