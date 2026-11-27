@@ -113,8 +113,8 @@ module VBlank
           attr_reader :audio_played
 
           # Every entry of the sound log with the moment the program made it at, a Reference::TimedSound
-          # each, in moment order, as Reference#timed_audio lists the interpreter's. The program tells the
-          # moment before the first entry made there (rg_sound.c's tell_moment): the wake's, or for the
+          # each, in moment order, as Reference#timed_audio lists the interpreter's. The program prints the
+          # moment before the first entry made there (rg_sound.c's print_sound_moment): the wake's, or for the
           # game's own sound the stamp of the pass that made it, and this works it out on the console's
           # timeline (IR::SoundTimeline).
           def timed_audio
@@ -124,7 +124,7 @@ module VBlank
 
           # One timed entry, with its place among those at one moment (Reference::SoundProgram's ranks).
           PlacedSound = Data.define(:moment, :rank, :sound)
-          # The rank of each kind of moment the program tells.
+          # The rank of each kind of moment the program prints.
           MOMENT_RANKS = { "own" => Reference::SoundProgram::PASS_END_RANK, "here_own" => Reference::SoundProgram::ROW_RANK,
                            "here" => Reference::SoundProgram::ROW_RANK, "blank" => Reference::SoundProgram::BLANK_WAKE_RANK,
                            "timer" => Reference::SoundProgram::TIMER_WAKE_RANK }.freeze
@@ -637,21 +637,21 @@ module VBlank
             end
           end
 
-          # The moment a line "sound @ <kind> <number>" or "sound @ timer <wake> <frame> <distance>" tells,
+          # The moment a line "sound @ <kind> <number>" or "sound @ timer <wake> <frame> <distance>" prints,
           # as [moment, rank, wake].
           def sound_moment_in(line)
             kind, number, frame, distance = line.split[2..]
             number = Integer(number)
-            rank = MOMENT_RANKS.fetch(kind) { raise Computer::Error, "the program told a sound moment of a kind there is not: #{line}" }
+            rank = MOMENT_RANKS.fetch(kind) { raise Computer::Error, "the program printed a sound moment of a kind there is not: #{line}" }
             return [@sound_timeline.blank(number), rank, (Reference::Wake.blank(number) if %w[here blank].include?(kind))] unless kind == "timer"
 
             moment = @sound_timeline.blank(Integer(frame)) + Rational(Integer(distance), @sound_timeline.wake_clock.unit)
             [moment, rank, Reference::Wake.timer(number)]
           end
 
-          # +entry+ with the moment last told.
+          # +entry+ with the moment last printed.
           def sound_at_moment(entry)
-            raise Computer::Error, "the program logged a sound before it told the moment of any" unless @sound_at
+            raise Computer::Error, "the program logged a sound before it printed the moment of any" unless @sound_at
 
             moment, rank, wake = @sound_at
             PlacedSound.new(moment: moment, rank: rank,

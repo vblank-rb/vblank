@@ -8,7 +8,7 @@ require "tmpdir"
 # every run plays is in test/all/vblank/builder/test_sound_driver_timer.rb.
 class TestSoundEffectOnTimerCartridge < Minitest::Test
   # No cartridge build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
-  # interpreter's sound program does (test/interpreter/vblank/builder/test_sound_driver_moments.rb).
+  # interpreter's sound program does (test/all/vblank/builder/test_sound_driver_moments.rb).
   def setup = skip_on_lowering(:gba, "sound on the sound driver's timer")
 
   Score = VBlank::Audio::Score

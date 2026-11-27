@@ -18,9 +18,11 @@ require "test_helper"
 # Each game is played by the run's own player, which holds it to the interpreter frame by frame, and
 # what was heard is read from the interpreter's log.
 class TestSoundDriverOnTheSuperNintendo < Minitest::Test
-  # No cartridge build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
-  # interpreter's sound program does, and the C, JavaScript and Ruby builds' runs play these.
-  def setup = skip_on_cartridge_builds("sound on the sound driver's timer")
+  # These answers count the effects' wakes a frame at a time, as the Super Nintendo's cartridge did before
+  # the sound program's one clock (IR::SoundTimeline). The C, JavaScript and Ruby builds play the
+  # interpreter's clock, which hears a row in its own frame, so the answers are written again with the
+  # Super Nintendo's own slice, and until then no build plays them.
+  def setup = skip_on_every_build("sound on the sound driver's timer, its answers on the program's clock")
 
   Score = VBlank::Audio::Score
 

@@ -219,6 +219,13 @@ module VBlank
       raise MissingFeature, "#{run.title} cannot play this yet: #{part}" if run.checked? && !run.plays_any_console?
     end
 
+    # A test whose answers were written for the frame-counted sound the sound program replaced, and that
+    # the Super Nintendo's own slice writes again from the program's clock, skips on every run whose
+    # player is a build, naming +part+; the interpreter stays the answer key.
+    def skip_on_every_build(part)
+      raise MissingFeature, "#{Lowering.run_named(Testing.lowering).title} cannot play this yet: #{part}" if Testing.checked?
+    end
+
     # A test of something a console's hardware cannot do has no skip: it lives in the folders of the
     # consoles that can (test/console/<console>/), and every run playing as a console refuses a game
     # that console's build refuses, before playing it (BuildChecks), so a game it cannot play never

@@ -18,7 +18,7 @@ require "effect_strikes_heard"
 # own clock, and a place in its frame does not.
 class TestGBAEffectStrikesInFrame < Minitest::Test
   # No cartridge build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
-  # interpreter's sound program does (test/interpreter/vblank/builder/test_sound_driver_moments.rb).
+  # interpreter's sound program does (test/all/vblank/builder/test_sound_driver_moments.rb).
   def setup = skip_on_lowering(:gba, "sound on the sound driver's timer")
 
   include EffectStrikesHeard

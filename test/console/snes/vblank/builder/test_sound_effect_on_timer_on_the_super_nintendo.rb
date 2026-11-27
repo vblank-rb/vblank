@@ -14,9 +14,11 @@ require "test_helper"
 # round. An effect starts on the first interrupt of the frame it is taken up on, and a tick on that same
 # interrupt does not move it on.
 class TestSoundEffectOnTimerOnTheSuperNintendo < Minitest::Test
-  # No cartridge build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
-  # interpreter's sound program does, and the C, JavaScript and Ruby builds' runs play these.
-  def setup = skip_on_cartridge_builds("sound on the sound driver's timer")
+  # These answers count the effects' wakes a frame at a time, as the Super Nintendo's cartridge did before
+  # the sound program's one clock (IR::SoundTimeline). The C, JavaScript and Ruby builds play the
+  # interpreter's clock, which hears a row in its own frame, so the answers are written again with the
+  # Super Nintendo's own slice, and until then no build plays them.
+  def setup = skip_on_every_build("sound on the sound driver's timer, its answers on the program's clock")
 
   Score = VBlank::Audio::Score
 

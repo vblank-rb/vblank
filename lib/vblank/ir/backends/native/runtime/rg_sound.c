@@ -516,7 +516,7 @@ int32_t rg_sound_render_frame(int16_t *left, int16_t *right) {
 /* --- the log --- */
 
 /* Every line of the log is made at a moment of the sound program's (Reference#timed_audio), which a
- * windowless run is told before the first line made there, as "@ <kind> <number>", or "@ timer <wake>
+ * windowless run is handed before the first line made there, as "@ <kind> <number>", or "@ timer <wake>
  * <frame> <distance>" for a timer wake <distance> units past blank <frame>
  * (Computer::HeadlessRun#timed_audio): the game's own sound and what the pass made as it ran, at the
  * blank that ends it ("own"); what is played at once (`this_frame: true`), at the blank that started the
@@ -526,29 +526,29 @@ enum { AT_OWN, AT_HERE_OWN, AT_HERE, AT_BLANK, AT_TIMER };
 static int32_t sound_blank;  /* the blanks so far: the first blank of the pass running now */
 static int32_t at_kind = AT_OWN, at_number = 1, at_frame;
 static int64_t at_distance;
-static int at_said; /* the moment has been told since it was set */
+static int at_printed; /* the moment has been printed since it was set */
 
 static void sound_log_at(int32_t kind, int32_t number) {
   if (kind == at_kind && number == at_number) return;
-  at_kind = kind, at_number = number, at_said = 0;
+  at_kind = kind, at_number = number, at_printed = 0;
 }
 
 /* Timer wake number +wake+, +distance+ units past the pass's first blank, is running. */
 void rg_sound_log_at_wake(int32_t wake, int64_t distance) {
-  at_kind = AT_TIMER, at_number = wake, at_frame = sound_blank, at_distance = distance, at_said = 0;
+  at_kind = AT_TIMER, at_number = wake, at_frame = sound_blank, at_distance = distance, at_printed = 0;
 }
 
-static void tell_moment(void) {
+static void print_sound_moment(void) {
   static const char *const kinds[] = {"own", "here_own", "here", "blank"};
   char line[64];
   if (at_kind == AT_TIMER) snprintf(line, sizeof line, "@ timer %d %d %lld", (int)at_number, (int)at_frame, (long long)at_distance);
   else snprintf(line, sizeof line, "@ %s %d", kinds[at_kind], (int)at_number);
-  at_said = 1;
+  at_printed = 1;
   rg_active_driver->sound_logged(line);
 }
 
 void rg_sound_log(const char *format, ...) {
-  if (!at_said) tell_moment();
+  if (!at_printed) print_sound_moment();
   char line[64];
   va_list args;
   va_start(args, format);
@@ -567,7 +567,7 @@ void rg_sound_enabled(void) {
 
 /* The game's own sound is on its voice at once, so the speaker plays it in the frame that made it. What
  * the sound program hears of it, the line of the log and the voice it takes from a song's note, which
- * then wobbles no more nor steps its shapes (Reference::Player#game_sound_on, said to the features
+ * then wobbles no more nor steps its shapes (Reference::Player#game_sound_on, handed to the features
  * through rg_hook_voice_taken_by_game), comes as the pass that made it ends: before the blank's mix and
  * after any timer wake in the pass (Reference::SoundProgram#play_own_sound_before), or where the game
  * asks for something to be played at once. Each is kept here till then, in the order made. */
@@ -702,7 +702,7 @@ void rg_sound_visit_state(void) {
   if (general[3 + RG_NOISE_VOICE] < 0 || general[4 + RG_NOISE_VOICE] < 0 || general[4 + RG_NOISE_VOICE] > OWN_SOUNDS_MOST)
     rg_state_refuse_damaged("the sound is somewhere it cannot be");
   sound_blank = (int32_t)general[3 + RG_NOISE_VOICE], own_count = (int32_t)general[4 + RG_NOISE_VOICE];
-  if (rg_state_reading()) at_kind = AT_OWN, at_number = sound_blank + 1, at_said = 0;
+  if (rg_state_reading()) at_kind = AT_OWN, at_number = sound_blank + 1, at_printed = 0;
   if (general[0] < 0 || general[0] >= RG_CONSOLE_TICKS_A_SECOND || general[1] < 0 || general[1] >= SLIDE_TICK_SAMPLES ||
       general[2] < -1 || general[2] >= rg_game_waveforms[0])
     rg_state_refuse_damaged("the sound is somewhere it cannot be");

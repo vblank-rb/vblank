@@ -15,7 +15,7 @@ require "effect_strikes_heard"
 # that frame's sample pairs it is.
 class TestGBCEffectStrikesInFrame < Minitest::Test
   # No cartridge build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
-  # interpreter's sound program does (test/interpreter/vblank/builder/test_sound_driver_moments.rb).
+  # interpreter's sound program does (test/all/vblank/builder/test_sound_driver_moments.rb).
   def setup = skip_on_gbc("sound on the sound driver's timer")
 
   include EffectStrikesHeard
