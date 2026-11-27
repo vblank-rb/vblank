@@ -176,6 +176,15 @@ module VBlank
           at && "entry #{at} of the sound log: #{lowered_side} has #{got[at].inspect}, Reference #{want[at].inspect}"
         end
 
+        # The first entry of the sound log, in moment order, that the two made at different moments or by
+        # different wakes (Reference#timed_audio), or nil when every entry is at the same moment.
+        def timed_sounds_difference(want, got)
+          timing = ->(timed) { timed && [timed.moment, timed.wake, timed.entry] }
+          at = (0...[want.size, got.size].max).find { |index| timing.(want[index]) != timing.(got[index]) }
+          at && "entry #{at} of the sound log in moment order: #{lowered_side} has #{timing.(got[at]).inspect}, " \
+                "Reference #{timing.(want[at]).inspect}"
+        end
+
         # The first frame's slice of mixed sound the two disagree on — the frame and the first
         # sample in it — or nil when they made the same bytes throughout.
         def mix_difference(want, got)

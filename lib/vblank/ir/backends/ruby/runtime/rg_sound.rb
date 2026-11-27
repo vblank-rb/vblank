@@ -177,6 +177,9 @@ def rg_sound_setup
   @rg_sample_carry = 0 # the part of a sample left over from the last frame, in console cycles
   @rg_slide_clock = 0  # samples since the slide clock last ticked (rg_sound.c's slide_clock)
   @rg_loaded_waveform = -1 # the waveform a song's part put in the wave voice, or -1 when none did
+  @rg_sound_blank = 0 # the blanks so far: the first blank of the pass running now (rg_sound.c's sound_blank)
+  @rg_sound_at = RgSoundAt.new(RG_AT_OWN, 1, 0, 0, false) # the moment the log's next lines are made at
+  @rg_own_sounds = [] # the game's own sound kept for the sound program, [kind, which] each (rg_sound.c's keep_own)
   rg_spu_setup
 end
 
@@ -439,7 +442,43 @@ end
 
 # --- the log ---
 
-def rg_sound_log(line) = rg_driver_sound_logged(line)
+# The moment the log's next lines are made at, told before the first of them (rg_sound.c's tell_moment).
+RG_AT_KINDS = %w[own here_own here blank].freeze
+RG_AT_OWN = 0
+RG_AT_HERE_OWN = 1
+RG_AT_HERE = 2
+RG_AT_BLANK = 3
+RG_AT_TIMER = 4
+RgSoundAt = Struct.new(:kind, :number, :frame, :distance, :said)
+
+def rg_sound_log_at(kind, number)
+  at = @rg_sound_at
+  return if kind == at.kind && number == at.number
+
+  at.kind = kind
+  at.number = number
+  at.said = false
+end
+
+def rg_sound_log_at_wake(wake, distance)
+  at = @rg_sound_at
+  at.kind = RG_AT_TIMER
+  at.number = wake
+  at.frame = @rg_sound_blank
+  at.distance = distance
+  at.said = false
+end
+
+def rg_tell_moment
+  at = @rg_sound_at
+  at.said = true
+  rg_driver_sound_logged(at.kind == RG_AT_TIMER ? "@ timer #{at.number} #{at.frame} #{at.distance}" : "@ #{RG_AT_KINDS[at.kind]} #{at.number}")
+end
+
+def rg_sound_log(line)
+  rg_tell_moment unless @rg_sound_at.said
+  rg_driver_sound_logged(line)
+end
 
 # --- the sounds the game makes itself ---
 
@@ -448,11 +487,22 @@ def rg_sound_enabled
   @rg_sides.fill(0)
 end
 
+# On its voice at once; heard by the sound program as the pass ends (rg_sound.c's keep_own).
+RG_OWN_BEEP = 0
+RG_OWN_WAVE = 1
+RG_OWN_STOP_WAVE = 2
+RG_OWN_NOISE = 3
+RG_OWN_SOUNDS_MOST = 256
+
+def rg_keep_own(kind, which)
+  rg_fault("a pass makes more than #{RG_OWN_SOUNDS_MOST} sounds of its own") if @rg_own_sounds.length == RG_OWN_SOUNDS_MOST
+  @rg_own_sounds << [kind, which]
+end
+
 def rg_sound_beep(which)
   rg_fault("there is no beep number #{which}") if which < 0 || which >= @rg_game_beeps[0]
   beep = 1 + (which * RG_NUMBERS_PER_BEEP)
-  rg_sound_log("beep #{which}")
-  rg_hook_voice_taken_by_game(RG_BEEP_VOICE)
+  rg_keep_own(RG_OWN_BEEP, which)
   @rg_sides[RG_BEEP_VOICE] = 0
   rg_square_start(RG_BEEP_VOICE, @rg_game_beeps[beep], @rg_game_beeps[beep + 1], @rg_game_beeps[beep + 2],
                   @rg_game_beeps[beep + 3], 0)
@@ -462,8 +512,7 @@ end
 def rg_sound_wave(which)
   rg_fault("there is no wave number #{which}") if which < 0 || which >= @rg_game_waves[0]
   said = 1 + (which * RG_NUMBERS_PER_WAVE)
-  rg_sound_log("wave #{which}")
-  rg_hook_voice_taken_by_game(RG_WAVE_VOICE)
+  rg_keep_own(RG_OWN_WAVE, which)
   @rg_sides[RG_WAVE_VOICE] = 0
   rg_wave_load(@rg_game_waves[said])
   rg_wave_start(@rg_game_waves[said + 1], @rg_game_waves[said + 2])
@@ -472,8 +521,7 @@ def rg_sound_wave(which)
 end
 
 def rg_sound_stop_wave
-  rg_sound_log("stop_wave")
-  rg_hook_voice_taken_by_game(RG_WAVE_VOICE)
+  rg_keep_own(RG_OWN_STOP_WAVE, 0)
   rg_wave_switch_off
   @rg_loaded_waveform = -1
 end
@@ -481,18 +529,63 @@ end
 def rg_sound_noise(which)
   rg_fault("there is no hit number #{which}") if which < 0 || which >= @rg_game_hits[0]
   hit = 1 + (which * RG_NUMBERS_PER_HIT)
-  rg_sound_log("noise #{which}")
+  rg_keep_own(RG_OWN_NOISE, which)
   @rg_sides[RG_NOISE_VOICE] = 0
   rg_noise_start(@rg_game_hits[hit], @rg_game_hits[hit + 1], @rg_game_hits[hit + 2], @rg_game_hits[hit + 3])
   rg_game_voice_struck(RG_NOISE_VOICE)
 end
+
+def rg_play_own_sounds
+  @rg_own_sounds.each do |kind, which|
+    case kind
+    when RG_OWN_BEEP
+      rg_sound_log("beep #{which}")
+      rg_hook_voice_taken_by_game(RG_BEEP_VOICE)
+    when RG_OWN_WAVE
+      rg_sound_log("wave #{which}")
+      rg_hook_voice_taken_by_game(RG_WAVE_VOICE)
+    when RG_OWN_STOP_WAVE
+      rg_sound_log("stop_wave")
+      rg_hook_voice_taken_by_game(RG_WAVE_VOICE)
+    else rg_sound_log("noise #{which}")
+    end
+  end
+  @rg_own_sounds.clear
+end
+
+# The frame's sound work, in the interpreter's order (rg_sound.c's rg_sound_frame): the sound program's
+# wakes before the blank, the game's own sound, each sound feature's frame (the mix's slice, then the
+# tune), then what follows the tune (the mixer's shapes).
+def rg_sound_frame
+  rg_hook_sound_wakes_before_blank
+  rg_sound_log_at(RG_AT_OWN, @rg_sound_blank + 1)
+  rg_play_own_sounds
+  rg_sound_log_at(RG_AT_BLANK, @rg_sound_blank + 1)
+  rg_hook_sound_frame
+  rg_hook_sound_frame_ended
+  @rg_sound_blank += 1
+  rg_sound_log_at(RG_AT_OWN, @rg_sound_blank + 1)
+end
+
+def rg_sound_play_here_begins
+  rg_sound_log_at(RG_AT_HERE_OWN, @rg_sound_blank)
+  rg_play_own_sounds
+  rg_sound_log_at(RG_AT_HERE, @rg_sound_blank)
+end
+
+def rg_sound_play_here_ends = rg_sound_log_at(RG_AT_OWN, @rg_sound_blank + 1)
+
+def rg_sound_finish_run = rg_play_own_sounds
 
 # --- the state image (rg_sound.c says what each field holds) ---
 
 # "sound": the part of a sample a frame carried, the slide clock, the waveform a tune last put in
 # the wave voice, and which speaker each voice plays from.
 RgSoundFields = Data.define(:sample_carry, :slide_clock, :loaded_waveform, :first_square_side, :second_square_side, :wave_side,
-                           :noise_side)
+                           :noise_side, :sound_blank, :own_sounds)
+
+# "sound.own", one a sound of the game's own kept for the sound program.
+RgOwnSoundFields = Data.define(:kind, :which)
 
 # "sound.squares", one a square voice: its wave, the eighth it is in and how far through, its slide,
 # then its loudness (now, the samples a step holds, the samples left, whether it swells).
@@ -525,14 +618,17 @@ def rg_sound_visit_state
   rg_visit_square_fields
   rg_visit_wave_fields
   rg_visit_noise_fields
+  rg_visit_own_sound_fields
   rg_spu_visit_state
   rg_hook_visit_sound_state
 end
 
 def rg_visit_sound_fields
-  fields = rg_state_record("sound", RgSoundFields.new(@rg_sample_carry, @rg_slide_clock, @rg_loaded_waveform, *@rg_sides[1..]))
+  fields = rg_state_record("sound", RgSoundFields.new(@rg_sample_carry, @rg_slide_clock, @rg_loaded_waveform, *@rg_sides[1..],
+                                                      @rg_sound_blank, @rg_own_sounds.length))
   unless fields.sample_carry.between?(0, RG_CONSOLE_TICKS_A_SECOND - 1) && fields.slide_clock.between?(0, RG_SLIDE_TICK_SAMPLES - 1) &&
-         fields.loaded_waveform.between?(-1, @rg_game_waveforms[0] - 1)
+         fields.loaded_waveform.between?(-1, @rg_game_waveforms[0] - 1) && fields.sound_blank >= 0 &&
+         fields.own_sounds.between?(0, RG_OWN_SOUNDS_MOST)
     rg_state_refuse_damaged("the sound is somewhere it cannot be")
   end
   sides = [fields.first_square_side, fields.second_square_side, fields.wave_side, fields.noise_side]
@@ -543,6 +639,18 @@ def rg_visit_sound_fields
   @rg_slide_clock = fields.slide_clock
   @rg_loaded_waveform = fields.loaded_waveform
   @rg_sides = [0, *sides]
+  @rg_sound_blank = fields.sound_blank
+  @rg_own_count = fields.own_sounds
+  @rg_sound_at = RgSoundAt.new(RG_AT_OWN, @rg_sound_blank + 1, 0, 0, false) if rg_state_reading
+end
+
+def rg_visit_own_sound_fields
+  kept = @rg_own_sounds.map { |kind, which| RgOwnSoundFields.new(kind: kind, which: which) }
+  kept = rg_state_records("sound.own", kept, RgOwnSoundFields, @rg_own_count)
+  unless kept.all? { |own| own.kind.between?(RG_OWN_BEEP, RG_OWN_NOISE) }
+    rg_state_refuse_damaged("a sound of the game's own is of a kind there is not")
+  end
+  @rg_own_sounds = kept.map { |own| [own.kind, own.which] }
 end
 
 def rg_visit_square_fields

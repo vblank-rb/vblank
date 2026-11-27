@@ -11,28 +11,32 @@
  * its first frame — then plays each part's next note if it is due on this frame, then moves the
  * counter on, coming round at the song's end to the frame it loops from. A song that plays once
  * does not come round: it ends there, and on the next frame its parts go quiet and no tune is
- * playing. That is the interpreter's order (Reference::Player#advance), and keeping it is what
- * makes the two logs agree line for line.
+ * playing. That is the interpreter's order (Reference::Player#blank_wake), and keeping it is what
+ * makes the two logs agree line for line. A game on its sound driver's timer walks the same steps on
+ * the timer's wakes instead (Reference::Player#timer_wake), counted in whole numbers (see "the
+ * program's clock" below).
  *
- * Its share of the sound runtime's hooks: the frame (sound_frame, after the mixer's slice is made
- * if the game has the mix feature), a voice the game's own beep, wave or stop_wave took
+ * Its share of the sound runtime's hooks: the timer's wakes before the blank (sound_wakes_before_blank),
+ * the blank's wake (sound_frame, after the mixer's slice is made if the game has the mix feature), the
+ * blank passed (sound_frame_ended), a voice the game's own beep, wave or stop_wave took
  * (voice_taken_by_game), and a windowless run printing a moment (moment_printed).
  *
  * What the lowering writes for the player, all whole numbers. (The rules it reads from
  * rg_game_sound_rules are described atop rg_sound.c.)
  *
  * rg_game_effects: how many sound effects there are, 1 if each wave note puts its waveform in — any
- * effect plays the wave voice, or a note names a waveform of its own (see wave_put_in) — what the
- * effects' timer adds a frame, 0 for effects that count frames (see step_effect_clock) — what the tempo
- * adds on each of a driver's own interrupts, 0 for none (see count_ticks_on_interrupts) — 1 where the
- * effects cut their own notes (rg_mix_start_music_note's +cuts+), else 0 — where a song's start sets the
- * tempo count, -1 for nowhere, and the sound driver's habits as bits (see EFFECT_DRIVER_HABITS) — then five
- * numbers each, in the order they were declared — the song it plays (by
- * which the log names it), which entry of rg_game_music holds its notes, its rank
- * (IR::Tunes.effect_rank), its group (-1 for none, else which of the game's groups), and its
- * priority (IR::Tunes.priority_of) — then every effect's number again, highest rank first
- * (IR::Tunes.effects_by_rank). An effect plays its parts' notes once each as written, so only the
- * first list of each part of its entry is walked.
+ * effect plays the wave voice, or a note names a waveform of its own (see wave_put_in) — 1 for the
+ * sound program's timer clock, else 0 (TIMER_CLOCK) — what the effects' tempo count adds a wake there,
+ * 0 on the blank clock (EFFECT_STEP) — 1 where the effects cut their own notes
+ * (rg_mix_start_music_note's +cuts+), else 0 — where a song's start sets the tempo count, -1 for nowhere,
+ * and the sound driver's habits as bits (see EFFECT_DRIVER_HABITS) — then six numbers each, in the order
+ * they were declared — the song it plays (by which the log names it), which entry of rg_game_music holds
+ * its notes, its rank (IR::Tunes.effect_rank), its group (-1 for none, else which of the game's groups),
+ * its priority (IR::Tunes.priority_of) and whether it keeps its voices — then every effect's number
+ * again, highest rank first (IR::Tunes.effects_by_rank). An effect plays its parts' notes once each as
+ * written, so only the first list of each part of its entry is walked. On the timer clock, the clock's
+ * numbers follow (Computer::Sound#sound_clock_numbers): a wake and a frame in its units, the first wake
+ * in two halves, the high first, then for each song where its tempo's stretches are, and the stretches.
  *
  * rg_game_music:
  *
@@ -139,8 +143,6 @@
                             * loop of whole frames) */
 #define EFFECT_COUNT (rg_game_effects[0])
 #define NOTES_PUT_IN_WAVEFORMS (rg_game_effects[1])
-#define EFFECT_CLOCK_STEP (rg_game_effects[2]) /* what the effects' timer adds a frame, 0 for none */
-#define EFFECT_TEMPO_STEP (rg_game_effects[3]) /* what the tempo adds on each interrupt, 0 for none */
 #define EFFECTS_CUT_NOTES (rg_game_effects[4]) /* 1 where an effect's note takes its part's own voice */
 #define EFFECT_COUNT_AT_SONG_START (rg_game_effects[5]) /* where a song's start sets the tempo count, -1 for nowhere */
 /* The sound driver's habits (Audio::SoundDriver), a bit each, none set for a game that names none. */
@@ -150,9 +152,11 @@
 #define HABIT_SILENT_STOPS_TICKS 4  /* the count stands still while the music is at volume 0 */
 #define HABIT_EFFECTS_TAKE_VOICES 8 /* a voice an effect sounded on stays silent for the song until a song starts */
 #define EFFECTS_TAKE_VOICES (EFFECT_DRIVER_HABITS & HABIT_EFFECTS_TAKE_VOICES)
+#define HABIT_KEEPS_LAST_REQUEST 16 /* a wake hears only the last effect and the last song asked before it */
 #define EFFECTS_ON_TUNE_TEMPO (EFFECT_DRIVER_HABITS & HABIT_TUNE_TEMPO)
 #define EFFECTS_START_ON_TICK (EFFECT_DRIVER_HABITS & HABIT_STARTS_ON_TICK)
 #define SILENT_MUSIC_STOPS_TICKS (EFFECT_DRIVER_HABITS & HABIT_SILENT_STOPS_TICKS)
+#define KEEPS_LAST_REQUEST (EFFECT_DRIVER_HABITS & HABIT_KEEPS_LAST_REQUEST)
 #define EFFECT_ROWS 7
 #define NUMBERS_PER_EFFECT 6
 /* Each effect's numbers in rg_game_effects, by where they are in its row. */
@@ -178,6 +182,7 @@
 #define mixer_release_note rg_mix_release_music
 #define mixer_release_all_notes rg_mix_release_all_music
 #define mixer_rescale_note rg_mix_rescale_music
+#define mixer_record_peak record_peak
 #else
 static inline int32_t mixer_start_note(int32_t effect, int32_t lane, int32_t rank, const int32_t *sound, int32_t loudness,
                                        int32_t cuts) {
@@ -193,6 +198,7 @@ static inline int32_t mixer_release_note(int32_t effect, int32_t lane) {
   return 0;
 }
 static inline void mixer_release_all_notes(void) {}
+static inline void mixer_record_peak(void) {}
 static inline int32_t mixer_rescale_note(int32_t lane, int32_t loudness) {
   (void)lane, (void)loudness;
   return 0;
@@ -265,40 +271,167 @@ static int32_t level = -1;            /* the volume the notes sounding were set 
 static held_note holding[PARTS_MOST];
 static int32_t holding_count;
 
-/* A song named at a screen row this pass (`sent_after_rows:`), while it is still the one named last, and
- * how far into the frame its request is, in 65536ths of a driver's wake (IR::Tunes.row_share); -1 for none
- * (Reference::Player#request_song_at_row). */
-static int32_t song_at_row = -1;
-static int32_t song_at_row_share;
+/* The level the song's notes play at on this wake: the music volume the program picked up, or the
+ * game's own where a tune starts as the game names it; -1 for a game that never names one
+ * (Reference::Player#play_song_frame's +level+). */
+static int32_t song_level = -1;
+/* ...and the music volume the program last picked up, -1 for a game that never sets one. */
+static int32_t level_picked = -1;
+
+/* --- the program's clock ---
+ *
+ * The sound program wakes at every vertical blank (the blank clock), or on the game's sound driver's
+ * timer (the timer clock, TIMER_CLOCK): Reference::SoundProgram and IR::SoundTimeline say how. On the
+ * timer clock every length is a whole number of one unit (IR::SoundTimeline#wake_clock): a wake is
+ * WAKE_UNITS, a frame FRAME_UNITS, and the first wake is FIRST_UNITS from the start of pass 0. The
+ * program keeps the next wake's distance past the blank that started the pass running now, adds a wake
+ * each wake and takes a frame off at each blank, so it never divides, never rounds and never drifts. */
+#define TIMER_CLOCK (rg_game_effects[2])
+#define TIMER_NUMBERS_AT (EFFECT_ROWS + (EFFECT_COUNT * NUMBERS_PER_EFFECT) + EFFECT_COUNT)
+#define WAKE_UNITS ((int64_t)rg_game_effects[TIMER_NUMBERS_AT])
+/* On the blank clock a frame is one unit, so the stamp of a request a pass sends is the next blank. */
+#define FRAME_UNITS (TIMER_CLOCK ? (int64_t)rg_game_effects[TIMER_NUMBERS_AT + 1] : 1)
+#define FIRST_UNITS ((int64_t)(((uint64_t)(uint32_t)rg_game_effects[TIMER_NUMBERS_AT + 2] << 32) | \
+                               (uint32_t)rg_game_effects[TIMER_NUMBERS_AT + 3]))
+static int64_t next_wake = -1; /* the next timer wake, in units past the pass's first blank; -1 before the first is counted */
+static int32_t woken;          /* how many timer wakes have run */
+static int32_t walked = -1;    /* the tick of the song the player walked last, or -1 before its first */
+
+/* --- the requests ---
+ *
+ * What the game asks of the sound program (Reference::SoundProgram#deliver) is kept until a wake picks
+ * it up: every request stamped at or before the wake, in stamp order and then in the order the game
+ * sent them. A request's stamp is its distance in units past the first blank of the pass that runs
+ * now, and its place among things at one moment: the requests a pass sends with no row are stamped
+ * at the blank that ends it, before that blank's wake, and one sent at a row that many lines after
+ * the blank that started it, after that blank's wake. A wake on the timer clock comes after all three.
+ *
+ * On the blank clock, a driver that hears every request picks each up as it is sent: the blank's wake
+ * would pick every one up in the order sent, and nothing between reads what they change, so the two
+ * are the same. */
+enum { REQUEST_EFFECT, REQUEST_SONG, REQUEST_STOP, REQUEST_HOLD, REQUEST_LEVEL };
+enum { RANK_PASS_END = 0, RANK_BLANK_WAKE = 1, RANK_ROW = 2, RANK_TIMER_WAKE = 3 };
+
+typedef struct {
+  int32_t kind;  /* REQUEST_ */
+  int32_t value; /* the effect or song (-1 for a number naming none), whether held, or the level */
+  int32_t rank;  /* RANK_PASS_END or RANK_ROW */
+  int32_t order; /* the order the game sent it in */
+  int64_t at;    /* its stamp, in units past the pass's first blank */
+} sound_request;
+
+/* A pass keeps a few requests; a game asking for many more in one is a game that went wrong. */
+#define REQUESTS_MOST 1024
+static sound_request requests[REQUESTS_MOST];
+static int32_t request_count;
+static int32_t requests_sent;
+
+static void request_effect(int32_t effect);
+
+static int requests_wait(void) { return TIMER_CLOCK || KEEPS_LAST_REQUEST; }
+
+/* Act on +request+ as the game asked it (Reference::SoundProgram#pick_up). */
+static void pick_up(const sound_request *request) {
+  switch (request->kind) {
+  case REQUEST_EFFECT:
+    if (request->value >= 0) request_effect(request->value);
+    break;
+  case REQUEST_SONG:
+    if (request->value >= 0) wanted = request->value;
+    break;
+  case REQUEST_STOP:
+    wanted = -1;
+    stops++;
+    break;
+  case REQUEST_HOLD: music_held = request->value != 0; break;
+  default: level_picked = request->value; break;
+  }
+}
+
+static void deliver(int32_t kind, int32_t value, int64_t at, int32_t rank) {
+  sound_request request = {kind, value, rank, ++requests_sent, at};
+  if (!requests_wait()) {
+    pick_up(&request);
+    return;
+  }
+  if (request_count == REQUESTS_MOST) rg_fault("a pass sends more than %d requests to the sound program", REQUESTS_MOST);
+  requests[request_count++] = request;
+}
+
+static void deliver_plain(int32_t kind, int32_t value) { deliver(kind, value, FRAME_UNITS, RANK_PASS_END); }
+
+static int request_before(const sound_request *a, const sound_request *b) {
+  if (a->at != b->at) return a->at < b->at;
+  if (a->rank != b->rank) return a->rank < b->rank;
+  return a->order < b->order;
+}
+
+/* The place a driver that keeps the last request has for each kind (SoundProgram::REQUEST_SLOT_BY_KIND):
+ * 1 for an effect, 2 for a song or a stop, 0 for a kind that has none. */
+static int32_t request_slot(int32_t kind) { return kind == REQUEST_EFFECT ? 1 : kind == REQUEST_SONG || kind == REQUEST_STOP ? 2 : 0; }
+
+/* Every request stamped before +at+ and +rank+, picked up in stamp order; with +last_only+, only the last
+ * of each slot of those (Reference::SoundProgram#pick_up_before, #play_here). */
+static void pick_up_before(int64_t at, int32_t rank, int last_only) {
+  static sound_request due[REQUESTS_MOST];
+  int32_t count = 0, kept = 0;
+  for (int32_t i = 0; i < request_count; i++) {
+    const sound_request *request = &requests[i];
+    if (request->at < at || (request->at == at && request->rank < rank)) {
+      int32_t place = count++;
+      while (place > 0 && request_before(request, &due[place - 1])) {
+        due[place] = due[place - 1];
+        place--;
+      }
+      due[place] = *request;
+    } else {
+      requests[kept++] = *request;
+    }
+  }
+  request_count = kept;
+  int32_t last[3] = {-1, -1, -1};
+  for (int32_t i = 0; last_only && i < count; i++) last[request_slot(due[i].kind)] = i;
+  for (int32_t i = 0; i < count; i++) {
+    int32_t slot = request_slot(due[i].kind);
+    if (!last_only || slot == 0 || last[slot] == i) pick_up(&due[i]);
+  }
+}
+
+/* Every request kept so far, picked up where the game asks for something to be played at once
+ * (`this_frame: true`, Reference::SoundProgram#play_here), after the game's own sound. */
+static void play_here_begins(void) {
+  rg_sound_play_here_begins();
+  pick_up_before(INT64_MAX, RANK_TIMER_WAKE, 0);
+}
+
+static void refuse_unknown_song(int32_t number) {
+  if (number < 0 || number >= SONG_COUNT) rg_fault("there is no song number %d", (int)number);
+}
 
 void rg_music_request(int32_t number) {
-  if (number < 0 || number >= SONG_COUNT) rg_fault("there is no song number %d", (int)number);
-  song_at_row = -1;
-  wanted = number;
+  refuse_unknown_song(number);
+  deliver_plain(REQUEST_SONG, number);
 }
 
 void rg_music_request_one_of(const int32_t *songs, int32_t count, int32_t which) {
-  if (which >= 0 && which < count) rg_music_request(songs[which]);
+  if (which >= 0 && which < count) refuse_unknown_song(songs[which]);
+  deliver_plain(REQUEST_SONG, which >= 0 && which < count ? songs[which] : -1);
 }
 
-void rg_music_request_at_row(int32_t number, int32_t share) {
-  rg_music_request(number);
-  song_at_row = number;
-  song_at_row_share = share;
+void rg_music_request_at_row(int32_t number, int32_t at) {
+  refuse_unknown_song(number);
+  deliver(REQUEST_SONG, number, at, RANK_ROW);
 }
 
-void rg_music_row_request_one_of(const int32_t *songs, int32_t count, int32_t which, int32_t share) {
-  if (which >= 0 && which < count) rg_music_request_at_row(songs[which], share);
+void rg_music_row_request_one_of(const int32_t *songs, int32_t count, int32_t which, int32_t at) {
+  if (which >= 0 && which < count) refuse_unknown_song(songs[which]);
+  deliver(REQUEST_SONG, which >= 0 && which < count ? songs[which] : -1, at, RANK_ROW);
 }
 
-void rg_music_stop(void) {
-  song_at_row = -1;
-  wanted = -1;
-  stops++;
-}
+void rg_music_stop(void) { deliver_plain(REQUEST_STOP, 0); }
 
 /* The tune stays where it is, or carries on (Reference::Player#hold). */
-void rg_music_hold(int32_t held) { music_held = held != 0; }
+void rg_music_hold(int32_t held) { deliver_plain(REQUEST_HOLD, held != 0); }
 
 void rg_music_follow_level(const int32_t *variable) { level_variable = variable; }
 
@@ -670,8 +803,6 @@ static void silence_song(void) {
   mixer_release_all_notes();
 }
 
-static void set_song_start_count(void);
-
 /* The tune the game asked for has changed, or it asked to stop: silence what was playing and start
  * the new one from its first frame — with its waveform in the wave voice if it has a part there,
  * unless the game's sound effects play that voice too, when each note puts its own in instead
@@ -700,7 +831,7 @@ static bool switch_to_wanted_song(void) {
   voices_taken = 0;
   if (playing >= 0) silence_song();
   playing = wanted;
-  if (playing >= 0) set_song_start_count();
+  walked = -1;
   song_frame = 0;
   part_count = 0;
   if (playing < 0) return true;
@@ -737,13 +868,13 @@ static void play_recorded_note(const part_walk *part, const int32_t *note) {
     mixer_release_note(-1, part->tone);
   } else {
     const int32_t *numbers = &rg_game_note_sounds[1 + (sound * NUMBERS_PER_NOTE_SOUND)];
-    int32_t heard_loudness = level_variable ? scaled_volume(loudness) : loudness;
+    int32_t heard_loudness = song_level >= 0 ? scaled_volume(loudness) : loudness;
     int32_t heard = note[5] & GLIDES ? mixer_glide_note(-1, part->tone, numbers, note[5] & GLIDE_KEEPS_LOUDNESS ? -1 : heard_loudness)
                                      : mixer_start_note(-1, part->tone, song[3], numbers, heard_loudness, 0);
     if (!heard) return;
   }
   rg_sound_log("note %d %d", (int)playing, (int)pitch);
-  if (level_variable) hold_note((held_note){0, part->tone, pitch == 0 ? 0 : loudness, 0, 0, 0});
+  if (song_level >= 0) hold_note((held_note){0, part->tone, pitch == 0 ? 0 : loudness, 0, 0, 0});
 }
 
 /* How a note on a square or the noise voice fades or swells (IR::Tunes.said_fade), as the voice's
@@ -874,7 +1005,7 @@ static void play_note(part_walk *part, const int32_t *note) {
   if (!claim_voice(part->voice, song[3], note_sounds(part->kind, pitch, volume, note_fade(part, note)))) return;
 
   int32_t written = pitch == 0 ? 0 : volume;
-  int32_t sounded = level_variable ? scaled_volume(written) : written;
+  int32_t sounded = song_level >= 0 ? scaled_volume(written) : written;
   int32_t fade = note_fade(part, note);
   rg_sound_log("note %d %d", (int)playing, (int)pitch);
   log_voice_set(part->voice, playing, pitch, volume, note, fall_shift(note));
@@ -883,7 +1014,7 @@ static void play_note(part_walk *part, const int32_t *note) {
   sides[part->voice] = note_pan(note);
   switch (part->kind) {
   case PART_WAVE:
-    if (level_variable) hold_note((held_note){part->voice, 0, written, 0, 0, 0});
+    if (song_level >= 0) hold_note((held_note){part->voice, 0, written, 0, 0, 0});
     if (pitch == 0) {
       rg_sound_log("stop_wave");
       rest_on(part);
@@ -895,7 +1026,7 @@ static void play_note(part_walk *part, const int32_t *note) {
     }
     break;
   case PART_NOISE:
-    if (level_variable) rg_sound_log("loudness %d %d", (int)part->voice, (int)sounded);
+    if (song_level >= 0) rg_sound_log("loudness %d %d", (int)part->voice, (int)sounded);
     if (pitch == 0) {
       rg_sound_log("noise_rest");
       rest_on(part);
@@ -903,22 +1034,22 @@ static void play_note(part_walk *part, const int32_t *note) {
       log_wave_or_noise("part_noise", playing, part, pitch, note);
       noise_start(ticks, note_noise_bits(part, note), sounded, fade);
       voice_struck(RG_NOISE_VOICE);
-      if (level_variable) swell_start(part->voice, note, note_noise_bits(part, note), sounded, fade);
+      if (song_level >= 0) swell_start(part->voice, note, note_noise_bits(part, note), sounded, fade);
     }
     break;
   default:
     /* A note that fades, swells or slides by itself is left to it, as a drum hit is: striking it
      * again at a new music volume would start its counting over (IR::Tunes.changes_by_itself?). */
-    if (level_variable && ((fade & FADE_STEP_BITS) != 0 || note_slide(note) != 0 || (note_falls(note) && note_fall(note)[0] > 0))) {
+    if (song_level >= 0 && ((fade & FADE_STEP_BITS) != 0 || note_slide(note) != 0 || (note_falls(note) && note_fall(note)[0] > 0))) {
       drop_held_note(part->voice);
       rg_sound_log("loudness %d %d", (int)part->voice, (int)sounded);
-    } else if (level_variable) {
+    } else if (song_level >= 0) {
       hold_note((held_note){part->voice, 0, written, ticks, note_eighths(part, note), fade});
     }
     square_start(part->voice, ticks, note_eighths(part, note), sounded, fade, note_slide(note));
     if (pitch != 0) voice_struck(part->voice);
     /* ...and one that slides is not held under the music volume either, for the same reason. */
-    if (level_variable && note_slide(note) == 0) swell_start(part->voice, note, note_eighths(part, note), sounded, fade);
+    if (song_level >= 0 && note_slide(note) == 0) swell_start(part->voice, note, note_eighths(part, note), sounded, fade);
     break;
   }
 }
@@ -927,10 +1058,10 @@ static void play_note(part_walk *part, const int32_t *note) {
 
 /* Every sound effect's state, by its number. An effect is a song played once over the tune,
  * walking its parts as a song does, from its first note each time it is asked for. */
-static uint8_t effect_asked[EFFECTS_MOST];     /* asked for since the last frame */
-static uint8_t effect_asked_now[EFFECTS_MOST]; /* ...as this frame found it */
-static uint8_t effect_started_now[EFFECTS_MOST]; /* started on this frame, on a timer: not moved on until the next */
-static uint8_t effect_stopping[EFFECTS_MOST];  /* cut off by another of its group, on this frame */
+static uint8_t effect_asked[EFFECTS_MOST];     /* asked for since the last wake */
+static uint8_t effect_asked_now[EFFECTS_MOST]; /* ...as this wake found it, starting here */
+static uint8_t effect_waiting[EFFECTS_MOST];   /* picked up, and waiting for a tick to start on (HABIT_STARTS_ON_TICK) */
+static uint8_t effect_stopping[EFFECTS_MOST];  /* cut off by another of its group, on this wake */
 static uint8_t effect_running[EFFECTS_MOST];
 static int32_t effect_frame[EFFECTS_MOST];
 static int32_t effect_cursors[EFFECTS_MOST][PARTS_MOST];
@@ -938,20 +1069,20 @@ static int32_t effect_cursors[EFFECTS_MOST][PARTS_MOST];
 static const int32_t *effect_row(int32_t effect) { return &rg_game_effects[EFFECT_ROWS + (effect * NUMBERS_PER_EFFECT)]; }
 
 /* Is this effect its group's one now: asked for — even when it is stopping first, to start again
- * — or sounding and not stopping? */
+ * — waiting for a tick to start on, or sounding and not stopping? */
 static int32_t effect_pending(int32_t effect) {
-  return effect_asked[effect] || (effect_running[effect] && !effect_stopping[effect]);
+  return effect_asked[effect] || effect_waiting[effect] || (effect_running[effect] && !effect_stopping[effect]);
 }
 
 static void refuse_too_many_effects(void) {
   if (EFFECT_COUNT > EFFECTS_MOST) rg_fault("the game has %d sound effects, and the most is %d", (int)EFFECT_COUNT, EFFECTS_MOST);
 }
 
-/* START effect number +effect+ at the next frame, from its first note, whether or not it is
- * sounding already (Reference::Player#request_effect). If another of its group is sounding or
- * already asked for — the first of them, in the order they were declared — one of lower priority
- * is not played, and one of at least that priority stops that one on the next frame and starts in
- * its place. */
+/* START effect number +effect+ at the next wake, from its first note, whether or not it is
+ * sounding already (Reference::Player#request_effect). If another of its group is sounding,
+ * waiting or already asked for — the first of them, in the order they were declared — one of lower
+ * priority is not played, and one of at least that priority stops that one on the next wake and
+ * starts in its place. */
 static void request_effect(int32_t effect) {
   refuse_too_many_effects();
   const int32_t *row = effect_row(effect);
@@ -961,6 +1092,7 @@ static void request_effect(int32_t effect) {
       if (other_row[EFFECT_GROUP] != row[EFFECT_GROUP] || !effect_pending(other)) continue;
       if (row[EFFECT_PRIORITY] < other_row[EFFECT_PRIORITY]) return;
       effect_asked[other] = 0;
+      effect_waiting[other] = 0;
       effect_stopping[other] = 1;
       break;
     }
@@ -969,41 +1101,13 @@ static void request_effect(int32_t effect) {
 }
 
 void rg_effect_request_one_of(const int32_t *effects, int32_t count, int32_t which) {
-  if (which >= 0 && which < count) request_effect(effects[which]);
+  deliver_plain(REQUEST_EFFECT, which >= 0 && which < count ? effects[which] : -1);
 }
 
-/* The sound effects asked for at a screen row this pass (`sent_after_rows:`), one for each wake of the
- * driver a row comes before, in the order those wakes were first named: the effect (-1 for a number
- * naming none) and how far into the frame it was sent, the latest kept. A wake is counted from 1 in the
- * frame the pass's end takes them up in, whose clock starts where it stands now, as the frame's step
- * moves it only then (Reference::Player#effect_starts_on_wakes). */
-/* A row is held to the frame (Guardrails::Checks::RowPastFrame), so a pass reaches at most one wake past the
- * frame's last, Tunes::MOST_TICKS_A_FRAME + 1 of them in all: the fault below is never reached by a game a
- * build takes. */
-#define ROW_WAKES_MOST 16
-static int32_t row_request_count;
-static int32_t row_request_wake[ROW_WAKES_MOST];
-static int32_t row_request_effect[ROW_WAKES_MOST];
-static int32_t row_request_share[ROW_WAKES_MOST];
-
-static int32_t effect_clock;
-static int32_t wake_after(int32_t clock, int32_t share) { return ((clock + share) >> 16) + 1; }
-
-/* Two requests reaching the port before one wake: the driver reads it once, and hears the last sent, the
- * one at the later row (Reference::Player#effect_starts_on_wakes). */
-void rg_effect_row_request_one_of(const int32_t *effects, int32_t count, int32_t which, int32_t share) {
-  int32_t effect = which >= 0 && which < count ? effects[which] : -1;
-  int32_t wake = wake_after(effect_clock, share);
-  for (int32_t i = 0; i < row_request_count; i++) {
-    if (row_request_wake[i] != wake) continue;
-    if (share >= row_request_share[i]) row_request_effect[i] = effect, row_request_share[i] = share;
-    return;
-  }
-  if (row_request_count == ROW_WAKES_MOST) rg_fault("a pass asks for sound effects at more than %d wakes of the sound driver", ROW_WAKES_MOST);
-  row_request_wake[row_request_count] = wake;
-  row_request_effect[row_request_count] = effect;
-  row_request_share[row_request_count] = share;
-  row_request_count++;
+/* ...sent at a screen row (`sent_after_rows:`), +at+ units past the pass's first blank: the first wake
+ * at or after it picks it up. */
+void rg_effect_row_request_one_of(const int32_t *effects, int32_t count, int32_t which, int32_t at) {
+  deliver(REQUEST_EFFECT, which >= 0 && which < count ? effects[which] : -1, at, RANK_ROW);
 }
 
 /* An effect over (Reference::Player#finish_effect): every console voice it still holds goes quiet
@@ -1129,286 +1233,187 @@ static void play_effect_frame(int32_t effect) {
   effect_frame[effect]++;
 }
 
-/* --- the frame --- */
+/* --- the wakes --- */
 
-static void play_song_frame(void);
+static void play_song_frame(int32_t at_level);
 
-/* The sound effects' timer, in a game whose effects are on one (IR::Tunes.effect_clock_step), is
- * effect_clock (declared with the requests at a row, which read it): a count of 16 bits from power-on,
- * to which each frame adds EFFECT_CLOCK_STEP. A frame has a tick when the count comes round. An effect
- * asked for starts at once whether or not its frame has one, and moves on with each tick from there
- * (Reference::Player#advance).
- *
- * On a driver's own interrupt (EFFECT_TEMPO_STEP), the clock's comings round are the driver's wakes
- * instead, and each wake adds the tempo to a count of its own, effect_tempo, whose comings round are the
- * ticks. The frame's wakes, and which of them held a tick, are kept for the frame's walk of the effects
- * (play_effects_on_wakes). */
-static int32_t effect_tempo;
-static int32_t effect_tempo_now; /* what the count adds until it next comes round after a song's start, 0 for the tempo */
+/* Effects in rank order, highest first (IR::Tunes.effects_by_rank), and how many of them outrank the
+ * playing tune, which play before its parts. */
+static const int32_t *effects_by_rank(void) { return &rg_game_effects[EFFECT_ROWS + (EFFECT_COUNT * NUMBERS_PER_EFFECT)]; }
 
-/* The guardrails hold a frame to Tunes::MOST_TICKS_A_FRAME wakes; this is room to spare. */
-#define WAKES_MOST 64
-static int32_t frame_clock_start;          /* the clock as this frame began */
-static int32_t frame_wakes;                /* this frame's wakes */
-static uint8_t frame_ticked[WAKES_MOST];   /* ...and whether each held a tick */
-static int32_t effect_start_wake[EFFECTS_MOST]; /* the wake each effect starts on this frame, from 1, or 0 for none */
-static int32_t count_before_switch;       /* the count as the frame began, before a song's start set it */
-static int32_t share_before_switch;       /* ...and the share it added until it came round */
-static int32_t song_count_reset_pending;            /* a song named at a row past its frame's last wake sets the count before the next frame's first */
-
-/* What the count adds a wake while song number +song+ plays (-1 for none): the effects' own step, or on
- * the tune's tempo the song's, after the effects' rows and the effects by rank, a number a song
- * (IR::Tunes.tune_tempo_steps), 0 for none (Reference::Player#tune_tempo). */
-static int32_t tune_tempo(int32_t song) {
-  if (!EFFECTS_ON_TUNE_TEMPO) return EFFECT_TEMPO_STEP;
-  if (song < 0) return 0;
-  return rg_game_effects[EFFECT_ROWS + (EFFECT_COUNT * NUMBERS_PER_EFFECT) + EFFECT_COUNT + song];
+static int32_t effects_above_tune(const int32_t *by_rank) {
+  int32_t tune = playing >= 0 ? song[3] : -1;
+  int32_t at = 0;
+  while (at < EFFECT_COUNT && effect_row(by_rank[at])[EFFECT_RANK] > tune) at++;
+  return at;
 }
 
-/* +wakes+ wakes of the count, from this frame's wake +from+ (counted from 0), each adding +tempo+, or the
- * share a song's start set until the count comes round; each whose count comes round holds a tick. While
- * the music is at volume 0, a driver that skips its tick then adds nothing (SILENT_MUSIC_STOPS_TICKS;
- * Reference::Player#count_wakes). */
-static void count_wakes(int32_t from, int32_t wakes, int32_t tempo) {
-  int32_t silent = SILENT_MUSIC_STOPS_TICKS && level_variable && *level_variable == 0;
-  for (int32_t at = from; at < from + wakes; at++) {
-    int32_t step = silent ? 0 : effect_tempo_now ? effect_tempo_now : tempo;
-    effect_tempo += step;
-    frame_ticked[at] = (effect_tempo >> 16) && step > 0;
-    if (frame_ticked[at]) effect_tempo_now = 0;
-    effect_tempo &= 0xFFFF;
-  }
+/* What every wake ends with: the notes that swell, wobble and step their shapes moved on
+ * (Reference::Player#finish_frame). */
+static void finish_wake(void) {
+  step_swells();
+  step_wobbles();
+  step_shapes();
+  mixer_record_peak();
 }
 
-/* A song's start sets the tempo count, and what it adds until it next comes round, where the effects name
- * one (Reference::Player#switch_to_wanted_song). */
-static void set_song_start_count(void) {
-  if (EFFECT_COUNT && EFFECT_TEMPO_STEP && EFFECT_COUNT_AT_SONG_START >= 0) effect_tempo = effect_tempo_now = EFFECT_COUNT_AT_SONG_START;
-}
-
-/* The wake of this frame a song named at a row this pass is picked up on, or 0 for a frame whose song
- * changed with no row, or not at all. A count the song's start left for the next frame is set
- * first (Reference::Player#song_change_wake). */
-static int32_t song_change_wake(int32_t song_before) {
-  if (song_count_reset_pending) {
-    song_count_reset_pending = 0;
-    if (playing >= 0) set_song_start_count();
-  }
-  int32_t named = song_at_row;
-  song_at_row = -1;
-  if (named < 0 || named != playing || named == song_before) return 0;
-  return wake_after(frame_clock_start, song_at_row_share);
-}
-
-/* The frame's +interrupts+ wakes counted (Reference::Player#count_ticks_on_interrupts): how many held a
- * tick. A song named at a row is picked up on the first wake past it: the wakes before count as the song
- * before it had them, and the song's start sets the count on that wake; past the frame's last wake, it
- * sets it before the next frame's first. */
-static int32_t count_ticks_on_interrupts(int32_t interrupts, int32_t song_before) {
-  if (interrupts > WAKES_MOST) rg_fault("the sound driver wakes %d times in one frame, and the most is %d", (int)interrupts, WAKES_MOST);
-  int32_t wake = song_change_wake(song_before);
-  int32_t counted = 0;
-  if (wake) {
-    effect_tempo = count_before_switch, effect_tempo_now = share_before_switch;
-    counted = wake - 1 < interrupts ? wake - 1 : interrupts;
-    count_wakes(0, counted, tune_tempo(song_before));
-    if (playing >= 0 && wake <= interrupts) set_song_start_count();
-    song_count_reset_pending = wake > interrupts;
-  }
-  count_wakes(counted, interrupts - counted, tune_tempo(playing));
-  frame_wakes = interrupts;
-  int32_t ticks = 0;
-  for (int32_t at = 0; at < interrupts; at++) ticks += frame_ticked[at];
-  return ticks;
-}
-
-static int32_t step_effect_clock(int32_t song_before) {
-  if (EFFECT_CLOCK_STEP == 0) return 1;
-  frame_clock_start = effect_clock;
-  effect_clock += EFFECT_CLOCK_STEP;
-  int32_t ticks = effect_clock >> 16;
-  effect_clock &= 0xFFFF;
-  return EFFECT_TEMPO_STEP ? count_ticks_on_interrupts(ticks, song_before) : ticks;
-}
-
-/* How many of this frame's ticks come on wakes before +wake+ (Reference::Player#ticks_before). */
-static int32_t ticks_before(int32_t wake) {
-  int32_t ticks = 0;
-  for (int32_t at = 0; at < wake - 1 && at < frame_wakes; at++) ticks += frame_ticked[at];
-  return ticks;
-}
-
-/* The wake an effect asked for from +wake+ starts on, or 0 to wait for the next frame. A driver that
- * keys an effect only on a tick starts it on the first wake from there that holds one. One asked for
- * with no row (+plain+) starts this frame even where the frame has no wake (Reference::Player#starting_wake). */
-static int32_t starting_wake(int32_t wake, int32_t plain) {
-  if (EFFECTS_START_ON_TICK) {
-    for (int32_t at = wake - 1; at < frame_wakes; at++) {
-      if (frame_ticked[at]) return at + 1;
-    }
-    return 0;
-  }
-  return wake <= frame_wakes || (plain && wake == 1) ? wake : 0;
-}
-
-/* The wake each sound effect asked for starts on this frame, into effect_start_wake
- * (Reference::Player#effect_starts_on_wakes): one asked for with no row on the frame's first, one asked
- * for at a row on the first wake past it, the last sent of those before one wake. One whose wake is past
- * the frame's stays asked for, and waits for the next frame's first. */
-static void assign_effect_start_wakes(void) {
-  static uint8_t plain[EFFECTS_MOST];
-  static int32_t row_wake[EFFECTS_MOST];
-  for (int32_t effect = 0; effect < EFFECT_COUNT; effect++) plain[effect] = effect_asked[effect], row_wake[effect] = 0;
-  for (int32_t i = 0; i < row_request_count; i++) {
-    int32_t effect = row_request_effect[i];
-    if (effect < 0) continue;
-    request_effect(effect);
-    row_wake[effect] = row_request_wake[i];
-  }
-  row_request_count = 0;
-  for (int32_t effect = 0; effect < EFFECT_COUNT; effect++) {
-    effect_start_wake[effect] = 0;
-    if (!effect_asked[effect]) continue;
-    int32_t start = starting_wake(plain[effect] ? 1 : row_wake[effect], plain[effect]);
-    if (!start) continue;
-    effect_start_wake[effect] = start;
-    effect_asked[effect] = 0;
-  }
-}
-
-/* Each effect asked for since the last tick, taken up for the tick playing now. */
-static void move_asked_effects_to_tick(void) {
+/* The blank clock's wake (Reference::Player#blank_wake): the tune caught up with, then each effect's
+ * frame around the song's, highest rank first — the effects that outrank the tune before its parts,
+ * the rest after. So a note that loses its voice to one due on the same frame is never written at
+ * all: whoever writes a voice first on a frame keeps it. */
+static void blank_wake(void) {
+  switch_to_wanted_song();
   for (int32_t effect = 0; effect < EFFECT_COUNT; effect++) {
     effect_asked_now[effect] = effect_asked[effect];
     effect_asked[effect] = 0;
   }
+  const int32_t *by_rank = effects_by_rank();
+  int32_t above = effects_above_tune(by_rank);
+  for (int32_t at = 0; at < above; at++) play_effect_frame(by_rank[at]);
+  if (playing >= 0) play_song_frame(level_picked);
+  for (int32_t at = above; at < EFFECT_COUNT; at++) play_effect_frame(by_rank[at]);
+  for (int32_t effect = 0; effect < EFFECT_COUNT; effect++) effect_asked_now[effect] = 0;
+  finish_wake();
 }
 
-/* One side of the tune in the frame's first pass over the effects, the effects by rank from +from+
- * up to +to+ (Reference::Player#play_effects_first_pass). Counted in frames, each plays its frame.
- * On a timer, what was asked for starts at once, with what it cuts off, and then, on a frame with a
- * tick, every other effect moves on that tick: one just started moves on from the next frame. */
-static void play_effects_first_pass(const int32_t *by_rank, int32_t from, int32_t to, int32_t ticks) {
-  if (EFFECT_CLOCK_STEP == 0) {
-    for (int32_t at = from; at < to; at++) play_effect_frame(by_rank[at]);
-    return;
-  }
-  for (int32_t at = from; at < to; at++) {
-    int32_t effect = by_rank[at];
-    effect_started_now[effect] = effect_asked_now[effect];
-    if (effect_asked_now[effect] || effect_stopping[effect]) play_effect_frame(effect);
-    effect_asked_now[effect] = 0;
-  }
-  for (int32_t at = from; ticks > 0 && at < to; at++) {
-    if (!effect_started_now[by_rank[at]]) play_effect_frame(by_rank[at]);
-  }
+/* --- the timer clock's tempo counts ---
+ *
+ * The song's count and the effects' count each add a step a wake, in 65536ths of a tick, and a count
+ * that comes round is a tick (Reference::Player::TempoCount): the song's by the stretch of its tempo
+ * it is in, the effects' by EFFECT_STEP, or both the song's under `effects_tempo: :song`. A song's
+ * start sets the count where the driver names where, and the count adds that share until it next comes
+ * round. */
+#define EFFECT_STEP (rg_game_effects[3])
+#define CLOCK_MODULUS 65536
+static int32_t song_count, song_share, effect_count, effect_share;
+
+/* The count after one wake adding +step+, or its share; 1 when it came round. */
+static int32_t tempo_stepped(int32_t *count, int32_t *share, int32_t step) {
+  int32_t added = *share ? *share : step;
+  int32_t total = *count + added;
+  int32_t ticked = total >= CLOCK_MODULUS && added > 0;
+  *count = total % CLOCK_MODULUS;
+  if (ticked) *share = 0;
+  return ticked;
 }
 
-/* Effect +effect+ started here: its first frame played. */
-static void start_effect_now(int32_t effect) {
-  effect_asked_now[effect] = 1;
-  play_effect_frame(effect);
-  effect_asked_now[effect] = 0;
+/* What the playing song's count adds a wake: the step of its tempo's stretch the tick it walked last
+ * is in, its first before it walks one (Reference::Player#song_step). Each song's stretches are a
+ * count and then each stretch's first tick and step (IR::Tunes.song_wake_steps), found from the
+ * song's place after the timer's numbers. */
+static int32_t song_step(void) {
+  const int32_t *stretches = &rg_game_effects[rg_game_effects[TIMER_NUMBERS_AT + 4 + playing]];
+  int32_t tick = walked >= 0 ? walked : 0;
+  int32_t step = stretches[2];
+  for (int32_t i = 0; i < stretches[0]; i++) {
+    if (stretches[1 + (2 * i)] <= tick) step = stretches[2 + (2 * i)];
+  }
+  return step;
 }
 
-/* Does effect +effect+ start this frame with no tick before its wake? */
-static int32_t starts_before_ticks(int32_t effect) { return effect_start_wake[effect] && ticks_before(effect_start_wake[effect]) == 0; }
+/* The song picked up started, and the two counts stepped (Reference::Player#step_tempo_counts):
+ * whether the song's came round, and the effects'. Nothing comes round while the music is at volume
+ * 0 under SILENT_MUSIC_STOPS_TICKS. */
+static void step_tempo_counts(int32_t *song_tick, int32_t *effects_tick) {
+  int32_t started = switch_to_wanted_song() && playing >= 0;
+  if (started && EFFECT_COUNT_AT_SONG_START >= 0) {
+    if (EFFECTS_ON_TUNE_TEMPO) song_count = song_share = EFFECT_COUNT_AT_SONG_START;
+    else effect_count = effect_share = EFFECT_COUNT_AT_SONG_START;
+  }
+  *song_tick = *effects_tick = 0;
+  if (SILENT_MUSIC_STOPS_TICKS && level_picked == 0) return;
 
-/* One side of the tune in the frame's first walk on a driver's wakes, the effects by rank from +from+ up
- * to +to+ (Reference::Player#play_side_on_wakes): what starts before the first tick, and what a group cuts
- * off, and then, on a frame with a tick on wake +first_tick+, every effect moved on, but one started on
- * that tick's own wake. */
-static void play_side_on_wakes(const int32_t *by_rank, int32_t from, int32_t to, int32_t first_tick) {
-  for (int32_t at = from; at < to; at++) {
-    int32_t effect = by_rank[at];
-    int32_t starts = starts_before_ticks(effect);
-    if (!starts && !effect_stopping[effect]) continue;
-    effect_asked_now[effect] = (uint8_t)starts;
-    play_effect_frame(effect);
-    effect_asked_now[effect] = 0;
-  }
-  for (int32_t at = from; first_tick && at < to; at++) {
-    int32_t effect = by_rank[at];
-    if (!starts_before_ticks(effect) || effect_start_wake[effect] != first_tick) play_effect_frame(effect);
-  }
+  *song_tick = tempo_stepped(&song_count, &song_share, playing >= 0 ? song_step() : 0);
+  *effects_tick = EFFECTS_ON_TUNE_TEMPO ? *song_tick : tempo_stepped(&effect_count, &effect_share, EFFECT_STEP);
 }
 
-/* A frame of the sound effects on a driver's wakes (Reference::Player#play_effects_on_wakes). The frame's
- * ticks are played in order, each a walk of every effect: the first around the song, by rank, as a frame
- * of one tick is, and each later one after it. An effect starts just before the first tick on or after
- * the wake it starts on: with what was asked for at the frame's start where no tick comes before its
- * wake, else just before that tick's walk, or after the frame's last tick. A tick on the wake an effect
- * starts on does not move it on; every tick after does. */
-static void play_effects_on_wakes(const int32_t *by_rank, int32_t above, int32_t ticks) {
-  int32_t tick_wakes[WAKES_MOST];
-  int32_t found = 0;
-  for (int32_t at = 0; at < frame_wakes; at++) {
-    if (frame_ticked[at]) tick_wakes[found++] = at + 1;
-  }
-  int32_t first_tick = ticks > 0 ? tick_wakes[0] : 0;
-  play_side_on_wakes(by_rank, 0, above, first_tick);
-  if (playing >= 0) play_song_frame();
-  play_side_on_wakes(by_rank, above, EFFECT_COUNT, first_tick);
-  for (int32_t ordinal = 1; ordinal < ticks; ordinal++) {
-    for (int32_t at = 0; at < EFFECT_COUNT; at++) {
-      int32_t effect = by_rank[at];
-      if (effect_start_wake[effect] && ticks_before(effect_start_wake[effect]) == ordinal) start_effect_now(effect);
+/* The effects that start on this wake, into effect_asked_now (Reference::Player#effects_starting):
+ * those picked up, or for a driver that keys an effect only on a tick, those waiting when the effects'
+ * count comes round. */
+static void effects_starting(int32_t effects_tick) {
+  for (int32_t effect = 0; effect < EFFECT_COUNT; effect++) {
+    if (EFFECTS_START_ON_TICK) {
+      effect_waiting[effect] |= effect_asked[effect];
+      effect_asked_now[effect] = effects_tick && effect_waiting[effect];
+      if (effects_tick) effect_waiting[effect] = 0;
+    } else {
+      effect_asked_now[effect] = effect_asked[effect];
     }
-    for (int32_t at = 0; at < EFFECT_COUNT; at++) {
-      int32_t effect = by_rank[at];
-      int32_t joined_on_tick = effect_start_wake[effect] && ticks_before(effect_start_wake[effect]) == ordinal &&
-                               effect_start_wake[effect] == tick_wakes[ordinal];
-      if (!joined_on_tick) play_effect_frame(effect);
-    }
-  }
-  for (int32_t at = 0; ticks > 0 && at < EFFECT_COUNT; at++) {
-    int32_t effect = by_rank[at];
-    if (effect_start_wake[effect] && ticks_before(effect_start_wake[effect]) == ticks) start_effect_now(effect);
+    effect_asked[effect] = 0;
   }
 }
 
-/* Sound effects play around the song, highest rank first (IR::Tunes.effects_by_rank): the effects
- * that outrank the tune before its parts, the rest after. So a note that loses its voice to one
- * due on the same frame is never written at all — whoever writes a voice first on a frame keeps
- * it. A frame of several ticks of the effects' timer plays its later ticks after the song, each
- * highest rank first (IR::Tunes, "Several ticks in one frame"). */
-static void rg_music_sound_frame(void) {
+/* One wake of the timer clock (Reference::Player#timer_wake): the counts stepped, each effect starting
+ * keyed, each a group cut off let go, and on an effects' tick every other effect sounding walked a tick;
+ * on a song's tick the song walked between the effects that outrank it and the rest; then the voices
+ * moved on. */
+static void timer_wake(void) {
+  int32_t song_tick, effects_tick;
+  step_tempo_counts(&song_tick, &effects_tick);
+  effects_starting(effects_tick);
+  const int32_t *by_rank = effects_by_rank();
+  int32_t above = effects_above_tune(by_rank);
+  for (int32_t at = 0; at < EFFECT_COUNT; at++) {
+    if (at == above) {
+      if (song_tick && playing >= 0) play_song_frame(level_picked);
+      else if (level_picked >= 0) follow_level(level_picked);
+    }
+    int32_t effect = by_rank[at];
+    if (effect_asked_now[effect] || effect_stopping[effect] || effects_tick) play_effect_frame(effect);
+  }
+  if (above == EFFECT_COUNT) {
+    if (song_tick && playing >= 0) play_song_frame(level_picked);
+    else if (level_picked >= 0) follow_level(level_picked);
+  }
+  for (int32_t effect = 0; effect < EFFECT_COUNT; effect++) effect_asked_now[effect] = 0;
+  finish_wake();
+}
+
+/* --- the hooks of the frame (rg_sound_frame) --- */
+
+/* The pass is over and the blank that ends it is coming: the music volume it left is sent, and on the
+ * timer clock every wake before that blank runs, each picking up what is stamped at or before it
+ * (Reference::SoundProgram#run_wakes_before). */
+static void rg_music_sound_wakes_before_blank(void) {
   if (level < 0) level = FULL_LEVEL;
   refuse_too_many_effects();
-  int32_t song_before = playing;
-  count_before_switch = effect_tempo, share_before_switch = effect_tempo_now;
-  switch_to_wanted_song();
-  int32_t ticks = step_effect_clock(song_before);
-  int32_t tune = playing >= 0 ? song[3] : -1;
-  const int32_t *by_rank = &rg_game_effects[EFFECT_ROWS + (EFFECT_COUNT * NUMBERS_PER_EFFECT)];
-  int32_t at = 0;
-  while (at < EFFECT_COUNT && effect_row(by_rank[at])[EFFECT_RANK] > tune) at++;
-  if (EFFECT_TEMPO_STEP) {
-    assign_effect_start_wakes();
-    play_effects_on_wakes(by_rank, at, ticks);
-  } else {
-    move_asked_effects_to_tick();
-    play_effects_first_pass(by_rank, 0, at, ticks);
-    if (playing >= 0) play_song_frame();
-    play_effects_first_pass(by_rank, at, EFFECT_COUNT, ticks);
-    for (int32_t tick = 1; tick < ticks; tick++) {
-      move_asked_effects_to_tick();
-      for (at = 0; at < EFFECT_COUNT; at++) {
-        if (!effect_started_now[by_rank[at]]) play_effect_frame(by_rank[at]);
-      }
-    }
+  if (level_variable) deliver_plain(REQUEST_LEVEL, *level_variable);
+  if (!TIMER_CLOCK) return;
+
+  if (next_wake < 0) next_wake = FIRST_UNITS;
+  while (next_wake < FRAME_UNITS) {
+    rg_sound_log_at_wake(++woken, next_wake);
+    pick_up_before(next_wake, RANK_TIMER_WAKE, KEEPS_LAST_REQUEST);
+    timer_wake();
+    next_wake += WAKE_UNITS;
   }
-  step_swells();
-  step_wobbles();
-  step_shapes();
+}
+
+/* The blank's wake, on the blank clock, picking up what the pass ending there sent
+ * (Reference::SoundProgram#wake_at_blank). After the mixer's slice is made. */
+static void rg_music_sound_frame(void) {
+  if (TIMER_CLOCK) return;
+  pick_up_before(FRAME_UNITS, RANK_BLANK_WAKE, KEEPS_LAST_REQUEST);
+  blank_wake();
+}
+
+/* The blank is past, so it is the first blank of the next pass: every distance counted from the old one
+ * is a frame less. */
+static void rg_music_sound_frame_ended(void) {
+  if (!requests_wait()) return;
+  if (TIMER_CLOCK && next_wake >= 0) next_wake -= FRAME_UNITS;
+  for (int32_t i = 0; i < request_count; i++) requests[i].at -= FRAME_UNITS;
 }
 
 /* A tune named `this_frame: true`, started where the game names it rather than at the next frame
- * (Reference::Player#start_song_here): the catching up and the tune's first frame, here, so the
- * next frame plays its second. The sound effects are not moved on — they had this frame already. */
+ * (Reference::Player#start_song_here): what was asked before it picked up, then the catching up and
+ * the tune's first frame, here, so the next frame plays its second. The sound effects are not moved
+ * on — they had this frame already. */
 void rg_music_start_here(void) {
   if (level < 0) level = FULL_LEVEL;
-  if (switch_to_wanted_song() && playing >= 0) play_song_frame();
+  play_here_begins();
+  if (switch_to_wanted_song() && playing >= 0) play_song_frame(level_variable ? *level_variable : -1);
+  rg_sound_play_here_ends();
 }
 
 /* An effect asked for `this_frame: true`, started where the game asks rather than at the next frame
@@ -1416,30 +1421,38 @@ void rg_music_start_here(void) {
  * off is cut off, and this one plays its first frame. Nothing sounding is moved on. One not played
  * because another of its group outranks it is not asked for, and nothing happens. */
 void rg_effect_start_here_one_of(const int32_t *effects, int32_t count, int32_t which) {
-  if (which < 0 || which >= count) return;
-  int32_t asked = effects[which];
-  request_effect(asked);
-  if (!effect_asked[asked]) return;
-
-  const int32_t *by_rank = &rg_game_effects[EFFECT_ROWS + (EFFECT_COUNT * NUMBERS_PER_EFFECT)];
-  for (int32_t at = 0; at < EFFECT_COUNT; at++) {
-    int32_t effect = by_rank[at];
-    if (effect == asked) {
-      effect_asked[asked] = 0;
-      effect_asked_now[asked] = 1;
-      play_effect_frame(asked);
-      effect_asked_now[asked] = 0;
-    } else if (effect_stopping[effect]) {
-      effect_stopping[effect] = 0;
-      finish_effect(effect);
+  play_here_begins();
+  if (which >= 0 && which < count) {
+    int32_t asked = effects[which];
+    request_effect(asked);
+    if (effect_asked[asked]) {
+      const int32_t *by_rank = effects_by_rank();
+      for (int32_t at = 0; at < EFFECT_COUNT; at++) {
+        int32_t effect = by_rank[at];
+        if (effect == asked) {
+          effect_asked[asked] = 0;
+          effect_asked_now[asked] = 1;
+          play_effect_frame(asked);
+          effect_asked_now[asked] = 0;
+        } else if (effect_stopping[effect]) {
+          effect_stopping[effect] = 0;
+          finish_effect(effect);
+        }
+      }
     }
   }
+  rg_sound_play_here_ends();
 }
 
 void rg_music_start_here_one_of(const int32_t *songs, int32_t count, int32_t which) {
-  if (which < 0 || which >= count) return;
-  rg_music_request(songs[which]);
-  rg_music_start_here();
+  if (level < 0) level = FULL_LEVEL;
+  play_here_begins();
+  if (which >= 0 && which < count) {
+    refuse_unknown_song(songs[which]);
+    wanted = songs[which];
+    if (switch_to_wanted_song() && playing >= 0) play_song_frame(level_variable ? *level_variable : -1);
+  }
+  rg_sound_play_here_ends();
 }
 
 /* The frame a note of the song is struck on: a note of a loop that keeps its fraction of a frame holds how far past
@@ -1472,9 +1485,11 @@ static void advance_part_frames(void) {
   }
 }
 
-static void play_song_frame(void) {
-  if (level_variable) follow_level(*level_variable);
+static void play_song_frame(int32_t at_level) {
+  song_level = at_level;
+  if (song_level >= 0) follow_level(song_level);
   if (music_held) return;
+  walked = song_frame;
   for (int32_t i = 0; i < part_count; i++) {
     part_walk *part = &parts[i];
     if (part->next >= part->count) continue;
@@ -1527,21 +1542,23 @@ static void rg_music_moment_printed(void) { printf("music_playing %d\n", (int)pl
 
 /* The music in "music": the tune wanted and playing, a tune ended, the stops asked and seen,
  * whether it is held, how far into the tune, the volume its notes were set at, how many notes
- * are held and voices have been held, the sound effects' timer and tempo counts, and whether a song's
- * start has yet to set its count (song_count_reset_pending). Each part of the playing tune in "music.parts": whether it is
- * walking its notes after the first time through, and which comes next; the rest of a part is the
- * song's, worked out again from it. */
+ * are held and voices have been held; the program's clock (the next timer wake and how many have run)
+ * and its tempo counts, the tick walked last, the level picked up, and how many requests are kept and
+ * have been sent. Each part of the playing tune in "music.parts": whether it is walking its notes
+ * after the first time through, and which comes next; the rest of a part is the song's, worked out
+ * again from it. Each request kept in "music.requests". */
 /* Where each number sits among the "music" field's. */
 enum {
   MUSIC_AT_WANTED, MUSIC_AT_PLAYING, MUSIC_AT_ENDED, MUSIC_AT_STOPS, MUSIC_AT_STOPS_SEEN, MUSIC_AT_HELD,
-  MUSIC_AT_SONG_FRAME, MUSIC_AT_LEVEL, MUSIC_AT_HOLDING_COUNT, MUSIC_AT_HOLDER_COUNT, MUSIC_AT_EFFECT_CLOCK,
-  MUSIC_AT_EFFECT_TEMPO, MUSIC_AT_EFFECT_TEMPO_NOW, MUSIC_AT_SONG_COUNT_RESET_PENDING, MUSIC_AT_SONG_END, MUSIC_AT_LOOP_FRACTION, MUSIC_AT_VOICES_TAKEN, MUSIC_AT_LOOP_PHASE,
+  MUSIC_AT_SONG_FRAME, MUSIC_AT_LEVEL, MUSIC_AT_HOLDING_COUNT, MUSIC_AT_HOLDER_COUNT, MUSIC_AT_NEXT_WAKE,
+  MUSIC_AT_WOKEN, MUSIC_AT_SONG_COUNT, MUSIC_AT_SONG_SHARE, MUSIC_AT_EFFECT_COUNT, MUSIC_AT_EFFECT_SHARE,
+  MUSIC_AT_WALKED, MUSIC_AT_LEVEL_PICKED, MUSIC_AT_REQUEST_COUNT, MUSIC_AT_REQUESTS_SENT, MUSIC_AT_SONG_END, MUSIC_AT_LOOP_FRACTION, MUSIC_AT_VOICES_TAKEN, MUSIC_AT_LOOP_PHASE,
   MUSIC_STATE_NUMBERS,
 };
 
 enum {
-   PART_STATE_NUMBERS = 6, HELD_NOTE_NUMBERS = 6, WOBBLE_NUMBERS = 6, SWELL_NUMBERS = 7,
-  SHAPE_NUMBERS = 3, EFFECT_STATE_NUMBERS = 5 + PARTS_MOST,
+  PART_STATE_NUMBERS = 6, HELD_NOTE_NUMBERS = 6, WOBBLE_NUMBERS = 6, SWELL_NUMBERS = 7,
+  SHAPE_NUMBERS = 3, EFFECT_STATE_NUMBERS = 6 + PARTS_MOST, REQUEST_STATE_NUMBERS = 5,
 };
 
 /* The voice the n-th wobble of the state image is of: the squares and the wave voice, then the FM voices. */
@@ -1549,24 +1566,28 @@ static int32_t wobbled_voice(int32_t n) { return n < RG_WAVE_VOICE ? n + 1 : FM_
 
 /* rg_hook_visit_sound_state: the tune wanted and playing and where in it, each part's walk, the
  * notes held under the music volume, each voice's wobble, swell and shapes, who holds each voice,
- * and every sound effect's place (Computer::StateFields "music" and the rest). +level_variable+ is
- * where the game keeps its volume, set as it starts, and stays. */
+ * every sound effect's place, and the requests kept (Computer::StateFields "music" and the rest).
+ * +level_variable+ is where the game keeps its volume, set as it starts, and stays. */
 static void rg_music_visit_sound_state(void) {
   int reading = rg_state_reading();
-  int64_t general[MUSIC_STATE_NUMBERS] = {wanted,     playing, ended, stops,         stops_seen,
-                                          music_held, song_frame, level, holding_count, holder_count,
-                                          effect_clock, effect_tempo, effect_tempo_now, song_count_reset_pending,
-                                          song_end, loop_fraction, voices_taken, loop_phase};
+  int64_t general[MUSIC_STATE_NUMBERS] = {wanted,       playing,    ended,       stops,         stops_seen,   music_held, song_frame,
+                                          level,        holding_count, holder_count, next_wake,  woken,        song_count, song_share,
+                                          effect_count, effect_share, walked,      level_picked, request_count, requests_sent,
+                                          song_end,     loop_fraction, voices_taken, loop_phase};
   rg_state_numbers("music", general, MUSIC_STATE_NUMBERS);
   if (general[MUSIC_AT_WANTED] < -1 || general[MUSIC_AT_WANTED] >= SONG_COUNT || general[MUSIC_AT_PLAYING] < -1 || general[MUSIC_AT_PLAYING] >= SONG_COUNT || general[MUSIC_AT_ENDED] < -1 ||
-      general[MUSIC_AT_ENDED] >= SONG_COUNT || general[MUSIC_AT_HOLDING_COUNT] < 0 || general[MUSIC_AT_HOLDING_COUNT] > PARTS_MOST || general[MUSIC_AT_HOLDER_COUNT] < 0 || general[MUSIC_AT_HOLDER_COUNT] > RG_NOISE_VOICE)
+      general[MUSIC_AT_ENDED] >= SONG_COUNT || general[MUSIC_AT_HOLDING_COUNT] < 0 || general[MUSIC_AT_HOLDING_COUNT] > PARTS_MOST || general[MUSIC_AT_HOLDER_COUNT] < 0 || general[MUSIC_AT_HOLDER_COUNT] > RG_NOISE_VOICE ||
+      general[MUSIC_AT_REQUEST_COUNT] < 0 || general[MUSIC_AT_REQUEST_COUNT] > REQUESTS_MOST || general[MUSIC_AT_SONG_COUNT] < 0 ||
+      general[MUSIC_AT_SONG_COUNT] >= CLOCK_MODULUS || general[MUSIC_AT_EFFECT_COUNT] < 0 || general[MUSIC_AT_EFFECT_COUNT] >= CLOCK_MODULUS)
     rg_state_refuse_damaged("the music holds more than it can");
   wanted = (int32_t)general[MUSIC_AT_WANTED], playing = (int32_t)general[MUSIC_AT_PLAYING], ended = (int32_t)general[MUSIC_AT_ENDED], stops = (int32_t)general[MUSIC_AT_STOPS];
   stops_seen = (int32_t)general[MUSIC_AT_STOPS_SEEN], music_held = general[MUSIC_AT_HELD] != 0, song_frame = (int32_t)general[MUSIC_AT_SONG_FRAME], level = (int32_t)general[MUSIC_AT_LEVEL];
   holding_count = (int32_t)general[MUSIC_AT_HOLDING_COUNT], holder_count = (int32_t)general[MUSIC_AT_HOLDER_COUNT];
-  effect_clock = (int32_t)general[MUSIC_AT_EFFECT_CLOCK];
-  effect_tempo = (int32_t)general[MUSIC_AT_EFFECT_TEMPO], effect_tempo_now = (int32_t)general[MUSIC_AT_EFFECT_TEMPO_NOW];
-  song_count_reset_pending = general[MUSIC_AT_SONG_COUNT_RESET_PENDING] != 0;
+  next_wake = general[MUSIC_AT_NEXT_WAKE], woken = (int32_t)general[MUSIC_AT_WOKEN];
+  song_count = (int32_t)general[MUSIC_AT_SONG_COUNT], song_share = (int32_t)general[MUSIC_AT_SONG_SHARE];
+  effect_count = (int32_t)general[MUSIC_AT_EFFECT_COUNT], effect_share = (int32_t)general[MUSIC_AT_EFFECT_SHARE];
+  walked = (int32_t)general[MUSIC_AT_WALKED], level_picked = (int32_t)general[MUSIC_AT_LEVEL_PICKED];
+  request_count = (int32_t)general[MUSIC_AT_REQUEST_COUNT], requests_sent = (int32_t)general[MUSIC_AT_REQUESTS_SENT];
   song_end = (int32_t)general[MUSIC_AT_SONG_END], loop_fraction = (int32_t)general[MUSIC_AT_LOOP_FRACTION], voices_taken = (int32_t)general[MUSIC_AT_VOICES_TAKEN];
   loop_phase = (int32_t)general[MUSIC_AT_LOOP_PHASE];
 
@@ -1654,17 +1675,32 @@ static void rg_music_visit_sound_state(void) {
   int64_t *effects = rg_state_room((int64_t)EFFECT_COUNT * EFFECT_STATE_NUMBERS);
   for (int32_t e = 0; e < EFFECT_COUNT; e++) {
     int64_t *n = effects + (int64_t)e * EFFECT_STATE_NUMBERS;
-    n[0] = effect_asked[e], n[1] = effect_asked_now[e], n[2] = effect_stopping[e], n[3] = effect_running[e], n[4] = effect_frame[e];
-    for (int32_t p = 0; p < PARTS_MOST; p++) n[5 + p] = effect_cursors[e][p];
+    n[0] = effect_asked[e], n[1] = effect_asked_now[e], n[2] = effect_waiting[e], n[3] = effect_stopping[e], n[4] = effect_running[e];
+    n[5] = effect_frame[e];
+    for (int32_t p = 0; p < PARTS_MOST; p++) n[6 + p] = effect_cursors[e][p];
   }
   rg_state_numbers("music.effects", effects, EFFECT_COUNT * EFFECT_STATE_NUMBERS);
   for (int32_t e = 0; e < EFFECT_COUNT; e++) {
     const int64_t *n = effects + (int64_t)e * EFFECT_STATE_NUMBERS;
-    effect_asked[e] = n[0] != 0, effect_asked_now[e] = n[1] != 0, effect_stopping[e] = n[2] != 0, effect_running[e] = n[3] != 0;
-    effect_frame[e] = (int32_t)n[4];
-    for (int32_t p = 0; p < PARTS_MOST; p++) effect_cursors[e][p] = (int32_t)n[5 + p];
+    effect_asked[e] = n[0] != 0, effect_asked_now[e] = n[1] != 0, effect_waiting[e] = n[2] != 0, effect_stopping[e] = n[3] != 0;
+    effect_running[e] = n[4] != 0, effect_frame[e] = (int32_t)n[5];
+    for (int32_t p = 0; p < PARTS_MOST; p++) effect_cursors[e][p] = (int32_t)n[6 + p];
   }
   free(effects);
+
+  int64_t *kept = rg_state_room((int64_t)request_count * REQUEST_STATE_NUMBERS);
+  for (int32_t i = 0; !reading && i < request_count; i++) {
+    const sound_request *r = &requests[i];
+    int64_t *n = kept + (int64_t)i * REQUEST_STATE_NUMBERS;
+    n[0] = r->kind, n[1] = r->value, n[2] = r->rank, n[3] = r->order, n[4] = r->at;
+  }
+  rg_state_numbers("music.requests", kept, request_count * REQUEST_STATE_NUMBERS);
+  for (int32_t i = 0; reading && i < request_count; i++) {
+    const int64_t *n = kept + (int64_t)i * REQUEST_STATE_NUMBERS;
+    if (n[0] < REQUEST_EFFECT || n[0] > REQUEST_LEVEL || n[2] < RANK_PASS_END || n[2] > RANK_ROW) rg_state_refuse_damaged("a sound request is of a kind there is not");
+    requests[i] = (sound_request){(int32_t)n[0], (int32_t)n[1], (int32_t)n[2], (int32_t)n[3], n[4]};
+  }
+  free(kept);
 }
 
 /* --- a part's notes in the file (rg_music.h, rg_music_fill_notes) --- */

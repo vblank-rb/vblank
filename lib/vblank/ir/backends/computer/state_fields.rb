@@ -49,7 +49,7 @@ module VBlank
           BACKGROUND_NUMBERS = 21 # one background in "tiled.backgrounds"
           PLACED_SPRITE_NUMBERS = 12 # one sprite in "sprites.drawing" and "sprites.kept"
           LOUDNESS_NUMBERS = 4 # a voice's loudness: now, samples a step holds, samples left, swelling
-          SOUND_NUMBERS = 3 + 4 # the sound's carry, slide clock and waveform, and a speaker for each of four voices
+          SOUND_NUMBERS = 3 + 4 + 2 # the sound's carry, slide clock and waveform, a speaker for each of four voices, the blanks so far and the game's own sounds kept
           SQUARE_VOICES = 2 # the square voices
           SQUARE_NUMBERS = 7 + LOUDNESS_NUMBERS # one square voice
           WAVE_NUMBERS = 32 + 6 # the wave voice's 32 steps, and six more
@@ -63,7 +63,7 @@ module VBlank
           SPU_NUMBERS = 13 + (20 * SPU_VOICE_NUMBERS) # the sound chip's own thirteen, the game's four voices and sixteen for recordings
           MIX_NUMBERS = 5 # the mixer's own counts
           MIX_VOICE_NUMBERS = 22 # one voice of the mixer
-          MUSIC_NUMBERS = 18 # the music's own counts, and the sound effects' timer and tempo counts
+          MUSIC_NUMBERS = 24 # the music's own counts, the sound program's clock, its tempo counts, its requests' counts, and the loop's and the voices' counts
           FM_VOICES = 6 # the FM chip's voices, which the music player only logs
           WOBBLE_VOICES = 3 + FM_VOICES # the voices that wobble: the squares, the wave and the FM voices
           WOBBLE_NUMBERS = 6 # one voice's wobble
@@ -73,7 +73,7 @@ module VBlank
           HOLDER_NUMBERS = 4 + 4 # who holds each of four voices, then the voices in the order first held
           MUSIC_VOICE_NUMBERS = (WOBBLE_VOICES * WOBBLE_NUMBERS) + (SWELL_VOICES * SWELL_NUMBERS) +
                                 (SQUARE_VOICES * SHAPE_NUMBERS) + HOLDER_NUMBERS + FM_VOICES # every voice's wobble, swell, shape and holder, then what each FM voice last loaded
-          EFFECT_NUMBERS = 5 + 20 # one sound effect: five counts, and a cursor for each of 20 parts at most
+          EFFECT_NUMBERS = 6 + 20 # one sound effect: six counts, and a cursor for each of 20 parts at most
 
           FIELDS = [
             Field.new(name: "runtime.buttons.held", count: MOST_PLAYERS),
@@ -158,6 +158,7 @@ module VBlank
             # stood when last heard, how far through a step and to the next hand-over, then its
             # loudness.
             Field.new(name: "sound.noise", count: NOISE_NUMBERS),
+            Field.new(name: "sound.own", count: :own_sounds), # each sound of the game's own kept: its kind and number
             # The sound chip of a console whose voices read sound memory (runtime/rg_spu.c), all nought
             # on any other: the voices a song struck, the game struck in this pass and in the pass
             # before, and whose loudness the pass set; those to start and to let go; the chip's
@@ -181,7 +182,8 @@ module VBlank
             Field.new(name: "music.parts", count: :song_parts, feature: :music),
             Field.new(name: "music.holding", count: :held_notes, feature: :music),
             Field.new(name: "music.voices", count: MUSIC_VOICE_NUMBERS, feature: :music),
-            Field.new(name: "music.effects", count: :sound_effects, feature: :music)
+            Field.new(name: "music.effects", count: :sound_effects, feature: :music),
+            Field.new(name: "music.requests", count: :sound_requests, feature: :music) # kind, what it names, rank, order and stamp
           ].freeze
 
           # The fields a game's state holds besides its own, in order: those of a game that reaches

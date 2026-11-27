@@ -136,6 +136,10 @@ module VBlank
 
           # --- the sound runtime's hooks (rg_sound.c) ---
 
+          # The pass is over and its blank is coming (Reference#advance_frame): the sound program's wakes
+          # before the blank, which come before the game's own sound and the mix.
+          Hook.new(name: :sound_wakes_before_blank, way: :each, joins: :sound,
+                   c_signature: "static void rg_hook_sound_wakes_before_blank(void)"),
           # The frame begins (Reference#advance_frame): every feature's work for the frame, in order.
           # The mixer's slice is made before the tune plays, so the music comes after the mix.
           Hook.new(name: :sound_frame, way: :each, joins: :sound, c_signature: "static void rg_hook_sound_frame(void)"),

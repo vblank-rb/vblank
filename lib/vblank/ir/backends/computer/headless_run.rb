@@ -112,6 +112,23 @@ module VBlank
           # the run is compared by. Each moment counts its entries from here.
           attr_reader :audio_played
 
+          # Every entry of the sound log with the moment the program made it at, a Reference::TimedSound
+          # each, in moment order, as Reference#timed_audio lists the interpreter's. The program tells the
+          # moment before the first entry made there (rg_sound.c's tell_moment): the wake's, or for the
+          # game's own sound the stamp of the pass that made it, and this works it out on the console's
+          # timeline (IR::SoundTimeline).
+          def timed_audio
+            @timed_played.each_with_index.sort_by { |(placed, _), index| [placed.moment, placed.rank, index] }
+                         .map { |(placed, _), _| placed.sound }
+          end
+
+          # One timed entry, with its place among those at one moment (Reference::SoundProgram's ranks).
+          PlacedSound = Data.define(:moment, :rank, :sound)
+          # The rank of each kind of moment the program tells.
+          MOMENT_RANKS = { "own" => Reference::SoundProgram::PASS_END_RANK, "here_own" => Reference::SoundProgram::ROW_RANK,
+                           "here" => Reference::SoundProgram::ROW_RANK, "blank" => Reference::SoundProgram::BLANK_WAKE_RANK,
+                           "timer" => Reference::SoundProgram::TIMER_WAKE_RANK }.freeze
+
           # Whether the screen the run ended on is tear-free, as the interpreter answers it.
           attr_reader :buffered
 
@@ -156,6 +173,8 @@ module VBlank
             @mix_drops = [0, 0]
             @audio = []
             @audio_played = []
+            @timed_played = []
+            @sound_at = nil
             @sprites = []
           end
 
@@ -302,9 +321,12 @@ module VBlank
             @mix_drops = [0, 0]
             @audio = []
             @audio_played = []
+            @timed_played = []
+            @sound_at = nil
             @screen = nil
             @sprites = []
             @sound_log = SoundLog.new(program, start_file: @handed_file)
+            @sound_timeline = SoundTimeline.of(program, program.described_console)
             @drawn_sprites = DrawnSprites.new(program)
             play(headless_program(program), frames || Reference::DEFAULT_FRAMES)
             self
@@ -602,8 +624,10 @@ module VBlank
                                             rows = []
                 when "end" then rows = []
                 when /\Ajit (\w+)\z/ then @running_jit = Regexp.last_match(1).to_sym
+                when /\Asound @ / then @sound_at = sound_moment_in(line)
                 when /\Asound / then @audio_played << @sound_log.entry_from(line)
                                      @audio << @audio_played.last
+                                     @timed_played << sound_at_moment(@audio_played.last)
                 when "buttons?" then record_frame_and_send_buttons(stdin, frame, rows)
                 else rows << line
                 end
@@ -611,6 +635,27 @@ module VBlank
               refuse_failed_run!(exe, waiter.value, complaint.value)
               record_end(rows)
             end
+          end
+
+          # The moment a line "sound @ <kind> <number>" or "sound @ timer <wake> <frame> <distance>" tells,
+          # as [moment, rank, wake].
+          def sound_moment_in(line)
+            kind, number, frame, distance = line.split[2..]
+            number = Integer(number)
+            rank = MOMENT_RANKS.fetch(kind) { raise Computer::Error, "the program told a sound moment of a kind there is not: #{line}" }
+            return [@sound_timeline.blank(number), rank, (Reference::Wake.blank(number) if %w[here blank].include?(kind))] unless kind == "timer"
+
+            moment = @sound_timeline.blank(Integer(frame)) + Rational(Integer(distance), @sound_timeline.wake_clock.unit)
+            [moment, rank, Reference::Wake.timer(number)]
+          end
+
+          # +entry+ with the moment last told.
+          def sound_at_moment(entry)
+            raise Computer::Error, "the program logged a sound before it told the moment of any" unless @sound_at
+
+            moment, rank, wake = @sound_at
+            PlacedSound.new(moment: moment, rank: rank,
+                            sound: Reference::TimedSound.new(moment: moment, wake: wake, sample: @sound_timeline.sample(moment), entry: entry))
           end
 
           # A frame boundary: the game as it stands is recorded, that frame's buttons are decided,

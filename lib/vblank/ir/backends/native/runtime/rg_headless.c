@@ -291,6 +291,7 @@ static void print_moment(const char *heading, int with_picture) {
 }
 
 static _Noreturn void finish(void) {
+  rg_sound_finish_run();
   print_moment("end", !picture_out);
   if (!picture_out) print_pixels("stored", rg_screen_stored());
   printf("repaints %d\npages %d\n", (int)rg_screen_repaints_painted(), rg_screen_two_pages() ? 2 : 1);

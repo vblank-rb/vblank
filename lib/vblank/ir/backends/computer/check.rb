@@ -68,6 +68,7 @@ module VBlank
             uncompared = RunComparison.uncompared_variables(program)
             difference = self.class.first_difference(interpreted, moments, uncompared: uncompared) ||
                          self.class.sounds_difference(interpreter.audio, audio_played) ||
+                         self.class.timed_sounds_difference(interpreter.timed_audio, timed_audio) ||
                          self.class.mix_difference(interpreter.full_depth_sound, mixed_sound) ||
                          self.class.drops_difference(interpreter.sound_drops, sound_drops) ||
                          self.class.save_difference(interpreters_save, @save)

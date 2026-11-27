@@ -236,6 +236,7 @@ def rg_headless_write_picture(shown)
 end
 
 def rg_headless_finish
+  rg_sound_finish_run
   rg_headless_print_moment("end", !@rg_picture_out)
   rg_headless_print_pixels("stored", rg_screen_stored) unless @rg_picture_out
   $stdout.write("repaints #{rg_screen_repaints_painted}\n")
