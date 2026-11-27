@@ -54,7 +54,8 @@ module VBlank
             # Covered now: songs of at most two square parts (DSPWrites::SQUARE_VOICES), a wave part and a
             # noise part, each note a pitch (and a square note a volume) and nothing more, that come round
             # at their end, started with `play_song` at the end of the pass, stopped with `stop_music` and
-            # held with `hold_music`; and `enable_sound`. Not on a board with a Super FX (+chip+), whose
+            # held with `hold_music`; `enable_sound`; and the music volume, `music_volume` and the fades
+            # (Runtime::SoundProgram, "The music volume"). Not on a board with a Super FX (+chip+), whose
             # copy of the blank's interrupt in work RAM sends no mark.
             def self.sound_program?(program, chip: false)
               return false if chip
@@ -70,7 +71,7 @@ module VBlank
                 when :sample, :define_sound then false
                 else !STATEMENT_KINDS.include?(node.kind)
                 end
-              end && !SNES::Music.follows_level?(program)
+              end
             end
 
             # The song settings the sound unit's program plays as the interpreter does (#sound_program?).

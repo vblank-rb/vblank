@@ -20,6 +20,7 @@ class TestSNESSongs < Minitest::Test
   KEY_ON = 0x4C
   NOISE_ON = 0x3D
   FLAGS = 0x6C
+  SAMPLE_DIRECTORY = 0x5D # DIR: the page the sample table starts on
 
   # Two parts, a quarter of eight frames each: A4 over A3, then a rest on the first part.
   TUNE = VBlank.game("TUNE", consoles: %i[gba snes]) do
@@ -484,10 +485,12 @@ class TestSNESSongs < Minitest::Test
 
   # The swing of the first two blocks of recording +source+ in the sound unit's memory: the sample
   # table is at Runtime::Sound::TABLE_AT, four bytes a source (fullsnes, "DIR").
+  # The sample table is where the DSP's DIR register says (fullsnes, "SNES APU DSP BRR Samples"),
+  # past the sound unit's program, which a game on the sound program makes longer.
   private def swing_of(run, source)
     ram = run.apu_ram
-    start = ram.getbyte(SNES::Runtime::Sound::TABLE_AT + (source * 4)) |
-            (ram.getbyte(SNES::Runtime::Sound::TABLE_AT + (source * 4) + 1) << 8)
+    table = run.dsp_registers.getbyte(SAMPLE_DIRECTORY) << 8
+    start = ram.getbyte(table + (source * 4)) | (ram.getbyte(table + (source * 4) + 1) << 8)
     samples = nibbles(ram.byteslice(start, 18).bytes)
     samples.max - samples.min
   end
