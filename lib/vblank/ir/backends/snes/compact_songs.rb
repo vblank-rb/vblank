@@ -1,0 +1,222 @@
+# frozen_string_literal: true
+
+module VBlank
+  module IR
+    module Backends
+      class SNES
+        # A game's songs and sound effects as the program on the sound unit reads them (Runtime::
+        # SoundProgram): every declared song (IR::Tunes.declared_songs), in a few bytes a note, laid
+        # out to be sent into the sound unit's memory with its recordings. The console's own sound
+        # drivers kept their music in the sound unit's 64K the same way, since the SPC700 cannot see
+        # the cartridge (fullsnes, "SNES APU Memory"; the SNESdev wiki, "Audio drivers").
+        #
+        # ### The layout
+        #
+        # From the address it is laid out at:
+        #
+        #   [song count]
+        #   [each song's part table address, two bytes], in declared order
+        #   the pitch table: [pitch low, pitch high, source] a row, each sound once
+        #   each song's part table: [part count], then a row a part: [stream address, two bytes][channel]
+        #   each part's stream
+        #
+        # A stream starts with how many frames to wait before its first event. Then each event is one
+        # of these, and the wait after it:
+        #
+        #   [row]            a note: the pitch table's row, below ROW_LIMIT
+        #   [LONG_ROW][row - ROW_LIMIT]  a note on a row past it
+        #   [REST]           a rest
+        #   [VOLUME][level]  before an event whose volume register level differs from the one before
+        #   [PAN][left][right] before an event whose two sides differ from the ones before
+        #
+        # and a wait is [frames], or [LONG_WAIT][frames low][frames high] for one of LONG_WAIT or more.
+        # After an event's wait can come [LOOP][address, two bytes], the way back to the part's events
+        # of every time round, or [STOP], a part with nothing more to play.
+        #
+        # ### Times
+        #
+        # The waits are the interpreter's frames (Reference::Player#play_song_frame): an event plays on
+        # the frame its offset names, and at the song's end the next frame is its loop frame, where
+        # every part reads its events of every time round (IR::Tunes.loop_passes). So the wait from a
+        # part's last event to its first of the time round folds in the frames from the end back to
+        # the loop.
+        class CompactSongs
+          ROW_LIMIT = 0xE0
+          REST = 0xE0
+          VOLUME = 0xE1
+          PAN = 0xE2
+          LOOP = 0xE3
+          STOP = 0xE4
+          LONG_ROW = 0xE5
+          LONG_WAIT = 0xFF
+
+          # The most rows the pitch table holds, a byte of LONG_ROW's past ROW_LIMIT.
+          MOST_ROWS = ROW_LIMIT + 0x100
+
+          # What one event plays: the pitch register and the source number (one row of the pitch
+          # table), the volume register's level, and the two sides' levels where they differ; nil
+          # for a rest. +sides+ is nil for both at +level+.
+          Sound = Data.define(:pitch, :source, :level, :sides) do
+            def initialize(pitch:, source:, level:, sides: nil) = super
+            def row = [pitch, source]
+          end
+
+          # A rest's level: the volume register is left alone.
+          RESTING = Sound.new(pitch: nil, source: nil, level: nil)
+
+          # One part's stream, the song's +channel+ (Reference::Player#console_channel) for it.
+          Part = Data.define(:channel, :stream, :loop_at)
+
+          # +songs+ are song nodes in the order the player numbers them. +sound_of+ is handed a part and
+          # an event of it, and gives the event's Sound: a square part's by default (#square_sound).
+          def initialize(songs, &sound_of)
+            @songs = songs
+            @sound_of = sound_of || ->(part, event) { CompactSongs.square_sound(part, event) }
+            @rows = {}
+            @parts = songs.map { |song| encode_song(song) }
+          end
+
+          # The songs of +program+, in the order IR::Tunes.declared_songs numbers them.
+          def self.of(program, &) = new(IR::Tunes.declared_songs(program), &)
+
+          # A square note as the voice plays it (DSPWrites.song_note): the recording of the part's width
+          # on the wave length the pitch needs, and eight steps of the volume register a step of the
+          # note's volume. A note at volume nought sounds nothing: it is a rest's key-off.
+          def self.square_sound(part, event)
+            frequency = event[1]
+            volume = event[3] || part.volume
+            return RESTING unless frequency.positive? && volume.positive?
+
+            wave = DSPWrites.wave_for(frequency)
+            Sound.new(pitch: DSPWrites.pitch_for(frequency, wave), source: Samples.source(part.duty, wave),
+                      level: volume * DSPWrites::VOLUME_STEP)
+          end
+
+          # The pitch table's rows, in the order their numbers name them.
+          def rows = @rows.keys
+
+          # The bytes laid out from +origin+ in the sound unit's memory.
+          def bytes_at(origin)
+            table_at = origin + 1 + (@songs.size * 2)
+            parts_at = table_at + (@rows.size * 3)
+            part_tables = []
+            streams_at = parts_at + @parts.sum { |parts| 1 + (parts.size * 3) }
+            streams = []
+            @parts.each do |parts|
+              part_tables << parts.size
+              parts.each do |part|
+                at = streams_at + streams.size
+                part_tables.push(at & 0xFF, at >> 8, part.channel)
+                streams.concat(placed_stream(part, at))
+              end
+            end
+            heads = []
+            at = parts_at
+            @parts.each do |parts|
+              heads.push(at & 0xFF, at >> 8)
+              at += 1 + (parts.size * 3)
+            end
+            rows = @rows.keys.flat_map { |pitch, source| [pitch & 0xFF, pitch >> 8, source] }
+            [@songs.size, *heads, *rows, *part_tables, *streams].tap do |laid|
+              next if origin + laid.size <= 0x10000
+
+              raise ArgumentError, "the songs run past the end of the sound unit's memory"
+            end
+          end
+
+          # How many bytes the songs take, wherever they are laid out.
+          def size = 1 + (@songs.size * 2) + (@rows.size * 3) + @parts.sum { |parts| 1 + parts.sum { |part| 3 + part.stream.size } }
+
+          private
+
+          # Every part of +song+ (a Part each), with the channel the interpreter's player names it by.
+          def encode_song(song)
+            squares = 0
+            song.voices.zip(IR::Tunes.loop_passes(song)).map do |part, pass|
+              channel = case IR::Tunes.part_kind(part)
+                        when :square then squares += 1
+                        when :wave then Reference::Player::WAVE_CHANNEL
+                        when :noise then Reference::Player::NOISE_CHANNEL
+                        else 0
+                        end
+              encode_part(part, pass, song, channel)
+            end
+          end
+
+          # A part's events on its own timeline: those of the first time through at their offsets, then
+          # those of every time round from the song's end, a time round apart.
+          def encode_part(part, pass, song, channel)
+            total = song.total_frames
+            from = IR::Tunes.loop_frame(song)
+            round = total - from
+            first = pass.first.map { |event| [event.first, event] }
+            again = IR::Tunes.plays_once?(song) ? [] : pass.again
+            tail = first.size - again.size
+            # Every time round is the first time's last events, as it is unless a note is held across
+            # the loop frame: the way back goes to the first of them, and they are written once.
+            back_to = tail if tail >= 0 && !again.empty? && first.drop(tail).map(&:last) == again
+            back_to ||= first.size unless again.empty?
+            timeline = first + (back_to == first.size ? again.map { |event| [total + event.first - from, event] } : [])
+            loop_time = (timeline[back_to].first + round if back_to)
+            sides = timeline.any? { |_, event| @sound_of.call(part, event).sides }
+            bytes = []
+            last = { level: nil, sides: nil }
+            loop_at = nil
+            bytes.concat(wait(timeline.empty? ? 0 : timeline.first.first))
+            timeline.each_with_index do |(time, event), index|
+              if index == back_to
+                loop_at = bytes.size
+                last = { level: :unknown, sides: (:unknown if sides) } # reached from the last event too
+              end
+              bytes.concat(event_bytes(part, event, last))
+              following = timeline[index + 1]
+              if following
+                bytes.concat(wait(following.first - time))
+              elsif back_to.nil?
+                bytes.push(1, STOP)
+              else
+                bytes.concat(wait(loop_time - time))
+                bytes.push(LOOP, 0, 0) # the way back, placed with the stream (#placed_stream)
+              end
+            end
+            bytes.push(STOP) if timeline.empty?
+            Part.new(channel: channel, stream: bytes, loop_at: loop_at)
+          end
+
+          def event_bytes(part, event, last)
+            sound = @sound_of.call(part, event)
+            bytes = []
+            if sound.level && sound.level != last[:level]
+              bytes.push(VOLUME, sound.level)
+              last[:level] = sound.level
+            end
+            if sound.pitch && sound.sides != last[:sides]
+              bytes.push(PAN, *(sound.sides || [sound.level, sound.level]))
+              last[:sides] = sound.sides
+            end
+            return bytes << REST unless sound.pitch
+
+            row = @rows[sound.row] ||= @rows.size
+            raise ArgumentError, "more than #{MOST_ROWS} pitches" if row >= MOST_ROWS
+
+            bytes.concat(row < ROW_LIMIT ? [row] : [LONG_ROW, row - ROW_LIMIT])
+          end
+
+          def wait(frames)
+            raise ArgumentError, "a wait of #{frames} frames" if frames.negative? || frames > 0xFFFF
+
+            frames < LONG_WAIT ? [frames] : [LONG_WAIT, frames & 0xFF, frames >> 8]
+          end
+
+          # +part+'s stream at +at+, its way back filled in.
+          def placed_stream(part, at)
+            return part.stream unless part.loop_at
+
+            back = at + part.loop_at
+            part.stream.dup.tap { |bytes| bytes[-2, 2] = [back & 0xFF, back >> 8] }
+          end
+        end
+      end
+    end
+  end
+end

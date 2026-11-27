@@ -284,7 +284,12 @@ module VBlank
             # (Samples.recording's pairs) last (Samples.image). #sections and #emit are each handed the
             # same lists, since rt_sound_start sends as many bytes as it is given. What does not fit in
             # the sound unit's memory, below the part its built-in program is kept in, is refused.
-            def image(waves, recordings: [], scenes: nil, whole_notes: false, chip_envelopes: false, sides: false, strikes: false)
+            #
+            # +songs+ (CompactSongs) for a game whose songs play from the sound unit's own program
+            # (Lowering::Sound.sound_program?): they go in after the recordings, and a game whose sounds do
+            # not fit with them is refused.
+            def image(waves, recordings: [], scenes: nil, whole_notes: false, chip_envelopes: false, sides: false, strikes: false,
+                      songs: nil)
               first_own = (Samples::FIRST_WAVE + waves.size + recordings.size - scenes.sum(&:count) if scenes)
               program = driver(whole_notes: whole_notes, chip_envelopes: chip_envelopes, sides: sides,
                                scene_sources_from: first_own, strikes: strikes).assembled.bytes
@@ -293,6 +298,7 @@ module VBlank
               unless scenes
                 table = Samples.image(table_at, waves, recordings)
                 refuse_sounds_too_big!(table_at, table.size) if table_at + table.size > MEMORY_END
+                refuse_songs_too_big!(table_at - DRIVER_AT, table.size, songs.size) if songs && table_at + table.size + songs.size > MEMORY_END
                 return Image.new(bytes: program + padding + table, table_at: table_at, scene_area: nil, scene_bytes: [])
               end
 
@@ -316,6 +322,17 @@ module VBlank
                             "with no scenes, you can play each recording from one routine that `call mode` " \
                             "picks. Then each scene or routine puts its recordings into the sound memory when " \
                             "it starts, and only one at a time must fit."
+            end
+
+            # A game whose songs and effects go into the sound memory beside its program and its recordings
+            # (#image's +songs+), and do not fit there: each part's size, +program+ bytes counted from
+            # DRIVER_AT to the page the recordings start on.
+            def refuse_songs_too_big!(program, recordings, songs)
+              raise TooBig, "This game's sound does not fit in the Super Nintendo's sound memory. The sound program " \
+                            "uses #{program} bytes. The recordings use #{recordings} bytes. The songs and sound effects " \
+                            "use #{songs} bytes. The total is #{program + recordings + songs} bytes, but the sound memory has " \
+                            "room for #{MEMORY_END - DRIVER_AT} bytes. To fix this, make the songs shorter or use fewer songs. " \
+                            "You can also use shorter recordings."
             end
 
             # The recordings every scene can play, in a game loading the rest by scene, which do not fit
@@ -639,8 +656,8 @@ module VBlank
             # #image, the sound unit's program taking the commands the runtime's reservations ask for
             # (#driver): the same for what is sent and for what sends it, since the program's length
             # can move the table.
-            def image_for(memory, waves, recordings:, scenes:)
-              image(waves, recordings: recordings, scenes: scenes, whole_notes: memory.reserved?(AHEAD),
+            def image_for(memory, waves, recordings:, scenes:, songs: nil)
+              image(waves, recordings: recordings, scenes: scenes, songs: songs, whole_notes: memory.reserved?(AHEAD),
                            chip_envelopes: memory.reserved?(Recordings::CHIP_ENVELOPES),
                            sides: memory.reserved?(Recordings::SIDES), strikes: memory.reserved?(Strikes::FROM_SENT))
             end

@@ -151,7 +151,8 @@ module VBlank
             chip_paint = c.painted && c.chip? ? [ChipFill.section, ChipBlit.section] : []
             if c.sound
               sound = Sound.sections(memory, lowered[:waves], recordings: lowered[:recordings], scenes: lowered[:scene_recordings])
-              image = Sound.image_for(memory, lowered[:waves], recordings: lowered[:recordings], scenes: lowered[:scene_recordings])
+              image = Sound.image_for(memory, lowered[:waves], recordings: lowered[:recordings], scenes: lowered[:scene_recordings],
+                                              songs: lowered[:compact_songs])
             end
             # The boot last, so it clears only the work RAM everything above was placed in.
             boot = W65816.new("runtime boot")
@@ -207,6 +208,7 @@ module VBlank
             { waves: lowering.sound_waves, music: (lowering.songs_laid_out if carries.songs),
               level_at: (lowering.variables.fetch(IR::Tunes::LEVEL) if carries.follows_level),
               recordings: lowering.sound_recordings, scene_recordings: lowering.scene_recording_loads,
+              compact_songs: lowering.compact_songs,
               opening_recordings: lowering.opening_scene_recordings_label,
               plays: (lowering.recordings_section if carries.samples),
               bent: lowering.bent_layers, banded: lowering.bends_by_bands?, see_through: lowering.see_through_layers,
