@@ -27,6 +27,7 @@ require_relative "runtime/chip_columns"
 require_relative "runtime/letterbox"
 require_relative "runtime/saving"
 require_relative "runtime/sound"
+require_relative "runtime/sound_program"
 require_relative "runtime/strikes"
 require_relative "runtime/music"
 require_relative "runtime/effects"
@@ -76,6 +77,7 @@ module VBlank
             Sound.reserve(memory, queued: c.songs, effects: c.effects.positive?, strikes: !c.effect_clock_step.nil?,
                                   interrupts: !c.effect_tempo_step.nil?) if c.sound
             reserve_music(memory, c, notes_apart: notes_apart) if c.songs
+            SoundProgram.reserve(memory) if c.sound_program
             Recordings.reserve(memory, glides: c.glides, chip_envelopes: c.chip_envelopes, sides: c.recorded_pans) if c.samples
             Mosaic.reserve(memory) if c.mosaic
           end
@@ -110,7 +112,7 @@ module VBlank
             pad = s.pad
             Frame.emit(asm, memory, pad: pad, tap: s.tap, sound: c.sound, extra_buttons: c.extra_buttons,
                                     controllers: c.controllers, dims: c.dims, sleeps_every_pass: sleeps_every_pass,
-                                    count_at: count_at)
+                                    count_at: count_at, sound_program: c.sound_program)
             Blank.emit(asm, memory, s.blank)
             lists = s.lists
             Lists.emit(asm, memory, lists)
@@ -150,7 +152,8 @@ module VBlank
             emit_frame_begins(asm, lowering.frame_begins)
             chip_paint = c.painted && c.chip? ? [ChipFill.section, ChipBlit.section] : []
             if c.sound
-              sound = Sound.sections(memory, lowered[:waves], recordings: lowered[:recordings], scenes: lowered[:scene_recordings])
+              sound = Sound.sections(memory, lowered[:waves], recordings: lowered[:recordings], scenes: lowered[:scene_recordings],
+                                                      songs: lowered[:compact_songs])
               image = Sound.image_for(memory, lowered[:waves], recordings: lowered[:recordings], scenes: lowered[:scene_recordings],
                                               songs: lowered[:compact_songs])
             end
@@ -220,8 +223,10 @@ module VBlank
           def emit_sound_routines(asm, memory, carries, lowered, counted: false)
             if carries.sound
               Sound.emit(asm, memory, lowered[:waves], recordings: lowered[:recordings], scenes: lowered[:scene_recordings],
-                                      songs: !lowered[:music].nil?, samples: !lowered[:plays].nil?, counted: counted)
+                                      songs: !lowered[:music].nil?, samples: !lowered[:plays].nil?, counted: counted,
+                                      compact_songs: lowered[:compact_songs])
             end
+            SoundProgram.emit(asm, memory) if carries.sound_program
             if lowered[:music]
               Music.emit(asm, memory, level_at: lowered[:level_at], effects: carries.effects, recorded: lowered[:recorded_parts],
                                       notes_apart: lowered[:music].notes_apart?, effect_clock_step: carries.effect_clock_step,

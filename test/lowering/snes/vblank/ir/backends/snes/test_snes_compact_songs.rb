@@ -34,8 +34,8 @@ class TestSNESCompactSongs < Minitest::Test
   # The pitch table: A4 (440 a second on the 32-sample square, 14080 samples a second, pitch $070A by
   # fullsnes's $1000 for 32000) on the half square's long recording, and A3 ($0385) on the quarter's.
   def test_each_pitch_and_source_is_a_row_once
-    assert_equal [[0x070A, SNES::Samples.source(:half, 32)],
-                  [0x0385, SNES::Samples.source(:quarter, 32)]], songs.rows
+    assert_equal [[0x070A, SNES::Samples.source(:half, 32), 440],
+                  [0x0385, SNES::Samples.source(:quarter, 32), 220]], songs.rows
   end
 
   # The lead: no wait, its volume (12, eight steps of the register a step), A4, eight frames, the rest,
@@ -89,6 +89,6 @@ class TestSNESCompactSongs < Minitest::Test
 
     assert_match(/sound does not fit in the Super Nintendo's sound memory/, error.message)
     assert_match(/songs and sound effects use 680\d\d bytes/, error.message)
-    assert_match(/room for 64960 bytes/, error.message)
+    assert_match(/room for 64448 bytes/, error.message)
   end
 end

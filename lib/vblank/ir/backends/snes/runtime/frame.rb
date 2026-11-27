@@ -268,7 +268,7 @@ module VBlank
             # run reads (#emit_sleep_unless_in_blank gives the reason). +count_at+ is where the game
             # keeps its count of frames since power-on (#emit_setting_up_counted).
             def emit(asm, memory, pad:, tap: nil, sound: false, extra_buttons: false, controllers: 1, dims: false,
-                     sleeps_every_pass: false, count_at: nil)
+                     sleeps_every_pass: false, count_at: nil, sound_program: false)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
 
               asm.label("rt_vblank_interrupt")
@@ -286,6 +286,7 @@ module VBlank
                 asm.label("rt_vblank_buttons_kept")
                 # A picture of big pixels sent behind the game, a blank at a time.
                 asm.jsr(asm.abs("rt_paint_doubled_behind")) if PaintDoubledSend.behind?(memory)
+                asm.jsr(asm.abs("rt_spc_frame_mark")) if sound_program # the sound unit wakes (SoundProgram)
               end
 
               # The end of a pass: count it, move on what keeps time by the frame, mark the game as
@@ -300,6 +301,7 @@ module VBlank
               asm.jsr(asm.abs("rt_frame_begins_unless_last"))
               asm.jsl(asm.long("rt_tint_prepare"))
               asm.jsl(asm.long("rt_picture_prepare"))
+              asm.jsl(asm.long("rt_spc_publish")) if sound_program # the pass's requests, for the blank's mark
               asm.lda(1)
               asm.sta(at.call(WAITING))
               asm.jsr(asm.abs("rt_show_pass"))

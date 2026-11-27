@@ -317,12 +317,15 @@ class TestSNESCheckedRun < Minitest::Test
   # A game with a song whose passes end all through the frame, some a few lines into the blank. A
   # cartridge as shipped goes straight on from such a pass without waiting for the next blank
   # (Runtime::Frame#emit_sleep_unless_in_blank), so nothing reading it once a frame finds it waiting.
+  # That is the console's own player's habit, so the game beeps too: a sound the sound unit's program
+  # does not play yet (Lowering::Sound.sound_program?), which keeps the console's player.
   private def passes_ending_in_the_blank
     program_of do
       screen :bitmap
       enable_sound
       song(:tune) { voice(:lead) { 64.times { note :C4, :eighth; note :E4, :sixteenth } } }
       play_song :tune
+      beep :high
       work = var :work, 0
       size = var :size, 0
       game_loop do

@@ -286,20 +286,31 @@ module VBlank
             # the sound unit's memory, below the part its built-in program is kept in, is refused.
             #
             # +songs+ (CompactSongs) for a game whose songs play from the sound unit's own program
-            # (Lowering::Sound.sound_program?): they go in after the recordings, and a game whose sounds do
-            # not fit with them is refused.
+            # (Lowering::Sound.sound_program?, SoundProgram): they go in after the recordings, and the
+            # program is made a second time knowing where. A game whose sounds do not fit with them,
+            # below that program's log (SoundProgram::LOG_AT), is refused.
             def image(waves, recordings: [], scenes: nil, whole_notes: false, chip_envelopes: false, sides: false, strikes: false,
                       songs: nil)
               first_own = (Samples::FIRST_WAVE + waves.size + recordings.size - scenes.sum(&:count) if scenes)
-              program = driver(whole_notes: whole_notes, chip_envelopes: chip_envelopes, sides: sides,
-                               scene_sources_from: first_own, strikes: strikes).assembled.bytes
+              made = lambda do |player|
+                driver(whole_notes: whole_notes, chip_envelopes: chip_envelopes, sides: sides,
+                       scene_sources_from: first_own, strikes: strikes, player: player).assembled.bytes
+              end
+              program = made.call(songs && SongsAt.new(songs: 0, rows: 0))
               table_at = [TABLE_AT, (DRIVER_AT + program.size + 0xFF) & ~0xFF].max
               padding = Array.new(table_at - DRIVER_AT - program.size, 0)
               unless scenes
                 table = Samples.image(table_at, waves, recordings)
                 refuse_sounds_too_big!(table_at, table.size) if table_at + table.size > MEMORY_END
-                refuse_songs_too_big!(table_at - DRIVER_AT, table.size, songs.size) if songs && table_at + table.size + songs.size > MEMORY_END
-                return Image.new(bytes: program + padding + table, table_at: table_at, scene_area: nil, scene_bytes: [])
+                return Image.new(bytes: program + padding + table, table_at: table_at, scene_area: nil, scene_bytes: []) unless songs
+
+                songs_at = table_at + table.size
+                refuse_songs_too_big!(table_at - DRIVER_AT, table.size, songs.size) if songs_at + songs.size > SoundProgram::LOG_AT
+                placed = made.call(SongsAt.new(songs: songs_at, rows: songs.rows_at(songs_at)))
+                raise ArgumentError, "the sound program changed its length" unless placed.size == program.size
+
+                return Image.new(bytes: placed + padding + table + songs.bytes_at(songs_at), table_at: table_at, scene_area: nil,
+                                 scene_bytes: [])
               end
 
               laid = Samples.image_with_scenes(table_at, waves, recordings, scenes.map(&:count))
@@ -331,7 +342,7 @@ module VBlank
               raise TooBig, "This game's sound does not fit in the Super Nintendo's sound memory. The sound program " \
                             "uses #{program} bytes. The recordings use #{recordings} bytes. The songs and sound effects " \
                             "use #{songs} bytes. The total is #{program + recordings + songs} bytes, but the sound memory has " \
-                            "room for #{MEMORY_END - DRIVER_AT} bytes. To fix this, make the songs shorter or use fewer songs. " \
+                            "room for #{SoundProgram::LOG_AT - DRIVER_AT} bytes. To fix this, make the songs shorter or use fewer songs. " \
                             "You can also use shorter recordings."
             end
 
@@ -368,6 +379,10 @@ module VBlank
 
             def turn_word(routine) = IR::Modes.scene_func?(routine) ? "scene" : "routine"
 
+            # Where a sound program's songs are in the sound unit's memory: the song table, and the pitch
+            # table (CompactSongs#bytes_at).
+            SongsAt = Data.define(:songs, :rows)
+
             # A note told whole. The two chips talk a byte at a time, and a note is nine registers, so
             # a chord of seven is sixty-three turns of the mailbox the game has to wait for, and in a
             # game with no time to spare they fall behind what the music is doing. In a game with sound
@@ -384,10 +399,15 @@ module VBlank
             # With +strikes+ (Strikes) it keeps a clock and a list of commands for later: each command
             # is copied out of the mailboxes and done as a routine ("dispatch"), whose end returns
             # rather than answering, so the list can do one later the same way.
-            def driver(whole_notes: false, chip_envelopes: false, sides: false, scene_sources_from: nil, strikes: false)
+            #
+            # With +player+ (a SongsAt) it plays the songs itself, woken by the blank's mark (SoundProgram).
+            def driver(whole_notes: false, chip_envelopes: false, sides: false, scene_sources_from: nil, strikes: false, player: nil)
               ports = PORTS
               told = strikes ? Strikes::COMMAND_COPY : ports # where a command's three numbers are read
-              past_key_off = whole_notes ? "whole" : "answer"
+              past_key_off = if whole_notes then "whole"
+                             elsif player then "frame_command"
+                             else "answer"
+                             end
               spc = SPC700.new(origin: DRIVER_AT)
               spc.instance_eval do
                 mov :a, direct(ports[0]) # the number the console started it with
@@ -462,6 +482,7 @@ module VBlank
                 end
               end
               emit_whole_note_commands(spc, chip_envelopes: chip_envelopes, sides: sides, told: told) if whole_notes
+              SoundProgram.emit_player(spc, songs_at: player.songs, rows_at: player.rows) if player
               emit_scene_load_commands(spc, scene_sources_from, returns: strikes, told: told) if scene_sources_from
               Strikes.emit_routines(spc) if strikes
               spc
@@ -668,8 +689,8 @@ module VBlank
             # PIECE_BYTES or fewer, each a section, and its table (the scene's SceneLoad#label): how
             # many pieces, then a row for each, where it is (three bytes and a nought) and how many
             # turns of three it takes.
-            def sections(memory, waves, recordings: [], scenes: nil)
-              made = image_for(memory, waves, recordings: recordings, scenes: scenes)
+            def sections(memory, waves, recordings: [], scenes: nil, songs: nil)
+              made = image_for(memory, waves, recordings: recordings, scenes: scenes, songs: songs)
               start = made.bytes.each_slice(START_PIECE_BYTES).each_with_index.map do |piece, number|
                 asm = W65816.new(start_piece_label(number))
                 asm.label(start_piece_label(number))
@@ -711,8 +732,8 @@ module VBlank
             # +songs+ for a game with songs, whose player (Music) runs where each wait ends, and
             # +samples+ for one that plays recordings (Recordings), whose count of each moves on there.
             # +counted+ as #emit_start takes it.
-            def emit(asm, memory, waves, recordings: [], scenes: nil, songs: false, samples: false, counted: false)
-              made = image_for(memory, waves, recordings: recordings, scenes: scenes)
+            def emit(asm, memory, waves, recordings: [], scenes: nil, songs: false, samples: false, counted: false, compact_songs: nil)
+              made = image_for(memory, waves, recordings: recordings, scenes: scenes, songs: compact_songs)
               emit_start(asm, memory, made, counted: counted)
               emit_write(asm, memory, samples)
               emit_log(asm, memory)
@@ -832,6 +853,14 @@ module VBlank
               end
               asm.jsr(asm.abs("rt_recordings_kept_for_pass")) if samples
               emit_ahead_sent_at_frame(asm, memory) if memory.reserved?(AHEAD)
+              if memory.reserved?(SoundProgram::MARKS) # the marks sent by then, before the pass's number (SoundProgram)
+                asm.lda(asm.abs(memory[Frame::PASSES]))
+                asm.and_a(Frame::STEPS_KEPT - 1)
+                asm.asl
+                asm.tax
+                asm.lda(asm.abs(memory[SoundProgram::MARKS]))
+                asm.sta(memory.indexed(asm, SoundProgram::MARKS_BY_PASS))
+              end
               asm.lda(asm.abs(memory[Frame::PASSES]))
               asm.and_a(Frame::STEPS_KEPT - 1)
               asm.asl
@@ -853,6 +882,10 @@ module VBlank
               asm.tax
               asm.lda(asm.direct(R0))
               asm.sta(memory.indexed(asm, LOG))
+              if memory.reserved?(SoundProgram::MARKS) # and how many marks had gone (SoundProgram)
+                asm.lda(asm.abs(memory[SoundProgram::MARKS]))
+                asm.sta(memory.indexed(asm, SoundProgram::LOG_MARKS))
+              end
               asm.inc(asm.abs(memory[LOGGED]))
               asm.rtl
             end
@@ -986,6 +1019,8 @@ module VBlank
               elsif memory.reserved?(AHEAD)
                 asm.branch_long(:beq, "rt_sound_write_done")
                 emit_write_ahead(asm, memory)
+              elsif memory.reserved?(SoundProgram::BUSY) # past the marks the write holds back
+                asm.branch_long(:beq, "rt_sound_write_done")
               else
                 asm.beq("rt_sound_write_done")
               end
@@ -1230,6 +1265,8 @@ module VBlank
             # The command sent as soon as the one before it has been answered, or dropped and counted.
             def emit_write_at_once(asm, memory)
               h = Console::SNESHardware
+              held = memory.reserved?(SoundProgram::BUSY) # from the blank's mark (SoundProgram, "One command at a time")
+              SoundProgram.emit_busy(asm, memory) if held
               asm.ldx(PATIENCE)
               asm.sep(0x20)
               asm.label("rt_sound_write_wait")
@@ -1240,7 +1277,7 @@ module VBlank
               asm.bne("rt_sound_write_wait")
               asm.rep(0x20)
               asm.inc(asm.abs(memory[DROPPED]))
-              asm.rtl
+              held ? asm.bra("rt_sound_write_free") : asm.rtl
               asm.label("rt_sound_write_send")
               # Reached by the branch above with A still 8 bits wide, whatever the lines just before
               # the label left the assembler counting.
@@ -1256,6 +1293,10 @@ module VBlank
               asm.sta(asm.abs(memory[SENT]))
               asm.sta(asm.abs(h::APUIO0))
               asm.rep(0x20)
+              return unless held
+
+              asm.label("rt_sound_write_free")
+              SoundProgram.emit_free(asm, memory)
             end
 
             # The command at the end of the queue, for #emit_send_queued's routine to send.
