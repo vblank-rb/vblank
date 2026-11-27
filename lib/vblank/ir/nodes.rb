@@ -2265,7 +2265,7 @@ module VBlank
                  length_from_file: :file_song_length, timer_rate: :rate, interrupt_rate: :rate,
                  cuts_own_notes: :flag, note_fade_out: :rate, tick_count_at_song_start: :rate,
                  on_tune_tempo: :flag, tick_rate: :rate, starts_on_tick: :flag, silent_music_stops_ticks: :flag,
-                 loop_start: :frames, loop_length: :frames, effects_take_voices: :flag
+                 loop_start: :frames, loop_length: :frames, effects_take_voices: :flag, laid_in_ticks: :flag
 
         # +length_from_file+ is where the song's length and the tick it comes round to are in the
         # file the program is handed as it starts (a StartFile::SongLength), or absent for a song
@@ -2289,7 +2289,8 @@ module VBlank
       # it starts again; a number naming no effect in the list plays nothing. With +this_frame+
       # it is on its first frame where this is reached, rather than from the next frame on. With
       # +sent_after_rows+ it is sent that many screen rows after the vertical blank starts, in the pass that
-      # asks, and the driver picks it up on its next wake (Reference::Player#request_effect_at_row).
+      # asks, and the driver picks it up on its first wake after that moment (IR::SoundTimeline#row,
+      # Reference::SoundProgram).
       class PlaySoundEffect
         include Node
         kind :play_sound_effect

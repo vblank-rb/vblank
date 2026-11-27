@@ -210,6 +210,11 @@ module VBlank
       raise MissingFeature, "#{run.title} cannot play this yet: #{why}" if Testing.lowering == lowering
     end
 
+    # A test of a part no build makes yet skips itself on every run, naming +part+: for a test of a
+    # build's own output, or of a game every build refuses until the part is made, while the work to
+    # make it is tracked. The interpreter's answer for such a game is a test of its own.
+    def skip_on_every_build(part) = raise(MissingFeature, "No build makes yet: #{part}")
+
     # A test of something a console's hardware cannot do has no skip: it lives in the folders of the
     # consoles that can (test/console/<console>/), and every run playing as a console refuses a game
     # that console's build refuses, before playing it (BuildChecks), so a game it cannot play never

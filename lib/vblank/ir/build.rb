@@ -341,11 +341,16 @@ module VBlank
       #
       # +effects_take_voices:+ means a voice a sound effect has sounded on stays silent for the song until a
       # song starts again.
+      #
+      # +laid_in_ticks:+ means the song's events and +total_frames+ are in its own ticks, at +tick_rate+ a
+      # second, for a game on its sound driver's timer, where the song walks a tick each time its tempo
+      # count comes round (IR::Tunes.song_wake_step).
       def song(name, total_frames:, voices: nil, events: nil, duty: :half, volume: 12, loop_frame: nil, priority: nil,
                group: nil, low_notes_intended: false, plays_once: false, keeps_voices: false, length_from_file: nil,
                timer_rate: nil, interrupt_rate: nil, cuts_own_notes: false, note_fade_out: nil,
                tick_count_at_song_start: nil, on_tune_tempo: false, tick_rate: nil, starts_on_tick: false,
-               silent_music_stops_ticks: false, loop_start: nil, loop_length: nil, effects_take_voices: false)
+               silent_music_stops_ticks: false, loop_start: nil, loop_length: nil, effects_take_voices: false,
+               laid_in_ticks: false)
         voices ||= [Audio::Music::Part.new(events: events, duty: duty, volume: volume)]
         said = loop_frame ? { loop_frame: loop_frame } : {}
         said[:priority] = priority if priority
@@ -366,6 +371,7 @@ module VBlank
         said[:loop_start] = loop_start if loop_start
         said[:loop_length] = loop_length if loop_length
         said[:effects_take_voices] = true if effects_take_voices
+        said[:laid_in_ticks] = true if laid_in_ticks
         Nodes.build(:song, name: name, voices: voices, total_frames: total_frames, **said)
       end
 

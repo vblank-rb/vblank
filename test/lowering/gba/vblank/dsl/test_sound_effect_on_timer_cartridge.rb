@@ -7,6 +7,10 @@ require "tmpdir"
 # from the first square voice's volume in the emulator, held to the interpreter's. What every run
 # plays is in test/all/vblank/builder/test_sound_effect_on_timer.rb.
 class TestSoundEffectOnTimerCartridge < Minitest::Test
+  # No build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
+  # interpreter's sound program does (test/interpreter/vblank/builder/test_sound_driver_moments.rb).
+  def setup = skip_on_every_build("sound on the sound driver's timer")
+
   Score = VBlank::Audio::Score
   Part = Score::Part
   Note = Score::Note

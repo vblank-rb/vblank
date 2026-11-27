@@ -633,6 +633,16 @@ module VBlank
         [(song.tick_rate / effect_interrupt_rate(program) * CLOCK_MODULUS).floor, CLOCK_MODULUS - 1].min
       end
 
+      # What a song's tempo count adds on each wake of a driver waking +wakes_a_second+ times a second, on
+      # the timer clock (Reference::Player#timer_wake): its ticks a second over the wakes', in 65536ths,
+      # floored as a driver adds a whole number, and at most a whole tick less one. A song laid out in its
+      # own ticks (a Score of one tempo in a game on the timer, +laid_in_ticks+) counts at its tick rate; one
+      # laid out in frames (a `song` block, a tempo that changes) at Audio::Score::FRAME_RATE, a frame a tick.
+      def song_wake_step(song, wakes_a_second)
+        rate = song.laid_in_ticks ? song.tick_rate : Audio::Score::FRAME_RATE
+        [(Rational(rate) / wakes_a_second * CLOCK_MODULUS).floor, CLOCK_MODULUS - 1].min
+      end
+
       # ...for every song the program declares, in the order declared (#declared_songs, whose place one up
       # is the song's number on the consoles), or nil where the effects keep a tempo of their own.
       def tune_tempo_steps(program)

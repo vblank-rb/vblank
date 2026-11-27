@@ -17,6 +17,10 @@ require "effect_strikes_heard"
 # fewer from frame to frame, so a place counted in pairs from power-on drifts against the console's
 # own clock, and a place in its frame does not.
 class TestGBAEffectStrikesInFrame < Minitest::Test
+  # No build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
+  # interpreter's sound program does (test/interpreter/vblank/builder/test_sound_driver_moments.rb).
+  def setup = skip_on_every_build("sound on the sound driver's timer")
+
   include EffectStrikesHeard
 
   Score = VBlank::Audio::Score

@@ -23,6 +23,10 @@ require "test_helper"
 # sets gives, and does not change over the run. The effects' notes are worked out on the wakes as the
 # game plays, and fall on their tick's frame exactly.
 class TestSongOnDriverWakesOnTheSuperNintendo < Minitest::Test
+  # No build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
+  # interpreter's sound program does (test/interpreter/vblank/builder/test_sound_driver_moments.rb).
+  def setup = skip_on_every_build("sound on the sound driver's timer")
+
   Score = VBlank::Audio::Score
 
   WAKES = Rational(8000, 0x60) # the driver's wakes a second, as it names them

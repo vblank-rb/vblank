@@ -43,9 +43,10 @@ module VBlank
       # The timer clock in whole numbers: every length times +unit+, the wake period's denominator.
       WakeClock = Data.define(:unit, :wake, :frame, :line)
 
-      # The timeline of +program+'s sound on +console+: the timer its driver names, or the blank clock.
+      # The timeline of +program+'s sound on +console+: the timer its driver names, or the blank clock. A
+      # sound effect's Score on a timer of its own (`on_timer: true` alone) wakes at its tick rate.
       def self.of(program, console = program.described_console)
-        new(console: console, wakes_a_second: Tunes.effect_interrupt_rate(program))
+        new(console: console, wakes_a_second: Tunes.effect_interrupt_rate(program) || Tunes.effect_timer_rate(program))
       end
 
       attr_reader :wakes_a_second

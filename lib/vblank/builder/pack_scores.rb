@@ -42,9 +42,9 @@ module VBlank
 
       # +scores+ (a list or a Hash of Audio::Score, for `songs` or `sound_effects`) with each part
       # whose notes are a slot of the pack given the notes the slot holds. +verb+ names the line, and
-      # +frame_rate+ is the frames a second the songs are laid out in (Audio::Score#frame_timing).
-      def scores_with_pack_notes(scores, verb, frame_rate: Audio::Score::FRAME_RATE)
-        read = ->(score) { score.is_a?(Audio::Score) ? score_with_pack_notes(score, verb, frame_rate) : score }
+      # +frame_rate+ gives the frames a second each Score is laid out in (Audio::Score#frame_timing).
+      def scores_with_pack_notes(scores, verb, frame_rate: ->(_score) { Audio::Score::FRAME_RATE })
+        read = ->(score) { score.is_a?(Audio::Score) ? score_with_pack_notes(score, verb, frame_rate.call(score)) : score }
         scores.is_a?(Hash) ? scores.transform_values(&read) : Array(scores).map(&read)
       end
 
