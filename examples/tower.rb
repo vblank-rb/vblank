@@ -129,6 +129,15 @@ module Tower
     hero = sprite :hero, at: START
     level = var :level, 0
 
+    # Each floor's stairs, a table of its column and row, kept in a group of the floor's own, the
+    # way a game keeps each level's data apart. `floors.load level` brings in the group of the
+    # floor the hero is on, and only that floor's stairs can be read. On these cartridges every
+    # table is there the whole time, so the load costs nothing; on a console that reads a level
+    # from a disc, it is what brings the level's numbers in.
+    ground_stairs = table :ground_stairs, STAIRS[:ground]
+    upstairs_stairs = table :upstairs_stairs, STAIRS[:upstairs]
+    floors = table_groups :floors, { 0 => [:ground_stairs], 1 => [:upstairs_stairs] }
+
     # One floor: its own :floor, the hero walking it and stopped by its walls, and the stairs
     # up, where it has any. Climbing them sends the hero to the door at once, but the floor
     # above only comes up on the next pass, so for one frame the hero would stand at that door
@@ -142,16 +151,15 @@ module Tower
       hero.move :down, by: 2 if held(:down)
       next unless stairs
 
-      col, row = stairs
-      if (hero.x + 4) / 8 == col && (hero.y + 4) / 8 == row
+      if (hero.x + 4) / 8 == stairs[0] && (hero.y + 4) / 8 == stairs[1]
         level += 1
         hero.move_to(*START)
         hide_sprites
       end
     end
 
-    scene(:ground) { climb.call(background(:floor, tiles: :stone_tiles, map: GROUND), STAIRS[:ground]) }
-    scene(:upstairs) { climb.call(background(:floor, tiles: :wood_tiles, map: UPSTAIRS), STAIRS[:upstairs]) }
+    scene(:ground) { climb.call(background(:floor, tiles: :stone_tiles, map: GROUND), ground_stairs) }
+    scene(:upstairs) { climb.call(background(:floor, tiles: :wood_tiles, map: UPSTAIRS), upstairs_stairs) }
     # A opens the gate: its two cells become roof, which is not a wall, so the hero can walk
     # through where the gate stood.
     scene(:roof) do
@@ -161,6 +169,7 @@ module Tower
     end
 
     game_loop do
+      floors.load level # the roof, level 2, is in no group: it has no stairs to read
       case level
       when 0 then call :ground
       when 1 then call :upstairs
