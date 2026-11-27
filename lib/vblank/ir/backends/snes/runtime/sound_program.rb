@@ -187,6 +187,14 @@ module VBlank
               asm.inc(at.call(HOLDS))
               asm.rtl
 
+              emit_publish(asm, memory, level_at)
+              emit_frame_mark(asm, memory)
+            end
+
+            # rt_spc_publish: the pass's requests made the word the next mark sends, and in a game that
+            # sets the music volume, the level beside it.
+            def emit_publish(asm, memory, level_at)
+              at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
               asm.label("rt_spc_publish")
               asm.lda(at.call(PUBLISHED))
               asm.and_a(0xFF00)
@@ -200,15 +208,28 @@ module VBlank
               asm.label("rt_spc_publish_song")
               asm.tya
               asm.ora(at.call(WANTED))
-              asm.sta(at.call(PUBLISHED)) # one write, so no blank finds it half made
               if level_at
+                # The word and the level are two writes, and a blank between them would send the new
+                # requests at the old level: the mailboxes are held from the blank's interrupt across
+                # both, as around a command of the game's, and a mark it left owed goes as they end.
+                asm.tax
+                emit_busy(asm, memory)
+                asm.stx(at.call(PUBLISHED))
                 asm.lda(asm.abs(level_at))
                 asm.sta(at.call(PUBLISHED_LEVEL))
+                emit_free(asm, memory, "rt_spc_publish_free")
+              else
+                asm.sta(at.call(PUBLISHED)) # one write, so no blank finds it half made
               end
               asm.rtl
+            end
 
-              # No mark before the blank that ends the first pass, frame 1 (Frame::SETTING_UP is set just
-              # before it): the interpreter's first wake is there (Reference::Player#blank_wake at V(1)).
+            # rt_spc_frame_mark, the blank's interrupt's: the mark sent, or left owed while the mailboxes
+            # are held. No mark before the blank that ends the first pass, frame 1 (Frame::SETTING_UP is
+            # set just before it): the interpreter's first wake is there (Reference::Player#blank_wake at
+            # V(1)).
+            def emit_frame_mark(asm, memory)
+              at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
               asm.label("rt_spc_frame_mark")
               asm.lda(at.call(Frame::SETTING_UP))
               asm.beq("rt_spc_frame_mark_done")
@@ -295,21 +316,23 @@ module VBlank
               asm.inc(asm.abs(memory[BUSY]))
             end
 
-            def emit_free(asm, memory)
+            #
+            # +named+ starts the labels, one for each place the mailboxes are held from.
+            def emit_free(asm, memory, named = "rt_spc_free")
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
-              asm.label("rt_spc_free_owed")
+              asm.label("#{named}_owed")
               asm.lda(at.call(OWED))
-              asm.beq("rt_spc_free")
-              emit_mark_sent(asm, memory, "rt_spc_owed_mark")
+              asm.beq("#{named}_none_owed")
+              emit_mark_sent(asm, memory, "#{named}_mark")
               asm.dec(at.call(OWED))
-              asm.bra("rt_spc_free_owed")
-              asm.label("rt_spc_free")
+              asm.bra("#{named}_owed")
+              asm.label("#{named}_none_owed")
               asm.stz(at.call(BUSY))
               asm.lda(at.call(OWED))
-              asm.beq("rt_spc_freed")
+              asm.beq("#{named}_done")
               asm.inc(at.call(BUSY))
-              asm.bra("rt_spc_free_owed")
-              asm.label("rt_spc_freed")
+              asm.bra("#{named}_owed")
+              asm.label("#{named}_done")
             end
 
             # The sound unit's side, in its program (Sound#driver): the wake on a FRAME_MARK. The song

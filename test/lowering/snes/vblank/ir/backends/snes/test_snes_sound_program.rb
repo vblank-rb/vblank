@@ -14,6 +14,9 @@ class TestSNESSoundProgram < Minitest::Test
   SNES = VBlank::IR::Backends::SNES
   KEY_ON = 0x4C
 
+  # The frequencies of song_over_a_long_pass's lead, C5 and E5, which no other part of it plays.
+  LEAD_FREQUENCIES = [523, 659].freeze
+
   # Two square parts, then a stop, a start again, and the song asked for every pass in between.
   TUNE = VBlank.game("TUNE", consoles: %i[gba snes]) do
     enable_sound
@@ -199,7 +202,84 @@ class TestSNESSoundProgram < Minitest::Test
     assert_equal expected, written
   end
 
+  # Two square parts each holding a long note when the music volume moves, twice: both are given the
+  # new level, the lead before the bass, the order they first held a note in
+  # (Reference::Player#apply_music_volume walks the notes held in that order), as the log and the DSP
+  # after every pass agree with the interpreter's.
+  def test_two_square_notes_held_are_releveled_in_the_order_they_were_held
+    run = SNES::CheckedRun.new.run(held_pair.program(console: :snes), frames: 16)
+
+    releveled = run.audio.select { |entry| entry.first == :loudness }.drop(2) # the two notes as they start
+    assert_equal [1, 2, 1, 2], releveled.map { |entry| entry[1] }
+  end
+
+  # A music volume, a song and a hold each set inside a pass of about 30 frames: the sound program
+  # hears them at the blank that ends the pass, as the interpreter stamps them
+  # (Console::Description#sound_requests_wait_for_pass_end), and the checked run holds the log and the
+  # DSP to it after every pass.
+  def test_a_level_set_in_a_long_pass_is_heard_at_its_end
+    assert_long_pass_agrees(:level)
+  end
+
+  def test_a_song_asked_in_a_long_pass_is_heard_at_its_end
+    assert_long_pass_agrees(:song)
+  end
+
+  def test_a_hold_asked_in_a_long_pass_is_heard_at_its_end
+    assert_long_pass_agrees(:hold)
+  end
+
   private
+
+  # The game of a request inside a long pass (#long_pass_requests), built on the sound program and
+  # played through SNES::CheckedRun, its third pass long.
+  def assert_long_pass_agrees(asked)
+    turns = SlowPassGames.slow_pass_turns(:snes) * 20
+    program = long_pass_requests(turns, asked).program(console: :snes)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS)
+
+    run = SNES::CheckedRun.new.run(program, frames: 7)
+
+    assert_operator run.frames_took(3), :>=, 25, "the pass is long"
+    assert_operator run.dsp_reads.size, :>=, 7, "the registers held to the log at every pass's end"
+  end
+
+  # A song of a square and a wave part, and every pass a busy loop of +turns+ turns. The third pass
+  # sets the music volume, starts another song or holds the music, as +asked+ says, and the fifth
+  # sets the volume again or lets go.
+  def long_pass_requests(turns, asked)
+    VBlank.game("LONG PASS", consoles: %i[gba snes]) do
+      enable_sound
+      song :tune do
+        tempo 900
+        voice(:lead) { 8.times { |i| note(i.even? ? :C5 : :E5, :sixteenth) } }
+        voice(:pad, plays: :sine) do
+          volume 12
+          note :A3, :half
+        end
+      end
+      song :other do
+        tempo 900
+        voice(:lead) { 8.times { |i| note(i.even? ? :G4 : :B4, :sixteenth) } }
+      end
+      play_song :tune
+      work = var :work, 0
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        if asked == :level
+          music_volume 20 if pass == 3
+          music_volume 90 if pass == 5
+        elsif asked == :song
+          play_song :other if pass == 3
+        elsif asked == :hold
+          hold_music if pass == 3
+          release_music if pass == 5
+        end
+        repeat(turns) { work += 3 }
+      end
+    end
+  end
 
   # The last value the cartridge of +program+ wrote to DSP register +register+ on each frame it
   # wrote one, by the frame, from 1, over +frames+ frames.
@@ -208,7 +288,7 @@ class TestSNESSoundProgram < Minitest::Test
     VBlank::Playthroughs::Probe.open(rom) do |probe|
       probe.watch_sound
       (1..frames).each_with_object({}) do |frame, found|
-        last = probe.step.sound_writes.select { |write| write.chip == :dsp && write.address == register }.last
+        last = probe.step.sound_writes.reverse.find { |write| write.chip == :dsp && write.address == register }
         found[frame] = last.value if last
       end
     end
@@ -222,6 +302,30 @@ class TestSNESSoundProgram < Minitest::Test
     interpreter.run(program, frames: passes)
     interpreter.timed_audio.select { |timed| timed.entry.first == :loudness && timed.entry[1] == 1 }
                .to_h { |timed| [timed.wake.number, timed.entry[2]] }
+  end
+
+  # A lead and a bass on the two square voices, each one note held through the run, and the music
+  # volume set on passes 2, 6 and 11.
+  def held_pair
+    VBlank.game("PAIR", consoles: %i[gba snes]) do
+      enable_sound
+      song :pair do
+        tempo 60
+        voice(:lead) { note :C5, :whole }
+        voice(:bass) do
+          volume 10
+          note :A3, :whole
+        end
+      end
+      n = 0
+      game_loop do
+        n += 1
+        play_song :pair
+        music_volume 100 if n == 2
+        music_volume 60 if n == 6
+        music_volume 30 if n == 11
+      end
+    end
   end
 
   # The band under the music volume: set by hand at pass 10, faded out from 25, held at 45, set
@@ -279,7 +383,7 @@ class TestSNESSoundProgram < Minitest::Test
     interpreter = VBlank::IR::Backends::Reference.new
     interpreter.frames_each_pass { |pass| run.frames_took(pass) }
     interpreter.run(program, frames: passes)
-    interpreter.timed_audio.select { |timed| timed.entry.first == :note && [523, 659].include?(timed.entry[2]) }
+    interpreter.timed_audio.select { |timed| timed.entry.first == :note && LEAD_FREQUENCIES.include?(timed.entry[2]) }
                .map { |timed| timed.wake.number }
   end
 
