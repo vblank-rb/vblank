@@ -64,6 +64,34 @@ class TestSoundDriverMoments < Minitest::Test
     chime.each { |wake| assert_includes song, wake, "the song's note on wake #{wake}" }
   end
 
+  private def effects_started(player) = player.timed_audio.select { |timed| timed.entry.first == :sound_effect }.map { |t| [t.entry.last, t.wake] }
+
+  # Named, the timer's first wake is half a second in, 21,477,270 / 2 = 10,738,635 cycles, and the chime
+  # pass 0 asks for (stamped at blank 2, 714,732) is picked up there. Left out, the first wake is one
+  # after the first frame is shown, 54,714,662/89 (614,771.5): before the stamp, so wake 2 (872,177.0)
+  # picks it up.
+  def test_the_timers_first_wake_can_be_named
+    named = Reference.new.run(SoundMomentsGame.program(driver: { interrupts_per_second: SoundMomentsGame::WAKES, first_wake_at: 1/2r },
+                                                       chime_on: { 0 => nil }), frames: 40)
+    free = Reference.new.run(SoundMomentsGame.program(chime_on: { 0 => nil }), frames: 40)
+
+    assert_equal [[10_738_635, [:timer, 1]]], started(named).map { |t| [t.moment, t.wake] }
+    assert_equal [[:timer, 2]], started(free).map(&:wake)
+  end
+
+  # Pass 29 asks for the chime at row 10 (10,734,620) and the bell at row 100 (10,857,380): both after
+  # wake 40 (10,653,585.3) and before wake 41 (10,910,990.8). A driver that keeps the last request hears
+  # only the bell there; VBlank's own way hears both.
+  def test_a_driver_keeping_the_last_request_hears_only_the_last_before_a_wake
+    asks = { chime_on: { 29 => 10 }, bell_on: { 29 => 100 } }
+    last = Reference.new.run(SoundMomentsGame.program(driver: { interrupts_per_second: SoundMomentsGame::WAKES, keeps_last_request: true },
+                                                      **asks), frames: 40)
+    every = Reference.new.run(SoundMomentsGame.program(**asks), frames: 40)
+
+    assert_equal [[:"sfx.bell", [:timer, 41]]], effects_started(last)
+    assert_equal [[:"sfx.chime", [:timer, 41]], [:"sfx.bell", [:timer, 41]]], effects_started(every)
+  end
+
   ADVANCE_DRIVER = { interrupts_per_second: 100, effects_tempo: :song }.freeze
 
   private def wakes_of(player, name) = SoundMomentsGame.notes_of(player, name).map { |t| t.wake.last }

@@ -692,7 +692,7 @@ module VBlank
         def collect_definitions(node)
           @timer_handlers = Nodes::OnTimer.of(node)
           timeline = IR::SoundTimeline.of(node, @console)
-          @sound = SoundProgram.new(player: @player, log: @audio, timeline: timeline)
+          @sound = SoundProgram.new(player: @player, log: @audio, timeline: timeline, keeps_last_request: IR::Tunes.keeps_last_request?(node))
           @player.count_on_timer(Player::TimerCounting.of(node, timeline.wakes_a_second)) if timeline.timer?
           node.walk do |n|
             case n.kind

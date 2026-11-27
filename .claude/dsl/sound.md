@@ -56,13 +56,16 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
   tick does. `silent_music_stops_ticks: true` skips the tick while the music is at volume 0, from `music_volume 0`
   or a fade out that has reached silence: the counts stand still and the effects wait until the music is heard
   again. `cuts_own_notes:` and `note_fade_out:` are the Score settings of those names, for every effect and every
-  Score. Describing the driver twice or after the sound is a friendly error, and so is `sfx.play ...,
+  Score. `first_wake_at: 1/2r` says where the timer first wakes, in seconds from the start of the first pass, for
+  an original that started its timer elsewhere than one wake after the first frame is shown; a port measures it in
+  the emulator. Describing the driver twice or after the sound is a friendly error, and so is `sfx.play ...,
   this_frame: true` on its timer. **A request is heard on the first wake after it is sent**: a plain one is sent as
   its pass ends, at the vertical blank that ends it. **`sfx.play :step, sent_after_rows: 32` says the screen row a
   request is sent at**, counted from the vertical blank that starts the pass asking for it; `play_song` and a song
   list's `play` take it too. The driver picks it up on its first wake after that row, in the asking pass's own
   frame, so a row can be heard sooner than the same request with none. Every request that reaches the driver before
-  one wake is picked up there, in the order sent. A row on `fade_music_out` or `fade_music_in` is a friendly error,
+  one wake is picked up there, in the order sent; with `keeps_last_request: true` the driver hears only the last
+  effect and the last song or stop of them, as a driver reading one port that each request writes over does. A row on `fade_music_out` or `fade_music_in` is a friendly error,
   since a fade moves the volume a frame at a time, and so is a row with `this_frame: true`. A row past the frame (262
   rows on the Super Nintendo) is a friendly error. **No build plays sound on the driver's timer yet**: the
   interpreter does, and every console and the C, JavaScript and Ruby builds refuse the timer by name, each until its
