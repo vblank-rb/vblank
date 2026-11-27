@@ -15,15 +15,17 @@ module SoundMomentsGame
   # The driver's timer as a Super Nintendo original names it: timer 0's 8 kHz over 96.
   WAKES = Rational(8000, 96)
 
-  # 50 ticks a second (tempo 125, 24 ticks a beat): a note on every tick, coming round at 8.
-  def self.tune
-    Score.new(tempo: 125, length: 8, parts: [Score::Part.new(notes: (0...8).map { |at| Score::Note.new(at: at, key: :C4, length: 1) })])
+  # 50 ticks a second (tempo 125, 24 ticks a beat), or as +ticks_per_beat+ says: a note on every tick,
+  # coming round at 8.
+  def self.tune(ticks_per_beat: 24)
+    Score.new(tempo: 125, ticks_per_beat: ticks_per_beat, length: 8,
+              parts: [Score::Part.new(notes: (0...8).map { |at| Score::Note.new(at: at, key: :C4, length: 1) })])
   end
 
   # 50 ticks a second too: one hit on the noise voice at tick 0 and one at tick +second+, so it takes no
-  # voice from the song.
-  def self.chime(second: 2)
-    Score.new(tempo: 125, length: second + 1, plays_once: true,
+  # voice from the song. With +group+, the chime and the bell cut each other off.
+  def self.chime(second: 2, group: nil)
+    Score.new(tempo: 125, length: second + 1, plays_once: true, group: group,
               parts: [Score::Part.new(plays: :noise, notes: [0, second].map { |at| Score::Note.new(at: at, key: :A5, length: 1) })])
   end
 
@@ -31,7 +33,7 @@ module SoundMomentsGame
   # it sets the music volume to 0. A second effect, the bell, is the chime again under another name, asked
   # for on +bell_on+ as the chime is.
   def self.program(console: :snes, driver: { interrupts_per_second: WAKES }, chime_on: {}, song_on: {}, chime: self.chime,
-                   stop_on: [], silent_on: nil, bell_on: {})
+                   stop_on: [], silent_on: nil, bell_on: {}, tune: self.tune)
     music = tune
     hit = chime
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: console))

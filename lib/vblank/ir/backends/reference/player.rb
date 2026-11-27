@@ -144,6 +144,7 @@ module VBlank
             if current
               return if priority_of(name) < priority_of(current)
               @asked.delete(current)
+              @waiting.delete(current)
               @stopping << current
             end
             @asked << name
@@ -556,9 +557,9 @@ module VBlank
           end
 
           # Is this effect its group's one now: asked for — even when it is stopping first, to start
-          # again — or sounding and not stopping? It is still sounding on the frame after its last,
-          # until the player lets it go.
-          def effect_pending?(name) = @asked.include?(name) || (@running.key?(name) && !@stopping.include?(name))
+          # again — waiting for a tick to start on, or sounding and not stopping? It is still sounding on
+          # the frame after its last, until the player lets it go.
+          def effect_pending?(name) = @asked.include?(name) || @waiting.include?(name) || (@running.key?(name) && !@stopping.include?(name))
 
           def group_of(name) = @songs.fetch(name).group
 
