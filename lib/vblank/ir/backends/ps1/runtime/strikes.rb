@@ -8,7 +8,7 @@ module VBlank
           # Sound effects on a timer, struck inside the frame. A PlayStation game's sound driver keys its
           # effects' notes on as each tick of its own timer comes, part way through a frame, where this
           # runtime otherwise keys every note on as the frame begins (Sound's KEYS_ON). For a game whose
-          # effects say `on_timer: true` (IR::Tunes.effect_clock_step) it does the same as such a driver.
+          # sound driver names a timer (IR::Tunes.effect_clock_step) it does the same as such a driver.
           #
           # ### Who decides, and when the chip is told
           #

@@ -7,7 +7,7 @@ module VBlank
         # Sound effects on a timer, struck inside the frame. A cartridge's sound driver that counts
         # its effects' ticks on a timer of its own writes each note to the sound chip as its tick
         # comes, part way through a frame, where the player here writes every note as the frame
-        # begins. For a game whose effects say `on_timer: true` (IR::Tunes.effect_clock_step) it does
+        # begins. For a game whose sound driver names a timer (IR::Tunes.effect_clock_step) it does
         # the same as such a driver.
         #
         # ### Who decides, and when the chip is told

@@ -10,9 +10,8 @@ module VBlank
         # > does not make that yet. To fix this, remove it from the game, or build the game for a console
         # > that makes it.
         #
-        # What can be named: the driver's timer itself (`sound_driver interrupts_per_second:`, or a sound
-        # effect's Score `on_timer: true`), `effects_start: :on_next_tick` and `silent_music_stops_ticks: true`
-        # on `sound_driver`, and `sent_after_rows:` on a request (Audio::SoundDriver). The interpreter plays
+        # What can be named: the driver's timer itself (`sound_driver interrupts_per_second:`),
+        # `effects_start: :on_next_tick` and `silent_music_stops_ticks: true` on `sound_driver`, and `sent_after_rows:` on a request (Audio::SoundDriver). The interpreter plays
         # them all; a build that does not is refused here, rather than playing the effects on other beats
         # than the interpreter does.
         #
@@ -38,7 +37,6 @@ module VBlank
             program.walk.each do |node|
               if node.kind == :song
                 found["a timer (`interrupts_per_second:`)"] ||= node if node.interrupt_rate
-                found["a sound effect on a timer (`on_timer: true`)"] ||= node if node.timer_rate && !node.interrupt_rate
                 found["`effects_start: :on_next_tick`"] ||= node if node.starts_on_tick
                 found["`silent_music_stops_ticks: true`"] ||= node if node.silent_music_stops_ticks
               elsif Tunes::ROW_REQUESTS.include?(node.kind) && node.sent_after_rows

@@ -31,10 +31,6 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     end
   end
 
-  def test_an_effect_on_a_timer_of_its_own_is_refused
-    assert_match(/on_timer/, messages(game(:snes, interrupt_rate: nil)).first)
-  end
-
   def test_each_habit_is_refused_by_name
     assert_match(/on_next_tick/, messages(game(:snes, starts_on_tick: true)).join("\n"))
     assert_match(/sent_after_rows/, messages(game(:snes, rows: 30)).join("\n"))

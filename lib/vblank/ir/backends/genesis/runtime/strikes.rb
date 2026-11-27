@@ -8,7 +8,7 @@ module VBlank
           # Sound effects on a timer, struck inside the frame. A Genesis game's sound driver keys its effects'
           # notes on as each tick of its own timer comes, part way through a frame, where this runtime
           # otherwise sends every note to the chips as the frame's music plays (Sound's rt_sound_frame). For a
-          # game whose effects say `on_timer: true` (IR::Tunes.effect_clock_step) it does the same as such a
+          # game whose sound driver names a timer (IR::Tunes.effect_clock_step) it does the same as such a
           # driver.
           #
           # ### Who decides, and when the chips are told

@@ -556,13 +556,14 @@ module VBlank
       #
       # ### On the driver's own interrupt
       #
-      # An effect whose Score names `interrupts_per_second:` counts on two clocks, as a driver that adds
-      # its tempo up on an interrupt of its own does. The clock above is then the interrupt's: a frame
+      # An effect in a game whose sound driver names `interrupts_per_second:` counts on two clocks in a
+      # build's strike list, as a driver that adds its tempo up on an interrupt of its own does. The clock above is then the interrupt's: a frame
       # adds this step for it, and holds an interrupt each time the count comes round. On each interrupt
       # the tempo's count adds #effect_tempo_step, and the interrupt holds a tick where that comes round,
       # so a tick only ever falls on an interrupt. An effect asked for starts on the frame's first
       # interrupt (at the frame's start where the frame holds none), and moves on from a tick on a later
-      # interrupt: a tick on the interrupt it started on is not its (Reference::Player#advance). The
+      # interrupt: a tick on the interrupt it started on is not its. The interpreter counts the same
+      # interrupts at their exact moments (Reference::SoundProgram, Reference::Player#timer_wake). The
       # tempo is counted on the interrupt, which comes more often than the ticks, so an interrupt holds one
       # tick at most and the step is under a whole tick.
       #
