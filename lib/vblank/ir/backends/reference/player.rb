@@ -265,7 +265,11 @@ module VBlank
             tune = @playing ? IR::Tunes.song_rank(@songs[@playing]) : -1
             above, below = ranked_effects.partition { |_, rank| rank > tune }
             walk_effects_on_wake(above, starting, effects_tick)
-            song_tick && @playing ? play_song_frame(level) : (apply_music_volume(level) if level)
+            if song_tick && @playing
+              play_song_frame(level)
+            elsif level
+              apply_music_volume(level)
+            end
             walk_effects_on_wake(below, starting, effects_tick)
             finish_frame
           end
