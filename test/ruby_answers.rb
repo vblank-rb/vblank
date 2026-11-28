@@ -62,6 +62,13 @@ module RubyAnswers
     def func(name, &body) = @funcs[name] = body
     def scene(name, &body) = @funcs[name] = body
     def call(name) = @funcs.fetch(name).call
+
+    # Ruby's meaning of the compiler's `once`: the block's answer kept by where it is written,
+    # nil kept too.
+    def once(&block)
+      made = (@once ||= {})
+      made.fetch(block.source_location) { made[block.source_location] = yield }
+    end
   end
 
   # The case named +name+ answers as Ruby does after +passes+ passes, for each of +reads+, on

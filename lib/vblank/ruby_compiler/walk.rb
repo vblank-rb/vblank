@@ -28,6 +28,7 @@ module VBlank
       include Branches
       include Loops
       include Methods
+      include Once
 
       # Calls with no receiver that per-frame code cannot make, each with why and the fix.
       READS_TEXT_AS_CODE = ["The game runs on the console, and the console has no Ruby to read text as code.",
@@ -127,6 +128,7 @@ module VBlank
         when Prism::InstanceVariableReadNode then instance_variable(node)
         when Prism::InstanceVariableWriteNode then write_instance_variable(node)
         when Prism::InstanceVariableOperatorWriteNode then change_instance_variable(node)
+        when Prism::InstanceVariableOrWriteNode then make_once(node)
         when Prism::CallOperatorWriteNode then change_by_call(node)
         when Prism::ReturnNode then return_from(node)
         when Prism::RangeNode then range(node)

@@ -32,6 +32,21 @@ module VBlank
         @ruby_compiler_states = {}
       end
 
+      # Makes a part once, in per-frame code: the block runs as setup code the first time the build
+      # reaches the line, and every pass gets its answer back (Once). In setup, which runs once,
+      # it is the block's answer.
+      def once
+        raise ArgumentError, "`once` needs a block: write `once { ... }`." unless block_given?
+
+        yield
+      end
+
+      # The answer of the once at +site+, made by the block the first time, nil kept too.
+      def made_once(site)
+        made = (@ruby_compiler_once ||= {})
+        made.fetch(site) { made[site] = yield }
+      end
+
       # The places of this build (Places), which RubyCompiler.next_build reads once it is finalized.
       def compiled_places = @ruby_compiler_places
 

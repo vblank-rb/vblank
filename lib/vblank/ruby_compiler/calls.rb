@@ -27,7 +27,7 @@ module VBlank
       end.freeze
 
       # The compiler's own methods on a builder, which no game calls.
-      COMPILER_METHODS = %i[start_compiling compiled_places state_number undo_mark undo_to record_stop stop_here! compiler_settings].freeze
+      COMPILER_METHODS = %i[start_compiling compiled_places state_number made_once undo_mark undo_to record_stop stop_here! compiler_settings].freeze
 
       module_function
 
