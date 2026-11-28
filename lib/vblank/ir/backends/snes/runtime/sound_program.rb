@@ -817,15 +817,14 @@ module VBlank
             # first frame), then each part's event on this frame played (#play_song_frame) and the frame
             # counted. A part waits its event's frames before the next (CompactSongs, "Times").
             #
-            # +effects+ is the game's EffectPlan; where it names any, the sound effects too ("Sound
+            # +plan+ is the game's EffectPlan; where it names any, the sound effects too ("Sound
             # effects", above), and a game with none works its song's voices out first all the same
             # ("Voices first"). With +wobbles_at+ and +shapes_at+, where the wobble and shape tables
             # are (CompactSongs#wobbles_at, #shapes_at), the notes that wobble and that step their
             # shapes (#emit_wobbles, #emit_shapes). Below, +steps+ is whether either is played: a
             # voice stepped at the end of every wake.
-            def emit_player(spc, rows_at:, effects:, levels: false, scripts: [], first_voices: [], started: [], wobbles_at: nil, shapes_at: nil, openings: [])
+            def emit_player(spc, rows_at:, plan:, levels: false, scripts: [], first_voices: [], started: [], wobbles_at: nil, shapes_at: nil, openings: [])
               ports = Sound::PORTS
-              plan = effects
               effected = !plan.effects.empty?
               steps = !(wobbles_at.nil? && shapes_at.nil?)
               emit_wake(spc, ports, levels, effected)
