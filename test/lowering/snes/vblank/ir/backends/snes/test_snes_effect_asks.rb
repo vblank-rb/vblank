@@ -49,9 +49,6 @@ class TestSNESEffectAsks < Minitest::Test
   # Forty effects, twenty of no group and twenty in five groups of four priorities, every one asked
   # in one pass, the groups low to high and then high to low, so some are cut off and some refused.
   def test_every_effect_of_a_game_of_forty_asked_at_once_agrees_with_the_interpreter
-    skip_on_snes "the console's player loses effects in this game, and the sound program, which does not, " \
-                 "is kept from it by its bound: asked a pass apart, its effects could key a note over 149 samples " \
-                 "after its blank (EffectWakeCost)"
     effects = forty_effects
     grouped = effects.keys.grep(/\Ag/)
     asked = effects.keys.grep(/\Ae/) + grouped + grouped.reverse

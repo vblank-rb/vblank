@@ -14,19 +14,14 @@ module VBlank
         # be four, and places compare as ranks do; a priority, which decides inside a group
         # (IR::Tunes.priority_of), the same way among the effects' priorities.
         #
-        # Each effect's record is in the sound unit's memory, laid out after the songs (CompactSongs,
-        # "The layout"): its state and frame (SoundProgram::EFFECT_HEAD bytes), then a place for each
-        # part, laid out as a song part's first SoundProgram::EFFECT_PART_BYTES bytes.
+        # What each effect plays is its script, laid out after the songs (CompactSongs, "Scripts");
+        # what it is doing is kept in the program's own tables, a byte or two an effect.
         class EffectPlan
           # One effect: its +name+, its number in the order declared (+declared+), its song's number
           # (from 1, IR::Tunes.declared_songs), its rank's +place+, its +group+ (from 1, nought for
           # none), its priority's place (+priority+), how long it lasts (+total_frames+), the channel
-          # of each part (Reference::Player#console_channel), and where its record is, counted from the
-          # first effect's; whether it is +quiet+, nothing left to walk after its first frame
-          # (CompactSongs, "Starts"); and how many frames after its first it is +idle+, no part with an
-          # event due, up to its last.
-          Effect = Data.define(:name, :declared, :song_number, :place, :group, :priority, :total_frames, :channels,
-                               :record_at, :quiet, :idle)
+          # of each part (Reference::Player#console_channel).
+          Effect = Data.define(:name, :declared, :song_number, :place, :group, :priority, :total_frames, :channels)
 
           # +effects+ in rank order, highest first; +song_places+ each declared song's rank place, in
           # the songs' order; and +lists+ each effect list's first effect (in the order declared) and
@@ -44,9 +39,8 @@ module VBlank
 
           # +songs+ are every declared song (IR::Tunes.declared_songs) and +lists+ the game's
           # sound_effect_list nodes, once each; +channels_of+ gives the channels of song number n's
-          # parts (CompactSongs#channels), +quiet_of+ whether it is quiet, and +idle_of+ how many frames
-          # it is idle after its first.
-          def initialize(songs, lists, channels_of: nil, quiet_of: nil, idle_of: nil)
+          # parts (CompactSongs#channels).
+          def initialize(songs, lists, channels_of: nil)
             names = lists.flat_map(&:effects)
             number = songs.each_with_index.to_h { |song, index| [song.name, index + 1] }
             effect_songs = names.map { |name| songs.fetch(number.fetch(name) - 1) }
@@ -58,8 +52,6 @@ module VBlank
             @rank_count = ranks.size
             @group_count = groups.size
             @lists = EffectPlan.spans_of(lists)
-            program = Runtime::SoundProgram
-            record = 0
             @most_parts = effect_songs.map { |song| song.voices.size }.max || 0
             @effects = IR::Tunes.effects_by_rank(effect_songs).map do |name, rank|
               declared = names.index(name)
@@ -67,17 +59,9 @@ module VBlank
               channels = channels_of ? channels_of.call(number.fetch(name)) : []
               Effect.new(name: name, declared: declared, song_number: number.fetch(name), place: ranks.index(rank),
                          group: song.group ? groups.index(song.group) + 1 : 0, priority: priorities.index(song.priority || 0),
-                         total_frames: song.total_frames, channels: channels, record_at: record,
-                         quiet: quiet_of ? quiet_of.call(number.fetch(name)) : false,
-                         idle: idle_of ? idle_of.call(number.fetch(name)) : [song.total_frames - 1, 0].max).tap do
-                record += program::EFFECT_HEAD + (song.voices.size * program::EFFECT_PART_BYTES)
-              end
+                         total_frames: song.total_frames, channels: channels)
             end
-            @store_bytes = record
           end
-
-          # How many bytes the effects' records take.
-          attr_reader :store_bytes
 
           # Whether the program can keep every effect: numbered in a byte, their groups in its direct
           # page, their ranks' places in a byte, and each effect's parts in its work place.
