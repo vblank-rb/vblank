@@ -79,7 +79,7 @@ module VBlank
         # and the program only counts them. So the parts are laid out as they are after those frames, each
         # wait counted down by them, ready for the frame that reads them.
         #
-          # ### Times
+        # ### Times
         #
         # The waits are the interpreter's frames (Reference::Player#play_song_frame): an event plays on
         # the frame its offset names, and at the song's end the next frame is its loop frame, where
@@ -406,7 +406,6 @@ module VBlank
           end
 
           def start_size = @effects.effects.sum { |effect| effect.channels.size * CompactSongs.start_part_bytes }
-
 
           # The start blocks (### Starts, above), every stream laid out from +streams_at+ in the order
           # #bytes_at lays them.
