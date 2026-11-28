@@ -14,10 +14,50 @@ class CompiledCounter
   def bump = @count += 1
 end
 
+# A part whose methods make parts once, through the game's `once`, each part its own.
+class CompiledMaker
+  def initialize(start)
+    @start = start
+    @steps = 0
+  end
+
+  attr_reader :steps
+
+  # A counter made the first time, from where this part starts.
+  def counter(game) = game.once { CompiledCounter.new(@start) }
+
+  def step = @steps += 1
+
+  # How many steps this part had taken the first time it was asked: a value the game works out.
+  def first_steps(game) = game.once { @steps * 10 }
+
+  # +given+ the first time it is asked, whatever it is given after, taking a step that time.
+  def first_given(game, given)
+    game.once do
+      @steps += 1
+      given
+    end
+  end
+
+  # The best of the steps, kept the first time by `||=`.
+  def best = @best ||= @steps + 100
+end
+
+# Parts inside a module, whose once blocks name the module's constants as their methods would.
+module CompiledParts
+  START = 40
+
+  # A part whose once makes a counter from the module's own constant.
+  class Box
+    def counter(game) = game.once { CompiledCounter.new(START) }
+  end
+end
+
 # Parts made once in per-frame code on the plain Ruby compiler: `once { ... }`, and `@x ||= ...`
 # on a place nothing else writes. The block or the right side runs as setup code the first time the
 # build reaches the line, and every pass gets the same object back, as Ruby's own `@once[site] ||=`
-# gives. A block that reads a value the game works out is refused for now.
+# gives. A block that reads a value the game works out, changes one, draws, or changes a part setup
+# made is made as the game plays: run on the first pass that reaches it, as Ruby runs it.
 class TestOnce < Minitest::Test
   include RubyAnswers
 
@@ -68,39 +108,234 @@ class TestOnce < Minitest::Test
     end
   end
 
-  def test_a_once_that_reads_a_value_the_game_works_out_is_refused_for_now
-    refused("once reading a played local", /`once` that reads `level`/, on: :compiled) do
+  def test_a_once_that_reads_a_value_the_game_works_out_keeps_its_first_answer
+    agrees("first = once { level * 10 }", reads: %i[m level], passes: 4, on: COMPILER) do
       level = 1
       m = 0
       game_loop do
         level += 1
-        counter = once { CompiledCounter.new(level) }
-        m = counter.count
+        first = once { level * 10 }
+        m = first + 1
       end
     end
   end
 
-  def test_a_once_that_changes_a_part_setup_made_is_refused_for_now
-  refused("m = c.count, then once { c.bump }", /`once` that changes `c`, a part setup made/, on: :compiled) do
-    c = CompiledCounter.new
-    m = 0
-    game_loop do
-      m = c.count
-      once { c.bump }
-    end
-  end
-  refused("once { list << 1 }", /`once` that changes `list`/, on: :compiled) do
-    list = []
-    game_loop do
-      once { list << 1 }
-    end
-  end
-end
-
-def test_a_once_that_draws_is_refused_for_now
-    refused("once that draws", /`once` that changes the game/, on: :compiled) do
+  def test_a_once_that_reads_a_local_of_the_pass_keeps_its_first_answer
+    agrees("once { held > 2 }", reads: %i[m], passes: 4, on: COMPILER) do
+      n = 0
+      m = 0
       game_loop do
-        once { clear_screen(:black) }
+        n += 1
+        held = n + 1
+        big = once { held > 2 }
+        m = big ? 1 : 2
+      end
+    end
+  end
+
+  def test_a_once_that_tests_a_flag_the_game_works_out_keeps_its_first_answer
+    agrees("once { flag ? :jump : :idle }", reads: %i[m], passes: 3, on: COMPILER) do
+      flag = true
+      m = 0
+      game_loop do
+        flag = !flag
+        st = once { flag ? :jump : :idle }
+        m = st == :idle ? 1 : 2
+      end
+    end
+  end
+
+  def test_a_once_that_changes_a_value_the_game_works_out_changes_it_one_time
+    agrees("once { total += 5 }", reads: %i[total m], passes: 3, on: COMPILER) do
+      total = 0
+      m = 0
+      game_loop do
+        m += 1
+        once { total += 5 + m }
+      end
+    end
+  end
+
+  def test_a_once_that_changes_a_local_nothing_else_changes_changes_it_one_time
+    agrees("once { b += 3 } and nothing else writes b", reads: %i[b m], passes: 3, on: COMPILER) do
+      b = 2
+      m = 0
+      game_loop do
+        t = 4
+        once do
+          b += 3
+          t += 1
+        end
+        m = t
+      end
+    end
+  end
+
+  def test_a_once_that_changes_a_part_setup_made_changes_it_on_the_first_pass
+    agrees("m = c.count, then once { c.bump }", reads: %i[m k], passes: 3, on: COMPILER) do
+      c = CompiledCounter.new
+      m = k = 0
+      game_loop do
+        m = c.count
+        once { c.bump }
+        k = c.count
+      end
+    end
+  end
+
+  def test_a_once_that_draws_draws_on_the_first_pass
+    agrees("once that draws", reads: %i[m], passes: 3, on: COMPILER) do
+      m = 0
+      game_loop do
+        once do
+          clear_screen(:black)
+          m += 7
+        end
+        m += 1
+      end
+    end
+  end
+
+  def test_a_once_in_a_loop_gone_round_while_building_runs_on_the_first_round
+    agrees("3.times { once { level + k } }", reads: %i[m], passes: 3, on: COMPILER) do
+      level = 0
+      m = 0
+      game_loop do
+        level += 1
+        3.times do |k|
+          m += once { level + k }
+        end
+      end
+    end
+  end
+
+  def test_a_once_made_as_the_game_plays_keeps_a_whole_number_a_flag_and_a_state
+    agrees("once giving a number, a flag and a state", reads: %i[m n s], passes: 3, on: COMPILER) do
+      level = 3
+      m = n = s = 0
+      game_loop do
+        level -= 1
+        kind = once { level > 1 ? :big : :small }
+        high = once { level.positive? }
+        n = high ? 1 : 0
+        s = kind == :big ? 5 : 6
+        m = once { level - 10 }
+      end
+    end
+  end
+
+  def test_a_once_in_a_method_of_a_part_is_each_parts_own
+    agrees("game.once in a part's method", reads: %i[m n], passes: 3, on: COMPILER) do
+      one = CompiledMaker.new(10)
+      other = CompiledMaker.new(20)
+      m = n = 0
+      game_loop do
+        one.counter(self).bump
+        m = one.counter(self).count
+        n = other.counter(self).count
+      end
+    end
+  end
+
+  def test_a_once_in_a_method_of_a_part_finds_the_constants_its_method_would
+    agrees("game.once { Counter.new(START) } in a module's part", reads: %i[m], passes: 2, on: COMPILER) do
+      box = CompiledParts::Box.new
+      m = 0
+      game_loop do
+        m = box.counter(self).count
+      end
+    end
+  end
+
+  def test_a_once_in_a_method_of_a_part_that_reads_a_value_the_game_works_out
+    agrees("game.once { @steps * 10 } in a part's method", reads: %i[m n], passes: 4, on: COMPILER) do
+      one = CompiledMaker.new(0)
+      other = CompiledMaker.new(0)
+      m = n = 0
+      game_loop do
+        one.step
+        m = one.first_steps(self)
+        other.step
+        other.step
+        n = other.first_steps(self) + m
+      end
+    end
+  end
+
+  def test_a_make_once_in_a_method_of_a_part_that_reads_a_value_the_game_works_out
+    agrees("@best ||= @steps + 100 in a part's method", reads: %i[m], passes: 4, on: COMPILER) do
+      maker = CompiledMaker.new(0)
+      m = 0
+      game_loop do
+        maker.step
+        m = maker.best
+      end
+    end
+  end
+
+  def test_a_make_once_that_reads_a_value_the_game_works_out
+    agrees("@first ||= level * 3", reads: %i[m level], passes: 4, on: COMPILER) do
+      level = 2
+      m = 0
+      game_loop do
+        level += 1
+        m = (@first ||= level * 3) + 1
+      end
+    end
+  end
+
+  def test_a_make_once_made_as_the_game_plays_read_elsewhere_is_refused_for_now
+    refused("@first ||= level, read again", /`@first` read here/, on: :compiled) do
+      level = 2
+      m = 0
+      game_loop do
+        level += 1
+        @first ||= level
+        m = @first
+      end
+    end
+  end
+
+  def test_a_once_that_reads_a_make_once_made_as_the_game_plays_is_refused_for_now
+    refused("@best ||= level * 10, then once { @best + 1 }", /`@best` read here/, on: :compiled) do
+      level = 1
+      m = 0
+      game_loop do
+        level += 1
+        @best ||= level * 10
+        m = once { @best.nil? ? 1 : @best + 1 }
+      end
+    end
+  end
+
+  def test_a_once_reached_twice_keeps_the_answer_of_the_first
+    agrees("first_given called with 1, then 2", reads: %i[m s], passes: 3, on: COMPILER) do
+      maker = CompiledMaker.new(0)
+      m = s = 0
+      game_loop do
+        m = (maker.first_given(self, 1) * 10) + maker.first_given(self, 2)
+        s = maker.steps
+      end
+    end
+  end
+
+  def test_a_once_reached_twice_with_nil_and_a_number_is_refused_for_now
+    refused("first_given called with nil, then 2", /different answer where it is reached again/, on: :compiled) do
+      maker = CompiledMaker.new(0)
+      m = 0
+      game_loop do
+        maker.first_given(self, nil)
+        m = maker.first_given(self, 2)
+      end
+    end
+  end
+
+  def test_a_return_out_of_a_once_made_as_the_game_plays_is_refused_for_now
+    refused("next out of once", /`next` out of a `once` made as the game plays/, on: :compiled) do
+      level = 0
+      game_loop do
+        level += 1
+        once { next if level > 3 }
       end
     end
   end

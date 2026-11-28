@@ -355,7 +355,9 @@ end
 that line, inside the scene, so what the block declares (a screen, sprites, routines) belongs to
 the scene as it does today. Every pass after gets the same object back. A `once` is keyed by its
 line and by `self`: in a method that two parts run, each part has its own. In plain Ruby, `once` is
-`@once[site] ||= yield` on `self`, so it means what Ruby means, nil kept as well.
+`@once[site] ||= yield` on `self`, so it means what Ruby means, nil kept as well. A part's method
+reaches it through the builder the part was handed (`game.once { ... }`), and `self` in the block
+is still the part: its instance variables and its class's constants are the ones the block reads.
 
 Decision: a verb, not a new kind of block, because the parts must be locals of the scene body
 (Ruby blocks do not leak locals out, so a `setup do ... end` inside a scene would force instance
@@ -364,10 +366,10 @@ variables again) and because a verb is plain Ruby to read: it is a call with a b
 `@x ||= rhs` in per-frame code is the same thing when `@x` is nil or false as the build reaches it
 and nothing else in per-frame code writes `@x`: the right side runs once, as setup code.
 
-A `once` that changes a part setup made (`once { counter.bump }`, `once { list << 1 }`) is refused
-for now: Ruby changes the part on the pass the once first runs, so the lines before it on that pass
-read the part as it was, and the build, which ran the block already, has no part as it was to give
-them (Places#changed_part compares what every object setup's locals reach holds before and after).
+A `once` that changes a part setup made (`once { counter.bump }`, `once { list << 1 }`), or writes a
+local, is made as the game plays (below): Ruby changes it on the pass the once first runs, so the
+lines before it on that pass read it as it was (Places#changed_part compares what every object
+setup's locals reach holds before and after, and each local is compared with what it held).
 
 ### A played value read inside a `once`
 
@@ -378,7 +380,10 @@ game has not worked out yet", and that signals the build the moment anything ask
 A probe answers nothing. Asked anything (`probe > 3`, `probe.to_i`, a method on it), it raises a
 signal of the build's own, an `Exception` outside `StandardError`, so no `rescue` in the game
 catches it. An error raised by a C method that was handed a probe (`Integer#+` given one raises
-`TypeError`) counts as a read too. So does a probe left inside what the block made.
+`TypeError`) counts as a read too. So does a probe left inside what the block made. Ruby's `if` asks
+its value nothing, so a probe cannot see a test of a played flag: a block whose tree names a played
+flag (a local, an instance variable, or a reader of the same name) is taken as reading it. A number
+or a Symbol is true to Ruby whatever it holds, so a test of one is answered right by a probe.
 
 If the block read a played value, that `once` is **made as the game plays**, and the build runs
 again from the start with that `once`, by its key, marked so. Starting again is what undoes the
@@ -388,7 +393,15 @@ take a declaration back. In the build that follows, the block is not run while b
 pass that reaches the line runs the block as written as per-frame code, whatever it holds, and a
 flag remembers it ran. Its verbs keep their meaning there as anywhere in per-frame code: a declaring
 verb (`sprite`, `screen`) declares while building, and a verb the game may not call in per-frame
-code is refused, naming the verb. The build warns, naming the line and the value read.
+code is refused, naming the verb. The build warns, naming the line and the value read (not built
+yet). Its answer is kept in a variable where it is a number, a flag or a state, and is the object
+itself where it is known (a part, nil); a once reached at two places that gives a part at one and
+another answer at the other is refused for now. A `return`, `break` or `next` out of the block is
+refused for now, since Ruby then keeps no answer and runs the block again on the next pass.
+
+`@x ||= rhs` made as the game plays keeps its answer the same way, and nothing else may read `@x`:
+Ruby reads nil there on the passes before, and nil in a place is a choice not built yet. Its answer
+must be a number or a state, which Ruby takes as true.
 
 Places are found as the walk goes, so a `once` may run before a place it reads is known to be
 played. When the walk ends with played places that a `once` run earlier had no probe for, the

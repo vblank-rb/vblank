@@ -51,6 +51,42 @@ module VBlank
         @roots = []
         @made = []
         @paths = {}.compare_by_identity
+        @once_fields = []
+        @field_reads = {}
+        @owned_fields = {}
+      end
+
+      # A field of a part setup made that a make-once `||=` set while building, and what it held,
+      # which #put_back_once_fields puts back when the build ends: the build never changes a part
+      # setup made, and a part made outside the game block is the same object in the next build.
+      def note_once_field(object, name, was) = @once_fields << [object, name, was]
+
+      def put_back_once_fields
+        @once_fields.each { |object, name, was| Places.set_field(object, name, was) }
+        @once_fields.clear
+      end
+
+      # A read of +object+'s field +name+ by per-frame code at +place+, which a make-once of it made
+      # as the game plays refuses (Once#played_make_once). Refused here where that make-once was
+      # walked first.
+      def note_field_read(object, name, place)
+        key = [object.__id__, name]
+        owner = @owned_fields[key]
+        raise Refused.not_built_yet(place, "`#{name}` read here and set by `#{name} ||=` at #{owner} as the game plays,") if owner
+
+        @field_reads[key] ||= place
+      end
+
+      # Where per-frame code first read +object+'s field +name+ in this build, or nil.
+      def field_read_at(object, name) = @field_reads[[object.__id__, name]]
+
+      # +object+'s field +name+ set by a make-once at +place+ made as the game plays. It is noted as
+      # written, so the next build knows it played from the start and puts a Probe in it: a once
+      # run while building that reads it reads what Ruby reads, nil before the make-once runs and
+      # its answer after, which only the game knows.
+      def note_make_once_field(object, name, place)
+        @owned_fields[[object.__id__, name]] = place
+        @written << field_key(object, name, place)
       end
 
       # A binding of a game block, whose locals are where the paths to setup's objects start.
@@ -80,6 +116,19 @@ module VBlank
         return object[name] = value if object.is_a?(Struct) && !name.start_with?("@")
 
         object.instance_variable_set(name, value) # rubocop:disable VBlank/ReachAround -- a probe put in and taken out by the compiler
+      end
+
+      # Does +object+ have its field +name+ at all? An instance variable never set is none, and a
+      # probe put in one is taken out again rather than left as nil (Places.remove_field).
+      def self.field_set?(object, name)
+        return true if (object.is_a?(Struct) || object.is_a?(Data)) && !name.start_with?("@")
+
+        object.instance_variable_defined?(name) # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
+      end
+
+      # +object+'s instance variable +name+ taken away again, as it was before a probe was put in it.
+      def self.remove_field(object, name)
+        object.remove_instance_variable(name) # rubocop:disable VBlank/ReachAround -- a probe put in and taken out by the compiler
       end
 
       # The variable a read of +object+'s field +name+ reads, or nil where it is not played.
@@ -214,14 +263,48 @@ module VBlank
       # now, or nil where each holds what it held: one item more, one field given another object.
       def changed_part(snapshot)
         snapshot.each do |object, (path, held)|
-          now = parts(object)
-          same = now.size == held.size && now.zip(held).all? { |(step, part), (was_step, was)| step == was_step && part.equal?(was) }
-          return path unless same
+          return path unless holds?(object, held)
         end
         nil
       end
 
+      # Every object in +snapshot+ (#parts_snapshot) given back what it held then: a once that ran
+      # as setup and turned out to be made as the game plays changed them, and the build that
+      # starts again starts from setup's parts as setup left them. A part made outside the game
+      # block is the same object in every build.
+      def put_back(snapshot)
+        snapshot.each do |object, (_path, held)|
+          next if holds?(object, held) || object.frozen?
+
+          put_parts_back(object, held)
+        end
+      end
+
+      # The path setup's locals reach +object+ by (#path_to), or nil where none reaches it.
+      def path_of(object) = (@paths[object] ||= path_to(object))
+
       private
+
+      # Does +object+ hold +held+ (#parts), each part the same object?
+      def holds?(object, held)
+        now = parts(object)
+        now.size == held.size && now.zip(held).all? { |(step, part), (was_step, was)| step == was_step && part.equal?(was) }
+      end
+
+      # +object+ given its parts +held+ (#parts) again, as Ruby would set each.
+      def put_parts_back(object, held)
+        case object
+        when Struct then held.each { |member, part| object[member] = part }
+        when Array then object.replace(held.map(&:last))
+        when Hash then object.replace(held.to_h)
+        when Data then nil
+        else
+          names = held.map(&:first)
+          # The compiler putting back what a once it ran changed, as it found it.
+          (object.instance_variables - names).each { |name| Places.remove_field(object, name) }
+          held.each { |name, part| Places.set_field(object, name, part) }
+        end
+      end
 
       def parts(object)
         case object

@@ -39,11 +39,12 @@ module VBlank
       def initialize(block, options: Options.new, progress: Messages::Progress.silent, settings: {}, screen_as_asked: false)
         make = -> { Builder.new(options: options, progress: progress, settings: settings, screen_as_asked: screen_as_asked) }
         # A game on the plain Ruby compiler is built again from the start while a build finds a
-        # place its per-frame code writes that the build did not know of (RubyCompiler.next_build).
-        # A game on today's front end is built once.
+        # place its per-frame code writes that the build did not know of (RubyCompiler.next_build),
+        # or a once the game makes as it plays (RubyCompiler.build_onces_known). A game on today's
+        # front end is built once.
         loop do
-          run_block(block, make)
-          block = RubyCompiler.next_build(block, @builder) or break
+          again = RubyCompiler.build_onces_known(block) { run_block(block, make) }
+          block = again || RubyCompiler.next_build(block, @builder) or break
         end
         # Nothing changes the tree after this, so every pass that reads it can read an index
         # rather than walking it again (see IR::Node#mark_written!).
@@ -64,6 +65,8 @@ module VBlank
           # Finalizing the tree is also what paces it: `game_loop` runs once per frame and the
           # builder writes that wait itself, so nothing downstream has to think about it.
           @builder.finalize_program
+        ensure
+          RubyCompiler.put_back_once_fields(builder)
         end
       end
 
