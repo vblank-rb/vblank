@@ -126,21 +126,24 @@ class TestSNESSoundProgramCost < Minitest::Test
   # The key-on's sum (EffectWakeCost#key_on) is never sooner than bsnes keys the latest note, for
   # each shape at its edge and at twice and three times that many effects, played on the program
   # whatever the bound says: every figure of the sum is at least what the program spends there.
-  # The sum is of a wake that starts at its blank, so only counts whose whole wake fits its frame
-  # are held to it: a wake before that overran starts the next late (CheckedRun#late_moments_difference).
+  # The sum is of a wake that starts at its blank, and a wake before that ran past its frame
+  # starts the next late, so a count is held to it only where bsnes ends every wake in its frame
+  # (SNES::HeadlessRun#wakes_ended_late). The edge always does.
   def test_the_key_on_sum_is_never_sooner_than_bsnes_keys_the_note
     edge_shapes.each do |shape, (make, second, every)|
       edge = edge_of(make, second, every)
-      [edge, 2 * edge, 3 * edge].each do |count|
+      held = [edge, 2 * edge, 3 * edge].select do |count|
         game = game_over_two_squares(make.call(count), every: every, second: second)
-        cost = SNES::EffectWakeCost.of(game.program(console: :snes))
-        next unless count == edge || cost.wake <= SNES::EffectWakeCost::WAKE_CYCLES
+        program = game.program(console: :snes)
+        next false unless SNES::EffectWakeCost.passing_over { SNES::HeadlessRun.new.run(program, frames: 120) }.wakes_ended_late.zero?
 
         latest = SNES::EffectWakeCost.passing_over { wake_key_ons(game, frames: 120) }.map { |keyed| keyed.map(&:first).max }.max
-        bound = cost.key_on / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f
-
+        bound = SNES::EffectWakeCost.of(program).key_on / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f
         assert_operator latest, :<=, bound, "#{count} #{shape}: bsnes's latest key-on against the sum's, in samples"
+        true
       end
+
+      assert_includes held, edge, "#{shape}: the edge's wakes end in their frames"
     end
   end
 

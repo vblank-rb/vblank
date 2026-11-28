@@ -107,6 +107,13 @@ module VBlank
           # Every entry the cartridge logged, past where the run ended too.
           def whole_audio = in_interpreter_words(@logged_entries)
 
+          # How many wakes the sound program ended after the next blank's words to it had begun
+          # (Runtime::SoundProgram::WAKES_LATE), as it counted them at the last pass read: each took
+          # more than its frame, by however little. None for a game whose sound is not on the program.
+          # Public for the sound program's cost tests, which hold a wake's key-ons to the sum of one
+          # that started at its blank, so only where no wake before it ran late.
+          def wakes_ended_late = @wakes_ended_late || 0
+
           # Every entry the cartridge logged, as it logged them: the same as #whole_audio but that a
           # stop names the tune it stopped ([:stop_music, name], Music.stop_entry), which the
           # interpreter's log does not say and the writes the stop means depend on.
@@ -425,11 +432,6 @@ module VBlank
           # as the cartridge counted them at the last pass read; none for a game whose sound is not on
           # the program.
           def marks_late = @marks_late || 0
-
-          # How many wakes the sound program ended after the next blank's words to it had begun
-          # (Runtime::SoundProgram::WAKES_LATE), as it counted them at the last pass read: each took
-          # more than its frame, by however little. None for a game whose sound is not on the program.
-          def wakes_ended_late = @wakes_ended_late || 0
 
           # The wakes the sound program has finished, as a whole count (SixteenBitCount).
           def wakes_done
