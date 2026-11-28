@@ -55,6 +55,35 @@ class TestSNESEffectAsks < Minitest::Test
     assert_asks_agree(effects, every: 6, asked: asked)
   end
 
+  # Two asks of one group, on two passes after a wake that overran its frame: the first pass's asks
+  # wait for the next blank and go with the second's, so the sound unit decides both at one mark.
+  # It starts one of them, the later, whose note is the one heard after, as the interpreter's is
+  # (Reference::Player#request_effect: the second cuts the first off). Played over the bound
+  # (EffectWakeCost.passing_over) to make the wake overrun.
+  def test_two_asks_of_one_group_decided_at_one_mark_start_one
+    effects = (0...64).to_h { |n| [:"e#{n}", one(:C5)] }
+    effects[:first] = one(:E5, group: :pair, priority: 1, length: 30)
+    effects[:second] = one(:G5, group: :pair, priority: 1, length: 30)
+    plain = effects.keys.grep(/\Ae/)
+    program = VBlank.game("LATE ASKS", consoles: %i[gba snes]) do
+      enable_sound
+      sfx = sound_effects :sfx, effects
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        plain.each { |name| sfx.play name } if pass == 30
+        sfx.play :first if pass == 31
+        sfx.play :second if pass == 32
+      end
+    end.program(console: :snes)
+    run = SNES::EffectWakeCost.passing_over { SNES::HeadlessRun.new.run(program, frames: 50) }
+    paired = ->(audio) { audio.select { |entry| entry.first == :note && entry[1].to_s.match?(/first|second/) } }
+
+    assert_equal paired.call(Reference.new.run(program, frames: 50).audio).last, paired.call(run.whole_audio).last
+    assert_equal 1, run.whole_audio.count { |entry| entry.first == :sound_effect && entry.last.to_s.match?(/first|second/) },
+                 "one of the pair started"
+  end
+
   private
 
   # One note of +key+, as an effect with +settings+ (group:, priority:, length:).
