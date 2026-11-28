@@ -503,7 +503,7 @@ module VBlank
                 end
               end
               emit_whole_note_commands(spc, chip_envelopes: chip_envelopes, sides: sides, told: told) if whole_notes
-              SoundProgram.emit_player(spc, rows_at: player.rows, levels: player.levels, effects: player.effects,
+              SoundProgram.emit_player(spc, rows_at: player.rows, levels: player.levels, plan: player.effects,
                                              scripts: player.scripts, first_voices: player.first_voices, started: player.started, wobbles_at: player.wobbles, shapes_at: player.shapes, openings: player.openings) if player
               emit_scene_load_commands(spc, scene_sources_from, returns: strikes, told: told) if scene_sources_from
               Strikes.emit_routines(spc) if strikes
