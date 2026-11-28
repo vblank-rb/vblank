@@ -67,9 +67,14 @@ module VBlank
         private
 
         # A moment read only after the next pass was shown (CartridgeHeadlessRun#moment_after_its_picture)
-        # is said first, by the console that knows why, since the passes the run missed meanwhile
-        # follow from it: nil where none was.
-        def late_moments_difference = nil
+        # is reported first, since the passes the run missed meanwhile follow from it: nil where none
+        # was. A console that knows why its sounds came late reports it in its own words.
+        def late_moments_difference
+          return if moments_read_late.empty?
+
+          "pass #{moments_read_late.first}, whose sounds the cartridge counted only after the next pass was shown" \
+            "#{" (and #{moments_read_late.size - 1} more)" if moments_read_late.size > 1}"
+        end
 
         # A pass the cartridge ended without being found waiting has no moment to compare
         # (CartridgeHeadlessRun#passes_missed). Where the interpreter has a moment of that frame, that is a
