@@ -1721,9 +1721,21 @@ module VBlank
                 # written volume left as it was and nothing logged. The volume at the level is
                 # read from the level table (player_levels, a row a level from 1 to FULL_LEVEL, a
                 # byte a written volume), so a voice is written without multiplying, as N-SPC looks
-                # a note's volume up in a table of its own rather than working it out.
+                # a note's volume up in a table of its own rather than working it out. It is
+                # player_written and player_table_value written out in place, as every song voice a
+                # wake keys waits on it.
                 label "player_note_loudness_kept"
-                call "player_written"
+                mov :a, direct_x(VOICE)
+                cmp :a, imm(dsp::NOISE_VOICE)
+                beq "player_note_level_own"
+                cmp :a, imm(dsp::WAVE_VOICE)
+                beq "player_note_level_own"
+                mov :a, direct_x(LEVEL)
+                (dsp::VOLUME_STEP.bit_length - 1).times { lsr :a } # as player_written
+                bra "player_note_level_written"
+                label "player_note_level_own"
+                mov :a, direct_x(OWN_VOLUME)
+                label "player_note_level_written"
                 mov :y, direct(ASKED_LEVEL)
                 bne "player_note_level_heard"
                 mov :a, imm(0) # at nought, nothing is heard
@@ -1733,24 +1745,28 @@ module VBlank
                 mov :y, :a
                 mov :a, abs_y("player_levels")
                 label "player_note_level_read"
-                call "player_table_value"
-                push :a
-                mov :a, direct_x(LEVEL)
-                mov direct(VOLUME_NOW), :a
-                mov :y, imm(2)
-                mov :a, direct_ind_y(WORK)
-                mov direct(SOURCE_NOW), :a
+                mov :y, :a # as player_table_value
+                mov :a, direct_x(LOUDNESS_TABLE)
+                mov direct(LOUDNESS_AT), :a
+                mov :a, direct_x(LOUDNESS_TABLE + 1)
+                mov direct(LOUDNESS_AT + 1), :a
+                mov :a, direct_ind_y(LOUDNESS_AT)
+                mov :y, :a
                 mov :a, direct_x(VOICE)
                 cmp :a, imm(dsp::WAVE_VOICE)
                 beq "player_note_level_wave"
-                pop :a
-                mov direct(VOLUME_NOW), :a
-                ret
-                label "player_note_level_wave"
-                pop :a
+                mov direct(VOLUME_NOW), :y
+                mov :y, imm(2)
+                mov :a, direct_ind_y(WORK)
                 mov direct(SOURCE_NOW), :a
                 ret
-                label "player_levels" # IR::Tunes.scaled_volume of each written volume, a row a level
+                label "player_note_level_wave"
+                mov direct(SOURCE_NOW), :y
+                mov :a, direct_x(LEVEL)
+                mov direct(VOLUME_NOW), :a
+                ret
+                label "player_levels"
+ # IR::Tunes.scaled_volume of each written volume, a row a level
                 (1..full).each { |level| data_bytes((0...CompactSongs::LOUDNESS_STEPS).map { |volume| IR::Tunes.scaled_volume(volume, level) }) }
                 label "player_note_loudness"
                 call "player_written"
