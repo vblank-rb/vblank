@@ -271,6 +271,23 @@ class TestSNESSoundProgram < Minitest::Test
     assert_equal 2, run.audio.count { |entry| entry.first == :sound_effect }
   end
 
+  # Under the music volume, song notes that change by themselves (IR::Tunes.changes_by_itself?):
+  # a lead whose long notes swell in, held at the music volume's ceiling and struck again as it
+  # moves (Reference::Player#step_swells), and a note that swells and slides, which is left alone;
+  # a bass whose notes fade and slide, with a note that holds between, which the music volume
+  # reaches; a drum whose hits swell; the music faded out and in, held a while, and an effect on
+  # the lead's voice. The log, every swell's strike in it, and the registers after every pass are
+  # the interpreter's.
+  def test_notes_changing_by_themselves_under_the_music_volume_agree_with_the_interpreter
+    program = swelling_under_level_band.program(console: :snes)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 240)
+
+    climbing = run.audio.select { |entry| entry.first == :loudness && entry.size == 4 }
+    assert_equal [1], climbing.map { |entry| entry[1] }.uniq, "the lead's swell held is struck climbing on"
+  end
+
   # An effect of square notes a frame apart over a pass of about 30 frames: each frame's key-on of its
   # voice is the interpreter's, the effect asked at the end of the pass before.
   def test_an_effect_plays_on_through_a_pass_thirty_frames_long
@@ -938,6 +955,53 @@ class TestSNESSoundProgram < Minitest::Test
         music_volume 50 if pass == 10
         sfx.play :pluck if pass == 20
         sfx.play :dive if pass == 50
+      end
+    end
+  end
+
+  # #test_notes_changing_by_themselves_under_the_music_volume_agree_with_the_interpreter's game: a
+  # lead of long notes swelling slowly, one swelling and sliding; a bass fading, sliding and holding
+  # by turns; a drum whose hits swell; the music volume at 50 from pass 5, faded out from pass 50 and
+  # in from 70, held from 150 to 170 and set to 30 while held, on pass 160; and :pluck, an effect on
+  # the lead's voice, asked on pass 200.
+  def swelling_under_level_band
+    score = VBlank::Audio::Score
+    pluck = score.new(tempo: 150, parts: [score::Part.new(decay: :fast, notes: [score::Note.new(at: 0, key: :A5)])], length: 20)
+    VBlank.game("SWELLED", consoles: %i[gba snes]) do
+      enable_sound
+      song :band do
+        tempo 150
+        voice :lead do |v|
+          v.swell :slow
+          v.volume 2
+          v.note :C5, :whole
+          v.note :E5, :half, slide_up: :slow
+          v.note :G5, :whole
+        end
+        voice :bass do |v|
+          v.note :A3, :quarter, decay: :fast
+          v.note :E3, :quarter, slide_down: :slow
+          v.note :C3, :half
+          v.note :G3, :half, decay: :slow
+        end
+        voice :drum, plays: :noise do |v|
+          v.volume 4
+          v.note :C2, :half, swell: :fast
+          v.note :A5, :half
+        end
+      end
+      sfx = sound_effects :sfx, { pluck: pluck }
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        play_song :band
+        music_volume 50 if pass == 5
+        fade_music_out frames: 10 if pass == 50
+        fade_music_in frames: 20 if pass == 70
+        hold_music if pass == 150
+        music_volume 30 if pass == 160
+        release_music if pass == 170
+        sfx.play :pluck if pass == 200
       end
     end
   end

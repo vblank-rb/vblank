@@ -627,6 +627,10 @@ module VBlank
             when program::STOPPED then [[:stop_music, songs.fetch(row - 1).name]]
             when program::WOBBLED then [[:wobble, row + 1, level >= 0x80 ? level - 0x100 : level]]
             when program::SHAPED then [[:duty, row + 1, VBlank::Audio::Duty::NAMES.fetch(level)]]
+            when program::SWELLED # Reference::Player#step_swells
+              channel = DSPWrites::CHANNEL_VOICES.key(row)
+              step = level >> 4
+              [[:loudness, channel, level & 0x0F, *(VBlank::Audio::NoteFade.swelling(step) if step.positive?)]]
             else
               number = what & 0x1F
               channel = @spc_channels.fetch(number)

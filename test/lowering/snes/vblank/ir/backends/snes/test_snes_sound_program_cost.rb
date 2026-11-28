@@ -485,6 +485,40 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_operator wake_key_ons(game, frames: 130).map { |keyed| keyed.map(&:first).max }.max, :<=, bound, "bsnes's latest key-on against the sum's"
   end
 
+  # A song's note held swelling under the music volume is counted at the end of every wake
+  # (EffectWakeCost::SWELL_STEP, SWELL_STEP_VOICE), taken up as it is heard (SWELL_START), let go at
+  # a switch (KEY_SWITCH_SWELL, with KEY_SWITCH_STEPS where nothing else steps), and a drum hit that
+  # swells writes its gain (KEY_WRITE_DRUM_SWELL). Long notes swelling on one square, two, and two
+  # and the drum, under a music volume that drops and rises every pass, so every swell is struck at
+  # every wake, against the same songs whose notes hold, timed in bsnes by the phase marks: each
+  # span takes no more than its terms, and the key-on comes within the sum. A slide is taken up as
+  # its note is heard (SLIDE_START): a lead whose last note slides, against one whose notes hold.
+  def test_a_swell_held_under_the_music_volume_costs_at_most_its_terms
+    cost = SNES::EffectWakeCost
+    { [1, false] => 1, [2, false] => 2, [2, true] => 3 }.each do |(squares, drum), swelling|
+      plain, swells = [false, true].map { |swell| swell_spans(swelling_game(squares, drum, swell)) }
+      more = swells.zip(plain).to_h { |(name, took), (_, held)| [name, (took - held) * cost::CYCLES_A_SAMPLE] }
+      shape = "#{squares} squares#{' and the drum' if drum}"
+      assert_operator (swells[:stepped] - MARK_SAMPLES) * cost::CYCLES_A_SAMPLE, :<=, cost::SWELL_STEP + (swelling * cost::SWELL_STEP_VOICE),
+                      "#{shape}: the swells counted, in cycles, against their terms"
+      assert_operator more[:walk], :<=, (squares + (drum ? 1 : 0)) * cost::SWELL_START, "#{shape}: the walk, in cycles, against its term"
+      assert_operator more[:switch], :<=, cost::KEY_SWITCH_STEPS + cost::KEY_SWITCH_SWELL, "#{shape}: the switch, in cycles"
+      assert_operator more[:written], :<=, (squares * cost::KEY_WRITE_FADE) + (drum ? cost::KEY_WRITE_DRUM_SWELL : 0),
+                      "#{shape}: the voices written, in cycles, against their terms"
+      game = swelling_game(squares, drum, true)
+      bound = cost.from_program(game.program(console: :snes)).key_on / cost::CYCLES_A_SAMPLE.to_f
+      assert_operator wake_key_ons(game, frames: 130).map { |keyed| keyed.map(&:first).max }.max, :<=, bound, "#{shape}: bsnes's latest key-on against the sum's"
+    end
+    wobbling = [false, true].map { |swell| swell_spans(swelling_game(1, false, swell, vibrato: true)) }
+    assert_operator (wobbling[1][:switch] - wobbling[0][:switch]) * cost::CYCLES_A_SAMPLE, :<=, cost::KEY_SWITCH_SWELL,
+                    "the switch's stops letting the swell go beside the wobble's, in cycles, against its term"
+    drum_only = [false, true].map { |swell| swell_spans(swelling_game(1, true, swell, square_swells: false)) }
+    assert_operator (drum_only[1][:written] - drum_only[0][:written]) * cost::CYCLES_A_SAMPLE, :<=, cost::KEY_WRITE_DRUM_SWELL,
+                    "the drum hit swelling in, in cycles, against its term"
+    sliding = [false, true].map { |slide| swell_spans(last_note_sliding(slide)) }
+    assert_operator (sliding[1][:walk] - sliding[0][:walk]) * cost::CYCLES_A_SAMPLE, :<=, cost::SLIDE_START, "the slide taken up, in cycles, against its term"
+  end
+
   # A game with no effects works out its voices first too (SoundProgram, "Voices first"), so the
   # same sum holds it: a song of two notes a part, which turns back to its start every other note,
   # switched every thirty passes, with and without the music volume, some or all of its parts'
@@ -840,5 +874,74 @@ class TestSNESSoundProgramCost < Minitest::Test
   def assert_key_ons_soon(wakes)
     latest = wakes.map { |keyed| keyed.map(&:first).max.to_i }
     assert_operator latest.max, :<=, KEY_ON_SAMPLES, "samples from each blank's first word to its last key-on: #{latest.inspect}"
+  end
+
+  # The dearest wake's span of each kind in +game+, in samples: the voices' steps at the wake's end
+  # (:stepped), the walk (:walk), the switch's stops and copy (:switch), and the voices written
+  # (:written).
+  def swell_spans(game)
+    wakes = wake_phases(game, frames: 200)
+    span = ->(from, to) { wakes.filter_map { |wake| wake[from] && wake[to] && (wake[to] - wake[from]) }.max }
+    { stepped: span.call(:walked, :reading_ahead), walk: span.call(:voices_written, :walked),
+      switch: span.call(:switching, :voices_planning), written: span.call(:looks_done, :voices_written) }
+  end
+
+  # #test_a_swell_held_under_the_music_volume_costs_at_most_its_terms's game: two songs switched
+  # every 45 passes, each of +squares+ square parts (and a drum where +drum+) of long notes at volume
+  # 2, swelling fast where +swells+ (the squares only where +square_swells+), wobbling where
+  # +vibrato+, and the music volume at 20 and 100 by turns.
+  def swelling_game(squares, drum, swells, vibrato: false, square_swells: true)
+    wobble = { depth: 15, speed: 1, after: 0 }
+    VBlank.game("SWELL COST", consoles: %i[gba snes]) do
+      enable_sound
+      %i[tune other].each do |name|
+        song name do
+          tempo 150
+          squares.times do |n|
+            voice(:"part#{n}") do |v|
+              v.volume 2
+              v.swell :fast if swells && square_swells
+              v.vibrato(**wobble) if vibrato
+              4.times { v.note(n.zero? ? :C5 : :A3, :whole) }
+            end
+          end
+          next unless drum
+
+          voice(:drum, plays: :noise) do |v|
+            v.volume 2
+            v.swell :fast if swells
+            4.times { v.note :C2, :whole }
+          end
+        end
+      end
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        if pass % 90 < 45
+          play_song :tune
+        else
+          play_song :other
+        end
+        if pass % 2 == 0
+          music_volume 20
+        else
+          music_volume 100
+        end
+      end
+    end
+  end
+
+  # A lead of sixteenths at a music volume, its last note sliding up where +slides+.
+  def last_note_sliding(slides)
+    VBlank.game("SLIDE START", consoles: %i[gba snes]) do
+      enable_sound
+      song :tune do
+        tempo 900
+        voice(:lead) { |v| 16.times { |i| v.note(i.even? ? :C5 : :E5, :sixteenth, **(slides && i == 15 ? { slide_up: :slow } : {})) } }
+      end
+      music_volume 80
+      play_song :tune
+      game_loop {}
+    end
   end
 end
