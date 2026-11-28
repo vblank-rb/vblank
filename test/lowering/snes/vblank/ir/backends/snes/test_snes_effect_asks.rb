@@ -40,8 +40,7 @@ class TestSNESEffectAsks < Minitest::Test
     assert_asks_agree(effects, every: 5, asked: effects.keys + effects.keys.reverse)
   end
 
-  # As many one-note effects of no group as the program starts in one wake with the song beside them
-  # (EffectWakeCost): the wake ends inside its frame.
+  # Thirty-two one-note effects of no group, asked at once: the wake ends inside its frame.
   def test_thirty_two_effects_of_no_group_asked_at_once_agree_with_the_interpreter
     effects = (0...32).to_h { |n| [:"e#{n}", one(:C5)] }
     assert_asks_agree(effects, every: 5, asked: effects.keys)
@@ -51,7 +50,8 @@ class TestSNESEffectAsks < Minitest::Test
   # in one pass, the groups low to high and then high to low, so some are cut off and some refused.
   def test_every_effect_of_a_game_of_forty_asked_at_once_agrees_with_the_interpreter
     skip_on_snes "the console's player loses effects in this game, and the sound program, which does not, " \
-                 "decides its asks too slowly for it: a note keyed over 149 samples after its blank (EffectWakeCost)"
+                 "is kept from it by its bound: asked a pass apart, its effects could key a note over 149 samples " \
+                 "after its blank (EffectWakeCost)"
     effects = forty_effects
     grouped = effects.keys.grep(/\Ag/)
     asked = effects.keys.grep(/\Ae/) + grouped + grouped.reverse
@@ -88,12 +88,15 @@ class TestSNESEffectAsks < Minitest::Test
     end
   end
 
-  # +on_program+ whether the game is one the sound program plays, or the console's player.
-  def assert_asks_agree(effects, every:, asked:, frames: 40, on_program: true)
+  # Played on the sound program whatever its effects cost (EffectWakeCost.passing_over): these
+  # tests are of the program's deciding, and the bound that keeps a game off the program has tests
+  # of its own (test_snes_sound_program_cost.rb).
+  def assert_asks_agree(effects, every:, asked:, frames: 40)
     program = game(effects, every, asked).program(console: :snes)
-    assert_equal on_program, SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
-
-    run = SNES::CheckedRun.new.run(program, frames: frames)
+    run = SNES::EffectWakeCost.passing_over do
+      assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+      SNES::CheckedRun.new.run(program, frames: frames)
+    end
 
     assert_equal [1] * (frames - 1), (1...frames).map { |pass| run.frames_took(pass) }, "every pass takes one frame"
     started = run.audio.select { |entry| entry.first == :sound_effect }.map(&:last).uniq

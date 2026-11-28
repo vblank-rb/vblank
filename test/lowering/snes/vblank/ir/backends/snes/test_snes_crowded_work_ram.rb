@@ -117,9 +117,10 @@ class TestSNESCrowdedWorkRAM < Minitest::Test
   end
 
   # Effects played from the sound unit's program keep their state in its memory: as many as a game on
-  # it has, here 32.
+  # it has, here 32, put on the program over the bound (EffectWakeCost), which keeps 32 asked at
+  # once off it.
   def test_sound_effects_on_the_sound_program_leave_the_first_8k
-    places = built(self.class.crowded(effects: 32, variables: 4))
+    places = SNES::EffectWakeCost.passing_over { built(self.class.crowded(effects: 32, variables: 4)) }
 
     assert places.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS)
     assert_operator places.runtime.fetch(SNES::Runtime::Sound::LOG), :<, 0x10000
