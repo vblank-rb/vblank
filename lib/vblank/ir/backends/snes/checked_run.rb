@@ -104,14 +104,22 @@ module VBlank
               "registers could not be held to the sound log there"
           end
 
+          # A wake on the sound program still going as the next pass is shown (HeadlessRun#late_wakes)
+          # took more than its frame, and the passes after it were missed while it went on.
+          def late_moments_difference
+            return if late_wakes.empty?
+
+            "the sound unit's wake at the blank after pass #{late_wakes.first} took more than its frame" \
+              "#{" (and #{late_wakes.size - 1} more)" if late_wakes.size > 1}, so the wakes after it came late"
+          end
+
           # A blank whose mark the sound unit was not ready for (Runtime::SoundProgram::MARKS_LATE) woke
           # it a frame or more late, with the asks of its pass: nothing is lost, but the sound is
           # no longer the interpreter's moment for moment, so the run fails, however alike the logs.
           def late_marks_difference
-            late = marks_late
-            return if late.zero?
+            return if marks_late.zero?
 
-            "the sound unit was not ready for #{late} of the blank's marks, so its wakes came late"
+            "the sound unit was not ready for #{marks_late} of the blank's marks, so its wakes came late"
           end
 
           # Why KON, where it is not held to the log's last key-on (#dsp_difference), still holds nothing the game

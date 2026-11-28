@@ -218,6 +218,7 @@ module VBlank
             @spc_read = 0
             @wakes_done = 0
             @unfinished_wakes = 0
+            @late_wakes = []
             @spc_song = nil
             @compact_songs_played = nil
             @last_pass_read = nil
@@ -258,6 +259,10 @@ module VBlank
           # A pass's moment waits for the count of its sounds (#sounds_counted?), but for the moment
           # the run ends on.
           def moment_ready?(pass, frames) = pass > frames || sounds_counted?(pass)
+
+          # The sound program's wake at the blank after +pass+ was still going as the next pass was
+          # shown: it took more than its frame (#late_wakes).
+          def moment_after_its_picture(pass) = @late_wakes << pass
 
           # A run of no frames ends as the first pass does, before anything is shown
           # (CartridgeHeadlessRun#end_before_first_picture): Runtime::Frame turns the screen on as the
@@ -410,6 +415,10 @@ module VBlank
 
           # How many passes ended with the sound program part way through a wake (#read_sounds_of_program).
           attr_reader :unfinished_wakes
+
+          # The passes whose blank's wake on the sound program was still going as the next pass was
+          # shown, so it took more than its frame: none in a game that keeps up.
+          attr_reader :late_wakes
 
           # How many of the blank's marks the sound unit was not ready for (Runtime::SoundProgram::MARKS_LATE),
           # as the cartridge counted them at the last pass read; none for a game whose sound is not on
