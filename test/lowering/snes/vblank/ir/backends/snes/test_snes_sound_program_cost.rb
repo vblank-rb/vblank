@@ -157,19 +157,60 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_operator latest, :<=, KEY_ON_SAMPLES, "the latest key-on, in samples after its blank"
   end
 
-  # The whole wake at the bound's edge: twenty-four one-note effects asked at once fit a frame, and
-  # twenty-five do not. The twenty-four, played as built, keep every wake inside its frame (a checked
-  # run fails on one that is not, CheckedRun#late_moments_difference) and every key-on within its
-  # budget.
+  # The whole wake at the bound's edge: sixteen one-note effects asked at once fit a frame, with
+  # the song switched on the same wake, and seventeen do not. The sixteen, played as built, keep
+  # every wake inside its frame (a checked run fails on one that is not,
+  # CheckedRun#late_moments_difference) and every key-on within its budget.
   def test_the_effects_bound_refuses_one_effect_past_its_edge
     game = ->(count) { game_over_two_squares(staggered(count, [nil], again: false), every: 80, second: false) }
     edge = ->(count) { SNES::EffectWakeCost.of(game.call(count).program(console: :snes)) }
 
-    assert_predicate edge.call(24), :fits?
-    refute_predicate edge.call(25), :fits?
-    SNES::CheckedRun.new.run(game.call(24).program(console: :snes), frames: 100)
-    latest = wake_key_ons(game.call(24), frames: 200).map { |keyed| keyed.map(&:first).max }.max
+    assert_predicate edge.call(16), :fits?
+    refute_predicate edge.call(17), :fits?
+    SNES::CheckedRun.new.run(game.call(16).program(console: :snes), frames: 100)
+    latest = wake_key_ons(game.call(16), frames: 200).map { |keyed| keyed.map(&:first).max }.max
     assert_operator latest, :<=, KEY_ON_SAMPLES
+  end
+
+  # The songs a switch is held to, each a list of its parts' kinds (nil for a square).
+  SWITCHED_SONGS = { "one square" => [nil], "two squares" => [nil, nil], "two squares and the wave" => [nil, nil, :sine],
+                     "every voice" => [nil, nil, :sine, :noise] }.freeze
+
+  # A wake that switches songs (play_song naming a new one, the game's first included) sets the new
+  # song's parts up before the voices' work, and a game that sets the music volume writes each
+  # voice at its level: the key-on's sum counts both, for songs of every size, with and without
+  # the music volume, an effect of one note or of four parts asked on the switch's pass. Played on
+  # the program whatever the bound says.
+  def test_the_key_on_sum_is_never_sooner_than_bsnes_keys_the_note_at_a_song_switch
+    SWITCHED_SONGS.each do |song, kinds|
+      [false, true].each do |levels|
+        { "a one-note effect" => [nil], "a four-part effect" => [nil, nil, :sine, :noise] }.each do |asked, parts|
+          game = switching_songs(kinds, staggered(1, parts, again: false), levels: levels)
+          bound = SNES::EffectWakeCost.of(game.program(console: :snes)).key_on / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f
+          latest = SNES::EffectWakeCost.passing_over { wake_key_ons(game, frames: 130) }.map { |keyed| keyed.map(&:first).max }.max
+
+          assert_operator latest, :<=, bound, "#{song}#{' at a music volume' if levels}, #{asked} asked as it switches: bsnes's latest key-on against the sum's"
+        end
+      end
+    end
+  end
+
+  # A song of every voice and one effect of a note, asked as the song switches: bsnes keys a note
+  # past the budget, so the bound refuses the game. Two squares and the wave under the same effect
+  # fit, and played as built key every note within the budget.
+  def test_a_song_of_every_voice_and_an_effect_is_refused_where_one_of_three_parts_fits
+    effect = staggered(1, [nil], again: false)
+    every_voice = switching_songs(SWITCHED_SONGS.fetch("every voice"), effect)
+    latest = SNES::EffectWakeCost.passing_over { wake_key_ons(every_voice, frames: 130) }.map { |keyed| keyed.map(&:first).max }.max
+
+    assert_operator latest, :>, KEY_ON_SAMPLES, "every voice, played over the bound"
+    refute_predicate SNES::EffectWakeCost.of(every_voice.program(console: :snes)), :fits?
+
+    three = switching_songs(SWITCHED_SONGS.fetch("two squares and the wave"), effect)
+    assert_predicate SNES::EffectWakeCost.of(three.program(console: :snes)), :fits?
+    latest = wake_key_ons(three, frames: 130).map { |keyed| keyed.map(&:first).max }.max
+    assert_operator latest, :<=, KEY_ON_SAMPLES, "two squares and the wave, as built"
+    SNES::CheckedRun.new.run(three.program(console: :snes), frames: 70)
   end
 
   # A game over the bound stays on the console's own player: thirty-two effects whose starts in one
@@ -198,15 +239,16 @@ class TestSNESSoundProgramCost < Minitest::Test
   # The shapes the key-on's sum is dearest for, each [a maker of +count+ effects, whether the song
   # has a second square, how often they are asked in passes]: each effect its own group's, one
   # note at its start, or at its third frame, so its first step is empty; and the same of no group;
-  # asked again while each sounds, so each ask cuts its group's pending one off; four parts, a
-  # note on each; and one part with a second note later.
+  # asked again while each sounds, so each ask cuts its group's pending one off; and one part with
+  # a second note later. An effect of four parts, a note on each, has no edge over two squares: one
+  # asked as the song switches leaves the sum past the budget
+  # (test_a_song_of_every_voice_and_an_effect_is_refused_where_one_of_three_parts_fits).
   def edge_shapes
     {
       "each its own group's, a note" => [->(count) { grouped(count, 0) }, true, 80],
       "each its own group's, a note at frame 3" => [->(count) { grouped(count, 3) }, true, 80],
       "of no group, a note at frame 3" => [->(count) { (0...count).to_h { |n| [:"e#{n}", Score.new(tempo: 150, parts: [note_at(3)])] } }, true, 80],
       "each its own group's, cut off as it is asked again" => [->(count) { (0...count).to_h { |n| [:"g#{n}", one(:E5, group: :"grp#{n}", priority: 1, length: 30)] } }, true, 12],
-      "of four parts, a note on each" => [->(count) { staggered(count, [nil, nil, :sine, :noise], again: false) }, true, 80],
       "of one part, a note and another later" => [->(count) { staggered(count, [nil]) }, true, 80]
     }
   end
@@ -257,6 +299,33 @@ class TestSNESSoundProgramCost < Minitest::Test
       game_loop do
         pass += 1
         asked.each { |name| sfx.play name } if pass % every == 0
+      end
+    end
+  end
+
+  # Two songs of a part of each of +kinds+ (nil for a square), each a note every frame, switched
+  # every thirty passes, and +effects+ asked on each switch's pass; at a music volume of 80 where
+  # +levels+.
+  def switching_songs(kinds, effects, levels: false)
+    VBlank.game("SWITCHES", consoles: %i[gba snes]) do
+      enable_sound
+      { tune: %i[C5 E5], other: %i[D5 F5] }.each do |name, keys|
+        song name do
+          tempo 900
+          kinds.each_with_index { |plays, n| voice(:"part#{n}", plays: plays) { 32.times { |i| note(keys[i % 2], :sixteenth) } } }
+        end
+      end
+      sfx = sound_effects :sfx, effects
+      music_volume 80 if levels
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        if pass % 60 < 30
+          play_song :tune
+        else
+          play_song :other
+        end
+        effects.each_key { |name| sfx.play name if pass % 30 == 0 }
       end
     end
   end
