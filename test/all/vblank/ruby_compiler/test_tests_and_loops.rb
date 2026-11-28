@@ -549,4 +549,75 @@ class TestTestsAndLoops < Minitest::Test
     program = VBlank::Cartridge::EvaluatedGame.new(VBlank::RubyCompiler.game_block(game, settings)).program
     game_player.run(program, frames: passes)
   end
+
+  def test_a_break_with_a_value_from_a_known_loop
+    agrees("x = loop { break k if ... }", reads: %i[m], passes: 2, on: COMPILER) do
+      m = 0
+      game_loop do
+        k = 0
+        found = loop do
+          k += 3
+          break k if k > 10
+        end
+        m += found
+      end
+    end
+  end
+
+  def test_a_break_with_a_value_from_a_loop_the_game_runs
+    agrees("x = loop { break n * 2 if n > ... }", reads: %i[m n], passes: 4, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        start = n
+        found = loop do
+          n += 1
+          break n * 2 if n > start + 2
+        end
+        m += found
+      end
+    end
+  end
+
+  def test_a_break_with_a_value_from_a_while_the_game_runs_is_refused_for_now
+    refused("while ... break n end", /`break` with a value out of a `while`/, on: :compiled) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        found = while n < 100
+                  break n if n.odd?
+
+                  n += 1
+                end
+        m = found ? 1 : 0
+      end
+    end
+  end
+
+  def test_next_with_a_value_in_a_counted_walk_works_out_the_value
+    agrees("next (k += 1) if ...", reads: %i[m k], passes: 3, on: COMPILER) do
+      k = 0
+      m = 0
+      game_loop do
+        3.times do |i|
+          next (k += 1) if (i + k).odd?
+
+          m += 1
+        end
+      end
+    end
+  end
+
+  def test_a_counted_walk_gives_its_receiver_or_what_a_break_gave
+    agrees("found = 4.times { |i| break i * 10 if ... }", reads: %i[m n], passes: 2, on: COMPILER) do
+      m = 0
+      n = 0
+      game_loop do
+        found = 4.times { |i| break i * 10 if i == 2 }
+        m += found
+        n += 3.times { m += 1 }
+      end
+    end
+  end
 end

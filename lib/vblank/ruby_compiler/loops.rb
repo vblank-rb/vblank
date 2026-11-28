@@ -17,6 +17,9 @@ module VBlank
       # the game runs, with its count known.
       MOST_ROUNDS_WRITTEN_OUT = 64
 
+      # The refusal of a `break` with a value out of a loop the game runs that can end on its own.
+      NO_LOOP_VALUE = "`break` with a value out of a counted walk the game runs"
+
       # How many rounds a known loop may go while building before it is taken as one that never
       # stops, as Ruby's would not.
       MOST_BUILD_ROUNDS = 1_000_000
@@ -26,7 +29,27 @@ module VBlank
 
       # A loop being walked: +played+ where the game runs it, and how many played branches and
       # loops were open around it, so a jump under a played test inside a known loop is seen.
-      Frame = Data.define(:played, :depth)
+      # +answer+ is what a `break` out of it gives (Answer).
+      Frame = Data.define(:played, :depth, :answer) do
+        def initialize(played:, depth:, answer: Answer.new)
+          super
+        end
+      end
+
+      # What a loop gives through `break`: on a known loop, whether a break left it and the value it
+      # gave; on a loop the game runs, the variable each `break` with a value writes, and whether
+      # any `break` gave none. +refusal+ names a loop the game runs whose `break` with a value is
+      # not built yet, since the loop can also end on its own and give nil.
+      class Answer
+        attr_accessor :given, :broke, :variable, :plain
+        attr_reader :refusal
+
+        def initialize(refusal: nil)
+          @refusal = refusal
+          @given = @variable = nil
+          @broke = @plain = false
+        end
+      end
 
       # A jump under a played test, met while a known loop was gone round: that loop must be the
       # game's. An Exception outside StandardError, so nothing between rescues it by mistake.
@@ -49,15 +72,58 @@ module VBlank
 
       # `break` or `next` at +node+.
       def jump(node, word)
-        refuse_not_built!(node, "`#{word}` with a value") if node.arguments
+        given = jump_value(node, word)
         frame = @loops.last
+        return break_with_value(node, frame, given) if node.arguments && word == :break && frame && frame.played != :verb
         return leave!(node, word) if frame.nil? && word == :next && @exit&.kind == :block
         refuse_not_built!(node, "`#{word}` out of a game block") unless frame
         refuse_not_built!(node, "`#{word}` out of a verb's block") if frame.played == :verb
+        frame.answer.plain = true if frame.played && word == :break
         return @builder.record_loop_jump(word) && nil if frame.played
         raise PlayedJump, frame if @played_depth > frame.depth
 
+        frame.answer.broke = true if word == :break
         throw frame, word
+      end
+
+      # The value a `break` or `next` at +node+ is given, worked out where it is written: one
+      # value or none. `next`'s value is a block's answer, which no loop built here reads.
+      def jump_value(node, word)
+        return nil unless node.arguments
+
+        given = node.arguments.arguments
+        refuse_not_built!(node, "`#{word}` with more than one value") unless given.size == 1
+        value(given.first)
+      end
+
+      # `break value` out of +frame+: on a known loop the value the loop gives; on one the game runs
+      # the variable the loop's answer is read from, written here before the jump.
+      def break_with_value(node, frame, given)
+        answer = frame.answer
+        unless frame.played
+          raise PlayedJump, frame if @played_depth > frame.depth
+
+          answer.broke = true
+          answer.given = given
+          throw frame, :break
+        end
+        refuse_not_built!(node, answer.refusal) if answer.refusal
+        if answer.variable
+          answer.variable.write(given, place(node))
+        else
+          answer.variable = Kinds::Variable.made(@builder, :answer, given, place(node))
+        end
+        @builder.record_loop_jump(:break)
+        nil
+      end
+
+      # What a loop the game runs that broke through +answer+ gives: the variable its breaks wrote,
+      # or nil where none gave a value. Refused where some gave one and others none.
+      def played_loop_answer(node, answer)
+        return nil unless answer.variable
+
+        refuse_not_built!(node, "A loop whose `break` gives a value on one path and none on another") if answer.plain
+        answer.variable.read
       end
 
       # Takes +frame+ off the loops open. By identity: two loops open at once can be equal Frames,
@@ -72,16 +138,17 @@ module VBlank
       def round_of(frame, &body) = catch(frame) { yield && nil }
 
       # Walks a known loop, its rounds made by the block, which is handed a block to call for each
-      # round and stops when that answers :break. Where a jump under a played test is met, the
-      # rounds are taken back and +played+ is called instead.
-      def known_loop(played)
+      # round and stops when that answers :break. Gives what +finished+ makes of the loop's Answer:
+      # the value a `break` gave, or nil. Where a jump under a played test is met, the rounds are
+      # taken back and +played+ is called instead, and its answer given.
+      def known_loop(played, finished: ->(answer) { answer.given })
         frame = Frame.new(played: false, depth: @played_depth)
         mark = @builder.undo_mark
         saved = @scopes.map(&:dup)
         @loops.push(frame)
         begin
           yield(->(&body) { round_of(frame, &body) })
-          return nil
+          return finished.call(frame.answer)
         rescue PlayedJump => e
           raise unless e.frame.equal?(frame)
         ensure
@@ -93,8 +160,8 @@ module VBlank
       end
 
       # Runs +body+ inside a loop the game runs. A round ends at a stop in it.
-      def in_played_loop
-        in_played_loop_frame do
+      def in_played_loop(answer = Answer.new(refusal: NO_LOOP_VALUE))
+        in_played_loop_frame(answer) do
           yield
         rescue Stopped
           nil
@@ -104,8 +171,8 @@ module VBlank
       # Runs +body+ with a loop the game runs open, as in_played_loop does, but a stop in it ends
       # the path around the loop too: for a loop's test, which is worked out on every round, so
       # what it reads must be taken as a round would take it.
-      def in_played_loop_frame
-        frame = Frame.new(played: true, depth: @played_depth)
+      def in_played_loop_frame(answer = Answer.new(refusal: NO_LOOP_VALUE))
+        frame = Frame.new(played: true, depth: @played_depth, answer: answer)
         @loops.push(frame)
         @played_depth += 1
         yield
@@ -134,7 +201,6 @@ module VBlank
             break if round_of_statements(round, node.statements) == :break
           end
         end
-        nil
       end
 
       def round_of_statements(round, statements) = round.call { statements && statement(statements) }
@@ -144,7 +210,7 @@ module VBlank
         promote_written!(node, node)
         scope = @scopes.last
         before = scope.keys
-        in_played_loop_frame do
+        in_played_loop_frame(Answer.new(refusal: "`break` with a value out of a `#{stops_when ? 'until' : 'while'}` the game runs")) do
           mark = @builder.statement_mark
           test = truth(value(node.predicate))
           statements = @builder.take_statements_since(mark)
@@ -188,18 +254,18 @@ module VBlank
             break if round.call { in_scope(block_locals(block, [])) { block.body && statement(block.body) } } == :break
           end
         end
-        nil
       end
 
       def played_forever(node, block)
         promote_written!(node, block)
         DSL::Condition.new(@builder, IR::Build.int(0)).open_repeat(MOST_PASSES)
+        answer = Answer.new
         begin
-          in_played_loop { in_scope(block_locals(block, [])) { block.body && statement(block.body) } }
+          in_played_loop(answer) { in_scope(block_locals(block, [])) { block.body && statement(block.body) } }
         ensure
           @builder.close_repeat
         end
-        nil
+        played_loop_answer(node, answer)
       end
 
       def refuse_endless_build_loop!(node)
@@ -223,8 +289,7 @@ module VBlank
         walked = counted_walk(node, node.name, receiver, arguments)
         refuse_not_built!(node, "A block given to `#{node.name}`") unless walked
 
-        known_or_counted(node, block, walked)
-        receiver
+        known_or_counted(node, block, walked, receiver)
       end
 
       # The verbs whose block runs where the verb is written, on some passes or some rounds: their
@@ -343,13 +408,17 @@ module VBlank
       def round_values(block, rounds, at) = parameter_names(block).empty? ? [] : rounds.values.call(at)
 
       # Goes round +rounds+ (Rounds): written out where the count is known and small, as a loop
-      # the game runs otherwise.
-      def known_or_counted(node, block, rounds)
+      # the game runs otherwise. Gives what Ruby gives: +receiver+, or what a `break` out of a known
+      # walk gave.
+      def known_or_counted(node, block, rounds, receiver)
         count = rounds.count
-        played = -> { counted_loop(node, block, rounds) }
+        played = lambda do
+          counted_loop(node, block, rounds)
+          receiver
+        end
         return played.call if played?(count) || count > MOST_ROUNDS_WRITTEN_OUT
 
-        known_loop(played) do |round|
+        known_loop(played, finished: ->(answer) { answer.broke ? answer.given : receiver }) do |round|
           count.times do |at|
             given = round_values(block, rounds, at)
             break if round.call { in_scope(block_locals(block, given)) { block.body && statement(block.body) } } == :break
