@@ -1,0 +1,171 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # The methods of the game's own objects, mixed into Walk: a call per-frame code makes on a
+    # part, a Struct or a Data that setup made, and the instance variables and fields it reads and
+    # writes.
+    #
+    # Which method a call reaches is Ruby's own answer: the receiver's real class is asked for it.
+    # A method written with `def` is walked from its tree (Source.method_tree), with `self` the real
+    # receiver, in a scope of its own. `attr_reader`, `attr_writer` and `attr_accessor` methods and
+    # a Struct's or Data's members have no tree to walk, and are reads and writes of the field
+    # they name. A field per-frame code writes is a place the game plays (Places#write_field),
+    # keyed by the path setup's locals reach its object by, and any other reads as setup left it.
+    module Methods
+      # How deep calls of the game's own methods may go while one is walked. A method that calls
+      # itself would be walked for ever, since the walk has no stack the game runs.
+      MOST_CALLS_DEEP = 64
+
+      # The kinds of value whose methods are Ruby's core, never a game's.
+      CORE = [Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Array, Hash, Range, Module, Proc].freeze
+
+      # The answer where a call is no method of a game object.
+      NOT_A_PART = Object.new.freeze
+
+      public
+
+      # Walks the method this walk was made for, given +arguments+, and gives its answer.
+      def call_method(arguments, node)
+        definition = @found.node
+        locals = method_locals(definition, arguments, node)
+        @return = Object.new
+        catch(@return) { in_scope(locals) { definition.body && value(definition.body) } }
+      end
+
+      private
+
+      # A call of +name+ on +receiver+, a game object, or NOT_A_PART.
+      def part_call(node, receiver, name, arguments, keywords)
+        return NOT_A_PART if receiver.equal?(@builder) || played?(receiver) || CORE.any? { |kind| receiver.is_a?(kind) }
+
+        method = method_of(receiver, name) or return NOT_A_PART
+        return member_call(node, receiver, method, arguments) if member?(receiver, method)
+        return attribute_call(node, receiver, method, arguments) if attribute?(method)
+        return NOT_A_PART unless method.source_location
+
+        refuse_not_built!(node, "Keywords given to `#{name}`") unless keywords.empty?
+        walk_method(node, receiver, method, arguments)
+      end
+
+      # The method +name+ that +receiver+'s class answers with, or nil. The compiler asks Ruby which
+      # method a call reaches, as Ruby itself does when the call runs.
+      def method_of(receiver, name)
+        receiver.singleton_class.instance_method(name) # rubocop:disable VBlank/ReachAround -- the compiler finding the method a call reaches
+      rescue NameError
+        nil
+      end
+
+      # Is +method+ a Struct's or Data's member, which no tree holds?
+      def member?(receiver, method)
+        return false if method.source_location
+        return false unless receiver.is_a?(Struct) || receiver.is_a?(Data)
+
+        receiver.class.members.include?(method.name.to_s.delete_suffix("=").to_sym)
+      end
+
+      # Is +method+ made by `attr_reader` and its relatives: written in a file, with no code of its own?
+      def attribute?(method) = !method.source_location.nil? && RubyVM::InstructionSequence.of(method).nil?
+
+      def member_call(node, receiver, method, arguments)
+        member = method.name.to_s.delete_suffix("=").to_sym
+        return field(node, receiver, member) unless method.name.end_with?("=")
+
+        refuse_not_built!(node, "A change to a field of a frozen #{receiver.class}") if receiver.frozen?
+        write_field(node, receiver, member, arguments.first)
+      end
+
+      def attribute_call(node, receiver, method, arguments)
+        name = :"@#{method.original_name.to_s.delete_suffix('=')}"
+        method.original_name.end_with?("=") ? write_field(node, receiver, name, arguments.first) : field(node, receiver, name)
+      end
+
+      # Walks +method+ on +receiver+ given +arguments+, in a walk of its own whose `self` is the
+      # receiver.
+      def walk_method(node, receiver, method, arguments)
+        refuse_not_built!(node, "A method that calls itself, or calls more than #{MOST_CALLS_DEEP} deep,") if @calls_deep >= MOST_CALLS_DEEP
+
+        found = Source.method_tree(method)
+        walk = Walk.new(@builder, found, nil, @places, @settings, self_object: receiver, calls_deep: @calls_deep + 1)
+        walk.call_method(arguments, node)
+      end
+
+      # The locals a method takes, given +arguments+: its required parameters, then its optional
+      # ones, which take their default where no argument is given.
+      def method_locals(definition, arguments, node)
+        parameters = definition.parameters
+        return refuse_arity!(node, definition, arguments) if parameters.nil? && !arguments.empty?
+        return {} if parameters.nil?
+
+        unless parameters.rest.nil? && parameters.posts.empty? && parameters.keywords.empty? &&
+               parameters.keyword_rest.nil? && parameters.block.nil? && parameters.requireds.all?(Prism::RequiredParameterNode)
+          refuse_not_built!(definition, "A method that takes `#{parameters.slice}`")
+        end
+        most = parameters.requireds.size + parameters.optionals.size
+        refuse_arity!(node, definition, arguments) unless arguments.size.between?(parameters.requireds.size, most)
+
+        locals = parameters.requireds.each_with_index.to_h { |each, at| [each.name, as_local(arguments[at], node)] }
+        parameters.optionals.each_with_index do |optional, at|
+          given = arguments[parameters.requireds.size + at]
+          locals[optional.name] = as_local(given.nil? ? in_scope(locals) { value(optional.value) } : given, node)
+        end
+        locals
+      end
+
+      def refuse_arity!(node, definition, arguments)
+        refuse_not_built!(node, "`#{definition.name}` given #{arguments.size} arguments, which it does not take,")
+      end
+
+      # `return` at +node+: the method's answer. Under a played test the game would leave the
+      # method part way, which is not built yet.
+      def return_from(node)
+        refuse_not_built!(node, "`return` out of a game block") unless @return
+        refuse_not_built!(node, "`return` under a test the game makes") if @played_depth.positive?
+
+        given = node.arguments&.arguments || []
+        refuse_not_built!(node, "`return` of more than one value") if given.size > 1
+        throw @return, given.first && value(given.first)
+      end
+
+      # --- fields ---
+
+      # What +object+'s field +name+ (`:@lit`, or a member `:x`) holds: its variable where per-frame
+      # code writes it, and otherwise what setup left in it.
+      def field(node, object, name)
+        variable = @places.read_field(object, name, place(node))
+        variable ? variable.read : Places.field_start(object, name)
+      end
+
+      def write_field(node, object, name, given)
+        refuse_not_built!(node, "A change to a field of a frozen #{object.class}") if object.frozen? && !object.equal?(@builder)
+        @places.write_field(object, name, place(node)).write(given, place(node))
+        given
+      end
+
+      def instance_variable(node) = field(node, @self, node.name)
+
+      def write_instance_variable(node) = write_field(node, @self, node.name, value(node.value))
+
+      # `@x += 1` and its relatives.
+      def change_instance_variable(node)
+        given = value(node.value)
+        operator = node.binary_operator
+        variable = @places.write_field(@self, node.name, place(node))
+        if %i[+ -].include?(operator) && variable.kind == :number && Kinds.of(given) == :number
+          operator == :+ ? variable.increase!(given) : variable.decrease!(given)
+          return variable.read
+        end
+
+        write_field(node, @self, node.name, apply(node, field(node, @self, node.name), operator, [given], {}))
+      end
+
+      # `point.x += 1` and its relatives: the reader, the operator, then the writer, as Ruby runs them.
+      def change_by_call(node)
+        receiver = value(node.receiver)
+        given = value(node.value)
+        now = apply(node, receiver, node.read_name, [], {})
+        apply(node, receiver, node.write_name, [apply(node, now, node.binary_operator, [given], {})], {})
+      end
+    end
+  end
+end

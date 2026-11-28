@@ -152,8 +152,8 @@ module VBlank
                  profile: false, settings: {}, save_memory: nil, stack_room: nil, console: nil, variant: nil,
                  sprite_piece_size: {}, cartridge: true, for_computer: false, players: nil, consoles: nil,
                  pack_at_start: false, features: {}, features_built: nil, starts: {}, on_read: nil,
-                 plain_ruby: :rewritten, &block)
-    block = game_block(block, plain_ruby: plain_ruby) if block
+                 plain_ruby: :rewritten, division: nil, &block)
+    block = game_block(block, plain_ruby: plain_ruby, division: division) if block
     # The settings that say how the game is built travel as one value from here on (see
     # {Cartridge::Options}), checked now so a setting that cannot be right stops the build first.
     options = Cartridge::Options.new(frame_sync: frame_sync, fast_cartridge: fast_cartridge,
@@ -293,17 +293,25 @@ module VBlank
   PLAIN_RUBY_FRONT_ENDS = %i[rewritten compiled].freeze
 
   # What a game runs for its +block+, read as +plain_ruby+ says (`:rewritten` or `:compiled`), with
-  # the constants it may use named in +allow+. A block the compiler made already is left as it is.
-  # VBlank.game and VBlank.build both choose here, so the two front ends sit behind one seam.
-  def self.game_block(block, plain_ruby:, allow: [])
+  # the constants it may use named in +allow+, and its whole numbers divided as +division+ says
+  # (RubyCompiler::Settings; the compiler's alone, since the rewrite rounds toward zero). A block the
+  # compiler made already is left as it is. VBlank.game and VBlank.build both choose here, so the two
+  # front ends sit behind one seam.
+  def self.game_block(block, plain_ruby:, allow: [], division: nil)
     unless PLAIN_RUBY_FRONT_ENDS.include?(plain_ruby)
       raise ArgumentError, "plain_ruby: is #{plain_ruby.inspect}. It must be :rewritten, the default, or " \
                            ":compiled, for the plain Ruby compiler."
     end
     return block if block.is_a?(RubyCompiler::GameBlock)
-    return DSL::PlainRuby.game_block(block, allow: allow) if plain_ruby == :rewritten
+    if plain_ruby == :rewritten
+      unless division.nil?
+        raise ArgumentError, "division: is for a game built with plain_ruby: :compiled. Today's front end rounds " \
+                             "toward zero. To fix this, add plain_ruby: :compiled, or take division: out."
+      end
+      return DSL::PlainRuby.game_block(block, allow: allow)
+    end
 
-    RubyCompiler.game_block(block, RubyCompiler::Settings.new(allow: allow))
+    RubyCompiler.game_block(block, RubyCompiler::Settings.new(allow: allow, division: division || :floor))
   end
 
   def self.refuse_unnamed_console!(title)

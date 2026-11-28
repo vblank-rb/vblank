@@ -133,6 +133,6 @@ class TestPlaces < Minitest::Test
     end
 
     error = assert_raises(Refused) { game.program }
-    assert_match(/A local that holds a String and that the game changes cannot run on the console yet/, error.message)
+    assert_match(/A place that holds a String and that the game changes cannot run on the console yet/, error.message)
   end
 end

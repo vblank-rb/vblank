@@ -5,10 +5,16 @@ require_relative "ruby_compiler/node_table"       # What each kind of Prism node
 require_relative "ruby_compiler/source"           # A block's tree, found from where Ruby says it was written
 require_relative "ruby_compiler/constants"        # The rule for a constant named in per-frame code
 require_relative "ruby_compiler/core_effects"     # Which core methods are pure
+require_relative "ruby_compiler/kinds"            # The kinds of value a played place holds
 require_relative "ruby_compiler/places"           # The places per-frame code writes
+require_relative "ruby_compiler/arithmetic"       # Ruby's division, and what a played number answers
 # Must load before calls: its verbs are among the builder's.
 require_relative "ruby_compiler/per_frame_verbs"  # The builder of a game built on the compiler
 require_relative "ruby_compiler/calls"            # A call per-frame code makes, run for real
+require_relative "ruby_compiler/branches"         # The tests of per-frame code
+require_relative "ruby_compiler/loops"            # The loops of per-frame code
+require_relative "ruby_compiler/methods"          # The methods of the game's own objects
+# Must load after branches, loops and methods: the walk includes them.
 require_relative "ruby_compiler/walk"             # Per-frame code compiled from its tree
 
 module VBlank
@@ -23,10 +29,22 @@ module VBlank
   # for the game's block and gets back a block that records the game on a builder, so the checks
   # and every lowering see the same kind of block either way.
   module RubyCompiler
+    # How a game's whole numbers can divide (Settings).
+    DIVISIONS = %i[floor toward_zero].freeze
+
     # What a game tells the compiler. +allow+ names constants per-frame code may use, on the game's
     # word that they are safe there.
-    Settings = Data.define(:allow) do
-      def initialize(allow: []) = super(allow: allow.map(&:to_s).freeze)
+    # +division+ is how `/` and `%` round a whole number: `:floor`, Ruby's, or `:toward_zero`, as C
+    # and today's front end round.
+    Settings = Data.define(:allow, :division) do
+      def initialize(allow: [], division: :floor)
+        unless DIVISIONS.include?(division)
+          raise ArgumentError, "division: is #{division.inspect}. It must be :floor, Ruby's division and the default, " \
+                               "or :toward_zero."
+        end
+
+        super(allow: allow.map(&:to_s).freeze, division: division)
+      end
     end
 
     # The block a game built on the compiler runs on its builder: the game's own block (+setup+), run

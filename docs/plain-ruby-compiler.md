@@ -222,8 +222,12 @@ class and method, of pure, changes-its-receiver, or draws-a-random-number.
 **Tests and loops** mean what Ruby says, with Ruby's truth (only nil and false are false). A test
 on a known value compiles one branch; on a played value both, as the game's branch. `while`,
 `until`, `loop`, `times`, `upto`, `step`, `each`, `for` over played bounds or a played collection
-are loops the game runs; over known ones the build chooses to unroll or count, and the profile says
-which (`rom.profile`). `break`, `break value`, `next`, `redo`, `return` from a method or a routine,
+are loops the game runs; over known ones the build goes round while building, each round written out
+with its own known values, up to 64 rounds, and a longer count is a loop the game runs with its count
+known. A known loop with a `break` or `next` under a played test is the game's loop: the rounds
+walked are taken back and it is compiled again as one. Decision: write out at most 64 rounds, since a
+round that reads a Ruby Array by its index needs the Array as a table, which is the collections' task;
+the profile line (`rom.profile`) says which a loop became. `break`, `break value`, `next`, `redo`, `return` from a method or a routine,
 and `next` and `break` in `game_loop` mean Ruby's jumps. `begin`, `rescue`, `ensure` and `retry`
 are compiled for the errors the game raises and for the errors Ruby raises as the game plays (below).
 
@@ -505,7 +509,7 @@ judge; on the compiler those are profile lines, not warnings.
 that is a shift and a mask, cheaper than rounding toward zero; by anything else it is the console's
 divide and a two-instruction correction. `remainder` is Ruby's own truncating remainder, and costs
 nothing extra. `VBlank.game ..., division: :toward_zero` makes every `/` and `%` round toward zero,
-as C does and as today's rewrite does: faster on a divisor the compiler cannot see, and not Ruby,
+as C does and as today's rewrite does, on known numbers too: faster on a divisor the compiler cannot see, and not Ruby,
 so the setting says so in its name. Where the compiler can see both sides are never negative, the
 correction is left out.
 

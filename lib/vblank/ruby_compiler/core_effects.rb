@@ -10,7 +10,7 @@ module VBlank
     # number, keyed by class and method, that replaces today's CallChanges and ItemQuestions.
     module CoreEffects
       COMPARING = %i[== != < > <= >= <=> between? clamp].freeze
-      NUMBER_OPERATORS = [*COMPARING, :+, :-, :*, :/, :%, :**, :-@, :+@, :abs, :zero?, :positive?, :negative?].freeze
+      NUMBER_OPERATORS = [*COMPARING, :+, :-, :*, :/, :%, :**, :div, :modulo, :remainder, :fdiv, :divmod, :-@, :+@, :abs, :zero?, :positive?, :negative?].freeze
 
       # The pure methods, by the class they are asked of.
       PURE = {
