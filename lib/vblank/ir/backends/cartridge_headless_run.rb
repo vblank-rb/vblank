@@ -156,7 +156,7 @@ module VBlank
         attr_reader :passes_missed
 
         # The passes whose moment was read only after the next pass was shown, by number
-        # (#moment_after_its_picture): their sounds were counted late. None in a game that keeps up.
+        # (#record_moment_read_late): their sounds were counted late. None in a game that keeps up.
         attr_reader :moments_read_late
 
         # Which song is playing, by its name, or nil for none (Reference#music_playing), as the
@@ -272,13 +272,13 @@ module VBlank
             refuse_stuck_game!(last_read + 1) if waited > LONGEST_PASS_FRAMES
             # A pass's moment is taken while its picture is shown. One not ready by then (its sound
             # counted only after the next pass is shown: #moment_ready?) is taken once it is, with
-            # the picture as last shown, and noted (#moment_after_its_picture).
+            # the picture as last shown, and noted (#record_moment_read_late).
             if pending && pass_on_screen?(pending.first) && !moment_ready?(pending.first, frames)
               held_picture = picture_of_pass(*pending[5, 2])
             elsif pending && (pass_on_screen?(pending.first) || held_picture) && moment_ready?(pending.first, frames)
               pass, variables, lists, @sprites, sounds, camera, drawn = pending
               picture = shown_pass == pass ? picture_of_pass(camera, drawn) : held_picture
-              moment_after_its_picture(pass) unless shown_pass == pass
+              record_moment_read_late(pass) unless shown_pass == pass
               pending = held_picture = nil
               @music_playing = @song_at_pass_end
               return record_moment(:end, variables, lists, picture, sounds) if pass > frames
@@ -325,7 +325,7 @@ module VBlank
         # The moment of +pass+ was ready only after the next pass was shown, so it is kept among
         # #moments_read_late. A console whose sounds are counted by a processor of its own notes it
         # as that processor's lateness instead.
-        def moment_after_its_picture(pass) = @moments_read_late << pass
+        def record_moment_read_late(pass) = @moments_read_late << pass
 
         # Whether a run of +frames+ ends as the first pass does, before anything is shown.
         def ends_before_first_picture?(_frames) = false

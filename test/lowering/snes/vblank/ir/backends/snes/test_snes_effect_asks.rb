@@ -132,7 +132,7 @@ class TestSNESEffectAsks < Minitest::Test
   # the effects the sound unit starts, each a :sound_effect entry of its log, are the interpreter's.
   def assert_asks_start_alike_over_their_frame(effects, every:, asked:, frames: 40)
     program = game(effects, every, asked).program(console: :snes)
-    refute_predicate SNES::EffectWakeCost.of(program), :fits?, "the bound refuses it"
+    refute_predicate SNES::EffectWakeCost.from_program(program), :fits?, "the bound refuses it"
     error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
       SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: frames) }
     end
@@ -148,7 +148,7 @@ class TestSNESEffectAsks < Minitest::Test
   # off the program has tests of its own (test_snes_sound_program_cost.rb).
   def assert_asks_agree(effects, every:, asked:, frames: 40, over_the_bound: false)
     program = game(effects, every, asked).program(console: :snes)
-    assert_equal !over_the_bound, SNES::EffectWakeCost.of(program).fits?, "the bound admits it"
+    assert_equal !over_the_bound, SNES::EffectWakeCost.from_program(program).fits?, "the bound admits it"
     played = lambda do
       assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
       SNES::CheckedRun.new.run(program, frames: frames)

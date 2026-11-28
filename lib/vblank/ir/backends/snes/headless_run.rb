@@ -269,7 +269,7 @@ module VBlank
 
           # The sound program's wake at the blank after +pass+ was still going as the next pass was
           # shown: it took more than its frame (#late_wakes).
-          def moment_after_its_picture(pass) = @late_wakes << pass
+          def record_moment_read_late(pass) = @late_wakes << pass
 
           # A run of no frames ends as the first pass does, before anything is shown
           # (CartridgeHeadlessRun#end_before_first_picture): Runtime::Frame turns the screen on as the
