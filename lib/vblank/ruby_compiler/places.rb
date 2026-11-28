@@ -54,6 +54,7 @@ module VBlank
         @once_fields = []
         @field_reads = {}
         @owned_fields = {}
+        @reached = {}
       end
 
       # A field of a part setup made that a make-once `||=` set while building, and what it held,
@@ -81,9 +82,9 @@ module VBlank
       def field_read_at(object, name) = @field_reads[[object.__id__, name]]
 
       # +object+'s field +name+ set by a make-once at +place+ made as the game plays. It is noted as
-      # written, so the next build knows it played from the start and puts a Probe in it: a once
-      # run while building that reads it reads what Ruby reads, nil before the make-once runs and
-      # its answer after, which only the game knows.
+      # written, so the next build knows it played from the start: a once that can reach it is
+      # made as the game plays, since Ruby reads nil there before the make-once runs and its
+      # answer after, which only the game knows.
       def note_make_once_field(object, name, place)
         @owned_fields[[object.__id__, name]] = place
         @written << field_key(object, name, place)
@@ -101,7 +102,7 @@ module VBlank
       # Is the local or field +key+ played in this build, as far as the build has seen?
       def played?(key) = @known.include?(key) || @variables.key?(key)
 
-      # Each played field of an object setup made, as [object, name]: where a once's probes go.
+      # Each played field of an object setup made, as [object, name]: what a once may not reach.
       def played_fields
         keys = [*@known, *@variables.keys].grep(FieldKey).uniq
         keys.filter_map do |key|
@@ -110,25 +111,25 @@ module VBlank
         end
       end
 
-      # +object+'s field +name+ set to +value+, as Ruby sets it: for a once's probes, which are taken
-      # out again before the walk goes on.
+      # +object+'s field +name+ set to +value+, as Ruby sets it: a make-once's answer, and what a
+      # once changed put back.
       def self.set_field(object, name, value)
         return object[name] = value if object.is_a?(Struct) && !name.start_with?("@")
 
-        object.instance_variable_set(name, value) # rubocop:disable VBlank/ReachAround -- a probe put in and taken out by the compiler
+        object.instance_variable_set(name, value) # rubocop:disable VBlank/ReachAround -- the compiler setting and putting back setup's parts
       end
 
       # Does +object+ have its field +name+ at all? An instance variable never set is none, and a
-      # probe put in one is taken out again rather than left as nil (Places.remove_field).
+      # field a once set for the first time is taken out again rather than left as nil (Places.remove_field).
       def self.field_set?(object, name)
         return true if (object.is_a?(Struct) || object.is_a?(Data)) && !name.start_with?("@")
 
         object.instance_variable_defined?(name) # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
       end
 
-      # +object+'s instance variable +name+ taken away again, as it was before a probe was put in it.
+      # +object+'s instance variable +name+ taken away again, as it was before a once set it.
       def self.remove_field(object, name)
-        object.remove_instance_variable(name) # rubocop:disable VBlank/ReachAround -- a probe put in and taken out by the compiler
+        object.remove_instance_variable(name) # rubocop:disable VBlank/ReachAround -- the compiler putting back setup's parts
       end
 
       # The variable a read of +object+'s field +name+ reads, or nil where it is not played.
@@ -238,59 +239,99 @@ module VBlank
 
       public
 
-      # What +object+ holds, by the step that reaches each: VBlank's own objects hold nothing a
-      # game made. Public for a once (Once), which looks through what it made for a probe.
-      def parts_of(object) = parts(object)
+      # An object #reach came to: the object it was reached from (nil for a root), the step from it
+      # (a root's whole path), and a copy of what it held (#held_copy).
+      Reached = Data.define(:parent, :step, :held)
 
-      # Every object setup's locals reach, with what each holds (#parts), for #changed_part and
-      # #put_back: what a once is held to. A String holds its text. A number, a Symbol, nil, true
-      # and false hold nothing and can never change, so they are not kept. Refused at +place+ past
-      # MOST_OBJECTS_KEPT, since a change past it would be neither seen nor put back.
-      def parts_snapshot(place)
+      # Every object +roots+ reach (each [object, path]), with a copy of what each holds, for
+      # #changed_part, #put_back and #played_in: what a once that runs while building is held to.
+      # A String holds its text, a Module its own instance variables (class-level parts), and a
+      # Proc the locals of where it was made. A number, a Symbol, nil, true and false hold nothing
+      # and never change, so they are never kept or followed.
+      #
+      # There is no limit: the roots are what the once's own code names, so what is kept is what the
+      # once can reach, and a once that can reach much keeps much, once, while building. A part is
+      # kept as one plain copy (an Array's `dup`, a Struct's values), with no path made for it until
+      # one is asked for.
+      #
+      # ### Kept for the next once
+      #
+      # Onces that name the same roots (a scene's onces all naming its art) are given the same
+      # snapshot again where every object in it still holds what it held, which is the same graph:
+      # an object given another part fails #holds?. Checking is one pass over the copies, where
+      # making them again is several. Kept for the length of this build, whose Places these are.
+      def reach(roots)
+        key = roots.map { |object, path| [object.__id__, path] }
+        kept = @reached[key]
+        return kept if kept && changed_part(kept).nil?
+
+        @reached[key] = reach_uncached(roots)
+      end
+
+      # #reach made again, kept for none: every object +roots+ reach walked and copied now.
+      def reach_uncached(roots)
         objects = {}.compare_by_identity
-        queue = @roots.flat_map { |root| root.local_variables.map { |name| [root.local_variable_get(name), [name]] } }
-        queue.concat(@made)
+        queue = roots.map { |object, path| [object, nil, path] }
         until queue.empty?
-          object, path = queue.shift
-          next if UNCHANGING.any? { |kind| kind === object } || objects.key?(object) # rubocop:disable Style/CaseEquality -- any value, a Probe too
+          object, parent, step = queue.shift
+          # The builder holds every field of the game block, and only code whose `self` it is names
+          # them; those fields are roots of their own where a tree names them (Once#played_reach).
+          next if objects.key?(object) || unchanging?(object) || object.equal?(@builder)
 
-          refuse_too_many_kept!(place) if objects.size >= MOST_OBJECTS_KEPT
-          held = object.is_a?(String) ? [[:text, object.dup]] : parts(object)
-          objects[object] = [path, held]
-          held.each { |step, part| queue << [part, [*path, step]] } unless object.is_a?(String)
+          held = held_copy(object)
+          objects[object] = Reached.new(parent, step, held)
+          each_part(object, held) { |part_step, part| queue << [part, object, part_step] unless unchanging?(part) }
         end
         objects
       end
+      private :reach_uncached
 
-      # The values that hold nothing and never change.
-      UNCHANGING = [Numeric, Symbol, NilClass, TrueClass, FalseClass].freeze
+      # The first played place an object in +snapshot+ (#reach) holds, as words naming it
+      # ("`lamp.@lit`"), or nil: a played field of one of them, or a played local of setup that a
+      # Proc among them holds.
+      def played_in(snapshot)
+        owners = played_fields.to_h { |object, name| [object.__id__, name] }
+        local_names = [*@known, *@variables.keys].grep(Key).to_set(&:name)
+        snapshot.each do |object, reached|
+          name = owners[object.__id__]
+          return "`#{[*reached_path(snapshot, object), name].join('.')}`" if name
+          next unless object.is_a?(Proc)
 
-      # How many objects setup's locals may reach where a once runs while building: each is kept as
-      # it was, to see what the once changed and put it back.
-      MOST_OBJECTS_KEPT = 200_000
-
-      def refuse_too_many_kept!(place)
-        raise Refused.not_built_yet(place, "A `once` where setup's parts are more than #{MOST_OBJECTS_KEPT} objects")
-      end
-
-      # The path (#path_to) of an object in +snapshot+ (#parts_snapshot) that holds something else
-      # now, or nil where each holds what it held: one item more, one field given another object.
-      def changed_part(snapshot)
-        snapshot.each do |object, (path, held)|
-          return path unless holds?(object, held)
+          captured = reached.held.find { |each_name, _value| local_names.include?(each_name) }
+          return "`#{captured.first}`" if captured
         end
         nil
       end
 
-      # Every object in +snapshot+ (#parts_snapshot) given back what it held then: a once that ran
+      # Is +object+'s field +name+ played, as far as this build has seen? Asked without making its
+      # variable.
+      def played_field?(object, name)
+        path = path_of(object) or return false
+        key = FieldKey.new(path: path, name: name)
+        @known.include?(key) || @variables.key?(key)
+      end
+
+      # Is a local of setup named +name+ played anywhere in +file+?
+      def played_local_named?(file, name) = [*@known, *@variables.keys].grep(Key).any? { |key| key.file == file && key.name == name }
+
+      # The path of an object in +snapshot+ (#reach) that holds something else now, or nil where
+      # each holds what it held: one item more, one field given another object.
+      def changed_part(snapshot)
+        snapshot.each do |object, reached|
+          return reached_path(snapshot, object) unless holds?(object, reached.held)
+        end
+        nil
+      end
+
+      # Every object in +snapshot+ (#reach) given back what it held then: a once that ran
       # as setup and turned out to be made as the game plays changed them, and the build that
       # starts again starts from setup's parts as setup left them. A part made outside the game
       # block is the same object in every build.
       def put_back(snapshot)
-        snapshot.each do |object, (_path, held)|
-          next if holds?(object, held) || object.frozen?
+        snapshot.each do |object, reached|
+          next if object.frozen? || holds?(object, reached.held)
 
-          put_parts_back(object, held)
+          put_parts_back(object, reached.held)
         end
       end
 
@@ -299,21 +340,86 @@ module VBlank
 
       private
 
-      # Does +object+ hold +held+ (#parts), each part the same object?
-      def holds?(object, held)
-        return object == held.first.last if object.is_a?(String)
-
-        now = parts(object)
-        now.size == held.size && now.zip(held).all? { |(step, part), (was_step, was)| step == was_step && part.equal?(was) }
+      # Can +value+ never change and hold nothing: a number, a Symbol, nil, true or false?
+      def unchanging?(value)
+        case value
+        when Integer, Float, Symbol, nil, true, false then true
+        else Numeric === value # rubocop:disable Style/CaseEquality -- any value
+        end
       end
 
-      # +object+ given its parts +held+ (#parts) again, as Ruby would set each.
+      # The steps from a root of +snapshot+ (#reach) to +object+.
+      def reached_path(snapshot, object)
+        steps = []
+        while (reached = snapshot[object])
+          break steps.unshift(*reached.step) if reached.parent.nil?
+
+          steps.unshift(reached.step)
+          object = reached.parent
+        end
+        steps
+      end
+
+      # A copy of what +object+ holds, to compare with and put back: a String's text, an Array's and
+      # a Hash's own copy, a Struct's values, and for anything else its parts as [step, part].
+      def held_copy(object)
+        case object
+        when String, Array, Hash then object.dup
+        when Struct then object.to_a
+        when Module
+          # The compiler reading the class-level parts setup made.
+          object.instance_variables.map { |name| [name, object.instance_variable_get(name)] } # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
+        when Proc
+          captured = object.binding
+          captured.local_variables.map { |name| [name, captured.local_variable_get(name)] }
+        else parts(object)
+        end
+      end
+
+      # Each part in +held+ (#held_copy of +object+), with the step that reaches it.
+      def each_part(object, held, &)
+        case object
+        when String then nil
+        when Array
+          # A table of whole numbers holds nothing to follow, asked in one pass of Ruby's own.
+          held.each_with_index { |part, at| yield at, part } unless held.all?(Integer)
+        when Hash
+          held.each do |key, part|
+            yield [:key, key], key
+            yield key, part
+          end
+        when Struct then held.each_with_index { |part, at| yield object.class.members[at], part }
+        else held.each(&)
+        end
+      end
+
+      # Does +object+ hold +held+ (#held_copy), each part the same object?
+      def holds?(object, held)
+        case object
+        when String then object == held
+        when Array, Struct then same_items?(object.to_a, held)
+        when Hash then object.size == held.size && object.all? { |key, part| held.key?(key) && held[key].equal?(part) }
+        else
+          now = held_copy(object)
+          now.size == held.size && now.zip(held).all? { |(step, part), (was_step, was)| step == was_step && part.equal?(was) }
+        end
+      end
+
+      # Are +now+ and +held+ the same objects, item for item? A whole number is the same object as
+      # any equal one, so a table of them is compared in one pass of Ruby's own.
+      def same_items?(now, held)
+        return false unless now.size == held.size
+        return now == held if held.all?(Integer)
+
+        now.each_index.all? { |at| now[at].equal?(held[at]) }
+      end
+
+      # +object+ given its parts +held+ (#held_copy) again, as Ruby would set each.
       def put_parts_back(object, held)
         case object
-        when String then object.replace(held.first.last)
-        when Struct then held.each { |member, part| object[member] = part }
-        when Array then object.replace(held.map(&:last))
-        when Hash then object.replace(held.to_h)
+        when String, Array, Hash then object.replace(held)
+        when Struct then object.members.each_with_index { |member, at| object[member] = held[at] }
+        when Proc then held.each { |name, part| object.binding.local_variable_set(name, part) }
         when Data then nil
         else
           names = held.map(&:first)
@@ -325,7 +431,6 @@ module VBlank
 
       def parts(object)
         case object
-        when Once::Probe then []
         when Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Module, Proc, Method then []
         when Struct then object.each_pair.to_a
         when Data then Places.members_of(object).to_a
@@ -364,7 +469,6 @@ module VBlank
       ensure
         one.local_variable_set(name, held)
       end
-
     end
   end
 end

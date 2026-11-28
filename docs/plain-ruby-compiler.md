@@ -371,28 +371,39 @@ local, is made as the game plays (below): Ruby changes it on the pass the once f
 lines before it on that pass read it as it was (Places#changed_part compares what every object
 setup's locals reach holds before and after, and each local is compared with what it held).
 
-### A played value read inside a `once`
+### A played value reached from a `once`
 
 Ruby runs a `once` block on the pass it is first reached, and setup runs it while building. The
-two give the same answer unless the block reads a played value, at any depth. So the block is run
-with a **probe** in every place the build knows is played: an object that stands for "a value the
-game has not worked out yet", and that signals the build the moment anything asks it a question.
-A probe answers nothing. Asked anything (`probe > 3`, `probe.to_i`, a method on it), it raises a
-signal of the build's own, an `Exception` outside `StandardError`, so no `rescue` in the game
-catches it. An error raised by a C method that was handed a probe (`Integer#+` given one raises
-`TypeError`) counts as a read too. So does a probe left inside what the block made.
+two give the same answer unless the block reads a played value, at any depth. Watching for the
+reads cannot be made safe: Ruby's `if` asks its value nothing, a Symbol's `==` and `===` compare
+by identity, and a core method written in C (`Struct#==`, `Array#include?`) reads the fields of
+an object it was handed with no call on it. So the rule is **reachability**, decided before the
+block runs (Once#played_reach): the once runs while building only where nothing it can reach is
+played. What it can reach is every local, instance variable of `self`, constant, global and class
+variable its tree names, and what each holds; `self` where it names `self` and `self` is a part;
+and every object those reach at any depth: a part's fields, a Struct's members, an Array's or
+Hash's items, a Module's own instance variables, the locals a Proc was made with (Places#reach).
+Where `self` is the builder, which holds every instance variable of the game block, it is never
+followed: only the instance variables its tree names count, since no other code reads them by
+name, and each is followed into what it holds. A call that finds a place, a constant or an object
+by a name or a value given (`send`, `instance_variable_get`, `eval`, `const_get`, `ObjectSpace`)
+makes it played at once.
 
-A number or a Symbol is true to Ruby whatever it holds, so a test of a probe standing for one gives
-Ruby's answer. A flag is not, and Ruby's `if` asks its value nothing. So the block runs under a
-TracePoint (RubyCompiler::FlagWatch), and the rule is a safe one, wider than the reads Ruby makes:
-the once is made as the game plays where any method or block it runs has a tree that reads, by name,
-a local or an instance variable of its `self` holding a flag's probe; where any core method is
-called on an object a field of which holds one (`sw[:on]`, a Struct's reader, `attr_reader`); and
-where any code gives one back. A method on such an object that never reads the flag makes the once
-played too, which costs a flag and a test and never gives a wrong answer. A verb of the builder or a
-handle's method that answers a value the game works out (`pressed(:a)`) makes it played as well.
+While the block runs, each method and block of a game file it enters is held to the same rule by
+its own tree (RubyCompiler::SetupWatch, a TracePoint that skips VBlank's own methods): a played
+local or a played field of its `self` it names, and what the locals, fields, constants, globals
+and class variables it names hold. A method of VBlank's that the block reaches through `super`
+or a verb is not looked at: VBlank's code reads no place of the game's, and where it calls back
+into the game's own code, that code is a frame of a game file and is held to the rule.
+A verb of the builder or a handle's method that answers a value the game works out (`pressed(:a)`)
+makes it played too.
 
-If the block read a played value, that `once` is **made as the game plays**, and the build runs
+The rule asks what the block could read, never what it does read: a once that reaches a played
+place and never looks at it is made as the game plays as well, which costs a flag and a test on
+every pass and is never a wrong answer. What the block can reach is also what it is held to for
+changes (Places#changed_part), and what is put back when the build starts again.
+
+If the block reaches a played value, that `once` is **made as the game plays**, and the build runs
 again from the start with that `once`, by its key, marked so. Starting again is what undoes the
 half-run block: the sprites, screens and routines it declared before the signal, and anything it
 changed on setup's objects, are gone with the build they were made in, so no verb needs a way to
@@ -411,8 +422,8 @@ refused for now, since Ruby then keeps no answer and runs the block again on the
 Ruby reads nil there on the passes before, and nil in a place is a choice not built yet. Its answer
 must be a number or a state, which Ruby takes as true.
 
-Places are found as the walk goes, so a `once` may run before a place it reads is known to be
-played. When the walk ends with played places that a `once` run earlier had no probe for, the
+Places are found as the walk goes, so a `once` may run before a place it reaches is known to be
+played. When the walk ends with played places that a `once` run earlier did not see, the
 build runs again from the start, with the played places carried in by their paths, until no new
 place appears. Setup is plain Ruby and runs the same way each time. Today's rewrite already builds a
 game again when game code read an instance variable before changing it, so this is no new cost in
@@ -676,7 +687,7 @@ with a measurement showing the compiler is the slow part after those.
    `plain_ruby: :compiled`; the one error; the constant rule and its `allow:`; the node-table test. Answer key: Ruby
    through `test/ruby_answers.rb`, and this page.
 2. **The core** (third task): numbers, fractions, flags, states, tests, loops, jumps, errors and
-   the `stop` kind on every lowering, methods, parts, Structs, Data, `once` and its probe, making
+   the `stop` kind on every lowering, methods, parts, Structs, Data, `once` and what it reaches, making
    sites and rooms, choices, tagged values, `CoreEffects`, the written-place fixed point, the
    prelude's number methods, `division:`. `RubyAnswers` gains a way to play each case on both front
    ends; the `refused` cases the appendix gives to this task become `agrees` cases on the compiler.
@@ -711,8 +722,8 @@ Each "Don't" on PLAIN_RUBY.md (as of this branch), sorted four ways:
 Each row names the task that builds it (2 to 5: the epic's second to fifth tasks) and the pieces of
 this design it rests on, none of which exist yet: **F** the written-place fixed point, **E**
 `CoreEffects`, **S** making sites and rooms, **C** choices, **T** tagged values, **P** the
-prelude, **R** rooms and scratch copies for collections, **X** played text, **O** `once` and its
-probe, **K** the `stop` kind, **L** the `log` kind.
+prelude, **R** rooms and scratch copies for collections, **X** played text, **O** `once` and what
+it reaches, **K** the `stop` kind, **L** the `log` kind.
 
 | Count | Ruby | Warns | Limit | Stays |
 |---|---|---|---|---|

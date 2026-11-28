@@ -84,6 +84,15 @@ end
 class GeneratedHolder
   def initialize(point) = @point = point
 
+  # The same as +other+ where the two points stand at one x.
+  def ==(other) = other.x == x
+
+  # The point it holds, handed out.
+  def point = @point
+
+  # Its point's x the first time it is asked, read through its own field.
+  def first_x(game) = game.once { @point.x }
+
   def x = @point.x
 
   def push
@@ -100,9 +109,12 @@ end
 # (one Struct held by two names and by a part, and written by a method inside an expression that
 # read it first), `clamp`, `max` and `min`, compound assignments inside expressions, and `once`
 # and make-once `||=`, in the game block and in the part's methods, whose blocks read and write the
-# pass's numbers, so some are made as the game plays and some run while building. The one
-# collection is a two-item Array made each pass from numbers, read by `max` and `min`; other
-# collections are not drawn.
+# pass's numbers, so some are made as the game plays and some run while building; their blocks
+# also test states and flags, compare parts, and reach the point through the builder's instance
+# variable, a method that hands it out, and a part's own field. The one collection is a two-item
+# Array made each pass from numbers, read by `max` and `min`; other collections are not drawn. A
+# global is not drawn: the programs play in a Ractor, which cannot reach one
+# (test_once_globals.rb holds that case).
 #
 # The programs are drawn from a seed, printed first and carried in every failure's message (the
 # native run's test processes keep what a test prints), so a failure is played again with
@@ -219,6 +231,8 @@ class TestGeneratedPrograms < Minitest::Test
       line("pt = GeneratedPoint.new(#{rand(-3..3)}, #{rand(-3..3)})")
       line("pt2 = pt")
       line("holder = GeneratedHolder.new(pt)")
+      line("holder2 = GeneratedHolder.new(GeneratedPoint.new(0, 0))")
+      line("@kept_point = pt")
       line("mover = GeneratedMover.new")
       line("fl = sn = px = py = mn = fn = 0")
     end
@@ -290,6 +304,12 @@ class TestGeneratedPrograms < Minitest::Test
                  "st = once { #{condition(1, loops)} ? :jump : :idle }",
                  "#{name} += once { mover.lit? ? #{rand(1..3)} : #{rand(4..6)} }",
                  "#{name} += once { pressed(:a) ? #{rand(1..3)} : #{rand(4..6)} }",
+                 "#{name} += once { case st when :run then #{rand(1..3)} else #{rand(4..6)} end }",
+                 "#{name} += once { :idle == st ? #{rand(1..3)} : #{rand(4..6)} }",
+                 "#{name} += once { holder == holder2 ? #{rand(1..3)} : #{rand(4..6)} }",
+                 "#{name} += once { @kept_point.#{pick(%w[x y])} }",
+                 "#{name} += once { holder.point.x }",
+                 "#{name} += holder.first_x(self)",
                  "#{name} = (@kept#{@kept} ||= #{whole(1, loops)}.abs + 1)"]))
     end
 
