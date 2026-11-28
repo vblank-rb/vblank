@@ -1180,12 +1180,20 @@ module VBlank
               switching: 3,         # A switch begun
               voices_planning: 4,   # The voices' work called
               voices_begun: 5,      # ...its start done, the song's parts held or not
-              looks_done: 6,        # ...every effect looked at, the voices' writes begun
-              voices_written: 7,    # ...every voice written
-              switch_logged: 8,     # The switch's entries logged
-              walked: 9,            # The walk done: every effect and the song's frame
-              reading_ahead: 10,    # The voices stepped, the read-ahead begun
-              wake_ended: 11        # The wake's work done
+              weighing: 6,          # ...an effect's voices weighed (voices_effect)
+              weighed: 7,           # ...and it passed over, not looked at
+              looking: 8,           # ...or looked at (voices_look)
+              releasing: 9,         # ...the voices it holds let go of (voices_release)
+              released: 10,         # ...and let go
+              looked: 11,           # ...its step looked at, or nothing to do
+              song_claiming: 12,    # ...the song's parts claiming their voices (voices_song)
+              song_claimed: 13,     # ...and claimed
+              looks_done: 14,       # ...every effect looked at, the voices' writes begun
+              voices_written: 15,   # ...every voice written
+              switch_logged: 16,    # The switch's entries logged
+              walked: 17,           # The walk done: every effect and the song's frame
+              reading_ahead: 18,    # The voices stepped, the read-ahead begun
+              wake_ended: 19        # The wake's work done
             }.freeze
             # Fiber-local (Thread.current[]), as tests run side by side: a build in a fiber of its own
             # makes no marks, and the tests that read them then fail
@@ -2351,9 +2359,9 @@ module VBlank
             # walk will take it, highest rank first with the song's parts in their place: cut off, it
             # lets go of the voices it holds; asked, its script's first step; otherwise its next step,
             # or its end. Each event takes its voice where the walk's player_claim would
-            # (voices_step and voices_claim, on a copy of the holders). Once every voice something can
-            # change this wake (VOICES_OPEN) is held above the rank reached, nothing after can take
-            # one, and the looking stops. What the walk will hear last on each voice is then known,
+            # (voices_step and voices_song_part, on a copy of the holders). Once every voice
+            # something can change this wake (VOICES_OPEN) is held above the rank reached, nothing
+            # after can take one, and the looking stops. What the walk will hear last on each voice is then known,
             # and written: a note's registers and key-on (player_note_dsp), or a key-off. The walk
             # keeps the state and the log, and writes none of it again. So how long a key-on waits is
             # the voices' work and the effects ranked above their holders, never how many effects the
@@ -2495,7 +2503,6 @@ module VBlank
                   mov :a, abs_y("effect_open_voices")
                   and_ :a, direct(VOICES_UNSETTLED)
                   beq "voices_bit"
-                  mov :a, abs_y("effect_open_voices")
                   call "voices_effect"
                   mov :a, direct(VOICES_UNSETTLED)
                   bne "voices_bit"
@@ -2518,9 +2525,7 @@ module VBlank
                   label "voices_free_marked"
                   mov :a, abs_y("effect_open_voices")
                   label "voices_free_opens"
-                  push :a
                   and_ :a, direct(VOICES_UNSETTLED)
-                  pop :a
                   beq "voices_free_bit"
                   call "voices_effect"
                   mov :a, direct(VOICES_UNSETTLED)
@@ -2608,11 +2613,11 @@ module VBlank
                 jmp "player_note_dsp"
 
                 unless word_bytes.zero? # what only a game with effects looks at
-                  # voices_effect, Y an effect and A the voices it can change, some of them in
-                  # VOICES_UNSETTLED: what it does to the voices, as effect_frame does it. The song's
-                  # parts are taken first where it does not outrank them. Then each of its voices still
-                  # in VOICES_UNSETTLED is weighed against its holder, and one held above it leaves
-                  # VOICES_UNSETTLED; only where one of them is left is it looked at.
+                  # voices_effect, Y an effect and A the voices it can change still in VOICES_UNSETTLED,
+                  # one or more: what it does to the voices, as effect_frame does it. The song's parts
+                  # are taken first where it does not outrank them. Then each of those voices is
+                  # weighed against its holder, and one held above it leaves VOICES_UNSETTLED; only
+                  # where one of them is left is it looked at.
                   #
                   # A voice leaves VOICES_UNSETTLED only once it is held above the rank reached, and
                   # stays held above every effect after, as each is ranked below the one before and no
@@ -2621,7 +2626,7 @@ module VBlank
                   # an effect's note takes leaves as the note takes it (voices_step), so the voices are
                   # not weighed again after a look, and only the effect's own are weighed before one.
                   label "voices_effect"
-                  and_ :a, direct(VOICES_UNSETTLED)
+                  SoundProgram.emit_phase_mark(self, :weighing)
                   mov direct(EFFECT_OPEN), :a
                   mov direct(EFFECT), :y
                   mov :a, abs_y("player_effect_places")
@@ -2651,10 +2656,12 @@ module VBlank
                   end
                   mov :a, direct(EFFECT_OPEN)
                   bne "voices_look"
+                  SoundProgram.emit_phase_mark(self, :weighed)
                   ret
                   # voices_look, EFFECT an effect and RANK its rank place: its cut, its step or its end
                   # taken on the voices.
                   label "voices_look"
+                  SoundProgram.emit_phase_mark(self, :looking)
                   mov :y, direct(EFFECT)
                   mov :a, abs_y("effect_states")
                   and_ :a, imm(STATE_STOPPING)
@@ -2748,6 +2755,7 @@ module VBlank
                   mov :y, :a
                   dbnz direct(EVENTS_LEFT), "voices_step_event"
                   label "voices_effect_done"
+                  SoundProgram.emit_phase_mark(self, :looked)
                   ret
                 end
 
@@ -2757,6 +2765,7 @@ module VBlank
                 # VOICES_UNSETTLED is passed over: an effect ranked above the song holds it, and the
                 # part would lose it.
                 label "voices_song"
+                SoundProgram.emit_phase_mark(self, :song_claiming)
                 SONG_PARTS.times do |part|
                   mov :a, imm(part)
                   cmp :a, direct(PART_COUNT)
@@ -2773,14 +2782,29 @@ module VBlank
                   label "voices_song_none_#{part}"
                 end
                 label "voices_song_done"
+                SoundProgram.emit_phase_mark(self, :song_claimed)
                 ret
+                # voices_song_part, A a part's SONG_DUE and X its voice: the voice taken as player_claim
+                # takes it, on VOICE_HOLDERS, unless a holder of higher rank keeps it.
                 label "voices_song_part"
-                push :a
+                mov :y, :a
+                mov :a, direct(RANK)
+                cmp :a, direct_x(VOICE_HOLDERS)
+                bcc "voices_song_lost"
+                mov :a, :y
                 and_ :a, imm(SONG_SOUNDS)
-                mov direct(SOUNDS), :a
-                call "voices_claim"
-                pop :a
-                bcs "voices_song_lost"
+                beq "voices_song_rest"
+                mov :a, direct(RANK)
+                mov direct_x(VOICE_HOLDERS), :a
+                mov direct(LAST_KEYED), :x
+                mov :a, imm(VOICE_NOTE)
+                bra "voices_song_does"
+                label "voices_song_rest"
+                mov direct_x(VOICE_HOLDERS), :a
+                mov :a, imm(VOICE_OFF)
+                label "voices_song_does"
+                mov direct_x(VOICE_DOES), :a
+                mov :a, :y
                 and_ :a, imm(SONG_SOUNDS ^ 0xFF)
                 mov direct_x(VOICE_FROM), :a
                 mov :a, direct_x(SONG_ROW_LOW)
@@ -2793,6 +2817,7 @@ module VBlank
                 unless word_bytes.zero? # what only a game with effects looks at
                   # voices_release, RANK an effect's rank place: every voice it holds let go.
                   label "voices_release"
+                  SoundProgram.emit_phase_mark(self, :releasing)
                   voices.times do |voice|
                     mov :a, direct(VOICE_HOLDERS + voice)
                     cmp :a, direct(RANK)
@@ -2802,33 +2827,9 @@ module VBlank
                     mov direct(VOICE_FROM + voice), imm(0)
                     label "voices_release_#{voice}"
                   end
+                  SoundProgram.emit_phase_mark(self, :released)
                   ret
                 end
-
-                # voices_claim, X a voice, RANK a rank place and SOUNDS whether the event sounds: as
-                # player_claim decides it, on VOICE_HOLDERS. The carry set where a holder of higher
-                # rank keeps the voice; otherwise clear, and what the voice does set. X is kept.
-                label "voices_claim"
-                mov :a, direct_x(VOICE_HOLDERS)
-                cmp :a, direct(RANK)
-                beq "voices_claim_taken"
-                bcc "voices_claim_taken"
-                ret # the carry is set
-                label "voices_claim_taken"
-                mov :a, direct(SOUNDS)
-                beq "voices_claim_rest"
-                mov :a, direct(RANK)
-                mov direct_x(VOICE_HOLDERS), :a
-                mov direct(LAST_KEYED), :x
-                mov :a, imm(VOICE_NOTE)
-                bra "voices_claim_does"
-                label "voices_claim_rest"
-                mov direct_x(VOICE_HOLDERS), :a
-                mov :a, imm(VOICE_OFF)
-                label "voices_claim_does"
-                mov direct_x(VOICE_DOES), :a
-                clrc
-                ret
 
                 # voices_songs, at the end of a wake: each song part due at the next looked at
                 # (voices_part), its voice's SONG_DUE set. A part is due at the next wake where its
