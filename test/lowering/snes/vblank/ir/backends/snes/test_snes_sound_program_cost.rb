@@ -34,6 +34,7 @@ class TestSNESSoundProgramCost < Minitest::Test
   EVERY_VOICE = [nil, nil, :sine, :noise].freeze # A part of each kind: two squares, the wave and the noise
   PHASE_MARK = SNES::Runtime::SoundProgram::PHASE_MARK
   MARK_SAMPLES = 10 / 32.0 # A phase mark's own two instructions, which each phase timed by them counts
+  MARK_CYCLES = 10         # ...in the sound unit's cycles
 
   def test_the_frame_mark_costs_at_most_a_line_a_frame
     assert_operator sound_clocks(0, 0), :<=, MARK_BUDGET, "with nothing asked"
@@ -260,7 +261,7 @@ class TestSNESSoundProgramCost < Minitest::Test
         "the asks decided" => [1, ->(wake) { wake[:decided] - wake[:deciding] }, 1],
         "the switch" => [2, ->(wake) { wake[:switching] && switch.call(wake) }, 1],
         "the voices' work begun" => [3, ->(wake) { wake[:voices_begun] - wake[:decided] - switch.call(wake) }, 2],
-        "the looks and the song's claims" => [4, ->(wake) { wake[:looks_done] - wake[:voices_begun] }, 1],
+        "the looks and the song's claims" => [4, ->(wake) { wake[:looks_done] - wake[:voices_begun] - (marks_inside(wake, :voices_begun, :looks_done) * MARK_SAMPLES) }, 1],
         "the voices written" => [5, ->(wake) { wake[:voices_written] - wake[:looks_done] }, 1]
       }
       phases.each do |phase, (column, took, marks)|
@@ -268,6 +269,78 @@ class TestSNESSoundProgramCost < Minitest::Test
         assert_operator latest, :<=, parts[column], "#{shape}: #{phase}, in samples, against its part of the sum"
       end
     end
+  end
+
+  # The shapes each weigh, look and claim of the voices' work is held to: [the effects asked as the
+  # song of every voice switches, and what each kind of span may take at most, each a list of
+  # EffectWakeCost's terms summed]. Each effect plays on its own and ends, so the walk's weighs, its
+  # looks at a step and at an end, its voices let go of and the song's claims are each timed
+  # against the terms for that effect. Under :looks the looks of the switch's wake, in order.
+  private def look_shapes
+    cost = SNES::EffectWakeCost
+    claim = cost::KEY_SONG + (4 * cost::KEY_SONG_CLAIM)
+    later = { e0: Score.new(tempo: 150, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C4, length: 2), Score::Note.new(at: 3, key: :D4, length: 2)])]) }
+    {
+      "a one-note effect" => [staggered(1, [nil], again: false),
+                              { weighed: cost::KEY_WEIGH + cost::KEY_WEIGH_VOICE, looks: [cost::KEY_LOOK + cost::KEY_LOOK_EVENT],
+                                ended: cost::KEY_LOOK + cost::KEY_LOOK_DUE, released: cost::KEY_RELEASE + cost::KEY_RELEASE_VOICE,
+                                switch_song: cost::KEY_SONG + (3 * cost::KEY_SONG_CLAIM) + cost::KEY_SONG_PASSED, song: claim }],
+      "a four-part effect" => [staggered(1, EVERY_VOICE, again: false),
+                               { weighed: cost::KEY_WEIGH + (4 * cost::KEY_WEIGH_VOICE), looks: [cost::KEY_LOOK + (4 * cost::KEY_LOOK_EVENT)],
+                                 ended: cost::KEY_LOOK + cost::KEY_LOOK_DUE, released: cost::KEY_RELEASE + (4 * cost::KEY_RELEASE_VOICE), song: claim }],
+      "a one-note effect and a four-part one on its voice" =>
+        [staggered(1, [nil], again: false).merge(staggered(1, EVERY_VOICE, again: false).transform_keys { |name| :"four_#{name}" }),
+         { weighed: cost::KEY_WEIGH + (4 * cost::KEY_WEIGH_VOICE),
+           looks: [cost::KEY_LOOK + cost::KEY_LOOK_EVENT, cost::KEY_LOOK + (3 * cost::KEY_LOOK_EVENT) + cost::KEY_LOOK_LOST],
+           ended: cost::KEY_LOOK + cost::KEY_LOOK_DUE, released: cost::KEY_RELEASE + (4 * cost::KEY_RELEASE_VOICE), song: claim }],
+      "a one-note effect with a later note" => [later, { weighed: cost::KEY_WEIGH + cost::KEY_WEIGH_VOICE,
+                                                         looks: [cost::KEY_LOOK + cost::KEY_LOOK_EVENT],
+                                                         stepped: cost::KEY_LOOK + cost::KEY_LOOK_DUE + cost::KEY_LOOK_EVENT,
+                                                         ended: cost::KEY_LOOK + cost::KEY_LOOK_DUE,
+                                                         released: cost::KEY_RELEASE + cost::KEY_RELEASE_VOICE, song: claim }]
+    }
+  end
+
+  # Each weigh, look and claim of the voices' work, timed in bsnes by the program's phase marks
+  # (SoundProgram::PHASES), comes within the terms of the looks' sum (EffectWakeCost, "What the
+  # voices' work can cost") for what it did: an effect's voices weighed, its first step looked at as
+  # it is asked, a later step or its end as it is due, the voices it holds let go of, and the song's
+  # parts each claiming its voice, or passing over one an effect holds. Played on the program
+  # whatever the bound says.
+  def test_each_weigh_look_and_claim_of_the_voices_work_comes_within_its_terms
+    look_shapes.each do |shape, (effects, most)|
+      wakes = wake_phases(switching_songs(EVERY_VOICE, effects), frames: 130)
+      switch = wakes.find { |wake| wake[:switching] && wake[:looking] }
+      refute_nil switch, "#{shape}: a switch's wake looks at the effects"
+      looks = spans(switch, :looking, %i[looked])
+      assert_equal most.fetch(:looks).size, looks.size, "#{shape}: the switch's looks"
+      looks.zip(most.fetch(:looks)).each { |took, terms| assert_operator took, :<=, terms, "#{shape}: a look at the switch, in cycles" }
+      if most[:switch_song]
+        spans(switch, :song_claiming, %i[song_claimed]).each { |took| assert_operator took, :<=, most[:switch_song], "#{shape}: the song's claims at the switch" }
+      end
+      all_spans = ->(from, to) { wakes.flat_map { |wake| spans(wake, from, to) } }
+      { weighed: all_spans.call(:weighing, %i[looking weighed]), ended: all_spans.call(:looking, %i[releasing]),
+        released: all_spans.call(:releasing, %i[released]), song: all_spans.call(:song_claiming, %i[song_claimed]) }.each do |kind, took|
+        refute_empty took, "#{shape}: #{kind}"
+        assert_operator took.max, :<=, most.fetch(kind), "#{shape}: #{kind}, in cycles"
+      end
+      next unless most[:stepped]
+
+      stepped = wakes.reject { |wake| wake[:switching] }.flat_map { |wake| spans(wake, :looking, %i[looked]) }
+      refute_empty stepped, "#{shape}: a later step looked at"
+      assert_operator stepped.max, :<=, most[:stepped], "#{shape}: a later step looked at, in cycles"
+    end
+  end
+
+  # Each effect of a word passed over costs at most KEY_PASS: eight one-note effects on one voice
+  # asked as the song switches against four, the first of each keying the voice and the rest passed
+  # over in the one word. Played on the program whatever the bound says.
+  def test_an_effect_passed_over_costs_at_most_its_term
+    looks = [4, 8].map do |count|
+      wake = wake_phases(switching_songs(EVERY_VOICE, staggered(count, [nil], again: false)), frames: 130).find { |each| each[:switching] && each[:looking] }
+      (wake[:looks_done] - wake[:voices_begun] - ((marks_inside(wake, :voices_begun, :looks_done) + 1) * MARK_SAMPLES)) * SNES::EffectWakeCost::CYCLES_A_SAMPLE
+    end
+    assert_operator looks.last - looks.first, :<=, 4 * SNES::EffectWakeCost::KEY_PASS, "four effects more passed over, in cycles"
   end
 
   # The songs a switch is held to, each a list of its parts' kinds (nil for a square).
@@ -351,29 +424,30 @@ class TestSNESSoundProgramCost < Minitest::Test
   end
 
   # A song of every voice, four effects of a note on the same voice and one of four parts, all asked
-  # as the song switches, with and without the music volume: every note keyed within the budget in
-  # bsnes, and no sooner than the key-on's sum, which counts the one-note effects as keying one
-  # voice between them. Played on the program whatever the bound says, and held to the interpreter.
+  # as the song switches, with and without the music volume: the bound admits the game, which as
+  # built keys every note within the budget in bsnes and no sooner than the key-on's sum, and agrees
+  # with the interpreter.
   def test_a_song_of_every_voice_and_five_effects_at_a_switch_keys_within_the_budget
     effects = staggered(4, [nil], again: false).merge(staggered(1, [nil, nil, :sine, :noise], again: false).transform_keys { |name| :"four_#{name}" })
     MUSIC_VOLUME_SET.each do |levels|
       game = switching_songs(SWITCHED_SONGS.fetch("every voice"), effects, levels: levels)
       program = game.program(console: :snes)
-      bound = SNES::EffectWakeCost.from_program(program).key_on / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f
-      latest = SNES::EffectWakeCost.passing_over { wake_key_ons(game, frames: 130) }.map { |keyed| keyed.map(&:first).max }.max
+      cost = SNES::EffectWakeCost.from_program(program)
+      named = "every voice#{' at a music volume' if levels}, five effects"
+      assert_predicate cost, :fits?, named
+      latest = wake_key_ons(game, frames: 130).map { |keyed| keyed.map(&:first).max }.max
 
-      assert_operator latest, :<=, KEY_ON_SAMPLES, "#{'at a music volume, ' if levels}the latest key-on"
-      assert_operator latest, :<=, bound, "#{'at a music volume, ' if levels}bsnes's latest key-on against the sum's"
-      SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 70) }
+      assert_operator latest, :<=, KEY_ON_SAMPLES, "#{named}: the latest key-on"
+      assert_operator latest, :<=, cost.key_on / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f, "#{named}: bsnes's latest key-on against the sum's"
+      SNES::CheckedRun.new.run(program, frames: 70)
     end
   end
 
-  # A song of every voice and one effect of a note, asked as the song switches, at a music volume
-  # too, and the same song under an effect of four parts: the bound admits each game, and played as
-  # built it keys every note within the budget and agrees with the interpreter. The four-part
-  # effect at a music volume is refused.
-  def test_a_song_of_every_voice_and_an_effect_fits_but_four_parts_at_a_music_volume
-    admitted = MUSIC_VOLUME_SET.map { |levels| ["a one-note effect", [nil], levels] } + [["a four-part effect", [nil, nil, :sine, :noise], false]]
+  # A song of every voice and one effect of a note or of four parts, asked as the song switches,
+  # with and without the music volume: the bound admits each game, and played as built it keys
+  # every note within the budget and agrees with the interpreter.
+  def test_a_song_of_every_voice_and_an_effect_fits_with_and_without_a_music_volume
+    admitted = MUSIC_VOLUME_SET.product(SWITCH_EFFECTS.to_a).map { |levels, (asked, parts)| [asked, parts, levels] }
     admitted.each do |asked, parts, levels|
       every_voice = switching_songs(SWITCHED_SONGS.fetch("every voice"), staggered(1, parts, again: false), levels: levels)
       named = "every voice#{' at a music volume' if levels}, #{asked}"
@@ -382,8 +456,6 @@ class TestSNESSoundProgramCost < Minitest::Test
       assert_operator latest, :<=, KEY_ON_SAMPLES, "#{named}, as built"
       SNES::CheckedRun.new.run(every_voice.program(console: :snes), frames: 70)
     end
-    four_parts = switching_songs(SWITCHED_SONGS.fetch("every voice"), staggered(1, [nil, nil, :sine, :noise], again: false), levels: true)
-    refute_predicate SNES::EffectWakeCost.from_program(four_parts.program(console: :snes)), :fits?
   end
 
   # A game over the bound stays on the console's own player: thirty-two effects whose starts in one
@@ -415,8 +487,8 @@ class TestSNESSoundProgramCost < Minitest::Test
   # asked again while each sounds, so each ask cuts its group's pending one off; and one part with
   # a second note later. An effect of four parts, a note on each, is held to bsnes as a song
   # switches instead (test_the_key_on_sum_is_never_sooner_than_bsnes_keys_the_note_at_a_song_switch),
-  # and one over a song of every voice at a music volume is refused
-  # (test_a_song_of_every_voice_and_an_effect_fits_but_four_parts_at_a_music_volume).
+  # and one over a song of every voice at a music volume too
+  # (test_a_song_of_every_voice_and_an_effect_fits_with_and_without_a_music_volume).
   def edge_shapes
     {
       "each its own group's, a note" => [->(count) { grouped(count, 0) }, true, 80],
@@ -596,7 +668,9 @@ class TestSNESSoundProgramCost < Minitest::Test
   # Each wake's phases over +frames+ frames of +game+, built with the sound program's phase marks
   # (SoundProgram.marking_phases) and played on the program whatever the bound says: for each wake
   # that ends, the phases it reached (SoundProgram::PHASES) by name, each in samples from its blank's
-  # first word to the sound unit, the wakes found as #wake_key_ons finds them.
+  # first word to the sound unit (the last where a phase is reached more than once), and under
+  # :marks every phase reached, in order, as [its name, its samples] pairs; the wakes found as
+  # #wake_key_ons finds them.
   def wake_phases(game, frames:)
     phases = SNES::Runtime::SoundProgram::PHASES.invert
     rom = SNES::Runtime::SoundProgram.marking_phases do
@@ -609,8 +683,19 @@ class TestSNESSoundProgramCost < Minitest::Test
                      .chunk_while { |before, after| after.sample - before.sample < FRAME_SAMPLES / 2 }.map { |words| words.first.sample }
       writes.select { |write| write.chip == :dsp && write.address == PHASE_MARK && write.sample >= blanks.first && write.sample < blanks.last }
             .group_by { |write| blanks.select { |blank| blank <= write.sample }.max }
-            .map { |blank, marks| marks.to_h { |mark| [phases.fetch(mark.value), mark.sample - blank] } }
+            .map { |blank, marks| marks.to_h { |mark| [phases.fetch(mark.value), mark.sample - blank] }.merge(marks: marks.map { |mark| [phases.fetch(mark.value), mark.sample - blank] }) }
             .select { |wake| wake.key?(:wake_ended) }
+    end
+  end
+
+  # How many of +wake+'s marks come after +from+'s and before +to+'s.
+  def marks_inside(wake, from, to) = wake[:marks].count { |_, at| at > wake[from] && at < wake[to] }
+
+  # Each span of +wake+ from a mark of +from+ to the next mark of any phase, where that is one of
+  # +to+, in cycles, the mark's own taken off.
+  def spans(wake, from, to)
+    wake[:marks].each_cons(2).filter_map do |(phase, at), (after, later)|
+      ((later - at) * SNES::EffectWakeCost::CYCLES_A_SAMPLE) - MARK_CYCLES if phase == from && to.include?(after)
     end
   end
 

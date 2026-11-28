@@ -13,12 +13,12 @@ class TestSNESEffectAsks < Minitest::Test
   SNES = VBlank::IR::Backends::SNES
   Score = VBlank::Audio::Score
 
-  # Over the bound: six groups decided at one mark, each cutting its pending one off, take the
-  # key-on past its budget (EffectWakeCost#key_on), so a game of them is built for the console's
-  # player; here the deciding is held to the interpreter on the program all the same.
+  # Six groups decided at one mark, each cutting its pending one off, keep the key-on within its
+  # budget (EffectWakeCost#key_on: the six effects play on one voice, so one of them keys it), and
+  # the game is on the program.
   def test_six_effects_of_six_groups_asked_at_once_agree_with_the_interpreter
     effects = (0...6).to_h { |n| [:"g#{n}", one(:C5, group: :"grp#{n}", priority: 1)] }
-    assert_asks_agree(effects, every: 4, asked: effects.keys, over_the_bound: true)
+    assert_asks_agree(effects, every: 4, asked: effects.keys)
   end
 
   # Sixteen of no group, asked at once: two words of asks, each a turn of the mailboxes, sent last
@@ -38,14 +38,13 @@ class TestSNESEffectAsks < Minitest::Test
   end
 
   # Twelve of no group and four of two groups, asked at once and again in the other order: a word
-  # holding both kinds, a word holding only effects of a group, and chains cut off. Over the
-  # bound: two words of asks of no group and two groups cut off at one mark take the key-on past
-  # its budget (EffectWakeCost#key_on); here the deciding is held to the interpreter on the
-  # program all the same.
+  # holding both kinds, a word holding only effects of a group, and chains cut off. Two words of
+  # asks of no group and two groups cut off at one mark keep the key-on within its budget
+  # (EffectWakeCost#key_on), and the game is on the program.
   def test_two_words_of_both_kinds_asked_over_and_over_agree_with_the_interpreter
     effects = (0...12).to_h { |n| [:"e#{n}", one(:C5)] }
     4.times { |n| effects[:"g#{n}"] = one(:E5, group: :"grp#{n / 2}", priority: 1 + (n % 2), length: 12) }
-    assert_asks_agree(effects, every: 5, asked: effects.keys + effects.keys.reverse, over_the_bound: true)
+    assert_asks_agree(effects, every: 5, asked: effects.keys + effects.keys.reverse)
   end
 
   # Thirty-two one-note effects of no group, asked at once. Over the bound: their starts take the
@@ -143,17 +142,12 @@ class TestSNESEffectAsks < Minitest::Test
     assert_equal interpreted, started.call(run.whole_audio).first(interpreted.size)
   end
 
-  # A game the bound admits is played as it is built; one +over_the_bound+ is played on the sound
-  # program whatever its effects cost (EffectWakeCost.passing_over), and the bound that keeps it
-  # off the program has tests of its own (test_snes_sound_program_cost.rb).
-  def assert_asks_agree(effects, every:, asked:, frames: 40, over_the_bound: false)
+  # A game the bound admits, played as it is built.
+  def assert_asks_agree(effects, every:, asked:, frames: 40)
     program = game(effects, every, asked).program(console: :snes)
-    assert_equal !over_the_bound, SNES::EffectWakeCost.from_program(program).fits?, "the bound admits it"
-    played = lambda do
-      assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
-      SNES::CheckedRun.new.run(program, frames: frames)
-    end
-    run = over_the_bound ? SNES::EffectWakeCost.passing_over(&played) : played.call
+    assert_predicate SNES::EffectWakeCost.from_program(program), :fits?, "the bound admits it"
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+    run = SNES::CheckedRun.new.run(program, frames: frames)
 
     assert_equal [1] * (frames - 1), (1...frames).map { |pass| run.frames_took(pass) }, "every pass takes one frame"
     started = run.audio.select { |entry| entry.first == :sound_effect }.map(&:last).uniq

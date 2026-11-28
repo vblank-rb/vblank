@@ -54,8 +54,9 @@ module VBlank
         # Each figure but WAKE_CYCLES's margin is the program's cost of one step, measured in bsnes
         # with marks written to an unused DSP register at the wake's steps and rounded up;
         # test_snes_sound_program_cost.rb holds the key-on's sum to bsnes's latest key-on for its
-        # dearest shapes, and each part of the wake's sum (#wake_parts) to that phase of the wake,
-        # timed by the program's phase marks (SoundProgram, "Phase marks, for measuring").
+        # dearest shapes, each part of the wake's sum (#wake_parts) and of the key-on's to that phase
+        # of the wake, and each weigh, look and claim of the voices' work to its terms, all timed by
+        # the program's phase marks (SoundProgram, "Phase marks, for measuring").
         class EffectWakeCost
           FRAME_CYCLES = 17_040   # The SPC700's cycles between two blanks (1.024 MHz over about 60 frames a second)
           WAKE_CYCLES = 16_800    # The most a wake may take: ended before the next blank's first word, with room to spare
@@ -92,17 +93,24 @@ module VBlank
           KEY_SWITCH_LEVEL = 40   # ...and its four bytes more in a game that sets the music volume, and its voice's part
           KEY_SWITCH_STEPS = 140  # ...and in a game whose notes wobble or step their shapes, every voice's stopped
           KEY_VOICES = 140        # The voices' work begun, the song held or not
-          KEY_SCAN_WORD = 130     # Each word of effects marked, looked through
-          KEY_PASS = 50           # ...each effect marked in a word looked through, weighed against the voices unsettled
-          KEY_UNSETTLED = 70      # The voices unsettled worked out again at an effect's rank, or below it
-          KEY_LOOK = 110          # An effect looked at
-          KEY_LOOK_EVENT = 140    # ...each event of its step taking its voice
-          KEY_RELEASE = 110       # ...the voices it holds let go of, at its end or cut off
-          KEY_SONG_CLAIM = 120    # Each part of the song taking its voice
+          KEY_LOOKS = 176         # The effects' looking begun and ended, the song's hold looked at
+          KEY_SCAN_WORD = 106     # Each word of effects marked, looked through
+          KEY_PASS = 52           # ...each effect marked in a word looked through, its voices against those unsettled
+          KEY_WEIGH = 72          # An effect some voice of which is unsettled: its voices weighed against their holders
+          KEY_WEIGH_VOICE = 5     # ...each voice it plays on
+          KEY_LOOK = 85           # ...and it looked at, asked: its first step found
+          KEY_LOOK_DUE = 40       # ...or due: its state and its next step read, a later step or its end
+          KEY_LOOK_EVENT = 113    # ...each event of its step, as one that takes its voice
+          KEY_LOOK_LOST = 50      # ...or as one on a voice held above it
+          KEY_RELEASE = 45        # ...the voices it holds let go of, at its end or cut off
+          KEY_RELEASE_VOICE = 13  # ...each voice it plays on
+          KEY_SONG = 20           # The song's parts looked at
+          KEY_SONG_CLAIM = 102    # ...each part taking its voice
+          KEY_SONG_PASSED = 16    # ...each part whose voice is held above the song, passed over
           KEY_WRITES = 160        # The voices written, each looked at
           KEY_WRITE = 320         # ...each voice an effect plays on, an effect's note's registers and its key-on, or a song's
           KEY_WRITE_SONG = 250    # ...each voice only the song plays on, its note's registers and its key-on
-          KEY_WRITE_LEVEL = 150   # ...and in a game that sets the music volume, a song's note at its level
+          KEY_WRITE_LEVEL = 110   # ...and in a game that sets the music volume, a song's note at its level
           # The bound passed over (::passing_over); fiber-local (Thread.current[]), as tests run side by side
           PASSED_OVER = :vblank_snes_effect_bound_passed_over
 
@@ -141,7 +149,9 @@ module VBlank
             voices = voices_played(songs)
             effect_voices = voices_played(effect_songs)
             free_words = plan.effects.each_with_index.select { |effect, _| effect.group.zero? }.map { |_, number| number / 8 }.uniq.size
-            @key_on_parts = key_on_parts_for(effect_songs, [words, free_words], groups, [song_parts, levels, steps], voices, effect_voices)
+            tune_places = songs.each_index.reject { |number| effect_names.include?(songs[number].name) }.map { |number| plan.song_places[number] }
+            @key_on_parts = key_on_parts_for(plan.effects.zip(effect_songs), tunes.zip(tune_places), [words, free_words], groups, [song_parts, levels, steps],
+                                             voices, effect_voices)
             @wake_parts = [key_on, song_parts.zero? ? 0 : SWITCH_LOGGED, walk_cycles(effect_songs, voices, effect_voices) + SONG + (song_parts * SONG_PART),
                            steps ? STEPS : 0, READ_AHEAD + (song_parts * READ_AHEAD_PART)]
           end
@@ -167,56 +177,137 @@ module VBlank
 
           # ### What the voices' work can cost
           #
-          # The program looks at an effect only where it can change a voice not yet held above its
-          # rank (SoundProgram, "Voices first"), and passes over any other in a few instructions. A
-          # voice once held above the rank reached stays so for every effect after it. So a look
-          # is one of three kinds:
+          # The program weighs an effect only where a voice it can change is still unsettled (not
+          # held above the rank reached), and looks at it only where one such voice is not held
+          # above its own rank (SoundProgram, "Voices first"); it passes over any other in a few
+          # instructions. A voice once held above the rank reached stays so for every effect after
+          # it, as each is ranked below the one before. So the voices' work is a walk over the
+          # effects in rank order, the song's parts at the song's place, and each effect weighed is
+          # one of these (#looked):
           #
-          # - It keys a note on a voice not yet held, which then settles. The voices of one step
-          #   are its events' own, one an event, and every one it keys settles; so another look of
-          #   this kind after it needs a voice none before it had an event on, and every look of
-          #   this kind but the last has fewer events than the voices effects play on. Each settles a
-          #   voice of its own, one its effect plays on, so the looks of this kind are at most a
-          #   matching of effects to the voices they play on (#matched): four one-note effects on
-          #   one voice key that voice once between them.
-          # - It lets go of the voices the effect holds, at its end or cut off (and an effect of a
-          #   group cut off and asked again plays its first step too). Each voice has one holder,
-          #   so these too are at most a matching of effects to their voices.
-          # - It plays only rests: at most one for each effect with a rest.
+          # - Weighed and not looked at: some voice it can change was held above it, and is settled.
+          # - Looked at for a step: every voice the step's notes play on is settled after, taken by
+          #   the note or held above it, and the voices of its rests are left as they were.
+          # - Looked at for its end, or cut off: the voices it holds are let go of, and none is
+          #   settled. Each voice has one holder, so no voice is let go of twice, and none once
+          #   settled. An effect of a group cut off and asked again plays its first step after.
           #
-          # The dearest of each kind are counted, and no effect more than once. A word of effects is looked through one by one
-          # only for a look, or where a voice is found held above, and is otherwise passed over
-          # whole. +voices+ are those the game plays on, and +effect_voices+ those its effects play
-          # on.
-          def key_on_parts_for(effect_songs, (words, free_words), groups, (song_parts, levels, steps), voices, effect_voices)
-            resting = resting(effect_songs)
-            stepped = effect_songs.map { |song| KEY_LOOK + (most_events(song) * KEY_LOOK_EVENT) }.sort.reverse
-            fewer = effect_songs.map { |song| KEY_LOOK + ([most_events(song), effect_voices - 1].min * KEY_LOOK_EVENT) }.sort.reverse
-            own = effect_songs.map { |song| own_voices(song) }
-            steps_looked = effect_songs.map { |song| KEY_LOOK + (most_events(song) * KEY_LOOK_EVENT) }
-            releases = effect_songs.map { |song| KEY_LOOK + KEY_RELEASE + (song.group ? most_events(song) * KEY_LOOK_EVENT : 0) }
-            keyed = [(stepped.first || 0) + fewer.first([[effect_voices, effect_songs.size].min - 1, 0].max).sum, matched(steps_looked, own)].min
-            released = [releases.max([effect_voices, effect_songs.size].min).sum, matched(releases, own)].min
-            rested = resting.sum { |song| KEY_LOOK + (most_events(song) * KEY_LOOK_EVENT) }
-            rests = effect_songs.map { |song| resting.include?(song) }
-            looks = [looks_at_most(effect_songs, effect_voices), (2 * matched([1] * effect_songs.size, own)) + resting.size,
-                     looked_once([1] * effect_songs.size, [1] * effect_songs.size, rests, own)].min
-            # An effect is looked at once a wake at most, so no more than the dearest of its looks
-            # each, for as many effects as are looked at.
-            each_once = effect_songs.map do |song|
-              step = KEY_LOOK + (most_events(song) * KEY_LOOK_EVENT)
-              [step, KEY_LOOK + KEY_RELEASE + (song.group ? step - KEY_LOOK : 0)].max
-            end
-            looked = [keyed + released + rested, each_once.max(looks).sum, looked_once(steps_looked, releases, rests, own)].min
+          # Each effect is weighed once a wake at most. The song's parts each claim their voice, or
+          # pass over one settled. The walk takes, at each effect, whichever of these costs the
+          # most for the voices still unsettled, so no order of asks can beat it. A word of effects
+          # marked is looked through one by one only where some effect of it is weighed.
+          # +effects+ are [EffectPlan::Effect, its song] pairs in rank order, +tunes+ [a song, its
+          # rank place] for each song the game can play, +voices+ those the game plays on, and
+          # +effect_voices+ those its effects play on.
+          def key_on_parts_for(effects, tunes, (words, free_words), groups, (song_parts, levels, steps), voices, effect_voices)
+            effect_songs = effects.map(&:last)
             song_write = KEY_WRITE_SONG + (levels ? KEY_WRITE_LEVEL : 0)
-            passed = [effect_songs.size, 8 * [words, (2 * effect_voices) + resting.size].min].min
+            # A word looked through one by one weighs an effect of it, and an effect is weighed only
+            # to settle a voice or to be looked at.
+            passed = [effect_songs.size, 8 * [words, effect_voices + looks_at_most(effect_songs, effect_voices)].min].min
+            looked = (tunes.empty? ? [[nil, 0]] : tunes).map { |song, place| looked(effects, song, place) }.max
             [KEY_MARK + (words * KEY_TURN),
              KEY_DECIDE + (words * KEY_DECIDE_WORD) + (free_words * KEY_FREE_WORD) + (groups * (KEY_DECIDE_GROUP + KEY_CUT)),
              switch_cycles(song_parts, levels, steps),
              KEY_VOICES,
-             (words * KEY_SCAN_WORD) + (passed * KEY_PASS) + ((effect_voices + (2 * looks) + 1) * KEY_UNSETTLED) + looked +
-               (song_parts * KEY_SONG_CLAIM),
+             KEY_LOOKS + (words * KEY_SCAN_WORD) + (passed * KEY_PASS) + looked,
              KEY_WRITES + (effect_voices * [KEY_WRITE, song_write].max) + ((voices - effect_voices) * song_write)]
+          end
+
+          # The most the voices' work's weighing, looks and song claims cost, +song+ (nil for none)
+          # playing at rank place +place+ ("What the voices' work can cost"). Worked out over the
+          # voices settled and let go of, a bit each, as there are only four.
+          def looked(effects, song, place)
+            best = { [0, 0] => 0 }
+            claimed = false
+            effects.each do |effect, effect_song|
+              if song && !claimed && effect.place <= place
+                best = song_claims(best, song)
+                claimed = true
+              end
+              best = effect_looks(best, effect_song, group: effect.group.positive?)
+            end
+            best = song_claims(best, song) if song && !claimed
+            best.values.max
+          end
+
+          # +best+ ([voices settled, voices let go of] to the most cycles reaching them) after the
+          # song's parts claim their voices.
+          def song_claims(best, song)
+            parts = song.voices.map { |part| voice_of(song, part) }
+            best.to_h do |(settled, freed), sum|
+              claims = parts.sum { |voice| voice && settled[voice] == 1 ? KEY_SONG_PASSED : KEY_SONG_CLAIM }
+              [[settled, freed], sum + KEY_SONG + claims]
+            end
+          end
+
+          # +best+ after an effect of +song+ is passed over, weighed, or looked at for a step, its end
+          # or its cut. An event of a step on a settled voice loses it (KEY_LOOK_LOST); its first
+          # step is found as it is asked, a later one or its end as it is due (KEY_LOOK_DUE).
+          def effect_looks(best, song, group:)
+            own = own_voices(song).sum { |voice| 1 << voice }
+            weigh = KEY_WEIGH + (own.digits(2).sum * KEY_WEIGH_VOICE)
+            release = KEY_RELEASE + (own.digits(2).sum * KEY_RELEASE_VOICE)
+            steps = steps_of(song)
+            first = steps.find(&:first)
+            after = best.dup
+            more = ->(state, cost) { after[state] = [after.fetch(state, 0), cost].max }
+            events = ->(step, settled) { step.events.sum { |voice| voice && settled[voice] == 1 ? KEY_LOOK_LOST : KEY_LOOK_EVENT } }
+            best.each do |(settled, freed), sum|
+              unsettled = own & ~settled
+              each_bit(unsettled) { |bit| more.call([settled | bit, freed], sum + weigh) }
+              steps.each do |step|
+                next if (step.voices & ~settled).zero?
+
+                found = step.first ? KEY_LOOK : KEY_LOOK + KEY_LOOK_DUE
+                more.call([settled | step.sounding, freed], sum + weigh + found + events.call(step, settled))
+              end
+              each_bit(unsettled & ~freed) do |bit|
+                more.call([settled, freed | bit], sum + weigh + KEY_LOOK + KEY_LOOK_DUE + release)
+                next unless group
+
+                more.call([settled | first.sounding, freed | bit], sum + weigh + KEY_LOOK + release + events.call(first, settled & ~bit))
+              end
+            end
+            after
+          end
+
+          def each_bit(bits) = (0...4).each { |voice| yield 1 << voice if bits[voice] == 1 }
+
+          # A step of an effect (CompactSongs, "Scripts"): the voice of each of its events (nil for
+          # one the walk cannot place), the voices they play on and those its notes play on, a bit
+          # each, and whether it is the first.
+          Step = Data.define(:events, :voices, :sounding, :first)
+
+          # Each different step of +song+'s script: the events on its first frame and on each later
+          # frame before its end (CompactSongs#effect_script).
+          def steps_of(song)
+            due = Hash.new { |frames, frame| frames[frame] = [] }
+            song.voices.each do |part|
+              voice = voice_of(song, part)
+              part.events.each do |event|
+                next unless event.first.zero? || event.first < song.total_frames
+
+                due[event.first] << [voice, event[1].to_i.positive?]
+              end
+            end
+            bits = ->(events) { events.filter_map(&:first).uniq.sum { |voice| 1 << voice } }
+            ([0] + due.keys).uniq.sort.map do |frame|
+              events = due[frame]
+              Step.new(events: events.map(&:first), voices: bits.call(events), sounding: bits.call(events.select(&:last)), first: frame.zero?)
+            end.uniq
+          end
+
+          # The voice +part+ of +song+ plays on (Reference::Player#console_channel): its squares the
+          # first two, the wave voice and the noise voice; nil for a square past the second.
+          def voice_of(song, part)
+            case IR::Tunes.part_kind(part)
+            when :wave then 2
+            when :noise then 3
+            else
+              square = song.voices.select { |other| IR::Tunes.part_kind(other) == :square }.index { |other| other.equal?(part) }
+              square < 2 ? square : nil
+            end
           end
 
           # A wake that switches songs (Runtime::SoundProgram's frame_switch, a game's first song
@@ -228,45 +319,6 @@ module VBlank
             return 0 if song_parts.zero?
 
             KEY_SWITCH + (song_parts * (KEY_SWITCH_PART + (levels ? KEY_SWITCH_LEVEL : 0))) + (steps ? KEY_SWITCH_STEPS : 0)
-          end
-
-          # The most +costs+ (one an effect, in +own+'s order) add to where each is charged to a
-          # voice of its own, one of the effect's (+own+): a matching of effects to voices, worked
-          # out over the sets of voices taken, as there are only four.
-          def matched(costs, own)
-            best = { 0 => 0 }
-            costs.zip(own).each do |cost, voices|
-              best.to_a.each do |taken, sum|
-                voices.each do |voice|
-                  next if taken[voice] == 1
-
-                  more = taken | (1 << voice)
-                  best[more] = [best.fetch(more, 0), sum + cost].max
-                end
-              end
-            end
-            best.values.max
-          end
-
-          # The most the looks of the voices' work add to, each effect looked at once at most ("What
-          # the voices' work can cost"), in +own+'s order: its step (+steps+) where it keys a voice of
-          # its own that no look before settled, its release (+releases+) where it lets go of a voice
-          # of its own that no other look let go of, or, where it has a rest (+rests+), its step
-          # playing only rests. Worked out over the sets of voices settled and let go of, as there
-          # are only four.
-          def looked_once(steps, releases, rests, own)
-            best = { [0, 0] => 0 }
-            steps.each_index do |effect|
-              best.to_a.each do |(settled, freed), sum|
-                looks = own[effect].flat_map do |voice|
-                  [([settled | (1 << voice), freed, steps[effect]] if settled[voice].zero?),
-                   ([settled, freed | (1 << voice), releases[effect]] if freed[voice].zero?)]
-                end
-                looks << [settled, freed, steps[effect]] if rests[effect]
-                looks.compact.each { |now_settled, now_freed, cost| best[[now_settled, now_freed]] = [best.fetch([now_settled, now_freed], 0), sum + cost].max }
-              end
-            end
-            best.values.max
           end
 
           # The voices +song+'s parts play on, by number (Reference::Player#console_channel): its
