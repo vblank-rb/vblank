@@ -223,20 +223,21 @@ class TestSNESSoundProgramCost < Minitest::Test
   end
 
   # The shapes each phase of the key-on is held to: [the song's parts' kinds (nil for a square), the
-  # effects asked as it switches (how many, and their parts' kinds; none for no effect), whether the
+  # effects asked as it switches (sets of them, each how many and their parts' kinds), whether the
   # game sets the music volume, whether every note wobbles and steps its shape, whether the song is
   # held a while after each switch].
   KEY_ON_PHASE_SHAPES = {
-    "one square" => [[nil], nil, false, false, false],
-    "one square, at a music volume" => [[nil], nil, true, false, false],
-    "one square, stepping" => [[nil], nil, false, true, false],
-    "every voice" => [EVERY_VOICE, nil, false, false, false],
-    "every voice, at a music volume" => [EVERY_VOICE, nil, true, false, false],
-    "every voice, at a music volume, held a while" => [EVERY_VOICE, nil, true, false, true],
-    "every voice, stepping" => [EVERY_VOICE, nil, false, true, false],
-    "every voice, stepping, at a music volume" => [EVERY_VOICE, nil, true, true, false],
-    "every voice, a one-note effect" => [EVERY_VOICE, [1, [nil]], false, false, false],
-    "every voice, a four-part effect" => [EVERY_VOICE, [1, EVERY_VOICE], false, false, false]
+    "one square" => [[nil], [], false, false, false],
+    "one square, at a music volume" => [[nil], [], true, false, false],
+    "one square, stepping" => [[nil], [], false, true, false],
+    "every voice" => [EVERY_VOICE, [], false, false, false],
+    "every voice, at a music volume" => [EVERY_VOICE, [], true, false, false],
+    "every voice, at a music volume, held a while" => [EVERY_VOICE, [], true, false, true],
+    "every voice, stepping" => [EVERY_VOICE, [], false, true, false],
+    "every voice, stepping, at a music volume" => [EVERY_VOICE, [], true, true, false],
+    "every voice, a one-note effect" => [EVERY_VOICE, [[1, [nil]]], false, false, false],
+    "every voice, a four-part effect" => [EVERY_VOICE, [[1, EVERY_VOICE]], false, false, false],
+    "every voice, four one-note effects and a four-part effect" => [EVERY_VOICE, [[4, [nil]], [1, EVERY_VOICE]], false, false, false]
   }.freeze
 
   # Each phase of the key-on, timed in bsnes by the program's phase marks (SoundProgram::PHASES),
@@ -246,8 +247,9 @@ class TestSNESSoundProgramCost < Minitest::Test
   # every voice written. The second song differs from the first in every byte of its opening, and
   # they are switched every thirty passes. Played on the program whatever the bound says.
   def test_each_phase_of_the_key_on_comes_within_its_part_of_the_sum
-    KEY_ON_PHASE_SHAPES.each do |shape, (kinds, (count, effect), levels, steps, holds)|
-      game = switching_songs(kinds, count ? staggered(count, effect, again: false) : {}, levels: levels, steps: steps, apart: true, holds: holds)
+    KEY_ON_PHASE_SHAPES.each do |shape, (kinds, asked, levels, steps, holds)|
+      effects = asked.each_with_index.map { |(count, parts), set| staggered(count, parts, again: false).transform_keys { |name| :"set#{set}_#{name}" } }.reduce({}, :merge)
+      game = switching_songs(kinds, effects, levels: levels, steps: steps, apart: true, holds: holds)
       parts = SNES::EffectWakeCost.from_program(game.program(console: :snes)).key_on_parts.map { |cycles| cycles / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f }
       wakes = wake_phases(game, frames: 130)
       refute_empty wakes.select { |wake| wake[:switching] }, "#{shape}: a wake switches songs"
