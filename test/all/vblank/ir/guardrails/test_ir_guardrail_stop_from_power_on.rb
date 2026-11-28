@@ -32,4 +32,76 @@ class TestIRGuardrailStopFromPowerOn < Minitest::Test
     assert_match(/can stop as it plays/, err.string)
     assert_match(/too far \(RuntimeError\)/, err.string)
   end
+
+  # A halt under a test the game makes ends the path before the raise, which Ruby never reaches.
+  def test_a_halt_under_a_played_test_before_an_error_is_a_warning
+    assert_warned do
+      n = 0
+      game_loop do
+        n += 1
+        halt if n > 0
+        raise "never reached"
+      end
+    end
+  end
+
+  def test_a_call_under_a_played_test_before_an_error_is_a_warning
+    assert_warned do
+      n = 0
+      func :ending do
+        halt
+      end
+      game_loop do
+        n += 1
+        call :ending if n > 0
+        raise "never reached"
+      end
+    end
+  end
+
+  # A loop the game runs may never end, so the line after it may never run.
+  def test_an_error_after_a_loop_that_may_never_end_is_a_warning
+    assert_warned do
+      n = 0
+      game_loop do
+        n += 1
+        while n > 0
+          n += 1
+          n = 1 if n > 100
+          wait_vblank
+        end
+        raise "never reached"
+      end
+    end
+  end
+
+  # A test whose sides both finish hands on to the next line.
+  def test_an_error_after_a_test_whose_sides_finish_stops_the_build
+    err = StringIO.new
+    assert_raises(VBlank::BuildError) do
+      VBlank.build("STOPS", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err) do
+        n = 0
+        m = 0
+        game_loop do
+          n += 1
+          if n > 3
+            m = 1
+          else
+            m = 2
+          end
+          raise "never ready"
+        end
+      end
+    end
+    assert_match(/every time it plays/, err.string)
+  end
+
+  private
+
+  def assert_warned(&game)
+    err = StringIO.new
+    VBlank.build("STOPS", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err, &game)
+    assert_match(/can stop as it plays/, err.string)
+    assert_match(/never reached \(RuntimeError\)/, err.string)
+  end
 end
