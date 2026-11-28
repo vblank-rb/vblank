@@ -552,9 +552,13 @@ module VBlank
     #
     # The block is written in normal Ruby (see DSL::PlainRuby). +allow+ names libraries it may use,
     # on the author's word that they are safe here.
+    #
+    # +plain_ruby+ is how that Ruby is read: `:rewritten`, today's source rewrite and the default,
+    # or `:compiled`, the compiler from plain Ruby to the IR (RubyCompiler), which runs setup as Ruby
+    # and compiles per-frame code from its tree.
     def game(title, code: nil, maker: nil, frame_sync: :auto, fast_cartridge: nil, fast_code: nil,
              save_memory: nil, stack_room: nil, consoles: nil, menu: true, variants: {}, sprite_piece_size: {},
-             players: nil, features: {}, allow: [], &block)
+             players: nil, features: {}, allow: [], plain_ruby: :rewritten, &block)
       unless block
         raise ArgumentError, %(VBlank.game needs a block: VBlank.game("NAME", consoles: %i[gba]) { ... })
       end
@@ -567,7 +571,7 @@ module VBlank
       options = Cartridge::Options.new(frame_sync: frame_sync, fast_cartridge: fast_cartridge,
                                        fast_code: fast_code, save_memory: save_memory, stack_room: stack_room,
                                        sprite_piece_size: sprite_piece_size, players: players, features: features)
-      handle = Cartridge::Game.new(title, code: code, maker: maker, block: DSL::PlainRuby.game_block(block, allow: allow),
+      handle = Cartridge::Game.new(title, code: code, maker: maker, block: VBlank.game_block(block, plain_ruby: plain_ruby, allow: allow),
                                           options: options, consoles: consoles, menu: menu, variants: variants)
       handle.register
     end

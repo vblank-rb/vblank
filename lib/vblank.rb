@@ -39,6 +39,8 @@ end
 #   effects needs builder, because an effect pack adds verbs to it.
 #   dsl, builder and effects need cartridge first, because each loads files of game code through
 #     VBlank.require_game_file, which cartridge defines.
+#   ruby_compiler needs builder and dsl, because it compiles per-frame code into a builder's verbs,
+#     called with the handles the DSL hands a game.
 #   playthroughs needs console and graphics, because a comparison takes the size of the screen
 #     and the colour it marks a difference in while its classes are being defined.
 #
@@ -53,6 +55,7 @@ require_relative "vblank/ir"            # The op-tree a program becomes, and the
 require_relative "vblank/dsl"           # The handles a game holds: Value, Sprite, List, Pool
 require_relative "vblank/builder"       # The verbs that hand those handles back
 require_relative "vblank/effects"       # The effect-pack registry, and the packs that ship by default
+require_relative "vblank/ruby_compiler" # The compiler from plain Ruby to the IR, which a game opts in to
 require_relative "vblank/diagnostics"   # Reading a built or running cartridge back
 require_relative "vblank/playthroughs"  # Playing a cartridge with nobody at the controls
 require_relative "vblank/network"       # Machines playing one match together
@@ -148,8 +151,9 @@ module VBlank
                  fast_code: nil, out: $stdout, err: $stderr, progress: Messages::Progress.silent,
                  profile: false, settings: {}, save_memory: nil, stack_room: nil, console: nil, variant: nil,
                  sprite_piece_size: {}, cartridge: true, for_computer: false, players: nil, consoles: nil,
-                 pack_at_start: false, features: {}, features_built: nil, starts: {}, on_read: nil, &block)
-    block = DSL::PlainRuby.game_block(block) if block
+                 pack_at_start: false, features: {}, features_built: nil, starts: {}, on_read: nil,
+                 plain_ruby: :rewritten, &block)
+    block = game_block(block, plain_ruby: plain_ruby) if block
     # The settings that say how the game is built travel as one value from here on (see
     # {Cartridge::Options}), checked now so a setting that cannot be right stops the build first.
     options = Cartridge::Options.new(frame_sync: frame_sync, fast_cartridge: fast_cartridge,
@@ -282,6 +286,24 @@ module VBlank
     # Last of all, because the lines above are the last thing anybody prints: hand back any
     # file this build opened for itself. A stream the caller opened is left alone.
     output&.close
+  end
+
+  # How plain Ruby game code is read: by the source rewrite, today's front end and the default, or
+  # by the compiler from plain Ruby to the IR, which a game opts in to.
+  PLAIN_RUBY_FRONT_ENDS = %i[rewritten compiled].freeze
+
+  # What a game runs for its +block+, read as +plain_ruby+ says (`:rewritten` or `:compiled`), with
+  # the constants it may use named in +allow+. A block the compiler made already is left as it is.
+  # VBlank.game and VBlank.build both choose here, so the two front ends sit behind one seam.
+  def self.game_block(block, plain_ruby:, allow: [])
+    unless PLAIN_RUBY_FRONT_ENDS.include?(plain_ruby)
+      raise ArgumentError, "plain_ruby: is #{plain_ruby.inspect}. It must be :rewritten, the default, or " \
+                           ":compiled, for the plain Ruby compiler."
+    end
+    return block if block.is_a?(RubyCompiler::GameBlock)
+    return DSL::PlainRuby.game_block(block, allow: allow) if plain_ruby == :rewritten
+
+    RubyCompiler.game_block(block, RubyCompiler::Settings.new(allow: allow))
   end
 
   def self.refuse_unnamed_console!(title)

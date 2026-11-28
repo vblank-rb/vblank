@@ -1,0 +1,171 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# A game that opts in with `plain_ruby: :compiled` is built by the compiler from plain Ruby to the
+# IR: its setup runs as Ruby, and its per-frame code is compiled from its tree. It plays as the same
+# game plays on the default front end, and what a console cannot run stops the build with the one
+# compiler error, naming the line.
+class TestGameBlock < Minitest::Test
+  Refused = VBlank::RubyCompiler::Refused
+
+  CONSOLES = %i[gba gbc snes genesis ps1].freeze
+
+  # A screen, a number that counts every pass, and one that counts only while A is held.
+  def self.counting_game(plain_ruby)
+    VBlank.game("COUNTING", consoles: CONSOLES, plain_ruby: plain_ruby) do
+      screen :bitmap
+      passes = 0
+      presses = 0
+      game_loop do
+        passes += 1
+        if held(:a)
+          presses += 2
+          fill_rect 10, 10, 8, 8, :white
+        else
+          presses -= 1
+          fill_rect 10, 10, 8, 8, :blue
+        end
+        fill_rect 30, 10, 4, 4, :red if presses > 4
+        fill_rect 30, 10, 4, 4, :black unless presses > 4
+      end
+    end
+  end
+
+  # Held on the passes from the third to the sixth.
+  A_HELD = ->(frame) { (2..5).cover?(frame) ? [:a] : [] }
+
+  private def played(game, frames)
+    game_player.input_each_frame(&A_HELD).run(game.program(console: game_console), frames: frames)
+  end
+
+  def test_the_counting_game_plays_as_it_does_on_the_default_front_end
+    rewritten = played(TestGameBlock.counting_game(:rewritten), 8)
+    compiled = played(TestGameBlock.counting_game(:compiled), 8)
+
+    assert_equal rewritten[:passes], compiled[:passes]
+    assert_equal rewritten[:presses], compiled[:presses]
+    assert_equal 8, compiled[:passes]
+    assert_equal rewritten.screen.pixel(31, 11), compiled.screen.pixel(31, 11)
+  end
+
+  def test_the_counting_game_draws_while_a_is_held
+    held = played(TestGameBlock.counting_game(:compiled), 4)
+    let_go = played(TestGameBlock.counting_game(:compiled), 8)
+
+    assert_equal shown(:white), held.screen.pixel(12, 12)
+    assert_equal shown(:blue), let_go.screen.pixel(12, 12)
+  end
+
+  # The red square shows from the pass on which presses first climbs past 4, and not before.
+  def test_a_test_on_a_number_the_game_works_out_draws_when_it_holds
+    shows = (1..8).map do |frames|
+      player = played(TestGameBlock.counting_game(:compiled), frames)
+      [player[:presses] > 4, player.screen.pixel(31, 11) == shown(:red)]
+    end
+
+    assert_includes shows, [false, false]
+    assert_includes shows, [true, true]
+    assert(shows.all? { |over, red| over == red }, "red shows exactly while presses is over 4: #{shows.inspect}")
+  end
+
+  def test_an_unknown_setting_for_plain_ruby_is_refused
+    error = assert_raises(ArgumentError) { VBlank.game("ODD", consoles: %i[gba], plain_ruby: :new) { screen :bitmap } }
+
+    assert_match(/plain_ruby:/, error.message)
+    assert_match(/:compiled/, error.message)
+  end
+
+  # --- what a console cannot run ---
+
+  def test_eval_in_per_frame_code_is_refused_naming_its_line
+    line = __LINE__ + 4
+    game = VBlank.game("EVAL", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :bitmap
+      game_loop do
+        eval("1 + 1")
+      end
+    end
+
+    error = assert_raises(Refused) { game.program }
+    assert_match(/test_game_block\.rb:#{line}: `eval` cannot run on the console/, error.message)
+    assert_match(/To fix this/, error.message)
+  end
+
+  def test_system_in_per_frame_code_is_refused
+    game = VBlank.game("SYSTEM", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :bitmap
+      game_loop { system("ls") }
+    end
+
+    error = assert_raises(Refused) { game.program }
+    assert_match(/`system` cannot run on the console/, error.message)
+  end
+
+  def test_io_in_per_frame_code_is_refused
+    game = VBlank.game("FILES", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :bitmap
+      game_loop { IO.read("level.txt") }
+    end
+
+    error = assert_raises(Refused) { game.program }
+    assert_match(/`IO` cannot run on the console/, error.message)
+    assert_match(/no files/, error.message)
+  end
+
+  def test_a_method_made_while_the_game_plays_is_refused
+    game = VBlank.game("DEF", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :bitmap
+      game_loop do
+        def step = 1
+      end
+    end
+
+    error = assert_raises(Refused) { game.program }
+    assert_match(/`def` cannot run on the console/, error.message)
+  end
+
+  def test_ruby_the_compiler_does_not_build_yet_says_so
+    game = VBlank.game("LATER", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :bitmap
+      left = 3
+      game_loop { left -= 1 while left > 0 }
+    end
+
+    error = assert_raises(Refused) { game.program }
+    assert_match(/cannot run on the console yet/, error.message)
+    assert_match(/plain_ruby: :rewritten/, error.message)
+  end
+
+  def test_an_unknown_constant_in_per_frame_code_is_refused_naming_its_line
+    line = __LINE__ + 3
+    game = VBlank.game("LIBRARY", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :bitmap
+      game_loop { Prism.parse("1") }
+    end
+
+    error = assert_raises(Refused) { game.program }
+    assert_match(/`Prism` is not part of your game/, error.message)
+    assert_match(/allow:/, error.message)
+    assert_match(/test_game_block\.rb:#{line}/, error.message)
+  end
+
+  def test_a_constant_named_in_setup_is_ruby
+    game = VBlank.game("SETUP", consoles: CONSOLES, plain_ruby: :compiled) do
+      screen :bitmap
+      size = Prism.parse("1 + 1").value.statements.body.size * 4
+      game_loop { fill_rect 0, 0, size, size, :white }
+    end
+
+    assert_equal shown(:white), game_player.run(game.program(console: game_console), frames: 1).screen.pixel(3, 3)
+  end
+
+  def test_allow_lets_a_constant_through
+    game = VBlank.game("ALLOWED", consoles: CONSOLES, plain_ruby: :compiled, allow: %w[Prism]) do
+      screen :bitmap
+      game_loop { fill_rect 0, 0, 4, 4, :white if Prism::VERSION }
+    end
+
+    assert_equal shown(:white), game_player.run(game.program(console: game_console), frames: 1).screen.pixel(1, 1)
+  end
+end
