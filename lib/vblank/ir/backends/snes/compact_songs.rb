@@ -75,6 +75,10 @@ module VBlank
         # those events and copies the parts into the record only when a later frame reads them, so
         # starting an effect walks none of its stream.
         #
+        # The frames after the first on which no part has an event due are known too (#idle_after_start),
+        # and the program only counts them. So the parts are laid out as they are after those frames, each
+        # wait counted down by them, ready for the frame that reads them.
+        #
           # ### Times
         #
         # The waits are the interpreter's frames (Reference::Player#play_song_frame): an event plays on
@@ -164,7 +168,8 @@ module VBlank
             effect_names = effect_lists.flat_map(&:effects)
             @parts = songs.map { |song| encode_song(song, effect: effect_names.include?(song.name)) }
             @effects = EffectPlan.new(songs, effect_lists, channels_of: ->(number) { channels(number) },
-                                                           quiet_of: ->(number) { quiet_after_start?(number) })
+                                                           quiet_of: ->(number) { quiet_after_start?(number) },
+                                                           idle_of: ->(number) { idle_after_start(number) })
           end
 
           # Whether the parts' rows carry loudness tables, for a game that sets the music volume.
@@ -378,6 +383,28 @@ module VBlank
             @parts.fetch(number - 1).all? { |part| part_start(part, 0).first[Runtime::SoundProgram::STOPPED_PART] == 1 }
           end
 
+          # The frames after song number +number+'s first, an effect's, on which none of its parts has an
+          # event due (### Starts, above), up to its last frame: the least wait of a part its first frame
+          # leaves going.
+          def idle_after_start(number)
+            program = Runtime::SoundProgram
+            last = [@songs.fetch(number - 1).total_frames - 1, 0].max
+            waits = @parts.fetch(number - 1).filter_map do |part|
+              record = part_start(part, 0).first
+              record[program::LEFT] | (record[program::LEFT + 1] << 8) if record[program::STOPPED_PART].zero?
+            end
+            [waits.min || last, last].min
+          end
+
+          # A part's +record+ bytes (#part_start) after +frames+ more frames on which it has no event due.
+          def idled(record, frames)
+            program = Runtime::SoundProgram
+            return record unless record[program::STOPPED_PART].zero?
+
+            left = (record[program::LEFT] | (record[program::LEFT + 1] << 8)) - frames
+            record.dup.tap { |bytes| bytes[program::LEFT, 2] = [left & 0xFF, left >> 8] }
+          end
+
           def start_size = @effects.effects.sum { |effect| effect.channels.size * CompactSongs.start_part_bytes }
 
 
@@ -389,7 +416,7 @@ module VBlank
             @effects.effects.flat_map do |effect|
               parts = @parts.fetch(effect.song_number - 1)
               starts = parts.zip(placed.fetch(effect.song_number - 1)).map { |part, stream_at| part_start(part, stream_at) }
-              starts.flat_map(&:last) + starts.flat_map(&:first)
+              starts.flat_map(&:last) + starts.flat_map { |record, _| idled(record, effect.idle) }
             end
           end
 

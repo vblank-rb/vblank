@@ -993,12 +993,14 @@ module VBlank
                 label "frame_effect_state" # an effect not asked for, sounding or cut off has nothing to do
                 mov :a, abs_y("effect_states")
                 beq "frame_effect_idle"
-                cmp :a, imm(STATE_RUNNING | STATE_QUIET) # one that only waits out its frames counts one
+                # One sounding, and neither asked nor cut off, with none of its parts' events due this
+                # frame, counts the frame off in effect_left and is not walked (effect_frame_least).
+                and_ :a, imm(STATE_ASKED | STATE_STOPPING)
                 bne "frame_effect_walked"
                 mov :a, abs_y("effect_left_low")
                 bne "frame_effect_waited"
                 mov :a, abs_y("effect_left_high")
-                beq "frame_effect_ended"
+                beq "frame_effect_due"
                 dec :a
                 mov abs_y("effect_left_high"), :a
                 mov :a, imm(0)
@@ -1006,9 +1008,12 @@ module VBlank
                 dec :a
                 mov abs_y("effect_left_low"), :a
                 bra "frame_effect_idle"
-                # Its end. Holding no voice, it has nothing to let go of, and ends here
+                label "frame_effect_due" # an event due, or a quiet one's end
+                mov :a, abs_y("effect_states")
+                and_ :a, imm(STATE_QUIET)
+                beq "frame_effect_walked"
+                # A quiet one's end. Holding no voice, it has nothing to let go of, and ends here
                 # (effect_finish does nothing more); holding one, it is walked as any other.
-                label "frame_effect_ended"
                 mov :a, abs_y("player_effect_places")
                 (0...DSPWrites::CHANNEL_VOICES.size).each do |voice|
                   cmp :a, direct(HOLDERS + voice)
@@ -1867,6 +1872,13 @@ module VBlank
                 bcc "effect_frame_on"
                 jmp "effect_finish" # its end: it returns from here
                 label "effect_frame_on"
+                # TOTAL becomes the most frames it can go unwalked after this one: those before its end,
+                # which is walked (effect_finish).
+                movw direct(ROW), :ya
+                incw direct(ROW)
+                movw :ya, direct(TOTAL)
+                subw :ya, direct(ROW)
+                movw direct(TOTAL), :ya
                 mov :y, direct(EFFECT) # fresh: its parts read from its start block, and walked
                 mov :a, abs_y("effect_states")
                 and_ :a, imm(STATE_FRESH)
@@ -1879,63 +1891,6 @@ module VBlank
                 mov direct(START_AT + 1), :a
                 bra "effect_frame_copy"
                 label "effect_frame_in"
-                # A frame on which none of its parts has an event due (each waiting, or stopped) only
-                # counts their waits down, as player_part does, in the record itself: no copying in
-                # and out. Most of an effect's frames are such, so many effects sounding at once fit a
-                # wake. A stopped part's wait is nought, so a wait of nought not stopped is an event due.
-                mov :y, direct(EFFECT)
-                mov :a, abs_y("player_effect_part_counts")
-                mov direct(PARTS_LEFT), :a
-                mov :y, imm(EFFECT_HEAD + LEFT)
-                label "effect_frame_look"
-                mov :a, direct_ind_y(EFFECT_AT)
-                inc :y
-                or_ :a, direct_ind_y(EFFECT_AT)
-                bne "effect_frame_look_next"
-                mov :a, :y
-                clrc
-                adc :a, imm(STOPPED_PART - LEFT - 1)
-                mov :y, :a
-                mov :a, direct_ind_y(EFFECT_AT)
-                beq "effect_frame_due"
-                mov :a, :y
-                clrc
-                adc :a, imm((LEFT + 1 - STOPPED_PART) & 0xFF) # back to where a wait not nought goes on from
-                mov :y, :a
-                label "effect_frame_look_next"
-                mov :a, :y
-                clrc
-                adc :a, imm(EFFECT_PART_BYTES - 1)
-                mov :y, :a
-                dec direct(PARTS_LEFT)
-                bne "effect_frame_look"
-                mov :y, direct(EFFECT) # none due: each wait counted down where it is
-                mov :a, abs_y("player_effect_part_counts")
-                mov direct(PARTS_LEFT), :a
-                mov :y, imm(EFFECT_HEAD + LEFT)
-                label "effect_frame_wait"
-                mov :a, direct_ind_y(EFFECT_AT)
-                inc :y
-                or_ :a, direct_ind_y(EFFECT_AT)
-                beq "effect_frame_waited" # stopped
-                dec :y
-                mov :a, direct_ind_y(EFFECT_AT)
-                setc
-                sbc :a, imm(1)
-                mov direct_ind_y(EFFECT_AT), :a
-                inc :y
-                mov :a, direct_ind_y(EFFECT_AT)
-                sbc :a, imm(0)
-                mov direct_ind_y(EFFECT_AT), :a
-                label "effect_frame_waited"
-                mov :a, :y
-                clrc
-                adc :a, imm(EFFECT_PART_BYTES - 1)
-                mov :y, :a
-                dec direct(PARTS_LEFT)
-                bne "effect_frame_wait"
-                jmp "effect_frame_count"
-                label "effect_frame_due"
                 movw :ya, direct(EFFECT_AT) # the parts' places in, from the record
                 movw direct(START_AT), :ya
                 label "effect_frame_copy"
@@ -1968,6 +1923,54 @@ module VBlank
                 bne "effect_frame_part"
                 mov direct(EFFECT_WALK), imm(0)
                 mov direct(LOG_WHO), imm(0)
+                # The frames before its next event: the least wait of a part going, at most TOTAL. They
+                # are counted off its parts' waits here, so the frame after them finds that event due,
+                # and in effect_left, which the walk counts down without walking it. Most of an
+                # effect's frames are such, so many effects sounding at once fit a wake.
+                mov :y, direct(EFFECT)
+                mov :a, abs_y("player_effect_part_counts")
+                mov direct(PARTS_LEFT), :a
+                mov :x, imm(EFFECT_WORK)
+                label "effect_frame_least"
+                mov :a, direct_x(STOPPED_PART)
+                bne "effect_frame_least_next"
+                mov :a, direct_x(LEFT + 1)
+                mov :y, :a
+                mov :a, direct_x(LEFT)
+                cmpw :ya, direct(TOTAL)
+                bcs "effect_frame_least_next"
+                movw direct(TOTAL), :ya
+                label "effect_frame_least_next"
+                mov :a, :x
+                clrc
+                adc :a, imm(EFFECT_PART_BYTES)
+                mov :x, :a
+                dec direct(PARTS_LEFT)
+                bne "effect_frame_least"
+                movw :ya, direct(TOTAL)
+                beq "effect_frame_out"
+                mov :y, direct(EFFECT)
+                mov :a, abs_y("player_effect_part_counts")
+                mov direct(PARTS_LEFT), :a
+                mov :x, imm(EFFECT_WORK)
+                label "effect_frame_idle"
+                mov :a, direct_x(STOPPED_PART)
+                bne "effect_frame_idle_next"
+                mov :a, direct_x(LEFT)
+                setc
+                sbc :a, direct(TOTAL)
+                mov direct_x(LEFT), :a
+                mov :a, direct_x(LEFT + 1)
+                sbc :a, direct(TOTAL + 1)
+                mov direct_x(LEFT + 1), :a
+                label "effect_frame_idle_next"
+                mov :a, :x
+                clrc
+                adc :a, imm(EFFECT_PART_BYTES)
+                mov :x, :a
+                dec direct(PARTS_LEFT)
+                bne "effect_frame_idle"
+                label "effect_frame_out"
                 call "effect_parts_last" # and back
                 label "effect_frame_copy_out"
                 EFFECT_PART_BYTES.times do
@@ -1977,17 +1980,20 @@ module VBlank
                 end
                 cmp :y, imm(EFFECT_HEAD - 1)
                 bne "effect_frame_copy_out"
-                label "effect_frame_count"
-                mov :y, imm(EFFECT_FRAME) # the frame counted
+                mov :y, imm(EFFECT_FRAME) # the frame counted, and the frames before the next event
                 mov :a, direct_ind_y(EFFECT_AT)
-                inc :a
+                setc
+                adc :a, direct(TOTAL)
                 mov direct_ind_y(EFFECT_AT), :a
-                bne "effect_frame_counted"
                 inc :y
                 mov :a, direct_ind_y(EFFECT_AT)
-                inc :a
+                adc :a, direct(TOTAL + 1)
                 mov direct_ind_y(EFFECT_AT), :a
-                label "effect_frame_counted"
+                mov :y, direct(EFFECT)
+                mov :a, direct(TOTAL)
+                mov abs_y("effect_left_low"), :a
+                mov :a, direct(TOTAL + 1)
+                mov abs_y("effect_left_high"), :a
                 ret
 
                 # effect_parts_last: Y the place in its record of the last byte of the effect's parts.
@@ -2009,24 +2015,27 @@ module VBlank
                 bne "effect_start_quiet"
                 mov :a, imm(STATE_RUNNING | STATE_FRESH)
                 mov abs_y("effect_states"), :a
-                mov :y, imm(EFFECT_FRAME) # its first frame counted
-                mov :a, imm(1)
+                mov :x, direct(EFFECT) # its first frame counted, and the idle ones after it
+                mov :y, imm(EFFECT_FRAME)
+                mov :a, abs_x("player_effect_walks_low")
                 mov direct_ind_y(EFFECT_AT), :a
                 inc :y
-                mov :a, imm(0)
+                mov :a, abs_x("player_effect_walks_high")
                 mov direct_ind_y(EFFECT_AT), :a
                 mov :y, direct(EFFECT)
-                bra "effect_start_parts"
+                bra "effect_start_idle"
                 # effect_start_quiet, Y the effect and RANK its rank place: a quiet one needs no
                 # record, and counts its frames down in effect_left from here.
                 label "effect_start_quiet"
+                mov :a, imm(STATE_RUNNING | STATE_QUIET)
+                mov abs_y("effect_states"), :a
+                # The frames after its first on which none of its parts has an event due, counted down
+                # in effect_left (CompactSongs, "Starts"); a quiet one's are those to its end.
+                label "effect_start_idle"
                 mov :a, abs_y("player_effect_waits_low")
                 mov abs_y("effect_left_low"), :a
                 mov :a, abs_y("player_effect_waits_high")
                 mov abs_y("effect_left_high"), :a
-                mov :a, imm(STATE_RUNNING | STATE_QUIET)
-                mov abs_y("effect_states"), :a
-                label "effect_start_parts"
                 mov :a, abs_y("player_effect_starts_low")
                 mov direct(START_AT), :a
                 mov :a, abs_y("player_effect_starts_high")
@@ -2276,8 +2285,10 @@ module VBlank
                 "player_effect_images_low" => images.map { |at| at & 0xFF }, "player_effect_images_high" => images.map { |at| at >> 8 },
                 "effect_free_bits" => free, "effect_grouped_bits" => free.map { |bits| bits ^ 0xFF },
                 "player_effect_quiet" => effects.map { |effect| effect.quiet ? 1 : 0 },
-                "player_effect_waits_low" => effects.map { |effect| [effect.total_frames - 1, 0].max & 0xFF },
-                "player_effect_waits_high" => effects.map { |effect| [effect.total_frames - 1, 0].max >> 8 },
+                "player_effect_waits_low" => effects.map { |effect| effect.idle & 0xFF },
+                "player_effect_waits_high" => effects.map { |effect| effect.idle >> 8 },
+                "player_effect_walks_low" => effects.map { |effect| (effect.idle + 1) & 0xFF },
+                "player_effect_walks_high" => effects.map { |effect| (effect.idle + 1) >> 8 },
                 "effect_states" => [0] * effects.size, "effect_left_low" => [0] * effects.size, "effect_left_high" => [0] * effects.size
               }
               columns["player_low_bits"] = (0..0xFF).map { |byte| byte.zero? ? 0 : (byte & -byte).bit_length - 1 }

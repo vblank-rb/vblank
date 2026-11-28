@@ -25,6 +25,8 @@ class TestSNESSoundProgramCost < Minitest::Test
   KEY_ON_SAMPLES = 149
   KEY_ON = 0x4C
   PORT_ZERO = 0x2140
+  HALF_FRAME_SAMPLES = 266 # 32,000 samples a second over about 60 frames, halved
+  DSP_VOICES = 4          # The voices the program plays on: two squares, the wave and the noise
 
   def test_the_frame_mark_costs_at_most_a_line_a_frame
     assert_operator sound_clocks(0, 0), :<=, MARK_BUDGET, "with nothing asked"
@@ -56,14 +58,26 @@ class TestSNESSoundProgramCost < Minitest::Test
   # notes beside them: each key-on of a wake within KEY_ON_SAMPLES of the console's first word to the
   # sound unit at that blank.
   def test_a_key_on_is_written_soon_after_its_wake_with_every_effect_asked
-    rom = game(8, 0, every: 4).build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false)
-    lateness = VBlank::Playthroughs::Probe.open(rom) do |probe|
-      probe.watch_sound
-      Array.new(60) { key_on_lateness(probe.step.sound_writes) }.compact
-    end
+    wakes = wake_key_ons(game(8, 0, every: 4), frames: 60)
 
-    refute_empty lateness, "the wakes key notes on"
-    assert_operator lateness.max, :<=, KEY_ON_SAMPLES, "samples from each blank's first word to its last key-on: #{lateness.map(&:to_i).inspect}"
+    refute_empty wakes, "the wakes key notes on"
+    assert_key_ons_soon(wakes)
+  end
+
+  # Two effects of a square, a wave and a noise part each, asked in one pass, over a song whose
+  # second square plays a note every frame on the voice no effect takes. The wake that starts them
+  # keys every voice. In the wakes after it their parts wait for their next notes, each effect's a
+  # frame or two after the one before, and each wake keys the song's note within KEY_ON_SAMPLES too.
+  def test_a_key_on_is_written_soon_after_its_wake_with_effects_on_every_voice
+    effects = (0...2).to_h do |n|
+      parts = [nil, :sine, :noise].map { |plays| Score::Part.new(plays: plays, notes: [0, 6 + (2 * n)].map { |at| Score::Note.new(at: at, key: :C4) }) }
+      [:"e#{n}", Score.new(tempo: 150, parts: parts)]
+    end
+    wakes = wake_key_ons(game_over_two_squares(effects, every: 20), frames: 60)
+
+    every_voice = (1 << DSP_VOICES) - 1
+    assert(wakes.any? { |keyed| keyed.map(&:last).reduce(:|) == every_voice }, "a wake keys every voice")
+    assert_key_ons_soon(wakes)
   end
 
   private
@@ -103,13 +117,48 @@ class TestSNESSoundProgramCost < Minitest::Test
     readings.select { |row| row.routine.to_s.match?(named) }.sum { |row| row.share * FRAME_CLOCKS }
   end
 
-  # The samples from the first write to a mailbox in one frame's writes to the last key-on after it,
-  # or nil for a frame that keys nothing on.
-  def key_on_lateness(writes)
-    first = writes.find { |write| write.chip == :port && write.address == PORT_ZERO }
-    return unless first
+  # A song of two squares, each a note every frame, under +effects+, all of them asked every +every+
+  # passes.
+  def game_over_two_squares(effects, every:)
+    VBlank.game("ASK VOICES", consoles: %i[gba snes]) do
+      enable_sound
+      song :tune do
+        tempo 900
+        voice(:lead) { 32.times { |i| note(i.even? ? :C5 : :E5, :sixteenth) } }
+        voice(:second) { 32.times { |i| note(i.even? ? :G4 : :A4, :sixteenth) } }
+      end
+      sfx = sound_effects :sfx, effects
+      play_song :tune
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        effects.each_key { |name| sfx.play name } if pass % every == 0
+      end
+    end
+  end
 
-    keyed = writes.select { |write| write.chip == :dsp && write.address == KEY_ON && write.value.positive? && write.sample >= first.sample }
-    keyed.map { |write| write.sample - first.sample }.max
+  # Each wake's key-ons over +frames+ frames of +game+ on the Super Nintendo, as [samples from the
+  # blank's first word to the sound unit, the voices keyed] pairs. A wake is the writes from one
+  # blank's first word to the next's, so a key-on written after the probe's frame ended is counted
+  # with the wake that wrote it. Every word of one blank comes within a few lines, so a word more
+  # than half a frame after the blank's first is the next blank's.
+  def wake_key_ons(game, frames:)
+    rom = game.build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false)
+    assert rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+    VBlank::Playthroughs::Probe.open(rom) do |probe|
+      probe.watch_sound
+      writes = Array.new(frames) { probe.step.sound_writes }.flatten
+      blanks = writes.select { |write| write.chip == :port && write.address == PORT_ZERO }
+                     .chunk_while { |before, after| after.sample - before.sample < HALF_FRAME_SAMPLES }.map { |words| words.first.sample }
+      keyed = writes.select { |write| write.chip == :dsp && write.address == KEY_ON && write.value.positive? }
+      keyed.select { |write| write.sample >= blanks.first }
+           .group_by { |write| blanks.select { |blank| blank <= write.sample }.max }
+           .map { |blank, writes_keyed| writes_keyed.map { |write| [write.sample - blank, write.value] } }
+    end
+  end
+
+  def assert_key_ons_soon(wakes)
+    latest = wakes.map { |keyed| keyed.map(&:first).max.to_i }
+    assert_operator latest.max, :<=, KEY_ON_SAMPLES, "samples from each blank's first word to its last key-on: #{latest.inspect}"
   end
 end
