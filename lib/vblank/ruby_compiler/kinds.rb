@@ -110,8 +110,19 @@ module VBlank
         def decrease!(amount) = @handle.decrease!(amount)
 
         def self.refuse_unknown_kind!(value, place)
-          article = value.class.name.to_s.match?(/\A[AEIOU]/) ? "an" : "a"
-          raise Refused.not_built_yet(place, "A place that holds #{article} #{value.class} and that the game changes")
+          shown = class_written(value).name.to_s
+          article = shown.match?(/\A[AEIOU]/) ? "an" : "a"
+          raise Refused.not_built_yet(place, "A place that holds #{article} #{shown} and that the game changes")
+        end
+
+        # The class of +value+ as the game wrote it: an Array or a Range holding values the game
+        # works out is one of the compiler's own while it walks, never the class a refusal names.
+        def self.class_written(value)
+          case value
+          when Walk::PlayedArray then Array
+          when Walk::PlayedRange then Range
+          else value.class
+          end
         end
 
         private
