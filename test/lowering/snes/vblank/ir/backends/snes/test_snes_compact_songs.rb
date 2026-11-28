@@ -65,6 +65,17 @@ class TestSNESCompactSongs < Minitest::Test
     assert_equal bass, laid[(bass_at - 0x4000), bass.size]
   end
 
+  # Only the first square part slides (CompactSongs, "Slides"), as only the Advance's first square
+  # voice has a sweep: a bass that asks for a slide lays out no slide's steps and costs the wake
+  # nothing more than a bass that holds, where a lead that slides lays them out.
+  def test_only_the_first_square_part_lays_out_a_slide
+    held, bass, lead = [nil, :bass, :lead].map { |sliding| sliding_game(sliding).program(console: :snes) }
+
+    refute COMPACT.of(bass).slides?, "the bass's slide is never played"
+    assert COMPACT.of(lead).slides?, "the lead's slide is"
+    assert_equal SNES::EffectWakeCost.from_program(held).wake_parts, SNES::EffectWakeCost.from_program(bass).wake_parts
+  end
+
   # A wait of a byte's worth or more is three bytes: a whole note at tempo 30 is 480 frames.
   def test_a_long_wait_takes_two_bytes_after_its_mark
     long = VBlank.game("LONG", consoles: %i[gba snes]) do
@@ -115,6 +126,19 @@ class TestSNESCompactSongs < Minitest::Test
         voice(:lead) { count.times { |i| note(:A4, :sixteenth, volume: i.even? ? 12 : 11) } }
       end
       game_loop { play_song :big }
+    end
+  end
+
+  # A lead and a bass, the part named by +sliding+ (:lead, :bass or nil) sliding its note up.
+  private def sliding_game(sliding)
+    VBlank.game("SLIDE", consoles: %i[gba snes]) do
+      enable_sound
+      song :band do
+        tempo 150
+        voice(:lead) { |v| v.note :C5, :quarter, **(sliding == :lead ? { slide_up: :slow } : {}) }
+        voice(:bass) { |v| v.note :A3, :quarter, **(sliding == :bass ? { slide_up: :slow } : {}) }
+      end
+      game_loop { play_song :band }
     end
   end
 end
