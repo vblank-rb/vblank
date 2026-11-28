@@ -63,64 +63,64 @@ module VBlank
           CYCLES_A_SAMPLE = 32    # The SPC700's cycles a sample of the DSP's (1.024 MHz over 32,000 samples a second)
 
           # The walk, after the key-on's work (below).
-          WALK = 60          # Each effect walked by in the wake
-          START = 360        # An effect's start: its state, its log entry, its first step read past
-          STEP = 360         # A later step of one
-          EVENT = 60         # Each event of a step the voices' work looked at, as one that loses its voice
-          HEARD = 470        # A note or rest heard, its voice taken and its log entry, once a voice
-          ENDED = 200        # An effect's end or cut, its voices aside
-          RELEASE = 200      # A voice let go of and logged, once a voice
-          SONG = 400         # The song's frame, its parts aside
-          SONG_PART = 600    # Each part of the song, its event heard
-          STEPS = 1_600      # The voices' wobbles and shapes stepped at the end of a wake, both squares and the wave turning
-          SLIDE_STEP = 145   # ...and in a game whose notes slide, the slide's step: a pitch and a source written
+          WALK = 60              # Each effect walked by in the wake
+          START = 360            # An effect's start: its state, its log entry, its first step read past
+          STEP = 360             # A later step of one
+          EVENT = 60             # Each event of a step the voices' work looked at, as one that loses its voice
+          HEARD = 470            # A note or rest heard, its voice taken and its log entry, once a voice
+          ENDED = 200            # An effect's end or cut, its voices aside
+          RELEASE = 200          # A voice let go of and logged, once a voice
+          SONG = 400             # The song's frame, its parts aside
+          SONG_PART = 600        # Each part of the song, its event heard
+          STEPS = 1_600          # The voices' wobbles and shapes stepped at the end of a wake, both squares and the wave turning
+          SLIDE_STEP = 145       # ...and in a game whose notes slide, the slide's step: a pitch and a source written
           SWELL_STEP = 130       # ...and in a game that holds swelling notes under the music volume, the voices looked at for a swell
-          SWELL_STEP_VOICE = 360 # ...each voice a song's note swells on: struck where the music volume stops it, logged, and counted
-          SWELL_START = 165      # Each note or rest heard in such a game (as HEARD counts them), its swell taken up or let go
+          SWELL_STEP_VOICE = 375 # ...each voice a song's note swells on: struck where the music volume stops it, logged, and counted
+          SWELL_START = 245      # Each note or rest heard in such a game (as HEARD counts them), its swell taken up or let go, and the chip's envelope put where the count starts
           CLAIM_ALONE = 11       # Each note or rest heard in a game at the music volume whose square notes change by themselves, its envelope looked at as it is claimed (three instructions, counted)
           SLIDE_START = 150      # Each note or rest heard in a game whose notes slide, its slide taken up or let go
           READ_AHEAD = 60        # The song's parts due at the next wake read at the end of this one (voices_songs)
           READ_AHEAD_PART = 345  # ...each part, its commands read, at a wake where it turns back to its start: its way back and its event's volume
-          READ_AHEAD_FADE = 37   # ...and in a game whose square notes fade or swell, each square part's envelope read too
+          READ_AHEAD_FADE = 37   # ...and in a game whose square notes fade or swell, or change by themselves at a music volume, each square part's envelope read too
 
           KEY_ON_CYCLES = 149 * CYCLES_A_SAMPLE # The design's budget: every key-on within 149 samples of its blank's first word
 
           # The key-on's sum, in the order the wake does them: from the blank's first word to the
           # asks decided, the voices worked out, and every voice written.
-          KEY_MARK = 100          # From the blank's first word to the wake
-          KEY_TURN = 110          # ...each word of asks taken in before the mark
-          KEY_DECIDE = 40         # Deciding the asks taken in, with nothing in them
-          KEY_DECIDE_WORD = 200   # ...each word taken in, marked for the voices' work
-          KEY_FREE_WORD = 110     # ...and each holding effects of no group, the voices their first steps play on
-          KEY_DECIDE_GROUP = 150  # ...each group asked, weighed against its pending one
-          KEY_CUT = 200           # ...and that pending one cut off, its word marked
-          KEY_SWITCH = 220        # A song switched to: the one before let go, its opening's bytes but its parts' copied
-          SWITCH_LOGGED = 290     # ...and the songs stopped and started logged, after the voices are written (frame_switch_logged), at most 127 cycles an entry
-          KEY_SWITCH_PART = 72    # ...each part's eight bytes of the opening, at most nine cycles a byte
-          KEY_SWITCH_LEVEL = 40   # ...and its four bytes more in a game that sets the music volume, and its voice's part
-          KEY_SWITCH_STEPS = 140  # ...and in a game whose notes wobble, step their shapes or slide, every voice's stopped
-          KEY_SWITCH_SLIDE = 29   # ...and in a game whose notes slide, each stop looking for the slide's voice
-          KEY_SWITCH_SWELL = 26   # ...and in a game that holds swelling notes under the music volume, each stop letting its swell go
-          KEY_VOICES = 140        # The voices' work begun, the song held or not
-          KEY_LOOKS = 120         # The effects' looking begun and ended, the song's hold looked at
-          KEY_SCAN_WORD = 165     # Each word of effects marked, looked through, and left
-          KEY_PASS = 52           # ...each effect marked in a word looked through, its voices against those unsettled
-          KEY_WEIGH = 72          # An effect some voice of which is unsettled: its voices weighed against their holders
-          KEY_WEIGH_VOICE = 11    # ...each voice it plays on, as one found held above it
-          KEY_LOOK = 85           # ...and it looked at, asked: its first step found
-          KEY_LOOK_DUE = 40       # ...or due: its state and its next step read, a later step or its end
-          KEY_LOOK_EVENT = 113    # ...each event of its step, as one that takes its voice
-          KEY_LOOK_LOST = 50      # ...or as one on a voice held above it
-          KEY_RELEASE = 45        # ...the voices it holds let go of, at its end or cut off
-          KEY_RELEASE_VOICE = 13  # ...each voice it plays on
-          KEY_SONG = 20           # The song's parts looked at
-          KEY_SONG_CLAIM = 102    # ...each part taking its voice
-          KEY_SONG_PASSED = 22    # ...each part whose voice is held above the song, passed over
-          KEY_WRITES = 160        # The voices written, each looked at
-          KEY_WRITE = 320         # ...each voice an effect plays on, an effect's note's registers and its key-on, or a song's
-          KEY_WRITE_SONG = 250    # ...each voice only the song plays on, its note's registers and its key-on
-          KEY_WRITE_LEVEL = 110   # ...and in a game that sets the music volume, a song's note at its level
-          KEY_WRITE_FADE = 48     # ...and in a game whose square notes fade or swell, each square voice's note swelling in
+          KEY_MARK = 100             # From the blank's first word to the wake
+          KEY_TURN = 110             # ...each word of asks taken in before the mark
+          KEY_DECIDE = 40            # Deciding the asks taken in, with nothing in them
+          KEY_DECIDE_WORD = 200      # ...each word taken in, marked for the voices' work
+          KEY_FREE_WORD = 110        # ...and each holding effects of no group, the voices their first steps play on
+          KEY_DECIDE_GROUP = 150     # ...each group asked, weighed against its pending one
+          KEY_CUT = 200              # ...and that pending one cut off, its word marked
+          KEY_SWITCH = 220           # A song switched to: the one before let go, its opening's bytes but its parts' copied
+          SWITCH_LOGGED = 290        # ...and the songs stopped and started logged, after the voices are written (frame_switch_logged), at most 127 cycles an entry
+          KEY_SWITCH_PART = 72       # ...each part's eight bytes of the opening, at most nine cycles a byte
+          KEY_SWITCH_LEVEL = 40      # ...and its four bytes more in a game that sets the music volume, and its voice's part
+          KEY_SWITCH_STEPS = 140     # ...and in a game whose notes wobble, step their shapes or slide, every voice's stopped
+          KEY_SWITCH_SLIDE = 29      # ...and in a game whose notes slide, each stop looking for the slide's voice
+          KEY_SWITCH_SWELL = 26      # ...and in a game that holds swelling notes under the music volume, each stop letting its swell go
+          KEY_VOICES = 140           # The voices' work begun, the song held or not
+          KEY_LOOKS = 120            # The effects' looking begun and ended, the song's hold looked at
+          KEY_SCAN_WORD = 165        # Each word of effects marked, looked through, and left
+          KEY_PASS = 52              # ...each effect marked in a word looked through, its voices against those unsettled
+          KEY_WEIGH = 72             # An effect some voice of which is unsettled: its voices weighed against their holders
+          KEY_WEIGH_VOICE = 11       # ...each voice it plays on, as one found held above it
+          KEY_LOOK = 85              # ...and it looked at, asked: its first step found
+          KEY_LOOK_DUE = 40          # ...or due: its state and its next step read, a later step or its end
+          KEY_LOOK_EVENT = 113       # ...each event of its step, as one that takes its voice
+          KEY_LOOK_LOST = 50         # ...or as one on a voice held above it
+          KEY_RELEASE = 45           # ...the voices it holds let go of, at its end or cut off
+          KEY_RELEASE_VOICE = 13     # ...each voice it plays on
+          KEY_SONG = 20              # The song's parts looked at
+          KEY_SONG_CLAIM = 102       # ...each part taking its voice
+          KEY_SONG_PASSED = 22       # ...each part whose voice is held above the song, passed over
+          KEY_WRITES = 160           # The voices written, each looked at
+          KEY_WRITE = 320            # ...each voice an effect plays on, an effect's note's registers and its key-on, or a song's
+          KEY_WRITE_SONG = 250       # ...each voice only the song plays on, its note's registers and its key-on
+          KEY_WRITE_LEVEL = 110      # ...and in a game that sets the music volume, a song's note at its level
+          KEY_WRITE_FADE = 48        # ...and in a game whose square notes fade or swell, each square voice's note swelling in
           KEY_WRITE_FADE_LOOKED = 12 # ...and the wave voice's note, its envelope looked at
           KEY_WRITE_DRUM_SWELL = 30  # ...and in a game whose drum hits swell, the noise voice's hit swelling in
           # The bound passed over (::passing_over); fiber-local (Thread.current[]), as tests run side by side
@@ -175,7 +175,7 @@ module VBlank
             walk = walk_cycles(effect_songs, voices, effect_voices) + SONG + (song_parts * SONG_PART) +
                    (swelling.positive? ? heard * SWELL_START : 0) + (slides ? heard * SLIDE_START : 0) + (alone ? heard * CLAIM_ALONE : 0)
             stepped = (steps ? STEPS : 0) + (slides ? SLIDE_STEP : 0) + (swelling.positive? ? SWELL_STEP + (swelling * SWELL_STEP_VOICE) : 0)
-            read_ahead = READ_AHEAD + (song_parts * READ_AHEAD_PART) + (fades ? square_parts(tunes) * READ_AHEAD_FADE : 0)
+            read_ahead = READ_AHEAD + (song_parts * READ_AHEAD_PART) + (fades || alone ? square_parts(tunes) * READ_AHEAD_FADE : 0)
             @wake_parts = [key_on, song_parts.zero? ? 0 : SWITCH_LOGGED, walk, stepped, read_ahead]
           end
 

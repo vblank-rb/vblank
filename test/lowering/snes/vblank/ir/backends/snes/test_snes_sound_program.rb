@@ -13,6 +13,7 @@ require "stringio"
 class TestSNESSoundProgram < Minitest::Test
   SNES = VBlank::IR::Backends::SNES
   KEY_ON = 0x4C
+  LEAD_ENVX = 0x08 # The first voice's envelope as the chip has it now, 0 to 127 (fullsnes, "ENVX")
 
   # The frequencies of song_over_a_long_pass's lead, C5 and E5, which no other part of it plays.
   LEAD_FREQUENCIES = [523, 659].freeze
@@ -286,6 +287,24 @@ class TestSNESSoundProgram < Minitest::Test
 
     climbing = run.audio.select { |entry| entry.first == :loudness && entry.size == 4 }
     assert_equal [1], climbing.map { |entry| entry[1] }.uniq, "the lead's swell held is struck climbing on"
+  end
+
+  # A note held swelling under the music volume is counted from its loudness at the level
+  # (IR::Tunes::Swell.starting), so the chip's envelope (ENVX, which the checked run does not read)
+  # starts there too, and a strike holding it never makes it louder than the chip had it: a lead
+  # at volume 8 swelling slowly at full music volume, held at 75 from pass 40. ENVX is 0 to 127, a
+  # volume of 15 its top.
+  def test_a_swell_held_under_the_music_volume_starts_at_its_loudness_and_never_jumps
+    step = 127 / 15.0
+    envelope = []
+    run = SNES::HeadlessRun.new
+    run.each_vblank { envelope << run.live_dsp_registers.getbyte(LEAD_ENVX) }
+    run.run(held_swell_game.program(console: :snes), frames: 60)
+
+    started = envelope.index(&:positive?)
+    assert_in_delta 8 * step, envelope[started + 1], step, "the swell starts at the note's loudness: #{envelope.first(8).inspect}"
+    rises = envelope.drop(started + 1).each_cons(2).map { |before, after| after - before }
+    assert_operator rises.max, :<=, step, "no frame climbs a whole step or more: #{envelope.inspect}"
   end
 
   # An effect of square notes a frame apart over a pass of about 30 frames: each frame's key-on of its
@@ -1002,6 +1021,29 @@ class TestSNESSoundProgram < Minitest::Test
         music_volume 30 if pass == 160
         release_music if pass == 170
         sfx.play :pluck if pass == 200
+      end
+    end
+  end
+
+  # #test_a_swell_held_under_the_music_volume_starts_at_its_loudness_and_never_jumps's game.
+  def held_swell_game
+    VBlank.game("HELD SWELL", consoles: %i[gba snes]) do
+      enable_sound
+      song :band do
+        tempo 150
+        voice :lead do |v|
+          v.swell :slow
+          v.volume 8
+          v.note :C5, :whole
+          v.note :E5, :whole
+        end
+      end
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        play_song :band
+        music_volume 100 if pass == 1
+        music_volume 75 if pass == 40
       end
     end
   end

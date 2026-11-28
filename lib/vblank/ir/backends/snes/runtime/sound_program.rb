@@ -3411,7 +3411,7 @@ module VBlank
               emit_shapes(spc, shapes_at) if shapes_at
             end
 
-            SWELL_FIELDS = %w[step volume counted_low counted_high swelling rate].freeze
+            SWELL_FIELDS = %w[step volume counted_low counted_high swelling rate].freeze # Each voice's swell state, a byte a voice (#emit_swells)
 
             # A song's note held swelling under the music volume, in a game that sets it and has such
             # a note (CompactSongs, "Fades"), as Reference::Player#hold_swell_under_level and
@@ -3422,8 +3422,10 @@ module VBlank
             #
             # - player_swell_start, X a voice, A the part's envelope byte, ROW the note's row and
             #   LOG_LEVEL's low four bits its loudness at the music volume: a song's note whose row
-            #   swells (the swell table's step, nought for none) counted from that loudness; an
-            #   effect's note, or any other, swells under nothing.
+            #   swells (the swell table's step, nought for none) counted from that loudness, and the
+            #   chip's envelope put there as a climbing strike puts it (player_swell_struck), since
+            #   the note's writes start the gain rising from the bottom; an effect's note, or any
+            #   other, swells under nothing. X is kept, Y is lost.
             # - player_swells, at the end of every wake before the slide, the voices in order, held
             #   song or not: each swelling voice held under the music volume's ceiling
             #   (IR::Tunes::Swell#held_under), struck there and logged (SWELLED), and counted a frame
@@ -3460,6 +3462,7 @@ module VBlank
                 mov :a, imm(0)
                 mov abs_x("swell_counted_low"), :a
                 mov abs_x("swell_counted_high"), :a
+                jmp "player_swell_struck" # the chip's envelope put where the count starts; it returns from there
                 label "player_swell_started"
                 ret
                 label "player_swell_none"
@@ -3559,9 +3562,16 @@ module VBlank
                 mov :a, abs_x("swell_volume")
                 bra "player_swell_logged"
 
-                # player_swell_climb, X a voice: the note struck where it is, climbing on: the envelope
-                # put at its loudness, the volume registers at the top, then the gain rising again.
+                # player_swell_climb, X a voice: the note struck where it is, climbing on, and logged.
+                # player_swell_struck writes it: the envelope put at its loudness, the volume registers
+                # at the top, then the gain rising again. X is kept.
                 label "player_swell_climb"
+                call "player_swell_struck"
+                mov :a, abs_x("swell_step") # logged with the swell's step above its loudness
+                xcn :a
+                or_ :a, abs_x("swell_volume")
+                bra "player_swell_logged"
+                label "player_swell_struck"
                 mov :a, :x
                 xcn :a
                 or_ :a, imm(dsp::GAIN)
@@ -3583,9 +3593,7 @@ module VBlank
                 mov direct(Sound::DSP_ADDRESS), :a
                 mov :a, abs_x("swell_rate")
                 mov direct(Sound::DSP_DATA), :a
-                mov :a, abs_x("swell_step") # logged with the swell's step above its loudness
-                xcn :a
-                or_ :a, abs_x("swell_volume")
+                ret
                 label "player_swell_logged"
                 mov direct(LOG_LEVEL), :a
                 mov :a, :x
