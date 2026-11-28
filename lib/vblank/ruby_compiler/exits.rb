@@ -60,7 +60,8 @@ module VBlank
         exit.flag ||= @builder.record_at(exit.start) { Kinds::Variable.made(@builder, :left, false, place(node)) }
         keep_exit_answer(node, answer) if exit.kind == :method
         exit.flag.write(true, place(node))
-        @builder.record_loop_jump(:break) if @loops.last&.played
+        # The innermost loop the game runs is left: a known loop inside it writes no loop of its own.
+        @builder.record_loop_jump(:break) if @loops.any? { |frame| frame.played == true }
         exit.taken += 1
         raise Stopped
       end
@@ -84,6 +85,8 @@ module VBlank
       end
 
       def keep_exit_answer(node, answer)
+        return if answer.equal?(Loops::ENDS_BY_LEAVING)
+
         refuse_not_built!(node, "A `return` with no value, under a test the game makes,") if answer.nil?
         return @exit.answer.write(answer, place(node)) if @exit.answer
 

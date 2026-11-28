@@ -17,6 +17,11 @@ module VBlank
       # the game runs, with its count known.
       MOST_ROUNDS_WRITTEN_OUT = 64
 
+      # What a `loop do` the game runs gives where no `break` leaves it and a way out of the method
+      # may: nothing, since the lines after it run only where it never ends. A method whose last
+      # line it is keeps no answer from it (Exits#keep_exit_answer).
+      ENDS_BY_LEAVING = Object.new.freeze
+
       # The refusal of a `break` with a value out of a loop the game runs that can end on its own.
       NO_LOOP_VALUE = "`break` with a value out of a counted walk the game runs"
 
@@ -260,11 +265,14 @@ module VBlank
         promote_written!(node, block)
         DSL::Condition.new(@builder, IR::Build.int(0)).open_repeat(MOST_PASSES)
         answer = Answer.new
+        taken = @exit&.taken
         begin
           in_played_loop(answer) { in_scope(block_locals(block, [])) { block.body && statement(block.body) } }
         ensure
           @builder.close_repeat
         end
+        return ENDS_BY_LEAVING if !answer.plain && answer.variable.nil? && @exit && @exit.taken != taken
+
         played_loop_answer(node, answer)
       end
 

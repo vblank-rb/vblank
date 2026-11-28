@@ -49,6 +49,16 @@ class GeneratedMover
     end
     0
   end
+
+  # The first round past +limit+, left from a known loop inside a loop the game runs.
+  def round_past(limit)
+    round = 0
+    while round < limit
+      round += 1
+      3.times { |k| return (round * 10) + k if k == 1 }
+    end
+    -1
+  end
 end
 
 # A part holding a point another name holds too: its methods read and write that one point.
@@ -379,7 +389,8 @@ class TestGeneratedPrograms < Minitest::Test
       when 9 then "#{atom(loops)}.abs"
       when 10 then "(#{one.call} & #{pick([1, 3, 7, 15])})"
       when 11 then "(pt.#{pick(%w[x y])} += #{rand(1..3)})"
-      when 12 then pick(["mover.add(#{one.call})", "mover.capped(#{one.call})", "mover.first_over(#{one.call})"])
+      when 12 then pick(["mover.add(#{one.call})", "mover.capped(#{one.call})", "mover.first_over(#{one.call})",
+                         "mover.round_past(#{one.call}.clamp(0, 4))"])
       when 13 then "(#{pick(%w[pt.x pt.y pt2.x pt.sum holder.x])} + mover.push(#{pick(POINTS)}))"
       when 14 then "(#{pick(%w[pt.x pt2.y pt.sum])} - holder.push)"
       else pure ? "mover.n" : "mover.#{pick(%w[n bump])}"
