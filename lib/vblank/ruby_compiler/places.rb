@@ -242,21 +242,35 @@ module VBlank
       # game made. Public for a once (Once), which looks through what it made for a probe.
       def parts_of(object) = parts(object)
 
-      # Every object setup's locals reach, with what each holds (#parts), for #changed_part: what a
-      # once is held to.
-      def parts_snapshot
+      # Every object setup's locals reach, with what each holds (#parts), for #changed_part and
+      # #put_back: what a once is held to. A String holds its text. A number, a Symbol, nil, true
+      # and false hold nothing and can never change, so they are not kept. Refused at +place+ past
+      # MOST_OBJECTS_KEPT, since a change past it would be neither seen nor put back.
+      def parts_snapshot(place)
         objects = {}.compare_by_identity
         queue = @roots.flat_map { |root| root.local_variables.map { |name| [root.local_variable_get(name), [name]] } }
         queue.concat(@made)
-        until queue.empty? || objects.size > MOST_OBJECTS_SEARCHED
+        until queue.empty?
           object, path = queue.shift
-          next if objects.key?(object)
+          next if UNCHANGING.any? { |kind| kind === object } || objects.key?(object) # rubocop:disable Style/CaseEquality -- any value, a Probe too
 
-          held = parts(object)
+          refuse_too_many_kept!(place) if objects.size >= MOST_OBJECTS_KEPT
+          held = object.is_a?(String) ? [[:text, object.dup]] : parts(object)
           objects[object] = [path, held]
-          held.each { |step, part| queue << [part, [*path, step]] }
+          held.each { |step, part| queue << [part, [*path, step]] } unless object.is_a?(String)
         end
         objects
+      end
+
+      # The values that hold nothing and never change.
+      UNCHANGING = [Numeric, Symbol, NilClass, TrueClass, FalseClass].freeze
+
+      # How many objects setup's locals may reach where a once runs while building: each is kept as
+      # it was, to see what the once changed and put it back.
+      MOST_OBJECTS_KEPT = 200_000
+
+      def refuse_too_many_kept!(place)
+        raise Refused.not_built_yet(place, "A `once` where setup's parts are more than #{MOST_OBJECTS_KEPT} objects")
       end
 
       # The path (#path_to) of an object in +snapshot+ (#parts_snapshot) that holds something else
@@ -287,6 +301,8 @@ module VBlank
 
       # Does +object+ hold +held+ (#parts), each part the same object?
       def holds?(object, held)
+        return object == held.first.last if object.is_a?(String)
+
         now = parts(object)
         now.size == held.size && now.zip(held).all? { |(step, part), (was_step, was)| step == was_step && part.equal?(was) }
       end
@@ -294,6 +310,7 @@ module VBlank
       # +object+ given its parts +held+ (#parts) again, as Ruby would set each.
       def put_parts_back(object, held)
         case object
+        when String then object.replace(held.first.last)
         when Struct then held.each { |member, part| object[member] = part }
         when Array then object.replace(held.map(&:last))
         when Hash then object.replace(held.to_h)

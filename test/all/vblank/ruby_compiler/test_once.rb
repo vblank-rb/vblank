@@ -262,6 +262,30 @@ class TestOnce < Minitest::Test
     end
   end
 
+  # Ruby gives 2 for m on the first pass: the text changes on that pass, after m reads it. A once
+  # that changes a String setup made is made as the game plays, and changing text as the game plays
+  # is not built yet.
+  def test_a_once_that_changes_text_setup_made_is_refused_for_now
+    refused("m = title.size, then once { title << '!' }", /`<<` on String/, on: :compiled) do
+      title = +"hi"
+      m = 0
+      game_loop do
+        m = title.size
+        once { title << "!" }
+      end
+    end
+  end
+
+  def test_a_once_where_setup_holds_more_parts_than_it_can_keep_is_refused_for_now
+    refused("once beside 200,001 parts", /more than 200000 objects/, on: :compiled) do
+      many = Array.new(200_001) { CompiledCounter.new }
+      m = 0
+      game_loop do
+        m = once { many.size }
+      end
+    end
+  end
+
   def test_a_once_that_changes_a_part_setup_made_changes_it_on_the_first_pass
     agrees("m = c.count, then once { c.bump }", reads: %i[m k], passes: 3, on: COMPILER) do
       c = CompiledCounter.new
