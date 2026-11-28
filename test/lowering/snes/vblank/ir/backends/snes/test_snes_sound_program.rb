@@ -306,6 +306,22 @@ class TestSNESSoundProgram < Minitest::Test
     assert_equal [1, 2], shapes.map { |entry| entry[1] }.uniq.sort, "both square voices"
   end
 
+# Square notes that fade out and swell in by themselves (DSPWrites.note_envelope): a part that
+# fades every note, notes of their own that hold, fade faster or swell, a second square that
+# swells, drum hits with fades of their own, and an effect whose note fades over the song and
+# gives its voice back. The log, each note's fade in its [:voice ...] entry, and the envelope
+# registers after every pass are the interpreter's.
+def test_notes_fading_and_swelling_agree_with_the_interpreter
+  program = fading_band.program(console: :snes)
+  assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+
+  run = SNES::CheckedRun.new.run(program, frames: 150)
+
+  fades = run.audio.select { |entry| entry.first == :voice && entry[3].positive? }.filter_map { |entry| entry[5] }
+  assert_includes fades.map(&:direction), :up, "a note swells"
+  assert_includes fades.map(&:direction), :down, "a note fades"
+end
+
   # A note wobbling through a pass of about 30 frames: it moves on the frames the interpreter's
   # wobble moves it, a wake at each blank inside the pass.
   def test_a_note_wobbles_on_through_a_pass_thirty_frames_long
@@ -423,6 +439,47 @@ class TestSNESSoundProgram < Minitest::Test
       end
     end
   end
+
+# #test_notes_fading_and_swelling_agree_with_the_interpreter's game: a lead fading every note
+# with notes that hold, fade fast and swell among them and a rest, a bass that swells, a drum
+# whose hits fade by their own, and :pluck, an effect whose note fades, asked on passes 20 and 70.
+def fading_band
+  score = VBlank::Audio::Score
+  pluck = score.new(tempo: 150, parts: [score::Part.new(decay: :fast, notes: [score::Note.new(at: 0, key: :A5)])], length: 20)
+  VBlank.game("FADES", consoles: %i[gba snes]) do
+    enable_sound
+    song :band do
+      tempo 150
+      voice :lead do |v|
+        v.decay :slow
+        v.note :C5, :eighth
+        v.note :E5, :eighth, decay: :none
+        v.rest :eighth
+        v.note :G5, :eighth, decay: :fast, volume: 9
+        v.note :C6, :quarter, swell: :medium
+        v.note :G5, :quarter
+      end
+      voice :bass do |v|
+        v.swell :slow
+        v.volume 10
+        v.note :A3, :half
+        v.note :E3, :half, swell: 2
+      end
+      voice :drum, plays: :noise do |v|
+        v.note :C2, :quarter
+        v.note :A5, :quarter, decay: :slow
+        v.note :C6, :half, decay: 2
+      end
+    end
+    sfx = sound_effects :sfx, { pluck: pluck }
+    pass = var :pass, 0
+    game_loop do
+      pass += 1
+      play_song :band
+      sfx.play :pluck if pass == 20 || pass == 70
+    end
+  end
+end
 
   # #test_wobbling_notes_agree_with_the_interpreter's game: a lead whose vibrato carries, a bass
   # whose notes wobble after a wait with one note held still and a rest, a wave part that wobbles,

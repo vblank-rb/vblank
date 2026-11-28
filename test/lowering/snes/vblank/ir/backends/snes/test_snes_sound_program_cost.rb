@@ -428,6 +428,31 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
+  # A square note that swells in writes its volume and gain apart from a plain note's, and every
+  # square or wave note looks at its envelope as it is written (EffectWakeCost::KEY_WRITE_FADE,
+  # KEY_WRITE_FADE_LOOKED); a square part's stream says each note's envelope, read ahead
+  # (READ_AHEAD_FADE). A song of two notes a part, its square notes swelling and fading by turns,
+  # against the same song held: what the voices written and the read-ahead take more, timed in bsnes
+  # by the phase marks, is within those terms, and the key-on within the sum. Two squares, and
+  # every voice.
+  def test_a_note_fading_or_swelling_costs_at_most_its_terms
+    cost = SNES::EffectWakeCost
+    held_or_faded = [false, true]
+    { [nil, nil] => [2 * cost::KEY_WRITE_FADE, 2 * cost::READ_AHEAD_FADE],
+      EVERY_VOICE => [(2 * cost::KEY_WRITE_FADE) + cost::KEY_WRITE_FADE_LOOKED, 2 * cost::READ_AHEAD_FADE] }.each do |kinds, (written, read)|
+      measured = held_or_faded.map do |fades|
+        wakes = wake_phases(switching_songs(kinds, {}, fades: fades, notes: 2), frames: 130)
+        [wakes.map { |wake| wake[:voices_written] - wake[:looks_done] }.max, wakes.map { |wake| wake[:wake_ended] - wake[:reading_ahead] }.max]
+      end
+      more = measured.transpose.map { |plain, faded| (faded - plain) * cost::CYCLES_A_SAMPLE }
+      assert_operator more[0], :<=, written, "#{kinds.inspect}: the voices written, in cycles, against the fade's terms"
+      assert_operator more[1], :<=, read, "#{kinds.inspect}: the read-ahead, in cycles, against the fade's term"
+      game = switching_songs(kinds, {}, fades: true, notes: 2)
+      bound = cost.from_program(game.program(console: :snes)).key_on / cost::CYCLES_A_SAMPLE.to_f
+      assert_operator wake_key_ons(game, frames: 130).map { |keyed| keyed.map(&:first).max }.max, :<=, bound, "#{kinds.inspect}: bsnes's latest key-on against the sum's"
+    end
+  end
+
   # A game with no effects works out its voices first too (SoundProgram, "Voices first"), so the
   # same sum holds it: a song of two notes a part, which turns back to its start every other note,
   # switched every thirty passes, with and without the music volume, some or all of its parts'
@@ -602,10 +627,12 @@ class TestSNESSoundProgramCost < Minitest::Test
   # +steps+ may instead list the parts, by their places, that do. Where +apart+, the second song's
   # parts are the first's in the other order, an eighth long and at a volume of their own, so each
   # byte of its opening differs from the first's, a switch's dearest (SoundProgram#opening_bytes);
-  # and where +holds+, the song is held ten passes after each switch and let go ten passes later.
-  def switching_songs(kinds, effects, levels: false, notes: 32, steps: false, apart: false, holds: false)
+  # and where +holds+, the song is held ten passes after each switch and let go ten passes later;
+  # and where +fades+, its square notes swell in and fade out by turns, an envelope byte each.
+  def switching_songs(kinds, effects, levels: false, notes: 32, steps: false, apart: false, holds: false, fades: false)
     wobble = { depth: 15, speed: 1, after: 0 }
     stepped = steps == true ? kinds.each_index.to_a : Array(steps)
+    faded = ->(plays, i) { plays.nil? && fades ? (i.even? ? { swell: :fast } : { decay: :fast }) : {} }
     VBlank.game("SWITCHES", consoles: %i[gba snes]) do
       enable_sound
       other = apart ? [kinds.reverse, :eighth, 9] : [kinds, :sixteenth, nil]
@@ -616,7 +643,7 @@ class TestSNESSoundProgramCost < Minitest::Test
             stepping = { nil => { vibrato: wobble, duty: %i[eighth half] }, sine: { vibrato: wobble } }.fetch(plays, {})
             voice(:"part#{n}", plays: plays) do
               volume loudness if loudness
-              notes.times { |i| note(keys[i % 2], length, **(stepped.include?(n) ? stepping : {})) }
+              notes.times { |i| note(keys[i % 2], length, **(stepped.include?(n) ? stepping : {}), **faded.call(plays, i)) }
             end
           end
         end

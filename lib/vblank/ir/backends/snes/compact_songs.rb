@@ -61,6 +61,18 @@ module VBlank
         # [the shape's number of each, the first with SHAPE_STEPS], what DSPWrites.shape writes and
         # what the log names; noughts where it holds one shape.
         #
+        # ### Fades
+        #
+        # A note that fades out or swells in by itself (IR::Tunes.said_fade) is the sound chip's own
+        # counting, as it is the Advance's voice's (Audio::NoteFade), so it costs the program nothing
+        # after the key-on: only the note's envelope differs (DSPWrites.note_envelope). A square part
+        # with such a note says each note's envelope as a noise part says its fade, [ENVELOPE][byte]
+        # where it differs from the note's before: nought for a note held at a fixed gain, the
+        # sustain's fade (ADSR2, with DSPWrites::SUSTAIN_AT_TOP's bit 5) for one that fades out, and
+        # the rising gain (GAIN, DSPWrites::GAIN_RISES, bit 5 clear) for one that swells in, which
+        # starts at the bottom of the envelope with the voice's volume at the top. The row carries the
+        # fade as said, for the log.
+        #
         # ### Scripts
         #
         # A sound effect plays once from its first frame, the same every time, so every frame it plays
@@ -110,17 +122,26 @@ module VBlank
           # part's ADSR2, nil for any other.
           #
           # +vibrato+ is the note's vibrato as said (nil for none), +wobble+ its pitch registers
-          # [raised, lowered] where it moves, and +duty+ a square note's shape as said. The row carries
-          # them where it said either.
-          EventSound = Data.define(:pitch, :source, :level, :sides, :frequency, :envelope, :vibrato, :wobble, :duty) do
-            def initialize(pitch:, source:, level:, sides: nil, frequency: nil, envelope: nil, vibrato: nil, wobble: nil, duty: nil) = super
-            def row = vibrato || duty ? [pitch, source, frequency, vibrato, wobble, duty] : [pitch, source, frequency]
+          # [raised, lowered] where it moves, +duty+ a square note's shape as said, and +fade+ its fade
+          # as said (### Fades, below). The row carries what it said of them.
+          EventSound = Data.define(:pitch, :source, :level, :sides, :frequency, :envelope, :vibrato, :wobble, :duty, :fade) do
+            def initialize(pitch:, source:, level:, sides: nil, frequency: nil, envelope: nil, vibrato: nil, wobble: nil, duty: nil,
+                           fade: nil) = super
+
+            def row
+              said = [pitch, source, frequency, vibrato, wobble, duty, fade]
+              said.pop while said.size > 3 && said.last.nil?
+              said
+            end
           end
 
           # A row's wobble's bytes, and the flags its last byte keeps beside the steps below.
           WOBBLE_BYTES = 8
           WOBBLE_MOVES = 0x80
           WOBBLE_CARRIES = 0x40
+
+          # The bit of a square note's envelope byte set for a fade out, clear for a swell (### Fades).
+          ENVELOPE_FADES = 0x20
 
           # A row's shape's bytes, and the flag its first shape's number keeps.
           SHAPE_BYTES = 8
@@ -234,13 +255,14 @@ module VBlank
             return EventSound.new(pitch: nil, source: nil, level: level, envelope: envelope) unless frequency.positive?
 
             clock = DSPWrites.noise_clock(frequency)
+            fade = IR::Tunes.said_fade(part, event)
             if metallic
               pitch = (clock * DSPWrites::PITCH_ONE / DSPWrites::DSP_RATE.to_f).round.clamp(1, DSPWrites::PITCH_TOP)
-              return EventSound.new(pitch: pitch, source: Samples::METALLIC, level: level, frequency: frequency, envelope: envelope)
+              return EventSound.new(pitch: pitch, source: Samples::METALLIC, level: level, frequency: frequency, envelope: envelope, fade: fade)
             end
 
             EventSound.new(pitch: GENERATOR_ROW | DSPWrites.noise_rate(clock), source: Samples.source(:half, Samples::LONG_WAVE),
-                           level: level, frequency: frequency, envelope: envelope)
+                           level: level, frequency: frequency, envelope: envelope, fade: fade)
           end
 
           # The channel each part of song +number+ (from 1) plays on, in the song's order.
@@ -256,8 +278,26 @@ module VBlank
 
             wave = DSPWrites.wave_for(frequency)
             duty = IR::Tunes.said_duty(part, event)
+            fade = IR::Tunes.said_fade(part, event)
+            envelope = square_envelope(fade, event[3] || part.volume) if square_fades?(part)
             EventSound.new(pitch: DSPWrites.pitch_for(frequency, wave), source: Samples.source(duty&.at(0) || part.duty, wave),
-                           level: level, frequency: frequency, duty: duty, **wobble_of(part, event, 1))
+                           level: level, frequency: frequency, duty: duty, fade: fade, envelope: envelope, **wobble_of(part, event, 1))
+          end
+
+          # Whether a square +part+ has a note that changes its own loudness (### Fades, above), so
+          # its notes say their envelope.
+          def self.square_fades?(part)
+            part.events.any? { |event| event[1].positive? && IR::Tunes.said_fade(part, event)&.step&.positive? }
+          end
+
+          # A square note's envelope byte (### Fades, above) for +fade+ at +volume+: nought for a note
+          # that holds, the sustain's fade (ADSR2) for one that fades out, the rising gain (GAIN) for
+          # one that swells in, as DSPWrites.note_envelope writes them.
+          def self.square_envelope(fade, volume)
+            return 0 if fade.nil? || fade.step.zero?
+            return DSPWrites::GAIN_RISES | DSPWrites.swell_rate(fade) if fade.swells?
+
+            DSPWrites::SUSTAIN_AT_TOP | DSPWrites.rate_to_silence(volume, fade.step)
           end
 
           # A note's vibrato and, where it moves, its voice's pitch registers at its steps above and
@@ -269,6 +309,10 @@ module VBlank
             pitch = ->(steps) { DSPWrites.wobble(channel, event[1], steps).map(&:last).then { |low, high| low | (high << 8) } }
             { vibrato: vibrato, wobble: [pitch.call(vibrato.above), pitch.call(-vibrato.below)] }
           end
+
+          # Whether a square part has a note that fades out or swells in (### Fades, above), so the
+          # program writes a square note's envelope from its part.
+          def fades? = @songs.any? { |song| song.voices.any? { |part| IR::Tunes.part_kind(part) == :square && CompactSongs.square_fades?(part) } }
 
           # Whether any note wobbles, so the wobble table is laid out.
           def wobbles? = @rows.keys.any? { |row| row[4] }
@@ -516,6 +560,9 @@ module VBlank
               if index == back_to
                 loop_at = bytes.size
                 last = last.with(level: :unknown, sides: (:unknown if sides))
+                # A square part's envelope at the way back is its last note's, which may not be the
+                # one its first time through had there.
+                last = last.with(envelope: :unknown) if IR::Tunes.part_kind(part) == :square && CompactSongs.square_fades?(part)
               end
               written, last = event_bytes(part, event, last)
               bytes.concat(written)
