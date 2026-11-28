@@ -288,8 +288,9 @@ module VBlank
             # ...and while a wake keys its voices ("Voices first", above), a byte a voice: who holds
             # each as the wake has gone so far, what it does at the end (VOICE_NOTE, VOICE_OFF or
             # nought for nothing), whose event that is (a song part's place, or nought for an
-            # effect's), and its row (a song note's) or the place of its event's voice byte (an effect's); then the
-            # word of effects being looked at, its bits left, and the music volume the wake began at.
+            # effect's), and its row (a song note's) or the place of its event's voice byte (an
+            # effect's); then the word of effects being looked at, its bits left, and the music
+            # volume the wake began at.
             VOICE_HOLDERS = 0x90
             VOICE_DOES = 0x94
             VOICE_FROM = 0x98
@@ -1170,9 +1171,10 @@ module VBlank
             #
             # Built inside ::marking_phases, the program writes a number to a DSP register the chip
             # does not use ($0E, fullsnes "SNES APU DSP Registers") as the wake reaches each of its
-            # phases (PHASES, numbered in the order a wake reaches them), so a test reading the DSP's writes in bsnes times each phase against
-            # its figure in EffectWakeCost. A mark is two instructions, ten cycles, which a phase
-            # measured with them counts too. Built anywhere else the program has none.
+            # phases (PHASES, numbered in the order a wake reaches them), so a test reading the
+            # DSP's writes in bsnes times each phase against its figure in EffectWakeCost. A mark is
+            # two instructions, ten cycles, which a phase measured with them counts too. Built
+            # anywhere else the program has none.
             PHASE_MARK = 0x0E
             PHASES = {
               deciding: 1,          # The mark answered, the asks not yet decided
@@ -1773,8 +1775,7 @@ module VBlank
                 mov :a, direct_x(LEVEL)
                 mov direct(VOLUME_NOW), :a
                 ret
-                label "player_levels"
- # IR::Tunes.scaled_volume of each written volume, a row a level
+                label "player_levels" # IR::Tunes.scaled_volume of each written volume, a row a level
                 (1..full).each { |level| data_bytes((0...CompactSongs::LOUDNESS_STEPS).map { |volume| IR::Tunes.scaled_volume(volume, level) }) }
                 label "player_note_loudness"
                 call "player_written"
@@ -2353,19 +2354,19 @@ module VBlank
             # voice_writes_planned, at the start of the walk ("Voices first", above): what each voice does
             # this wake worked out and written to the chip, before anything else of the wake.
             #
-            # It looks only at the effects with something to do: those asked (asks_free, and those
-            # a decision asked or cut off, effect_asked_bits and effect_cut_bits) and those whose next
+            # It looks only at the effects with something to do: those asked (asks_free, and those a
+            # decision asked or cut off, effect_asked_bits and effect_cut_bits) and those whose next
             # step or end is due (effect_due_bits, marked by the wake before). Each is taken as the
-            # walk will take it, highest rank first with the song's parts in their place: cut off, it
-            # lets go of the voices it holds; asked, its script's first step; otherwise its next step,
-            # or its end. Each event takes its voice where the walk's player_claim would
+            # walk will take it, highest rank first with the song's parts in their place: cut off,
+            # it lets go of the voices it holds; asked, its script's first step; otherwise its next
+            # step, or its end. Each event takes its voice where the walk's player_claim would
             # (voices_step and voices_song_part, on a copy of the holders). Once every voice
             # something can change this wake (VOICES_OPEN) is held above the rank reached, nothing
-            # after can take one, and the looking stops. What the walk will hear last on each voice is then known,
-            # and written: a note's registers and key-on (player_note_dsp), or a key-off. The walk
-            # keeps the state and the log, and writes none of it again. So how long a key-on waits is
-            # the voices' work and the effects ranked above their holders, never how many effects the
-            # game has.
+            # after can take one, and the looking stops. What the walk will hear last on each voice
+            # is then known, and written: a note's registers and key-on (player_note_dsp), or a
+            # key-off. The walk keeps the state and the log, and writes none of it again. So how
+            # long a key-on waits is the voices' work and the effects ranked above their holders,
+            # never how many effects the game has.
             #
             # A song part due has had the commands before its event read at the end of the wake before
             # (voices_songs: its level, its noise fade, its pan, its way back), which the walk would
@@ -2708,12 +2709,12 @@ module VBlank
                   # (effect_keyed), as one of them may take its voice; a note that takes one holds it
                   # above every effect after, so it leaves VOICES_UNSETTLED.
                   label "voices_step"
+                  mov :x, imm(0) # the count, read through X as Y holds the effect
+                  mov :a, direct_x_ind(SCRIPT_AT)
+                  beq "voices_effect_done" # a step with no events: the walk has nothing to play
+                  mov direct(EVENTS_LEFT), :a
                   mov :a, imm(1)
                   mov abs_y("effect_keyed"), :a
-                  mov :y, imm(0)
-                  mov :a, direct_ind_y(SCRIPT_AT)
-                  beq "voices_effect_done"
-                  mov direct(EVENTS_LEFT), :a
                   mov :y, imm(2) # past the count and the voices
                   label "voices_step_event"
                   mov :a, direct_ind_y(SCRIPT_AT)
@@ -2731,6 +2732,9 @@ module VBlank
                   mov direct_x(VOICE_HOLDERS), :a
                   mov direct(LAST_KEYED), :x
                   mov :a, abs_x("player_voice_bits")
+                  # TCLR1 clears, in memory, the bits set in A. It takes a whole address, which is
+                  # VOICES_UNSETTLED's here only as the direct page is page 0 (the program never
+                  # sets it elsewhere).
                   tclr1 abs(VOICES_UNSETTLED)
                   mov :a, imm(VOICE_NOTE)
                   bra "voices_step_does"
