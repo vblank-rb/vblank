@@ -197,14 +197,16 @@ module VBlank
             keyed = [(stepped.first || 0) + fewer.first([[effect_voices, effect_songs.size].min - 1, 0].max).sum, matched(steps_looked, own)].min
             released = [releases.max([effect_voices, effect_songs.size].min).sum, matched(releases, own)].min
             rested = resting.sum { |song| KEY_LOOK + (most_events(song) * KEY_LOOK_EVENT) }
-            looks = [looks_at_most(effect_songs, effect_voices), (2 * matched([1] * effect_songs.size, own)) + resting.size].min
+            rests = effect_songs.map { |song| resting.include?(song) }
+            looks = [looks_at_most(effect_songs, effect_voices), (2 * matched([1] * effect_songs.size, own)) + resting.size,
+                     looked_once([1] * effect_songs.size, [1] * effect_songs.size, rests, own)].min
             # An effect is looked at once a wake at most, so no more than the dearest of its looks
             # each, for as many effects as are looked at.
             each_once = effect_songs.map do |song|
               step = KEY_LOOK + (most_events(song) * KEY_LOOK_EVENT)
               [step, KEY_LOOK + KEY_RELEASE + (song.group ? step - KEY_LOOK : 0)].max
             end
-            looked = [keyed + released + rested, each_once.max(looks).sum].min
+            looked = [keyed + released + rested, each_once.max(looks).sum, looked_once(steps_looked, releases, rests, own)].min
             song_write = KEY_WRITE_SONG + (levels ? KEY_WRITE_LEVEL : 0)
             passed = [effect_songs.size, 8 * [words, (2 * effect_voices) + resting.size].min].min
             [KEY_MARK + (words * KEY_TURN),
@@ -240,6 +242,27 @@ module VBlank
                   more = taken | (1 << voice)
                   best[more] = [best.fetch(more, 0), sum + cost].max
                 end
+              end
+            end
+            best.values.max
+          end
+
+          # The most the looks of the voices' work add to, each effect looked at once at most ("What
+          # the voices' work can cost"), in +own+'s order: its step (+steps+) where it keys a voice of
+          # its own that no look before settled, its release (+releases+) where it lets go of a voice
+          # of its own that no other look let go of, or, where it has a rest (+rests+), its step
+          # playing only rests. Worked out over the sets of voices settled and let go of, as there
+          # are only four.
+          def looked_once(steps, releases, rests, own)
+            best = { [0, 0] => 0 }
+            steps.each_index do |effect|
+              best.to_a.each do |(settled, freed), sum|
+                looks = own[effect].flat_map do |voice|
+                  [([settled | (1 << voice), freed, steps[effect]] if settled[voice].zero?),
+                   ([settled, freed | (1 << voice), releases[effect]] if freed[voice].zero?)]
+                end
+                looks << [settled, freed, steps[effect]] if rests[effect]
+                looks.compact.each { |now_settled, now_freed, cost| best[[now_settled, now_freed]] = [best.fetch([now_settled, now_freed], 0), sum + cost].max }
               end
             end
             best.values.max
