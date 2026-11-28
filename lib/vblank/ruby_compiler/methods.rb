@@ -41,6 +41,7 @@ module VBlank
 
         method = method_of(receiver, name) or return NOT_A_PART
         return hidden_method_stop(node, receiver, method) if hidden_from?(node, receiver, method)
+        return comparable_call(node, receiver, method.name, arguments) if method.owner.equal?(Comparable)
         return member_call(node, receiver, method, arguments) if member?(receiver, method)
         return attribute_call(node, receiver, method, arguments) if attribute?(method)
         return NOT_A_PART unless method.source_location
@@ -75,6 +76,36 @@ module VBlank
         hidden = method.owner.private_instance_methods(false).include?(method.name) ? "private" : "protected"
         @builder.stop_here!("#{place(node)}: #{hidden} method '#{method.name}' called for an instance of #{receiver.class} (NoMethodError)")
         nil
+      end
+
+      # The comparisons Comparable gives a part, and the test of `<=>`'s answer each one is.
+      COMPARED = { "<": :<, "<=": :<=, ">": :>, ">=": :>=, "==": :== }.freeze
+
+      # +name+ from Comparable asked of +receiver+, a part with a `<=>` of its own: that `<=>`
+      # walked, and its answer compared with 0, as Comparable does. `between?` is two of them.
+      def comparable_call(node, receiver, name, arguments)
+        order = ->(other) { apply(node, receiver, :<=>, [other], {}) }
+        if (test = COMPARED[name])
+          refuse_argument_count!(node, name, arguments, 1)
+          return true if name == :== && receiver.equal?(arguments.first)
+
+          return compared_order(node, order.call(arguments.first), test, receiver, arguments.first)
+        end
+        refuse_not_built!(node, "`#{name}` from Comparable") unless name == :between?
+
+        refuse_argument_count!(node, name, arguments, 2)
+        low, high = arguments
+        both_tests(truth(compared_order(node, order.call(low), :>=, receiver, low)),
+                   truth(compared_order(node, order.call(high), :<=, receiver, high)))
+      end
+
+      # `<=>`'s answer +found+ tested against 0 by +test+. Where `<=>` gives nil, `==` is false and
+      # any other test is Ruby's ArgumentError, a stop where the line runs.
+      def compared_order(node, found, test, receiver, other)
+        return apply(node, found, test, [0], {}) unless found.nil?
+        return false if test == :==
+
+        @builder.stop_here!("#{place(node)}: comparison of #{receiver.class} with #{other.class} failed (ArgumentError)")
       end
 
       # Is +method+ a Struct's or Data's member, which no tree holds?

@@ -45,6 +45,10 @@ module VBlank
         when :modulo then whole?(receiver, arguments) ? modulo(builder, receiver, arguments.first, place) : NONE
         when :remainder then whole?(receiver, arguments) ? remainder(builder, receiver, arguments.first, place) : NONE
         when :fdiv, :divmod then raise Refused.not_built_yet(place, "`#{name}` on a number the game works out")
+        when :<=> then arguments.size == 1 ? order(receiver, arguments.first) : NONE
+        when :clamp then receiver.is_a?(DSL::Value) ? clamp(builder, receiver, arguments, place) : NONE
+        when :anybits?, :allbits?, :nobits?
+          whole?(receiver, arguments) && receiver.is_a?(DSL::Value) ? bits_test(receiver, name, arguments.first) : NONE
         else NONE
         end
       end
@@ -52,6 +56,54 @@ module VBlank
       # Does +name+ round as the game set rather than as Ruby's own does on known numbers? Only `/`
       # and `%`: `div` and `modulo` are Ruby's floor division whatever the game set, as in Ruby.
       def rounds_toward_zero?(settings, name) = settings.division == :toward_zero && %i[/ %].include?(name)
+
+      # `number.clamp(lo, hi)`, `clamp(lo..hi)`, or a Range of one end (`clamp(..top)`): one held
+      # number, the missing end the farthest a whole number reaches, so the lowering's test of
+      # it never holds. An exclusive Range is Ruby's ArgumentError, a stop where the line runs.
+      def clamp(builder, number, arguments, place)
+        low, high =
+          case arguments
+          in [low, high] then [low, high]
+          in [Range => range] then range_ends(builder, range.begin, range.end, range.exclude_end?, place)
+          in [Walk::PlayedRange => range] then range_ends(builder, range.low, range.high, range.exclusive, place)
+          else raise Refused.not_built_yet(place, "`clamp` given #{arguments.size} arguments")
+          end
+        number.clamp(low.nil? ? IR::Int32::MIN : low, high.nil? ? IR::Int32::MAX : high)
+      end
+
+      # Ruby's `<=>` of two numbers, one or both played: 1, 0 or -1 as a played number. A known
+      # number on the left is the played one's answer turned round.
+      def order(one, other)
+        return nil unless [one, other].all? { |given| given.is_a?(Numeric) || given.is_a?(DSL::Value) }
+        return one.sign_against(other) if one.is_a?(DSL::Value)
+
+        -other.sign_against(one)
+      end
+
+      # The bigger (+name+ :max) or smaller (:min) of two whole numbers, one or both played: the
+      # played one held from the other to the farthest a whole number reaches, one compare.
+      def extreme(one, other, name)
+        return name == :max ? [one, other].max : [one, other].min unless Kinds.played?(one) || Kinds.played?(other)
+
+        number, bound = one.is_a?(DSL::Value) ? [one, other] : [other, one]
+        name == :max ? number.clamp(bound, IR::Int32::MAX) : number.clamp(IR::Int32::MIN, bound)
+      end
+
+      def range_ends(builder, low, high, exclusive, place)
+        builder.stop_here!("#{place}: cannot clamp with an exclusive range (ArgumentError)") if exclusive && !high.nil?
+        [low, high]
+      end
+
+      # A test of +mask+'s bits in +number+, one mask and one compare: `anybits?` any of them set,
+      # `allbits?` every one, `nobits?` none.
+      def bits_test(number, name, mask)
+        kept = number & mask
+        case name
+        when :anybits? then kept != 0 # rubocop:disable Style/NumericPredicate -- the game's test
+        when :allbits? then kept == mask
+        else kept == 0 # rubocop:disable Style/NumericPredicate -- the game's test
+        end
+      end
 
       # Is a played whole number worked out with a fraction? Ruby's answer is a Float, which a
       # place of whole numbers cannot hold, and the handle's own operator refuses it.
