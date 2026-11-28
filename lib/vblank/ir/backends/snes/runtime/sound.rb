@@ -298,7 +298,8 @@ module VBlank
                        scene_sources_from: first_own, strikes: strikes, player: player).assembled.bytes
               end
               program = made.call(songs && SongsAt.new(rows: 0, levels: songs.follows_level?, effects: songs.effects, scripts: songs.scripts_at(0), first_voices: songs.first_voices, started: songs.started_at(0),
-                                                            wobbles: (0 if songs.wobbles?), shapes: (0 if songs.shapes?), openings: songs.openings_at(0)))
+                                                            wobbles: (0 if songs.wobbles?), shapes: (0 if songs.shapes?), openings: songs.openings_at(0),
+                                                            fades: songs.fades?))
               table_at = [TABLE_AT, (DRIVER_AT + program.size + 0xFF) & ~0xFF].max
               padding = Array.new(table_at - DRIVER_AT - program.size, 0)
               unless scenes
@@ -311,7 +312,8 @@ module VBlank
                 placed = made.call(SongsAt.new(rows: songs.rows_at(songs_at), levels: songs.follows_level?,
                                               effects: songs.effects, scripts: songs.scripts_at(songs_at), first_voices: songs.first_voices, started: songs.started_at(songs_at),
                                               wobbles: (songs.wobbles_at(songs_at) if songs.wobbles?),
-                                              shapes: (songs.shapes_at(songs_at) if songs.shapes?), openings: songs.openings_at(songs_at)))
+                                              shapes: (songs.shapes_at(songs_at) if songs.shapes?), openings: songs.openings_at(songs_at),
+                                              fades: songs.fades?))
                 raise ArgumentError, "the sound program changed its length" unless placed.size == program.size
 
                 return Image.new(bytes: placed + padding + table + songs.bytes_at(songs_at), table_at: table_at, scene_area: nil,
@@ -392,7 +394,9 @@ module VBlank
             # voices each one's first step plays on (+first_voices+, CompactSongs#first_voices), and what its
             # first step leaves (+started+, CompactSongs#started_at); and how each song's parts stand
             # as it starts (+openings+, CompactSongs#openings_at).
-            SongsAt = Data.define(:rows, :levels, :effects, :scripts, :first_voices, :started, :wobbles, :shapes, :openings)
+            SongsAt = Data.define(:rows, :levels, :effects, :scripts, :first_voices, :started, :wobbles, :shapes, :openings, :fades) do
+              def initialize(rows:, levels:, effects:, scripts:, first_voices:, started:, wobbles:, shapes:, openings:, fades: false) = super
+            end
 
             # A note told whole. The two chips talk a byte at a time, and a note is nine registers, so
             # a chord of seven is sixty-three turns of the mailbox the game has to wait for, and in a
@@ -504,7 +508,8 @@ module VBlank
               end
               emit_whole_note_commands(spc, chip_envelopes: chip_envelopes, sides: sides, told: told) if whole_notes
               SoundProgram.emit_player(spc, rows_at: player.rows, levels: player.levels, plan: player.effects,
-                                             scripts: player.scripts, first_voices: player.first_voices, started: player.started, wobbles_at: player.wobbles, shapes_at: player.shapes, openings: player.openings) if player
+                                             scripts: player.scripts, first_voices: player.first_voices, started: player.started, wobbles_at: player.wobbles, shapes_at: player.shapes, openings: player.openings,
+                                             fades: player.fades) if player
               emit_scene_load_commands(spc, scene_sources_from, returns: strikes, told: told) if scene_sources_from
               Strikes.emit_routines(spc) if strikes
               spc

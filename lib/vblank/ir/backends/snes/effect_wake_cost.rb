@@ -75,6 +75,7 @@ module VBlank
           STEPS = 1_600      # The voices' wobbles and shapes stepped at the end of a wake, both squares and the wave turning
           READ_AHEAD = 60        # The song's parts due at the next wake read at the end of this one (voices_songs)
           READ_AHEAD_PART = 345  # ...each part, its commands read, at a wake where it turns back to its start: its way back and its event's volume
+          READ_AHEAD_FADE = 37   # ...and in a game whose square notes fade or swell, each square part's envelope read too
 
           KEY_ON_CYCLES = 149 * CYCLES_A_SAMPLE # The design's budget: every key-on within 149 samples of its blank's first word
 
@@ -111,6 +112,8 @@ module VBlank
           KEY_WRITE = 320         # ...each voice an effect plays on, an effect's note's registers and its key-on, or a song's
           KEY_WRITE_SONG = 250    # ...each voice only the song plays on, its note's registers and its key-on
           KEY_WRITE_LEVEL = 110   # ...and in a game that sets the music volume, a song's note at its level
+          KEY_WRITE_FADE = 48     # ...and in a game whose square notes fade or swell, each square voice's note swelling in
+          KEY_WRITE_FADE_LOOKED = 12 # ...and the wave voice's note, its envelope looked at
           # The bound passed over (::passing_over); fiber-local (Thread.current[]), as tests run side by side
           PASSED_OVER = :vblank_snes_effect_bound_passed_over
 
@@ -152,8 +155,9 @@ module VBlank
             tune_places = songs.each_index.reject { |number| effect_names.include?(songs[number].name) }.map { |number| plan.song_places[number] }
             @key_on_parts = key_on_parts_for(plan.effects.zip(effect_songs), tunes.zip(tune_places), [words, free_words], groups, [song_parts, levels, steps],
                                              voices, effect_voices)
+            @key_on_parts[-1] += fade_write_cycles(songs) if fades?(songs)
             @wake_parts = [key_on, song_parts.zero? ? 0 : SWITCH_LOGGED, walk_cycles(effect_songs, voices, effect_voices) + SONG + (song_parts * SONG_PART),
-                           steps ? STEPS : 0, READ_AHEAD + (song_parts * READ_AHEAD_PART)]
+                           steps ? STEPS : 0, READ_AHEAD + (song_parts * READ_AHEAD_PART) + (fades?(songs) ? square_parts(tunes) * READ_AHEAD_FADE : 0)]
           end
 
           # The dearest wake's cycles, in the order the wake comes to them: the key-on's (to every
@@ -337,6 +341,20 @@ module VBlank
             squares = kinds.map { |parts| parts.count(:square) }.max || 0
             [squares, 2].min + (kinds.flatten.include?(:wave) ? 1 : 0) + (kinds.flatten.include?(:noise) ? 1 : 0)
           end
+
+          # Whether a square note of +songs+ fades out or swells in (CompactSongs, "Fades"), so every
+          # square or wave note looks at its envelope as it is written, and a square part's stream says it.
+          def fades?(songs) = songs.any? { |song| song.voices.any? { |part| IR::Tunes.part_kind(part) == :square && CompactSongs.square_fades?(part) } }
+
+          # What looking at a note's envelope adds to the voices written (KEY_WRITE_FADE): a swell on
+          # each square voice +songs+ play on, and the look on the wave voice.
+          def fade_write_cycles(songs)
+            kinds = songs.flat_map { |song| song.voices.map { |part| IR::Tunes.part_kind(part) } }
+            (square_parts(songs) * KEY_WRITE_FADE) + (kinds.include?(:wave) ? KEY_WRITE_FADE_LOOKED : 0)
+          end
+
+          # The most square voices one of +songs+ plays on.
+          def square_parts(songs) = [songs.map { |song| IR::Tunes.parts_on(song, :square) }.max || 0, 2].min
 
           # The most events +song+ has on one frame.
           def most_events(song) = song.voices.flat_map { |part| part.events.map(&:first) }.tally.values.max || 0

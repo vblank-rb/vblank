@@ -824,14 +824,15 @@ module VBlank
             # are (CompactSongs#wobbles_at, #shapes_at), the notes that wobble and that step their
             # shapes (#emit_wobbles, #emit_shapes). Below, +steps+ is whether either is played: a
             # voice stepped at the end of every wake.
-            def emit_player(spc, rows_at:, plan:, levels: false, scripts: [], first_voices: [], started: [], wobbles_at: nil, shapes_at: nil, openings: [])
+            def emit_player(spc, rows_at:, plan:, levels: false, scripts: [], first_voices: [], started: [], wobbles_at: nil, shapes_at: nil, openings: [],
+                            fades: false)
               ports = Sound::PORTS
               effected = !plan.effects.empty?
               steps = !(wobbles_at.nil? && shapes_at.nil?)
               emit_wake(spc, ports, levels, effected)
               opened = opening_bytes(openings, levels)
               emit_switch(spc, opened, steps)
-              emit_part_walk(spc, rows_at, levels, plan, steps)
+              emit_part_walk(spc, rows_at, levels, plan, steps, fades)
               emit_log_routine(spc)
               emit_level_routines(spc) if levels
               emit_voice_steps(spc, wobbles_at, shapes_at) if steps
@@ -1050,13 +1051,13 @@ module VBlank
               spc.data_bytes(openings.map { |parts| parts.reject { |part| part.event.nil? }.sum { |part| 1 << (part.channel - 1) } })
             end
 
-            def emit_part_walk(spc, rows_at, levels, plan, steps)
+            def emit_part_walk(spc, rows_at, levels, plan, steps, fades)
               emit_ranked_walk(spc, plan, steps)
               spc.label("song_frame")
               emit_song_frame(spc, levels, "song_frame_end")
               spc.label("song_frame_end")
               spc.ret
-              emit_part(spc, rows_at, levels, steps)
+              emit_part(spc, rows_at, levels, steps, fades)
               emit_noise_note(spc, levels)
               emit_reads(spc)
             end
@@ -1294,7 +1295,7 @@ module VBlank
             #
             # With +plan+ the event takes its voice first (player_claim), and plays nothing where it may
             # not; and an effect's note is played at its own volume, never the music's.
-            def emit_part(spc, rows_at, levels, steps)
+            def emit_part(spc, rows_at, levels, steps, fades)
               compact = CompactSongs
               dsp = DSPWrites
               spc.instance_eval do
@@ -1424,7 +1425,7 @@ module VBlank
                 end
                 label "player_note_dsp" # for voice_writes_planned: the note's writes to the chip, X and ROW as above
                 SoundProgram.emit_note_loudness(self, rows_at, levels, kept: true)
-                SoundProgram.emit_note_writes(self, levels)
+                SoundProgram.emit_note_writes(self, levels, fades)
                 ret
                 label "player_wait"
                 call "player_read_wait"
@@ -1486,7 +1487,8 @@ module VBlank
 
             # A note's writes to the chip, X a part's place and WORK its row's place (#emit_note_loudness):
             # the voice's registers, as DSPWrites.song_note, .wave and .noise write them, and its key-on.
-            def emit_note_writes(spc, levels)
+            # With +fades+, a square note's envelope is its part's (CompactSongs, "Fades").
+            def emit_note_writes(spc, levels, fades)
               dsp = DSPWrites
               spc.instance_eval do
                 mov :a, direct_x(VOICE)
@@ -1515,10 +1517,36 @@ module VBlank
                 inc direct(Sound::DSP_ADDRESS)
                 mov direct(Sound::DSP_DATA), :a
                 inc direct(Sound::DSP_ADDRESS)
+                if fades # a note with an envelope of its own (CompactSongs, "Fades")
+                  mov :a, direct_x(ENVELOPE_SET)
+                  bne "player_tone_fades"
+                end
                 mov direct(Sound::DSP_DATA), imm(dsp::ADSR_OFF)
                 inc direct(Sound::DSP_ADDRESS)
                 inc direct(Sound::DSP_ADDRESS)
                 mov direct(Sound::DSP_DATA), imm(dsp::FIXED_TOP)
+                if fades
+                  bra "player_key_on"
+                  label "player_tone_fades"
+                  mov direct(BITS), :a
+                  and_ :a, imm(CompactSongs::ENVELOPE_FADES)
+                  beq "player_tone_swells"
+                  mov direct(Sound::DSP_DATA), imm(dsp::ATTACK) # fading out: the sustain's fade, and no gain
+                  inc direct(Sound::DSP_ADDRESS)
+                  mov direct(Sound::DSP_DATA), direct(BITS)
+                  bra "player_key_on"
+                  label "player_tone_swells" # swelling in: the gain rising, and the volume at the top
+                  mov direct(Sound::DSP_DATA), imm(dsp::ADSR_OFF)
+                  inc direct(Sound::DSP_ADDRESS)
+                  inc direct(Sound::DSP_ADDRESS)
+                  mov direct(Sound::DSP_DATA), direct(BITS)
+                  mov :a, direct_x(VOICE)
+                  xcn :a
+                  mov direct(Sound::DSP_ADDRESS), :a
+                  mov direct(Sound::DSP_DATA), imm(dsp.swell_top(0))
+                  inc direct(Sound::DSP_ADDRESS)
+                  mov direct(Sound::DSP_DATA), imm(dsp.swell_top(0))
+                end
                 label "player_key_on"
                 mov :y, direct_x(VOICE) # key-off's bit cleared, then key-on (DSPWrites.key_on)
                 mov :a, abs_y("player_voice_bits")
