@@ -22,9 +22,10 @@ module VBlank
           # (from 1, IR::Tunes.declared_songs), its rank's +place+, its +group+ (from 1, nought for
           # none), its priority's place (+priority+), how long it lasts (+total_frames+), the channel
           # of each part (Reference::Player#console_channel), and where its record is, counted from the
-          # first effect's.
+          # first effect's; and whether it is +quiet+, nothing left to walk after its first frame
+          # (CompactSongs, "Starts").
           Effect = Data.define(:name, :declared, :song_number, :place, :group, :priority, :total_frames, :channels,
-                               :record_at)
+                               :record_at, :quiet)
 
           # +effects+ in rank order, highest first; +song_places+ each declared song's rank place, in
           # the songs' order; and +lists+ each effect list's first effect (in the order declared) and
@@ -42,8 +43,8 @@ module VBlank
 
           # +songs+ are every declared song (IR::Tunes.declared_songs) and +lists+ the game's
           # sound_effect_list nodes, once each; +channels_of+ gives the channels of song number n's
-          # parts (CompactSongs#channels).
-          def initialize(songs, lists, channels_of: nil)
+          # parts (CompactSongs#channels), and +quiet_of+ whether it is quiet.
+          def initialize(songs, lists, channels_of: nil, quiet_of: nil)
             names = lists.flat_map(&:effects)
             number = songs.each_with_index.to_h { |song, index| [song.name, index + 1] }
             effect_songs = names.map { |name| songs.fetch(number.fetch(name) - 1) }
@@ -64,7 +65,8 @@ module VBlank
               channels = channels_of ? channels_of.call(number.fetch(name)) : []
               Effect.new(name: name, declared: declared, song_number: number.fetch(name), place: ranks.index(rank),
                          group: song.group ? groups.index(song.group) + 1 : 0, priority: priorities.index(song.priority || 0),
-                         total_frames: song.total_frames, channels: channels, record_at: record).tap do
+                         total_frames: song.total_frames, channels: channels, record_at: record,
+                         quiet: quiet_of ? quiet_of.call(number.fetch(name)) : false).tap do
                 record += program::EFFECT_HEAD + (song.voices.size * program::EFFECT_PART_BYTES)
               end
             end

@@ -180,6 +180,7 @@ module VBlank
             LOG_WHAT = 0x22
             LOG_ROW = 0x23
             LOG_LEVEL = 0x24
+            START_READ = 0x25 # Where an effect's start reads its block next, as an index
             LOG_PLACE = 0x26
             BITS = 0x28
             SONG_VOICES = 0x29 # The voices the song playing's parts play on, a bit each
@@ -194,6 +195,7 @@ module VBlank
             ASKED_LEVEL = 0x2F
             VOLUME_NOW = 0x30
             SOURCE_NOW = 0x31
+            START_AT = 0x32 # The start block of the effect being started or copied (CompactSongs, "Starts")
             # Each part's place: where its stream reads next, the frames before its next event, its
             # volume register's level, its voice, whether it has stopped, and a noise part's ADSR2;
             # in a game that sets the music volume, the written volume of the note it holds (nought
@@ -255,13 +257,24 @@ module VBlank
             GROUP_LAST = EFFECT_WORK + (SONG_PARTS * EFFECT_PART_BYTES)
             GROUPS = 0xF0 - GROUP_LAST
             # An effect's record, in the sound unit's memory beside the songs (CompactSongs, EffectPlan):
-            # its state and its frame, then a place for each part.
-            EFFECT_STATE = 0
-            EFFECT_FRAME = 1
-            EFFECT_HEAD = 3
+            # its frame, then a place for each part. Its state is a byte of its own in effect_states,
+            # by its number in rank order, so a wake passes over an effect with nothing to do in a
+            # few cycles and a decision sets a bit without finding the record: asked, sounding, cut
+            # off, and fresh, an effect started whose parts are still as its start left them, in its
+            # start block (CompactSongs, "Starts"), and not yet copied into its record.
+            EFFECT_FRAME = 0
+            EFFECT_HEAD = 2
             STATE_ASKED = 0x01
             STATE_RUNNING = 0x02
             STATE_STOPPING = 0x04
+            STATE_FRESH = 0x08
+            # ...and quiet: nothing left to walk after its first frame (EffectPlan::Effect#quiet), so it
+            # only waits out its frames, counted down in effect_left.
+            STATE_QUIET = 0x10
+            # A start block's event kinds, and its bytes for each part's event (CompactSongs, "Starts").
+            START_NOTE = 0x01 # Its low bit is SOUNDS for the event
+            START_REST = 0x80
+            START_EVENT_BYTES = 6
             # The most effects, numbered in a byte with one for who the log's entries are of.
             MOST_EFFECTS = 0xFE
 
@@ -735,7 +748,7 @@ module VBlank
             # (CompactSongs#wobbles_at, #shapes_at), the notes that wobble and that step their shapes
             # (#emit_wobbles, #emit_shapes). Below, +steps+ is whether either is played: a voice
             # stepped at the end of every wake.
-            def emit_player(spc, songs_at:, rows_at:, levels: false, effects: nil, store: 0, wobbles_at: nil, shapes_at: nil)
+            def emit_player(spc, songs_at:, rows_at:, levels: false, effects: nil, store: 0, starts: 0, wobbles_at: nil, shapes_at: nil)
               ports = Sound::PORTS
               plan = effects unless effects.nil? || effects.effects.empty?
               steps = !(wobbles_at.nil? && shapes_at.nil?)
@@ -748,9 +761,9 @@ module VBlank
               if plan
                 emit_effect_bits_taken(spc, ports, plan)
                 emit_effect_bits_decided(spc)
-                emit_effect_frame(spc, songs_at, levels, steps)
+                emit_effect_frame(spc, steps)
                 emit_claims(spc, levels)
-                emit_effect_tables(spc, plan, store)
+                emit_effect_tables(spc, plan, store, starts)
               end
               spc.label("player_voice_bits")
               spc.data_bytes((0...8).map { |voice| 1 << voice })
@@ -950,7 +963,23 @@ module VBlank
                 mov :a, direct(EFFECT)
                 cmp :a, imm(count)
                 beq "frame_effects_done"
-                call "effect_select"
+                mov :y, :a # an effect not asked for, sounding or cut off has nothing to do
+                mov :a, abs_y("effect_states")
+                beq "frame_effect_idle"
+                cmp :a, imm(STATE_RUNNING | STATE_QUIET) # one that only waits out its frames counts one
+                bne "frame_effect_walked"
+                mov :a, abs_y("effect_left_low")
+                bne "frame_effect_waited"
+                mov :a, abs_y("effect_left_high")
+                beq "frame_effect_walked" # its end, walked as any other
+                dec :a
+                mov abs_y("effect_left_high"), :a
+                mov :a, imm(0)
+                label "frame_effect_waited"
+                dec :a
+                mov abs_y("effect_left_low"), :a
+                bra "frame_effect_idle"
+                label "frame_effect_walked"
                 mov :a, direct(SONG_DONE)
                 bne "frame_effect_now"
                 mov :a, abs_y("player_effect_places")
@@ -961,10 +990,19 @@ module VBlank
                 call "song_frame"
                 mov direct(SONG_DONE), imm(1)
                 label "frame_effect_now"
-                mov :y, imm(EFFECT_STATE) # an effect not asked for, sounding or cut off has nothing to do
-                mov :a, direct_ind_y(EFFECT_AT)
-                beq "frame_effect_idle"
-                mov :y, direct(EFFECT)
+                mov :y, direct(EFFECT) # a quiet one asked, and nothing else, starts at once
+                mov :a, abs_y("effect_states")
+                cmp :a, imm(STATE_ASKED)
+                bne "frame_effect_full"
+                mov :a, abs_y("player_effect_quiet")
+                beq "frame_effect_full"
+                mov :a, abs_y("player_effect_places")
+                mov direct(RANK), :a
+                call "effect_start_quiet"
+                bra "frame_effect_idle"
+                label "frame_effect_full"
+                mov :a, direct(EFFECT)
+                call "effect_select"
                 call "effect_frame"
                 label "frame_effect_idle"
                 inc direct(EFFECT)
@@ -1106,13 +1144,35 @@ module VBlank
                 label "player_not_stop"
                 cmp :a, imm(compact::REST)
                 bne "player_note"
+                call "player_rest_sounded"
+                jmp "player_wait"
+                label "player_note"
+                mov direct(ROW), :a
+                mov direct(ROW + 1), imm(0)
+                cmp :a, imm(compact::LONG_ROW)
+                bne "player_row"
+                call "player_read"
+                clrc
+                adc :a, imm(compact::ROW_LIMIT)
+                mov direct(ROW), :a
+                mov :a, imm(0)
+                adc :a, imm(0)
+                mov direct(ROW + 1), :a
+                label "player_row"
+                call "player_note_sounded"
+                jmp "player_wait"
+
+                # player_rest_sounded and player_note_sounded, X a part's place (and for a note, ROW its
+                # row): the event heard, its voice taken first where there are effects, and logged. An
+                # effect's start (effect_start) calls them for its first frame's events. X is kept.
+                label "player_rest_sounded"
                 if plan
                   mov direct(SOUNDS), imm(0)
                   call "player_claim"
-                  bcc "player_rest_claimed"
-                  jmp "player_wait"
-                  label "player_rest_claimed"
+                  bcc "player_rest_heard"
+                  ret
                 end
+                label "player_rest_heard"
                 if steps # and holds it still
                   mov :y, direct_x(VOICE)
                   call "player_voice_stop"
@@ -1148,21 +1208,16 @@ module VBlank
                 mov :a, direct(PART)
                 or_ :a, imm(RESTED)
                 mov :y, imm(0)
-                call "player_log"
-                jmp "player_wait"
-                label "player_note"
-                mov direct(ROW), :a
-                mov direct(ROW + 1), imm(0)
-                cmp :a, imm(compact::LONG_ROW)
-                bne "player_row"
-                call "player_read"
-                clrc
-                adc :a, imm(compact::ROW_LIMIT)
-                mov direct(ROW), :a
-                mov :a, imm(0)
-                adc :a, imm(0)
-                mov direct(ROW + 1), :a
-                label "player_row"
+                jmp "player_log" # it returns from there
+
+                label "player_note_sounded"
+                if plan
+                  mov direct(SOUNDS), imm(1)
+                  call "player_claim"
+                  bcc "player_note_heard"
+                  ret
+                end
+                label "player_note_heard"
                 movw :ya, direct(ROW) # the row's place: three bytes a row
                 addw :ya, direct(ROW)
                 addw :ya, direct(ROW)
@@ -1170,13 +1225,6 @@ module VBlank
                 mov direct(WORK + 1), imm(rows_at >> 8)
                 addw :ya, direct(WORK)
                 movw direct(WORK), :ya
-                if plan
-                  mov direct(SOUNDS), imm(1)
-                  call "player_claim"
-                  bcc "player_note_claimed"
-                  jmp "player_wait"
-                  label "player_note_claimed"
-                end
                 if levels && plan # an effect's note at its own volume, a song's at the music's
                   mov :a, direct(EFFECT_WALK)
                   beq "player_note_of_song"
@@ -1243,8 +1291,12 @@ module VBlank
                 label "player_note_logged_low"
                 or_ :a, direct(PART)
                 mov :y, direct(ROW)
-                call "player_log"
-                call "player_voice_start" if steps
+                if steps
+                  call "player_log"
+                  jmp "player_voice_start" # it returns from there
+                else
+                  jmp "player_log"
+                end
                 label "player_wait"
                 call "player_read_wait"
                 label "player_count"
@@ -1536,6 +1588,7 @@ module VBlank
                   mov :x, :a
                   mov :a, abs_x(bytes)
                   mov direct(ASK_PRIORITY), :a # the bits left to take
+                  beq "#{named}_word_done" if decided == "effect_chained_next"
                   if decided == "effect_asked_next" # the last of the word: forgotten
                     mov :a, imm(0)
                     mov abs_x("asks_in_asked"), :a
@@ -1546,7 +1599,30 @@ module VBlank
                   asl :a
                   asl :a
                   mov direct(ASK_GROUP), :a # the first effect told of
+                  if decided == "effect_asked_next" # those of no group asked at once, a bit at a time
+                    mov :a, direct(ASK_PRIORITY)
+                    and_ :a, abs_x("effect_free_bits")
+                    beq "effects_decide_free_done"
+                    mov :y, direct(ASK_GROUP)
+                    label "effects_decide_free"
+                    lsr :a
+                    bcc "effects_decide_free_next"
+                    push :a
+                    mov :a, abs_y("effect_states")
+                    or_ :a, imm(STATE_ASKED)
+                    mov abs_y("effect_states"), :a
+                    pop :a
+                    label "effects_decide_free_next"
+                    inc :y
+                    cmp :a, imm(0)
+                    bne "effects_decide_free"
+                    label "effects_decide_free_done"
+                    mov :a, direct(ASK_PRIORITY) # and those of a group one by one
+                    and_ :a, abs_x("effect_grouped_bits")
+                    mov direct(ASK_PRIORITY), :a
+                  end
                   call decided
+                  label "#{named}_word_done" if decided == "effect_chained_next"
                   inc abs("asks_deciding")
                   mov :a, abs("asks_deciding")
                   cmp :a, abs("asks_in_count")
@@ -1598,8 +1674,7 @@ module VBlank
                 mov :a, abs_y("player_effect_priorities")
                 cmp :a, direct(ORDER_AT)
                 bcc "effect_chained_skip"
-                mov :a, direct(ASK_EFFECT)
-                call "effect_select"
+                mov direct(EFFECT), direct(ASK_EFFECT)
                 call "effect_cut"
                 label "effect_chained_skip"
                 bra "effect_chained_next"
@@ -1626,12 +1701,10 @@ module VBlank
                 inc :a
                 mov direct_x(GROUP_LAST - 1), :a
                 label "effect_asked_set"
-                mov :a, direct(ASK_EFFECT)
-                call "effect_select"
-                mov :y, imm(EFFECT_STATE)
-                mov :a, direct_ind_y(EFFECT_AT)
+                mov :y, direct(ASK_EFFECT)
+                mov :a, abs_y("effect_states")
                 or_ :a, imm(STATE_ASKED)
-                mov direct_ind_y(EFFECT_AT), :a
+                mov abs_y("effect_states"), :a
                 label "effect_asked_skip"
                 bra "effect_asked_next"
 
@@ -1656,8 +1729,7 @@ module VBlank
                 ret
 
                 # group_pending: X a group (from 1). A the priority's place of its pending one, and
-                # BITS 1, that one selected (effect_select); or A and BITS nought where it has none.
-                # X is kept.
+                # BITS 1, that one in EFFECT; or A and BITS nought where it has none. X is kept.
                 label "group_pending"
                 mov direct(BITS), imm(0)
                 mov :a, direct_x(GROUP_LAST - 1)
@@ -1665,9 +1737,9 @@ module VBlank
                 ret
                 label "group_pending_some"
                 dec :a
-                call "effect_select"
-                mov :y, imm(EFFECT_STATE)
-                mov :a, direct_ind_y(EFFECT_AT)
+                mov direct(EFFECT), :a
+                mov :y, :a
+                mov :a, abs_y("effect_states")
                 and_ :a, imm(STATE_RUNNING)
                 bne "group_pending_sounds"
                 ret
@@ -1677,13 +1749,13 @@ module VBlank
                 mov :a, abs_y("player_effect_priorities")
                 ret
 
-                # effect_cut: the effect selected cut off at the next wake, and no longer asked.
+                # effect_cut: the effect in EFFECT cut off at the next wake, and no longer asked.
                 label "effect_cut"
-                mov :y, imm(EFFECT_STATE)
-                mov :a, direct_ind_y(EFFECT_AT)
+                mov :y, direct(EFFECT)
+                mov :a, abs_y("effect_states")
                 and_ :a, imm(0xFF ^ STATE_ASKED)
                 or_ :a, imm(STATE_STOPPING)
-                mov direct_ind_y(EFFECT_AT), :a
+                mov abs_y("effect_states"), :a
                 ret
 
                 # effect_select: A an effect's number in rank order, kept in EFFECT and Y, and EFFECT_AT
@@ -1700,38 +1772,41 @@ module VBlank
             end
 
             # effect_frame, after effect_select (Reference::Player#play_effect_frame): one effect's frame.
-            # Cut off, it lets go first; asked for, it starts from its first frame; at its end it lets
-            # go of the voices it still holds; and sounding, each part plays whatever is due, at the
-            # effect's rank, and the frame is counted. Its parts are walked in EFFECT_WORK, copied there
-            # from its record and back.
-            def emit_effect_frame(spc, songs_at, levels, steps)
-              row_bytes = levels ? CompactSongs::LEVEL_PART_ROW_BYTES : CompactSongs::PART_ROW_BYTES
+            # Cut off, it lets go first; asked for, it starts, its first frame played there
+            # (effect_start); at its end it lets go of the voices it still holds; and sounding, each
+            # part plays whatever is due, at the effect's rank, and the frame is counted. Its parts are
+            # walked in EFFECT_WORK, copied there from its record and back; a fresh effect's are
+            # read from its start block the first time.
+            def emit_effect_frame(spc, steps)
               spc.instance_eval do
                 label "effect_frame"
                 mov :a, abs_y("player_effect_places")
                 mov direct(RANK), :a
-                mov :a, abs_y("player_effect_totals_low")
-                mov direct(TOTAL), :a
-                mov :a, abs_y("player_effect_totals_high")
-                mov direct(TOTAL + 1), :a
-                mov :y, imm(EFFECT_STATE)
-                mov :a, direct_ind_y(EFFECT_AT)
+                mov :a, abs_y("effect_states")
                 and_ :a, imm(STATE_STOPPING)
                 beq "effect_frame_not_cut"
                 call "effect_finish"
+                mov :y, direct(EFFECT)
                 label "effect_frame_not_cut"
-                mov :y, imm(EFFECT_STATE)
-                mov :a, direct_ind_y(EFFECT_AT)
+                mov :a, abs_y("effect_states")
                 and_ :a, imm(STATE_ASKED)
                 beq "effect_frame_not_asked"
-                call "effect_start"
-                bra "effect_frame_walk"
+                jmp "effect_start" # it returns from there
                 label "effect_frame_not_asked"
-                mov :a, direct_ind_y(EFFECT_AT)
+                mov :a, abs_y("effect_states")
                 and_ :a, imm(STATE_RUNNING)
                 bne "effect_frame_running"
                 ret
                 label "effect_frame_running"
+                mov :a, abs_y("effect_states") # a quiet one is here only at its end
+                and_ :a, imm(STATE_QUIET)
+                beq "effect_frame_parts"
+                jmp "effect_finish"
+                label "effect_frame_parts"
+                mov :a, abs_y("player_effect_totals_low")
+                mov direct(TOTAL), :a
+                mov :a, abs_y("player_effect_totals_high")
+                mov direct(TOTAL + 1), :a
                 mov :y, imm(EFFECT_FRAME + 1)
                 mov :a, direct_ind_y(EFFECT_AT)
                 push :a
@@ -1739,8 +1814,20 @@ module VBlank
                 mov :a, direct_ind_y(EFFECT_AT)
                 pop :y
                 cmpw :ya, direct(TOTAL)
-                bcc "effect_frame_in"
+                bcc "effect_frame_on"
                 jmp "effect_finish" # its end: it returns from here
+                label "effect_frame_on"
+                mov :y, direct(EFFECT) # fresh: its parts read from its start block, and walked
+                mov :a, abs_y("effect_states")
+                and_ :a, imm(STATE_FRESH)
+                beq "effect_frame_in"
+                eor :a, abs_y("effect_states") # no longer fresh
+                mov abs_y("effect_states"), :a
+                mov :a, abs_y("player_effect_images_low")
+                mov direct(START_AT), :a
+                mov :a, abs_y("player_effect_images_high")
+                mov direct(START_AT + 1), :a
+                bra "effect_frame_copy"
                 label "effect_frame_in"
                 # A frame on which none of its parts has an event due (each waiting, or stopped) only
                 # counts their waits down, as player_part does, in the record itself: no copying in
@@ -1799,17 +1886,18 @@ module VBlank
                 bne "effect_frame_wait"
                 jmp "effect_frame_count"
                 label "effect_frame_due"
-                mov :x, imm(EFFECT_WORK) # the parts' places in, from the record
-                mov :y, imm(EFFECT_HEAD)
-                call "effect_parts_bytes"
-                label "effect_frame_copy_in"
-                mov :a, direct_ind_y(EFFECT_AT)
-                mov direct_x(0), :a
-                inc :x
-                inc :y
-                dec direct(ORDER_AT)
+                movw :ya, direct(EFFECT_AT) # the parts' places in, from the record
+                movw direct(START_AT), :ya
+                label "effect_frame_copy"
+                call "effect_parts_last"
+                label "effect_frame_copy_in" # a part at a time, its bytes from the last
+                EFFECT_PART_BYTES.times do
+                  mov :a, direct_ind_y(START_AT)
+                  mov abs_y(EFFECT_WORK - EFFECT_HEAD), :a
+                  dec :y
+                end
+                cmp :y, imm(EFFECT_HEAD - 1)
                 bne "effect_frame_copy_in"
-                label "effect_frame_walk"
                 mov :y, direct(EFFECT)
                 mov :a, abs_y("player_effect_part_counts")
                 mov direct(PARTS_LEFT), :a
@@ -1830,15 +1918,14 @@ module VBlank
                 bne "effect_frame_part"
                 mov direct(EFFECT_WALK), imm(0)
                 mov direct(LOG_WHO), imm(0)
-                mov :x, imm(EFFECT_WORK) # and back
-                mov :y, imm(EFFECT_HEAD)
-                call "effect_parts_bytes"
+                call "effect_parts_last" # and back
                 label "effect_frame_copy_out"
-                mov :a, direct_x(0)
-                mov direct_ind_y(EFFECT_AT), :a
-                inc :x
-                inc :y
-                dec direct(ORDER_AT)
+                EFFECT_PART_BYTES.times do
+                  mov :a, abs_y(EFFECT_WORK - EFFECT_HEAD)
+                  mov direct_ind_y(EFFECT_AT), :a
+                  dec :y
+                end
+                cmp :y, imm(EFFECT_HEAD - 1)
                 bne "effect_frame_copy_out"
                 label "effect_frame_count"
                 mov :y, imm(EFFECT_FRAME) # the frame counted
@@ -1853,67 +1940,50 @@ module VBlank
                 label "effect_frame_counted"
                 ret
 
-                # effect_parts_bytes: ORDER_AT the bytes of the effect's parts' places. Y is kept.
-                label "effect_parts_bytes"
-                push :y
+                # effect_parts_last: Y the place in its record of the last byte of the effect's parts.
+                label "effect_parts_last"
                 mov :y, direct(EFFECT)
                 mov :a, abs_y("player_effect_part_counts")
                 (EFFECT_PART_BYTES.bit_length - 1).times { asl :a }
-                mov direct(ORDER_AT), :a
-                pop :y
+                clrc
+                adc :a, imm(EFFECT_HEAD - 1)
+                mov :y, :a
                 ret
 
-                # effect_start: the effect's record running from its first frame, and every part in
-                # EFFECT_WORK from its song's first frame, as the song's are set up (emit_switch); the
-                # start logged.
+                # effect_start, Y the effect: running and fresh from its first frame, which its start
+                # block holds worked out (CompactSongs, "Starts"): the start logged, then each part's
+                # first-frame event heard (player_rest_sounded, player_note_sounded), and the frame
+                # counted. Its record's parts are filled only when a later frame reads them.
                 label "effect_start"
-                mov :y, imm(EFFECT_STATE)
-                mov :a, direct_ind_y(EFFECT_AT)
-                and_ :a, imm(0xFF ^ STATE_ASKED)
-                or_ :a, imm(STATE_RUNNING)
+                mov :a, abs_y("player_effect_quiet")
+                bne "effect_start_quiet"
+                mov :a, imm(STATE_RUNNING | STATE_FRESH)
+                mov abs_y("effect_states"), :a
+                mov :y, imm(EFFECT_FRAME) # its first frame counted
+                mov :a, imm(1)
                 mov direct_ind_y(EFFECT_AT), :a
+                inc :y
                 mov :a, imm(0)
-                inc :y
-                mov direct_ind_y(EFFECT_AT), :a
-                inc :y
                 mov direct_ind_y(EFFECT_AT), :a
                 mov :y, direct(EFFECT)
+                bra "effect_start_parts"
+                # effect_start_quiet, Y the effect and RANK its rank place: a quiet one needs no
+                # record, and counts its frames down in effect_left from here.
+                label "effect_start_quiet"
+                mov :a, abs_y("player_effect_waits_low")
+                mov abs_y("effect_left_low"), :a
+                mov :a, abs_y("player_effect_waits_high")
+                mov abs_y("effect_left_high"), :a
+                mov :a, imm(STATE_RUNNING | STATE_QUIET)
+                mov abs_y("effect_states"), :a
+                label "effect_start_parts"
+                mov :a, abs_y("player_effect_starts_low")
+                mov direct(START_AT), :a
+                mov :a, abs_y("player_effect_starts_high")
+                mov direct(START_AT + 1), :a
                 mov :a, abs_y("player_effect_part_counts")
                 mov direct(PARTS_LEFT), :a
-                mov :a, abs_y("player_effect_songs") # its part table
-                dec :a
-                asl :a
-                mov :y, :a
-                mov :a, abs_y(songs_at + 1)
-                mov direct(WORK), :a
-                mov :a, abs_y(songs_at + 2)
-                mov direct(WORK + 1), :a
-                mov :x, imm(EFFECT_WORK)
-                mov :y, imm(0)
-                label "effect_start_part"
-                inc :y
-                mov :a, direct_ind_y(WORK)
-                mov direct_x(STREAM), :a
-                inc :y
-                mov :a, direct_ind_y(WORK)
-                mov direct_x(STREAM + 1), :a
-                inc :y
-                mov :a, direct_ind_y(WORK) # the channel, from 1
-                dec :a
-                mov direct_x(VOICE), :a
-                (row_bytes - CompactSongs::PART_ROW_BYTES).times { inc :y } # the part's loudness, which an effect's note does not take
-                mov :a, imm(0)
-                mov direct_x(LEVEL), :a
-                mov direct_x(STOPPED_PART), :a
-                push :y
-                call "player_read_wait"
-                pop :y
-                mov :a, :x
-                clrc
-                adc :a, imm(EFFECT_PART_BYTES)
-                mov :x, :a
-                dec direct(PARTS_LEFT)
-                bne "effect_start_part"
+                mov direct(START_READ), imm(0)
                 mov :a, direct(EFFECT)
                 inc :a
                 mov direct(LOG_WHO), :a
@@ -1921,6 +1991,51 @@ module VBlank
                 mov :y, imm(0)
                 mov :a, imm(EFFECT_STARTED)
                 call "player_log"
+                mov direct(EFFECT_WALK), imm(1)
+                mov direct(PART), imm(0)
+                mov :x, imm(EFFECT_WORK)
+                label "effect_start_part"
+                mov :y, direct(START_READ)
+                mov :a, direct_ind_y(START_AT)
+                beq "effect_start_next"
+                and_ :a, imm(START_NOTE)
+                mov direct(SOUNDS), :a # a note sounds, a rest lets its voice go
+                inc :y
+                mov :a, direct_ind_y(START_AT)
+                mov direct_x(VOICE), :a
+                call "player_claim"
+                bcs "effect_start_next"
+                mov :y, direct(START_READ)
+                inc :y
+                [ROW, ROW + 1].each do |field|
+                  inc :y
+                  mov :a, direct_ind_y(START_AT)
+                  mov direct(field), :a
+                end
+                [LEVEL, ENVELOPE_SET].each do |field|
+                  inc :y
+                  mov :a, direct_ind_y(START_AT)
+                  mov direct_x(field), :a
+                end
+                mov :a, direct(SOUNDS)
+                beq "effect_start_rest"
+                call "player_note_heard"
+                bra "effect_start_next"
+                label "effect_start_rest"
+                call "player_rest_heard"
+                label "effect_start_next"
+                mov :a, direct(START_READ)
+                clrc
+                adc :a, imm(START_EVENT_BYTES)
+                mov direct(START_READ), :a
+                mov :a, :x
+                clrc
+                adc :a, imm(EFFECT_PART_BYTES)
+                mov :x, :a
+                inc direct(PART)
+                dec direct(PARTS_LEFT)
+                bne "effect_start_part"
+                mov direct(EFFECT_WALK), imm(0)
                 mov direct(LOG_WHO), imm(0)
                 ret
 
@@ -1928,10 +2043,10 @@ module VBlank
                 # and every voice it still holds is let go and free, in the order they were first taken,
                 # each logged with the voice as its row.
                 label "effect_finish"
-                mov :y, imm(EFFECT_STATE)
-                mov :a, direct_ind_y(EFFECT_AT)
-                and_ :a, imm(0xFF ^ (STATE_RUNNING | STATE_STOPPING))
-                mov direct_ind_y(EFFECT_AT), :a
+                mov :y, direct(EFFECT)
+                mov :a, abs_y("effect_states")
+                and_ :a, imm(0xFF ^ (STATE_RUNNING | STATE_STOPPING | STATE_FRESH | STATE_QUIET))
+                mov abs_y("effect_states"), :a
                 mov :a, direct(EFFECT)
                 inc :a
                 mov direct(LOG_WHO), :a
@@ -2074,8 +2189,15 @@ module VBlank
             # group, its priority's place and its part count; each effect's number in rank order by its
             # number in the order declared; each song's rank place; and the song parts' places, for the
             # walk of the held notes. +store+ is where the records are (CompactSongs#store_at).
-            def emit_effect_tables(spc, plan, store)
+            def emit_effect_tables(spc, plan, store, starts)
               effects = plan.effects
+              blocks = effects.each_with_object([]) do |effect, at|
+                at << (at.empty? ? starts : at.last + (effects[at.size - 1].channels.size * CompactSongs.start_part_bytes))
+              end
+              # Each block's parts, read at the record's places (effect_frame_copy_in).
+              images = blocks.zip(effects).map { |at, effect| (at + (effect.channels.size * START_EVENT_BYTES) - EFFECT_HEAD) & 0xFFFF }
+              words = pass_bytes(effects.size) / 2
+              free = (0...words).map { |word| (0...8).sum { |bit| effects[(word * 8) + bit]&.group&.zero? ? 1 << bit : 0 } }
               columns = {
                 "player_effect_records_low" => effects.map { |effect| (store + effect.record_at) & 0xFF },
                 "player_effect_records_high" => effects.map { |effect| (store + effect.record_at) >> 8 },
@@ -2086,7 +2208,14 @@ module VBlank
                 "player_effect_part_counts" => effects.map { |effect| effect.channels.size },
                 "player_effect_ranks" => effects.sort_by(&:declared).map { |effect| effects.index(effect) },
                 "player_song_places" => plan.song_places,
-                "player_part_places" => (0...SONG_PARTS).map { |part| PARTS + (part * PART_BYTES) }
+                "player_part_places" => (0...SONG_PARTS).map { |part| PARTS + (part * PART_BYTES) },
+                "player_effect_starts_low" => blocks.map { |at| at & 0xFF }, "player_effect_starts_high" => blocks.map { |at| at >> 8 },
+                "player_effect_images_low" => images.map { |at| at & 0xFF }, "player_effect_images_high" => images.map { |at| at >> 8 },
+                "effect_free_bits" => free, "effect_grouped_bits" => free.map { |bits| bits ^ 0xFF },
+                "player_effect_quiet" => effects.map { |effect| effect.quiet ? 1 : 0 },
+                "player_effect_waits_low" => effects.map { |effect| [effect.total_frames - 1, 0].max & 0xFF },
+                "player_effect_waits_high" => effects.map { |effect| [effect.total_frames - 1, 0].max >> 8 },
+                "effect_states" => [0] * effects.size, "effect_left_low" => [0] * effects.size, "effect_left_high" => [0] * effects.size
               }
               columns["player_low_bits"] = (0..0xFF).map { |byte| byte.zero? ? 0 : (byte & -byte).bit_length - 1 }
               columns.each do |label, bytes|
@@ -2422,20 +2551,24 @@ module VBlank
               end
             end
 
+            # Where the log's first entry goes, as the program starts (player_log).
+            def emit_log_start(spc)
+              spc.mov(spc.direct(LOG_PLACE), spc.imm(LOG_AT & 0xFF))
+              spc.mov(spc.direct(LOG_PLACE + 1), spc.imm(LOG_AT >> 8))
+            end
+
             # player_log: an entry into the ring, A what and Y its row, LOG_LEVEL its level. X is kept.
+            # LOG_PLACE is where the next entry goes (emit_log_start), moved on an entry at a time.
+            # The ring's bytes are a whole number of pages, so its end and its start share a low byte,
+            # and that low byte comes round only there: an entry's place is LOG_AT and six times a
+            # count, and six times a count is a whole number of pages only every LOG_ENTRIES entries.
             def emit_log_routine(spc)
+              raise ArgumentError, "the log's ring is not whole pages" unless ((LOG_ENTRIES * ENTRY_BYTES) % 0x100).zero?
+
               spc.instance_eval do
                 label "player_log"
                 mov direct(LOG_WHAT), :a
                 mov direct(LOG_ROW), :y
-                mov :a, direct(LOGGED)
-                and_ :a, imm(LOG_ENTRIES - 1)
-                mov :y, imm(ENTRY_BYTES)
-                mul :ya
-                mov direct(LOG_PLACE), imm(LOG_AT & 0xFF)
-                mov direct(LOG_PLACE + 1), imm(LOG_AT >> 8)
-                addw :ya, direct(LOG_PLACE)
-                movw direct(LOG_PLACE), :ya
                 mov :y, imm(0)
                 mov :a, direct(WAKES)
                 mov direct_ind_y(LOG_PLACE), :a
@@ -2454,6 +2587,17 @@ module VBlank
                 inc :y
                 mov :a, direct(LOG_WHO)
                 mov direct_ind_y(LOG_PLACE), :a
+                mov :a, direct(LOG_PLACE)
+                clrc
+                adc :a, imm(ENTRY_BYTES)
+                mov direct(LOG_PLACE), :a
+                bcc "player_log_paged"
+                inc direct(LOG_PLACE + 1)
+                label "player_log_paged"
+                cmp :a, imm(LOG_AT & 0xFF)
+                bne "player_log_placed"
+                mov direct(LOG_PLACE + 1), imm(LOG_AT >> 8)
+                label "player_log_placed"
                 incw direct(LOGGED)
                 ret
               end
