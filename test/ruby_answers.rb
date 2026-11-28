@@ -10,8 +10,18 @@
 # list of that name, and one holding an Array of Structs as the pool of that name, each thing as
 # its fields, in no order (Ruby's order is asked for by a case that reads it into a number).
 #
+# Each case is played on the front ends +on:+ names: `:rewritten`, today's source rewrite and the
+# default, and `:compiled`, the plain Ruby compiler (VBlank::RubyCompiler). A case both answer
+# plays on BOTH, and one only the compiler builds plays on COMPILER; a difference between the two
+# is the compiler's bug or the rewrite's, and Ruby says which.
+#
 # Included by test/all/vblank/dsl/test_plain_ruby_answers.rb, which holds the cases.
 module RubyAnswers
+  # The front ends a case can be played on.
+  REWRITE = %i[rewritten].freeze
+  COMPILER = %i[compiled].freeze
+  BOTH = %i[rewritten compiled].freeze
+
   # Ruby's own `Array.new` with VBlank's `capacity:` taken off, while Stage runs a case: plain
   # Ruby grows an Array, and the setting only says how much room the console sets aside.
   module CapacityIgnored
@@ -35,7 +45,7 @@ module RubyAnswers
 
     def game_loop(&body)
       @body = body
-      @passes.times { body.call }
+      @passes.times { yield }
     end
 
     # What +name+ held when the last pass ended.
@@ -54,24 +64,27 @@ module RubyAnswers
     def call(name) = @funcs.fetch(name).call
   end
 
-  # The case named +name+ answers as Ruby does after +passes+ passes, for each of +reads+.
-  private def agrees(name, reads:, passes: 2, &game)
+  # The case named +name+ answers as Ruby does after +passes+ passes, for each of +reads+, on
+  # each front end +on+ names.
+  private def agrees(name, reads:, passes: 2, on: REWRITE, &game)
     ruby = ruby_answers(passes, reads, &game)
-    played = played_game(passes, &game)
-    differences = reads.filter_map do |read|
-      got = game_answer(played, read, ruby.fetch(read))
-      "#{read}: Ruby #{ruby.fetch(read).inspect}, the game #{got.inspect}" unless got == comparable(ruby.fetch(read))
+    on.each do |front_end|
+      played = played_game(passes, front_end, &game)
+      differences = reads.filter_map do |read|
+        got = game_answer(played, read, ruby.fetch(read))
+        "#{read}: Ruby #{ruby.fetch(read).inspect}, the game #{got.inspect}" unless got == comparable(ruby.fetch(read))
+      end
+      assert_empty differences, "#{name}: the game built #{front_end} does not answer as Ruby does"
     end
-    assert_empty differences, "#{name}: the game does not answer as Ruby does"
   end
 
   # The case named +name+ is a known gap, written in +gap+ (what the open work on it is called):
   # today the game answers otherwise than Ruby, or stops. When it answers as Ruby does, the case
   # fails saying so, and it moves to #agrees.
-  private def known_gap(name, gap:, reads:, passes: 2, &game)
+  private def known_gap(name, gap:, reads:, passes: 2, on: :rewritten, &game)
     ruby = ruby_answers(passes, reads, &game)
     agree = begin
-      played = played_game(passes, &game)
+      played = played_game(passes, on, &game)
       reads.all? { |read| game_answer(played, read, ruby.fetch(read)) == comparable(ruby.fetch(read)) }
     rescue StandardError
       false
@@ -81,8 +94,8 @@ module RubyAnswers
 
   # The case named +name+ is refused while it builds, with a friendly error holding +phrase+,
   # never a raw Ruby error, and in words that name no verb plain Ruby never writes.
-  private def refused(name, phrase, &game)
-    error = assert_raises(StandardError, "#{name}: built, and it must be refused") { built_program(&game) }
+  private def refused(name, phrase, on: :rewritten, &game)
+    error = assert_raises(StandardError, "#{name}: built #{on}, and it must be refused") { built_program(on, &game) }
     refute RAW_ERRORS.any? { |raw| error.is_a?(raw) }, "#{name}: stopped with a raw Ruby error: #{error.class}: #{error.message}"
     assert_match phrase, error.message, "#{name}: refused in other words"
     refute_match INTERNAL_VERBS, error.message, "#{name}: refused in words that name a verb plain Ruby never writes"
@@ -93,9 +106,13 @@ module RubyAnswers
 
   # The case named +name+ builds, and stops the game as it plays with words holding +phrase+:
   # what Ruby would do there, the console cannot (an Array grown past its room).
-  private def stops(name, phrase, passes: 2, &game)
-    error = assert_raises(VBlank::IR::ProgramError, "#{name}: played on, and it must stop") { played_game(passes, &game) }
-    assert_match phrase, error.message, "#{name}: stopped in other words"
+  private def stops(name, phrase, passes: 2, on: REWRITE, &game)
+    on.each do |front_end|
+      error = assert_raises(VBlank::IR::ProgramError, "#{name}: built #{front_end}, it played on, and it must stop") do
+        played_game(passes, front_end, &game)
+      end
+      assert_match phrase, error.message, "#{name}: stopped in other words, built #{front_end}"
+    end
   end
 
   # Errors Ruby raises by itself, which a friendly refusal never is.
@@ -118,8 +135,8 @@ module RubyAnswers
   # read an instance variable before changing it. A build also stops on a number worked out and
   # dropped, which only the build itself is told of (VBlank.build), so it is asked here too: a
   # case a test player plays and a real game file's build stops on would otherwise pass.
-  private def built_program(&game)
-    evaluated = VBlank::Cartridge::EvaluatedGame.new(VBlank::DSL::PlainRuby.rewrite(game, checked: false))
+  private def built_program(front_end = :rewritten, &game)
+    evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(front_end, game))
     program = evaluated.program
     dropped = VBlank::IR::Guardrails::Checks::OrphanedExpression.new(evaluated.expressions).detect(program)
     raise VBlank::BuildError, dropped.map(&:message).join("\n") unless dropped.empty?
@@ -128,8 +145,21 @@ module RubyAnswers
   end
 
   # The game played for +passes+ passes: the interpreter starts its first pass in the first frame.
-  private def played_game(passes, &game)
-    game_player.run(built_program(&game), frames: passes)
+  private def played_game(passes, front_end = :rewritten, &game)
+    game_player.run(built_program(front_end, &game), frames: passes)
+  end
+
+  # The parts the cases use (test/ruby_answers_parts.rb), which sit outside the folder of the file
+  # that holds the cases, and so are named to the compiler's constant rule.
+  private def answer_parts = Object.constants.grep(/\AAnswer/).map(&:to_s)
+
+  # The block +front_end+ builds +game+ from: the rewrite's, unchecked, or the compiler's.
+  private def game_block_for(front_end, game)
+    case front_end
+    when :rewritten then VBlank::DSL::PlainRuby.rewrite(game, checked: false)
+    when :compiled then VBlank::RubyCompiler.game_block(game, VBlank::RubyCompiler::Settings.new(allow: answer_parts))
+    else raise ArgumentError, "no front end #{front_end.inspect}: :rewritten or :compiled"
+    end
   end
 
   # What +player+ holds for the name +read+, whose Ruby answer is +ruby+.
