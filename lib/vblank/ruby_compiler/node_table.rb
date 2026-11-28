@@ -91,6 +91,10 @@ module VBlank
         WhenNode WhileNode YieldNode
       ].freeze
 
+      # Kinds written above that the loaded Prism may lack, since another Prism VBlank runs on has
+      # them. None yet.
+      KINDS_OF_OTHER_PRISMS = [].freeze
+
       # Every row, for the kinds the loaded Prism has. A kind written here that an older Prism
       # lacks has no class to key by, and is left out.
       ROWS = [*COMPILED.map { |name| [name, nil] }, *REFUSED].filter_map do |name, refusal|
@@ -106,6 +110,12 @@ module VBlank
 
       # The classes of +kinds+ that have no row.
       def classes_without_row(kinds = Prism::Node.subclasses) = kinds.reject { |kind| ROWS.key?(kind) }
+
+      # The names written in the table that the loaded Prism has no class for: a misspelling, or a
+      # kind Prism no longer has, unless it is one an older Prism has and this one dropped.
+      def names_without_class
+        (COMPILED + REFUSED.keys).reject { |name| Prism.const_defined?(name, false) } - KINDS_OF_OTHER_PRISMS
+      end
     end
   end
 end

@@ -553,13 +553,21 @@ runs as Ruby, or refused with the one error. A test fails on a node class with n
 Prism with a new kind fails until somebody decides. Decision: the loaded classes, not a path into
 the gem's install, since they are what parses the game.
 
-Setup runs as Ruby, so in setup every row is "runs as Ruby". In per-frame code the refused rows
-are: `XStringNode`, `InterpolatedXStringNode`, `PreExecutionNode`, `PostExecutionNode`,
-`FlipFlopNode`, `MatchLastLineNode`, `InterpolatedMatchLastLineNode`, `UndefNode`,
-`AliasGlobalVariableNode`, `AliasMethodNode`, `ClassNode`, `ModuleNode`, `SingletonClassNode` and
-`DefNode` (a class or a method made while the game plays). `ImaginaryNode` and `RationalNode` are
-refused there too, since the console has no complex or rational numbers. `BackReferenceReadNode` and
-`NumberedReferenceReadNode` go with Regexp, refused on played text and known on known text.
+Setup runs as Ruby, so in setup every row is "runs as Ruby". In per-frame code these rows are
+refused (the node-table test holds `RubyCompiler::NodeTable` to this list):
+
+- `XStringNode`, `InterpolatedXStringNode`: a command in backticks.
+- `PreExecutionNode`, `PostExecutionNode`: `BEGIN` and `END`.
+- `FlipFlopNode`: a flip-flop.
+- `MatchLastLineNode`, `InterpolatedMatchLastLineNode`: a Regexp alone as a test.
+- `UndefNode`, `AliasGlobalVariableNode`, `AliasMethodNode`, `ClassNode`, `ModuleNode`,
+  `SingletonClassNode`, `DefNode`: a class or a method made while the game plays.
+- `ImaginaryNode`, `RationalNode`: the console has no complex or rational numbers.
+- `ErrorRecoveryNode`: code Prism could not read (Prism 2's stand-in for a syntax error), met only
+  in a file changed after it was loaded.
+
+Every other row is compiled. `BackReferenceReadNode` and `NumberedReferenceReadNode` go with
+Regexp, refused on played text and known on known text.
 
 ## Where it sits
 
