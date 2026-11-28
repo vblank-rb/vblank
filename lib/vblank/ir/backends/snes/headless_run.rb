@@ -404,6 +404,7 @@ module VBlank
             done = wakes_done
             count = merged_count(logged, done)
             @marks_late = half(runtime_place(Runtime::SoundProgram::MARKS_LATE))
+            @wakes_ended_late = spc_word(Runtime::SoundProgram::WAKES_LATE)
             @last_read_unfinished = done != marks_total(half(runtime_place(Runtime::SoundProgram::MARKS)))
             if @last_read_unfinished
               @unfinished_wakes += 1
@@ -424,6 +425,11 @@ module VBlank
           # as the cartridge counted them at the last pass read; none for a game whose sound is not on
           # the program.
           def marks_late = @marks_late || 0
+
+          # How many wakes the sound program ended after the next blank's words to it had begun
+          # (Runtime::SoundProgram::WAKES_LATE), as it counted them at the last pass read: each took
+          # more than its frame, by however little. None for a game whose sound is not on the program.
+          def wakes_ended_late = @wakes_ended_late || 0
 
           # The wakes the sound program has finished, as a whole count (SixteenBitCount).
           def wakes_done

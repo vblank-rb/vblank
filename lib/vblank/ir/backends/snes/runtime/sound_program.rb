@@ -260,6 +260,9 @@ module VBlank
             RANK = 0x7A
             EFFECT_WALK = 0x7B
             SOUNDS = 0x7C
+            # Wakes that ended after the next blank's first word to the sound unit had come, so each
+            # took more than its frame, counted in two bytes (emit_wake_end).
+            WAKES_LATE = 0x7D
             EVENTS_LEFT = 0x81
             ORDER_AT = 0x82
             CLAIM_VOICE = 0x83
@@ -1005,8 +1008,7 @@ module VBlank
                 emit_song_frame(spc, levels, nil, "frame_done")
                 spc.label("frame_done")
                 spc.call("player_voice_steps") if steps
-                spc.incw(spc.direct(WAKES_DONE))
-                spc.jmp("wait")
+                SoundProgram.emit_wake_end(spc)
               end
               emit_part(spc, rows_at, levels, plan, steps)
               emit_noise_note(spc, levels)
@@ -1095,7 +1097,24 @@ module VBlank
                 call "song_frame"
                 label "frame_done"
                 call "player_voice_steps" if steps
+                SoundProgram.emit_wake_end(self)
+              end
+            end
+
+            # The wake's end, in the SPC700 assembler +spc+: counted done, and counted late where the
+            # console has already written mailbox 0 again. Every word the console sends at a blank
+            # starts with a new number there (emit_mark_sent), and between blanks it sends a game on
+            # the program nothing, so a number the program has not answered means the next blank's
+            # words have begun while this wake went on: it ended past its frame (WAKES_LATE). A checked
+            # run fails on any (CheckedRun#late_moments_difference), however small the overrun.
+            def self.emit_wake_end(spc)
+              spc.instance_eval do
                 incw direct(WAKES_DONE)
+                mov :a, direct(Sound::PORTS[0])
+                cmp :a, direct(Sound::LAST_ANSWERED)
+                beq "wake_ended_in_time"
+                incw direct(WAKES_LATE)
+                label "wake_ended_in_time"
                 jmp "wait"
               end
             end
@@ -3270,10 +3289,13 @@ module VBlank
               end
             end
 
-            # Where the log's first entry goes, as the program starts (player_log).
+            # Where the log's first entry goes, as the program starts (player_log), and no wake late yet
+            # (WAKES_LATE).
             def emit_log_start(spc)
               spc.mov(spc.direct(LOG_PLACE), spc.imm(LOG_AT & 0xFF))
               spc.mov(spc.direct(LOG_PLACE + 1), spc.imm(LOG_AT >> 8))
+              spc.mov(spc.direct(WAKES_LATE), spc.imm(0))
+              spc.mov(spc.direct(WAKES_LATE + 1), spc.imm(0))
             end
 
             # player_log: an entry into the ring, A what and Y its row, LOG_LEVEL its level. X is kept.
