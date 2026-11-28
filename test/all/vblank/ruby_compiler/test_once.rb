@@ -43,6 +43,20 @@ class CompiledMaker
   def best = @best ||= @steps + 100
 end
 
+# A lamp the game turns on and off, asked by a reader of another name than its field.
+class CompiledOnceLamp
+  def initialize = @lit = false
+  def toggle = @lit = !@lit
+  def bright? = @lit
+  def glow = @lit ? 5 : 7
+
+  # A counter made once, which reads no flag: made while building, though the lamp holds one.
+  def counter(game) = game.once { CompiledCounter.new(3) }
+end
+
+# A switch the game flips, kept in a Struct.
+CompiledSwitch = Struct.new(:on)
+
 # Parts inside a module, whose once blocks name the module's constants as their methods would.
 module CompiledParts
   START = 40
@@ -141,6 +155,72 @@ class TestOnce < Minitest::Test
         flag = !flag
         st = once { flag ? :jump : :idle }
         m = st == :idle ? 1 : 2
+      end
+    end
+  end
+
+  def test_a_once_that_tests_a_flag_through_a_reader_of_another_name_keeps_its_first_answer
+    agrees("once { lamp.bright? ? 5 : 7 }, once { lamp.glow }", reads: %i[m n], passes: 3, on: COMPILER) do
+      lamp = CompiledOnceLamp.new
+      m = n = 0
+      game_loop do
+        m = once { lamp.bright? ? 5 : 7 }
+        n = once { lamp.glow }
+        lamp.toggle
+      end
+    end
+  end
+
+  def test_a_once_that_tests_a_struct_member_flag_keeps_its_first_answer
+    agrees("once { sw.on ? 1 : 2 }", reads: %i[n], passes: 3, on: COMPILER) do
+      sw = CompiledSwitch.new(false)
+      n = 0
+      game_loop do
+        n = once { sw.on ? 1 : 2 }
+        sw.on = !sw.on
+      end
+    end
+  end
+
+  # Ruby says 7: each reads the flag the game works out, so the once is made as the game plays,
+  # and its block asks what the walk does not build yet.
+  def test_a_once_that_tests_a_flag_through_a_core_method_is_made_as_the_game_plays
+    refused("once { sw[:on] ? 5 : 7 }", /`\[\]` on CompiledSwitch/, on: :compiled) do
+      sw = CompiledSwitch.new(false)
+      m = 0
+      game_loop do
+        m = once { sw[:on] ? 5 : 7 }
+        sw.on = !sw.on
+      end
+    end
+    refused("ask = -> { go }; once { ask.call ? 5 : 7 }", /`call` on Proc/, on: :compiled) do
+      go = false
+      ask = -> { go }
+      m = 0
+      game_loop do
+        m = once { ask.call ? 5 : 7 }
+        go = !go
+      end
+    end
+  end
+
+  def test_a_once_of_a_part_holding_a_flag_that_reads_no_flag_runs_while_building
+    agrees("lamp.counter(self) on a lamp the game flips", reads: %i[m], passes: 3, on: COMPILER) do
+      lamp = CompiledOnceLamp.new
+      m = 0
+      game_loop do
+        lamp.toggle
+        m = lamp.counter(self).count
+      end
+    end
+  end
+
+  def test_a_once_that_asks_a_button_keeps_its_first_answer
+    agrees("once { pressed(:a) ? 1 : 2 }", reads: %i[m n], passes: 3, on: COMPILER) do
+      m = n = 0
+      game_loop do
+        m = once { pressed(:a) ? 1 : 2 }
+        n = once { held(:b) ? 3 : 4 }
       end
     end
   end

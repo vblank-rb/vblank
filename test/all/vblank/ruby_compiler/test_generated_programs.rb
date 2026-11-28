@@ -12,8 +12,17 @@ end
 # A part the generated programs call: a number it keeps, methods that change it, and one that
 # moves a point it is handed.
 class GeneratedMover
-  def initialize = @n = 0
+  def initialize
+    @n = 0
+    @on = false
+  end
+
   attr_reader :n
+
+  # A flag the game flips, read by a reader of another name, so a once reading it is seen only by
+  # what it runs.
+  def flip = @on = !@on
+  def lit? = @on
 
   def bump = @n += 1
 
@@ -253,7 +262,7 @@ class TestGeneratedPrograms < Minitest::Test
       when :state then line(pick(["st = #{pick(STATES).inspect}", "st = (#{condition(1, loops)} ? :run : :idle)"]))
       when :fraction then line(pick(["f += 0.25", "f -= 0.5", "f = 0.0 if f > 2.5", "a += 1 if f > 1.5", "f += 0.75 if flag",
                                      "f = f * 2 if f < 1.0", "f = f / 2 if f > 2.0"]))
-      when :call then line(pick(["mover.bump", "mover.add(#{small_whole(loops)})", "#{pick(WHOLE)} = mover.push(#{pick(POINTS)})",
+      when :call then line(pick(["mover.bump", "mover.flip", "mover.add(#{small_whole(loops)})", "#{pick(WHOLE)} = mover.push(#{pick(POINTS)})",
                                  "#{pick(WHOLE)} = pt.sum", "holder.push", "mover.made_point(self).y += #{small_whole(loops)}"]))
       when :once then once(loops)
       when :field then line("#{pick(POINTS)}.#{pick(%w[x y])} #{pick(%w[+= -= =])} #{small_whole(loops)}")
@@ -278,6 +287,8 @@ class TestGeneratedPrograms < Minitest::Test
                  "once { #{name} #{pick(%w[+= -=])} #{small_whole(loops)} }",
                  "flag = once { #{condition(1, loops)} }",
                  "st = once { #{condition(1, loops)} ? :jump : :idle }",
+                 "#{name} += once { mover.lit? ? #{rand(1..3)} : #{rand(4..6)} }",
+                 "#{name} += once { pressed(:a) ? #{rand(1..3)} : #{rand(4..6)} }",
                  "#{name} = (@kept#{@kept} ||= #{whole(1, loops)}.abs + 1)"]))
     end
 

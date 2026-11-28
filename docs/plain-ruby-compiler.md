@@ -380,10 +380,17 @@ game has not worked out yet", and that signals the build the moment anything ask
 A probe answers nothing. Asked anything (`probe > 3`, `probe.to_i`, a method on it), it raises a
 signal of the build's own, an `Exception` outside `StandardError`, so no `rescue` in the game
 catches it. An error raised by a C method that was handed a probe (`Integer#+` given one raises
-`TypeError`) counts as a read too. So does a probe left inside what the block made. Ruby's `if` asks
-its value nothing, so a probe cannot see a test of a played flag: a block whose tree names a played
-flag (a local, an instance variable, or a reader of the same name) is taken as reading it. A number
-or a Symbol is true to Ruby whatever it holds, so a test of one is answered right by a probe.
+`TypeError`) counts as a read too. So does a probe left inside what the block made.
+
+A number or a Symbol is true to Ruby whatever it holds, so a test of a probe standing for one gives
+Ruby's answer. A flag is not, and Ruby's `if` asks its value nothing. So the block runs under a
+TracePoint (RubyCompiler::FlagWatch), and the rule is a safe one, wider than the reads Ruby makes:
+the once is made as the game plays where any method or block it runs has a tree that reads, by name,
+a local or an instance variable of its `self` holding a flag's probe; where any core method is
+called on an object a field of which holds one (`sw[:on]`, a Struct's reader, `attr_reader`); and
+where any code gives one back. A method on such an object that never reads the flag makes the once
+played too, which costs a flag and a test and never gives a wrong answer. A verb of the builder or a
+handle's method that answers a value the game works out (`pressed(:a)`) makes it played as well.
 
 If the block read a played value, that `once` is **made as the game plays**, and the build runs
 again from the start with that `once`, by its key, marked so. Starting again is what undoes the
