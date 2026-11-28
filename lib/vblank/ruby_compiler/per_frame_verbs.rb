@@ -74,9 +74,11 @@ module VBlank
       # Variables declared in what is taken back stay declared, and places noted as written stay
       # noted. Neither changes what the game does: a variable nothing reads holds its start, and a
       # place noted as written is played, which only costs a variable where it was known; the loop
-      # walked again as the game's writes the same places.
+      # walked again as the game's writes the same places. A copy put at the mark itself (Order: a
+      # value taken before the loop and copied while it was walked) belongs before it and stays,
+      # since what took it keeps reading the copy.
       def undo_to(mark)
-        take_statements_since(mark.statements)
+        take_round_since(mark.statements)
         @expressions.replace(mark.expressions)
         @pending_conditions.replace(mark.conditions)
       end

@@ -120,6 +120,31 @@ class TestOrder < Minitest::Test
     end
   end
 
+  def test_a_copy_made_in_a_loop_taken_back_stays
+    agrees("arr.max in a known loop that becomes the game's", reads: %i[m], passes: 2, on: COMPILER) do
+      a = 0
+      t = 0
+      c = 5
+      m = 0
+      game_loop do
+        a += 0
+        t = 1
+        arr = [t, c]
+        i = 0
+        loop do
+          i += 1
+          break if i > 2
+          if a.zero?
+            t += 10
+          else
+            break if arr.max > 100
+          end
+        end
+        m = arr.min
+      end
+    end
+  end
+
   def test_a_case_subject_is_read_once
     agrees("case x when (x += 1)", reads: %i[m], passes: 3, on: COMPILER) do
       x = 0

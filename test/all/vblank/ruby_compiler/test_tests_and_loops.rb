@@ -374,6 +374,20 @@ def test_a_whole_number_place_given_a_fraction_is_refused_for_now
     end
   end
 
+  def test_a_break_after_a_loop_inside_the_loop_it_leaves
+    agrees("loop do ... 2.times ... break", reads: %i[m], passes: 2, on: COMPILER) do
+      m = 0
+      game_loop do
+        i = 0
+        loop do
+          i += 1
+          2.times { m += 1 }
+          break if i > 1
+        end
+      end
+    end
+  end
+
   def test_loop_with_a_break
     agrees("loop do ... break", reads: %i[m], passes: 3, on: COMPILER) do
       n = 0

@@ -1,0 +1,334 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "ruby_answers"
+require "tmpdir"
+
+# A point the generated programs move.
+GeneratedPoint = Struct.new(:x, :y) do
+  def sum = x + y
+end
+
+# A part the generated programs call: a number it keeps, methods that change it, and one that
+# moves a point it is handed.
+class GeneratedMover
+  def initialize = @n = 0
+  attr_reader :n
+
+  def bump = @n += 1
+  def add(amount) = @n += amount
+
+  def push(point)
+    point.x += 1
+    point.x
+  end
+
+  def settle
+    @n = 0 if @n > 500
+    @n = @n.clamp(-1000, 1000)
+  end
+end
+
+# Small programs made at random inside what the plain Ruby compiler builds today, each run as
+# plain Ruby and as the game on the compiler, for a few passes, and compared name for name
+# (RubyAnswers#agrees). A program is numbers, a fraction, a flag and a Symbol state, the locals of
+# the pass, `if`, `unless`, `case`, the ternary, counted and tested loops with `break` and `next`,
+# method calls on a part and on a Struct, `clamp`, `max` and `min`, and compound assignments
+# inside expressions.
+#
+# The programs are drawn from a seed, printed first, so a failure is played again with
+# `GENERATED_SEED=<seed>`. `GENERATED_PROGRAMS=<count>` draws more than the few the nearby tests
+# play. A failing program is printed whole, ready to become a case of its own.
+class TestGeneratedPrograms < Minitest::Test
+  include RubyAnswers
+
+  # How many programs a run draws where GENERATED_PROGRAMS names no count: few, since each is
+  # built and played on every lowering.
+  PROGRAMS_DRAWN = 12
+
+  # How many passes each program plays.
+  PASSES = 4
+
+  # The names each program's Ruby and game answers are compared by.
+  READS = %i[a b c t fl sn px py mn fn].freeze
+
+  def test_generated_programs_answer_as_ruby_does
+    seed = Integer(ENV.fetch("GENERATED_SEED", Random.new_seed % 1_000_000))
+    count = Integer(ENV.fetch("GENERATED_PROGRAMS", PROGRAMS_DRAWN))
+    puts "Generated programs: GENERATED_SEED=#{seed} GENERATED_PROGRAMS=#{count}"
+    random = Random.new(seed)
+    failures = in_folder do |folder|
+      Array.new(count) do |at|
+        source = ProgramMaker.new(random).program
+        path = File.join(folder, "generated_#{at}.rb")
+        File.write(path, source)
+        failure(made_block(source, path), "program #{at} of GENERATED_SEED=#{seed}", source)
+      end.compact
+    end
+    puts "Generated programs: GENERATED_SEED=#{seed}, #{count - failures.size} of #{count} answer as Ruby does"
+    assert_empty failures, [*failures.map { |each| each.lines.first }, *failures.first(2)].join("\n")
+  end
+
+  # Runs the block with the folder the programs are written to: GENERATED_KEEP names one to keep
+  # them in, to read a failing program's lines by number; otherwise one of its own, taken away
+  # after.
+  private def in_folder(&)
+    kept = ENV.fetch("GENERATED_KEEP", nil)
+    return Dir.mktmpdir("generated_programs", &) unless kept
+
+    Dir.mkdir(kept) unless Dir.exist?(kept)
+    yield kept
+  end
+
+  # What +game+ answers otherwise than Ruby, as words with its +source+, or nil where it agrees.
+  private def failure(game, name, source)
+    agrees(name, reads: READS, passes: PASSES, on: COMPILER, &game)
+    nil
+  rescue Minitest::Assertion, StandardError => e
+    "#{name}: #{e.class}: #{e.message.lines.first(2).join.strip}\n#{source}"
+  end
+
+  # The game block +source+ makes, read from +path+ as a game's file is.
+  private def made_block(source, path)
+    # A generated game, written to a file of its own so the compiler reads its tree as a game's.
+    eval(source, empty_binding, path, 1) # rubocop:disable Security/Eval -- the program this test made
+  end
+
+  private def empty_binding = binding
+
+  # The parts the generated programs use, beside the cases' own.
+  private def answer_parts = [*super, "GeneratedPoint", "GeneratedMover"]
+
+  # Writes one program as Ruby source: `proc do ... end` holding setup and a `game_loop`.
+  class ProgramMaker
+    WHOLE = %w[a b c t].freeze
+    STATES = %i[idle run jump].freeze
+    MOST_DEPTH = 3
+
+    def initialize(random)
+      @random = random
+      @lines = []
+      @indent = 2
+    end
+
+    def program
+      line("proc do")
+      @indent += 2
+      setup
+      line("game_loop do")
+      @indent += 2
+      line("t = a")
+      line("i0 = i1 = i2 = 0")
+      line("arr = [#{atom([], arrays: false)}, #{atom([], arrays: false)}]")
+      rand(2..6).times { statement(0, []) }
+      settle
+      @indent -= 2
+      line("end")
+      @indent -= 2
+      line("end")
+      "#{@lines.join("\n")}\n"
+    end
+
+    private
+
+    def rand(range) = @random.rand(range)
+    def pick(items) = items[rand(items.size)]
+    def chance(share) = @random.rand < share
+    def line(text) = @lines << "#{' ' * @indent}#{text}"
+
+    def setup
+      line("a = #{rand(-5..9)}")
+      line("b = #{rand(-5..9)}")
+      line("c = #{rand(0..9)}")
+      line("t = 0")
+      line("f = #{pick(%w[0.0 0.5 1.25])}")
+      line("flag = #{pick(%w[true false])}")
+      line("st = #{pick(STATES).inspect}")
+      line("pt = GeneratedPoint.new(#{rand(-3..3)}, #{rand(-3..3)})")
+      line("mover = GeneratedMover.new")
+      line("fl = sn = px = py = mn = fn = 0")
+    end
+
+    # What every pass ends with: each number held near nought, so no sum leaves 32 bits, and the
+    # flag, the state and the fraction read into numbers.
+    def settle
+      WHOLE.each { |name| line("#{name} = #{name}.clamp(-1000, 1000)") }
+      line("pt.x = pt.x.clamp(-1000, 1000)")
+      line("pt.y = pt.y.clamp(-1000, 1000)")
+      line("f = 0.0 if f > 4.0 || f < -4.0")
+      line("mover.settle")
+      line("fl = flag ? 1 : 0")
+      line("sn = case st when :idle then 0 when :run then 1 else 2 end")
+      line("px = pt.x")
+      line("py = pt.y")
+      line("mn = mover.n")
+      line("fn = f > 1.0 ? 1 : 0")
+    end
+
+    # A statement, +depth+ deep in tests and loops; +loops+ are the loops open around it, each
+    # [:while or :block, its counter or block name].
+    def statement(depth, loops)
+      kinds = %i[assign assign assign change flag state fraction call field]
+      kinds += %i[if if unless case_state case_number times while loop] if depth < MOST_DEPTH
+      kinds += %i[jump] unless loops.empty?
+      case pick(kinds)
+      when :assign then line("#{pick(WHOLE)} = #{pick([-> { whole(0, loops) }, -> { valued_test(loops) }]).call}")
+      when :change then change(loops)
+      when :flag then line("flag = #{pick(["!flag", condition(1, loops), 'true', 'false'])}")
+      when :state then line(pick(["st = #{pick(STATES).inspect}", "st = (#{condition(1, loops)} ? :run : :idle)"]))
+      when :fraction then line(pick(["f += 0.25", "f -= 0.5", "f = 0.0 if f > 2.5", "a += 1 if f > 1.5", "f += 0.75 if flag",
+                                     "f = f * 2 if f < 1.0", "f = f / 2 if f > 2.0"]))
+      when :call then line(pick(["mover.bump", "mover.add(#{small_whole(loops)})", "#{pick(WHOLE)} = mover.push(pt)",
+                                 "#{pick(WHOLE)} = pt.sum"]))
+      when :field then line("pt.#{pick(%w[x y])} #{pick(%w[+= -= =])} #{small_whole(loops)}")
+      when :if then if_statement(depth, loops, "if")
+      when :unless then if_statement(depth, loops, "unless")
+      when :case_state then case_state(depth, loops)
+      when :case_number then case_number(depth, loops)
+      when :times then times_loop(depth, loops)
+      when :while then while_loop(depth, loops)
+      when :loop then forever_loop(depth, loops)
+      when :jump then jump(loops)
+      end
+    end
+
+    # `x += n` and its relatives. A product is held near nought at once: a loop could otherwise
+    # multiply it past 32 bits, where the console's numbers wrap and Ruby's grow.
+    def change(loops)
+      name = pick(WHOLE)
+      operator = pick(%w[+= -= *=])
+      line("#{name} #{operator} #{small_whole(loops)}")
+      line("#{name} = #{name}.clamp(-1000, 1000)") if operator == "*="
+    end
+
+    def block(depth, loops)
+      @indent += 2
+      rand(1..3).times { statement(depth, loops) }
+      @indent -= 2
+    end
+
+    def if_statement(depth, loops, word)
+      line("#{word} #{condition(0, loops)}")
+      block(depth + 1, loops)
+      if chance(0.5)
+        line("else")
+        block(depth + 1, loops)
+      end
+      line("end")
+    end
+
+    def case_state(depth, loops)
+      line("case st")
+      STATES.first(rand(1..2)).each do |state|
+        line("when #{state.inspect}")
+        block(depth + 1, loops)
+      end
+      line("else")
+      block(depth + 1, loops)
+      line("end")
+    end
+
+    def case_number(depth, loops)
+      line("case #{pick(WHOLE)}")
+      line("when ..0")
+      block(depth + 1, loops)
+      line("when 1..#{rand(1..20)}, #{rand(30..40)}")
+      block(depth + 1, loops)
+      line("else")
+      block(depth + 1, loops)
+      line("end")
+    end
+
+    def times_loop(depth, loops)
+      name = "k#{depth}"
+      count = pick([rand(0..4).to_s, "#{pick(WHOLE)}.clamp(0, 3)"])
+      line(pick(["#{count}.times do |#{name}|", "(1..#{rand(1..3)}).each do |#{name}|"]))
+      block(depth + 1, [*loops, [:block, name]])
+      line("end")
+    end
+
+    def while_loop(depth, loops)
+      name = "i#{depth}"
+      line("#{name} = 0")
+      line("while #{name} < #{pick([rand(1..4).to_s, "#{pick(WHOLE)}.clamp(0, 3)"])}")
+      @indent += 2
+      line("#{name} += 1")
+      @indent -= 2
+      block(depth + 1, [*loops, [:while, name]])
+      line("end")
+    end
+
+    def forever_loop(depth, loops)
+      name = "i#{depth}"
+      line("#{name} = 0")
+      line("loop do")
+      @indent += 2
+      line("#{name} += 1")
+      line("break if #{name} > #{rand(1..3)}")
+      @indent -= 2
+      block(depth + 1, [*loops, [:while, name]])
+      line("end")
+    end
+
+    # An `if` or a `case` whose answer is kept.
+    def valued_test(loops)
+      pick([
+             -> { "(if #{condition(1, loops)} then #{whole(1, loops)} else #{whole(1, loops)} end)" },
+             -> { "(case #{pick(WHOLE)} when ..0 then #{whole(1, loops)} when 1..5 then #{whole(1, loops)} else #{atom(loops)} end)" },
+             -> { "(case st when :idle then #{whole(1, loops)} else #{whole(1, loops)} end)" }
+           ]).call
+    end
+
+    def jump(loops)
+      line("#{pick(%w[break next])} if #{condition(1, loops)}")
+    end
+
+    # The names a loop open around the line gives it to read.
+    def loop_names(loops) = loops.map(&:last)
+
+    def small_whole(loops) = chance(0.5) ? rand(-3..5).to_s : atom(loops)
+
+    # A number with no parts: a local, a field, a method's answer. +arrays+ where `arr` is made.
+    def atom(loops, arrays: true)
+      kept = arrays ? ["arr.#{pick(%w[max min])}"] : []
+      pick([*WHOLE, *WHOLE, *loop_names(loops), "pt.x", "pt.y", "mover.n", "pt.sum", *kept, rand(-4..9).to_s])
+    end
+
+    # A whole number, +depth+ deep in the expression. A +pure+ one changes nothing: the right side
+    # of `&&` and `||` on a test the game makes is asked on every pass.
+    def whole(depth, loops, pure: false)
+      return atom(loops) if depth >= 2 || chance(0.3)
+
+      one = -> { whole(depth + 1, loops, pure: pure) }
+      case pure ? pick([0, 1, 2, 3, 4, 6, 7, 8, 9, 10]) : rand(0..13)
+      when 0 then "(#{one.call} + #{one.call})"
+      when 1 then "(#{one.call} - #{one.call})"
+      when 2 then "(#{one.call} * #{rand(-2..3)})"
+      when 3 then "(#{one.call} / #{pick([1, 2, 3, 4, -2, 5])})"
+      when 4 then "(#{one.call} % #{pick([2, 3, 4, 8, -3])})"
+      when 5 then "(#{pick(WHOLE)} += #{rand(1..3)})"
+      when 6 then "[#{one.call}, #{one.call}].#{pick(%w[max min])}"
+      when 7 then "#{atom(loops)}.clamp(#{pick(['-5, 5', '0, 9', '..4', '2..'])})"
+      when 8 then "(#{condition(depth + 1, loops)} ? #{one.call} : #{one.call})"
+      when 9 then "#{atom(loops)}.abs"
+      when 10 then "(#{one.call} & #{pick([1, 3, 7, 15])})"
+      when 11 then "(pt.#{pick(%w[x y])} += #{rand(1..3)})"
+      when 12 then "mover.add(#{one.call})"
+      else pure ? "mover.n" : "mover.#{pick(%w[n bump])}"
+      end
+    end
+
+    def condition(depth, loops)
+      pick([
+             -> { "#{whole(depth + 1, loops, pure: true)} #{pick(%w[< <= > >= == !=])} #{whole(depth + 1, loops, pure: true)}" },
+             -> { pick(%w[flag !flag]) },
+             -> { "#{atom(loops)} #{pick(%w[< > <= >=])} #{pick(%w[1.5 -0.5 2.0])}" },
+             -> { "st == #{pick(STATES).inspect}" },
+             -> { "#{atom(loops)}.#{pick(%w[zero? positive? negative? even? odd?])}" },
+             -> { "#{atom(loops)}.between?(#{rand(-2..2)}, #{rand(3..8)})" },
+             -> { depth.zero? ? "(#{condition(1, loops)} && #{condition(1, loops)})" : "flag" },
+             -> { depth.zero? ? "(#{condition(1, loops)} || #{condition(1, loops)})" : "!flag" }
+           ]).call
+    end
+  end
+end

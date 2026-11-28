@@ -103,6 +103,8 @@ module VBlank
         when Prism::IfNode then branch(node, node.predicate, node.statements, node.subsequent, wanted: false)
         when Prism::UnlessNode then branch(node, node.predicate, node.else_clause, node.statements, wanted: false)
         when Prism::CaseNode then case_of(node, wanted: false)
+        when Prism::ElseNode then node.statements && statement(node.statements)
+        when Prism::ParenthesesNode then node.body && statement(node.body)
         else value(node)
         end
         nil
@@ -337,9 +339,19 @@ module VBlank
           refuse_not_built!(element, "`#{element.slice}`") if element.is_a?(Prism::SplatNode)
           taken(value(element))
         end
-        return PlayedArray.new(items: items.freeze) if items.any?(Taken)
+        return items.freeze unless items.any?(Taken)
 
-        items.freeze
+        items.each { |item| unused_until_asked(item.value) if item.is_a?(Taken) }
+        PlayedArray.new(items: items.freeze)
+      end
+
+      # An Array's item is worked out whether or not anything asks the Array for it, as Ruby has it,
+      # so an Array nothing reads is no number thrown away (Guardrails::Checks::OrphanedExpression).
+      def unused_until_asked(item)
+        case item
+        when DSL::Condition then @builder.consume_condition(item)
+        when DSL::Value then item.discard! unless item.handle?
+        end
       end
 
       # A written-out Array holding values the game works out, each Taken as it was when the
