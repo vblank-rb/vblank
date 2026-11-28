@@ -27,6 +27,13 @@ class GeneratedMover
     @n = 0 if @n > 500
     @n = @n.clamp(-1000, 1000)
   end
+
+  def capped(amount)
+    return 0 if amount.negative?
+    return @n if amount > 50
+
+    amount * 2
+  end
 end
 
 # Small programs made at random inside what the plain Ruby compiler builds today, each run as
@@ -170,7 +177,7 @@ class TestGeneratedPrograms < Minitest::Test
     def statement(depth, loops)
       kinds = %i[assign assign assign change flag state fraction call field swap]
       kinds += %i[if if unless case_state case_number times while loop] if depth < MOST_DEPTH
-      kinds += %i[jump] unless loops.empty?
+      kinds += loops.empty? ? %i[pass_next] : %i[jump]
       case pick(kinds)
       when :assign then line("#{pick(WHOLE)} = #{pick([-> { whole(0, loops) }, -> { valued_test(loops) }]).call}")
       when :change then change(loops)
@@ -190,6 +197,7 @@ class TestGeneratedPrograms < Minitest::Test
       when :while then while_loop(depth, loops)
       when :loop then forever_loop(depth, loops)
       when :jump then jump(loops)
+      when :pass_next then line("next if #{condition(1, loops)}")
       end
     end
 
@@ -314,7 +322,7 @@ class TestGeneratedPrograms < Minitest::Test
       when 9 then "#{atom(loops)}.abs"
       when 10 then "(#{one.call} & #{pick([1, 3, 7, 15])})"
       when 11 then "(pt.#{pick(%w[x y])} += #{rand(1..3)})"
-      when 12 then "mover.add(#{one.call})"
+      when 12 then pick(["mover.add(#{one.call})", "mover.capped(#{one.call})"])
       else pure ? "mover.n" : "mover.#{pick(%w[n bump])}"
       end
     end

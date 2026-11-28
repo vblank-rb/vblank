@@ -51,6 +51,7 @@ module VBlank
       def jump(node, word)
         refuse_not_built!(node, "`#{word}` with a value") if node.arguments
         frame = @loops.last
+        return leave!(node, word) if frame.nil? && word == :next && @exit&.kind == :block
         refuse_not_built!(node, "`#{word}` out of a game block") unless frame
         refuse_not_built!(node, "`#{word}` out of a verb's block") if frame.played == :verb
         return @builder.record_loop_jump(word) && nil if frame.played

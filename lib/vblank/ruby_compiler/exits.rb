@@ -1,0 +1,115 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # Leaving a method or a block part way, on a test the game makes, mixed into Walk: `return`
+    # under such a test in a game object's method, and `next` under one in a block of per-frame
+    # code, which ends the block's pass as Ruby's `next` does.
+    #
+    # Under a known test the walk just stops walking the path: the lines after it never run, so
+    # nothing is recorded for them. Under a played test the game decides, so the way out is a flag
+    # of the method's or block's own, false where it starts and set where the game leaves. Every
+    # line the walk meets after a line that may have set it runs only while it is false (#walk_lines),
+    # and a method's answer is a variable each way out writes: the value `return` gives, or the
+    # method's last line where it ran to the end.
+    #
+    # A way out inside a loop of the method or block is not built yet: each round after the one
+    # that left would need the flag tested again.
+    module Exits
+      # The way out of one walk of a method or block: where it starts (a statement mark, for the
+      # flag's start), and, once a played test may leave, the flag and the answer kept.
+      class Exit
+        attr_reader :start, :kind
+        attr_accessor :flag, :answer, :taken
+
+        # +kind+ is :method or :block.
+        def initialize(start, kind)
+          @start = start
+          @kind = kind
+          @flag = nil
+          @answer = nil
+          @taken = 0
+        end
+      end
+
+      private
+
+      # Runs the block as the walk of a method (+kind+ :method) or block (:block) that a played
+      # test may leave. Gives the block's answer, or the answer every way out wrote.
+      def leaving_on_played_tests(kind)
+        @exit = Exit.new(@builder.statement_mark, kind)
+        answer = yield
+        return answer unless @exit.flag && kind == :method
+
+        refuse_not_built!(@found.node, "A method that leaves early without a value") unless @exit.answer
+        @exit.answer.read
+      end
+
+      # Leaves the method or block at +node+ under a played test: the flag set, +answer+ kept for
+      # a method, and the path ends (Stopped). Under a known test the path just ends.
+      def leave!(node, word, answer = nil)
+        raise Stopped unless @played_depth.positive?
+
+        refuse_not_built!(node, "`#{word}` inside a loop, under a test the game makes,") unless @loops.empty?
+        exit = @exit
+        exit.flag ||= @builder.record_at(exit.start) { Kinds::Variable.made(@builder, :left, false, place(node)) }
+        keep_exit_answer(node, answer) if exit.kind == :method
+        exit.flag.write(true, place(node))
+        exit.taken += 1
+        raise Stopped
+      end
+
+      def keep_exit_answer(node, answer)
+        refuse_not_built!(node, "A `return` with no value, under a test the game makes,") if answer.nil?
+        return @exit.answer.write(answer, place(node)) if @exit.answer
+
+        @exit.answer = Kinds::Variable.made(@builder, :answer, answer, place(node))
+      end
+
+      # The lines +lines+ walked in turn, the last for its value where +wanted+. A line after one
+      # that may have left runs only while the flag says the game has not (#guarded_lines).
+      def walk_lines(lines, wanted)
+        lines.each_with_index do |line, at|
+          last = at == lines.size - 1
+          taken = @exit&.taken
+          given = last && wanted ? value(line) : statement(line)
+          left = @exit && @exit.taken != taken
+          return guarded_lines(lines.drop(at + 1), wanted) if left && !last
+          return guarded_answer(line, given) if left && wanted
+          return given if last
+        end
+        nil
+      end
+
+      # +lines+ walked where the game has not left: in a branch on the flag, its locals made
+      # variables first, a local made in it unset after, and a method's answer written there from
+      # the last line where +wanted+.
+      def guarded_lines(lines, wanted)
+        promote_written!(lines.first, *lines)
+        scope = @scopes.last
+        before = scope.keys
+        (!@exit.flag.read).open_branch
+        made = recorded_side(scope, before) do
+          taken = @exit.taken
+          given = walk_lines(lines, wanted)
+          keep_exit_answer(lines.last, given) if wanted && @exit.kind == :method && @exit.taken == taken
+        end
+        merge_made(scope, made, [])
+        nil
+      end
+
+      # A method's last line was one that may leave: its answer kept where the game did not.
+      def guarded_answer(line, given)
+        return given unless @exit.kind == :method
+
+        (!@exit.flag.read).open_branch
+        begin
+          keep_exit_answer(line, given)
+        ensure
+          @builder.close_branch
+        end
+        nil
+      end
+    end
+  end
+end

@@ -30,6 +30,7 @@ module VBlank
       include Methods
       include Once
       include Order
+      include Exits
 
       # Calls with no receiver that per-frame code cannot make, each with why and the fix.
       READS_TEXT_AS_CODE = ["The game runs on the console, and the console has no Ruby to read text as code.",
@@ -83,12 +84,13 @@ module VBlank
         @self = self_object
         @calls_deep = calls_deep
         @return = nil
+        @exit = nil
       end
 
       # Walks the block's body, given what the verb handed the block.
       def compile(given)
         node = @found.node
-        in_scope(block_locals(node, given)) { node.body && statement(node.body) }
+        in_scope(block_locals(node, given)) { leaving_on_played_tests(:block) { node.body && statement(node.body) } }
         nil
       rescue Stopped
         nil
@@ -99,7 +101,7 @@ module VBlank
       # +node+ walked for what it does, its value unused.
       def statement(node)
         case node
-        when Prism::StatementsNode then node.body.each { |each_statement| statement(each_statement) }
+        when Prism::StatementsNode then walk_lines(node.body, false)
         when Prism::IfNode then branch(node, node.predicate, node.statements, node.subsequent, wanted: false)
         when Prism::UnlessNode then branch(node, node.predicate, node.else_clause, node.statements, wanted: false)
         when Prism::CaseNode then case_of(node, wanted: false)
@@ -117,9 +119,7 @@ module VBlank
         raise Refused.at(place(node), refusal.what, why: refusal.why, fix: refusal.fix) if refusal
 
         case node
-        when Prism::StatementsNode
-          node.body[0...-1].each { |each_statement| statement(each_statement) }
-          node.body.last && value(node.body.last)
+        when Prism::StatementsNode then walk_lines(node.body, true)
         when Prism::ParenthesesNode then node.body && value(node.body)
         when Prism::IntegerNode, Prism::FloatNode then node.value
         when Prism::SymbolNode then node.unescaped.to_sym
