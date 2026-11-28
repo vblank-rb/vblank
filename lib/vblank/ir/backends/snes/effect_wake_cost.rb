@@ -36,11 +36,13 @@ module VBlank
         #
         # ### A song switched to, and the music volume
         #
-        # A wake that switches songs sets the new song's parts up before the voices' work
+        # A wake that switches songs copies the new song's opening in before the voices' work
         # (#switch_cycles), and any pass can ask effects as it names a new song, so every game with
-        # a song counts it. In a game that sets the music volume each part's level is kept and each
-        # voice's note written at it (KEY_LEVEL_PART, KEY_WRITE_LEVEL). A voice an effect plays on
-        # is written at the dearer cost of an effect's note (KEY_WRITE), any other at a song's.
+        # a song counts it. The song's parts due were read at the end of the wake before
+        # (READ_AHEAD), so the voices' work only claims their voices (KEY_SONG_CLAIM). In a game
+        # that sets the music volume a song's note is written at its level (KEY_WRITE_LEVEL). A
+        # voice an effect plays on is written at the dearer of an effect's note (KEY_WRITE) and a
+        # song's, any other at a song's.
         #
         # ### The cycles
         #
@@ -64,6 +66,8 @@ module VBlank
           SONG = 400         # The song's frame, its parts aside
           SONG_PART = 600    # Each part of the song, its event heard
           STEPS = 1_600      # The voices' wobbles and shapes stepped at the end of a wake, both squares and the wave turning
+          READ_AHEAD = 120       # The song's parts due at the next wake read at the end of this one (voices_songs)
+          READ_AHEAD_PART = 380  # ...each part, its commands read, at a wake where it turns back to its start
 
           KEY_ON_CYCLES = 149 * CYCLES_A_SAMPLE # The design's budget: every key-on within 149 samples of its blank's first word
 
@@ -76,11 +80,11 @@ module VBlank
           KEY_FREE_WORD = 110     # ...and each holding effects of no group, the voices their first steps play on
           KEY_DECIDE_GROUP = 150  # ...each group asked, weighed against its pending one
           KEY_CUT = 200           # ...and that pending one cut off, its word marked
-          KEY_SWITCH = 480        # A song switched to, the one before let go and logged, the new one logged
-          KEY_SWITCH_PART = 120   # ...each part of the new song set up, its first wait read
-          KEY_VOICES = 160        # The voices' work begun, the song held or not
-          KEY_SONG_PART = 360     # ...each part of the song, its commands read and its event looked at
-          KEY_LEVEL_PART = 30     # ...and in a game that sets the music volume, each part's level, at a switch and again in the voices' work
+          KEY_SWITCH = 520        # A song switched to: the one before let go and logged, the new one logged, its opening's bytes but its parts' copied
+          KEY_SWITCH_PART = 72    # ...each part's eight bytes of the opening, at most nine cycles a byte
+          KEY_SWITCH_LEVEL = 36   # ...and its four bytes more in a game that sets the music volume
+          KEY_SWITCH_STEPS = 200  # ...and in a game whose notes wobble or step their shapes, every voice's stopped
+          KEY_VOICES = 190        # The voices' work begun, the song held or not
           KEY_SCAN_WORD = 130     # Each word of effects marked, looked through
           KEY_PASS = 50           # ...each effect marked in a word looked through, weighed against the voices unsettled
           KEY_UNSETTLED = 70      # The voices unsettled worked out again at an effect's rank, or below it
@@ -91,7 +95,7 @@ module VBlank
           KEY_WRITES = 160        # The voices written, each looked at
           KEY_WRITE = 320         # ...each voice an effect plays on, an effect's note's registers and its key-on, or a song's
           KEY_WRITE_SONG = 250    # ...each voice only the song plays on, its note's registers and its key-on
-          KEY_WRITE_LEVEL = 150   # ...and in a game that sets the music volume, each voice's note at its level
+          KEY_WRITE_LEVEL = 150   # ...and in a game that sets the music volume, a song's note at its level
 
           PASSED_OVER = :vblank_snes_effect_bound_passed_over # Thread-local, as tests run side by side: the bound passed over (::passing_over)
 
@@ -130,8 +134,9 @@ module VBlank
             voices = voices_played(songs)
             effect_voices = voices_played(effect_songs)
             free_words = plan.effects.each_with_index.select { |effect, _| effect.group.zero? }.map { |_, number| number / 8 }.uniq.size
-            @key_on_parts = key_on_parts_for(effect_songs, [words, free_words], groups, [song_parts, levels], voices, effect_voices)
-            @wake = key_on + walk_cycles(effect_songs, voices, effect_voices) + SONG + (song_parts * SONG_PART) + (steps ? STEPS : 0)
+            @key_on_parts = key_on_parts_for(effect_songs, [words, free_words], groups, [song_parts, levels, steps], voices, effect_voices)
+            @wake = key_on + walk_cycles(effect_songs, voices, effect_voices) + SONG + (song_parts * SONG_PART) + (steps ? STEPS : 0) +
+                    READ_AHEAD + (song_parts * READ_AHEAD_PART)
           end
 
           # The dearest wake's cycles.
@@ -169,7 +174,7 @@ module VBlank
           # only for a look, or where a voice is found held above, and is otherwise passed over
           # whole. +voices+ are those the game plays on, and +effect_voices+ those its effects play
           # on.
-          def key_on_parts_for(effect_songs, (words, free_words), groups, (song_parts, levels), voices, effect_voices)
+          def key_on_parts_for(effect_songs, (words, free_words), groups, (song_parts, levels, steps), voices, effect_voices)
             resting = resting(effect_songs)
             stepped = effect_songs.map { |song| KEY_LOOK + (most_events(song) * KEY_LOOK_EVENT) }.sort.reverse
             fewer = effect_songs.map { |song| KEY_LOOK + ([most_events(song), effect_voices - 1].min * KEY_LOOK_EVENT) }.sort.reverse
@@ -185,23 +190,25 @@ module VBlank
               [step, KEY_LOOK + KEY_RELEASE + (song.group ? step - KEY_LOOK : 0)].max
             end
             looked = [keyed + released + rested, each_once.max(looks).sum].min
+            song_write = KEY_WRITE_SONG + (levels ? KEY_WRITE_LEVEL : 0)
             passed = [effect_songs.size, 8 * [words, (2 * effect_voices) + resting.size].min].min
             [KEY_MARK + (words * KEY_TURN),
              KEY_DECIDE + (words * KEY_DECIDE_WORD) + (free_words * KEY_FREE_WORD) + (groups * (KEY_DECIDE_GROUP + KEY_CUT)),
-             switch_cycles(song_parts, levels) + KEY_VOICES + (song_parts * (KEY_SONG_PART + (levels ? KEY_LEVEL_PART : 0))),
+             switch_cycles(song_parts, levels, steps) + KEY_VOICES,
              (words * KEY_SCAN_WORD) + (passed * KEY_PASS) + ((effect_voices + (2 * looks) + 1) * KEY_UNSETTLED) + looked +
                (song_parts * KEY_SONG_CLAIM),
-             KEY_WRITES + (effect_voices * KEY_WRITE) + ((voices - effect_voices) * KEY_WRITE_SONG) + (levels ? voices * KEY_WRITE_LEVEL : 0)]
+             KEY_WRITES + (effect_voices * [KEY_WRITE, song_write].max) + ((voices - effect_voices) * song_write)]
           end
 
           # A wake that switches songs (Runtime::SoundProgram's frame_switch, a game's first song
-          # included) lets the one before go and sets the new one's parts up before the voices'
+          # included) lets the one before go and copies the new one's opening in before the voices'
           # work, so it is part of the key-on's wait wherever the game has a song to switch to.
-          # +song_parts+ is the most parts a song has.
-          def switch_cycles(song_parts, levels)
+          # +song_parts+ is the most parts a song has, and +steps+ whether any note wobbles or
+          # steps its shape, which the switch stops on every voice.
+          def switch_cycles(song_parts, levels, steps)
             return 0 if song_parts.zero?
 
-            KEY_SWITCH + (song_parts * (KEY_SWITCH_PART + (levels ? KEY_LEVEL_PART : 0)))
+            KEY_SWITCH + (song_parts * (KEY_SWITCH_PART + (levels ? KEY_SWITCH_LEVEL : 0))) + (steps ? KEY_SWITCH_STEPS : 0)
           end
 
           # How many of the chip's voices +songs+ play on: a square for each square part of the song
