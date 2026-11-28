@@ -148,6 +148,27 @@ class CompiledSearch
     end
     99
   end
+
+  # A return on a known test in a known loop, inside a loop the game runs.
+  def known_in_played(limit)
+    i = 0
+    while i < limit
+      @walked += 1
+      3.times { |k| return (i * 10) + k if k == 1 }
+      i += 1
+    end
+    -1
+  end
+
+  # A return inside `loop do`, which ends no other way.
+  def past(goal)
+    i = 0
+    loop do
+      i += 1
+      @walked += 1
+      return i if i > goal
+    end
+  end
 end
 
 # A rank whose `<=>` gives nil for one number: Comparable's test of it raises ArgumentError there.
@@ -382,6 +403,32 @@ class TestMethods < Minitest::Test
       game_loop do
         g += 1
         a = search.pair_reaching(g)
+        w = search.walked
+      end
+    end
+  end
+
+  def test_a_return_in_a_known_loop_inside_a_loop_the_game_runs
+    agrees("return in 3.times in a while", reads: %i[a w], passes: 3, on: COMPILER) do
+      search = CompiledSearch.new
+      n = 0
+      a = w = 0
+      game_loop do
+        n += 1
+        a = search.known_in_played(n)
+        w = search.walked
+      end
+    end
+  end
+
+  def test_a_method_ending_in_a_loop_left_by_return
+    agrees("loop do ... return i if ... end", reads: %i[a w], passes: 3, on: COMPILER) do
+      search = CompiledSearch.new
+      n = 0
+      a = w = 0
+      game_loop do
+        n += 1
+        a = search.past(n) + search.past(n + 1)
         w = search.walked
       end
     end

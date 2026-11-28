@@ -152,4 +152,20 @@ class TestPlaces < Minitest::Test
     error = assert_raises(Refused) { game.program }
     assert_match(/A place that holds an Array and that the game changes/, error.message)
   end
+
+  def test_a_method_a_played_range_lacks_is_refused_naming_a_range
+    game = VBlank.game("RANGE", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :bitmap
+      lo = 0
+      m = 0
+      game_loop do
+        lo += 1
+        r = (lo..9)
+        m = 1 if r.include?(4)
+      end
+    end
+
+    error = assert_raises(Refused) { game.program }
+    assert_match(/`include\?` on Range cannot/, error.message)
+  end
 end

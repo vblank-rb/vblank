@@ -116,11 +116,14 @@ module VBlank
         end
 
         # The class of +value+ as the game wrote it: an Array or a Range holding values the game
-        # works out is one of the compiler's own while it walks, never the class a refusal names.
+        # works out, and a number or a Symbol the game works out, are the compiler's own while it
+        # walks, never the class a refusal names.
         def self.class_written(value)
           case value
           when Walk::PlayedArray then Array
           when Walk::PlayedRange then Range
+          when DSL::Value then value.fraction? ? Float : Integer
+          when State then Symbol
           else value.class
           end
         end

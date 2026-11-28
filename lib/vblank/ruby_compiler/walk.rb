@@ -449,7 +449,7 @@ module VBlank
         return answer unless answer.equal?(NOT_A_PART)
         return no_method_stop(node, name) if receiver.nil? && !nil.respond_to?(name)
 
-        refuse_not_built!(node, "`#{name}` on #{receiver.class}")
+        refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
       end
 
       # A pure core method on known inputs, run while building. Where Ruby raises (`7 / 0`), the
