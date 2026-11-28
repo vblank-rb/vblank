@@ -20,19 +20,18 @@ module VBlank
         #
         # ### Why no timing of asks can beat them
         #
-        # The wake is a sum, each part at its dearest: the mark and every word of asks decided, the
-        # voices worked out with every effect looked at, every voice written, each effect walked at
-        # the dearest of its frames (its start, any later step, or its end), and the song's frame. A
-        # game can ask its effects in any order on any pass, so in some wake each can be at its
-        # dearest at once; the sum takes them all there. Two facts of the walk
-        # (Reference::Player#blank_wake, #claim_channel) keep it from counting what cannot happen
-        # together, and each holds whatever was asked: each voice keys at most one note a wake, the
-        # highest ranked that takes it, so a note heard is counted once a voice (HEARD) and every
-        # other event as one that loses its voice; and each voice is let go of at most once a wake,
-        # by its holder, so a voice given back is counted once a voice too (RELEASE).
-        #
-        # The key-on's sum takes the same care, and says how in "What the voices' work can cost",
-        # below.
+        # The wake is a sum, each part at its dearest: the key-on's (the mark and every word of asks
+        # decided, the voices worked out and written), each effect walked at the dearest of its
+        # frames (its start, any later step, or its end), and the song's frame. A game can ask its
+        # effects in any order on any pass, so in some wake each can be at its dearest at once; the
+        # sum takes them all there. Facts of the walk (Reference::Player#blank_wake,
+        # #claim_channel) keep it from counting what cannot happen together, and each holds whatever
+        # was asked: each voice keys at most one note a wake, the highest ranked that takes it, so a
+        # note heard is counted once a voice (HEARD), and once more for each effect with a rest,
+        # which gives its voice back; each voice is let go of at most once a wake, by its holder
+        # (RELEASE); and only an effect the voices' work looked at has a step some event of which
+        # takes its voice, so only those pay for their events (EVENT). The key-on's sum takes the
+        # same care, and says how in "What the voices' work can cost", below.
         #
         # ### The cycles
         #
@@ -45,23 +44,14 @@ module VBlank
           WAKE_CYCLES = 16_800    # The most a wake may take: ended before the next blank's first word, with room to spare
           CYCLES_A_SAMPLE = 32    # The SPC700's cycles a sample of the DSP's (1.024 MHz over 32,000 samples a second)
 
-          MARK = 70          # From the blank's first word to the wake
-          TURN = 110         # Each word of asks taken in before the mark
-          DECIDE = 40        # Deciding the asks taken in, with nothing in them
-          DECIDE_WORD = 120  # ...each word taken in
-          DECIDE_GROUP = 260 # ...each group asked, weighed against its pending one
-          VOICES = 1_200     # The voices worked out with no effect to look at, the song's parts looked at
-          SCAN_WORD = 100    # ...each word of effects looked through
-          LOOK = 300         # ...each effect looked at
-          LOOK_EVENT = 80    # ...each of its events taking its voice
-          WRITE = 320        # Each voice's note written, its registers and its key-on
+          # The walk, after the key-on's work (below).
           WALK = 60          # Each effect walked by in the wake
-          START = 420        # An effect's start: its state, its log entry, its first step
-          STEP = 300         # A later step of one
-          EVENT = 110        # Each event of a step, as one that loses its voice
-          HEARD = 260        # A note or rest heard, its voice taken and its log entry, once a voice
-          ENDED = 200        # An effect's end or cut
-          RELEASE = 180      # A voice let go of and logged, once a voice
+          START = 360        # An effect's start: its state, its log entry, its first step read past
+          STEP = 360         # A later step of one
+          EVENT = 60         # Each event of a step some event of which takes its voice, as one that loses it
+          HEARD = 470        # A note or rest heard, its voice taken and its log entry, once a voice
+          ENDED = 200        # An effect's end or cut, its voices aside
+          RELEASE = 200      # A voice let go of and logged, once a voice
           SONG = 400         # The song's frame, its parts aside
           SONG_PART = 600    # Each part of the song, its event heard
           STEPS = 1_000      # The voices' wobbles and shapes stepped at the end of a wake; no measurement yet
@@ -73,12 +63,13 @@ module VBlank
           KEY_MARK = 100          # From the blank's first word to the wake
           KEY_TURN = 110          # ...each word of asks taken in before the mark
           KEY_DECIDE = 40         # Deciding the asks taken in, with nothing in them
-          KEY_DECIDE_WORD = 150   # ...each word taken in
+          KEY_DECIDE_WORD = 200   # ...each word taken in, marked for the voices' work
+          KEY_FREE_WORD = 110     # ...and each holding effects of no group, the voices their first steps play on
           KEY_DECIDE_GROUP = 150  # ...each group asked, weighed against its pending one
-          KEY_CUT = 150           # ...and that pending one cut off
+          KEY_CUT = 200           # ...and that pending one cut off, its word marked
           KEY_VOICES = 200        # The voices' work begun, the song held or not
           KEY_SONG_PART = 400     # ...each part of the song, its commands read and its event looked at
-          KEY_SCAN_WORD = 100     # Each word of effects looked through
+          KEY_SCAN_WORD = 130     # Each word of effects marked, looked through
           KEY_PASS = 50           # ...each effect marked in a word looked through, weighed against the voices unsettled
           KEY_UNSETTLED = 70      # The voices unsettled worked out again at an effect's rank, or below it
           KEY_LOOK = 110          # An effect looked at
@@ -118,12 +109,12 @@ module VBlank
             groups = effect_songs.filter_map(&:group).uniq.size
             tunes = songs.reject { |song| effect_names.include?(song.name) }
             steps = songs.any? { |song| song.voices.any? { |part| part.events.any? { |event| stepping_event?(part, event) } } }
-            voices = DSPWrites::CHANNEL_VOICES.size
             song_parts = tunes.map { |song| song.voices.size }.max || 0
-            @wake = MARK + (words * (TURN + DECIDE_WORD + SCAN_WORD)) + DECIDE + (groups * DECIDE_GROUP) + VOICES +
-                    (voices * (WRITE + HEARD + RELEASE)) + effect_songs.sum { |song| dearest(song) } +
-                    SONG + (song_parts * SONG_PART) + (steps ? STEPS : 0)
-            @key_on_parts = key_on_steps(effect_songs, words, groups, song_parts, voices_played(songs), voices_played(effect_songs))
+            voices = voices_played(songs)
+            effect_voices = voices_played(effect_songs)
+            free_words = plan.effects.each_with_index.select { |effect, _| effect.group.zero? }.map { |_, number| number / 8 }.uniq.size
+            @key_on_parts = key_on_steps(effect_songs, [words, free_words], groups, song_parts, voices, effect_voices)
+            @wake = key_on + walk_cycles(effect_songs, voices, effect_voices) + SONG + (song_parts * SONG_PART) + (steps ? STEPS : 0)
           end
 
           # The dearest wake's cycles.
@@ -157,23 +148,29 @@ module VBlank
           #   so there are at most as many as the voices effects play on.
           # - It plays only rests: at most one for each effect with a rest.
           #
-          # The dearest of each kind are counted. A word of effects is looked through one by one
+          # The dearest of each kind are counted, and no effect more than once. A word of effects is looked through one by one
           # only for a look, or where a voice is found held above, and is otherwise passed over
           # whole. +voices+ are those the game plays on, and +effect_voices+ those its effects play
           # on.
-          def key_on_steps(effect_songs, words, groups, song_parts, voices, effect_voices)
-            resting = effect_songs.select { |song| song.voices.any? { |part| part.events.any? { |event| !event[1].to_i.positive? } } }
+          def key_on_steps(effect_songs, (words, free_words), groups, song_parts, voices, effect_voices)
+            resting = resting(effect_songs)
             stepped = effect_songs.map { |song| KEY_LOOK + (most_events(song) * KEY_LOOK_EVENT) }.sort.reverse
             fewer = effect_songs.map { |song| KEY_LOOK + ([most_events(song), effect_voices - 1].min * KEY_LOOK_EVENT) }.sort.reverse
             keyed = (stepped.first || 0) + fewer.first([[effect_voices, effect_songs.size].min - 1, 0].max).sum
             released = effect_songs.map { |song| KEY_LOOK + KEY_RELEASE + (song.group ? most_events(song) * KEY_LOOK_EVENT : 0) }
                                    .max([effect_voices, effect_songs.size].min).sum
             rested = resting.sum { |song| KEY_LOOK + (most_events(song) * KEY_LOOK_EVENT) }
-            looks = [effect_songs.size, (2 * effect_voices) + resting.size].min
-            looked = keyed + released + rested
+            looks = looks_at_most(effect_songs, effect_voices)
+            # An effect is looked at once a wake at most, so no more than the dearest of its looks
+            # each, for as many effects as are looked at.
+            each_once = effect_songs.map do |song|
+              step = KEY_LOOK + (most_events(song) * KEY_LOOK_EVENT)
+              [step, KEY_LOOK + KEY_RELEASE + (song.group ? step - KEY_LOOK : 0)].max
+            end
+            looked = [keyed + released + rested, each_once.max(looks).sum].min
             passed = [effect_songs.size, 8 * [words, (2 * effect_voices) + resting.size].min].min
             [KEY_MARK + (words * KEY_TURN),
-             KEY_DECIDE + (words * KEY_DECIDE_WORD) + (groups * (KEY_DECIDE_GROUP + KEY_CUT)),
+             KEY_DECIDE + (words * KEY_DECIDE_WORD) + (free_words * KEY_FREE_WORD) + (groups * (KEY_DECIDE_GROUP + KEY_CUT)),
              KEY_VOICES + (song_parts * KEY_SONG_PART),
              (words * KEY_SCAN_WORD) + (passed * KEY_PASS) + ((effect_voices + (2 * looks) + 1) * KEY_UNSETTLED) + looked +
                (song_parts * KEY_SONG_CLAIM),
@@ -194,12 +191,22 @@ module VBlank
 
           def stepping_event?(part, event) = !IR::Tunes.said_vibrato(part, event).nil? || IR::Tunes.said_duty(part, event)&.steps?
 
-          # An effect of +song+ at its dearest: looked at, walked by, and its start, its dearest later
-          # step or its end, each event as one that loses its voice.
-          def dearest(song)
-            frames = song.voices.flat_map { |part| part.events.map(&:first) }.tally
-            most = frames.values.max || 0
-            LOOK + (most * LOOK_EVENT) + WALK + [START + ((frames[0] || 0) * EVENT), STEP + (most * EVENT), ENDED].max
+          # The effects of +effect_songs+ with a rest.
+          def resting(effect_songs) = effect_songs.select { |song| song.voices.any? { |part| part.events.any? { |event| !event[1].to_i.positive? } } }
+
+          # The most effects the voices' work looks at ("What the voices' work can cost").
+          def looks_at_most(effect_songs, effect_voices) = [effect_songs.size, (2 * effect_voices) + resting(effect_songs).size].min
+
+          # The walk after the voices are written: every effect walked by at its dearest frame (its
+          # start, a later step or its end); the events of a step some event of which takes its voice,
+          # as ones that lose it, which only an effect the voices' work looked at plays (the walk passes
+          # every other step's events whole, SoundProgram's effect_keyed); a note or rest heard once a
+          # voice, and once more for each effect with a rest, which gives its voice back; and a voice
+          # let go of once a voice.
+          def walk_cycles(effect_songs, voices, effect_voices)
+            stepped = effect_songs.map { |song| most_events(song) * EVENT }.max(looks_at_most(effect_songs, effect_voices)).sum
+            (effect_songs.size * (WALK + [START, STEP, ENDED].max)) + stepped +
+              ((voices + resting(effect_songs).size) * HEARD) + (voices * RELEASE)
           end
         end
       end

@@ -125,13 +125,18 @@ class TestSNESSoundProgramCost < Minitest::Test
   # The key-on's sum (EffectWakeCost#key_on) is never sooner than bsnes keys the latest note, for
   # each shape at its edge and at twice and three times that many effects, played on the program
   # whatever the bound says: every figure of the sum is at least what the program spends there.
+  # The sum is of a wake that starts at its blank, so only counts whose whole wake fits its frame
+  # are held to it: a wake before that overran starts the next late (CheckedRun#late_moments_difference).
   def test_the_key_on_sum_is_never_sooner_than_bsnes_keys_the_note
     edge_shapes.each do |shape, (make, second, every)|
       edge = edge_of(make, second, every)
       [edge, 2 * edge, 3 * edge].each do |count|
         game = game_over_two_squares(make.call(count), every: every, second: second)
+        cost = SNES::EffectWakeCost.of(game.program(console: :snes))
+        next unless count == edge || cost.wake <= SNES::EffectWakeCost::WAKE_CYCLES
+
         latest = SNES::EffectWakeCost.passing_over { wake_key_ons(game, frames: 120) }.map { |keyed| keyed.map(&:first).max }.max
-        bound = SNES::EffectWakeCost.of(game.program(console: :snes)).key_on / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f
+        bound = cost.key_on / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f
 
         assert_operator latest, :<=, bound, "#{count} #{shape}: bsnes's latest key-on against the sum's, in samples"
       end
@@ -139,8 +144,9 @@ class TestSNESSoundProgramCost < Minitest::Test
   end
 
   # Thirty-two effects of no group (test_snes_effect_asks.rb, which holds them to the
-  # interpreter), every one asked in one pass: each key-on within its budget, and within the
-  # key-on's sum, which admits it.
+  # interpreter), every one asked in one pass: each key-on within its budget, played over the bound
+  # (whose sums refuse the game: its starts take the wake past its frame), as the program's work
+  # before a key-on does not grow with the effects it passes over.
   def test_a_key_on_comes_within_its_budget_with_every_effect_of_a_big_game_asked_at_once
     plain = (0...32).to_h { |n| [:"e#{n}", one(:C5)] }
     game = asking(plain, plain.keys, every: 6)
@@ -149,16 +155,21 @@ class TestSNESSoundProgramCost < Minitest::Test
     refute_empty wakes
     latest = wakes.map { |keyed| keyed.map(&:first).max }.max
     assert_operator latest, :<=, KEY_ON_SAMPLES, "the latest key-on, in samples after its blank"
-    assert_operator SNES::EffectWakeCost.of(game.program(console: :snes)).key_on, :<=, SNES::EffectWakeCost::KEY_ON_CYCLES
   end
 
-  # The whole wake at the bound's edge: eleven one-note effects asked at once fit a frame, and twelve
-  # do not.
+  # The whole wake at the bound's edge: twenty-four one-note effects asked at once fit a frame, and
+  # twenty-five do not. The twenty-four, played as built, keep every wake inside its frame (a checked
+  # run fails on one that is not, CheckedRun#late_moments_difference) and every key-on within its
+  # budget.
   def test_the_effects_bound_refuses_one_effect_past_its_edge
-    edge = ->(count) { SNES::EffectWakeCost.of(game_over_two_squares(staggered(count, [nil], again: false), every: 80, second: false).program(console: :snes)) }
+    game = ->(count) { game_over_two_squares(staggered(count, [nil], again: false), every: 80, second: false) }
+    edge = ->(count) { SNES::EffectWakeCost.of(game.call(count).program(console: :snes)) }
 
-    assert_predicate edge.call(11), :fits?
-    refute_predicate edge.call(12), :fits?
+    assert_predicate edge.call(24), :fits?
+    refute_predicate edge.call(25), :fits?
+    SNES::CheckedRun.new.run(game.call(24).program(console: :snes), frames: 100)
+    latest = wake_key_ons(game.call(24), frames: 200).map { |keyed| keyed.map(&:first).max }.max
+    assert_operator latest, :<=, KEY_ON_SAMPLES
   end
 
   # A game over the bound stays on the console's own player: thirty-two effects whose starts in one
