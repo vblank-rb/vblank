@@ -209,6 +209,9 @@ module VBlank
             SONG_VOICES = 0x29 # The voices the song playing's parts play on, a bit each
             HELD = 0x2A        # Nought, or HELD_BIT's high byte where the song is held
             HOLDS_SEEN = 0x2B  # The holds field of the last mark acted on
+            # The song a switch stopped, nought for none, kept until its log entry is written after
+            # the voices (frame_switch_logged): the mark's stops byte, read by then.
+            STOPPED_SONG = ASKED_STOPS
             # In a game that sets the music volume ("The music volume", below): where the loudness
             # table of the part being played is, the level its notes sounding were set at (its
             # FULL_LEVEL bit turned over, so nought is full), the level the last mark asked for, and
@@ -895,6 +898,7 @@ module VBlank
                 and_ :a, imm(STOPS_FIELD >> 8)
                 mov direct(STOPS_SEEN), :a
                 mov direct(HELD), imm(0) # whatever changes the tune lets it go
+                mov direct(STOPPED_SONG), direct(PLAYING)
                 mov :a, direct(PLAYING)
                 beq "frame_start"
                 # The voices the song's parts play on let go, but those an effect holds
@@ -914,10 +918,6 @@ module VBlank
                 end
                 mov direct(HELD_COUNT), imm(0)
                 SoundProgram.emit_voices_stopped(self) if steps
-                mov direct(LOG_LEVEL), imm(0)
-                mov :y, direct(PLAYING)
-                mov :a, imm(STOPPED)
-                call "player_log"
                 label "frame_start"
                 mov direct(PART_COUNT), imm(0)
                 mov direct(PLAYING), direct(ASKED_SONG)
@@ -925,17 +925,12 @@ module VBlank
                 bne "frame_set_up"
                 mov direct(TUNE_PLACE), imm(0) # no song, and no part due: a song's opening sets both
                 DSPWrites::CHANNEL_VOICES.size.times { |voice| mov direct(SONG_DUE + voice), imm(0) }
-                jmp "frame_walk"
+                jmp "frame_walk_switched"
                 label "frame_set_up"
                 dec :a # the song's rank, as its place among the game's (EffectPlan)
                 mov :y, :a
                 mov :a, abs_y("player_song_places")
                 mov direct(TUNE_PLACE), :a
-                mov :a, direct(PLAYING)
-                mov direct(LOG_LEVEL), imm(0)
-                mov :y, :a
-                mov :a, imm(STARTED)
-                call "player_log"
                 mov :a, direct(PLAYING) # the song's opening copied in, a byte at a time (opening_bytes)
                 dec :a
                 mov :y, :a
@@ -950,7 +945,24 @@ module VBlank
                 mov :a, abs_y("player_opening_voices") # the voices whose parts are due on the song's first frame can change
                 or_ :a, direct(VOICES_OPEN)
                 mov direct(VOICES_OPEN), :a
-                jmp "frame_walk"
+                jmp "frame_walk_switched"
+
+                # frame_switch_logged: the switch's entries, the song stopped and the song started,
+                # written once the voices are, so a key-on waits on neither. Nothing is logged
+                # between the switch and here, so the log keeps the interpreter's order.
+                label "frame_switch_logged"
+                mov direct(LOG_LEVEL), imm(0)
+                mov :y, direct(STOPPED_SONG)
+                beq "frame_switch_none_stopped"
+                mov :a, imm(STOPPED)
+                call "player_log"
+                label "frame_switch_none_stopped"
+                mov :y, direct(PLAYING)
+                beq "frame_switch_none_started"
+                mov :a, imm(STARTED)
+                call "player_log"
+                label "frame_switch_none_started"
+                ret
               end
             end
 
@@ -1052,8 +1064,13 @@ module VBlank
             def emit_ranked_walk(spc, plan, steps)
               count = plan.effects.size
               spc.instance_eval do
+                label "frame_walk_switched" # a wake that switched songs: logged once the voices are written
+                call "voice_writes_planned"
+                call "frame_switch_logged"
+                bra "frame_walk_written"
                 label "frame_walk"
                 call "voice_writes_planned"
+                label "frame_walk_written"
                 if count.zero? # a game with no effects: the song's frame alone
                   call "song_frame"
                   call "player_voice_steps" if steps
