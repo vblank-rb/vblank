@@ -52,10 +52,10 @@ module VBlank
 
     # The block a game built on the compiler runs on its builder: the game's own block (+setup+), run
     # as Ruby, with its per-frame code compiled knowing the places in +known+ (Places::Key) are
-    # played from the start, and the onces in +played_onces+ (Once::Site) made as the game plays.
+    # played from the start, and the onces in +played_onces+ made as the game plays (Once::Note by Once::Site).
     # A Proc of its own kind, so nothing reads it as plain Ruby again.
     class GameBlock < Proc
-      def self.made(setup, settings, known, played_onces = Set.new.freeze)
+      def self.made(setup, settings, known, played_onces = {}.freeze)
         block = new do
           extend(PerFrameVerbs)
           start_compiling(settings, known, played_onces)
@@ -110,7 +110,7 @@ module VBlank
       raise IR::InvariantError, "#{e.site.inspect} was made as the game plays already" if block.played_onces.include?(e.site)
 
       known = (block.known | e.builder.compiled_places.written).freeze
-      GameBlock.made(block.setup, block.settings, known, (block.played_onces | [e.site]).freeze)
+      GameBlock.made(block.setup, block.settings, known, block.played_onces.merge(e.site => e.note).freeze)
     end
 
     # Puts back the fields of the parts setup made that make-once `||=` lines set while +builder+
