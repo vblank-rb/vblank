@@ -53,6 +53,9 @@ module VBlank
           super(program, frames: frames)
           width, height = screen.then { |picture| [picture.width, picture.height] }
           interpreted = first_moment_of_each_frame(play_on_interpreter(program, frames, width, height, before))
+          late = late_moments_difference
+          raise Disagreement, "the #{kit.title} lowering and the interpreter disagree at #{late}" if late
+
           refuse_passes_missed!(interpreted)
           difference = moments_difference(interpreted)
           difference ||= further_difference(program, before)
@@ -62,6 +65,11 @@ module VBlank
         end
 
         private
+
+        # A moment read only after the next pass was shown (CartridgeHeadlessRun#moment_after_its_picture)
+        # is said first, by the console that knows why, since the passes the run missed meanwhile
+        # follow from it: nil where none was.
+        def late_moments_difference = nil
 
         # A pass the cartridge ended without being found waiting has no moment to compare
         # (CartridgeHeadlessRun#passes_missed). Where the interpreter has a moment of that frame, that is a

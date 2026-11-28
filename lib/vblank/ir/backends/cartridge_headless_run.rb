@@ -256,6 +256,7 @@ module VBlank
         # (#passes_missed).
         def play_passes(frames)
           pending = nil # [pass, variables, lists, sprites, sounds, camera] whose picture is not on the screen yet
+          held_picture = nil # pending's picture as last shown, while its moment was not ready
           last_read = 0
           waited = 0
           loop do
@@ -263,13 +264,20 @@ module VBlank
             write_last_pass(frames)
             waited += 1
             refuse_stuck_game!(last_read + 1) if waited > LONGEST_PASS_FRAMES
-            if pending && pass_on_screen?(pending.first) && moment_ready?(pending.first, frames)
+            # A pass's moment is taken while its picture is shown. One not ready by then (its sound
+            # counted only after the next pass is shown: #moment_ready?) is taken once it is, with
+            # the picture as last shown, and noted (#moment_after_its_picture).
+            if pending && pass_on_screen?(pending.first) && !moment_ready?(pending.first, frames)
+              held_picture = picture_of_pass(*pending[5, 2])
+            elsif pending && (pass_on_screen?(pending.first) || held_picture) && moment_ready?(pending.first, frames)
               pass, variables, lists, @sprites, sounds, camera, drawn = pending
-              pending = nil
+              picture = shown_pass == pass ? picture_of_pass(camera, drawn) : held_picture
+              moment_after_its_picture(pass) unless shown_pass == pass
+              pending = held_picture = nil
               @music_playing = @song_at_pass_end
-              return record_moment(:end, variables, lists, picture_of_pass(camera, drawn), sounds) if pass > frames
+              return record_moment(:end, variables, lists, picture, sounds) if pass > frames
 
-              record_moment(pass, variables, lists, picture_of_pass(camera, drawn), sounds)
+              record_moment(pass, variables, lists, picture, sounds)
             end
             case state
             when runtime::Frame::HALTED
@@ -307,6 +315,10 @@ module VBlank
         # Whether the moment of +pass+, shown now, can be read yet: a console whose runtime counts
         # a pass's sounds after its wait waits for the count.
         def moment_ready?(_pass, _frames) = true
+
+        # The moment of +pass+ was ready only after the next pass was shown. A console whose sounds
+        # are counted by a processor of its own notes it as that processor's lateness.
+        def moment_after_its_picture(_pass) = nil
 
         # Whether a run of +frames+ ends as the first pass does, before anything is shown.
         def ends_before_first_picture?(_frames) = false
