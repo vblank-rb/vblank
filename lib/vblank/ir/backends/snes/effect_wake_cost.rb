@@ -299,12 +299,13 @@ module VBlank
           end
 
           # The voice +part+ of +song+ plays on (Reference::Player#console_channel): its squares the
-          # first two, the wave voice and the noise voice; nil for a square past the second.
+          # first two, the wave voice and the noise voice; nil for a square past the second, or a
+          # part that plays a recording, which the sound program does not play.
           def voice_of(song, part)
             case IR::Tunes.part_kind(part)
             when :wave then 2
             when :noise then 3
-            else
+            when :square
               square = song.voices.select { |other| IR::Tunes.part_kind(other) == :square }.index { |other| other.equal?(part) }
               square < 2 ? square : nil
             end
