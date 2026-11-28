@@ -19,6 +19,8 @@ class TestSNESEffectOnset < Minitest::Test
   PLAYED_ON = 20
   HEARD_ABOVE = 400
   FRAMES_LOOKED_AT = PLAYED_ON + 12
+  PORT_ZERO = 0x2140  # The first of the four ports to the sound unit
+  FRAME_SAMPLES = 533 # 32,000 samples a second over about 60 frames
 
   # One effect played on pass PLAYED_ON, with +unplayed+ others declared beside it that never play,
   # all of +group+ (none for nil).
@@ -56,6 +58,19 @@ class TestSNESEffectOnset < Minitest::Test
     reader&.close
   end
 
+  # The samples from the first word of its blank to the sound unit to the effect's key-on, the
+  # first in +cartridge+ (DSP::KEY_ON), to the hundredth.
+  private def key_on_after_blank(cartridge)
+    VBlank::Playthroughs::Probe.open(cartridge) do |probe|
+      probe.watch_sound
+      writes = Array.new(FRAMES_LOOKED_AT) { probe.step.sound_writes }.flatten
+      keyed = writes.find { |write| write.chip == :dsp && write.address == DSP::KEY_ON && write.value.positive? }
+      blank = writes.select { |write| write.chip == :port && write.address == PORT_ZERO && write.sample <= keyed.sample }
+                    .chunk_while { |before, after| after.sample - before.sample < FRAME_SAMPLES / 2 }.to_a.last.first
+      (keyed.sample - blank.sample).round(2)
+    end
+  end
+
   # The frame, from 0, on which +cartridge+ turns its sound on (enable_sound's write to FLG).
   private def sound_on_frame(cartridge)
     VBlank::Playthroughs::Probe.open(cartridge) do |probe|
@@ -82,24 +97,26 @@ class TestSNESEffectOnset < Minitest::Test
   end
 
   # Games of each count in DECLARED, all of +group+: the effect is first heard on the same frame
-  # counted from the sound turning on, and at the same sample of it in every game whose sound turns on
-  # at the same frame from power-on. A game of more effects sends more to the sound unit first, so
-  # its sound can turn on a frame later; a frame is not a whole number of the sound chip's samples
-  # (fullsnes, "SNES APU DSP"), so where a frame's first sample falls moves by part of one from
-  # frame to frame, and only games turning their sound on at the same frame are held to the sample.
-  # Several counts boot together on each of two frames at least, and each is held to the others; which
-  # counts those are moves as the program's length does.
+  # counted from the sound turning on, and its key-on is written as long after its blank's first
+  # word to the sound unit in every game whose sound turns on at the same frame from power-on. A
+  # game of more effects sends more to the sound unit first, so its sound can turn on a frame later.
+  # The key-on is timed from the blank's word, not by the sample it is first heard at: a frame is
+  # not a whole number of the sound chip's samples (fullsnes, "SNES APU DSP"), and where a blank
+  # falls among them moves by part of one with the console's work before it, which is enough to
+  # move the first sample heard by a few where the key-on falls near the chip's reading of it.
+  # Several counts boot together on each of two frames at least, and each is held to the others;
+  # which counts those are moves as the program's length does.
   private def assert_same_onsets(group)
     heard = DECLARED.to_h do |unplayed|
       cartridge = game(unplayed, group: group)
-      [unplayed, [sound_on_frame(cartridge), onset(cartridge)]]
+      [unplayed, [sound_on_frame(cartridge), onset(cartridge), key_on_after_blank(cartridge)]]
     end
-    assert_equal [heard.fetch(1).last.first], heard.values.map { |(_, at)| at.first }.uniq, "the frame, from the sound turning on"
+    assert_equal [heard.fetch(1)[1].first], heard.values.map { |(_, at)| at.first }.uniq, "the frame, from the sound turning on"
     booted = heard.group_by { |_, (boot, _)| boot }.values.select { |games| games.size > 1 }
     assert_operator booted.size, :>=, 2, "counts that boot together, on two frames at least: #{heard.inspect}"
     booted.each do |games|
-      samples = games.to_h { |unplayed, (_, at)| [unplayed, at.last] }
-      assert_equal 1, samples.values.uniq.size, "the sample, among games booting on one frame: #{samples.inspect}"
+      keyed = games.to_h { |unplayed, (_, _, after)| [unplayed, after] }
+      assert_equal 1, keyed.values.uniq.size, "samples from the blank's first word to the key-on, among games booting on one frame: #{keyed.inspect}"
     end
   end
 end
