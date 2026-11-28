@@ -612,6 +612,11 @@ module VBlank
         Nodes.build(:stop_full, name: name, capacity: capacity, in_walk: in_walk)
       end
 
+      # The game stops with +message+ (Nodes::Stop).
+      def stop(message)
+        Nodes.build(:stop, message: message)
+      end
+
       def hide_sprites
         Nodes.build(:hide_sprites)
       end

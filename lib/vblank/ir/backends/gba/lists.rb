@@ -32,7 +32,7 @@ module VBlank
         # afterward — not because it's a list; see #register_backing/#backing_info.
         class Lists
           # The statements this part writes (Lowering#statements_written_by), each by its own method.
-          STATEMENT_KINDS = %i[list_new list_push list_drop list_set list_fill list_sort list_pack stop_full].freeze
+          STATEMENT_KINDS = %i[list_new list_push list_drop list_set list_fill list_sort list_pack stop_full stop].freeze
 
           # Where a list is and how it is kept (#register_list): +capacity+ items of +width+ (+bytes+ a
           # slot) from +base+, and, for a ring, +mask+ one less than its slots. +roomy+ whether it went
@@ -44,6 +44,7 @@ module VBlank
             when :list_new then emit_list_new(node)
             when :list_push then emit_list_push(node)
             when :stop_full then @fault_stops.emit_stop_full(node) # a full pool told to stop, as the interpreter stops it (Reference#exec_stop_full)
+            when :stop then @fault_stops.emit_stop(node) # the game stops with a message (Reference#exec_stop)
             when :list_drop then emit_list_drop(node)
             when :list_set then emit_list_set(node)
             when :list_fill then emit_list_fill(node)

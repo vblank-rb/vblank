@@ -62,7 +62,7 @@ module VBlank
           # Read by test_genesis_kind_coverage.rb.
           STATEMENT_KINDS = (%i[
             program set add sub copy negate abs negate_abs clamp call call_one_of
-            halt stop_full wait_vblank list_new list_push list_drop list_set list_fill list_copy list_sort list_pack
+            halt stop_full stop wait_vblank list_new list_push list_drop list_set list_fill list_copy list_sort list_pack
             timer_start timer_stop on_timer show_light_now rumble show_held_tiles show_picture_group load_table_group screen
           ] + ControlFlow::STATEMENT_KINDS + Paint::STATEMENT_KINDS + Picture::STATEMENT_KINDS + Sound::STATEMENT_KINDS +
             Saving::STATEMENT_KINDS + TileRuns::STATEMENT_KINDS +
@@ -85,6 +85,7 @@ module VBlank
             when :call_one_of then emit_call_one_of(node)
             when :halt then emit_halt(node)
             when :stop_full then emit_stop_full(node)
+            when :stop then emit_stop(node)
             when :wait_vblank then emit_wait_vblank(node)
             when :list_new then emit_list_new(node)
             when :list_push then emit_list_push(node)
@@ -1004,6 +1005,16 @@ module VBlank
             @asm.move(:l, @asm.imm(@plan.stop_full_number(node)),
                       runtime_at(Runtime::Frame::FAULT, Runtime::Frame::FAULT_SECOND))
             @asm.moveq(Runtime::Frame::STOP_FULL, @asm.d(0))
+            @asm.jmp(@asm.abs_l("rt_fault"))
+          end
+
+          # The game stops with a message (Reference#exec_stop): no list, and the message's number
+          # into FAULT for the reader to word as the interpreter does (CartridgeFaults::STOPPED).
+          def emit_stop(node)
+            @asm.move(:l, @asm.imm(0), runtime_at(Runtime::Frame::FAULT, Runtime::Frame::FAULT_LIST))
+            @asm.move(:l, @asm.imm(@plan.stop_number(node)), runtime_at(Runtime::Frame::FAULT, Runtime::Frame::FAULT_FIRST))
+            @asm.move(:l, @asm.imm(0), runtime_at(Runtime::Frame::FAULT, Runtime::Frame::FAULT_SECOND))
+            @asm.moveq(Runtime::Frame::STOPPED, @asm.d(0))
             @asm.jmp(@asm.abs_l("rt_fault"))
           end
 
