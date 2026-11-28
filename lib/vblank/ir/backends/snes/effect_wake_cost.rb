@@ -44,6 +44,14 @@ module VBlank
         # voice an effect plays on is written at the dearer of an effect's note (KEY_WRITE) and a
         # song's, any other at a song's.
         #
+        # ### A game with no effects
+        #
+        # The program walks such a game's song and writes each note as the walk reaches it, with no
+        # voices' work first (SoundProgram's frame_walk without a plan), so its key-on's sum is the
+        # walk's (#plain_parts): every part walked at a wake where the song turns back to its start,
+        # the dearest the walk reads, and a switch's own work past that. A song of every voice whose
+        # notes wobble or step their shapes is past the budget, and stays on the console's player.
+        #
         # ### The cycles
         #
         # Each figure but WAKE_CYCLES's margin is the program's cost of one step, measured in bsnes
@@ -97,6 +105,12 @@ module VBlank
           KEY_WRITE_SONG = 250    # ...each voice only the song plays on, its note's registers and its key-on
           KEY_WRITE_LEVEL = 150   # ...and in a game that sets the music volume, a song's note at its level
 
+          # The key-on's sum in a game with no effects, after KEY_MARK.
+          PLAIN_START = 160       # A song switched to, past what its walk costs at a wake where it turns back to its start
+          PLAIN_PART = 900        # Each part walked and its note written, at a wake where it turns back to its start
+          PLAIN_LEVEL_PART = 190  # ...and in a game that sets the music volume, its note at its level
+          PLAIN_STEP_PART = 520   # ...and for a part whose notes wobble or step their shapes, both taken up
+
           PASSED_OVER = :vblank_snes_effect_bound_passed_over # Thread-local, as tests run side by side: the bound passed over (::passing_over)
 
           # Builds made inside the block put a game on the sound program whatever its effects cost.
@@ -134,6 +148,12 @@ module VBlank
             voices = voices_played(songs)
             effect_voices = voices_played(effect_songs)
             free_words = plan.effects.each_with_index.select { |effect, _| effect.group.zero? }.map { |_, number| number / 8 }.uniq.size
+            if plan.effects.empty?
+              @key_on_parts = plain_parts(tunes, levels)
+              @wake = key_on + SONG + (steps ? STEPS : 0)
+              return
+            end
+
             @key_on_parts = key_on_parts_for(effect_songs, [words, free_words], groups, [song_parts, levels, steps], voices, effect_voices)
             @wake = key_on + walk_cycles(effect_songs, voices, effect_voices) + SONG + (song_parts * SONG_PART) + (steps ? STEPS : 0) +
                     READ_AHEAD + (song_parts * READ_AHEAD_PART)
@@ -198,6 +218,18 @@ module VBlank
              (words * KEY_SCAN_WORD) + (passed * KEY_PASS) + ((effect_voices + (2 * looks) + 1) * KEY_UNSETTLED) + looked +
                (song_parts * KEY_SONG_CLAIM),
              KEY_WRITES + (effect_voices * [KEY_WRITE, song_write].max) + ((voices - effect_voices) * song_write)]
+          end
+
+          # The key-on's sum in a game with no effects ("A game with no effects"): the mark, then the
+          # walk of the dearest of +tunes+, each part at the cost of one that turns back to its start,
+          # and a switch past that. A part some note of which wobbles or steps its shape takes both up
+          # as it is walked, before the parts after it are keyed.
+          def plain_parts(tunes, levels)
+            parts = tunes.map do |song|
+              stepping = song.voices.count { |part| part.events.any? { |event| stepping_event?(part, event) } }
+              (song.voices.size * (PLAIN_PART + (levels ? PLAIN_LEVEL_PART : 0))) + (stepping * PLAIN_STEP_PART)
+            end
+            [KEY_MARK, parts.empty? ? 0 : PLAIN_START + parts.max]
           end
 
           # A wake that switches songs (Runtime::SoundProgram's frame_switch, a game's first song

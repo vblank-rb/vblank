@@ -253,6 +253,31 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
+  # A game with no effects writes each note as the walk reaches it (EffectWakeCost, "A game with no
+  # effects"): a song of every voice, two notes a part so it turns back to its start every other
+  # note, switched every thirty passes, fits with and without the music volume, and as built keys
+  # every note within the budget and no later than the sum. The same song with notes that wobble
+  # and step their shapes at a music volume is refused and stays on the console's player, and
+  # played on the program over the bound it keys no later than the sum, past the budget.
+  def test_a_game_with_no_effects_keys_within_the_bound_of_its_walk
+    MUSIC_VOLUME_SET.each do |levels|
+      game = switching_songs(SWITCHED_SONGS.fetch("every voice"), {}, levels: levels, notes: 2)
+      cost = SNES::EffectWakeCost.from_program(game.program(console: :snes))
+      assert_predicate cost, :fits?
+      latest = wake_key_ons(game, frames: 130).map { |keyed| keyed.map(&:first).max }.max
+      assert_operator latest, :<=, [KEY_ON_SAMPLES, cost.key_on / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f].min,
+                      "every voice#{' at a music volume' if levels}, no effects: the latest key-on"
+    end
+    stepping = switching_songs(SWITCHED_SONGS.fetch("every voice"), {}, levels: true, notes: 2, steps: true)
+    program = stepping.program(console: :snes)
+    cost = SNES::EffectWakeCost.from_program(program)
+    refute_predicate cost, :fits?
+    refute SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the console's player"
+    latest = SNES::EffectWakeCost.passing_over { wake_key_ons(stepping, frames: 130) }.map { |keyed| keyed.map(&:first).max }.max
+    assert_operator latest, :<=, cost.key_on / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f, "stepping notes, no effects: bsnes's latest key-on against the sum's"
+    assert_operator latest, :>, KEY_ON_SAMPLES, "stepping notes, no effects: past the budget on the program"
+  end
+
   # A song switched to is copied in as it stands at its start (SoundProgram, "A song switched to"),
   # and each part due is read at the end of the wake before, so a song of every voice at a music
   # volume, an effect of a note and one of four parts asked as it switches, keys every note within
@@ -389,7 +414,7 @@ class TestSNESSoundProgramCost < Minitest::Test
           end
         end
       end
-      sfx = sound_effects :sfx, effects
+      sfx = sound_effects(:sfx, effects) unless effects.empty?
       music_volume 80 if levels
       pass = var :pass, 0
       game_loop do
