@@ -800,8 +800,9 @@ module VBlank
               asm.label("#{named}_done")
             end
 
-            # The sound unit's side, in its program (Sound#driver): the wake on a FRAME_MARK. The song
-            # table starts at +songs_at+ and the pitch table at +rows_at+ (CompactSongs#bytes_at).
+            # The sound unit's side, in its program (Sound#driver): the wake on a FRAME_MARK. The pitch
+            # table is at +rows_at+ (CompactSongs#bytes_at), and +openings+ is how each song's parts
+            # stand as it starts (CompactSongs#openings_at, "A song switched to").
             #
             # Its steps are Reference::Player#blank_wake's for a song of square parts: the song asked for
             # taken up (#switch_to_wanted_song: the one playing silenced, logged, and the new one from its
@@ -813,12 +814,13 @@ module VBlank
             # (CompactSongs#wobbles_at, #shapes_at), the notes that wobble and that step their shapes
             # (#emit_wobbles, #emit_shapes). Below, +steps+ is whether either is played: a voice
             # stepped at the end of every wake.
-            def emit_player(spc, songs_at:, rows_at:, levels: false, effects: nil, scripts: [], first_voices: [], started: [], wobbles_at: nil, shapes_at: nil)
+            def emit_player(spc, rows_at:, levels: false, effects: nil, scripts: [], first_voices: [], started: [], wobbles_at: nil, shapes_at: nil, openings: [])
               ports = Sound::PORTS
               plan = effects unless effects.nil? || effects.effects.empty?
               steps = !(wobbles_at.nil? && shapes_at.nil?)
               emit_wake(spc, ports, levels, plan)
-              emit_switch(spc, songs_at, levels, plan, steps)
+              opened = opening_bytes(openings, levels, plan)
+              emit_switch(spc, opened, plan, steps)
               emit_part_walk(spc, rows_at, levels, plan, steps)
               emit_log_routine(spc)
               emit_level_routines(spc, plan) if levels
@@ -831,6 +833,7 @@ module VBlank
                 emit_claims(spc, levels)
                 emit_effect_tables(spc, plan, scripts, first_voices, started)
               end
+              emit_opening_tables(spc, opened, openings, plan)
               spc.label("player_voice_bits")
               spc.data_bytes((0...8).map { |voice| 1 << voice })
             end
@@ -876,7 +879,7 @@ module VBlank
               end
             end
 
-            def emit_switch(spc, songs_at, levels, plan, steps)
+            def emit_switch(spc, opened, plan, steps)
               dsp = DSPWrites
               spc.instance_eval do
                 label "frame_switch"
@@ -915,7 +918,10 @@ module VBlank
                 label "frame_start"
                 mov direct(PART_COUNT), imm(0)
                 mov direct(PLAYING), direct(ASKED_SONG)
-                mov direct(TUNE_PLACE), imm(0) if plan
+                if plan # no part due, unless the opening copied in says so
+                  mov direct(TUNE_PLACE), imm(0)
+                  DSPWrites::CHANNEL_VOICES.size.times { |voice| mov direct(SONG_DUE + voice), imm(0) }
+                end
                 mov :a, direct(PLAYING)
                 bne "frame_set_up"
                 jmp(plan ? "frame_walk" : "frame_done")
@@ -931,69 +937,103 @@ module VBlank
                 mov :y, :a
                 mov :a, imm(STARTED)
                 call "player_log"
-                mov :a, direct(PLAYING) # the song's part table
+                mov :a, direct(PLAYING) # the song's opening copied in, a byte at a time (opening_bytes)
                 dec :a
-                asl :a
                 mov :y, :a
-                mov :a, abs_y(songs_at + 1)
-                mov direct(WORK), :a
-                mov :a, abs_y(songs_at + 2)
-                mov direct(WORK + 1), :a
-                mov :y, imm(0)
-                mov :a, direct_ind_y(WORK)
-                mov direct(PART_COUNT), :a
-                mov direct(SONG_VOICES), imm(0)
-                mov :x, imm(PARTS)
-                mov direct(PART), imm(0)
-                label "frame_set_up_part"
-                mov :a, direct(PART)
-                cmp :a, direct(PART_COUNT)
-                beq "frame_walk"
-                inc :y
-                mov :a, direct_ind_y(WORK)
-                mov direct_x(STREAM), :a
-                inc :y
-                mov :a, direct_ind_y(WORK)
-                mov direct_x(STREAM + 1), :a
-                inc :y
-                mov :a, direct_ind_y(WORK) # the channel, from 1: its voice is one less (DSPWrites::CHANNEL_VOICES)
-                dec :a
-                mov direct_x(VOICE), :a
-                push :y
-                mov :y, :a
-                mov :a, abs_y("player_voice_bits")
-                or_ :a, direct(SONG_VOICES)
-                mov direct(SONG_VOICES), :a
-                if plan && levels # which part is on the voice, for the new level
-                  mov :a, direct(PART)
-                  mov abs_y(PART_OF_VOICE), :a
+                opened.each_with_index do |(place, values, same), byte|
+                  if same
+                    mov direct(place), imm(values.first)
+                  else
+                    mov :a, abs_y("player_opening_#{byte}")
+                    mov direct(place), :a
+                  end
                 end
-                pop :y
-                if levels # the part's own volume and loudness table, and no note held yet
-                  inc :y
-                  mov :a, direct_ind_y(WORK)
-                  mov direct_x(OWN_VOLUME), :a
-                  inc :y
-                  mov :a, direct_ind_y(WORK)
-                  mov direct_x(LOUDNESS_TABLE), :a
-                  inc :y
-                  mov :a, direct_ind_y(WORK)
-                  mov direct_x(LOUDNESS_TABLE + 1), :a
+                if plan # the voices whose parts are due on the song's first frame can change
+                  mov :a, abs_y("player_opening_voices")
+                  or_ :a, direct(VOICES_OPEN)
+                  mov direct(VOICES_OPEN), :a
                 end
-                mov :a, imm(0)
-                mov direct_x(LEVEL), :a
-                mov direct_x(STOPPED_PART), :a
-                mov direct_x(WRITTEN), :a if levels
-                push :y
-                call "player_read_wait"
-                pop :y
-                mov :a, :x
-                clrc
-                adc :a, imm(PART_BYTES)
-                mov :x, :a
-                inc direct(PART)
-                bra "frame_set_up_part"
+                jmp "frame_walk"
               end
+            end
+
+            # ### A song switched to
+            #
+            # A driver keeps each song's start ready, so a switch is a copy and not a walk of the song
+            # (the SNESdev wiki, "Audio drivers": a driver's song header names each track's start, and
+            # the tick that starts it reads only that). Here every part's place, as it stands once its
+            # first wait is read and, for a part due on the song's first frame, the commands before its
+            # event too (CompactSongs#openings_at), is worked out when the game is built, and the switch
+            # copies it in a byte at a time from a table a byte of the place wide, indexed by the
+            # song. With +plan+ the voices' work for the first frame is copied too: each voice's part
+            # due (SONG_DUE) and its note's row, as voices_songs would leave them.
+            #
+            # Each entry is [a direct page byte, its value for each song in the order the player numbers
+            # them]; a byte the same for every song is written as a number, with no table.
+            def opening_bytes(openings, levels, plan)
+              count = [openings.map(&:size).max || 0, SONG_PARTS].min
+              voices = DSPWrites::CHANNEL_VOICES.size
+              bytes = Hash.new { |all, place| all[place] = Array.new(openings.size, 0) }
+              openings.each_with_index do |parts, song|
+                bytes[PART_COUNT][song] = parts.size
+                bytes[SONG_VOICES][song] = parts.sum { |part| 1 << (part.channel - 1) }
+                count.times do |number|
+                  part = parts[number]
+                  at = PARTS + (number * PART_BYTES)
+                  fields = if part
+                             [[STREAM, part.stream, 2], [LEFT, part.left, 2], [LEVEL, part.level, 1], [VOICE, part.channel - 1, 1],
+                              [STOPPED_PART, 0, 1], [ENVELOPE_SET, part.envelope, 1]]
+                           else
+                             [[STREAM, 0, 2], [LEFT, 0, 2], [LEVEL, 0, 1], [VOICE, 0, 1], [STOPPED_PART, 0, 1], [ENVELOPE_SET, 0, 1]]
+                           end
+                  fields.each do |field, value, width|
+                    width.times { |byte| bytes[at + field + byte][song] = (value >> (8 * byte)) & 0xFF }
+                  end
+                  next unless levels
+
+                  bytes[at + WRITTEN][song] = 0
+                  bytes[at + OWN_VOLUME][song] = part&.own_volume.to_i
+                  2.times { |byte| bytes[at + LOUDNESS_TABLE + byte][song] = (part&.loudness.to_i >> (8 * byte)) & 0xFF }
+                end
+                next unless plan
+
+                voices.times do |voice|
+                  bytes[SONG_DUE + voice][song] = 0
+                  bytes[SONG_ROW_LOW + voice][song] = 0
+                  bytes[SONG_ROW_HIGH + voice][song] = 0
+                  bytes[PART_OF_VOICE + voice][song] = 0 if levels
+                end
+                parts.first(count).each_with_index do |part, number|
+                  voice = part.channel - 1
+                  bytes[PART_OF_VOICE + voice][song] = number if levels
+                  next if part.event.nil?
+
+                  row = part.event == :rest ? 0 : part.event
+                  bytes[SONG_DUE + voice][song] = (PARTS + (number * PART_BYTES)) | (part.event == :rest ? 0 : SONG_SOUNDS)
+                  bytes[SONG_ROW_LOW + voice][song] = row & 0xFF
+                  bytes[SONG_ROW_HIGH + voice][song] = row >> 8
+                end
+              end
+              # An address moves as the songs are placed, so it is kept in a table wherever it is: the
+              # program is made once before they are placed, and must keep its length.
+              fields = levels ? [STREAM, STREAM + 1, LOUDNESS_TABLE, LOUDNESS_TABLE + 1] : [STREAM, STREAM + 1]
+              addresses = (0...count).flat_map { |number| fields.map { |field| PARTS + (number * PART_BYTES) + field } }
+              bytes.map { |place, values| [place, values, values.uniq.size == 1 && !(addresses.include?(place) && openings.size > 1)] }
+            end
+
+            # The tables #opening_bytes's entries are copied from, a byte a song, and with +plan+ the
+            # voices each song's parts due on its first frame play on.
+            def emit_opening_tables(spc, opened, openings, plan)
+              opened.each_with_index do |(_, values, same), byte|
+                next if same
+
+                spc.label("player_opening_#{byte}")
+                spc.data_bytes(values)
+              end
+              return unless plan
+
+              spc.label("player_opening_voices")
+              spc.data_bytes(openings.map { |parts| parts.reject { |part| part.event.nil? }.sum { |part| 1 << (part.channel - 1) } })
             end
 
             def emit_part_walk(spc, rows_at, levels, plan, steps)
@@ -1097,6 +1137,7 @@ module VBlank
                 call "song_frame"
                 label "frame_done"
                 call "player_voice_steps" if steps
+                call "voices_songs" # read ahead for the next wake's voices
                 SoundProgram.emit_wake_end(self)
               end
             end
@@ -2254,9 +2295,12 @@ module VBlank
             # and the log, and writes none of it again. So how long a key-on waits is the voices'
             # work and the effects ranked above their holders, never how many effects the game has.
             #
-            # A song part due has the commands before its event read here (its level, its noise fade,
-            # its pan, its way back), which the walk would read first anyway, and its event looked at
-            # and left for the walk.
+            # A song part due has had the commands before its event read at the end of the wake before
+            # (voices_songs: its level, its noise fade, its pan, its way back), which the walk would
+            # read first anyway, and its event looked at and left for the walk; a switch copies the
+            # same in for its song's first frame ("A song switched to"). So the voices' work reads no
+            # song stream, as a driver's tick reads each track's next event and writes the voices
+            # after (the SNESdev wiki, "Audio drivers").
             def emit_voice_writes_planned(spc, plan, levels)
               word_bytes = ((pass_bytes(plan.effects.size) / 2) + 7) / 8
               voices = DSPWrites::CHANNEL_VOICES.size
@@ -2275,7 +2319,12 @@ module VBlank
                   mov direct(LEVEL_NOW), :a
                 end
                 mov direct(LAST_KEYED), imm(0xFF)
-                call "voices_songs"
+                # The song's parts due were read ahead at the end of the wake before (voices_songs),
+                # or copied in by a switch; a held song plays none of them.
+                mov :a, direct(HELD)
+                beq "voices_songs_heard"
+                DSPWrites::CHANNEL_VOICES.size.times { |voice| mov direct(SONG_DUE + voice), imm(0) }
+                label "voices_songs_heard"
                 mov :a, direct(VOICES_OPEN) # the voices the effects due can change, and those asked
                 or_ :a, direct(VOICES_DUE)
                 mov direct(VOICES_OPEN), :a
@@ -2675,14 +2724,14 @@ module VBlank
                 clrc
                 ret
 
-                # voices_songs: each song part due this wake looked at (voices_part), unless the song is
-                # held, its voice's SONG_DUE set.
+                # voices_songs, at the end of a wake: each song part due at the next looked at
+                # (voices_part), its voice's SONG_DUE set. A part is due at the next wake where its
+                # wait has run out at the end of this one, and nothing between the two wakes moves a
+                # part but a switch, which copies its own in. A held song's parts are read too: its
+                # walk reads past nothing they read, so reading them again changes nothing, and
+                # voice_writes_planned hears none of them while it is held.
                 label "voices_songs"
                 DSPWrites::CHANNEL_VOICES.size.times { |voice| mov direct(SONG_DUE + voice), imm(0) }
-                mov :a, direct(HELD)
-                beq "voices_songs_walked"
-                ret
-                label "voices_songs_walked"
                 mov :x, imm(PARTS)
                 mov direct(PART), imm(0)
                 label "voices_songs_part"
