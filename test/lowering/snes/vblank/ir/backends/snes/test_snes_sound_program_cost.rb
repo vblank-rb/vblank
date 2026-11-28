@@ -453,6 +453,38 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
+  # A note's slide is stepped at the end of every wake (EffectWakeCost::SLIDE_STEP): a lead of
+  # notes that slide up, fast and then at a medium speed by turns, off the top of what the voice
+  # plays, so a step writes the pitch and, where the slide leaves its wave length, the source.
+  # The voices' steps, timed in bsnes by the phase marks, come within the term. A switch stops the
+  # slide with every voice's wobble and shape (KEY_SWITCH_SLIDE): a song of every voice stepping,
+  # its first square's notes sliding, against the same song with none, takes no more at the switch
+  # than the term, and keys no later than the key-on's sum.
+  def test_a_slide_costs_at_most_its_terms
+    cost = SNES::EffectWakeCost
+    climbing = VBlank.game("SLIDE STEP", consoles: %i[gba snes]) do
+      enable_sound
+      song :tune do
+        tempo 150
+        voice(:lead) { 8.times { |i| note(:C6, :quarter, slide_up: i.even? ? :fast : :medium) } }
+      end
+      play_song :tune
+      game_loop {}
+    end
+    stepped = wake_phases(climbing, frames: 130).map { |wake| wake[:reading_ahead] - wake[:walked] }.max - MARK_SAMPLES
+    assert_operator stepped * cost::CYCLES_A_SAMPLE, :<=, cost::SLIDE_STEP, "the slide's step, in cycles, against its term"
+
+    switch = lambda do |slides|
+      wakes = wake_phases(switching_songs(EVERY_VOICE, {}, steps: true, slides: slides, notes: 2), frames: 130)
+      wakes.filter_map { |wake| wake[:switching] && (wake[:voices_planning] - wake[:switching]) }.max
+    end
+    assert_operator (switch.call(true) - switch.call(false)) * cost::CYCLES_A_SAMPLE, :<=, cost::KEY_SWITCH_SLIDE,
+                    "the switch's stops looking for the slide's voice, in cycles, against its term"
+    game = switching_songs(EVERY_VOICE, {}, steps: true, slides: true, notes: 2)
+    bound = cost.from_program(game.program(console: :snes)).key_on / cost::CYCLES_A_SAMPLE.to_f
+    assert_operator wake_key_ons(game, frames: 130).map { |keyed| keyed.map(&:first).max }.max, :<=, bound, "bsnes's latest key-on against the sum's"
+  end
+
   # A game with no effects works out its voices first too (SoundProgram, "Voices first"), so the
   # same sum holds it: a song of two notes a part, which turns back to its start every other note,
   # switched every thirty passes, with and without the music volume, some or all of its parts'
@@ -628,11 +660,15 @@ class TestSNESSoundProgramCost < Minitest::Test
   # parts are the first's in the other order, an eighth long and at a volume of their own, so each
   # byte of its opening differs from the first's, a switch's dearest (SoundProgram#opening_bytes);
   # and where +holds+, the song is held ten passes after each switch and let go ten passes later;
-  # and where +fades+, its square notes swell in and fade out by turns, an envelope byte each.
-  def switching_songs(kinds, effects, levels: false, notes: 32, steps: false, apart: false, holds: false, fades: false)
+  # and where +fades+, its square notes swell in and fade out by turns, an envelope byte each;
+  # and where +slides+, its first square's notes slide down and up by turns, with no vibrato.
+  def switching_songs(kinds, effects, levels: false, notes: 32, steps: false, apart: false, holds: false, fades: false, slides: false)
     wobble = { depth: 15, speed: 1, after: 0 }
     stepped = steps == true ? kinds.each_index.to_a : Array(steps)
-    faded = ->(plays, i) { plays.nil? && fades ? (i.even? ? { swell: :fast } : { decay: :fast }) : {} }
+    faded = lambda do |plays, first, i|
+      said = plays.nil? && fades ? (i.even? ? { swell: :fast } : { decay: :fast }) : {}
+      first && slides ? said.merge(i.even? ? { slide_down: :fast } : { slide_up: :fast }, vibrato: :none) : said
+    end
     VBlank.game("SWITCHES", consoles: %i[gba snes]) do
       enable_sound
       other = apart ? [kinds.reverse, :eighth, 9] : [kinds, :sixteenth, nil]
@@ -643,7 +679,7 @@ class TestSNESSoundProgramCost < Minitest::Test
             stepping = { nil => { vibrato: wobble, duty: %i[eighth half] }, sine: { vibrato: wobble } }.fetch(plays, {})
             voice(:"part#{n}", plays: plays) do
               volume loudness if loudness
-              notes.times { |i| note(keys[i % 2], length, **(stepped.include?(n) ? stepping : {}), **faded.call(plays, i)) }
+              notes.times { |i| note(keys[i % 2], length, **(stepped.include?(n) ? stepping : {}), **faded.call(plays, n == played.index(nil), i)) }
             end
           end
         end

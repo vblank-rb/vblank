@@ -825,17 +825,17 @@ module VBlank
             # shapes (#emit_wobbles, #emit_shapes). Below, +steps+ is whether either is played: a
             # voice stepped at the end of every wake.
             def emit_player(spc, rows_at:, plan:, levels: false, scripts: [], first_voices: [], started: [], wobbles_at: nil, shapes_at: nil, openings: [],
-                            fades: false)
+                            fades: false, slides_at: nil)
               ports = Sound::PORTS
               effected = !plan.effects.empty?
-              steps = !(wobbles_at.nil? && shapes_at.nil?)
+              steps = !(wobbles_at.nil? && shapes_at.nil? && slides_at.nil?)
               emit_wake(spc, ports, levels, effected)
               opened = opening_bytes(openings, levels)
               emit_switch(spc, opened, steps)
               emit_part_walk(spc, rows_at, levels, plan, steps, fades)
               emit_log_routine(spc)
               emit_level_routines(spc) if levels
-              emit_voice_steps(spc, wobbles_at, shapes_at) if steps
+              emit_voice_steps(spc, wobbles_at, shapes_at, slides_at) if steps
               if effected
                 emit_effect_bits_taken(spc, ports, plan)
                 emit_effect_bits_decided(spc)
@@ -3315,16 +3315,17 @@ module VBlank
             end
 
             # What a note starts and every wake steps on its voice (Reference::Player#set_voice,
-            # #finish_frame), in a game whose notes wobble (+wobbles_at+) or step their shapes
-            # (+shapes_at+):
+            # #finish_frame), in a game whose notes wobble (+wobbles_at+), step their shapes
+            # (+shapes_at+) or slide (+slides_at+):
             #
-            # - player_voice_start, X a part's place and ROW its note's row (lost): the note's wobble
-            #   and shape taken up on its voice (player_wobble_start, player_shape_start, X the voice
-            #   and ROW its row's place in the tables, which are a byte apart a row). X is kept.
-            # - player_voice_stop, Y a voice: neither moves it any more. X is kept.
-            # - player_voice_steps, at the end of every wake: every voice's wobble, then every
-            #   voice's shape, in the voices' order.
-            def emit_voice_steps(spc, wobbles_at, shapes_at)
+            # - player_voice_start, X a part's place and ROW its note's row (lost): the note's slide,
+            #   wobble and shape taken up on its voice (player_slide_start, X the voice and ROW the
+            #   row; player_wobble_start and player_shape_start, ROW its row's place in the tables,
+            #   which are a byte apart a row). X is kept.
+            # - player_voice_stop, Y a voice: none of them moves it any more. X is kept.
+            # - player_voice_steps, at the end of every wake: the slide, then every voice's wobble,
+            #   then every voice's shape, in the voices' order.
+            def emit_voice_steps(spc, wobbles_at, shapes_at, slides_at)
               raise ArgumentError, "the wobble and shape tables are not a byte apart a row alike" unless
                 CompactSongs::WOBBLE_BYTES == CompactSongs::SHAPE_BYTES
 
@@ -3333,6 +3334,7 @@ module VBlank
                 push :x
                 mov :a, direct_x(VOICE)
                 mov :x, :a
+                call "player_slide_start" if slides_at
                 (CompactSongs::WOBBLE_BYTES.bit_length - 1).times do
                   asl direct(ROW)
                   rol direct(ROW + 1)
@@ -3344,17 +3346,117 @@ module VBlank
 
                 label "player_voice_stop"
                 mov :a, imm(0)
+                if slides_at
+                  cmp :y, imm(SLIDE_VOICE)
+                  bne "player_voice_stop_slide"
+                  mov abs("slide_high"), :a
+                  label "player_voice_stop_slide"
+                end
                 mov abs_y("wobble_on"), :a if wobbles_at
                 mov abs_y("shape_on"), :a if shapes_at
                 ret
 
                 label "player_voice_steps"
+                call "player_slides" if slides_at
                 call "player_wobbles" if wobbles_at
                 call "player_shapes" if shapes_at
                 ret
               end
+              emit_slides(spc, slides_at) if slides_at
               emit_wobbles(spc, wobbles_at) if wobbles_at
               emit_shapes(spc, shapes_at) if shapes_at
+            end
+
+            # The one voice that slides: the first square's (CompactSongs, "Slides").
+            SLIDE_VOICE = DSPWrites::CHANNEL_VOICES.fetch(1)
+
+            # A note's slide, in a game whose notes slide (CompactSongs, "Slides"), its steps played a
+            # frame at a time as the Advance's first square voice moves its pitch by itself:
+            #
+            # - player_slide_start, X a voice and ROW its note's row: on SLIDE_VOICE, the row's steps
+            #   taken up from the slide table, or none where the row does not slide.
+            # - player_slides, at the end of every wake, before the wobbles: the step the note is at
+            #   written (its pitch registers, and its source where the slide changes its wave length;
+            #   the voice's envelope silenced where it switches itself off), and the steps moved on.
+            #   Nothing is logged: the interpreter logs nothing as a slide moves.
+            #
+            # Where the steps are is kept beside the code, its high byte nought for none.
+            def emit_slides(spc, slides_at)
+              compact = CompactSongs
+              base = SLIDE_VOICE << 4
+              spc.instance_eval do
+                label "player_slide_start"
+                cmp :x, imm(SLIDE_VOICE)
+                bne "player_slide_start_done"
+                mov direct(READ_AT), imm(slides_at & 0xFF)
+                mov direct(READ_AT + 1), imm(slides_at >> 8)
+                movw :ya, direct(ROW) # SLIDE_BYTES a row
+                addw :ya, direct(ROW)
+                addw :ya, direct(READ_AT)
+                movw direct(READ_AT), :ya
+                mov :y, imm(0)
+                mov :a, direct_ind_y(READ_AT)
+                mov abs("slide_low"), :a
+                inc :y
+                mov :a, direct_ind_y(READ_AT)
+                mov abs("slide_high"), :a
+                label "player_slide_start_done"
+                ret
+
+                label "player_slides"
+                mov :a, abs("slide_high")
+                beq "player_slides_done"
+                mov direct(READ_AT + 1), :a
+                mov :a, abs("slide_low")
+                mov direct(READ_AT), :a
+                mov :y, imm(1)
+                mov :a, direct_ind_y(READ_AT)
+                bmi "player_slides_marked"
+                mov direct(BITS), :a
+                and_ :a, imm(compact::SLIDE_SOURCE - 1)
+                mov direct(Sound::DSP_ADDRESS), imm(base + DSPWrites::PITCH_HIGH)
+                mov direct(Sound::DSP_DATA), :a
+                dec :y
+                mov :a, direct_ind_y(READ_AT)
+                mov direct(Sound::DSP_ADDRESS), imm(base + DSPWrites::PITCH_LOW)
+                mov direct(Sound::DSP_DATA), :a
+                mov :a, direct(BITS)
+                and_ :a, imm(compact::SLIDE_SOURCE)
+                beq "player_slides_on"
+                mov :y, imm(2)
+                mov :a, direct_ind_y(READ_AT)
+                mov direct(Sound::DSP_ADDRESS), imm(base + DSPWrites::SOURCE)
+                mov direct(Sound::DSP_DATA), :a
+                bra "player_slides_on"
+                label "player_slides_marked"
+                cmp :a, imm(compact::SLIDE_STILL)
+                beq "player_slides_on"
+                cmp :a, imm(compact::SLIDE_OFF)
+                bne "player_slides_ended"
+                mov direct(Sound::DSP_ADDRESS), imm(base + DSPWrites::ADSR1) # DSPWrites.slide_stop
+                mov direct(Sound::DSP_DATA), imm(DSPWrites::ADSR_OFF)
+                mov direct(Sound::DSP_ADDRESS), imm(base + DSPWrites::GAIN)
+                mov direct(Sound::DSP_DATA), imm(0)
+                label "player_slides_ended"
+                mov :a, imm(0)
+                mov abs("slide_high"), :a
+                ret
+                label "player_slides_on"
+                mov :a, abs("slide_low")
+                clrc
+                adc :a, imm(compact::SLIDE_STEP_BYTES)
+                mov abs("slide_low"), :a
+                mov :a, abs("slide_high")
+                adc :a, imm(0)
+                mov abs("slide_high"), :a
+                label "player_slides_done"
+                ret
+
+                label "slide_low"
+                data_bytes(0)
+                label "slide_high"
+                data_bytes(0)
+              end
             end
 
             # A square note's shapes, in a game whose notes step them (CompactSongs, "Wobbles"), as

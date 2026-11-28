@@ -53,11 +53,12 @@ module VBlank
             #
             # Covered now: songs of at most two square parts (DSPWrites::SQUARE_VOICES), a wave part and a
             # noise part, each note a pitch (and a square note a volume, shapes and a fade or swell, a
-            # square or wave note a vibrato, a drum hit a fade) and nothing more, that come round
+            # square or wave note a vibrato, the first square note a slide, a drum hit a fade) and
+            # nothing more, that come round
             # at their end, started with `play_song` at the end of the pass, stopped with `stop_music` and
             # held with `hold_music`; `enable_sound`; the music volume, `music_volume` and the fades
             # (Runtime::SoundProgram, "The music volume"), in a game whose square notes hold their
-            # loudness (#fades_under_level?); and sound effects of the same plain parts, with
+            # loudness and pitch (#changes_under_level?); and sound effects of the same plain parts, with
             # their ranks and groups, asked with `play_sound_effect` at the end of the pass, each in one
             # list, as many as the program has room for (EffectPlan#fits?). Not on a board with a Super
             # FX (+chip+), whose copy of the blank's interrupt in work RAM sends no mark.
@@ -68,7 +69,7 @@ module VBlank
               return false unless nodes.any? { |node| %i[play_song play_sound_effect].include?(node.kind) }
               return false unless effects_fit?(program)
               return false if IR::Tunes.keeps_last_request?(program) || IR::SoundTimeline.of(program, program.described_console).timer?
-              return false if fades_under_level?(program)
+              return false if changes_under_level?(program)
 
               nodes.all? do |node|
                 case node.kind
@@ -115,16 +116,17 @@ module VBlank
               song.voices.zip(kinds).all? { |part, kind| plain_part?(part, kind) }
             end
 
-            # A part of #plain_song?'s, of kind +kind+: no slide, pan, chip envelope or file of its own,
-            # no fade but one #fade_played?, a wave part loud enough to hear, and each event a plain note
-            # or rest: no instrument, envelope or anything after them of its own (Music::Part::FADE_SLOT
-            # on) but a fade #fade_played?, a vibrato and a square note's shape, a volume of its own on a
-            # square note alone, and no note at a volume of nought, which the console plays as a rest. A
-            # square or wave part's notes can wobble, and a square part's can step their shapes
-            # (CompactSongs, "Wobbles") and fade or swell ("Fades"); the noise voice has no pitch to
-            # wobble.
+            # A part of #plain_song?'s, of kind +kind+: no pan, chip envelope or file of its own, no slide
+            # but a square part's, no fade but one #fade_played?, a wave part loud enough to hear, and
+            # each event a plain note or rest: no instrument, envelope or anything after them of its own
+            # (Music::Part::FADE_SLOT on) but a fade #fade_played?, a vibrato and a square note's shape
+            # and slide, a volume of its own on a square note alone, and no note at a volume of nought,
+            # which the console plays as a rest. A square or wave part's notes can wobble, and a square
+            # part's can step their shapes (CompactSongs, "Wobbles"), fade or swell ("Fades") and slide
+            # ("Slides"); the noise voice has no pitch to wobble.
             def self.plain_part?(part, kind)
-              return false unless [part.slide, part.pan, part.chip_envelope, part.from_file].all?(&:nil?)
+              return false unless [part.pan, part.chip_envelope, part.from_file].all?(&:nil?)
+              return false if part.slide && kind != :square
               return false unless part.fade.nil? || fade_played?(part.fade, kind)
               return false if part.duties && kind != :square
               return false if kind == :wave && VBlank::Audio::Sound.wave_level(part.volume) == :mute
@@ -133,6 +135,7 @@ module VBlank
               part.events.all? do |event|
                 said = event.drop(VBlank::Audio::Music::Part::FADE_SLOT)
                 said[0] = nil if said[0] && fade_played?(said[0], kind)
+                said[VBlank::Audio::Music::Part::SLIDE_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil if kind == :square
                 said[VBlank::Audio::Music::Part::VIBRATO_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil unless kind == :noise
                 said[VBlank::Audio::Music::Part::DUTY_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil if kind == :square
                 said.compact.empty? && event[2].nil? && event[4].nil? &&
@@ -152,14 +155,15 @@ module VBlank
               end
             end
 
-            # Whether a square note of +program+'s changes its own loudness under the music volume,
-            # which the music volume leaves alone and the sound program does not play yet.
-            def self.fades_under_level?(program)
+            # Whether a square note of +program+'s changes its own loudness or pitch under the music
+            # volume (IR::Tunes.changes_by_itself?), which the music volume leaves alone and the sound
+            # program does not play yet.
+            def self.changes_under_level?(program)
               return false unless Music.follows_level?(program)
 
               IR::Tunes.declared_songs(program).any? do |song|
                 song.voices.any? do |part|
-                  IR::Tunes.part_kind(part) == :square && part.events.any? { |event| IR::Tunes.said_fade(part, event)&.step&.positive? }
+                  IR::Tunes.part_kind(part) == :square && part.events.any? { |event| IR::Tunes.changes_by_itself?(part, event) }
                 end
               end
             end

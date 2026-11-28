@@ -73,6 +73,7 @@ module VBlank
           SONG = 400         # The song's frame, its parts aside
           SONG_PART = 600    # Each part of the song, its event heard
           STEPS = 1_600      # The voices' wobbles and shapes stepped at the end of a wake, both squares and the wave turning
+          SLIDE_STEP = 145   # ...and in a game whose notes slide, the slide's step: a pitch and a source written
           READ_AHEAD = 60        # The song's parts due at the next wake read at the end of this one (voices_songs)
           READ_AHEAD_PART = 345  # ...each part, its commands read, at a wake where it turns back to its start: its way back and its event's volume
           READ_AHEAD_FADE = 37   # ...and in a game whose square notes fade or swell, each square part's envelope read too
@@ -92,7 +93,8 @@ module VBlank
           SWITCH_LOGGED = 290     # ...and the songs stopped and started logged, after the voices are written (frame_switch_logged), at most 127 cycles an entry
           KEY_SWITCH_PART = 72    # ...each part's eight bytes of the opening, at most nine cycles a byte
           KEY_SWITCH_LEVEL = 40   # ...and its four bytes more in a game that sets the music volume, and its voice's part
-          KEY_SWITCH_STEPS = 140  # ...and in a game whose notes wobble or step their shapes, every voice's stopped
+          KEY_SWITCH_STEPS = 140  # ...and in a game whose notes wobble, step their shapes or slide, every voice's stopped
+          KEY_SWITCH_SLIDE = 29   # ...and in a game whose notes slide, each stop looking for the slide's voice
           KEY_VOICES = 140        # The voices' work begun, the song held or not
           KEY_LOOKS = 120         # The effects' looking begun and ended, the song's hold looked at
           KEY_SCAN_WORD = 165     # Each word of effects marked, looked through, and left
@@ -147,7 +149,8 @@ module VBlank
             words = (plan.effects.size + 7) / 8
             groups = effect_songs.filter_map(&:group).uniq.size
             tunes = songs.reject { |song| effect_names.include?(song.name) }
-            steps = songs.any? { |song| song.voices.any? { |part| part.events.any? { |event| stepping_event?(part, event) } } }
+            @slides = songs.any? { |song| song.voices.any? { |part| part.events.any? { |event| VBlank::Audio::PitchSlide.moves?(IR::Tunes.said_slide(part, event)) } } }
+            steps = @slides || songs.any? { |song| song.voices.any? { |part| part.events.any? { |event| stepping_event?(part, event) } } }
             song_parts = tunes.map { |song| song.voices.size }.max || 0
             voices = voices_played(songs)
             effect_voices = voices_played(effect_songs)
@@ -157,7 +160,7 @@ module VBlank
                                              voices, effect_voices)
             @key_on_parts[-1] += fade_write_cycles(songs) if fades?(songs)
             @wake_parts = [key_on, song_parts.zero? ? 0 : SWITCH_LOGGED, walk_cycles(effect_songs, voices, effect_voices) + SONG + (song_parts * SONG_PART),
-                           steps ? STEPS : 0, READ_AHEAD + (song_parts * READ_AHEAD_PART) + (fades?(songs) ? square_parts(tunes) * READ_AHEAD_FADE : 0)]
+                           (steps ? STEPS : 0) + (@slides ? SLIDE_STEP : 0), READ_AHEAD + (song_parts * READ_AHEAD_PART) + (fades?(songs) ? square_parts(tunes) * READ_AHEAD_FADE : 0)]
           end
 
           # The dearest wake's cycles, in the order the wake comes to them: the key-on's (to every
@@ -318,12 +321,14 @@ module VBlank
           # A wake that switches songs (Runtime::SoundProgram's frame_switch, a game's first song
           # included) lets the one before go and copies the new one's opening in before the voices'
           # work, so it is part of the key-on's wait wherever the game has a song to switch to.
-          # +song_parts+ is the most parts a song has, and +steps+ whether any note wobbles or
-          # steps its shape, which the switch stops on every voice.
+          # +song_parts+ is the most parts a song has, and +steps+ whether any note wobbles, steps
+          # its shape or slides, which the switch stops on every voice, looking for the slide's
+          # voice too where a note slides.
           def switch_cycles(song_parts, levels, steps)
             return 0 if song_parts.zero?
 
-            KEY_SWITCH + (song_parts * (KEY_SWITCH_PART + (levels ? KEY_SWITCH_LEVEL : 0))) + (steps ? KEY_SWITCH_STEPS : 0)
+            KEY_SWITCH + (song_parts * (KEY_SWITCH_PART + (levels ? KEY_SWITCH_LEVEL : 0))) + (steps ? KEY_SWITCH_STEPS : 0) +
+              (@slides ? KEY_SWITCH_SLIDE : 0)
           end
 
           # The voices +song+'s parts play on, by number (Reference::Player#console_channel): its

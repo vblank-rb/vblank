@@ -19,6 +19,7 @@ module VBlank
         #   in a game that sets the music volume, each loudness table, once each
         #   in a game whose notes wobble, the wobble table: WOBBLE_BYTES a row of the pitch table
         #   in a game whose notes step their shapes, the shape table: SHAPE_BYTES a row
+        #   in a game whose notes slide, the slide table, SLIDE_BYTES a row, then each slide's steps
         #   in a game with sound effects, each effect's script (### Scripts, below), in rank order
         #
         # Nothing names a song's parts there: a switch copies the song's opening in, where each part
@@ -73,6 +74,17 @@ module VBlank
         # starts at the bottom of the envelope with the voice's volume at the top. The row carries the
         # fade as said, for the log.
         #
+        # ### Slides
+        #
+        # The first square voice of the Advance slides a note's pitch by itself (Audio::PitchSlide),
+        # and the sound chip here has nothing of the kind. So a note that slides keeps its steps with
+        # its row, worked out as the songs are laid out (#slide_steps): a step a frame from the note's
+        # first, what DSPWrites.slide_step writes for the frame, until its part's next event or the
+        # voice switching itself off. Only a song's or an effect's first square part slides, so only
+        # the first square voice. The slide table has SLIDE_BYTES a row, where that row's steps are
+        # (nought for a row that does not slide), and the steps follow it, each slide's once. The row
+        # carries the slide as said, for the log, which names a slide but not its moving.
+        #
         # ### Scripts
         #
         # A sound effect plays once from its first frame, the same every time, so every frame it plays
@@ -123,13 +135,15 @@ module VBlank
           #
           # +vibrato+ is the note's vibrato as said (nil for none), +wobble+ its pitch registers
           # [raised, lowered] where it moves, +duty+ a square note's shape as said, and +fade+ its fade
-          # as said (### Fades, below). The row carries what it said of them.
-          EventSound = Data.define(:pitch, :source, :level, :sides, :frequency, :envelope, :vibrato, :wobble, :duty, :fade) do
+          # as said (### Fades, below), +slide+ its slide as said and +steps+ the frames the slide
+          # moves it on, where it moves (### Slides, below). The row carries what it said of them.
+          EventSound = Data.define(:pitch, :source, :level, :sides, :frequency, :envelope, :vibrato, :wobble, :duty, :fade, :slide,
+                                   :steps) do
             def initialize(pitch:, source:, level:, sides: nil, frequency: nil, envelope: nil, vibrato: nil, wobble: nil, duty: nil,
-                           fade: nil) = super
+                           fade: nil, slide: nil, steps: nil) = super
 
             def row
-              said = [pitch, source, frequency, vibrato, wobble, duty, fade]
+              said = [pitch, source, frequency, vibrato, wobble, duty, fade, slide, steps]
               said.pop while said.size > 3 && said.last.nil?
               said
             end
@@ -142,6 +156,17 @@ module VBlank
 
           # The bit of a square note's envelope byte set for a fade out, clear for a swell (### Fades).
           ENVELOPE_FADES = 0x20
+
+          # A row's place in the slide table, and a slide's step's bytes (### Slides): [pitch low]
+          # [pitch high, with SLIDE_SOURCE where the source is written too][source]. A pitch high of
+          # SLIDE_STILL is a frame that moves nothing, SLIDE_OFF the voice switching itself off, and
+          # SLIDE_END the end of the steps.
+          SLIDE_BYTES = 2
+          SLIDE_STEP_BYTES = 3
+          SLIDE_SOURCE = 0x40
+          SLIDE_STILL = 0x80
+          SLIDE_OFF = 0x81
+          SLIDE_END = 0xFF
 
           # A row's shape's bytes, and the flag its first shape's number keeps.
           SHAPE_BYTES = 8
@@ -281,7 +306,8 @@ module VBlank
             fade = IR::Tunes.said_fade(part, event)
             envelope = square_envelope(fade, event[3] || part.volume) if square_fades?(part)
             EventSound.new(pitch: DSPWrites.pitch_for(frequency, wave), source: Samples.source(duty&.at(0) || part.duty, wave),
-                           level: level, frequency: frequency, duty: duty, fade: fade, envelope: envelope, **wobble_of(part, event, 1))
+                           level: level, frequency: frequency, duty: duty, fade: fade, envelope: envelope,
+                           slide: IR::Tunes.said_slide(part, event), **wobble_of(part, event, 1))
           end
 
           # Whether a square +part+ has a note that changes its own loudness (### Fades, above), so
@@ -313,6 +339,71 @@ module VBlank
           # Whether a square part has a note that fades out or swells in (### Fades, above), so the
           # program writes a square note's envelope from its part.
           def fades? = @songs.any? { |song| song.voices.any? { |part| IR::Tunes.part_kind(part) == :square && CompactSongs.square_fades?(part) } }
+
+          # +sound+, an event's EventSound of +part+, with its slide's steps where it slides, for a note
+          # that +lasts+ that many frames before its part's next event (### Slides, above).
+          def self.sliding(sound, part, lasts)
+            return sound unless sound.pitch && VBlank::Audio::PitchSlide.moves?(sound.slide)
+
+            shape = sound.duty&.steps? ? nil : sound.duty&.at(0) || part.duty
+            sound.with(steps: slide_steps(sound.frequency, sound.slide, [lasts, 1].max, shape))
+          end
+
+          # The steps of a note of +frequency+ Hz sliding by +slide+ for +frames+ frames, a frame each,
+          # as the Advance's first square voice counts them (Audio::PitchSlide#counts_from): its pitch
+          # count steps every +every+ 128ths of a second, and a frame is IR::Tunes::COUNTED_A_FRAME
+          # 256ths of a 64th, so that many 128ths shifted down seven places. Each frame is what
+          # DSPWrites.slide_step writes for the last count it reaches, or slide_stop where the voice
+          # switches itself off, which nothing follows.
+          def self.slide_steps(frequency, slide, frames, shape)
+            count = DSPWrites.slide_count(frequency)
+            ticks = ->(frame) { (frame * IR::Tunes::COUNTED_A_FRAME) >> 7 }
+            counts = slide.counts_from(count, ticks.call(frames) / slide.every)
+            steps = [slide_step(counts.first.nil? ? counts.shift(1) : [], count, frequency, shape)]
+            (1...frames).each do |frame|
+              break if counts.empty? || steps.last == SLIDE_OFF
+
+              taken = counts.shift((ticks.call(frame) / slide.every) - (ticks.call(frame - 1) / slide.every))
+              steps << slide_step(taken, count, frequency, shape)
+              count = taken.compact.last || count
+            end
+            steps
+          end
+
+          # A frame of a slide: SLIDE_STILL where it takes no count, SLIDE_OFF where it runs off the
+          # top, or [pitch, source] (source nil where unchanged) for the last count it takes.
+          def self.slide_step(taken, was, from, shape)
+            return SLIDE_STILL if taken.empty?
+            return SLIDE_OFF if taken.include?(nil)
+
+            writes = DSPWrites.slide_step(1, taken.last, was, shape, from: from).to_h
+            [writes.fetch(DSPWrites::PITCH_LOW) | (writes.fetch(DSPWrites::PITCH_HIGH) << 8), writes[DSPWrites::SOURCE]]
+          end
+
+          # A slide's step's bytes (SLIDE_STEP_BYTES).
+          def self.slide_step_bytes(step)
+            return [0, step, 0] if [SLIDE_STILL, SLIDE_OFF].include?(step)
+
+            pitch, source = step
+            [pitch & 0xFF, (pitch >> 8) | (source ? SLIDE_SOURCE : 0), source || 0]
+          end
+
+          # Whether any note slides, so the slide table is laid out.
+          def slides? = @rows.keys.any? { |row| row[8] }
+
+          # The slide table and each slide's steps, laid out at +at+ (### Slides, above).
+          def slide_bytes(at)
+            return [] unless slides?
+
+            records = @rows.keys.filter_map { |row| row[8] }.uniq
+            place = at + (@rows.size * SLIDE_BYTES)
+            places = records.to_h { |steps| [steps, place].tap { place += (steps.size + 1) * SLIDE_STEP_BYTES } }
+            table = @rows.keys.flat_map { |row| row[8] ? [places[row[8]] & 0xFF, places[row[8]] >> 8] : [0, 0] }
+            table + records.flat_map { |steps| steps.flat_map { |step| CompactSongs.slide_step_bytes(step) } + [0, SLIDE_END, 0] }
+          end
+
+          # Where the slide table is, laid out from +origin+.
+          def slides_at(origin) = layout(origin).slides_at
 
           # Whether any note wobbles, so the wobble table is laid out.
           def wobbles? = @rows.keys.any? { |row| row[4] }
@@ -385,7 +476,8 @@ module VBlank
           def bytes_at(origin)
             rows = @rows.keys.flat_map { |pitch, source, _| [pitch & 0xFF, pitch >> 8, source] }
             streams = layout(origin).parts.flatten.flat_map { |placed| placed_stream(placed.part, placed.at) }
-            [*rows, *streams, *@tables.keys.flatten, *wobble_bytes, *shape_bytes, *@scripts.flatten].tap do |laid|
+            [*rows, *streams, *@tables.keys.flatten, *wobble_bytes, *shape_bytes, *slide_bytes(layout(origin).slides_at),
+             *@scripts.flatten].tap do |laid|
               next if origin + laid.size <= 0x10000
 
               raise ArgumentError, "the songs run past the end of the sound unit's memory"
@@ -395,7 +487,7 @@ module VBlank
           # Where each piece of the songs is, laid out from an origin (### The layout, above): the
           # pitch table, each song's parts (PlacedParts), the loudness tables, the wobble table, the
           # shape table and the effects' scripts.
-          Layout = Data.define(:rows_at, :parts, :tables_at, :wobbles_at, :shapes_at, :scripts_at)
+          Layout = Data.define(:rows_at, :parts, :tables_at, :wobbles_at, :shapes_at, :slides_at, :scripts_at)
 
           # A song's +part+ placed: where its stream is (+at+), and in a game that sets the music
           # volume where its loudness table is (+loudness_at+, nil in any other).
@@ -413,8 +505,9 @@ module VBlank
             end
             wobbles_at = tables_at + (@tables.size * LOUDNESS_STEPS)
             shapes_at = wobbles_at + wobble_bytes.size
+            slides_at = shapes_at + shape_bytes.size
             Layout.new(rows_at: origin, parts: parts, tables_at: tables_at, wobbles_at: wobbles_at, shapes_at: shapes_at,
-                       scripts_at: shapes_at + shape_bytes.size)
+                       slides_at: slides_at, scripts_at: slides_at + slide_bytes(0).size)
           end
 
           # How each part of a song stands as the song starts, laid out from +origin+: what the sound
@@ -498,8 +591,9 @@ module VBlank
             due = Hash.new { |frames, frame| frames[frame] = [] }
             song.voices.each_with_index do |part, index|
               level = envelope = 0
-              part.events.each do |event|
-                sound = @sound_of.call(part, event)
+              part.events.each_with_index do |event, at|
+                lasts = (part.events[at + 1]&.first || ends) - event.first
+                sound = CompactSongs.sliding(@sound_of.call(part, event), part, lasts)
                 level = sound.level || level
                 envelope = sound.envelope || envelope
                 frame = event.first
@@ -557,6 +651,7 @@ module VBlank
             loop_at = nil
             bytes.concat(wait(timeline.empty? ? 0 : timeline.first.first))
             timeline.each_with_index do |(time, event), index|
+              following = timeline[index + 1]
               if index == back_to
                 loop_at = bytes.size
                 last = last.with(level: :unknown, sides: (:unknown if sides))
@@ -564,9 +659,9 @@ module VBlank
                 # one its first time through had there.
                 last = last.with(envelope: :unknown) if IR::Tunes.part_kind(part) == :square && CompactSongs.square_fades?(part)
               end
-              written, last = event_bytes(part, event, last)
+              lasts = (following&.first || loop_time || total) - time
+              written, last = event_bytes(part, event, last, lasts)
               bytes.concat(written)
-              following = timeline[index + 1]
               if following
                 bytes.concat(wait(following.first - time))
               elsif back_to.nil?
@@ -589,9 +684,9 @@ module VBlank
             { own_volume: kind == :square ? 0 : part.volume, table: @tables[table] ||= @tables.size }
           end
 
-          # An event's bytes, and the LastSet after it.
-          def event_bytes(part, event, last)
-            sound = @sound_of.call(part, event)
+          # An event's bytes, and the LastSet after it, for an event that +lasts+ that many frames.
+          def event_bytes(part, event, last, lasts)
+            sound = CompactSongs.sliding(@sound_of.call(part, event), part, lasts)
             bytes = []
             if sound.envelope && sound.envelope != last.envelope
               bytes.push(ENVELOPE, sound.envelope)
