@@ -122,6 +122,31 @@ a method that changes one, and never runs code that is not pure (below). A chang
 makes to a setup object is a write of a place, which makes that place played; it is not made to the
 Ruby object while building.
 
+### When Ruby reads a played value
+
+A played value is what it was where Ruby worked it out, however late the game reads it. A read of a
+place gives the place's handle, which the console reads where the statement using it runs, so
+`x + (x += 1)` would see the write on its right side, and an Array kept in a local would see its
+items change after it was made. So a played operand, an Array's item, a Range's end and a `case`'s
+subject are each taken with where the build stood when Ruby worked them out (RubyCompiler::Order),
+and at their use the statements recorded since are read: where none can write what the value reads
+(IR::Unchanging proves it for each one, from the tree that was recorded, never from how the line
+is spelled), the handle is used as it is, at no cost; otherwise the value is copied into a hidden
+variable where Ruby read it, and the use reads the copy. A call of a routine, a wait, a value that
+reads a button or a list, and a use inside a loop the game runs that opened after the value was
+taken have no such proof, and keep a copy. An assignment gives the place it wrote, a compound
+assignment reads its place before its right side, and `a, b = b, a` works its whole right side
+out before it writes.
+
+### Leaving part way
+
+`return` under a test the game makes, in a game object's method, and `next` under one in a block of
+per-frame code, are a flag of the method's or block's own: false where the walk starts it, set
+where the game leaves, and every line after one that may set it runs only while it is false. A
+method's answer is then a variable each way out writes (RubyCompiler::Exits). Under a known test
+the walk only stops walking the path. Leaving inside a loop of the method or block is not built
+yet.
+
 ## Constants in per-frame code
 
 "Plain Ruby" means Ruby's syntax and its core, not the standard library. The rule for a constant
@@ -336,6 +361,11 @@ variables again) and because a verb is plain Ruby to read: it is a call with a b
 
 `@x ||= rhs` in per-frame code is the same thing when `@x` is nil or false as the build reaches it
 and nothing else in per-frame code writes `@x`: the right side runs once, as setup code.
+
+A `once` that changes a part setup made (`once { counter.bump }`, `once { list << 1 }`) is refused
+for now: Ruby changes the part on the pass the once first runs, so the lines before it on that pass
+read the part as it was, and the build, which ran the block already, has no part as it was to give
+them (Places#changed_part compares what every object setup's locals reach holds before and after).
 
 ### A played value read inside a `once`
 
