@@ -30,8 +30,8 @@ module VBlank
         # was asked: each voice keys at most one note a wake, the highest ranked that takes it, so a
         # note heard is counted once a voice (HEARD), and once more for each effect with a rest,
         # which gives its voice back; each voice is let go of at most once a wake, by its holder
-        # (RELEASE); and only an effect the voices' work looked at has a step some event of which
-        # takes its voice, so only those pay for their events (EVENT). The key-on's sum takes the
+        # (RELEASE); and only a step the voices' work looked at has its events played, so only those
+        # pay for their events (EVENT). The key-on's sum takes the
         # same care, and says how in "What the voices' work can cost", below.
         #
         # ### A song switched to, and the music volume
@@ -65,7 +65,7 @@ module VBlank
           WALK = 60          # Each effect walked by in the wake
           START = 360        # An effect's start: its state, its log entry, its first step read past
           STEP = 360         # A later step of one
-          EVENT = 60         # Each event of a step some event of which takes its voice, as one that loses it
+          EVENT = 60         # Each event of a step the voices' work looked at, as one that loses its voice
           HEARD = 470        # A note or rest heard, its voice taken and its log entry, once a voice
           ENDED = 200        # An effect's end or cut, its voices aside
           RELEASE = 200      # A voice let go of and logged, once a voice
@@ -299,9 +299,8 @@ module VBlank
           # The walk after the voices are written: every effect walked by at its dearest frame (its
           # start, a later step or its end, or for an effect of a group its end and its start in one
           # frame: cut off as it sounds and asked again, effect_frame finishes it and starts it); the
-          # events of a step some event of which takes its voice, as ones that lose it, which only an
-          # effect the voices' work looked at plays (the walk passes every other step's events whole,
-          # SoundProgram's effect_keyed); a note or rest heard once a voice, and once more for each
+          # events of a step the voices' work looked at, as ones that lose their voices (the walk
+          # passes every other step's events whole, SoundProgram's effect_keyed); a note or rest heard once a voice, and once more for each
           # effect with a rest, which gives its voice back; and a voice let go of once a voice.
           def walk_cycles(effect_songs, voices, effect_voices)
             stepped = effect_songs.map { |song| most_events(song) * EVENT }.max(looks_at_most(effect_songs, effect_voices)).sum
