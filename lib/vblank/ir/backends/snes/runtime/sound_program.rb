@@ -321,6 +321,10 @@ module VBlank
             # first effect, and its asks of no group.
             WORD_FIRST = ASK_GROUP
             WORD_FREE = ASK_PRIORITY
+            # ...and while it walks the words marked: the byte of effect_marked_words it is at, and
+            # that byte's bits left.
+            WORD_BYTE = ASK_EFFECT
+            WORD_MARKS = ORDER_AT
             GROUPS = EFFECT_OPEN - GROUP_LAST
             # An effect's state, a byte of its own in effect_states, by its number in rank order, so a
             # wake passes over an effect with nothing to do in a few cycles and a decision sets a bit
@@ -1726,6 +1730,7 @@ module VBlank
                 mov :y, abs("asks_deciding")
                 mov :a, abs_y("asks_in_places")
                 mov :x, :a
+                call "effect_word_marked"
                 mov :a, abs_x("asks_in_asked")
                 mov direct(ASK_PRIORITY), :a # the bits left to take
                 mov :a, imm(0) # forgotten
@@ -1742,6 +1747,20 @@ module VBlank
                 or_ :a, abs_x("asks_free")
                 mov abs_x("asks_free"), :a
                 mov direct(FREE_ASKS), imm(1)
+                # The voices they can change: each where an effect asked plays its first step
+                # (effect_free_on_0 and on), opened with the word's.
+                mov direct(BITS), imm(0)
+                DSPWrites::CHANNEL_VOICES.size.times do |voice|
+                  mov :a, abs_x("asks_free")
+                  and_ :a, abs_x("effect_free_on_#{voice}")
+                  beq "effects_decide_free_off_#{voice}"
+                  set1 direct_bit(BITS, voice)
+                  label "effects_decide_free_off_#{voice}"
+                end
+                mov :a, direct(BITS)
+                or_ :a, abs_x("effect_open_words")
+                mov abs_x("effect_open_words"), :a
+                or_ direct(VOICES_OPEN), direct(BITS)
                 label "effects_decide_free_done"
                 mov :a, direct(ASK_PRIORITY) # and those of a group one by one
                 and_ :a, abs_x("effect_grouped_bits")
@@ -1765,9 +1784,23 @@ module VBlank
                 inc abs("asks_deciding")
                 mov :a, abs("asks_deciding")
                 cmp :a, abs("asks_in_count")
-                bne "effects_decide_word"
+                beq "effects_decided"
+                jmp "effects_decide_word"
+                label "effects_decided"
                 mov :a, imm(0)
                 mov abs("asks_in_count"), :a
+                ret
+
+                # effect_word_marked, X a word of effects: its bit set in effect_marked_words, for
+                # voices_first to look through. A is lost; X and Y are kept.
+                label "effect_word_marked"
+                push :y
+                mov :a, abs_x("player_word_bytes")
+                mov :y, :a
+                mov :a, abs_x("player_word_bits")
+                or_ :a, abs_y("effect_marked_words")
+                mov abs_y("effect_marked_words"), :a
+                pop :y
                 ret
 
                 label "asks_in_asked"
@@ -1857,6 +1890,7 @@ module VBlank
                 mov :a, abs_y("player_effect_bits")
                 or_ :a, abs_x("effect_cut_bits")
                 mov abs_x("effect_cut_bits"), :a
+                call "effect_word_marked"
                 call "effect_held"
                 or_ :a, abs_x("effect_open_words")
                 mov abs_x("effect_open_words"), :a
@@ -1926,6 +1960,7 @@ module VBlank
                 mov :a, abs_y("player_effect_bits")
                 or_ :a, abs_x("effect_due_bits")
                 mov abs_x("effect_due_bits"), :a
+                call "effect_word_marked"
                 mov :a, direct(BITS)
                 or_ :a, abs_x("effect_open_words")
                 mov abs_x("effect_open_words"), :a
@@ -2032,6 +2067,23 @@ module VBlank
                 mov direct(SCRIPT_READ), imm(2) # past the count and the voices
                 mov direct(EVENTS_LEFT), :a
                 beq "effect_step_heard"
+                # Where voices_first found no event of this step taking its voice (effect_keyed), every
+                # one loses it here too, and the step is read past whole.
+                mov :y, direct(EFFECT)
+                mov :a, abs_y("effect_keyed")
+                bne "effect_step_keyed"
+                mov :a, direct(EVENTS_LEFT)
+                asl :a
+                mov direct(SCRIPT_READ), :a
+                asl :a
+                clrc
+                adc :a, direct(SCRIPT_READ)
+                adc :a, imm(2)
+                mov direct(SCRIPT_READ), :a
+                bra "effect_step_heard"
+                label "effect_step_keyed"
+                mov :a, imm(0)
+                mov abs_y("effect_keyed"), :a
                 label "effect_step_event"
                 mov :y, direct(SCRIPT_READ)
                 mov :a, direct_ind_y(SCRIPT_AT)
@@ -2187,7 +2239,7 @@ module VBlank
             # its pan, its way back), which the walk would read first anyway, and its event looked at
             # and left for the walk.
             def emit_voices_first(spc, plan, levels)
-              words = pass_bytes(plan.effects.size) / 2
+              word_bytes = ((pass_bytes(plan.effects.size) / 2) + 7) / 8
               voices = DSPWrites::CHANNEL_VOICES.size
               compact = CompactSongs
               full = IR::Tunes::FULL_LEVEL
@@ -2209,35 +2261,48 @@ module VBlank
                 or_ :a, direct(VOICES_DUE)
                 mov direct(VOICES_OPEN), :a
                 mov direct(VOICES_DUE), imm(0)
-                # The voices the asks of no group can change, a word at a time: each voice where an
-                # effect asked plays its first step (effect_free_on_0 and on), opened with the word's.
-                mov :a, direct(FREE_ASKS)
-                beq "voices_free_seen"
-                mov :x, imm(0)
-                label "voices_free_word"
-                mov :a, abs_x("asks_free")
-                beq "voices_free_next"
-                mov direct(WORD_FREE), :a
-                mov direct(BITS), imm(0)
-                voices.times do |voice|
-                  and_ :a, abs_x("effect_free_on_#{voice}")
-                  beq "voices_free_off_#{voice}"
-                  set1 direct_bit(BITS, voice)
-                  label "voices_free_off_#{voice}"
-                  mov :a, direct(WORD_FREE) unless voice == voices - 1
-                end
-                mov :a, direct(BITS)
-                or_ :a, abs_x("effect_open_words")
-                mov abs_x("effect_open_words"), :a
-                or_ direct(VOICES_OPEN), direct(BITS)
-                label "voices_free_next"
-                inc :x
-                cmp :x, imm(words)
-                bne "voices_free_word"
-                label "voices_free_seen"
                 mov direct(SONG_DONE), imm(0)
                 mov direct(VOICES_UNSETTLED), direct(VOICES_OPEN)
-                mov :x, imm(0)
+                # Only the words a mark or an ask touched are looked through (effect_marked_words, a
+                # bit a word), lowest first, so the work does not grow with the effects a game
+                # declares.
+                mov direct(WORD_BYTE), imm(0)
+                label "voices_word_byte"
+                mov :x, direct(WORD_BYTE)
+                mov :a, abs_x("effect_marked_words")
+                beq "voices_word_byte_done"
+                mov direct(WORD_MARKS), :a
+                mov :a, imm(0)
+                mov abs_x("effect_marked_words"), :a
+                label "voices_word_next"
+                mov :a, direct(WORD_MARKS)
+                beq "voices_word_byte_done"
+                mov :y, :a
+                dec :a
+                and_ :a, direct(WORD_MARKS)
+                mov direct(WORD_MARKS), :a
+                mov :a, direct(WORD_BYTE)
+                asl :a
+                asl :a
+                asl :a
+                or_ :a, abs_y("player_low_bits")
+                mov :x, :a
+                call "voices_word"
+                bra "voices_word_next"
+                label "voices_word_byte_done"
+                inc direct(WORD_BYTE)
+                mov :a, direct(WORD_BYTE)
+                cmp :a, imm(word_bytes)
+                bne "voices_word_byte"
+                mov :a, direct(SONG_DONE)
+                bne "voices_song_taken"
+                mov direct(RANK), direct(TUNE_PLACE)
+                call "voices_song"
+                label "voices_song_taken"
+                jmp "voices_written"
+
+                # voices_word, X a word of effects: its marks read and cleared for the walk to mark
+                # again, and its effects looked at.
                 label "voices_word"
                 mov direct(WORD_AT), :x
                 mov :a, abs_x("asks_free")
@@ -2316,16 +2381,8 @@ module VBlank
                 mov :a, direct(VOICES_UNSETTLED)
                 bne "voices_free_bit"
                 label "voices_word_done"
-                mov :x, direct(WORD_AT)
-                inc :x
-                cmp :x, imm(words)
-                beq "voices_words_done"
-                jmp "voices_word"
-                label "voices_words_done"
-                mov :a, direct(SONG_DONE)
-                bne "voices_written"
-                mov direct(RANK), direct(TUNE_PLACE)
-                call "voices_song"
+                ret
+
                 label "voices_written"
                 mov direct(VOICES_OPEN), imm(0)
                 # Each voice written, the one whose note the walk hears last written last: the key-on
@@ -2516,6 +2573,9 @@ module VBlank
                 mov :x, :a
                 call "voices_claim"
                 bcs "voices_step_next"
+                mov :y, direct(EFFECT) # an event of its step takes its voice: the walk plays the step's events
+                mov :a, imm(1)
+                mov abs_y("effect_keyed"), :a
                 mov :a, imm(0)
                 mov direct_x(VOICE_FROM), :a
                 mov :a, direct(SCRIPT_READ)
@@ -2872,7 +2932,11 @@ module VBlank
               end
               columns["effect_due_bits"] = [0] * words
               columns["effect_open_voices"] = [0] * effects.size
+              columns["effect_keyed"] = [0] * effects.size # 1 where voices_first found an event of its step taking its voice
               columns["effect_open_words"] = [0] * words
+              columns["effect_marked_words"] = [0] * ((words + 7) / 8) # the words voices_first looks through, a bit each
+              columns["player_word_bytes"] = (0...words).map { |word| word / 8 }
+              columns["player_word_bits"] = (0...words).map { |word| 1 << (word % 8) }
               columns["group_priorities"] = [0] * (plan.effects.map(&:group).max + 1)
               columns["player_effect_words"] = (0...effects.size).map { |number| number / 8 }
               columns["player_effect_bits"] = (0...effects.size).map { |number| 1 << (number % 8) }

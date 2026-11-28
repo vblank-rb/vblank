@@ -69,7 +69,7 @@ class TestSNESEffectOnset < Minitest::Test
   end
 
   # The counts of effects declared beside the one played that the tests compare.
-  DECLARED = [1, 2, 8, 9, 16, 24, 25].freeze
+  DECLARED = [1, 2, 8, 9, 16, 17, 24, 25, 26].freeze
 
   def test_an_effect_starts_at_the_same_sample_however_many_effects_are_declared
     assert_same_onsets(nil)
