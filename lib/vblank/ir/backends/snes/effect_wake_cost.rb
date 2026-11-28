@@ -85,7 +85,8 @@ module VBlank
           KEY_FREE_WORD = 110     # ...and each holding effects of no group, the voices their first steps play on
           KEY_DECIDE_GROUP = 150  # ...each group asked, weighed against its pending one
           KEY_CUT = 200           # ...and that pending one cut off, its word marked
-          KEY_SWITCH = 520        # A song switched to: the one before let go and logged, the new one logged, its opening's bytes but its parts' copied
+          KEY_SWITCH = 270        # A song switched to: the one before let go, its opening's bytes but its parts' copied
+          SWITCH_LOGGED = 260     # ...and the songs stopped and started logged, after the voices are written (frame_switch_logged)
           KEY_SWITCH_PART = 72    # ...each part's eight bytes of the opening, at most nine cycles a byte
           KEY_SWITCH_LEVEL = 36   # ...and its four bytes more in a game that sets the music volume
           KEY_SWITCH_STEPS = 200  # ...and in a game whose notes wobble or step their shapes, every voice's stopped
@@ -140,7 +141,7 @@ module VBlank
             free_words = plan.effects.each_with_index.select { |effect, _| effect.group.zero? }.map { |_, number| number / 8 }.uniq.size
             @key_on_parts = key_on_parts_for(effect_songs, [words, free_words], groups, [song_parts, levels, steps], voices, effect_voices)
             @wake = key_on + walk_cycles(effect_songs, voices, effect_voices) + SONG + (song_parts * SONG_PART) + (steps ? STEPS : 0) +
-                    READ_AHEAD + (song_parts * READ_AHEAD_PART)
+                    READ_AHEAD + (song_parts * READ_AHEAD_PART) + (song_parts.zero? ? 0 : SWITCH_LOGGED)
           end
 
           # The dearest wake's cycles.
@@ -167,11 +168,13 @@ module VBlank
           # - It keys a note on a voice not yet held, which then settles. The voices of one step
           #   are its events' own, one an event, and every one it keys settles; so another look of
           #   this kind after it needs a voice none before it had an event on, and every look of
-          #   this kind but the last has fewer events than the voices effects play on. There are at
-          #   most as many as those voices.
+          #   this kind but the last has fewer events than the voices effects play on. Each settles a
+          #   voice of its own, one its effect plays on, so the looks of this kind are at most a
+          #   matching of effects to the voices they play on (#matched): four one-note effects on
+          #   one voice key that voice once between them.
           # - It lets go of the voices the effect holds, at its end or cut off (and an effect of a
           #   group cut off and asked again plays its first step too). Each voice has one holder,
-          #   so there are at most as many as the voices effects play on.
+          #   so these too are at most a matching of effects to their voices.
           # - It plays only rests: at most one for each effect with a rest.
           #
           # The dearest of each kind are counted, and no effect more than once. A word of effects is looked through one by one
@@ -182,11 +185,13 @@ module VBlank
             resting = resting(effect_songs)
             stepped = effect_songs.map { |song| KEY_LOOK + (most_events(song) * KEY_LOOK_EVENT) }.sort.reverse
             fewer = effect_songs.map { |song| KEY_LOOK + ([most_events(song), effect_voices - 1].min * KEY_LOOK_EVENT) }.sort.reverse
-            keyed = (stepped.first || 0) + fewer.first([[effect_voices, effect_songs.size].min - 1, 0].max).sum
-            released = effect_songs.map { |song| KEY_LOOK + KEY_RELEASE + (song.group ? most_events(song) * KEY_LOOK_EVENT : 0) }
-                                   .max([effect_voices, effect_songs.size].min).sum
+            own = effect_songs.map { |song| own_voices(song) }
+            steps_looked = effect_songs.map { |song| KEY_LOOK + (most_events(song) * KEY_LOOK_EVENT) }
+            releases = effect_songs.map { |song| KEY_LOOK + KEY_RELEASE + (song.group ? most_events(song) * KEY_LOOK_EVENT : 0) }
+            keyed = [(stepped.first || 0) + fewer.first([[effect_voices, effect_songs.size].min - 1, 0].max).sum, matched(steps_looked, own)].min
+            released = [releases.max([effect_voices, effect_songs.size].min).sum, matched(releases, own)].min
             rested = resting.sum { |song| KEY_LOOK + (most_events(song) * KEY_LOOK_EVENT) }
-            looks = looks_at_most(effect_songs, effect_voices)
+            looks = [looks_at_most(effect_songs, effect_voices), (2 * matched([1] * effect_songs.size, own)) + resting.size].min
             # An effect is looked at once a wake at most, so no more than the dearest of its looks
             # each, for as many effects as are looked at.
             each_once = effect_songs.map do |song|
@@ -213,6 +218,31 @@ module VBlank
             return 0 if song_parts.zero?
 
             KEY_SWITCH + (song_parts * (KEY_SWITCH_PART + (levels ? KEY_SWITCH_LEVEL : 0))) + (steps ? KEY_SWITCH_STEPS : 0)
+          end
+
+          # The most +costs+ (one an effect, in +own+'s order) add to where each is charged to a
+          # voice of its own, one of the effect's (+own+): a matching of effects to voices, worked
+          # out over the sets of voices taken, as there are only four.
+          def matched(costs, own)
+            best = { 0 => 0 }
+            costs.zip(own).each do |cost, voices|
+              best.to_a.each do |taken, sum|
+                voices.each do |voice|
+                  next if taken[voice] == 1
+
+                  more = taken | (1 << voice)
+                  best[more] = [best.fetch(more, 0), sum + cost].max
+                end
+              end
+            end
+            best.values.max
+          end
+
+          # The voices +song+'s parts play on, by number (Reference::Player#console_channel): its
+          # squares the first two, the wave voice and the noise voice.
+          def own_voices(song)
+            kinds = song.voices.map { |part| IR::Tunes.part_kind(part) }
+            (0...[kinds.count(:square), 2].min).to_a + (kinds.include?(:wave) ? [2] : []) + (kinds.include?(:noise) ? [3] : [])
           end
 
           # How many of the chip's voices +songs+ play on: a square for each square part of the song

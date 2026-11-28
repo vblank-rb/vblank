@@ -29,12 +29,12 @@ class TestSNESEffectAsks < Minitest::Test
   end
 
   # Four groups of two priorities, each asked low, high, low and high again in one pass: chains cut
-  # off and asks refused. Over the bound: four groups decided and cut off at one mark, and a song
-  # switched to on the same pass, take the key-on past its budget (EffectWakeCost#key_on);
-  # here the deciding is held to the interpreter on the program all the same.
+  # off and asks refused. Four groups decided and cut off at one mark, and a song switched to on
+  # the same pass, keep the key-on within its budget (EffectWakeCost#key_on: the eight effects
+  # play on one voice, so they key it once between them), and the game is on the program.
   def test_every_effect_of_four_groups_asked_over_and_over_agrees_with_the_interpreter
     effects = (0...8).to_h { |n| [:"g#{n}", one(:E5, group: :"grp#{n / 2}", priority: 1 + (n % 2), length: 12)] }
-    assert_asks_agree(effects, every: 4, asked: effects.keys + effects.keys.reverse + effects.keys, over_the_bound: true)
+    assert_asks_agree(effects, every: 4, asked: effects.keys + effects.keys.reverse + effects.keys)
   end
 
   # Twelve of no group and four of two groups, asked at once and again in the other order: a word
