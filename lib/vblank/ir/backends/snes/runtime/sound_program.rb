@@ -76,9 +76,10 @@ module VBlank
           #
           # Nothing is lost: a turn the program has not answered in Sound::PATIENCE looks (it is
           # still in a wake that overran its frame) is left, with the mark, for the next blank, and
-          # counted (MARKS_LATE), which fails a checked run. A game on the program has at most
-          # Lowering::Sound::PROGRAM_EFFECTS_MOST effects, a count that keeps such a wake inside its
-          # frame for one-part effects; parts drive the cost, so the count is not a safe cap.
+          # counted (MARKS_LATE), which fails a checked run. A game is on the program only where
+          # every effect it has, asked in one pass, keeps each wake inside its frame and each key-on
+          # soon after its blank (EffectWakeCost): the cost grows with the effects' parts and the
+          # notes they play, not their count alone.
           #
           # The program keeps a record of each effect in its memory, after the songs (CompactSongs,
           # EffectPlan): whether it is asked for, sounding or cut off, its frame, and its parts' places.
@@ -966,13 +967,8 @@ module VBlank
                 mov direct(SONG_DONE), imm(0)
                 mov direct(EFFECT), imm(0)
                 mov direct(FREE_WORD), imm(0)
-                label "frame_effect"
-                mov :a, direct(EFFECT)
-                cmp :a, imm(count)
-                bne "frame_effect_one"
-                jmp "frame_effects_done"
-                label "frame_effect_one"
-                mov :y, :a
+                mov :y, imm(0)
+                label "frame_effect_one" # Y the effect
                 mov :a, direct(FREE_ASKS) # an ask of no group taken in at the mark: asked from here
                 beq "frame_effect_state"
                 mov :a, :y
@@ -1052,7 +1048,10 @@ module VBlank
                 call "effect_frame"
                 label "frame_effect_idle"
                 inc direct(EFFECT)
-                jmp "frame_effect"
+                mov :y, direct(EFFECT)
+                cmp :y, imm(count)
+                beq "frame_effects_done"
+                jmp "frame_effect_one"
                 label "frame_effects_done"
                 mov direct(FREE_ASKS), imm(0) # every one reached
                 mov :a, direct(SONG_DONE)

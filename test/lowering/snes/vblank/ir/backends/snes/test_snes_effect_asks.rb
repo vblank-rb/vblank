@@ -18,10 +18,10 @@ class TestSNESEffectAsks < Minitest::Test
     assert_asks_agree(effects, every: 4, asked: effects.keys)
   end
 
-  # As many effects as a game on the sound program has (Lowering::Sound::PROGRAM_EFFECTS_MOST), all of
-  # no group, asked at once: every one started in the one wake.
-  def test_every_effect_of_no_group_asked_at_once_agrees_with_the_interpreter
-    effects = (0...SNES::Lowering::Sound::PROGRAM_EFFECTS_MOST).to_h { |n| [:"e#{n}", one(:C5)] }
+  # Sixteen of no group, asked at once: two words of asks, each a turn of the mailboxes, sent last
+  # to first and merged into what the sound unit takes in at the mark.
+  def test_two_words_of_effects_of_no_group_asked_at_once_agree_with_the_interpreter
+    effects = (0...16).to_h { |n| [:"e#{n}", one(:C5)] }
     assert_asks_agree(effects, every: 5, asked: effects.keys)
   end
 
@@ -32,15 +32,17 @@ class TestSNESEffectAsks < Minitest::Test
     assert_asks_agree(effects, every: 4, asked: effects.keys + effects.keys.reverse + effects.keys)
   end
 
-  # A game of more effects than the program starts in one wake stays on the console's player, which
-  # takes twelve asks of a pass as the interpreter does.
-  def test_twelve_effects_of_no_group_asked_at_once_agree_with_the_interpreter
+  # Twelve of no group and four of two groups, asked at once and again in the other order: a word
+  # holding both kinds, a word holding only effects of a group, and chains cut off.
+  def test_two_words_of_both_kinds_asked_over_and_over_agree_with_the_interpreter
     effects = (0...12).to_h { |n| [:"e#{n}", one(:C5)] }
-    assert_asks_agree(effects, every: 5, asked: effects.keys, on_program: false)
+    4.times { |n| effects[:"g#{n}"] = one(:E5, group: :"grp#{n / 2}", priority: 1 + (n % 2), length: 12) }
+    assert_asks_agree(effects, every: 5, asked: effects.keys + effects.keys.reverse)
   end
 
+  # As many one-note effects of no group as the program starts in one wake with the song beside them
+  # (EffectWakeCost): the wake ends inside its frame.
   def test_thirty_two_effects_of_no_group_asked_at_once_agree_with_the_interpreter
-    skip_on_snes "the sound program starting more than eight sound effects in one wake"
     effects = (0...32).to_h { |n| [:"e#{n}", one(:C5)] }
     assert_asks_agree(effects, every: 5, asked: effects.keys)
   end
@@ -48,7 +50,8 @@ class TestSNESEffectAsks < Minitest::Test
   # Forty effects, twenty of no group and twenty in five groups of four priorities, every one asked
   # in one pass, the groups low to high and then high to low, so some are cut off and some refused.
   def test_every_effect_of_a_game_of_forty_asked_at_once_agrees_with_the_interpreter
-    skip_on_snes "the sound program starting more than eight sound effects in one wake"
+    skip_on_snes "the console's player loses effects in this game, and the sound program, which does not, " \
+                 "decides its asks too slowly for it: a note keyed over 149 samples after its blank (EffectWakeCost)"
     effects = forty_effects
     grouped = effects.keys.grep(/\Ag/)
     asked = effects.keys.grep(/\Ae/) + grouped + grouped.reverse
