@@ -54,7 +54,8 @@ module VBlank
         # Each figure but WAKE_CYCLES's margin is the program's cost of one step, measured in bsnes
         # with marks written to an unused DSP register at the wake's steps and rounded up;
         # test_snes_sound_program_cost.rb holds the key-on's sum to bsnes's latest key-on for its
-        # dearest shapes, and the wake's to its last write where every voice that can step does.
+        # dearest shapes, and each part of the wake's sum (#wake_parts) to that phase of the wake,
+        # timed by the program's phase marks (SoundProgram, "Phase marks, for measuring").
         class EffectWakeCost
           FRAME_CYCLES = 17_040   # The SPC700's cycles between two blanks (1.024 MHz over about 60 frames a second)
           WAKE_CYCLES = 16_800    # The most a wake may take: ended before the next blank's first word, with room to spare
@@ -71,8 +72,8 @@ module VBlank
           SONG = 400         # The song's frame, its parts aside
           SONG_PART = 600    # Each part of the song, its event heard
           STEPS = 1_600      # The voices' wobbles and shapes stepped at the end of a wake, both squares and the wave turning
-          READ_AHEAD = 120       # The song's parts due at the next wake read at the end of this one (voices_songs)
-          READ_AHEAD_PART = 380  # ...each part, its commands read, at a wake where it turns back to its start
+          READ_AHEAD = 60        # The song's parts due at the next wake read at the end of this one (voices_songs)
+          READ_AHEAD_PART = 345  # ...each part, its commands read, at a wake where it turns back to its start: its way back and its event's volume
 
           KEY_ON_CYCLES = 149 * CYCLES_A_SAMPLE # The design's budget: every key-on within 149 samples of its blank's first word
 
@@ -86,7 +87,7 @@ module VBlank
           KEY_DECIDE_GROUP = 150  # ...each group asked, weighed against its pending one
           KEY_CUT = 200           # ...and that pending one cut off, its word marked
           KEY_SWITCH = 270        # A song switched to: the one before let go, its opening's bytes but its parts' copied
-          SWITCH_LOGGED = 260     # ...and the songs stopped and started logged, after the voices are written (frame_switch_logged)
+          SWITCH_LOGGED = 290     # ...and the songs stopped and started logged, after the voices are written (frame_switch_logged), at most 127 cycles an entry
           KEY_SWITCH_PART = 72    # ...each part's eight bytes of the opening, at most nine cycles a byte
           KEY_SWITCH_LEVEL = 36   # ...and its four bytes more in a game that sets the music volume
           KEY_SWITCH_STEPS = 200  # ...and in a game whose notes wobble or step their shapes, every voice's stopped
@@ -140,12 +141,17 @@ module VBlank
             effect_voices = voices_played(effect_songs)
             free_words = plan.effects.each_with_index.select { |effect, _| effect.group.zero? }.map { |_, number| number / 8 }.uniq.size
             @key_on_parts = key_on_parts_for(effect_songs, [words, free_words], groups, [song_parts, levels, steps], voices, effect_voices)
-            @wake = key_on + walk_cycles(effect_songs, voices, effect_voices) + SONG + (song_parts * SONG_PART) + (steps ? STEPS : 0) +
-                    READ_AHEAD + (song_parts * READ_AHEAD_PART) + (song_parts.zero? ? 0 : SWITCH_LOGGED)
+            @wake_parts = [key_on, song_parts.zero? ? 0 : SWITCH_LOGGED, walk_cycles(effect_songs, voices, effect_voices) + SONG + (song_parts * SONG_PART),
+                           steps ? STEPS : 0, READ_AHEAD + (song_parts * READ_AHEAD_PART)]
           end
 
-          # The dearest wake's cycles.
-          attr_reader :wake
+          # The dearest wake's cycles, in the order the wake comes to them: the key-on's (to every
+          # voice written), the switch's log entries, the walk (every effect and the song's frame),
+          # the voices' wobbles and shapes stepped, and the song's parts due next read ahead. Each
+          # is the dearest that phase can be at any wake.
+          attr_reader :wake_parts
+
+          def wake = @wake_parts.sum
 
           # The latest key-on's cycles from its blank's first word, in the order the wake comes to
           # them: the mark and its turns, the asks decided, the voices' work begun with the song's
@@ -154,7 +160,7 @@ module VBlank
 
           def key_on = @key_on_parts.sum
 
-          def fits? = @wake <= WAKE_CYCLES && key_on <= KEY_ON_CYCLES
+          def fits? = wake <= WAKE_CYCLES && key_on <= KEY_ON_CYCLES
 
           private
 
