@@ -82,13 +82,15 @@ class TestSNESCompactSongs < Minitest::Test
   # A game whose songs do not fit in the sound memory beside the sound program plays them from the
   # console's own player, which keeps them in the cartridge, and one a hundred notes shorter that
   # fits stays on the program: notes each at a volume other than the one before, four bytes each,
-  # about 61,400 bytes of songs beside the program and its waves.
+  # about 61,400 bytes of songs beside the program and its waves. The game moved plays as the
+  # interpreter does.
   def test_a_game_whose_songs_do_not_fit_beside_the_sound_program_plays_on_the_console_player
     near = SNES.new.build(notes_game(15_300).program(console: :snes)).built
     over = SNES.new.build(notes_game(15_400).program(console: :snes)).built
 
     assert near.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "fifteen thousand three hundred notes on the sound program"
     refute over.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "fifteen thousand four hundred on the console's player"
+    SNES::CheckedRun.new.run(notes_game(15_400).program(console: :snes), frames: 60)
   end
 
   # Songs that do not fit beside the sound program and the recordings are refused there with each

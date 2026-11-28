@@ -103,7 +103,8 @@ module VBlank
           KEY_WRITE = 320         # ...each voice an effect plays on, an effect's note's registers and its key-on, or a song's
           KEY_WRITE_SONG = 250    # ...each voice only the song plays on, its note's registers and its key-on
           KEY_WRITE_LEVEL = 150   # ...and in a game that sets the music volume, a song's note at its level
-          PASSED_OVER = :vblank_snes_effect_bound_passed_over # Thread-local, as tests run side by side: the bound passed over (::passing_over)
+          # The bound passed over (::passing_over); fiber-local (Thread.current[]), as tests run side by side
+          PASSED_OVER = :vblank_snes_effect_bound_passed_over
 
           # Builds made inside the block put a game on the sound program whatever its effects cost.
           # For a test alone, which plays a game over the bound on the program to measure it there or

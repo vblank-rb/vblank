@@ -124,8 +124,9 @@ module VBlank
 
         # The settings of one try (#build, BuildTries), each the Lowering's setting of the same name
         # (Art says what each does), +far_tables+ Memory's, +notes_apart+ the runtime's
-        # (Runtime#reserve), and +console_player+ the runtime's and the Lowering's both (Runtime::Carries.of). +one_sprite_tile_set+ and +shared_pose_tiles+ are each false, true, or
-        # :failed for a game that tried it and did not fit, which is not tried again.
+        # (Runtime#reserve), and +console_player+ the runtime's and the Lowering's both
+        # (Runtime::Carries.of). +one_sprite_tile_set+ and +shared_pose_tiles+ are each false, true,
+        # or :failed for a game that tried it and did not fit, which is not tried again.
         Tried = Data.define(:sprite_squares, :screen_colors, :sprite_colors, :sprite_tiles, :background_tiles,
                             :lean_square_scenes, :small_sprite_scenes, :one_sprite_tile_set, :scene_recordings,
                             :shared_held_lists, :far_tables, :shared_pose_tiles, :notes_apart, :console_player) do
