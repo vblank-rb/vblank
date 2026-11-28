@@ -259,6 +259,18 @@ class TestSNESSoundProgram < Minitest::Test
     assert_operator run.audio.count { |entry| entry.first == :loudness }, :>=, 20
   end
 
+  # Under the music volume, sound effects whose notes fade and slide: an effect plays at its own
+  # volume, never the music's (Reference::Player#play_effect_frame), so the game is on the sound
+  # program and its log and registers are the interpreter's after every pass.
+  def test_effects_that_fade_and_slide_under_the_music_volume_agree_with_the_interpreter
+    program = leveled_effects_band.program(console: :snes)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 100)
+
+    assert_equal 2, run.audio.count { |entry| entry.first == :sound_effect }
+  end
+
   # An effect of square notes a frame apart over a pass of about 30 frames: each frame's key-on of its
   # voice is the interpreter's, the effect asked at the end of the pass before.
   def test_an_effect_plays_on_through_a_pass_thirty_frames_long
@@ -897,6 +909,35 @@ class TestSNESSoundProgram < Minitest::Test
         release_music if n == 55
         fade_music_in frames: 20 if n == 60
         music_volume 30 if n == 100
+      end
+    end
+  end
+
+  # #test_effects_that_fade_and_slide_under_the_music_volume_agree_with_the_interpreter's game: a
+  # lead and a bass that hold their notes, the music volume set on pass 10, and two effects on the
+  # lead's voice, :pluck, whose note fades, asked on pass 20, and :dive, whose note slides, on pass 50.
+  def leveled_effects_band
+    score = VBlank::Audio::Score
+    pluck = score.new(tempo: 150, parts: [score::Part.new(decay: :fast, notes: [score::Note.new(at: 0, key: :A5)])], length: 20)
+    dive = score.new(tempo: 150, parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :A5, slide_down: :fast)])], length: 20)
+    VBlank.game("LEVELED", consoles: %i[gba snes]) do
+      enable_sound
+      song :band do
+        tempo 150
+        voice(:lead) do |v|
+          v.note :C5, :quarter
+          v.note :E5, :quarter
+        end
+        voice(:bass) { |v| v.note :A3, :half }
+      end
+      sfx = sound_effects :sfx, { pluck: pluck, dive: dive }
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        play_song :band
+        music_volume 50 if pass == 10
+        sfx.play :pluck if pass == 20
+        sfx.play :dive if pass == 50
       end
     end
   end

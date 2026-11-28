@@ -51,17 +51,18 @@ module VBlank
             # plays on it only where it covers every sound the game makes; any other game keeps the
             # console's player until the sound unit's covers it too, and the console's is removed.
             #
-            # Covered now: songs of at most two square parts (DSPWrites::SQUARE_VOICES), a wave part and a
-            # noise part, each note a pitch (and a square note a volume, shapes and a fade or swell, a
-            # square or wave note a vibrato, the first square note a slide, a drum hit a fade) and
-            # nothing more, that come round
-            # at their end, started with `play_song` at the end of the pass, stopped with `stop_music` and
-            # held with `hold_music`; `enable_sound`; the music volume, `music_volume` and the fades
-            # (Runtime::SoundProgram, "The music volume"), in a game whose square notes hold their
-            # loudness and pitch (#changes_under_level?); and sound effects of the same plain parts, with
-            # their ranks and groups, asked with `play_sound_effect` at the end of the pass, each in one
-            # list, as many as the program has room for (EffectPlan#fits?). Not on a board with a Super
-            # FX (+chip+), whose copy of the blank's interrupt in work RAM sends no mark.
+            # Covered now: songs of at most two square parts (DSPWrites::SQUARE_VOICES), a wave part
+            # and a noise part, each note a pitch and nothing more but these: a square note's volume,
+            # shapes and fade or swell, a square or wave note's vibrato, the first square part's
+            # slide, and a drum hit's fade. The songs come round at their end, are started with
+            # `play_song` at the end of the pass, stopped with `stop_music` and held with
+            # `hold_music`. Then `enable_sound`; the music volume, `music_volume` and the fades
+            # (Runtime::SoundProgram, "The music volume"), in a game whose songs' square notes hold
+            # their loudness and pitch (#changes_under_level?); and sound effects of the same plain
+            # parts, with their ranks and groups, asked with `play_sound_effect` at the end of the
+            # pass, each in one list, as many as the program has room for (EffectPlan#fits?). Not on
+            # a board with a Super FX (+chip+), whose copy of the blank's interrupt in work RAM sends
+            # no mark.
             def self.sound_program?(program, chip: false)
               return false if chip
 
@@ -155,13 +156,15 @@ module VBlank
               end
             end
 
-            # Whether a square note of +program+'s changes its own loudness or pitch under the music
-            # volume (IR::Tunes.changes_by_itself?), which the music volume leaves alone and the sound
-            # program does not play yet.
+            # Whether a song's square note of +program+'s changes its own loudness or pitch under the
+            # music volume (IR::Tunes.changes_by_itself?), which the music volume leaves alone and the
+            # sound program does not play yet. A sound effect plays at its own volume, never the
+            # music's (Reference::Player#play_effect_frame), so its notes are not counted.
             def self.changes_under_level?(program)
               return false unless Music.follows_level?(program)
 
-              IR::Tunes.declared_songs(program).any? do |song|
+              effects = program.walk.select { |node| node.kind == :sound_effect_list }.flat_map(&:effects)
+              IR::Tunes.declared_songs(program).reject { |song| effects.include?(song.name) }.any? do |song|
                 song.voices.any? do |part|
                   IR::Tunes.part_kind(part) == :square && part.events.any? { |event| IR::Tunes.changes_by_itself?(part, event) }
                 end
