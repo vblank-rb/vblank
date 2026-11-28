@@ -385,6 +385,27 @@ class TestSNESCheckedRun < Minitest::Test
     assert_match(/wake at the blank after pass \d+ took more than its frame/, error.message)
   end
 
+  # Thirty-two one-note effects asked in one pass, a wake a little over its frame: the next pass is
+  # still shown in time, but that blank's wake starts late, so the checked run fails saying the wake
+  # ended after the next blank had begun. Built over the bound, as above.
+  def test_a_wake_a_little_over_its_frame_fails_the_checked_run
+    effects = (0...32).to_h { |n| [:"e#{n}", VBlank::Audio::Score.new(tempo: 150, parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C5)])])] }
+    program = VBlank.game("LATE END", consoles: %i[gba snes]) do
+      enable_sound
+      sfx = sound_effects :sfx, effects
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        effects.each_key { |name| sfx.play name } if pass == 20
+      end
+    end.program(console: :snes)
+
+    error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 30) }
+    end
+    assert_match(/wakes: 1 ended after the next blank's words had begun/, error.message)
+  end
+
   def test_the_headless_run_names_each_pass_by_the_cartridges_count_and_the_passes_it_missed
     run = SNES::HeadlessRun.new.run(passes_ending_in_the_blank, frames: 60)
 
