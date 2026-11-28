@@ -238,6 +238,25 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
+  # A fraction past what a whole number the game keeps can reach is above or below every one.
+  def test_a_whole_number_compared_with_a_fraction_past_32_bits
+    agrees("n < 5.0e9 and its relatives", reads: %i[m], passes: 2, on: COMPILER) do
+      n = 1_000_000_000
+      m = 0
+      game_loop do
+        n += 1
+        m += 1 if n < 5.0e9
+        m += 10 if n <= 2_147_483_647.5
+        m += 100 if n > -5.0e9
+        m += 1_000 if n >= -2_147_483_648.5
+        m += 10_000 if n > 5.0e9
+        m += 100_000 if n == 5.0e9
+        m += 1_000_000 if n != -5.0e9
+        m += 10_000_000 if -5.0e9 > n
+      end
+    end
+  end
+
   def test_a_whole_number_worked_out_with_a_fraction_is_refused_in_its_own_words
     refused("n + 1.5", /`\+` of a whole number the game works out and a fraction/, on: :compiled) do
       n = 0
