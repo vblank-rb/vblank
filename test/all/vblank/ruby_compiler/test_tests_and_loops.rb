@@ -212,9 +212,11 @@ class TestTestsAndLoops < Minitest::Test
   def test_a_method_a_symbol_lacks_stops_as_ruby_raises
     stops("s.zero?", /undefined method 'zero\?' for an instance of Symbol \(NoMethodError\)/, passes: 2, on: COMPILER) do
       s = :idle
+      n = 0
       game_loop do
+        n += 1
         s = :run
-        s.zero?
+        s.zero? if n > 1
       end
     end
   end

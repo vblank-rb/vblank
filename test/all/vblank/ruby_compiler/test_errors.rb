@@ -56,7 +56,7 @@ class TestErrors < Minitest::Test
       m = 0
       game_loop do
         x += 1
-        m = x.clamp(5, 1)
+        m = x.clamp(5, 1) if x > 1
       end
     end
     stops("x.clamp(lo, hi), lo above hi", /min argument must be less than or equal to max argument/, passes: 3, on: COMPILER) do
