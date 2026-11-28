@@ -755,6 +755,11 @@ module VBlank
           Builder::Session.builder.instance_variable_uses.note_flag_side_skipped(owner, label, current, site)
         end
 
+        # The side Ruby takes of a test on the plain flags +reads+ starts running, and later ends
+        # (Uses#open_flag_side, Uses#close_flag_side).
+        def open_flag_side(reads) = Builder::Session.builder.instance_variable_uses.open_flag_side(reads)
+        def close_flag_side = Builder::Session.builder.instance_variable_uses.close_flag_side
+
         # The game variable a named instance variable holding +current+ is: made now from a number
         # it still holds as Ruby, or the one it holds already.
         def game_variable_of(owner, current, label)
@@ -927,11 +932,28 @@ module VBlank
           name = owner.class.name || "this class"
           raise Refused, nested_repeated_part_message(name, keeper) if keeper
 
+          guard = Builder::Session.builder.instance_variable_uses.once_guard_flag
+          raise Refused, once_guarded_part_message(name, guard) if guard
+
           raise Refused, "This line makes a new `#{name}` in code that runs every frame. Its numbers change " \
                          "as the game plays, and in Ruby each new one starts again from `initialize`. To fix " \
                          "this, make it above the game loop, or keep it in an instance variable, like " \
                          "`@part ||= #{name}.new(...)`, so it is made one time." \
                          "#{Messages::AuthorSource.at_author_line}"
+        end
+
+        # +name+ is made under a test of the plain flag +guard+, which the code the test guards has
+        # set since (Uses#once_guard_flag): `plan unless @planned`, with `@planned = true` in `plan`.
+        # Ruby runs that code once. The build records code that runs every frame as code any pass
+        # can reach, and decides the test only once, so it cannot know the part is made one time;
+        # `||=` is the form that says so.
+        def once_guarded_part_message(name, guard)
+          "This line makes a new `#{name}` in code that runs every frame. A test on `#{guard}` stops this " \
+            "code after the first pass, because this code sets `#{guard}`. Ruby runs this line one time. " \
+            "But VBlank builds code that runs every frame as if every pass can run it. To fix this, keep the " \
+            "part in an instance variable, like `@part ||= #{name}.new(...)`. If the method that makes the " \
+            "part also changes it, keep what that method gives, like `@plan ||= plan(...)`. Then remove the " \
+            "test on `#{guard}`.#{Messages::AuthorSource.at_author_line}"
         end
 
         # +name+ is kept with `||=` in a +keeper+ that is itself made again on every pass.
@@ -2031,6 +2053,8 @@ module VBlank
             @flags = {}.compare_by_identity
             @flag_sides = {}
             @flag_reads = []
+            @open_flag_sides = []
+            @flag_changes = []
           end
 
           # A side of a test on +owner+'s plain flag +label+, which held +current+, ran: written at
@@ -2053,6 +2077,33 @@ module VBlank
 
           # The flag reads since +mark+, each flag once.
           def flag_reads_since(mark) = @flag_reads.drop(mark).uniq { |read| [read.owner.object_id, read.label] }
+
+          # The side Ruby took of a test made while building, on the plain flags +reads+, as it runs:
+          # where the flag changes stood when it started, and the routine recording it.
+          OpenFlagSide = Data.define(:reads, :changes_mark, :routine)
+
+          def open_flag_side(reads)
+            @open_flag_sides << OpenFlagSide.new(reads: reads, changes_mark: @flag_changes.length,
+                                                 routine: Builder::Session.builder.recorded_routine_body)
+          end
+
+          def close_flag_side = @open_flag_sides.pop
+
+          # The plain flag a side running now was taken on, which the code in that side has changed
+          # since it started (#note_flag_change), in the routine recording now: a once-guard as Ruby
+          # runs it (`plan unless @planned`, `plan` setting `@planned = true` first), or nil. Decided
+          # from what ran, not from how the line is written.
+          def once_guard_flag
+            routine = Builder::Session.builder.recorded_routine_body
+            @open_flag_sides.reverse_each do |side|
+              next unless side.routine.equal?(routine)
+
+              changed = @flag_changes.drop(side.changes_mark)
+              read = side.reads.find { |each| changed.any? { |owner, label| owner.equal?(each.owner) && label == each.label } }
+              return read.label if read
+            end
+            nil
+          end
 
           # A test made while building picked a value by +read+'s flag (`@open ? 1 : 0`): it decides
           # what the game reads, as a side recording game code does.
@@ -2517,6 +2568,7 @@ module VBlank
           def note_flag_change(owner, label, current, value)
             flag = flag_of(owner, label)
             routine = Builder::Session.builder.recorded_routine_body
+            @flag_changes << [owner, label] unless !value == !current
             flag.start = current unless flag.started
             flag.started = true
             if !value == !flag.start

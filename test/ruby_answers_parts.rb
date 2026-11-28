@@ -556,6 +556,57 @@ class AnswerPlanner
   attr_reader :steps
 end
 
+# A planner followed while the game is built: the cells it has filled, and how many, which its
+# own methods change.
+class AnswerTileBuffer
+  def initialize
+    @cells = Array.new(4, 0)
+    @filled = 0
+  end
+
+  def place(at, tile)
+    @cells[at] = tile
+    @filled += 1
+  end
+
+  attr_reader :filled
+end
+
+# A once-guard on an instance variable read directly, set first thing in the method it guards:
+# the first step plans with a buffer it makes and declares a routine, and every step calls it.
+# Ruby runs #plan once, so it makes one buffer.
+class AnswerOncePlanner
+  def initialize(build)
+    @build = build
+    @steps = 0
+  end
+
+  def step
+    plan unless @planned
+    @build.call(:answer_once_count)
+  end
+
+  def plan
+    @planned = true
+    buffer = AnswerTileBuffer.new
+    buffer.place(1, 5)
+    buffer.place(2, 7)
+    filled = buffer.filled
+    @build.func(:answer_once_count) { @steps += filled }
+    buffer
+  end
+
+  attr_reader :steps
+end
+
+# The same planner keeping what #plan gives with `||=`: Ruby runs #plan once, and keeps the buffer.
+class AnswerKeptOncePlanner < AnswerOncePlanner
+  def step
+    @plan ||= plan
+    @build.call(:answer_once_count)
+  end
+end
+
 # An object whose initialize pushes into Arrays it is handed, not its own.
 class AnswerHanded
   def initialize(notes, points, x)

@@ -2812,6 +2812,66 @@ end
 </details>
 
 <details>
+<summary>Don't: <code>plan unless @planned</code> to make a part one time. Do: <code>@plan ||= plan</code></summary>
+
+In Ruby, `plan unless @planned` runs `plan` one time when `plan` sets `@planned`. VBlank builds code that runs every frame as if every pass can run it, so a part that `plan` makes there is made on every pass. Keep it with `||=` instead. If `plan` only makes the part, keep the part (`@buffer ||= Buffer.new`). If `plan` also changes the part, keep what `plan` gives, and give back something that is not `nil` or `false`.
+
+Refused:
+
+```ruby
+class Buffer
+  attr_reader :filled
+
+  def initialize
+    @filled = 0
+  end
+
+  def place = @filled += 1
+end
+
+class Bonus
+  def initialize(build) = @build = build
+
+  def step
+    plan unless @planned
+    @build.call :bonus_count
+  end
+
+  def plan
+    @planned = true
+    buffer = Buffer.new
+    buffer.place
+    filled = buffer.filled
+    @build.func(:bonus_count) { @build.draw_rect_at filled, 0, 2, 2, :white }
+    buffer
+  end
+end
+screen :bitmap
+bonus = Bonus.new(self)
+func(:bonus_frame) { bonus.step }
+game_loop { call :bonus_frame }
+```
+
+VBlank says:
+
+```
+This line makes a new `Buffer` in code that runs every frame. A test on `@planned` stops this code after the first pass, because this code sets `@planned`. Ruby runs this line one time. But VBlank builds code that runs every frame as if every pass can run it. To fix this, keep the part in an instance variable, like `@part ||= Buffer.new(...)`. If the method that makes the part also changes it, keep what that method gives, like `@plan ||= plan(...)`. Then remove the test on `@planned`.
+```
+
+Write instead:
+
+```ruby
+class Bonus
+  def step
+    @plan ||= plan
+    @build.call :bonus_count
+  end
+end
+```
+
+</details>
+
+<details>
 <summary>Don't: keep two different things in one name with <code>||=</code>. Do: a name each</summary>
 
 Ruby keeps what the line that runs first makes, and VBlank cannot know which line that is.

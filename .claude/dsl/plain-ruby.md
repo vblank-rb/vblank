@@ -133,7 +133,13 @@ instance variables.
   (`mark_changing`), has a writer game code changes by name (`Uses#changing_part?`), or its
   `initialize` makes an Array that is a list or pool (`Builder#note_made_in_part`). A part whose
   numbers never change is allowed anywhere, and so is anything VBlank's own library makes (a pool's
-  things). The fix the message names: make it above the game loop, or keep it with `||=`.
+  things). The fix the message names: make it above the game loop, or keep it with `||=`. A part
+  made under a once-guard on a plain flag that the guarded code sets (`plan unless @planned`,
+  `plan` setting `@planned = true` first) is refused naming the guard (`Uses#once_guard_flag`,
+  `once_guarded_part_message`): Ruby runs `plan` once, the build cannot tell, and the message names
+  `@part ||= Part.new(...)`, or `@plan ||= plan(...)` where `plan` also changes the part. Decided
+  from what ran (the side Ruby took is open, `BuildTest#open_side`, and the flag it read has changed
+  since), never from the line's shape.
 - **`@part ||= Part.new(...)` keeps a part made in game code** (`Rewriter#kept_part_text`,
   `InstanceVariables.keeping_part`, `Builder#keeping_part`): made the first time the line runs, in
   Ruby and in the game, and the same part after, its scene's re-entries included, which is how
@@ -680,6 +686,7 @@ Each is a friendly error naming the line.
 | an instance variable nobody named holding a slot's game variable with no copy of its own (handed in the `initialize` of a part game code makes, or one its class calls a changing verb on), given a number or changed in game code | `game_variables :held` in the class's body: then the line copies the number |
 | an instance variable not marked, set outright by a method under a test the game makes (`r.reset if k == 2`), or worked out from a number another routine gave it, then read | `game_variables :n` in the class's body |
 | a part whose numbers or Arrays change, made in a `game_loop`, a scene or a `func` (`c = Counter.new` there) | make it above the game loop, or keep it: `@counter ||= Counter.new` |
+| the same part made under `plan unless @planned`, `plan` setting `@planned` (`once_guarded_part_message`) | keep the part with `||=`, or what `plan` gives: `@plan ||= plan(...)` |
 | `@lives -= 1` in game code while `@lives` holds nil (a routine recorded later gives it its number) | a number where it is first set, `@lives = 0` in `initialize` |
 | a line that changes an instance variable's game number after Ruby used that number while building (`Array.new(part.size)`, then `@size += 1` in game code) | keep the number Ruby uses in another instance variable |
 | `fdiv` on a game number, `**` or `pow` with a power the game works out or past 32, `floor`, `ceil`, `round` or `truncate` with a number of digits, `succ` or `pred` on a fraction, `divmod` on a fraction, or any other Integer or Float method (`Value#method_missing`) | `to_i` for the whole part of a fraction (it rounds down); a power written in the game |
