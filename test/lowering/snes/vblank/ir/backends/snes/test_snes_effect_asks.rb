@@ -47,17 +47,24 @@ class TestSNESEffectAsks < Minitest::Test
     assert_asks_agree(effects, every: 5, asked: effects.keys + effects.keys.reverse)
   end
 
-  # Thirty-two one-note effects of no group, asked at once. Over the bound (EffectWakeCost), so a
-  # game of them is built for the console's player; on the program all the same, every wake ends
-  # in its frame and the sound unit plays what the interpreter plays.
+  # Thirty-two one-note effects of no group, asked at once: four words of asks, every one started in
+  # one wake, which ends in its frame (EffectWakeCost#wake), and the game is on the program.
   def test_thirty_two_effects_of_no_group_asked_at_once_agree_with_the_interpreter
     effects = (0...32).to_h { |n| [:"e#{n}", one(:C5)] }
-    assert_asks_agree_over_the_bound(effects, every: 5, asked: effects.keys)
+    assert_asks_agree(effects, every: 5, asked: effects.keys)
+  end
+
+  # Eight effects, each of a group of its own, asked again while they sound: each ask cuts its
+  # group's pending one off in its own word and starts in its place, and the game is on the program.
+  def test_eight_effects_of_groups_of_their_own_cut_off_as_they_are_asked_again_agree_with_the_interpreter
+    effects = (0...8).to_h { |n| [:"g#{n}", one(:E5, group: :"grp#{n}", priority: 1, length: 30)] }
+    assert_asks_agree(effects, every: 12, asked: effects.keys)
   end
 
   # Forty effects, twenty of no group and twenty in five groups of four priorities, every one asked
   # in one pass, the groups low to high and then high to low, so some are cut off and some refused.
-  # Over the bound, as the thirty-two are.
+  # Over the bound: deciding five words of asks and five groups' cuts at one mark takes the
+  # key-on's sum past its budget (test_snes_sound_program_cost.rb), though bsnes keys within it.
   def test_every_effect_of_a_game_of_forty_asked_at_once_agrees_with_the_interpreter
     effects = forty_effects
     grouped = effects.keys.grep(/\Ag/)

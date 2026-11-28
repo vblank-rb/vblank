@@ -1094,6 +1094,7 @@ module VBlank
                 mov direct(FREE_WORD), imm(0)
                 mov :y, imm(0)
                 label "frame_effect_one" # Y the effect
+                SoundProgram.emit_phase_mark(self, :effect_walking)
                 mov :a, direct(FREE_ASKS) # an ask of no group taken in at the mark: asked from here
                 beq "frame_effect_state"
                 mov :a, :y
@@ -1174,6 +1175,7 @@ module VBlank
                 beq "frame_effects_done"
                 jmp "frame_effect_one"
                 label "frame_effects_done"
+                SoundProgram.emit_phase_mark(self, :effects_walked)
                 mov direct(FREE_ASKS), imm(0) # every one reached
                 mov :a, direct(SONG_DONE)
                 bne "frame_done"
@@ -1198,24 +1200,28 @@ module VBlank
             PHASE_MARK = 0x0E
             PHASES = {
               deciding: 1,          # The mark answered, the asks not yet decided
-              decided: 2,           # ...and decided
-              switching: 3,         # A switch begun
-              voices_planning: 4,   # The voices' work called
-              voices_begun: 5,      # ...its start done, the song's parts held or not
-              weighing: 6,          # ...an effect's voices weighed (voices_effect)
-              weighed: 7,           # ...and it passed over, not looked at
-              looking: 8,           # ...or looked at (voices_look)
-              releasing: 9,         # ...the voices it holds let go of (voices_release)
-              released: 10,         # ...and let go
-              looked: 11,           # ...its step looked at, or nothing to do
-              song_claiming: 12,    # ...the song's parts claiming their voices (voices_song)
-              song_claimed: 13,     # ...and claimed
-              looks_done: 14,       # ...every effect looked at, the voices' writes begun
-              voices_written: 15,   # ...every voice written
-              switch_logged: 16,    # The switch's entries logged
-              walked: 17,           # The walk done: every effect and the song's frame
-              reading_ahead: 18,    # The voices stepped, the read-ahead begun
-              wake_ended: 19        # The wake's work done
+              word_deciding: 2,     # ...a word of them begun (effects_decide_word)
+              group_deciding: 3,    # ...an ask of a group begun (effect_asked_one)
+              decided: 4,           # ...and every one decided
+              switching: 5,         # A switch begun
+              voices_planning: 6,   # The voices' work called
+              voices_begun: 7,      # ...its start done, the song's parts held or not
+              weighing: 8,          # ...an effect's voices weighed (voices_effect)
+              weighed: 9,           # ...and it passed over, not looked at
+              looking: 10,          # ...or looked at (voices_look)
+              releasing: 11,        # ...the voices it holds let go of (voices_release)
+              released: 12,         # ...and let go
+              looked: 13,           # ...its step looked at, or nothing to do
+              song_claiming: 14,    # ...the song's parts claiming their voices (voices_song)
+              song_claimed: 15,     # ...and claimed
+              looks_done: 16,       # ...every effect looked at, the voices' writes begun
+              voices_written: 17,   # ...every voice written
+              switch_logged: 18,    # The switch's entries logged
+              effect_walking: 19,   # An effect walked by (frame_effect_one)
+              effects_walked: 20,   # ...and the last, the song's frame not yet played where every effect outranks it
+              walked: 21,           # The walk done: every effect and the song's frame
+              reading_ahead: 22,    # The voices stepped, the read-ahead begun
+              wake_ended: 23        # The wake's work done
             }.freeze
             # Fiber-local (Thread.current[]), as tests run side by side: a build in a fiber of its own
             # makes no marks, and the tests that read them then fail
@@ -1981,6 +1987,7 @@ module VBlank
                 mov :a, imm(0)
                 mov abs("asks_deciding"), :a
                 label "effects_decide_word"
+                SoundProgram.emit_phase_mark(self, :word_deciding)
                 mov :y, abs("asks_deciding")
                 mov :a, abs_y("asks_in_places")
                 mov :x, :a
@@ -2025,7 +2032,7 @@ module VBlank
                 and_ :a, abs_x("effect_grouped_bits")
                 beq "effects_decide_none_asked"
                 mov direct(ASK_PRIORITY), :a
-                mov direct(ASKED_NOW), imm(0)
+                mov direct(ASKED_NOW), :a # each asked unless refused (effect_asked_refused)
                 mov direct(ASKED_VOICES), imm(0)
                 call "effect_asked_next"
                 mov :a, direct(ASKED_NOW) # those asked marked, and the voices their first steps play on opened
@@ -2100,11 +2107,18 @@ module VBlank
             def emit_effect_bits_decided(spc)
               voices = DSPWrites::CHANNEL_VOICES.size
               spc.instance_eval do
+                # effect_asked_refused, Y an effect refused: its bit taken out of ASKED_NOW. Then on.
+                label "effect_asked_refused"
+                mov :a, abs_y("player_effect_bits")
+                eor :a, imm(0xFF)
+                and_ :a, direct(ASKED_NOW)
+                mov direct(ASKED_NOW), :a
                 label "effect_asked_next"
                 mov :a, direct(ASK_PRIORITY)
                 bne "effect_asked_one"
                 ret
                 label "effect_asked_one" # the lowest bit left: its effect, and the bit taken
+                SoundProgram.emit_phase_mark(self, :group_deciding)
                 mov :y, :a
                 dec :a
                 and_ :a, direct(ASK_PRIORITY)
@@ -2117,7 +2131,7 @@ module VBlank
                 mov :x, :a
                 mov :a, abs_y("player_effect_priorities")
                 cmp :a, abs_x("group_priorities")
-                bcc "effect_asked_next" # below the pending one's priority: refused
+                bcc "effect_asked_refused" # below the pending one's priority
                 mov abs_x("group_priorities"), :a
                 mov :a, direct(ASK_EFFECT) # the pending one, and this one pending in its place
                 inc :a
@@ -2177,11 +2191,8 @@ module VBlank
                 mov :a, abs_y("effect_states")
                 or_ :a, imm(STATE_ASKED)
                 mov abs_y("effect_states"), :a
-                # Its bit gathered for effect_asked_bits, and the voices its first step plays on
-                # opened, the word's once its asks are decided (effects_decide).
-                mov :a, abs_y("player_effect_bits")
-                or_ :a, direct(ASKED_NOW)
-                mov direct(ASKED_NOW), :a
+                # The voices its first step plays on opened, the word's once its asks are decided
+                # (effects_decide), as its bit in ASKED_NOW is gathered for effect_asked_bits.
                 mov :a, abs_y("player_effect_first_voices")
                 or_ :a, direct(ASKED_VOICES)
                 mov direct(ASKED_VOICES), :a
