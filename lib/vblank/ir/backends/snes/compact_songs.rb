@@ -22,6 +22,7 @@ module VBlank
         #   in a game that sets the music volume, each loudness table, once each
         #   in a game whose notes wobble, the wobble table: WOBBLE_BYTES a row of the pitch table
         #   in a game whose notes step their shapes, the shape table: SHAPE_BYTES a row
+        #   in a game with sound effects, each effect's start block (### Starts, below), in rank order
         #   in a game with sound effects, each effect's record (EffectPlan), noughts the program keeps
         #   the effect's state in
         #
@@ -63,7 +64,18 @@ module VBlank
         # [the shape's number of each, the first with SHAPE_STEPS], what DSPWrites.shape writes and
         # what the log names; noughts where it holds one shape.
         #
-        # ### Times
+        # ### Starts
+        #
+        # Every sound effect starts from its first frame, so what that frame does to each of its
+        # parts is known when the game is built, and is laid out once (#start_bytes): the part as its
+        # record holds it after the frame (SoundProgram::EFFECT_PART_BYTES: where its stream reads
+        # next, its wait, its level, its voice, whether it has stopped, its noise fade), then, a
+        # part at a time, the frame's event: [kind][row, two bytes][level][voice][noise fade], the
+        # kind nought for none, SoundProgram::START_REST or START_NOTE. The program's start plays
+        # those events and copies the parts into the record only when a later frame reads them, so
+        # starting an effect walks none of its stream.
+        #
+          # ### Times
         #
         # The waits are the interpreter's frames (Reference::Player#play_song_frame): an event plays on
         # the frame its offset names, and at the song's end the next frame is its loop frame, where
@@ -151,7 +163,8 @@ module VBlank
             @tables = {}
             effect_names = effect_lists.flat_map(&:effects)
             @parts = songs.map { |song| encode_song(song, effect: effect_names.include?(song.name)) }
-            @effects = EffectPlan.new(songs, effect_lists, channels_of: ->(number) { channels(number) })
+            @effects = EffectPlan.new(songs, effect_lists, channels_of: ->(number) { channels(number) },
+                                                           quiet_of: ->(number) { quiet_after_start?(number) })
           end
 
           # Whether the parts' rows carry loudness tables, for a game that sets the music volume.
@@ -296,8 +309,15 @@ module VBlank
             end
           end
 
-          # Where the shape table is, laid out from +origin+: just before the effects' records.
-          def shapes_at(origin) = store_at(origin) - shape_bytes.size
+          # Where the shape table is, laid out from +origin+: just before the effects' start blocks.
+          def shapes_at(origin) = starts_at(origin) - shape_bytes.size
+
+          # Where the effects' start blocks are, laid out from +origin+ (### Starts, above), one after
+          # another in rank order (EffectPlan#effects), each CompactSongs.start_part_bytes a part.
+          def starts_at(origin) = store_at(origin) - start_size
+
+          # A start block's bytes for each part: its record's and its event's.
+          def self.start_part_bytes = Runtime::SoundProgram::EFFECT_PART_BYTES + Runtime::SoundProgram::START_EVENT_BYTES
 
           # The pitch table's rows, in the order their numbers name them.
           def rows = @rows.keys
@@ -330,7 +350,8 @@ module VBlank
             end
             rows = @rows.keys.flat_map { |pitch, source, _| [pitch & 0xFF, pitch >> 8, source] }
             store = Array.new(@effects.store_bytes, 0)
-            [@songs.size, *heads, *rows, *part_tables, *streams, *@tables.keys.flatten, *wobble_bytes, *shape_bytes, *store].tap do |laid|
+            starts = start_bytes(streams_at)
+            [@songs.size, *heads, *rows, *part_tables, *streams, *@tables.keys.flatten, *wobble_bytes, *shape_bytes, *starts, *store].tap do |laid|
               next if origin + laid.size <= 0x10000
 
               raise ArgumentError, "the songs run past the end of the sound unit's memory"
@@ -343,13 +364,70 @@ module VBlank
           # How many bytes the songs take, wherever they are laid out.
           def size
             1 + (@songs.size * 2) + (@rows.size * 3) + @parts.sum { |parts| 1 + parts.sum { |part| part_row_bytes + part.stream.size } } +
-              (@tables.size * LOUDNESS_STEPS) + wobble_bytes.size + shape_bytes.size + @effects.store_bytes
+              (@tables.size * LOUDNESS_STEPS) + wobble_bytes.size + shape_bytes.size + start_size + @effects.store_bytes
           end
 
           # Where the effects' records are, laid out from +origin+: last.
           def store_at(origin) = origin + size - @effects.store_bytes
 
           private
+
+          # Whether song number +number+, an effect, has nothing left to walk after its first frame:
+          # every part stopped there (### Starts, above). Such an effect only waits out its frames.
+          def quiet_after_start?(number)
+            @parts.fetch(number - 1).all? { |part| part_start(part, 0).first[Runtime::SoundProgram::STOPPED_PART] == 1 }
+          end
+
+          def start_size = @effects.effects.sum { |effect| effect.channels.size * CompactSongs.start_part_bytes }
+
+
+          # The start blocks (### Starts, above), every stream laid out from +streams_at+ in the order
+          # #bytes_at lays them.
+          def start_bytes(streams_at)
+            at = streams_at
+            placed = @parts.map { |parts| parts.map { |part| at.tap { at += part.stream.size } } }
+            @effects.effects.flat_map do |effect|
+              parts = @parts.fetch(effect.song_number - 1)
+              starts = parts.zip(placed.fetch(effect.song_number - 1)).map { |part, stream_at| part_start(part, stream_at) }
+              starts.flat_map(&:last) + starts.flat_map(&:first)
+            end
+          end
+
+          # A part's first frame as SoundProgram's player_part plays it, from its stream at +stream_at+:
+          # its record's bytes after the frame, and the frame's event (### Starts, above).
+          def part_start(part, stream_at)
+            stream = placed_stream(part, stream_at)
+            read_at = 0
+            read = -> { stream.fetch(read_at).tap { read_at += 1 } }
+            wait = -> { read.call.then { |byte| byte == LONG_WAIT ? read.call | (read.call << 8) : byte } }
+            left = wait.call
+            level = envelope = row = kind = stopped = 0
+            if left.zero?
+              loop do
+                case (byte = read.call)
+                when VOLUME then level = read.call
+                when ENVELOPE then envelope = read.call
+                when PAN then 2.times { read.call }
+                when STOP then break stopped = 1
+                when REST then break kind = Runtime::SoundProgram::START_REST
+                when LOOP then raise ArgumentError, "a sound effect's part loops before its first event"
+                else
+                  row = byte == LONG_ROW ? read.call + ROW_LIMIT : byte
+                  break kind = Runtime::SoundProgram::START_NOTE
+                end
+              end
+              left = wait.call - 1 if stopped.zero?
+              # A part whose next event is its stop does nothing more but stop, which nothing hears:
+              # it is stopped from here, so no later frame walks it.
+              left, stopped = 0, 1 if stopped.zero? && stream[read_at] == STOP
+            else
+              left -= 1
+            end
+            reads = stream_at + read_at
+            voice = part.channel - 1
+            [[reads & 0xFF, reads >> 8, left & 0xFF, left >> 8, level, voice, stopped, envelope],
+             [kind, voice, row & 0xFF, row >> 8, level, envelope]]
+          end
 
           def part_row_bytes = @follows_level ? LEVEL_PART_ROW_BYTES : PART_ROW_BYTES
 
