@@ -165,18 +165,18 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_operator latest, :<=, KEY_ON_SAMPLES, "the latest key-on, in samples after its blank"
   end
 
-  # The whole wake at the bound's edge: twenty-three one-note effects asked at once fit a frame,
-  # with the song switched on the same wake, and twenty-four do not. The twenty-three, played as
+  # The whole wake at the bound's edge: twenty-two one-note effects asked at once fit a frame,
+  # with the song switched on the same wake, and twenty-three do not. The twenty-two, played as
   # built, keep every wake inside its frame (a checked run fails on one that is not,
   # CheckedRun#late_moments_difference) and every key-on within its budget.
   def test_the_effects_bound_refuses_one_effect_past_its_edge
     game = ->(count) { game_over_two_squares(staggered(count, [nil], again: false), every: 80, second: false) }
     edge = ->(count) { SNES::EffectWakeCost.from_program(game.call(count).program(console: :snes)) }
 
-    assert_predicate edge.call(23), :fits?
-    refute_predicate edge.call(24), :fits?
-    SNES::CheckedRun.new.run(game.call(23).program(console: :snes), frames: 100)
-    latest = wake_key_ons(game.call(23), frames: 200).map { |keyed| keyed.map(&:first).max }.max
+    assert_predicate edge.call(22), :fits?
+    refute_predicate edge.call(23), :fits?
+    SNES::CheckedRun.new.run(game.call(22).program(console: :snes), frames: 100)
+    latest = wake_key_ons(game.call(22), frames: 200).map { |keyed| keyed.map(&:first).max }.max
     assert_operator latest, :<=, KEY_ON_SAMPLES
   end
 
@@ -285,6 +285,14 @@ class TestSNESSoundProgramCost < Minitest::Test
                               { weighed: cost::KEY_WEIGH + cost::KEY_WEIGH_VOICE, looks: [cost::KEY_LOOK + cost::KEY_LOOK_EVENT],
                                 ended: cost::KEY_LOOK + cost::KEY_LOOK_DUE, released: cost::KEY_RELEASE + cost::KEY_RELEASE_VOICE,
                                 switch_song: cost::KEY_SONG + (3 * cost::KEY_SONG_CLAIM) + cost::KEY_SONG_PASSED, song: claim }],
+      "a two-part effect" => [staggered(1, [nil, nil], again: false),
+                              { weighed: cost::KEY_WEIGH + (2 * cost::KEY_WEIGH_VOICE), looks: [cost::KEY_LOOK + (2 * cost::KEY_LOOK_EVENT)],
+                                ended: cost::KEY_LOOK + cost::KEY_LOOK_DUE, released: cost::KEY_RELEASE + (2 * cost::KEY_RELEASE_VOICE),
+                                switch_song: cost::KEY_SONG + (2 * cost::KEY_SONG_CLAIM) + (2 * cost::KEY_SONG_PASSED), song: claim }],
+      "a three-part effect" => [staggered(1, [nil, nil, :sine], again: false),
+                                { weighed: cost::KEY_WEIGH + (3 * cost::KEY_WEIGH_VOICE), looks: [cost::KEY_LOOK + (3 * cost::KEY_LOOK_EVENT)],
+                                  ended: cost::KEY_LOOK + cost::KEY_LOOK_DUE, released: cost::KEY_RELEASE + (3 * cost::KEY_RELEASE_VOICE),
+                                  switch_song: cost::KEY_SONG + cost::KEY_SONG_CLAIM + (3 * cost::KEY_SONG_PASSED), song: claim }],
       "a four-part effect" => [staggered(1, EVERY_VOICE, again: false),
                                { weighed: cost::KEY_WEIGH + (4 * cost::KEY_WEIGH_VOICE), looks: [cost::KEY_LOOK + (4 * cost::KEY_LOOK_EVENT)],
                                  ended: cost::KEY_LOOK + cost::KEY_LOOK_DUE, released: cost::KEY_RELEASE + (4 * cost::KEY_RELEASE_VOICE), song: claim }],
@@ -332,13 +340,51 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
+  # An effect whose voices a higher one holds from an earlier wake is weighed and passed over, each
+  # voice found held above it (EffectWakeCost::KEY_WEIGH_VOICE, the dearest way a voice is
+  # weighed): a four-part effect asked every three passes under a four-part one sounding a long
+  # note on every voice. Played on the program whatever the bound says.
+  def test_an_effect_under_one_holding_its_voices_is_weighed_within_its_terms
+    cost = SNES::EffectWakeCost
+    held = wake_phases(held_voices_game, frames: 100).flat_map { |wake| spans(wake, :weighing, %i[weighed]) }
+
+    refute_empty held, "an effect weighed and passed over"
+    assert_operator held.max, :<=, cost::KEY_WEIGH + (4 * cost::KEY_WEIGH_VOICE), "a weigh with every voice held above, in cycles"
+  end
+
+  # Each word of effects looked through one by one costs at most KEY_SCAN_WORD, beside its effects'
+  # weighs and looks: one-note effects on the first square, the wave and the noise, eight words
+  # apart in rank, asked at once against the first alone, under a song of one square. Played on the
+  # program whatever the bound says.
+  def test_a_word_looked_through_costs_at_most_its_term
+    cost = SNES::EffectWakeCost
+    plays = { 8 => :sine, 16 => :noise }
+    effects = (0...17).to_h { |n| [:"e#{n}", Score.new(tempo: 150, parts: [Score::Part.new(plays: plays[n], notes: [Score::Note.new(at: 0, key: :C4)])])] }
+    looks = [%i[e0], %i[e0 e8 e16]].map do |asked|
+      asking(effects, asked, every: 6).then { |game| wake_phases(game, frames: 60) }.filter_map { |wake| looks_column(wake) if wake[:looking] }.max
+    end
+    word = cost::KEY_SCAN_WORD + cost::KEY_PASS + cost::KEY_WEIGH + cost::KEY_WEIGH_VOICE + cost::KEY_LOOK + cost::KEY_LOOK_EVENT
+    assert_operator looks.last - looks.first, :<=, 2 * word, "two words more looked through, each its effect weighed and looked at, in cycles"
+  end
+
+  # What the looks' column spends beside its weighs, looks and the song's claims is at most
+  # KEY_LOOKS, with one word looked through and one effect passed: a one-note effect asked as the
+  # song of every voice switches. Played on the program whatever the bound says.
+  def test_the_looks_begun_and_ended_cost_at_most_their_term
+    cost = SNES::EffectWakeCost
+    wake = wake_phases(switching_songs(EVERY_VOICE, staggered(1, [nil], again: false)), frames: 130).find { |each| each[:switching] && each[:looking] }
+    timed = %i[weighing looking song_claiming].zip([%i[looking weighed], %i[looked releasing], %i[song_claimed]]).sum { |from, to| spans(wake, from, to).sum }
+
+    assert_operator looks_column(wake) - timed, :<=, cost::KEY_LOOKS + cost::KEY_SCAN_WORD + cost::KEY_PASS, "the looks begun and ended, in cycles"
+  end
+
   # Each effect of a word passed over costs at most KEY_PASS: eight one-note effects on one voice
   # asked as the song switches against four, the first of each keying the voice and the rest passed
   # over in the one word. Played on the program whatever the bound says.
   def test_an_effect_passed_over_costs_at_most_its_term
     looks = [4, 8].map do |count|
       wake = wake_phases(switching_songs(EVERY_VOICE, staggered(count, [nil], again: false)), frames: 130).find { |each| each[:switching] && each[:looking] }
-      (wake[:looks_done] - wake[:voices_begun] - ((marks_inside(wake, :voices_begun, :looks_done) + 1) * MARK_SAMPLES)) * SNES::EffectWakeCost::CYCLES_A_SAMPLE
+      looks_column(wake)
     end
     assert_operator looks.last - looks.first, :<=, 4 * SNES::EffectWakeCost::KEY_PASS, "four effects more passed over, in cycles"
   end
@@ -685,6 +731,35 @@ class TestSNESSoundProgramCost < Minitest::Test
             .group_by { |write| blanks.select { |blank| blank <= write.sample }.max }
             .map { |blank, marks| marks.to_h { |mark| [phases.fetch(mark.value), mark.sample - blank] }.merge(marks: marks.map { |mark| [phases.fetch(mark.value), mark.sample - blank] }) }
             .select { |wake| wake.key?(:wake_ended) }
+    end
+  end
+
+  # +wake+'s looks and the song's claims, from the voices' work begun to every effect looked at, in
+  # cycles, every mark's own taken off.
+  def looks_column(wake)
+    ((wake[:looks_done] - wake[:voices_begun] - ((marks_inside(wake, :voices_begun, :looks_done) + 1) * MARK_SAMPLES)) *
+      SNES::EffectWakeCost::CYCLES_A_SAMPLE)
+  end
+
+  # A song of every voice, a four-part effect sounding a long note on every voice from pass 20, and
+  # a four-part effect of lower rank asked every three passes after.
+  def held_voices_game
+    long = Score.new(tempo: 150, parts: EVERY_VOICE.map { |plays| Score::Part.new(plays: plays, notes: [Score::Note.new(at: 0, key: :C4, length: 90)]) })
+    short = Score.new(tempo: 150, parts: EVERY_VOICE.map { |plays| Score::Part.new(plays: plays, notes: [Score::Note.new(at: 0, key: :E4, length: 2)]) })
+    VBlank.game("WEIGH HELD", consoles: %i[gba snes]) do
+      enable_sound
+      song :tune do
+        tempo 900
+        EVERY_VOICE.each_with_index { |plays, n| voice(:"p#{n}", plays: plays) { 64.times { |i| note(i.even? ? :C5 : :E5, :sixteenth) } } }
+      end
+      sfx = sound_effects :sfx, { long: long, short: short }
+      play_song :tune
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        sfx.play :long if pass == 20
+        sfx.play :short if pass > 22 && pass % 3 == 0
+      end
     end
   end
 
