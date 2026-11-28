@@ -98,6 +98,17 @@ class TestOnce < Minitest::Test
     end
   end
 
+  def test_two_onces_on_one_line_are_two_onces
+    agrees("m = once { ... }; n = once { ... } on one line", reads: %i[m n], passes: 3, on: COMPILER) do
+      level = 1
+      m = n = 0
+      game_loop do
+        level += 1
+        m = once { level * 10 }; n = once { level * 100 } # rubocop:disable Style/Semicolon -- two onces on one line
+      end
+    end
+  end
+
   def test_two_onces_make_two_parts
     agrees("two onces", reads: %i[m n], passes: 3, on: COMPILER) do
       m = n = 0

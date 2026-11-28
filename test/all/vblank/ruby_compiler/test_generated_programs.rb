@@ -286,6 +286,7 @@ class TestGeneratedPrograms < Minitest::Test
       line(pick(["#{name} += once { #{whole(1, loops)} }",
                  "once { #{name} #{pick(%w[+= -=])} #{small_whole(loops)} }",
                  "flag = once { #{condition(1, loops)} }",
+                 "#{name} += once { #{atom(loops)} }; #{pick(WHOLE)} -= once { #{atom(loops)} }",
                  "st = once { #{condition(1, loops)} ? :jump : :idle }",
                  "#{name} += once { mover.lit? ? #{rand(1..3)} : #{rand(4..6)} }",
                  "#{name} += once { pressed(:a) ? #{rand(1..3)} : #{rand(4..6)} }",

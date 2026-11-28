@@ -63,11 +63,12 @@ module RubyAnswers
     def scene(name, &body) = @funcs[name] = body
     def call(name) = @funcs.fetch(name).call
 
-    # Ruby's meaning of the compiler's `once`: the block's answer kept by where it is written and
-    # by the `self` it is written in (a part's method calls `game.once`), nil kept too.
+    # Ruby's meaning of the compiler's `once`: the block's answer kept by where it is written, its
+    # line and column, so two onces on one line are two, and by the `self` it is written in (a
+    # part's method calls `game.once`), nil kept too.
     def once(&block)
       made = (@once ||= {})
-      site = [block.source_location, block.binding.receiver.__id__]
+      site = [*block.source_location, VBlank::RubyCompiler::Source.block_start_column(block), block.binding.receiver.__id__]
       made.fetch(site) { made[site] = yield }
     end
   end

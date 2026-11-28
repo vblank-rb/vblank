@@ -353,8 +353,8 @@ end
 
 `once { ... }` is a verb: its block is setup code, run as real Ruby the first time the build reaches
 that line, inside the scene, so what the block declares (a screen, sprites, routines) belongs to
-the scene as it does today. Every pass after gets the same object back. A `once` is keyed by its
-line and by `self`: in a method that two parts run, each part has its own. In plain Ruby, `once` is
+the scene as it does today. Every pass after gets the same object back. A `once` is keyed by where
+its block starts, line and column, so two on one line are two, and by `self`: in a method that two parts run, each part has its own. In plain Ruby, `once` is
 `@once[site] ||= yield` on `self`, so it means what Ruby means, nil kept as well. A part's method
 reaches it through the builder the part was handed (`game.once { ... }`), and `self` in the block
 is still the part: its instance variables and its class's constants are the ones the block reads.
