@@ -268,6 +268,13 @@ class TestSNESSoundProgramCost < Minitest::Test
       assert_operator latest, :<=, [KEY_ON_SAMPLES, cost.key_on / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f].min,
                       "every voice#{' at a music volume' if levels}, no effects: the latest key-on"
     end
+    # One square that wobbles and steps its shapes, the dearest a part can add, and the switch
+    # stopping every voice's steps: admitted, and no sooner than bsnes.
+    one_stepping = switching_songs(SWITCHED_SONGS.fetch("every voice"), {}, notes: 2, steps: [0])
+    cost = SNES::EffectWakeCost.from_program(one_stepping.program(console: :snes))
+    assert_predicate cost, :fits?
+    latest = wake_key_ons(one_stepping, frames: 130).map { |keyed| keyed.map(&:first).max }.max
+    assert_operator latest, :<=, [KEY_ON_SAMPLES, cost.key_on / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f].min, "every voice, one square stepping, no effects: the latest key-on"
     stepping = switching_songs(SWITCHED_SONGS.fetch("every voice"), {}, levels: true, notes: 2, steps: true)
     program = stepping.program(console: :snes)
     cost = SNES::EffectWakeCost.from_program(program)
@@ -400,9 +407,11 @@ class TestSNESSoundProgramCost < Minitest::Test
   # Two songs of a part of each of +kinds+ (nil for a square), each a note every frame, switched
   # every thirty passes, and +effects+ asked on each switch's pass; at a music volume of 80 where
   # +levels+. Each part has +notes+ notes, so a song of two turns back to its start every other
-  # note, and where +steps+ its square notes wobble and step their shapes and its wave notes wobble.
+  # note, and where +steps+ its square notes wobble and step their shapes and its wave notes wobble;
+  # +steps+ may instead list the parts, by their places, that do.
   def switching_songs(kinds, effects, levels: false, notes: 32, steps: false)
     wobble = { depth: 15, speed: 1, after: 0 }
+    stepped = steps == true ? kinds.each_index.to_a : Array(steps)
     VBlank.game("SWITCHES", consoles: %i[gba snes]) do
       enable_sound
       { tune: %i[C5 E5], other: %i[D5 F5] }.each do |name, keys|
@@ -410,7 +419,7 @@ class TestSNESSoundProgramCost < Minitest::Test
           tempo 900
           kinds.each_with_index do |plays, n|
             stepping = { nil => { vibrato: wobble, duty: %i[eighth half] }, sine: { vibrato: wobble } }.fetch(plays, {})
-            voice(:"part#{n}", plays: plays) { notes.times { |i| note(keys[i % 2], :sixteenth, **(steps ? stepping : {})) } }
+            voice(:"part#{n}", plays: plays) { notes.times { |i| note(keys[i % 2], :sixteenth, **(stepped.include?(n) ? stepping : {})) } }
           end
         end
       end

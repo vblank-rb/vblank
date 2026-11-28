@@ -149,7 +149,7 @@ module VBlank
             effect_voices = voices_played(effect_songs)
             free_words = plan.effects.each_with_index.select { |effect, _| effect.group.zero? }.map { |_, number| number / 8 }.uniq.size
             if plan.effects.empty?
-              @key_on_parts = plain_parts(tunes, levels)
+              @key_on_parts = plain_parts(tunes, levels, steps)
               @wake = key_on + SONG + (steps ? STEPS : 0)
               return
             end
@@ -223,13 +223,14 @@ module VBlank
           # The key-on's sum in a game with no effects ("A game with no effects"): the mark, then the
           # walk of the dearest of +tunes+, each part at the cost of one that turns back to its start,
           # and a switch past that. A part some note of which wobbles or steps its shape takes both up
-          # as it is walked, before the parts after it are keyed.
-          def plain_parts(tunes, levels)
+          # as it is walked, before the parts after it are keyed; and in a game where any does
+          # (+steps+), the switch stops every voice's first (KEY_SWITCH_STEPS).
+          def plain_parts(tunes, levels, steps)
             parts = tunes.map do |song|
               stepping = song.voices.count { |part| part.events.any? { |event| stepping_event?(part, event) } }
               (song.voices.size * (PLAIN_PART + (levels ? PLAIN_LEVEL_PART : 0))) + (stepping * PLAIN_STEP_PART)
             end
-            [KEY_MARK, parts.empty? ? 0 : PLAIN_START + parts.max]
+            [KEY_MARK, parts.empty? ? 0 : PLAIN_START + parts.max + (steps ? KEY_SWITCH_STEPS : 0)]
           end
 
           # A wake that switches songs (Runtime::SoundProgram's frame_switch, a game's first song
