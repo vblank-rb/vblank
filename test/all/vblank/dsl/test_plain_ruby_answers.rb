@@ -330,6 +330,30 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # A planner reached from a routine every pass calls, keeping what it plans with `@plan ||= plan`:
+  # Ruby runs the plan once, making one buffer and filling it, and so does the build.
+  def test_a_planner_kept_with_or_equals_from_a_routine
+    agrees("@plan ||= plan, making an AnswerTileBuffer", reads: %i[n], passes: 3) do
+      bonus = AnswerKeptOncePlanner.new(self)
+      n = 0
+      func(:answer_once_frame) { bonus.step }
+      game_loop do
+        call :answer_once_frame
+        n = bonus.steps
+      end
+    end
+  end
+
+  # Guarded by `unless @planned`, set first thing in the plan, the build takes the buffer as made
+  # every pass, and the refusal names the guard and the form to write.
+  def test_a_once_guarded_planner_making_its_buffer_is_refused_naming_or_equals
+    refused("plan unless @planned, AnswerTileBuffer.new", /test on `@planned`.*Ruby runs this line one time.*`@part \|\|= AnswerTileBuffer\.new/m) do
+      bonus = AnswerOncePlanner.new(self)
+      func(:answer_once_frame) { bonus.step }
+      game_loop { call :answer_once_frame }
+    end
+  end
+
   def test_two_objects_of_one_class
     agrees("one lamp switched, one left", reads: %i[x y], passes: 3) do
       one = AnswerLamp.new

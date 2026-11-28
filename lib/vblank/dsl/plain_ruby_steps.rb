@@ -583,6 +583,7 @@ module VBlank
             site = "#{@site}:#{side}"
             if taken
               @measured = [@builder.statement_mark, site]
+              InstanceVariables.open_flag_side(@watched)
             elsif !(side == :yes ? @quiet_yes : @quiet_no)
               @watched.each { |read| InstanceVariables.note_flag_side_skipped(read.owner, read.label, read.current, site) }
             end
@@ -593,6 +594,7 @@ module VBlank
             return unless @measured
 
             mark, site = @measured
+            InstanceVariables.close_flag_side
             records = @builder.recorded_since?(mark)
             @watched.each do |read|
               InstanceVariables.note_flag_side_run(read.owner, read.label, read.current, site, records: records)
