@@ -237,6 +237,7 @@ class TestTestsAndLoops < Minitest::Test
     end
 
     assert_equal :byte, program.kept_width_of(:s)
+    assert_equal 0, program.walk.count { |node| VBlank::IR::KeptWidths.wrap?(node, :byte) }, "a state set to a name or another state needs no wrap"
   end
 
   # --- loops ---
