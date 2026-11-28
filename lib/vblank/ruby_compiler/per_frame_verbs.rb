@@ -24,12 +24,15 @@ module VBlank
       def repeat(*, **, &) = super(*, **, &per_frame_block(&))
       def each_pass(*, &) = super(*, &per_frame_block(&))
 
-      # Starts this builder on the compiler, with the game's +settings+ (Settings) and the places
-      # +known+ to be played from the start (Places::Key).
-      def start_compiling(settings, known)
+      # Starts this builder on the compiler, with the game's +settings+ (Settings), the places
+      # +known+ to be played from the start (Places::Key), and the onces +played_onces+ names
+      # (Once::Site) made as the game plays.
+      def start_compiling(settings, known, played_onces)
         @ruby_compiler_settings = settings
         @ruby_compiler_places = Places.new(self, known)
         @ruby_compiler_states = {}
+        @ruby_compiler_played_onces = played_onces
+        @ruby_compiler_once = {}
       end
 
       # Makes a part once, in per-frame code: the block runs as setup code the first time the build
@@ -41,11 +44,12 @@ module VBlank
         yield
       end
 
-      # The answer of the once at +site+, made by the block the first time, nil kept too.
-      def made_once(site)
-        made = (@ruby_compiler_once ||= {})
-        made.fetch(site) { made[site] = yield }
-      end
+      # The answer of the once at +key+, made by the block the first time, nil kept too.
+      def made_once(key) = @ruby_compiler_once.fetch(key) { @ruby_compiler_once[key] = yield }
+
+      # Is the once at +site+ (Once::Site) made as the game plays in this build?
+      def once_played?(site) = @ruby_compiler_played_onces.include?(site)
+
 
       # The places of this build (Places), which RubyCompiler.next_build reads once it is finalized.
       def compiled_places = @ruby_compiler_places

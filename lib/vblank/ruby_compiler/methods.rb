@@ -198,6 +198,7 @@ module VBlank
       # What +object+'s field +name+ (`:@lit`, or a member `:x`) holds: its variable where per-frame
       # code writes it, and otherwise what setup left in it.
       def field(node, object, name)
+        @places.note_field_read(object, name, place(node))
         variable = @places.read_field(object, name, place(node))
         variable ? variable.read : Places.field_start(object, name)
       end

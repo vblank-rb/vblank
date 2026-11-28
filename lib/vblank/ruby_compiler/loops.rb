@@ -290,6 +290,7 @@ module VBlank
         return loop_forever(node, block) if node.name == :loop && node.receiver.nil? && core_method?(@self, :loop, Kernel)
 
         receiver = node.receiver ? taken(value(node.receiver)) : @builder
+        return once(node) if node.receiver && once_on_builder?(node, receiver)
         return verb_with_block(node, receiver, block) if block_verb?(receiver, node.name)
 
         arguments, = arguments(node)

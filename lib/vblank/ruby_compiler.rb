@@ -52,23 +52,25 @@ module VBlank
 
     # The block a game built on the compiler runs on its builder: the game's own block (+setup+), run
     # as Ruby, with its per-frame code compiled knowing the places in +known+ (Places::Key) are
-    # played from the start. A Proc of its own kind, so nothing reads it as plain Ruby again.
+    # played from the start, and the onces in +played_onces+ (Once::Site) made as the game plays.
+    # A Proc of its own kind, so nothing reads it as plain Ruby again.
     class GameBlock < Proc
-      def self.made(setup, settings, known)
+      def self.made(setup, settings, known, played_onces = Set.new.freeze)
         block = new do
           extend(PerFrameVerbs)
-          start_compiling(settings, known)
+          start_compiling(settings, known, played_onces)
           instance_exec(&setup)
         end
-        block.keep(setup, settings, known)
+        block.keep(setup, settings, known, played_onces)
       end
 
-      attr_reader :setup, :settings, :known
+      attr_reader :setup, :settings, :known, :played_onces
 
-      def keep(setup, settings, known)
+      def keep(setup, settings, known, played_onces)
         @setup = setup
         @settings = settings
         @known = known
+        @played_onces = played_onces
         self
       end
     end
@@ -93,7 +95,29 @@ module VBlank
       written = builder.compiled_places.written
       return nil if written.subset?(block.known)
 
-      GameBlock.made(block.setup, block.settings, (block.known | written).freeze)
+      GameBlock.made(block.setup, block.settings, (block.known | written).freeze, block.played_onces)
+    end
+
+    # Builds +block+ by yielding, and gives the block to build the game with again from the start
+    # where a once was found to be made as the game plays (Once::MadeAsPlayed), or nil where the
+    # build ran to its end. Starting again takes back whatever the once's block did before it was
+    # stopped: what it declared went with the build it was declared in. The places that build
+    # found played are carried on, since they are played in every build.
+    def build_onces_known(block)
+      yield
+      nil
+    rescue Once::MadeAsPlayed => e
+      raise IR::InvariantError, "#{e.site.inspect} was made as the game plays already" if block.played_onces.include?(e.site)
+
+      known = (block.known | e.builder.compiled_places.written).freeze
+      GameBlock.made(block.setup, block.settings, known, (block.played_onces | [e.site]).freeze)
+    end
+
+    # Puts back the fields of the parts setup made that make-once `||=` lines set while +builder+
+    # built the game (Places#note_once_field), as they were: Ruby sets them on the pass the line
+    # first runs, and the next build runs the line again.
+    def put_back_once_fields(builder)
+      builder.compiled_places&.put_back_once_fields if compiling?(builder)
     end
 
     # Is +builder+ building a game on the compiler? A test's game blocks are read by today's front

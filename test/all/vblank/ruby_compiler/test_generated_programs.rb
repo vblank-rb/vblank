@@ -50,6 +50,16 @@ class GeneratedMover
     0
   end
 
+  # One more than the number this part kept the first time it was asked: a value the game works
+  # out, so the once is made as the game plays.
+  def first_n(game) = game.once { @n + 1 }
+
+  # A point made the first time it is asked, its own for this part.
+  def made_point(game) = game.once { GeneratedPoint.new(2, 3) }
+
+  # Twice the number this part kept the first time it was asked, kept by `||=`.
+  def best = @best ||= (@n * 2) + 1
+
   # The first round past +limit+, left from a known loop inside a loop the game runs.
   def round_past(limit)
     round = 0
@@ -79,7 +89,9 @@ end
 # the pass, `if`, `unless`, `case`, the ternary, counted and tested loops with `break` and `next`,
 # whose tests read the pass's Array and write numbers, method calls on a part and on a Struct
 # (one Struct held by two names and by a part, and written by a method inside an expression that
-# read it first), `clamp`, `max` and `min`, and compound assignments inside expressions. The one
+# read it first), `clamp`, `max` and `min`, compound assignments inside expressions, and `once`
+# and make-once `||=`, in the game block and in the part's methods, whose blocks read and write the
+# pass's numbers, so some are made as the game plays and some run while building. The one
 # collection is a two-item Array made each pass from numbers, read by `max` and `min`; other
 # collections are not drawn.
 #
@@ -221,7 +233,7 @@ class TestGeneratedPrograms < Minitest::Test
     # A statement, +depth+ deep in tests and loops; +loops+ are the loops open around it, each
     # [:while or :block, its counter or block name].
     def statement(depth, loops)
-      kinds = %i[assign assign assign change flag state fraction call field swap]
+      kinds = %i[assign assign assign change flag state fraction call field swap once]
       # The Array is made again only ahead of the pass's first test or loop: one changed under
       # a test the game makes is the collections' work, not built yet.
       kinds += %i[array array_loop] if @array_remade
@@ -242,7 +254,8 @@ class TestGeneratedPrograms < Minitest::Test
       when :fraction then line(pick(["f += 0.25", "f -= 0.5", "f = 0.0 if f > 2.5", "a += 1 if f > 1.5", "f += 0.75 if flag",
                                      "f = f * 2 if f < 1.0", "f = f / 2 if f > 2.0"]))
       when :call then line(pick(["mover.bump", "mover.add(#{small_whole(loops)})", "#{pick(WHOLE)} = mover.push(#{pick(POINTS)})",
-                                 "#{pick(WHOLE)} = pt.sum", "holder.push"]))
+                                 "#{pick(WHOLE)} = pt.sum", "holder.push", "mover.made_point(self).y += #{small_whole(loops)}"]))
+      when :once then once(loops)
       when :field then line("#{pick(POINTS)}.#{pick(%w[x y])} #{pick(%w[+= -= =])} #{small_whole(loops)}")
       when :if then if_statement(depth, loops, "if")
       when :unless then if_statement(depth, loops, "unless")
@@ -254,6 +267,18 @@ class TestGeneratedPrograms < Minitest::Test
       when :jump then jump(loops)
       when :pass_next then line("next if #{condition(1, loops)}")
       end
+    end
+
+    # A `once`, or a make-once `||=` of an instance variable of its own, whose block may read and
+    # write the pass's numbers: made as the game plays where it does.
+    def once(loops)
+      name = pick(WHOLE)
+      @kept = (@kept || 0) + 1
+      line(pick(["#{name} += once { #{whole(1, loops)} }",
+                 "once { #{name} #{pick(%w[+= -=])} #{small_whole(loops)} }",
+                 "flag = once { #{condition(1, loops)} }",
+                 "st = once { #{condition(1, loops)} ? :jump : :idle }",
+                 "#{name} = (@kept#{@kept} ||= #{whole(1, loops)}.abs + 1)"]))
     end
 
     # `x += n` and its relatives. A product is held near nought at once: a loop could otherwise
@@ -390,7 +415,8 @@ class TestGeneratedPrograms < Minitest::Test
       when 10 then "(#{one.call} & #{pick([1, 3, 7, 15])})"
       when 11 then "(pt.#{pick(%w[x y])} += #{rand(1..3)})"
       when 12 then pick(["mover.add(#{one.call})", "mover.capped(#{one.call})", "mover.first_over(#{one.call})",
-                         "mover.round_past(#{one.call}.clamp(0, 4))"])
+                         "mover.round_past(#{one.call}.clamp(0, 4))", "mover.first_n(self)", "mover.best",
+                         "mover.made_point(self).#{pick(%w[x y])}"])
       when 13 then "(#{pick(%w[pt.x pt.y pt2.x pt.sum holder.x])} + mover.push(#{pick(POINTS)}))"
       when 14 then "(#{pick(%w[pt.x pt2.y pt.sum])} - holder.push)"
       else pure ? "mover.n" : "mover.#{pick(%w[n bump])}"
