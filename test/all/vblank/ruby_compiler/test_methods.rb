@@ -22,6 +22,40 @@ CompiledMover = Struct.new(:x, :y) do
   def speed = x > 5 ? 3 : 1
 end
 
+CompiledDoubler = Struct.new(:calls) do
+  def twice(given)
+    given += given
+    given
+  end
+end
+
+class CompiledGun
+  def initialize
+    @power = 1
+  end
+
+  attr_accessor :power
+
+  def hit(amount = @power)
+    amount += 1
+    amount
+  end
+end
+
+class CompiledSecret
+  def initialize
+    @count = 0
+  end
+
+  attr_reader :count
+
+  def bump = @count += 1
+
+  def bump_self = bump
+
+  private :bump
+end
+
 # The methods of the game's own objects on the plain Ruby compiler, held to Ruby's own answers
 # (RubyAnswers): a method written with `def` is walked with `self` the real object, attr methods
 # and a Struct's members are its fields, and a field per-frame code writes is a place the game
@@ -107,5 +141,66 @@ class TestMethods < Minitest::Test
 
     error = assert_raises(VBlank::RubyCompiler::Refused) { game.program }
     assert_match(/A method that calls itself/, error.message)
+  end
+
+  # --- parameters are locals of the method's own ---
+
+  def test_a_parameter_the_method_changes_leaves_the_callers_local
+    agrees("doubler.twice(k)", reads: %i[k m], passes: 3, on: COMPILER) do
+      doubler = CompiledDoubler.new(0)
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        m = doubler.twice(k)
+      end
+    end
+  end
+
+  def test_a_parameter_given_a_local_of_the_pass_leaves_it
+    agrees("x = a, doubler.twice(x) + x", reads: %i[m], passes: 2, on: COMPILER) do
+      doubler = CompiledDoubler.new(0)
+      a = 1
+      m = 0
+      game_loop do
+        a += 1
+        x = a
+        m = doubler.twice(x) + x
+      end
+    end
+  end
+
+  def test_a_default_read_from_a_field_leaves_the_field
+    agrees("gun.hit, amount = @power", reads: %i[m p], passes: 3, on: COMPILER) do
+      gun = CompiledGun.new
+      m = 0
+      p = 0
+      game_loop do
+        gun.power += 1
+        m = gun.hit
+        p = gun.power
+      end
+    end
+  end
+
+  # --- private methods ---
+
+  def test_a_private_method_called_with_a_receiver_stops_as_ruby_raises
+    stops("secret.bump, bump private", /private method 'bump' called for an instance of CompiledSecret \(NoMethodError\)/,
+          passes: 2, on: COMPILER) do
+      secret = CompiledSecret.new
+      game_loop { secret.bump }
+    end
+  end
+
+  def test_a_private_method_called_inside_its_object_runs
+    agrees("secret.bump_self", reads: %i[m], passes: 3, on: COMPILER) do
+      secret = CompiledSecret.new
+      m = 0
+      game_loop do
+        secret.bump_self
+        m = secret.count
+      end
+    end
   end
 end
