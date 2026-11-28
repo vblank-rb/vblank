@@ -37,6 +37,18 @@ class GeneratedMover
 
     amount * 2
   end
+
+  # The first step past +limit+, leaving from inside loops.
+  def first_over(limit)
+    2.times do |round|
+      step = 0
+      while step < 4
+        step += 1
+        return (round * 10) + step if @n + step > limit
+      end
+    end
+    0
+  end
 end
 
 # A part holding a point another name holds too: its methods read and write that one point.
@@ -367,7 +379,7 @@ class TestGeneratedPrograms < Minitest::Test
       when 9 then "#{atom(loops)}.abs"
       when 10 then "(#{one.call} & #{pick([1, 3, 7, 15])})"
       when 11 then "(pt.#{pick(%w[x y])} += #{rand(1..3)})"
-      when 12 then pick(["mover.add(#{one.call})", "mover.capped(#{one.call})"])
+      when 12 then pick(["mover.add(#{one.call})", "mover.capped(#{one.call})", "mover.first_over(#{one.call})"])
       when 13 then "(#{pick(%w[pt.x pt.y pt2.x pt.sum holder.x])} + mover.push(#{pick(POINTS)}))"
       when 14 then "(#{pick(%w[pt.x pt2.y pt.sum])} - holder.push)"
       else pure ? "mover.n" : "mover.#{pick(%w[n bump])}"

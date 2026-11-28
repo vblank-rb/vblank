@@ -144,8 +144,10 @@ out before it writes.
 per-frame code, are a flag of the method's or block's own: false where the walk starts it, set
 where the game leaves, and every line after one that may set it runs only while it is false. A
 method's answer is then a variable each way out writes (RubyCompiler::Exits). Under a known test
-the walk only stops walking the path. Leaving inside a loop of the method or block is not built
-yet.
+the walk only stops walking the path. Leaving inside a loop the game runs sets the flag and
+breaks that loop, and each loop around it breaks after the line that may have set the flag; a
+known loop around such a way out is walked as the game's, so no round runs after the one that
+left.
 
 ## Constants in per-frame code
 

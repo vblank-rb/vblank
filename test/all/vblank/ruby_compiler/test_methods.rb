@@ -120,6 +120,36 @@ class CompiledGuard
   end
 end
 
+# A part whose methods leave from inside loops, on tests of numbers the game works out.
+class CompiledSearch
+  def initialize = @walked = 0
+  attr_reader :walked
+
+  # The first step from +start+ whose number divides by +by+, or -1 past ten steps.
+  def first_multiple(start, by)
+    step = 0
+    while step < 10
+      @walked += 1
+      return step if ((start + step) % by).zero?
+
+      step += 1
+    end
+    -1
+  end
+
+  # The first pair of rounds whose sum reaches +goal+, as one number, from a loop in a loop.
+  def pair_reaching(goal)
+    3.times do |i|
+      4.times do |j|
+        @walked += 1
+        return (i * 10) + j if i + j + goal > 6
+      end
+      @walked += 100
+    end
+    99
+  end
+end
+
 # A rank whose `<=>` gives nil for one number: Comparable's test of it raises ArgumentError there.
 CompiledOddRank = Struct.new(:n) do
   include Comparable
@@ -326,6 +356,33 @@ class TestMethods < Minitest::Test
         b = guard.held(x - 80)
         c = guard.step(x)
         d = guard.steps
+      end
+    end
+  end
+
+  def test_a_return_inside_a_loop_of_the_method
+    agrees("return step if ... inside while", reads: %i[a b w], passes: 5, on: COMPILER) do
+      search = CompiledSearch.new
+      x = 0
+      a = b = w = 0
+      game_loop do
+        x += 3
+        a = search.first_multiple(x, 4)
+        b = search.first_multiple(x, 13)
+        w = search.walked
+      end
+    end
+  end
+
+  def test_a_return_inside_a_loop_in_a_loop_of_the_method
+    agrees("return inside 3.times { 4.times { ... } }", reads: %i[a w], passes: 6, on: COMPILER) do
+      search = CompiledSearch.new
+      g = 0
+      a = w = 0
+      game_loop do
+        g += 1
+        a = search.pair_reaching(g)
+        w = search.walked
       end
     end
   end
