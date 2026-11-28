@@ -99,6 +99,27 @@ end
 # (RubyAnswers): a method written with `def` is walked with `self` the real object, attr methods
 # and a Struct's members are its fields, and a field per-frame code writes is a place the game
 # plays on that object alone.
+# A part whose methods leave early on a test of a number the game works out.
+class CompiledGuard
+  def initialize = @steps = 0
+  attr_reader :steps
+
+  def held(number)
+    return 0 if number.negative?
+    return 100 if number > 100
+
+    number * 2
+  end
+
+  def step(number)
+    @steps += 1
+    return @steps if number.odd?
+
+    @steps += 10
+    @steps
+  end
+end
+
 # A rank whose `<=>` gives nil for one number: Comparable's test of it raises ArgumentError there.
 CompiledOddRank = Struct.new(:n) do
   include Comparable
@@ -286,6 +307,38 @@ class TestMethods < Minitest::Test
       game_loop do
         rank.n += 49
         m += 1 if rank < other
+      end
+    end
+  end
+
+  def test_a_return_under_a_test_the_game_makes
+    agrees("return 0 if number.negative?", reads: %i[a b c d], passes: 4, on: COMPILER) do
+      guard = CompiledGuard.new
+      x = -2
+      a = b = c = d = 0
+      game_loop do
+        x += 37
+        a = guard.held(x)
+        b = guard.held(x - 80)
+        c = guard.step(x)
+        d = guard.steps
+      end
+    end
+  end
+
+  def test_next_in_a_game_block_ends_the_pass
+    agrees("next if n.odd?", reads: %i[m n k], passes: 5, on: COMPILER) do
+      n = 0
+      m = 0
+      k = 0
+      game_loop do
+        n += 1
+        next if n.odd?
+
+        m += 1
+        next unless n > 2
+
+        k += m
       end
     end
   end

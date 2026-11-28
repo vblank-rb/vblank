@@ -30,7 +30,7 @@ module VBlank
         definition = @found.node
         locals = method_locals(definition, arguments, node)
         @return = Object.new
-        catch(@return) { in_scope(locals) { definition.body && value(definition.body) } }
+        leaving_on_played_tests(:method) { catch(@return) { in_scope(locals) { definition.body && value(definition.body) } } }
       end
 
       private
@@ -180,15 +180,17 @@ module VBlank
         refuse_not_built!(node, "`#{definition.name}` given #{arguments.size} arguments, which it does not take,")
       end
 
-      # `return` at +node+: the method's answer. Under a played test the game would leave the
-      # method part way, which is not built yet.
+      # `return` at +node+: the method's answer. Under a played test the game leaves the method
+      # there on the passes the test holds (Exits).
       def return_from(node)
         refuse_not_built!(node, "`return` out of a game block") unless @return
-        refuse_not_built!(node, "`return` under a test the game makes") if @played_depth.positive?
 
         given = node.arguments&.arguments || []
         refuse_not_built!(node, "`return` of more than one value") if given.size > 1
-        throw @return, given.first && value(given.first)
+        answer = given.first && value(given.first)
+        return leave!(node, :return, answer) if @played_depth.positive?
+
+        throw @return, answer
       end
 
       # --- fields ---
