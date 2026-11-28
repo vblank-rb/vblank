@@ -190,7 +190,7 @@ module VBlank
         probes = {}
         flags = {}
         owners = {}
-        before = @places.parts_snapshot
+        before = @places.parts_snapshot(place(node))
         restore = put_probes(binding, probes, flags, owners)
         watch = FlagWatch.new(flags, owners)
         mark = @builder.statement_mark
