@@ -343,6 +343,21 @@ module VBlank
             end + [[(writes.first.first & 0xF0) + GAIN, GAIN_RISES | rate]]
           end
 
+          # A drum hit (#noise's +writes+, at +volume+ 0..15) that names a fade of its own: it fades
+          # at that rate rather than its part's decay, as the Advance's noise voice takes the hit's
+          # fade over the part's (GameBoySound.noise_note), and one whose fade holds does not fade.
+          # A hit that swells climbs as a square note does (#swelling_envelope).
+          def hit_envelope(writes, volume, fade)
+            return swelling_envelope(writes, fade) if fade.swells? && fade.step.positive?
+
+            sustain = SUSTAIN_AT_TOP | hit_fade_rate(volume, fade)
+            writes.map { |write| write.length == 2 && (write.first & 0x0F) == ADSR2 ? [write.first, sustain] : write }
+          end
+
+          # The sustain rate a drum hit of +volume+ fades at for +fade+: nought, which never steps,
+          # for a fade that holds.
+          def hit_fade_rate(volume, fade) = fade.step.zero? ? 0 : rate_to_silence(volume, fade.step)
+
           def swell_rate(fade) = nearest_rate(fade.step * 15 * DSP_RATE / 64.0 / GAIN_RISE_STEPS)
 
           # The volume of +voice+ while its note swells: the most there is, as it climbs.
@@ -547,7 +562,7 @@ module VBlank
               end
               writes = for_entry(played, voicing, song: song, effect_voices: effect_voices)
               writes = writes.reject { |register, *| loudness.include?(register) } if voice_own_entry?(entry)
-              writes = note_envelope(writes, entry.first == :noise ? entry.last[:volume] : 0, fade) if fade && noise_note?(entry)
+              writes = hit_envelope(writes, entry.last[:volume], fade) if fade && noise_note?(entry)
               writes = heard_from_one_side(writes, side) if side && (entry.first == :voice || voice_own_entry?(entry))
               writes = heard_from_one_side(writes, sides[entry[1]]) if entry.first == :loudness && sides[entry[1]]
               # A note's loudness follows its [:voice ...]; one that does not is a held note's, at a new level.

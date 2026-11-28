@@ -322,6 +322,27 @@ class TestSNESSoundProgram < Minitest::Test
     assert_includes fades.map(&:direction), :down, "a note fades"
   end
 
+  # A drum hit that sets a fade of its own fades at that rate, as the Advance's noise voice does
+  # (GameBoySound.noise_note): the noise voice's sustain rate (ADSR2) in bsnes is the one for the
+  # fade in the hit's [:voice ...] entry, and only a hit that sets none fades at its part's decay
+  # (fading_band's drum sets none, so the decay is :fast).
+  def test_a_drum_hit_fades_at_its_own_fade
+    program = fading_band.program(console: :snes)
+    dsp = SNES::DSPWrites
+    noise_adsr2 = (dsp::NOISE_VOICE << 4) + dsp::ADSR2
+    interpreter = VBlank::IR::Backends::Reference.new
+    interpreter.run(program, frames: 60)
+    hits = interpreter.audio.select { |entry| entry.first == :voice && entry[1] == 4 && entry[3].positive? }
+    expected = hits.map do |_, _, _, _, volume, fade|
+      dsp::SUSTAIN_AT_TOP | (fade ? dsp.rate_to_silence(volume, fade.step) : dsp.fade_rate(volume, :fast))
+    end.uniq
+
+    heard = register_writes(program, frames: 60, register: noise_adsr2).values.uniq
+
+    assert_operator expected.size, :>=, 3, "the hits fade at three rates"
+    assert_equal expected.sort, heard.sort
+  end
+
   # Square notes that slide their pitch (Audio::PitchSlide), which the interpreter logs nothing of
   # as they move: a lead whose notes slide down, hold, rest, zap up off the top and climb slowly, a
   # bass that holds, and an effect taking the lead's voice. The log and every register the slide

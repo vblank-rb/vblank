@@ -37,7 +37,7 @@ module VBlank
         #   [REST]           a rest
         #   [VOLUME][level]  before an event whose volume register level differs from the one before
         #   [PAN][left][right] before an event whose two sides differ from the ones before
-        #   [ENVELOPE][ADSR2]  before a noise part's first event, the fade every hit of it takes
+        #   [ENVELOPE][ADSR2]  before a noise part's event whose fade differs from the one before
         #
         # A noise part's row is the S-DSP's noise generator where its pitch's high byte has
         # GENERATOR_ROW set: its low byte is then the generator's clock, FLG's low five bits (DSPWrites,
@@ -270,17 +270,19 @@ module VBlank
 
           # A noise hit as DSPWrites.noise plays it: the generator at the clock nearest the note's (a
           # GENERATOR_ROW pitch), or the metallic recording read at that clock; the volume registers
-          # scaled for the generator's swing; the fade of the part's decay.
+          # scaled for the generator's swing; the fade the hit names (DSPWrites.hit_envelope), or its
+          # part's decay where it names none.
           def self.noise_sound(part, event)
             frequency = event[1]
             metallic = IR::Tunes.said_metallic(part, event)
             level = part.volume * DSPWrites::VOLUME_STEP
             level = (level * DSPWrites::HISS_SCALE).round unless metallic
-            envelope = DSPWrites::SUSTAIN_AT_TOP | DSPWrites.fade_rate(part.volume, part.decay)
+            fade = IR::Tunes.said_fade(part, event)
+            rate = fade ? DSPWrites.hit_fade_rate(part.volume, fade) : DSPWrites.fade_rate(part.volume, part.decay)
+            envelope = DSPWrites::SUSTAIN_AT_TOP | rate
             return EventSound.new(pitch: nil, source: nil, level: level, envelope: envelope) unless frequency.positive?
 
             clock = DSPWrites.noise_clock(frequency)
-            fade = IR::Tunes.said_fade(part, event)
             if metallic
               pitch = (clock * DSPWrites::PITCH_ONE / DSPWrites::DSP_RATE.to_f).round.clamp(1, DSPWrites::PITCH_TOP)
               return EventSound.new(pitch: pitch, source: Samples::METALLIC, level: level, frequency: frequency, envelope: envelope, fade: fade)
