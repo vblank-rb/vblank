@@ -108,13 +108,14 @@ module VBlank
           # a whole list to or from save memory (Lists#emit_save_moves).
           # +list_packs+ means it copies a list's items into a list of bytes as one run (Lists#emit_list_pack).
           # +clamps_outside+ means it holds a number between ends of up to two bytes
-          # (Lowering#clamps_outside?). +far_words+ means it reads a picked cell from a banked table
+          # (Lowering#clamps_outside?), +clamps_to_floor+ that it holds one at a floor alone
+          # (Lowering#clamps_to_floor?). +far_words+ means it reads a picked cell from a banked table
           # (Lowering#reads_far_words?). +walks_colors+ is as for #reserve.
           def sections(memory, main:, art:, music_level: nil, songs: false, music: nil, frame_begins: nil, runs: [],
                        drawn_palettes: nil, big_maps: nil, together: false, bar_rows: nil, bar_maps: false, clips: nil,
                        count_at: nil, banked_colors: false, fills: false, queues: false, half_queues: false,
                        sprites_over_picture: false, indexes_in_banks: false, byte_divides: false, saves: false, save_list_moves: false, list_packs: false,
-                       clamps_outside: false, far_words: false, walks_colors: false)
+                       clamps_outside: false, clamps_to_floor: false, far_words: false, walks_colors: false)
             # A game whose songs are kept in banks notes every bank the runtime puts in view, for the
             # music player to put back (SM83#select_rom_bank, Music::BANK_NOTED); one that plays a
             # recording writes down every bank put in view, for the timer to put back (Runtime::Clips).
@@ -125,7 +126,7 @@ module VBlank
             Boot.emit_display_off(asm)
             Boot.emit_clear(asm)
             Int32.emit(asm, memory, byte_divides: byte_divides)
-            Calls.emit(asm, memory, clamps_outside: clamps_outside, far_words: far_words)
+            Calls.emit(asm, memory, clamps_outside: clamps_outside, clamps_to_floor: clamps_to_floor, far_words: far_words)
             Frame.emit(asm, memory, together: together, count_at: count_at, songs: songs)
             Lists.emit(asm, memory, fills: fills, queues: queues, half_queues: half_queues,
                                     save_moves: save_list_moves, packs: list_packs)

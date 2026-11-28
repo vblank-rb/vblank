@@ -380,6 +380,10 @@ module VBlank
           # its runtime carries rt_clamp16_outside. Asked once the game's routines are made.
           def clamps_outside? = @clamps_outside || false
 
+          # Whether the game holds a number at a floor alone (#held_by_routine), so its runtime
+          # carries rt_clamp32_floor. Asked once the game's routines are made.
+          def clamps_to_floor? = @clamps_to_floor || false
+
           # Whether the game reads a cell picked by a number from a banked table
           # (Picture#emit_banked_word_at_de), so its runtime carries rt_far_word. Asked once the
           # game's routines are made.
@@ -2969,7 +2973,8 @@ module VBlank
             push_value(floor ? node.min : node.max)
             value(node.operand)
             @asm.load_hl_sp(0)
-            @asm.call(floor ? "rt_clamp32_floor_only" : "rt_clamp32_ceiling")
+            @asm.call(floor ? "rt_clamp32_floor" : "rt_clamp32_ceiling")
+            @clamps_to_floor = true if floor
             @asm.add_sp(4)
           end
 

@@ -6,7 +6,7 @@
       "data": 0
     },
     "animate@gbc": {
-      "code": 11009,
+      "code": 10998,
       "data": 8592
     },
     "animate@genesis": {
@@ -46,7 +46,7 @@
       "data": 0
     },
     "chip_band@gbc": {
-      "code": 13566,
+      "code": 13555,
       "data": 13752
     },
     "clock": {
@@ -74,7 +74,7 @@
       "data": 0
     },
     "everywhere@gbc": {
-      "code": 8258,
+      "code": 8247,
       "data": 3392
     },
     "everywhere@genesis": {
@@ -98,7 +98,7 @@
       "data": 0
     },
     "flowers@gbc": {
-      "code": 6730,
+      "code": 6719,
       "data": 4752
     },
     "flowers@snes": {
@@ -110,7 +110,7 @@
       "data": 0
     },
     "font_styles@gbc": {
-      "code": 10971,
+      "code": 10960,
       "data": 6736
     },
     "font_styles@snes": {
@@ -122,7 +122,7 @@
       "data": 0
     },
     "fonts@gbc": {
-      "code": 10971,
+      "code": 10960,
       "data": 6848
     },
     "fonts@genesis": {
@@ -138,7 +138,7 @@
       "data": 0
     },
     "grid_cursor@gbc": {
-      "code": 10971,
+      "code": 10960,
       "data": 8544
     },
     "grid_cursor@genesis": {
@@ -174,7 +174,7 @@
       "data": 0
     },
     "level@gbc": {
-      "code": 8185,
+      "code": 8174,
       "data": 8032
     },
     "level@genesis": {
@@ -198,7 +198,7 @@
       "data": 0
     },
     "maze@gbc": {
-      "code": 8119,
+      "code": 8108,
       "data": 6400
     },
     "maze@genesis": {
@@ -218,7 +218,7 @@
       "data": 0
     },
     "pacman@gbc": {
-      "code": 8381,
+      "code": 8370,
       "data": 14272
     },
     "pacman@ps1": {
@@ -254,7 +254,7 @@
       "data": 0
     },
     "pixels@gbc": {
-      "code": 10971,
+      "code": 10960,
       "data": 7280
     },
     "pixels@genesis": {
@@ -274,7 +274,7 @@
       "data": 0
     },
     "pong_gbc@gbc": {
-      "code": 14257,
+      "code": 14246,
       "data": 25936
     },
     "raycaster": {
@@ -306,7 +306,7 @@
       "data": 0
     },
     "scroll@gbc": {
-      "code": 7879,
+      "code": 7868,
       "data": 10832
     },
     "scroll@genesis": {
@@ -322,7 +322,7 @@
       "data": 0
     },
     "sheet@gbc": {
-      "code": 8185,
+      "code": 8174,
       "data": 8032
     },
     "sheet@snes": {
@@ -350,7 +350,7 @@
       "data": 0
     },
     "sparks@gbc": {
-      "code": 11420,
+      "code": 11409,
       "data": 9360
     },
     "sparks@snes": {
@@ -362,7 +362,7 @@
       "data": 0
     },
     "sprite_mover@gbc": {
-      "code": 11009,
+      "code": 10998,
       "data": 8048
     },
     "sprite_mover@genesis": {
@@ -378,7 +378,7 @@
       "data": 0
     },
     "tiles@gbc": {
-      "code": 6443,
+      "code": 6432,
       "data": 8816
     },
     "tiles@genesis": {
@@ -394,7 +394,7 @@
       "data": 0
     },
     "tower@gbc": {
-      "code": 8618,
+      "code": 8607,
       "data": 16032
     },
     "tower@genesis": {
@@ -418,7 +418,7 @@
       "data": 0
     },
     "wanderers@gbc": {
-      "code": 7992,
+      "code": 7981,
       "data": 5600
     },
     "wanderers@genesis": {
