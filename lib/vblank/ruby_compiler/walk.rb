@@ -350,11 +350,19 @@ module VBlank
       # method on known inputs, or a core operator with a played side. Nothing else runs while
       # building.
       def apply(node, receiver, name, arguments, keywords)
+        return state_call(node, receiver, name, arguments) if receiver.is_a?(Kinds::State)
+        if receiver.is_a?(Symbol) && arguments.first.is_a?(Kinds::State) && STATE_COMPARES.include?(name)
+          return state_call(node, arguments.first, name, [receiver])
+        end
+
         if [receiver, *arguments].any? { |given| played?(given) } || Arithmetic.rounds_toward_zero?(@settings, name)
           answer = Arithmetic.answer(@builder, @settings, receiver, name, arguments, place(node))
           return answer unless answer.equal?(Arithmetic::NONE)
         end
-        return Calls.apply(receiver, name, arguments, keywords) if Calls.verb?(receiver, name)
+        if Calls.verb?(receiver, name)
+          refuse_not_built!(node, "A state handed to `#{name}`") if [*arguments, *keywords.values].any?(Kinds::State)
+          return Calls.apply(receiver, name, arguments, keywords)
+        end
         return mirrored(node, receiver, name, arguments) if mirrorable?(receiver, name, arguments)
 
         known = [*arguments, *keywords.values].none? { |given| played?(given) }
@@ -404,10 +412,50 @@ module VBlank
         nil
       end
 
-      # A method nil has not, called on nil: Ruby's NoMethodError, a stop where the line runs.
-      def no_method_stop(node, name)
-        @builder.record_stop("#{place(node)}: undefined method '#{name}' for nil (NoMethodError)")
+      # A method the receiver has not, called on it: Ruby's NoMethodError, a stop where the line
+      # runs. +receiver_words+ is how Ruby names the receiver: "nil", "an instance of Symbol".
+      def no_method_stop(node, name, receiver_words = "nil")
+        @builder.record_stop("#{place(node)}: undefined method '#{name}' for #{receiver_words} (NoMethodError)")
         nil
+      end
+
+      # The comparisons a Symbol makes, which give the same answer either way round.
+      STATE_COMPARES = %i[== != eql? equal? ===].freeze
+
+      # +name+ asked of +state+, a played Symbol, given +arguments+: what Ruby's Symbol answers.
+      def state_call(node, state, name, arguments)
+        case name
+        when *STATE_COMPARES
+          refuse_argument_count!(node, name, arguments, 1)
+          same = same_state(node, state, arguments.first)
+          name == :!= ? !same : same
+        when :nil? then false
+        when :frozen? then true
+        when :class then Symbol
+        when :is_a?, :kind_of?, :instance_of?
+          refuse_argument_count!(node, name, arguments, 1)
+          kind = arguments.first
+          refuse_not_built!(node, "`#{name}` given #{kind.inspect}") unless kind.is_a?(Module)
+          name == :instance_of? ? kind.equal?(Symbol) : Symbol <= kind || false
+        else
+          return no_method_stop(node, name, "an instance of Symbol") unless Symbol.method_defined?(name)
+
+          refuse_not_built!(node, "`#{name}` on a Symbol the game works out")
+        end
+      end
+
+      # Does +state+ hold +other+? A name is a test of its number, another state a test of the
+      # two numbers, and anything else is no Symbol, so false.
+      def same_state(node, state, other)
+        case other
+        when Symbol then state.handle == @builder.state_number(other, place(node))
+        when Kinds::State then state.handle == other.handle
+        else false
+        end
+      end
+
+      def refuse_argument_count!(node, name, arguments, wanted)
+        refuse_not_built!(node, "`#{name}` given #{arguments.size} arguments") unless arguments.size == wanted
       end
 
       # `!x`: Ruby's truth turned round. A played number is a number, so true to Ruby, and its `!`

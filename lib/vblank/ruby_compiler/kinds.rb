@@ -10,16 +10,32 @@ module VBlank
     # which the compiler does not build yet, so it is refused rather than answered otherwise than
     # Ruby.
     module Kinds
-      # A value the game works out as it plays: a number or a test (DSL::Value, DSL::Condition).
-      def self.played?(value) = value.is_a?(DSL::Value) || value.is_a?(DSL::Condition)
+      # The most Symbols one game's states may name: a state is kept in a byte.
+      MOST_STATE_NAMES = IR::KeptWidths.highest(:byte) + 1
 
-      # The kind of +value+ (:number, :flag or :state), or nil for a value no place holds yet.
+      # A Symbol the game works out as it plays: a place of the state kind, read. Its handle holds
+      # the number the game gave the name it holds (PerFrameVerbs#state_number), one numbering for
+      # the whole game, so two places holding one name hold one number. To Ruby it is a Symbol and
+      # never a number: `==` with a number is false while building, and `when Symbol` matches it.
+      State = Data.define(:handle)
+
+      # A value the game works out as it plays: a number, a test or a state (DSL::Value,
+      # DSL::Condition, State).
+      def self.played?(value) = value.is_a?(DSL::Value) || value.is_a?(DSL::Condition) || value.is_a?(State)
+
+      # The kind of +value+ (:number, :fraction, :flag or :state), or nil for a value no place
+      # holds yet. A fraction is a kind of its own: a place holding whole numbers cannot hold one.
       def self.of(value)
         case value
         when DSL::Condition, true, false then :flag
-        when DSL::Value then value.boolean? ? :flag : :number
-        when Integer, Float then :number
-        when Symbol then :state
+        when DSL::Value
+          if value.boolean? then :flag
+          elsif value.fraction? then :fraction
+          else :number
+          end
+        when Integer then :number
+        when Float then :fraction
+        when Symbol, State then :state
         end
       end
 
@@ -42,6 +58,7 @@ module VBlank
             case value
             when DSL::Value then builder.hidden_variable(:copy, like: value)
             when DSL::Condition then builder.var(builder.reserve_free_variable_name(name), false)
+            when Symbol, State then state_variable(builder, name, 0, place)
             else builder.var(builder.reserve_free_variable_name(name), value)
             end
           new(builder, handle, kind).tap { |made| made.write(value, place) }
@@ -50,17 +67,27 @@ module VBlank
         # The variable a place of setup holding +start+ is, starting from +start+ at power-on: the
         # variable itself where +start+ is a `var` handle.
         def self.started(builder, name, start, place)
-          return new(builder, start, start.boolean? ? :flag : :number) if start.is_a?(DSL::Value) && start.handle?
+          return new(builder, start, Kinds.of(start)) if start.is_a?(DSL::Value) && start.handle?
 
           kind = Kinds.of(start) or refuse_unknown_kind!(start, place)
+          return new(builder, state_variable(builder, name, builder.state_number(start, place), place), kind) if kind == :state
+
           new(builder, builder.var(builder.reserve_free_variable_name(name), start), kind)
         end
 
-        # What a read of the place gives: a number's handle, a flag's test, a state's handle.
-        def read
-          return @handle unless @kind == :flag
+        # A variable for a state, kept in a byte: it holds the number of a name, never more than
+        # MOST_STATE_NAMES of them.
+        def self.state_variable(builder, name, start, _place)
+          builder.var(builder.reserve_free_variable_name(name), start, width: :byte)
+        end
 
-          DSL::Condition.new(@builder, IR::Build.binop(:!=, @handle.node, IR::Build.int(0)))
+        # What a read of the place gives: a number's handle, a flag's test, a state's State.
+        def read
+          case @kind
+          when :flag then DSL::Condition.new(@builder, IR::Build.binop(:!=, @handle.node, IR::Build.int(0)))
+          when :state then State.new(handle: @handle)
+          else @handle
+          end
         end
 
         # +value+ written into the place, refused where it is of another kind.
@@ -71,6 +98,8 @@ module VBlank
             @builder.consume_condition(value)
             @builder.store!(@handle.name, value.node)
           when true, false then @handle.store!(value ? 1 : 0)
+          when Symbol then @handle.store!(@builder.state_number(value, place))
+          when State then @handle.store!(value.handle)
           else @handle.store!(value)
           end
           self
@@ -86,8 +115,12 @@ module VBlank
 
         private
 
-        def refuse_other_kind!(_value, place)
-          raise Refused.not_built_yet(place, "A local given a value of another kind than it started with")
+        # How a refusal names each kind of value.
+        KIND_WORDS = { number: "whole numbers", fraction: "a fraction", flag: "true or false", state: "a Symbol" }.freeze
+
+        def refuse_other_kind!(value, place)
+          given = KIND_WORDS.fetch(Kinds.of(value), "a #{value.class}")
+          raise Refused.not_built_yet(place, "A place that holds #{KIND_WORDS.fetch(@kind)}, then is given #{given} (another kind),")
         end
       end
     end
