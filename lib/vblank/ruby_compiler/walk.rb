@@ -328,8 +328,22 @@ module VBlank
           refuse_not_built!(element, "`#{element.slice}`") if element.is_a?(Prism::SplatNode)
           value(element)
         end
-        refuse_not_built!(node, "`#{node.slice}`") if items.any? { |item| played?(item) }
+        return PlayedArray.new(items: items.freeze) if items.any? { |item| played?(item) }
+
         items.freeze
+      end
+
+      # A written-out Array holding values the game works out. It is never built: `max` and `min`
+      # are its numbers held against each other (Arithmetic.extreme), and anything else asked of
+      # it is the collections' work, not built yet.
+      PlayedArray = Data.define(:items)
+
+      def played_array_call(node, array, name, arguments)
+        unless %i[max min].include?(name) && arguments.empty? && array.items.all? { |item| Kinds.of(item) == :number }
+          refuse_not_built!(node, "`#{name}` on an Array of values the game works out")
+        end
+
+        array.items.reduce { |one, other| Arithmetic.extreme(one, other, name) }
       end
 
       # A range with an end the game works out: what a counted loop runs over.
@@ -355,6 +369,7 @@ module VBlank
       # building.
       def apply(node, receiver, name, arguments, keywords)
         return state_call(node, receiver, name, arguments) if receiver.is_a?(Kinds::State)
+        return played_array_call(node, receiver, name, arguments) if receiver.is_a?(PlayedArray)
         if receiver.is_a?(Symbol) && arguments.first.is_a?(Kinds::State) && STATE_COMPARES.include?(name)
           return state_call(node, arguments.first, name, [receiver])
         end
