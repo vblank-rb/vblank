@@ -2297,7 +2297,9 @@ module VBlank
                 # path: the entry is written and counted here rather than through player_log, and a
                 # first step voice_writes_planned did not look at (effect_keyed) is not read at all,
                 # as every event of it loses its voice and the step after it is the build's
-                # (player_effect_started_next).
+                # (player_effect_started_next). The entry names its effect itself, so LOG_WHO is
+                # not set: it stays nought, the song's, as every wake leaves it, and effect_step
+                # sets it before the start's first step logs anything.
                 label "effect_start"
                 mov :a, imm(STATE_RUNNING)
                 mov abs_y("effect_states"), :a
