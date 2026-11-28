@@ -8,7 +8,9 @@ module VBlank
     # setup made stays Ruby, and per-frame code reads it as it is.
     #
     # A place is played because per-frame code writes it, never because of how a line is spelled
-    # or what it is called. So far the places are the locals of setup. A local is keyed by the scope
+    # or what it is called. The places are the locals of setup and the fields of the objects setup
+    # made (an object's instance variables, a Struct's members), each field keyed by the path setup's
+    # locals reach its object by (FieldKey). A local is keyed by the scope
     # that declares it (the `VBlank.game` block, a block or lambda of setup) and its name, so a block
     # parameter that shadows a local of the same name is another place, and its game variable is
     # named as the local is, starting from the value setup left in it.
@@ -73,10 +75,15 @@ module VBlank
       # What +object+'s field +name+ holds as setup left it.
       def self.field_start(object, name)
         return object[name] if object.is_a?(Struct) && !name.start_with?("@")
+        return members_of(object).fetch(name) if object.is_a?(Data) && !name.start_with?("@")
 
         # The compiler reads the field Ruby holds, as the walk reads every setup object.
         object.instance_variable_get(name) # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
       end
+
+      # A Data's members and what each holds, by Data's own `to_h`, which the Data's class cannot
+      # have changed.
+      def self.members_of(data) = Data.instance_method(:to_h).bind_call(data) # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
 
       # The Keys per-frame code wrote in this build.
       attr_reader :written
@@ -143,6 +150,7 @@ module VBlank
         case object
         when Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Module, Proc, Method then []
         when Struct then object.each_pair.to_a
+        when Data then Places.members_of(object).to_a
         when Array then object.each_with_index.map { |item, at| [at, item] }
         when Hash then object.to_a
         else

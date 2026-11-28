@@ -4,9 +4,10 @@ module VBlank
   module RubyCompiler
     # The kinds of value a played place holds, and the variable that holds each on the console.
     #
-    # A place takes its kind from the first value it is given: a whole number or a fraction is a
-    # number, true, false or a test is a flag (1 or 0), and a Symbol is a state, a number for each
-    # name, given while building. A place given a value of another kind later is a tagged value,
+    # A place takes its kind from the first value it is given: a whole number is a number, a
+    # fraction a fraction, true, false or a test is a flag (1 or 0), and a Symbol is a state, kept
+    # as the number the game gave its name while building (State). A place given a value of another
+    # kind later is a tagged value,
     # which the compiler does not build yet, so it is refused rather than answered otherwise than
     # Ruby.
     module Kinds
