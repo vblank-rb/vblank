@@ -102,7 +102,8 @@ module VBlank
           # more, and writes it: every note's registers and key-on, every key-off. Then the walk does
           # the rest, every wait counted, every effect's state, the log in rank order, and writes none
           # of it to the chip again. A key-on then waits on the asks and the voices, not on how many
-          # effects the walk passes over.
+          # effects the walk passes over. A game with no effects works its voices out the same way,
+          # from its song's parts alone, so its notes key as soon.
           #
           # Each mark opens only the voices it can change (effect_open_voices): an ask its first
           # step's, a cut the voices the effect holds, a step due that step's (each step names its
@@ -813,36 +814,39 @@ module VBlank
             # first frame), then each part's event on this frame played (#play_song_frame) and the frame
             # counted. A part waits its event's frames before the next (CompactSongs, "Times").
             #
-            # With +effects+ (an EffectPlan naming any), the sound effects too ("Sound effects", above);
-            # with +wobbles_at+ and +shapes_at+, where the wobble and shape tables are
-            # (CompactSongs#wobbles_at, #shapes_at), the notes that wobble and that step their shapes
-            # (#emit_wobbles, #emit_shapes). Below, +steps+ is whether either is played: a voice
-            # stepped at the end of every wake.
-            def emit_player(spc, rows_at:, levels: false, effects: nil, scripts: [], first_voices: [], started: [], wobbles_at: nil, shapes_at: nil, openings: [])
+            # +effects+ is the game's EffectPlan; where it names any, the sound effects too ("Sound
+            # effects", above), and a game with none works its song's voices out first all the same
+            # ("Voices first"). With +wobbles_at+ and +shapes_at+, where the wobble and shape tables
+            # are (CompactSongs#wobbles_at, #shapes_at), the notes that wobble and that step their
+            # shapes (#emit_wobbles, #emit_shapes). Below, +steps+ is whether either is played: a
+            # voice stepped at the end of every wake.
+            def emit_player(spc, rows_at:, effects:, levels: false, scripts: [], first_voices: [], started: [], wobbles_at: nil, shapes_at: nil, openings: [])
               ports = Sound::PORTS
-              plan = effects unless effects.nil? || effects.effects.empty?
+              plan = effects
+              effected = !plan.effects.empty?
               steps = !(wobbles_at.nil? && shapes_at.nil?)
-              emit_wake(spc, ports, levels, plan)
-              opened = opening_bytes(openings, levels, plan)
-              emit_switch(spc, opened, plan, steps)
+              emit_wake(spc, ports, levels, effected)
+              opened = opening_bytes(openings, levels)
+              emit_switch(spc, opened, steps)
               emit_part_walk(spc, rows_at, levels, plan, steps)
               emit_log_routine(spc)
-              emit_level_routines(spc, plan) if levels
-              emit_voice_steps(spc, wobbles_at, shapes_at, plan) if steps
-              if plan
+              emit_level_routines(spc) if levels
+              emit_voice_steps(spc, wobbles_at, shapes_at) if steps
+              if effected
                 emit_effect_bits_taken(spc, ports, plan)
                 emit_effect_bits_decided(spc)
                 emit_effect_frame(spc, steps)
-                emit_voice_writes_planned(spc, plan, levels)
-                emit_claims(spc, levels)
-                emit_effect_tables(spc, plan, scripts, first_voices, started)
               end
-              emit_opening_tables(spc, opened, openings, plan)
+              emit_voice_writes_planned(spc, plan, levels)
+              emit_claims(spc, levels)
+              emit_effect_tables(spc, plan, scripts, first_voices, started) if effected
+              emit_song_tables(spc, plan)
+              emit_opening_tables(spc, opened, openings)
               spc.label("player_voice_bits")
               spc.data_bytes((0...8).map { |voice| 1 << voice })
             end
 
-            def emit_wake(spc, ports, levels, plan)
+            def emit_wake(spc, ports, levels, effected)
               spc.instance_eval do
                 label "frame_command"
                 if levels
@@ -862,7 +866,7 @@ module VBlank
                 mov direct(ASKED_STOPS), direct(ports[3])
                 mov :a, direct(Sound::LAST_ANSWERED) # answered: the console can set out its next
                 mov direct(ports[0]), :a
-                call "effects_decide" if plan # the asks taken in before the mark, against the last wake's state
+                call "effects_decide" if effected # the asks taken in before the mark, against the last wake's state
                 incw direct(WAKES)
                 mov :a, direct(ASKED_STOPS) # a hold asked: Reference::Player#hold, before the song is caught up with
                 and_ :a, imm((HOLDS_FIELD | HELD_BIT) >> 8)
@@ -883,7 +887,7 @@ module VBlank
               end
             end
 
-            def emit_switch(spc, opened, plan, steps)
+            def emit_switch(spc, opened, steps)
               dsp = DSPWrites
               spc.instance_eval do
                 label "frame_switch"
@@ -893,28 +897,23 @@ module VBlank
                 mov direct(HELD), imm(0) # whatever changes the tune lets it go
                 mov :a, direct(PLAYING)
                 beq "frame_start"
-                if plan # the voices the song's parts play on let go, but those an effect holds (Reference::Player#silence_song)
-                  mov :a, direct(EFFECT_VOICES)
-                  eor :a, imm(0xFF)
-                  and_ :a, direct(SONG_VOICES)
-                  mov direct(BITS), :a
-                  mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_OFF)
-                  mov :a, direct(Sound::DSP_DATA)
-                  or_ :a, direct(BITS)
-                  mov direct(Sound::DSP_DATA), :a
-                  (0...dsp::CHANNEL_VOICES.size).each do |voice|
-                    bbs direct_bit(EFFECT_VOICES, voice), "frame_silence_kept_#{voice}"
-                    mov direct(HOLDERS + voice), imm(0)
-                    label "frame_silence_kept_#{voice}"
-                  end
-                  mov direct(HELD_COUNT), imm(0)
-                else
-                  mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_OFF) # the voices the song's parts play on let go
-                  mov :a, direct(Sound::DSP_DATA)
-                  or_ :a, direct(SONG_VOICES)
-                  mov direct(Sound::DSP_DATA), :a
+                # The voices the song's parts play on let go, but those an effect holds
+                # (Reference::Player#silence_song).
+                mov :a, direct(EFFECT_VOICES)
+                eor :a, imm(0xFF)
+                and_ :a, direct(SONG_VOICES)
+                mov direct(BITS), :a
+                mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_OFF)
+                mov :a, direct(Sound::DSP_DATA)
+                or_ :a, direct(BITS)
+                mov direct(Sound::DSP_DATA), :a
+                (0...dsp::CHANNEL_VOICES.size).each do |voice|
+                  bbs direct_bit(EFFECT_VOICES, voice), "frame_silence_kept_#{voice}"
+                  mov direct(HOLDERS + voice), imm(0)
+                  label "frame_silence_kept_#{voice}"
                 end
-                SoundProgram.emit_voices_stopped(self, plan) if steps
+                mov direct(HELD_COUNT), imm(0)
+                SoundProgram.emit_voices_stopped(self) if steps
                 mov direct(LOG_LEVEL), imm(0)
                 mov :y, direct(PLAYING)
                 mov :a, imm(STOPPED)
@@ -922,21 +921,17 @@ module VBlank
                 label "frame_start"
                 mov direct(PART_COUNT), imm(0)
                 mov direct(PLAYING), direct(ASKED_SONG)
-                if plan # no part due, unless the opening copied in says so
-                  mov direct(TUNE_PLACE), imm(0)
-                  DSPWrites::CHANNEL_VOICES.size.times { |voice| mov direct(SONG_DUE + voice), imm(0) }
-                end
+                mov direct(TUNE_PLACE), imm(0) # no part due, unless the opening copied in says so
+                DSPWrites::CHANNEL_VOICES.size.times { |voice| mov direct(SONG_DUE + voice), imm(0) }
                 mov :a, direct(PLAYING)
                 bne "frame_set_up"
-                jmp(plan ? "frame_walk" : "frame_done")
+                jmp "frame_walk"
                 label "frame_set_up"
-                if plan # the song's rank, as its place among the game's (EffectPlan)
-                  dec :a
-                  mov :y, :a
-                  mov :a, abs_y("player_song_places")
-                  mov direct(TUNE_PLACE), :a
-                  mov :a, direct(PLAYING)
-                end
+                dec :a # the song's rank, as its place among the game's (EffectPlan)
+                mov :y, :a
+                mov :a, abs_y("player_song_places")
+                mov direct(TUNE_PLACE), :a
+                mov :a, direct(PLAYING)
                 mov direct(LOG_LEVEL), imm(0)
                 mov :y, :a
                 mov :a, imm(STARTED)
@@ -952,11 +947,9 @@ module VBlank
                     mov direct(place), :a
                   end
                 end
-                if plan # the voices whose parts are due on the song's first frame can change
-                  mov :a, abs_y("player_opening_voices")
-                  or_ :a, direct(VOICES_OPEN)
-                  mov direct(VOICES_OPEN), :a
-                end
+                mov :a, abs_y("player_opening_voices") # the voices whose parts are due on the song's first frame can change
+                or_ :a, direct(VOICES_OPEN)
+                mov direct(VOICES_OPEN), :a
                 jmp "frame_walk"
               end
             end
@@ -974,7 +967,7 @@ module VBlank
             #
             # Each entry is [a direct page byte, its value for each song in the order the player numbers
             # them]; a byte the same for every song is written as a number, with no table.
-            def opening_bytes(openings, levels, plan)
+            def opening_bytes(openings, levels)
               count = [openings.map(&:size).max || 0, SONG_PARTS].min
               voices = DSPWrites::CHANNEL_VOICES.size
               bytes = Hash.new { |all, place| all[place] = Array.new(openings.size, 0) }
@@ -999,8 +992,6 @@ module VBlank
                   bytes[at + OWN_VOLUME][song] = part&.own_volume.to_i
                   2.times { |byte| bytes[at + LOUDNESS_TABLE + byte][song] = (part&.loudness.to_i >> (8 * byte)) & 0xFF }
                 end
-                next unless plan
-
                 voices.times do |voice|
                   bytes[SONG_DUE + voice][song] = 0
                   bytes[SONG_ROW_LOW + voice][song] = 0
@@ -1027,34 +1018,24 @@ module VBlank
 
             # The tables #opening_bytes's entries are copied from, a byte a song, and with +plan+ the
             # voices each song's parts due on its first frame play on.
-            def emit_opening_tables(spc, opened, openings, plan)
+            def emit_opening_tables(spc, opened, openings)
               opened.each_with_index do |(_, values, same), byte|
                 next if same
 
                 spc.label("player_opening_#{byte}")
                 spc.data_bytes(values)
               end
-              return unless plan
-
               spc.label("player_opening_voices")
               spc.data_bytes(openings.map { |parts| parts.reject { |part| part.event.nil? }.sum { |part| 1 << (part.channel - 1) } })
             end
 
             def emit_part_walk(spc, rows_at, levels, plan, steps)
-              if plan
-                emit_ranked_walk(spc, plan, steps)
-                spc.label("song_frame")
-                emit_song_frame(spc, levels, plan, "song_frame_end")
-                spc.label("song_frame_end")
-                spc.ret
-              else
-                spc.label("frame_walk")
-                emit_song_frame(spc, levels, nil, "frame_done")
-                spc.label("frame_done")
-                spc.call("player_voice_steps") if steps
-                SoundProgram.emit_wake_end(spc)
-              end
-              emit_part(spc, rows_at, levels, plan, steps)
+              emit_ranked_walk(spc, plan, steps)
+              spc.label("song_frame")
+              emit_song_frame(spc, levels, "song_frame_end")
+              spc.label("song_frame_end")
+              spc.ret
+              emit_part(spc, rows_at, levels, steps)
               emit_noise_note(spc, levels)
               emit_reads(spc)
             end
@@ -1067,6 +1048,13 @@ module VBlank
               spc.instance_eval do
                 label "frame_walk"
                 call "voice_writes_planned"
+                if count.zero? # a game with no effects: the song's frame alone
+                  call "song_frame"
+                  call "player_voice_steps" if steps
+                  call "voices_songs"
+                  SoundProgram.emit_wake_end(self)
+                  next
+                end
                 mov direct(SONG_DONE), imm(0)
                 mov direct(EFFECT), imm(0)
                 mov direct(FREE_WORD), imm(0)
@@ -1169,7 +1157,7 @@ module VBlank
             # the notes held are given the level in the order they were first held since the song last
             # changed hands (HELD_ORDER), as Reference::Player#apply_music_volume walks them, and the
             # parts play at the song's rank.
-            def emit_song_frame(spc, levels, plan, done)
+            def emit_song_frame(spc, levels, done)
               full = IR::Tunes::FULL_LEVEL
               spc.instance_eval do
                 if levels # a new level reaches the notes held, a held song's too (Reference::Player#apply_music_volume)
@@ -1178,46 +1166,28 @@ module VBlank
                   cmp :a, direct(LEVEL_NOW)
                   beq "frame_level_kept"
                   mov direct(LEVEL_NOW), :a
-                  if plan
-                    mov direct(ORDER_AT), imm(0)
-                    label "frame_relevel_part"
-                    mov :a, direct(ORDER_AT)
-                    cmp :a, direct(HELD_COUNT)
-                    beq "frame_level_kept"
-                    mov :y, :a
-                    mov :a, abs_y(HELD_ORDER)
-                    mov :y, :a
-                    mov :a, abs_y(PART_OF_VOICE)
-                    mov direct(PART), :a
-                    mov :y, :a
-                    mov :a, abs_y("player_part_places")
-                    mov :x, :a
-                    call "player_relevel"
-                    inc direct(ORDER_AT)
-                    bra "frame_relevel_part"
-                  else
-                    mov :x, imm(PARTS)
-                    mov direct(PART), imm(0)
-                    label "frame_relevel_part"
-                    mov :a, direct(PART)
-                    cmp :a, direct(PART_COUNT)
-                    beq "frame_level_kept"
-                    call "player_relevel"
-                    mov :a, :x
-                    clrc
-                    adc :a, imm(PART_BYTES)
-                    mov :x, :a
-                    inc direct(PART)
-                    bra "frame_relevel_part"
-                  end
+                  mov direct(ORDER_AT), imm(0)
+                  label "frame_relevel_part"
+                  mov :a, direct(ORDER_AT)
+                  cmp :a, direct(HELD_COUNT)
+                  beq "frame_level_kept"
+                  mov :y, :a
+                  mov :a, abs_y(HELD_ORDER)
+                  mov :y, :a
+                  mov :a, abs_y(PART_OF_VOICE)
+                  mov direct(PART), :a
+                  mov :y, :a
+                  mov :a, abs_y("player_part_places")
+                  mov :x, :a
+                  call "player_relevel"
+                  inc direct(ORDER_AT)
+                  bra "frame_relevel_part"
                   label "frame_level_kept"
                 end
                 mov :a, direct(HELD) # a held song's frame stands still, and none of its notes start
                 bne done
-                if plan
-                  mov direct(RANK), direct(TUNE_PLACE)
-                  mov direct(EFFECT_WALK), imm(0)
-                end
+                mov direct(RANK), direct(TUNE_PLACE)
+                mov direct(EFFECT_WALK), imm(0)
                 mov :x, imm(PARTS)
                 mov direct(PART), imm(0)
                 label "frame_walk_part"
@@ -1239,7 +1209,7 @@ module VBlank
             #
             # With +plan+ the event takes its voice first (player_claim), and plays nothing where it may
             # not; and an effect's note is played at its own volume, never the music's.
-            def emit_part(spc, rows_at, levels, plan, steps)
+            def emit_part(spc, rows_at, levels, steps)
               compact = CompactSongs
               dsp = DSPWrites
               spc.instance_eval do
@@ -1312,45 +1282,29 @@ module VBlank
                 # row): the event heard, its voice taken first where there are effects, and logged. An
                 # effect's start (effect_start) calls them for its first frame's events. X is kept.
                 label "player_rest_sounded"
-                if plan
-                  mov direct(SOUNDS), imm(0)
-                  call "player_claim"
-                  bcc "player_rest_heard"
-                  ret
-                end
+                mov direct(SOUNDS), imm(0)
+                call "player_claim"
+                bcc "player_rest_heard"
+                ret
                 label "player_rest_heard"
                 if steps # and holds it still
                   mov :y, direct_x(VOICE)
                   call "player_voice_stop"
                 end
-                unless plan # a rest lets the voice go: with effects, written by voice_writes_planned
-                  mov :y, direct_x(VOICE)
-                  mov :a, abs_y("player_voice_bits")
-                  mov direct(BITS), :a
-                  mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_OFF)
-                  mov :a, direct(Sound::DSP_DATA)
-                  or_ :a, direct(BITS)
-                  mov direct(Sound::DSP_DATA), :a
-                end
-                if levels # logged at its written volume, and heard at nought
-                  if plan # an effect's at its own
-                    mov :a, direct(EFFECT_WALK)
-                    beq "player_rest_song"
-                    mov :a, direct_x(LEVEL)
-                    mov direct(LOG_LEVEL), :a
-                    bra "player_rest_logged"
-                    label "player_rest_song"
-                  end
+                # A rest lets the voice go, written by voice_writes_planned.
+                if levels # logged at its written volume, and heard at nought; an effect's at its own
+                  mov :a, direct(EFFECT_WALK)
+                  beq "player_rest_song"
+                  mov :a, direct_x(LEVEL)
+                  mov direct(LOG_LEVEL), :a
+                  bra "player_rest_logged"
+                  label "player_rest_song"
                   call "player_written"
                   xcn :a
                   mov direct(LOG_LEVEL), :a
                   mov :a, imm(0)
                   mov direct_x(WRITTEN), :a
-                  unless plan
-                    call "player_table_value"
-                    call "player_loudness_write"
-                  end
-                  label "player_rest_logged" if plan
+                  label "player_rest_logged"
                 else
                   mov :a, direct_x(LEVEL)
                   mov direct(LOG_LEVEL), :a
@@ -1361,17 +1315,12 @@ module VBlank
                 jmp "player_log" # it returns from there
 
                 label "player_note_sounded"
-                if plan
-                  mov direct(SOUNDS), imm(1)
-                  call "player_claim"
-                  bcc "player_note_heard"
-                  ret
-                end
+                mov direct(SOUNDS), imm(1)
+                call "player_claim"
+                bcc "player_note_heard"
+                ret
                 label "player_note_heard"
-                SoundProgram.emit_note_loudness(self, rows_at, levels, plan, kept: false)
-                unless plan # with effects, voice_writes_planned writes the chip (player_note_dsp)
-                  SoundProgram.emit_note_writes(self, levels)
-                end
+                SoundProgram.emit_note_loudness(self, rows_at, levels, kept: false) # voice_writes_planned writes the chip (player_note_dsp)
                 unless levels # player_note_loudness set it
                   mov :a, direct_x(LEVEL)
                   mov direct(LOG_LEVEL), :a
@@ -1388,27 +1337,23 @@ module VBlank
                 else
                   jmp "player_log"
                 end
-                if plan # player_note_dsp, for voice_writes_planned: the note's writes to the chip, X and ROW as above
-                  label "player_note_dsp"
-                  SoundProgram.emit_note_loudness(self, rows_at, levels, plan, kept: true)
-                  SoundProgram.emit_note_writes(self, levels)
-                  ret
-                end
+                label "player_note_dsp" # for voice_writes_planned: the note's writes to the chip, X and ROW as above
+                SoundProgram.emit_note_loudness(self, rows_at, levels, kept: true)
+                SoundProgram.emit_note_writes(self, levels)
+                ret
                 label "player_wait"
                 call "player_read_wait"
-                if plan
-                  # A part whose next byte is its stop has nothing more to play, and its stop is heard
-                  # by nothing: it is stopped here, so no frame of its own is walked, or looked at
-                  # first (voice_writes_planned), to read the stop. READ_AT is where the wait's last byte was
-                  # read.
-                  mov :y, imm(1)
-                  mov :a, direct_ind_y(READ_AT)
-                  cmp :a, imm(compact::STOP)
-                  bne "player_count"
-                  mov :a, imm(1)
-                  mov direct_x(STOPPED_PART), :a
-                  ret
-                end
+                # A part whose next byte is its stop has nothing more to play, and its stop is heard
+                # by nothing: it is stopped here, so no frame of its own is walked, or looked at
+                # first (voice_writes_planned), to read the stop. READ_AT is where the wait's last byte was
+                # read.
+                mov :y, imm(1)
+                mov :a, direct_ind_y(READ_AT)
+                cmp :a, imm(compact::STOP)
+                bne "player_count"
+                mov :a, imm(1)
+                mov direct_x(STOPPED_PART), :a
+                ret
                 label "player_count"
                 mov :a, direct_x(LEFT)
                 setc
@@ -1427,7 +1372,7 @@ module VBlank
             # music's. Where +kept+, a song part's written volume is left as it is
             # (player_note_loudness_kept), for voice_writes_planned, which writes the note before the wake
             # walks it.
-            def emit_note_loudness(spc, rows_at, levels, plan, kept:)
+            def emit_note_loudness(spc, rows_at, levels, kept:)
               spc.instance_eval do
                 movw :ya, direct(ROW) # the row's place: three bytes a row
                 addw :ya, direct(ROW)
@@ -1437,7 +1382,7 @@ module VBlank
                 addw :ya, direct(WORK)
                 movw direct(WORK), :ya
                 loudness = kept ? "player_note_loudness_kept" : "player_note_loudness"
-                if levels && plan # an effect's note at its own volume, a song's at the music's
+                if levels # an effect's note at its own volume, a song's at the music's
                   mov :a, direct(EFFECT_WALK)
                   beq "#{loudness}_of_song"
                   mov :a, direct_x(LEVEL)
@@ -1450,8 +1395,6 @@ module VBlank
                   label "#{loudness}_of_song"
                   call loudness
                   label "#{loudness}_loud"
-                elsif levels
-                  call "player_note_loudness"
                 end
               end
             end
@@ -1618,7 +1561,7 @@ module VBlank
             #   heard volume logged, and what it writes to its volume registers and its source.
             #
             # Y is lost by each; X is kept.
-            def emit_level_routines(spc, plan)
+            def emit_level_routines(spc)
               dsp = DSPWrites
               full = IR::Tunes::FULL_LEVEL
               spc.instance_eval do
@@ -1685,59 +1628,55 @@ module VBlank
                 label "player_relevel_on"
                 call "player_scaled"
                 mov direct(LOG_LEVEL), :a
-                if plan # a voice voice_writes_planned wrote this wake keeps what it wrote
-                  mov :y, direct_x(VOICE)
-                  mov :a, abs_y(VOICE_DOES)
-                  bne "player_relevel_written"
-                  mov :a, direct(LOG_LEVEL)
-                end
+                mov :y, direct_x(VOICE) # a voice voice_writes_planned wrote this wake keeps what it wrote
+                mov :a, abs_y(VOICE_DOES)
+                bne "player_relevel_written"
+                mov :a, direct(LOG_LEVEL)
                 call "player_table_value"
                 call "player_loudness_write"
-                label "player_relevel_written" if plan
+                label "player_relevel_written"
                 mov :a, direct(PART)
                 or_ :a, imm(RELEVELED)
                 mov :y, imm(0)
                 call "player_log"
                 ret
 
-                if plan
-                  # player_note_loudness_kept, for voice_writes_planned: what the note writes to its
-                  # volume registers and its source at the level the wake plays at, the part's
-                  # written volume left as it was and nothing logged. The volume at the level is
-                  # read from the level table (player_levels, a row a level from 1 to FULL_LEVEL, a
-                  # byte a written volume), so a voice is written without multiplying, as N-SPC looks
-                  # a note's volume up in a table of its own rather than working it out.
-                  label "player_note_loudness_kept"
-                  call "player_written"
-                  mov :y, direct(ASKED_LEVEL)
-                  bne "player_note_level_heard"
-                  mov :a, imm(0) # at nought, nothing is heard
-                  bra "player_note_level_read"
-                  label "player_note_level_heard"
-                  or_ :a, direct(LEVEL_ROW)
-                  mov :y, :a
-                  mov :a, abs_y("player_levels")
-                  label "player_note_level_read"
-                  call "player_table_value"
-                  push :a
-                  mov :a, direct_x(LEVEL)
-                  mov direct(VOLUME_NOW), :a
-                  mov :y, imm(2)
-                  mov :a, direct_ind_y(WORK)
-                  mov direct(SOURCE_NOW), :a
-                  mov :a, direct_x(VOICE)
-                  cmp :a, imm(dsp::WAVE_VOICE)
-                  beq "player_note_level_wave"
-                  pop :a
-                  mov direct(VOLUME_NOW), :a
-                  ret
-                  label "player_note_level_wave"
-                  pop :a
-                  mov direct(SOURCE_NOW), :a
-                  ret
-                  label "player_levels" # IR::Tunes.scaled_volume of each written volume, a row a level
-                  (1..full).each { |level| data_bytes((0...CompactSongs::LOUDNESS_STEPS).map { |volume| IR::Tunes.scaled_volume(volume, level) }) }
-                end
+                # player_note_loudness_kept, for voice_writes_planned: what the note writes to its
+                # volume registers and its source at the level the wake plays at, the part's
+                # written volume left as it was and nothing logged. The volume at the level is
+                # read from the level table (player_levels, a row a level from 1 to FULL_LEVEL, a
+                # byte a written volume), so a voice is written without multiplying, as N-SPC looks
+                # a note's volume up in a table of its own rather than working it out.
+                label "player_note_loudness_kept"
+                call "player_written"
+                mov :y, direct(ASKED_LEVEL)
+                bne "player_note_level_heard"
+                mov :a, imm(0) # at nought, nothing is heard
+                bra "player_note_level_read"
+                label "player_note_level_heard"
+                or_ :a, direct(LEVEL_ROW)
+                mov :y, :a
+                mov :a, abs_y("player_levels")
+                label "player_note_level_read"
+                call "player_table_value"
+                push :a
+                mov :a, direct_x(LEVEL)
+                mov direct(VOLUME_NOW), :a
+                mov :y, imm(2)
+                mov :a, direct_ind_y(WORK)
+                mov direct(SOURCE_NOW), :a
+                mov :a, direct_x(VOICE)
+                cmp :a, imm(dsp::WAVE_VOICE)
+                beq "player_note_level_wave"
+                pop :a
+                mov direct(VOLUME_NOW), :a
+                ret
+                label "player_note_level_wave"
+                pop :a
+                mov direct(SOURCE_NOW), :a
+                ret
+                label "player_levels" # IR::Tunes.scaled_volume of each written volume, a row a level
+                (1..full).each { |level| data_bytes((0...CompactSongs::LOUDNESS_STEPS).map { |volume| IR::Tunes.scaled_volume(volume, level) }) }
                 label "player_note_loudness"
                 call "player_written"
                 mov direct_x(WRITTEN), :a
@@ -2370,125 +2309,130 @@ module VBlank
                 mov direct(VOICES_DUE), imm(0)
                 mov direct(SONG_DONE), imm(0)
                 mov direct(VOICES_UNSETTLED), direct(VOICES_OPEN)
-                # Only the words a mark or an ask touched are looked through (effect_marked_words, a
-                # bit a word), lowest first, so the work does not grow with the effects a game
-                # declares.
-                mov direct(WORD_BYTE), imm(0)
-                label "voices_word_byte"
-                mov :x, direct(WORD_BYTE)
-                mov :a, abs_x("effect_marked_words")
-                beq "voices_word_byte_done"
-                mov direct(WORD_MARKS), :a
-                mov :a, imm(0)
-                mov abs_x("effect_marked_words"), :a
-                label "voices_word_next"
-                mov :a, direct(WORD_MARKS)
-                beq "voices_word_byte_done"
-                mov :y, :a
-                dec :a
-                and_ :a, direct(WORD_MARKS)
-                mov direct(WORD_MARKS), :a
-                mov :a, direct(WORD_BYTE)
-                asl :a
-                asl :a
-                asl :a
-                or_ :a, abs_y("player_low_bits")
-                mov :x, :a
-                call "voices_word"
-                bra "voices_word_next"
-                label "voices_word_byte_done"
-                inc direct(WORD_BYTE)
-                mov :a, direct(WORD_BYTE)
-                cmp :a, imm(word_bytes)
-                bne "voices_word_byte"
-                mov :a, direct(SONG_DONE)
-                bne "voices_song_taken"
-                mov direct(RANK), direct(TUNE_PLACE)
-                call "voices_song"
-                label "voices_song_taken"
-                jmp "voices_written"
+                if word_bytes.zero? # a game with no effects: the song's parts alone, then written
+                  mov direct(RANK), direct(TUNE_PLACE)
+                  call "voices_song"
+                else
+                  # Only the words a mark or an ask touched are looked through (effect_marked_words, a
+                  # bit a word), lowest first, so the work does not grow with the effects a game
+                  # declares.
+                  mov direct(WORD_BYTE), imm(0)
+                  label "voices_word_byte"
+                  mov :x, direct(WORD_BYTE)
+                  mov :a, abs_x("effect_marked_words")
+                  beq "voices_word_byte_done"
+                  mov direct(WORD_MARKS), :a
+                  mov :a, imm(0)
+                  mov abs_x("effect_marked_words"), :a
+                  label "voices_word_next"
+                  mov :a, direct(WORD_MARKS)
+                  beq "voices_word_byte_done"
+                  mov :y, :a
+                  dec :a
+                  and_ :a, direct(WORD_MARKS)
+                  mov direct(WORD_MARKS), :a
+                  mov :a, direct(WORD_BYTE)
+                  asl :a
+                  asl :a
+                  asl :a
+                  or_ :a, abs_y("player_low_bits")
+                  mov :x, :a
+                  call "voices_word"
+                  bra "voices_word_next"
+                  label "voices_word_byte_done"
+                  inc direct(WORD_BYTE)
+                  mov :a, direct(WORD_BYTE)
+                  cmp :a, imm(word_bytes)
+                  bne "voices_word_byte"
+                  mov :a, direct(SONG_DONE)
+                  bne "voices_song_taken"
+                  mov direct(RANK), direct(TUNE_PLACE)
+                  call "voices_song"
+                  label "voices_song_taken"
+                  jmp "voices_written"
 
-                # voices_word, X a word of effects: its marks read and cleared for the walk to mark
-                # again, and its effects looked at.
-                label "voices_word"
-                mov direct(WORD_AT), :x
-                mov :a, abs_x("asks_free")
-                or_ :a, abs_x("effect_asked_bits")
-                or_ :a, abs_x("effect_cut_bits")
-                or_ :a, abs_x("effect_due_bits")
-                mov direct(WORD_BITS), :a
-                mov :a, imm(0) # read, and cleared for the walk to mark again
-                mov abs_x("effect_asked_bits"), :a
-                mov abs_x("effect_cut_bits"), :a
-                mov abs_x("effect_due_bits"), :a
-                # A word none of whose effects can change a voice not yet held above them is passed
-                # over whole: the voices its marks and its asks of no group opened.
-                mov :a, abs_x("effect_open_words")
-                mov direct(EFFECT_OPEN), :a
-                mov :a, imm(0)
-                mov abs_x("effect_open_words"), :a
-                mov :a, direct(EFFECT_OPEN)
-                and_ :a, direct(VOICES_UNSETTLED)
-                beq "voices_word_done"
-                mov :a, :x
-                asl :a
-                asl :a
-                asl :a
-                mov direct(WORD_FIRST), :a
-                mov :a, abs_x("asks_free")
-                mov direct(WORD_FREE), :a
-                bne "voices_free_bit"
-                # Each effect of the word marked, highest rank first, the voices it can change
-                # (EFFECT_OPEN) weighed against VOICES_UNSETTLED as last worked out: those its marks
-                # opened (effect_open_voices), or, where it was asked of no group (asks_free), its
-                # first step's. VOICES_UNSETTLED only ever holds more than the voices still open (a
-                # voice held above one rank is held above every lower one), so an effect passed over
-                # here is passed over in a few instructions.
-                label "voices_bit"
-                mov :a, direct(WORD_BITS)
-                beq "voices_word_done"
-                mov :y, :a
-                dec :a
-                and_ :a, direct(WORD_BITS)
-                mov direct(WORD_BITS), :a
-                mov :a, abs_y("player_low_bits")
-                or_ :a, direct(WORD_FIRST)
-                mov :y, :a
-                mov :a, abs_y("effect_open_voices")
-                and_ :a, direct(VOICES_UNSETTLED)
-                beq "voices_bit"
-                mov :a, abs_y("effect_open_voices")
-                call "voices_effect"
-                mov :a, direct(VOICES_UNSETTLED)
-                bne "voices_bit"
-                bra "voices_word_done"
-                label "voices_free_bit" # the same, in a word with asks of no group
-                mov :a, direct(WORD_BITS)
-                beq "voices_word_done"
-                mov :y, :a
-                dec :a
-                and_ :a, direct(WORD_BITS)
-                mov direct(WORD_BITS), :a
-                mov :a, abs_y("player_low_bits")
-                or_ :a, direct(WORD_FIRST)
-                mov :y, :a
-                mov :a, abs_y("player_effect_bits")
-                and_ :a, direct(WORD_FREE)
-                beq "voices_free_marked"
-                mov :a, abs_y("player_effect_first_voices")
-                bra "voices_free_opens"
-                label "voices_free_marked"
-                mov :a, abs_y("effect_open_voices")
-                label "voices_free_opens"
-                push :a
-                and_ :a, direct(VOICES_UNSETTLED)
-                pop :a
-                beq "voices_free_bit"
-                call "voices_effect"
-                mov :a, direct(VOICES_UNSETTLED)
-                bne "voices_free_bit"
-                label "voices_word_done"
-                ret
+                  # voices_word, X a word of effects: its marks read and cleared for the walk to mark
+                  # again, and its effects looked at.
+                  label "voices_word"
+                  mov direct(WORD_AT), :x
+                  mov :a, abs_x("asks_free")
+                  or_ :a, abs_x("effect_asked_bits")
+                  or_ :a, abs_x("effect_cut_bits")
+                  or_ :a, abs_x("effect_due_bits")
+                  mov direct(WORD_BITS), :a
+                  mov :a, imm(0) # read, and cleared for the walk to mark again
+                  mov abs_x("effect_asked_bits"), :a
+                  mov abs_x("effect_cut_bits"), :a
+                  mov abs_x("effect_due_bits"), :a
+                  # A word none of whose effects can change a voice not yet held above them is passed
+                  # over whole: the voices its marks and its asks of no group opened.
+                  mov :a, abs_x("effect_open_words")
+                  mov direct(EFFECT_OPEN), :a
+                  mov :a, imm(0)
+                  mov abs_x("effect_open_words"), :a
+                  mov :a, direct(EFFECT_OPEN)
+                  and_ :a, direct(VOICES_UNSETTLED)
+                  beq "voices_word_done"
+                  mov :a, :x
+                  asl :a
+                  asl :a
+                  asl :a
+                  mov direct(WORD_FIRST), :a
+                  mov :a, abs_x("asks_free")
+                  mov direct(WORD_FREE), :a
+                  bne "voices_free_bit"
+                  # Each effect of the word marked, highest rank first, the voices it can change
+                  # (EFFECT_OPEN) weighed against VOICES_UNSETTLED as last worked out: those its marks
+                  # opened (effect_open_voices), or, where it was asked of no group (asks_free), its
+                  # first step's. VOICES_UNSETTLED only ever holds more than the voices still open (a
+                  # voice held above one rank is held above every lower one), so an effect passed over
+                  # here is passed over in a few instructions.
+                  label "voices_bit"
+                  mov :a, direct(WORD_BITS)
+                  beq "voices_word_done"
+                  mov :y, :a
+                  dec :a
+                  and_ :a, direct(WORD_BITS)
+                  mov direct(WORD_BITS), :a
+                  mov :a, abs_y("player_low_bits")
+                  or_ :a, direct(WORD_FIRST)
+                  mov :y, :a
+                  mov :a, abs_y("effect_open_voices")
+                  and_ :a, direct(VOICES_UNSETTLED)
+                  beq "voices_bit"
+                  mov :a, abs_y("effect_open_voices")
+                  call "voices_effect"
+                  mov :a, direct(VOICES_UNSETTLED)
+                  bne "voices_bit"
+                  bra "voices_word_done"
+                  label "voices_free_bit" # the same, in a word with asks of no group
+                  mov :a, direct(WORD_BITS)
+                  beq "voices_word_done"
+                  mov :y, :a
+                  dec :a
+                  and_ :a, direct(WORD_BITS)
+                  mov direct(WORD_BITS), :a
+                  mov :a, abs_y("player_low_bits")
+                  or_ :a, direct(WORD_FIRST)
+                  mov :y, :a
+                  mov :a, abs_y("player_effect_bits")
+                  and_ :a, direct(WORD_FREE)
+                  beq "voices_free_marked"
+                  mov :a, abs_y("player_effect_first_voices")
+                  bra "voices_free_opens"
+                  label "voices_free_marked"
+                  mov :a, abs_y("effect_open_voices")
+                  label "voices_free_opens"
+                  push :a
+                  and_ :a, direct(VOICES_UNSETTLED)
+                  pop :a
+                  beq "voices_free_bit"
+                  call "voices_effect"
+                  mov :a, direct(VOICES_UNSETTLED)
+                  bne "voices_free_bit"
+                  label "voices_word_done"
+                  ret
+                end
 
                 label "voices_written"
                 mov direct(VOICES_OPEN), imm(0)
@@ -2566,148 +2510,155 @@ module VBlank
                 mov direct(EFFECT_WALK), imm(1)
                 jmp "player_note_dsp"
 
-                # voices_effect, Y an effect and A the voices it can change, some of them in
-                # VOICES_UNSETTLED: what it does to the voices, as effect_frame does it. The song's
-                # parts are taken first where it does not outrank them, then VOICES_UNSETTLED is worked
-                # out again at its rank (voices_unsettled), and only where a voice it can change is
-                # still there is it looked at; and after, so the effects after it are weighed against
-                # the voices it took. Where none is left, nothing after can take a voice, and nothing
-                # more is looked at.
-                label "voices_effect"
-                mov direct(EFFECT_OPEN), :a
-                mov direct(EFFECT), :y
-                mov :a, abs_y("player_effect_places")
-                mov direct(RANK), :a
-                mov :a, direct(SONG_DONE) # the song's parts before the first effect not above it
-                bne "voices_effect_settled"
-                mov :a, direct(RANK)
-                cmp :a, direct(TUNE_PLACE)
-                beq "voices_song_first"
-                bcs "voices_effect_settled"
-                label "voices_song_first"
-                mov :a, direct(RANK)
-                push :a
-                mov direct(RANK), direct(TUNE_PLACE)
-                call "voices_song"
-                pop :a
-                mov direct(RANK), :a
-                mov direct(SONG_DONE), imm(1)
-                label "voices_effect_settled"
-                voices.times do |voice| # voices_unsettled: worked out again at this rank
-                  bbc direct_bit(VOICES_UNSETTLED, voice), "voices_unsettled_#{voice}"
+                unless word_bytes.zero? # what only a game with effects looks at
+                  # voices_effect, Y an effect and A the voices it can change, some of them in
+                  # VOICES_UNSETTLED: what it does to the voices, as effect_frame does it. The song's
+                  # parts are taken first where it does not outrank them, then VOICES_UNSETTLED is worked
+                  # out again at its rank (voices_unsettled), and only where a voice it can change is
+                  # still there is it looked at; and after, so the effects after it are weighed against
+                  # the voices it took. Where none is left, nothing after can take a voice, and nothing
+                  # more is looked at.
+                  label "voices_effect"
+                  mov direct(EFFECT_OPEN), :a
+                  mov direct(EFFECT), :y
+                  mov :a, abs_y("player_effect_places")
+                  mov direct(RANK), :a
+                  mov :a, direct(SONG_DONE) # the song's parts before the first effect not above it
+                  bne "voices_effect_settled"
                   mov :a, direct(RANK)
-                  cmp :a, direct(VOICE_HOLDERS + voice)
-                  bcs "voices_unsettled_#{voice}"
-                  clr1 direct_bit(VOICES_UNSETTLED, voice) # held above it
-                  label "voices_unsettled_#{voice}"
-                end
-                mov :a, direct(EFFECT_OPEN)
-                and_ :a, direct(VOICES_UNSETTLED)
-                bne "voices_effect_open"
-                ret
-                label "voices_effect_open"
-                call "voices_look"
-                voices.times do |voice| # and again below its rank: a voice it took is held above every effect after it
-                  bbc direct_bit(VOICES_UNSETTLED, voice), "voices_taken_#{voice}"
+                  cmp :a, direct(TUNE_PLACE)
+                  beq "voices_song_first"
+                  bcs "voices_effect_settled"
+                  label "voices_song_first"
                   mov :a, direct(RANK)
-                  cmp :a, direct(VOICE_HOLDERS + voice)
-                  beq "voices_taken_held_#{voice}"
-                  bcs "voices_taken_#{voice}"
-                  label "voices_taken_held_#{voice}"
-                  clr1 direct_bit(VOICES_UNSETTLED, voice)
-                  label "voices_taken_#{voice}"
+                  push :a
+                  mov direct(RANK), direct(TUNE_PLACE)
+                  call "voices_song"
+                  pop :a
+                  mov direct(RANK), :a
+                  mov direct(SONG_DONE), imm(1)
+                  label "voices_effect_settled"
+                  voices.times do |voice| # voices_unsettled: worked out again at this rank
+                    bbc direct_bit(VOICES_UNSETTLED, voice), "voices_unsettled_#{voice}"
+                    mov :a, direct(RANK)
+                    cmp :a, direct(VOICE_HOLDERS + voice)
+                    bcs "voices_unsettled_#{voice}"
+                    clr1 direct_bit(VOICES_UNSETTLED, voice) # held above it
+                    label "voices_unsettled_#{voice}"
+                  end
+                  mov :a, direct(EFFECT_OPEN)
+                  and_ :a, direct(VOICES_UNSETTLED)
+                  bne "voices_effect_open"
+                  ret
+                  label "voices_effect_open"
+                  call "voices_look"
+                  voices.times do |voice| # and again below its rank: a voice it took is held above every effect after it
+                    bbc direct_bit(VOICES_UNSETTLED, voice), "voices_taken_#{voice}"
+                    mov :a, direct(RANK)
+                    cmp :a, direct(VOICE_HOLDERS + voice)
+                    beq "voices_taken_held_#{voice}"
+                    bcs "voices_taken_#{voice}"
+                    label "voices_taken_held_#{voice}"
+                    clr1 direct_bit(VOICES_UNSETTLED, voice)
+                    label "voices_taken_#{voice}"
+                  end
+                  ret
+                  # voices_look, EFFECT an effect and RANK its rank place: its cut, its step or its end
+                  # taken on the voices.
+                  label "voices_look"
+                  mov :y, direct(EFFECT)
+                  mov :a, abs_y("effect_states")
+                  and_ :a, imm(STATE_STOPPING)
+                  beq "voices_effect_kept"
+                  call "voices_release" # cut off: nothing more unless asked again
+                  mov :y, direct(EFFECT)
+                  mov :a, abs_y("effect_states")
+                  and_ :a, imm(STATE_ASKED)
+                  bne "voices_effect_asked"
+                  ret
+                  label "voices_effect_kept"
+                  mov :a, abs_y("effect_states")
+                  and_ :a, imm(STATE_ASKED)
+                  bne "voices_effect_asked"
+                  mov :x, direct(WORD_AT) # asked of no group: its bit in asks_free
+                  mov :a, abs_y("player_effect_bits")
+                  and_ :a, abs_x("asks_free")
+                  bne "voices_effect_asked"
+                  mov :a, abs_y("effect_states")
+                  and_ :a, imm(STATE_RUNNING)
+                  beq "voices_effect_done"
+                  mov :a, abs_y("effect_left_low") # its next step due
+                  or_ :a, abs_y("effect_left_high")
+                  bne "voices_effect_done"
+                  mov :a, abs_y("effect_next_low")
+                  mov direct(SCRIPT_AT), :a
+                  mov :a, abs_y("effect_next_high")
+                  mov direct(SCRIPT_AT + 1), :a
+                  mov :y, imm(0)
+                  mov :a, direct_ind_y(SCRIPT_AT)
+                  cmp :a, imm(SCRIPT_END)
+                  bne "voices_step"
+                  jmp "voices_release" # its end
+                  label "voices_effect_asked"
+                  mov :a, abs_y("player_effect_scripts_low")
+                  mov direct(SCRIPT_AT), :a
+                  mov :a, abs_y("player_effect_scripts_high")
+                  mov direct(SCRIPT_AT + 1), :a
+                  # voices_step, SCRIPT_AT a step: each event taking its voice as the walk's will.
+                  label "voices_step"
+                  mov :y, imm(0)
+                  mov :a, direct_ind_y(SCRIPT_AT)
+                  beq "voices_effect_done"
+                  mov direct(EVENTS_LEFT), :a
+                  mov direct(SCRIPT_READ), imm(2) # past the count and the voices
+                  label "voices_step_event"
+                  mov :y, direct(SCRIPT_READ)
+                  mov :a, direct_ind_y(SCRIPT_AT)
+                  and_ :a, imm(EVENT_SOUNDS)
+                  mov direct(SOUNDS), :a
+                  inc :y
+                  mov :a, direct_ind_y(SCRIPT_AT)
+                  mov :x, :a
+                  call "voices_claim"
+                  bcs "voices_step_next"
+                  mov :y, direct(EFFECT) # an event of its step takes its voice: the walk plays the step's events
+                  mov :a, imm(1)
+                  mov abs_y("effect_keyed"), :a
+                  mov :a, imm(0)
+                  mov direct_x(VOICE_FROM), :a
+                  mov :a, direct(SCRIPT_READ)
+                  clrc
+                  adc :a, direct(SCRIPT_AT)
+                  mov direct_x(VOICE_LOW), :a
+                  mov :a, imm(0)
+                  adc :a, direct(SCRIPT_AT + 1)
+                  mov direct_x(VOICE_HIGH), :a
+                  label "voices_step_next"
+                  mov :a, direct(SCRIPT_READ)
+                  clrc
+                  adc :a, imm(EVENT_BYTES)
+                  mov direct(SCRIPT_READ), :a
+                  dec direct(EVENTS_LEFT)
+                  bne "voices_step_event"
+                  label "voices_effect_done"
+                  ret
                 end
-                ret
-                # voices_look, EFFECT an effect and RANK its rank place: its cut, its step or its end
-                # taken on the voices.
-                label "voices_look"
-                mov :y, direct(EFFECT)
-                mov :a, abs_y("effect_states")
-                and_ :a, imm(STATE_STOPPING)
-                beq "voices_effect_kept"
-                call "voices_release" # cut off: nothing more unless asked again
-                mov :y, direct(EFFECT)
-                mov :a, abs_y("effect_states")
-                and_ :a, imm(STATE_ASKED)
-                bne "voices_effect_asked"
-                ret
-                label "voices_effect_kept"
-                mov :a, abs_y("effect_states")
-                and_ :a, imm(STATE_ASKED)
-                bne "voices_effect_asked"
-                mov :x, direct(WORD_AT) # asked of no group: its bit in asks_free
-                mov :a, abs_y("player_effect_bits")
-                and_ :a, abs_x("asks_free")
-                bne "voices_effect_asked"
-                mov :a, abs_y("effect_states")
-                and_ :a, imm(STATE_RUNNING)
-                beq "voices_effect_done"
-                mov :a, abs_y("effect_left_low") # its next step due
-                or_ :a, abs_y("effect_left_high")
-                bne "voices_effect_done"
-                mov :a, abs_y("effect_next_low")
-                mov direct(SCRIPT_AT), :a
-                mov :a, abs_y("effect_next_high")
-                mov direct(SCRIPT_AT + 1), :a
-                mov :y, imm(0)
-                mov :a, direct_ind_y(SCRIPT_AT)
-                cmp :a, imm(SCRIPT_END)
-                bne "voices_step"
-                jmp "voices_release" # its end
-                label "voices_effect_asked"
-                mov :a, abs_y("player_effect_scripts_low")
-                mov direct(SCRIPT_AT), :a
-                mov :a, abs_y("player_effect_scripts_high")
-                mov direct(SCRIPT_AT + 1), :a
-                # voices_step, SCRIPT_AT a step: each event taking its voice as the walk's will.
-                label "voices_step"
-                mov :y, imm(0)
-                mov :a, direct_ind_y(SCRIPT_AT)
-                beq "voices_effect_done"
-                mov direct(EVENTS_LEFT), :a
-                mov direct(SCRIPT_READ), imm(2) # past the count and the voices
-                label "voices_step_event"
-                mov :y, direct(SCRIPT_READ)
-                mov :a, direct_ind_y(SCRIPT_AT)
-                and_ :a, imm(EVENT_SOUNDS)
-                mov direct(SOUNDS), :a
-                inc :y
-                mov :a, direct_ind_y(SCRIPT_AT)
-                mov :x, :a
-                call "voices_claim"
-                bcs "voices_step_next"
-                mov :y, direct(EFFECT) # an event of its step takes its voice: the walk plays the step's events
-                mov :a, imm(1)
-                mov abs_y("effect_keyed"), :a
-                mov :a, imm(0)
-                mov direct_x(VOICE_FROM), :a
-                mov :a, direct(SCRIPT_READ)
-                clrc
-                adc :a, direct(SCRIPT_AT)
-                mov direct_x(VOICE_LOW), :a
-                mov :a, imm(0)
-                adc :a, direct(SCRIPT_AT + 1)
-                mov direct_x(VOICE_HIGH), :a
-                label "voices_step_next"
-                mov :a, direct(SCRIPT_READ)
-                clrc
-                adc :a, imm(EVENT_BYTES)
-                mov direct(SCRIPT_READ), :a
-                dec direct(EVENTS_LEFT)
-                bne "voices_step_event"
-                label "voices_effect_done"
-                ret
 
                 # voices_song, RANK the song's rank place: each song part due (voices_songs) taking its
-                # voice.
+                # voice, in the parts' order as the walk takes them, so the voice keyed last
+                # (LAST_KEYED) is the walk's last.
                 label "voices_song"
-                voices.times do |voice|
-                  mov :a, direct(SONG_DUE + voice)
-                  beq "voices_song_none_#{voice}"
-                  mov :x, imm(voice)
+                SONG_PARTS.times do |part|
+                  mov :a, imm(part)
+                  cmp :a, direct(PART_COUNT)
+                  bcs "voices_song_done"
+                  mov :x, direct(PARTS + (part * PART_BYTES) + VOICE)
+                  mov :a, direct_x(SONG_DUE)
+                  beq "voices_song_none_#{part}"
                   call "voices_song_part"
-                  label "voices_song_none_#{voice}"
+                  label "voices_song_none_#{part}"
                 end
+                label "voices_song_done"
                 ret
                 label "voices_song_part"
                 push :a
@@ -2725,18 +2676,20 @@ module VBlank
                 label "voices_song_lost"
                 ret
 
-                # voices_release, RANK an effect's rank place: every voice it holds let go.
-                label "voices_release"
-                voices.times do |voice|
-                  mov :a, direct(VOICE_HOLDERS + voice)
-                  cmp :a, direct(RANK)
-                  bne "voices_release_#{voice}"
-                  mov direct(VOICE_HOLDERS + voice), imm(0)
-                  mov direct(VOICE_DOES + voice), imm(VOICE_OFF)
-                  mov direct(VOICE_FROM + voice), imm(0)
-                  label "voices_release_#{voice}"
+                unless word_bytes.zero? # what only a game with effects looks at
+                  # voices_release, RANK an effect's rank place: every voice it holds let go.
+                  label "voices_release"
+                  voices.times do |voice|
+                    mov :a, direct(VOICE_HOLDERS + voice)
+                    cmp :a, direct(RANK)
+                    bne "voices_release_#{voice}"
+                    mov direct(VOICE_HOLDERS + voice), imm(0)
+                    mov direct(VOICE_DOES + voice), imm(VOICE_OFF)
+                    mov direct(VOICE_FROM + voice), imm(0)
+                    label "voices_release_#{voice}"
+                  end
+                  ret
                 end
-                ret
 
                 # voices_claim, X a voice, RANK a rank place and SOUNDS whether the event sounds: as
                 # player_claim decides it, on VOICE_HOLDERS. The carry set where a holder of higher
@@ -3008,8 +2961,6 @@ module VBlank
                 "player_effect_groups" => effects.map(&:group), "player_effect_priorities" => effects.map { |effect| effect.priority + 1 },
                 "player_effect_part_counts" => effects.map { |effect| effect.channels.size },
                 "player_effect_ranks" => effects.sort_by(&:declared).map { |effect| effects.index(effect) },
-                "player_song_places" => plan.song_places,
-                "player_part_places" => (0...SONG_PARTS).map { |part| PARTS + (part * PART_BYTES) },
                 "player_effect_scripts_low" => scripts.map { |at| at & 0xFF }, "player_effect_scripts_high" => scripts.map { |at| at >> 8 },
                 "player_effect_started_next_low" => started.map { |_, at| at & 0xFF },
                 "player_effect_started_next_high" => started.map { |_, at| at >> 8 },
@@ -3050,6 +3001,15 @@ module VBlank
               end
             end
 
+            # The tables the song's walk reads, in a game with effects or without: each song's rank
+            # place (EffectPlan#song_places), and the song parts' places, for the walk of the held notes.
+            def emit_song_tables(spc, plan)
+              spc.label("player_song_places")
+              spc.data_bytes(plan.song_places)
+              spc.label("player_part_places")
+              spc.data_bytes((0...SONG_PARTS).map { |part| PARTS + (part * PART_BYTES) })
+            end
+
             # The wobbles' state, a byte for each voice in each (WOBBLE_FIELDS).
             WOBBLE_FIELDS = %w[on swung wait left rising steps speed above below raised_low raised_high lowered_low lowered_high].freeze
 
@@ -3067,7 +3027,7 @@ module VBlank
             #   logged (WOBBLED) where they change.
             #
             # The state is kept in the program, beside its code (WOBBLE_FIELDS), past the direct page.
-            def emit_wobbles(spc, wobbles_at, plan)
+            def emit_wobbles(spc, wobbles_at)
               compact = CompactSongs
               spc.instance_eval do
                 label "player_wobble_start"
@@ -3117,11 +3077,10 @@ module VBlank
                 beq "player_wobbles_next"
                 mov :a, direct(HELD)
                 beq "player_wobbles_moves"
-                if plan # an effect's voice moves under a held tune
-                  mov :a, abs_x("player_voice_bits")
-                  and_ :a, direct(EFFECT_VOICES)
-                  bne "player_wobbles_moves"
-                end
+                # An effect's voice moves under a held tune.
+                mov :a, abs_x("player_voice_bits")
+                and_ :a, direct(EFFECT_VOICES)
+                bne "player_wobbles_moves"
                 bra "player_wobbles_next"
                 label "player_wobbles_moves"
                 mov :a, abs_x("wobble_wait")
@@ -3197,13 +3156,13 @@ module VBlank
 
             # In the wake's silencing of a song, every voice an effect does not hold stepping no more
             # (Reference::Player#silence_song). Y is lost.
-            def emit_voices_stopped(spc, plan)
+            def emit_voices_stopped(spc)
               spc.instance_eval do
                 (0...DSPWrites::CHANNEL_VOICES.size).each do |voice|
-                  bbs direct_bit(EFFECT_VOICES, voice), "frame_voice_kept_#{voice}" if plan
+                  bbs direct_bit(EFFECT_VOICES, voice), "frame_voice_kept_#{voice}"
                   mov :y, imm(voice)
                   call "player_voice_stop"
-                  label "frame_voice_kept_#{voice}" if plan
+                  label "frame_voice_kept_#{voice}"
                 end
               end
             end
@@ -3218,7 +3177,7 @@ module VBlank
             # - player_voice_stop, Y a voice: neither moves it any more. X is kept.
             # - player_voice_steps, at the end of every wake: every voice's wobble, then every
             #   voice's shape, in the voices' order.
-            def emit_voice_steps(spc, wobbles_at, shapes_at, plan)
+            def emit_voice_steps(spc, wobbles_at, shapes_at)
               raise ArgumentError, "the wobble and shape tables are not a byte apart a row alike" unless
                 CompactSongs::WOBBLE_BYTES == CompactSongs::SHAPE_BYTES
 
@@ -3247,8 +3206,8 @@ module VBlank
                 call "player_shapes" if shapes_at
                 ret
               end
-              emit_wobbles(spc, wobbles_at, plan) if wobbles_at
-              emit_shapes(spc, shapes_at, plan) if shapes_at
+              emit_wobbles(spc, wobbles_at) if wobbles_at
+              emit_shapes(spc, shapes_at) if shapes_at
             end
 
             # A square note's shapes, in a game whose notes step them (CompactSongs, "Wobbles"), as
@@ -3265,7 +3224,7 @@ module VBlank
             # The state is kept in the program beside its code: whether each voice steps, whether its
             # note is past its first frame, its frame of four, and the source and shape's number of each
             # of the four frames, by the frame and then the voice.
-            def emit_shapes(spc, shapes_at, plan)
+            def emit_shapes(spc, shapes_at)
               voices = DSPWrites::CHANNEL_VOICES.size
               frames = VBlank::Audio::Duty::FRAMES
               spc.instance_eval do
@@ -3311,11 +3270,10 @@ module VBlank
                 beq "player_shapes_next"
                 mov :a, direct(HELD)
                 beq "player_shapes_moves"
-                if plan # an effect's voice moves under a held tune
-                  mov :a, abs_x("player_voice_bits")
-                  and_ :a, direct(EFFECT_VOICES)
-                  bne "player_shapes_moves"
-                end
+                # An effect's voice moves under a held tune.
+                mov :a, abs_x("player_voice_bits")
+                and_ :a, direct(EFFECT_VOICES)
+                bne "player_shapes_moves"
                 bra "player_shapes_next"
                 label "player_shapes_moves"
                 mov :a, abs_x("shape_frame") # Y this frame's place, BITS the frame before's
