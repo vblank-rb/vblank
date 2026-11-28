@@ -243,6 +243,15 @@ module VBlank
               asm.cp_a(2)
               asm.ret(:nz)
               asm.jump("rt_read_int32") # above the ceiling: the ceiling
+              # A clamp with a floor alone (Lowering#held_by_routine): held at the floor (HL). One with a
+              # ceiling alone, at HL, starts at rt_clamp32_ceiling.
+              asm.label("rt_clamp32_floor_only")
+              asm.push(:hl)
+              asm.call("rt_cmp32")
+              asm.pop(:hl)
+              asm.cp_a(1)
+              asm.ret(:nz)
+              asm.jump("rt_read_int32") # below the floor: the floor
             end
 
             # BCDE, already found outside the floor (HL) and the ceiling (HL+4), both from nought to

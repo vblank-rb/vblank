@@ -2320,13 +2320,19 @@ module VBlank
             @asm.label(done)
           end
 
+          # The ends of +node+, a clamp, that are tested, each given as [end, what it is given]: an end
+          # that is the farthest a whole number reaches is not (ClampEnds).
+          def clamped_ends(node, floor, ceiling)
+            [(floor if ClampEnds.floor_tested?(node.min)), (ceiling if ClampEnds.ceiling_tested?(node.max))].compact
+          end
+
           # Reference#clamp_value: held at the floor, then at the ceiling.
           def value_of_clamped(node)
             value(node.operand)
             most = folded(node.max)
             return emit_hold_from_nought_to(most) if folded(node.min)&.zero? && most && !most.negative?
 
-            [[node.min, :ge], [node.max, :le]].each do |bound, stays|
+            clamped_ends(node, [node.min, :ge], [node.max, :le]).each do |bound, stays|
               right = operand_of(bound)
               unless right
                 @asm.move(:l, @asm.d(0), @asm.pre(M68000::SP))

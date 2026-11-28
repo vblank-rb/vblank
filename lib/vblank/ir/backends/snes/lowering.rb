@@ -4407,7 +4407,8 @@ module VBlank
           # Reference#clamp_value: held at the floor, then at the ceiling.
           def value_of_clamped(node)
             value(node.operand)
-            [[node.min, :<], [node.max, :>]].each do |bound, op|
+            ends = [([node.min, :<] if ClampEnds.floor_tested?(node.min)), ([node.max, :>] if ClampEnds.ceiling_tested?(node.max))]
+            ends.compact.each do |bound, op|
               halves = halves_in_place(bound)
               unless halves
                 # The bound worked out with the number so far kept on the stack, then into R1.

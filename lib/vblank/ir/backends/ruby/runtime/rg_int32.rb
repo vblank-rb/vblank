@@ -35,6 +35,10 @@ def rg_clamp(a, min, max)
   floored > max ? max : floored
 end
 
+# A clamp with one end, the other the farthest a number reaches: one compare.
+def rg_at_least(a, min) = a < min ? min : a
+def rg_at_most(a, max) = a > max ? max : a
+
 # Dividing by nought gives what the console's divide routine gives: 1 or -1 following the
 # numerator's sign. Ruby's / rounds down, and the game's rounds toward nought, so the sizes are
 # divided and the sign put back. The lowest number divided by -1 wraps back to itself.

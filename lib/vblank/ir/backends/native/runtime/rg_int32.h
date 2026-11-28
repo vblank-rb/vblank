@@ -67,6 +67,10 @@ static inline int32_t rg_clamp(int32_t a, int32_t min, int32_t max) {
   return floored > max ? max : floored;
 }
 
+/* A clamp with one end, the other the farthest a number reaches: one compare. */
+static inline int32_t rg_at_least(int32_t a, int32_t min) { return a < min ? min : a; }
+static inline int32_t rg_at_most(int32_t a, int32_t max) { return a > max ? max : a; }
+
 /* --- division ---
  *
  * Dividing by zero has no answer, and a game that does it has a fault in it. What it gets is

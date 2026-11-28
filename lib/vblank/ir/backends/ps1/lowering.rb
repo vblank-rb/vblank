@@ -1778,7 +1778,8 @@ module VBlank
             return if emit_clamp_from_nought(node)
 
             emit_value(node.operand)
-            [[node.min, :floor], [node.max, :ceiling]].each do |bound, side|
+            ends = [([node.min, :floor] if ClampEnds.floor_tested?(node.min)), ([node.max, :ceiling] if ClampEnds.ceiling_tested?(node.max))]
+            ends.compact.each do |bound, side|
               if simple?(bound)
                 emit_load_simple(bound, :v1)
               else
