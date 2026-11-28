@@ -653,13 +653,13 @@ module VBlank
             logged_row(what, row)[2]
           end
 
-          # The vibrato, shape and fade of a note the sound program logged as +what+ and +row+
-          # (CompactSongs, "Wobbles" and "Fades"), as IR::Tunes.voice_entry takes them: none for a rest.
+          # The vibrato, shape, fade and slide of a note the sound program logged as +what+ and +row+
+          # (CompactSongs, "Wobbles", "Fades" and "Slides"), as IR::Tunes.voice_entry takes them: none for a rest.
           def logged_says(what, row)
             return {} unless (what & Runtime::SoundProgram::RESTED).zero?
 
-            _, _, _, vibrato, _, duty, fade = logged_row(what, row)
-            { vibrato: vibrato, duty: duty, fade: fade }
+            _, _, _, vibrato, _, duty, fade, slide = logged_row(what, row)
+            { vibrato: vibrato, duty: duty, fade: fade, slide: slide }
           end
 
           # The pitch table's row a note the sound program logged as +what+ and +row+ names.

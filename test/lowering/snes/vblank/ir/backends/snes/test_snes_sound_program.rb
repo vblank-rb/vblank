@@ -322,6 +322,24 @@ class TestSNESSoundProgram < Minitest::Test
     assert_includes fades.map(&:direction), :down, "a note fades"
   end
 
+  # Square notes that slide their pitch (Audio::PitchSlide), which the interpreter logs nothing of
+  # as they move: a lead whose notes slide down, hold, rest, zap up off the top and climb slowly, a
+  # bass that holds, and an effect taking the lead's voice. The log and every register the slide
+  # does not move are the interpreter's after every pass; the lead's voice is written a new pitch
+  # on the frames its slides move it, as DSPWrites.slide_step works them out, many more than its
+  # ten or so notes start on, and the zap goes silent.
+  def test_notes_sliding_agree_with_the_interpreter
+    program = sliding_band.program(console: :snes)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+
+    SNES::CheckedRun.new.run(program, frames: 150)
+
+    pitches = register_writes(program, frames: 150, register: SNES::DSPWrites::PITCH_HIGH)
+    assert_operator pitches.size, :>=, 30, "the lead's pitch moves on many more frames than its notes start on"
+    gains = register_writes(program, frames: 150, register: SNES::DSPWrites::GAIN)
+    assert_includes gains.values, 0, "the zap runs off the top and goes silent"
+  end
+
   # A note wobbling through a pass of about 30 frames: it moves on the frames the interpreter's
   # wobble moves it, a wake at each blank inside the pass.
   def test_a_note_wobbles_on_through_a_pass_thirty_frames_long
@@ -477,6 +495,40 @@ class TestSNESSoundProgram < Minitest::Test
         pass += 1
         play_song :band
         sfx.play :pluck if pass == 20 || pass == 70
+      end
+    end
+  end
+
+  # #test_notes_sliding_agree_with_the_interpreter's game: a lead sliding down slowly, a note that
+  # holds, a rest, a zap up that runs off the top and a slow climb, a bass that holds, and :dive,
+  # an effect on the lead's voice, asked on pass 70.
+  def sliding_band
+    score = VBlank::Audio::Score
+    dive = score.new(tempo: 150, parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :A5, slide_down: :fast)])], length: 20)
+    VBlank.game("SLIDES", consoles: %i[gba snes]) do
+      enable_sound
+      song :band do
+        tempo 150
+        voice :lead do |v|
+          v.slide_down :slow
+          v.note :C5, :quarter
+          v.note :E5, :eighth, slide_down: :none
+          v.rest :eighth
+          v.note :G5, :eighth, slide_up: :fast
+          v.note :C5, :quarter, slide_up: :slow
+          v.note :G4, :eighth, slide_down: :medium
+        end
+        voice :bass do |v|
+          v.note :A3, :half
+          v.note :E3, :half
+        end
+      end
+      sfx = sound_effects :sfx, { dive: dive }
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        play_song :band
+        sfx.play :dive if pass == 70
       end
     end
   end
