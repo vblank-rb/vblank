@@ -67,7 +67,7 @@ module VBlank
           # page, their ranks' places in a byte, and each effect's parts in its work place.
           def fits?
             program = Runtime::SoundProgram
-            @effects.size <= program::MOST_EFFECTS && @group_count <= program::GROUPS && @rank_count <= 0x100 &&
+            @effects.size <= program::MOST_EFFECTS && @group_count <= program::MOST_GROUPS && @rank_count <= 0x100 &&
               @most_parts <= program::SONG_PARTS
           end
         end
