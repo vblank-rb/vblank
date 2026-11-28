@@ -149,18 +149,22 @@ module VBlank
             words = (plan.effects.size + 7) / 8
             groups = effect_songs.filter_map(&:group).uniq.size
             tunes = songs.reject { |song| effect_names.include?(song.name) }
-            @slides = songs.any? { |song| song.voices.any? { |part| part.events.any? { |event| VBlank::Audio::PitchSlide.moves?(IR::Tunes.said_slide(part, event)) } } }
-            steps = @slides || songs.any? { |song| song.voices.any? { |part| part.events.any? { |event| stepping_event?(part, event) } } }
+            slides = CompactSongs.first_squares_slide?(songs)
+            fades = CompactSongs.squares_fade?(songs)
+            steps = slides || songs.any? { |song| song.voices.any? { |part| part.events.any? { |event| stepping_event?(part, event) } } }
             song_parts = tunes.map { |song| song.voices.size }.max || 0
             voices = voices_played(songs)
             effect_voices = voices_played(effect_songs)
             free_words = plan.effects.each_with_index.select { |effect, _| effect.group.zero? }.map { |_, number| number / 8 }.uniq.size
-            tune_places = songs.each_index.reject { |number| effect_names.include?(songs[number].name) }.map { |number| plan.song_places[number] }
-            @key_on_parts = key_on_parts_for(plan.effects.zip(effect_songs), tunes.zip(tune_places), [words, free_words], groups, [song_parts, levels, steps],
-                                             voices, effect_voices)
-            @key_on_parts[-1] += fade_write_cycles(songs) if fades?(songs)
-            @wake_parts = [key_on, song_parts.zero? ? 0 : SWITCH_LOGGED, walk_cycles(effect_songs, voices, effect_voices) + SONG + (song_parts * SONG_PART),
-                           (steps ? STEPS : 0) + (@slides ? SLIDE_STEP : 0), READ_AHEAD + (song_parts * READ_AHEAD_PART) + (fades?(songs) ? square_parts(tunes) * READ_AHEAD_FADE : 0)]
+            tune_places = songs.each_index.reject { |number| effect_names.include?(songs[number].name) }
+                               .map { |number| plan.song_places[number] }
+            @key_on_parts = key_on_parts_for(plan.effects.zip(effect_songs), tunes.zip(tune_places), [words, free_words], groups,
+                                             [song_parts, levels, steps, slides], voices, effect_voices)
+            @key_on_parts[-1] += fade_write_cycles(songs) if fades
+            walk = walk_cycles(effect_songs, voices, effect_voices) + SONG + (song_parts * SONG_PART)
+            stepped = (steps ? STEPS : 0) + (slides ? SLIDE_STEP : 0)
+            read_ahead = READ_AHEAD + (song_parts * READ_AHEAD_PART) + (fades ? square_parts(tunes) * READ_AHEAD_FADE : 0)
+            @wake_parts = [key_on, song_parts.zero? ? 0 : SWITCH_LOGGED, walk, stepped, read_ahead]
           end
 
           # The dearest wake's cycles, in the order the wake comes to them: the key-on's (to every
@@ -206,7 +210,7 @@ module VBlank
           # +effects+ are [EffectPlan::Effect, its song] pairs in rank order, +tunes+ [a song, its
           # rank place] for each song the game can play, +voices+ those the game plays on, and
           # +effect_voices+ those its effects play on.
-          def key_on_parts_for(effects, tunes, (words, free_words), groups, (song_parts, levels, steps), voices, effect_voices)
+          def key_on_parts_for(effects, tunes, (words, free_words), groups, (song_parts, levels, steps, slides), voices, effect_voices)
             effect_songs = effects.map(&:last)
             song_write = KEY_WRITE_SONG + (levels ? KEY_WRITE_LEVEL : 0)
             # A word looked through one by one weighs an effect of it, and an effect is weighed only
@@ -215,7 +219,7 @@ module VBlank
             looked = (tunes.empty? ? [[nil, 0]] : tunes).map { |song, place| walk_looks(effects, song, place) }.max
             [KEY_MARK + (words * KEY_TURN),
              KEY_DECIDE + (words * KEY_DECIDE_WORD) + (free_words * KEY_FREE_WORD) + (groups * (KEY_DECIDE_GROUP + KEY_CUT)),
-             switch_cycles(song_parts, levels, steps),
+             switch_cycles(song_parts, levels, steps, slides),
              KEY_VOICES,
              KEY_LOOKS + (words * KEY_SCAN_WORD) + (passed * KEY_PASS) + looked,
              KEY_WRITES + (effect_voices * [KEY_WRITE, song_write].max) + ((voices - effect_voices) * song_write)]
@@ -323,12 +327,12 @@ module VBlank
           # work, so it is part of the key-on's wait wherever the game has a song to switch to.
           # +song_parts+ is the most parts a song has, and +steps+ whether any note wobbles, steps
           # its shape or slides, which the switch stops on every voice, looking for the slide's
-          # voice too where a note slides.
-          def switch_cycles(song_parts, levels, steps)
+          # voice too where a note slides (+slides+).
+          def switch_cycles(song_parts, levels, steps, slides)
             return 0 if song_parts.zero?
 
-            KEY_SWITCH + (song_parts * (KEY_SWITCH_PART + (levels ? KEY_SWITCH_LEVEL : 0))) + (steps ? KEY_SWITCH_STEPS : 0) +
-              (@slides ? KEY_SWITCH_SLIDE : 0)
+            parts = song_parts * (KEY_SWITCH_PART + (levels ? KEY_SWITCH_LEVEL : 0))
+            KEY_SWITCH + parts + (steps ? KEY_SWITCH_STEPS : 0) + (slides ? KEY_SWITCH_SLIDE : 0)
           end
 
           # The voices +song+'s parts play on, by number (Reference::Player#console_channel): its
@@ -346,10 +350,6 @@ module VBlank
             squares = kinds.map { |parts| parts.count(:square) }.max || 0
             [squares, 2].min + (kinds.flatten.include?(:wave) ? 1 : 0) + (kinds.flatten.include?(:noise) ? 1 : 0)
           end
-
-          # Whether a square note of +songs+ fades out or swells in (CompactSongs, "Fades"), so every
-          # square or wave note looks at its envelope as it is written, and a square part's stream says it.
-          def fades?(songs) = songs.any? { |song| song.voices.any? { |part| IR::Tunes.part_kind(part) == :square && CompactSongs.square_fades?(part) } }
 
           # What looking at a note's envelope adds to the voices written (KEY_WRITE_FADE): a swell on
           # each square voice +songs+ play on, and the look on the wave voice.

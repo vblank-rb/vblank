@@ -340,12 +340,30 @@ module VBlank
 
           # Whether a square part has a note that fades out or swells in (### Fades, above), so the
           # program writes a square note's envelope from its part.
-          def fades? = @songs.any? { |song| song.voices.any? { |part| IR::Tunes.part_kind(part) == :square && CompactSongs.square_fades?(part) } }
+          def fades? = CompactSongs.squares_fade?(@songs)
 
-          # +sound+, an event's EventSound of +part+, with its slide's steps where it slides, for a note
-          # that +lasts+ that many frames before its part's next event (### Slides, above).
-          def self.sliding(sound, part, lasts)
-            return sound unless sound.pitch && VBlank::Audio::PitchSlide.moves?(sound.slide)
+          # Whether a square part of +songs+ has a note that fades out or swells in (#fades?).
+          def self.squares_fade?(songs)
+            songs.any? { |song| song.voices.any? { |part| IR::Tunes.part_kind(part) == :square && square_fades?(part) } }
+          end
+
+          # Whether a note of +songs+' first square parts slides (### Slides, above), so the slide
+          # table is laid out (#slides?).
+          def self.first_squares_slide?(songs)
+            songs.any? do |song|
+              part = song.voices.find { |voice| IR::Tunes.part_kind(voice) == :square }
+              part&.events&.any? { |event| event[1].positive? && VBlank::Audio::PitchSlide.moves?(IR::Tunes.said_slide(part, event)) }
+            end
+          end
+
+          # The first square part's channel, the one voice that slides (### Slides, above).
+          SLIDING_CHANNEL = 1
+
+          # +sound+, an event's EventSound of +part+ on +channel+, with its slide's steps where it
+          # slides, for a note that +lasts+ that many frames before its part's next event (### Slides,
+          # above). A note on any other channel than SLIDING_CHANNEL keeps its slide for the log alone.
+          def self.with_slide_steps(sound, part, lasts, channel)
+            return sound unless channel == SLIDING_CHANNEL && sound.pitch && VBlank::Audio::PitchSlide.moves?(sound.slide)
 
             shape = sound.duty&.steps? ? nil : sound.duty&.at(0) || part.duty
             sound.with(steps: slide_steps(sound.frequency, sound.slide, [lasts, 1].max, shape))
@@ -361,12 +379,12 @@ module VBlank
             count = DSPWrites.slide_count(frequency)
             ticks = ->(frame) { (frame * IR::Tunes::COUNTED_A_FRAME) >> 7 }
             counts = slide.counts_from(count, ticks.call(frames) / slide.every)
-            steps = [slide_step(counts.first.nil? ? counts.shift(1) : [], count, frequency, shape)]
+            steps = [slide_step_entry(counts.first.nil? ? counts.shift(1) : [], count, frequency, shape)]
             (1...frames).each do |frame|
               break if counts.empty? || steps.last == SLIDE_OFF
 
               taken = counts.shift((ticks.call(frame) / slide.every) - (ticks.call(frame - 1) / slide.every))
-              steps << slide_step(taken, count, frequency, shape)
+              steps << slide_step_entry(taken, count, frequency, shape)
               count = taken.compact.last || count
             end
             steps
@@ -374,11 +392,11 @@ module VBlank
 
           # A frame of a slide: SLIDE_STILL where it takes no count, SLIDE_OFF where it runs off the
           # top, or [pitch, source] (source nil where unchanged) for the last count it takes.
-          def self.slide_step(taken, was, from, shape)
+          def self.slide_step_entry(taken, was, from, shape)
             return SLIDE_STILL if taken.empty?
             return SLIDE_OFF if taken.include?(nil)
 
-            writes = DSPWrites.slide_step(1, taken.last, was, shape, from: from).to_h
+            writes = DSPWrites.slide_step(SLIDING_CHANNEL, taken.last, was, shape, from: from).to_h
             [writes.fetch(DSPWrites::PITCH_LOW) | (writes.fetch(DSPWrites::PITCH_HIGH) << 8), writes[DSPWrites::SOURCE]]
           end
 
@@ -595,7 +613,7 @@ module VBlank
               level = envelope = 0
               part.events.each_with_index do |event, at|
                 lasts = (part.events[at + 1]&.first || ends) - event.first
-                sound = CompactSongs.sliding(@sound_of.call(part, event), part, lasts)
+                sound = CompactSongs.with_slide_steps(@sound_of.call(part, event), part, lasts, channels.fetch(index))
                 level = sound.level || level
                 envelope = sound.envelope || envelope
                 frame = event.first
@@ -662,7 +680,7 @@ module VBlank
                 last = last.with(envelope: :unknown) if IR::Tunes.part_kind(part) == :square && CompactSongs.square_fades?(part)
               end
               lasts = (following&.first || loop_time || total) - time
-              written, last = event_bytes(part, event, last, lasts)
+              written, last = event_bytes(part, event, last, lasts, channel)
               bytes.concat(written)
               if following
                 bytes.concat(wait(following.first - time))
@@ -687,8 +705,8 @@ module VBlank
           end
 
           # An event's bytes, and the LastSet after it, for an event that +lasts+ that many frames.
-          def event_bytes(part, event, last, lasts)
-            sound = CompactSongs.sliding(@sound_of.call(part, event), part, lasts)
+          def event_bytes(part, event, last, lasts, channel)
+            sound = CompactSongs.with_slide_steps(@sound_of.call(part, event), part, lasts, channel)
             bytes = []
             if sound.envelope && sound.envelope != last.envelope
               bytes.push(ENVELOPE, sound.envelope)
