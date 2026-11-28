@@ -188,6 +188,10 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_equal 3, words.size, "four words of asks"
     words.each { |took| assert_operator took, :<=, free_word, "a word of asks of no group, in cycles" }
     assert_operator decide_cycles(wake), :<=, cost::KEY_DECIDE + (4 * free_word), "the asks decided, in cycles"
+    # The deciding begun and ended, each word aside: the last word as dear as the others, as its
+    # span runs on to the deciding's end.
+    every_word = words.sum + words.max
+    assert_operator decide_cycles(wake) - every_word, :<=, cost::KEY_DECIDE, "the deciding begun and ended, every word aside, in cycles"
 
     own = (0...8).to_h { |n| [:"g#{n}", one(:E5, group: :"grp#{n}", priority: 1, length: 30)] }
     in_word = cost::KEY_DECIDE_GROUP + cost::KEY_CUT_IN_WORD
@@ -226,6 +230,16 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_operator started.last, :<=, cost::WALK + cost::START + cost::EVENT + cost::HEARD, "the start heard, in cycles"
     assert_operator walks.min_by(&:sum).max, :<=, cost::WALK, "an effect walked by, its frames counted off, in cycles"
 
+    # Effects whose end, or next note, is on their second frame: each start marks it due for the
+    # next wake (START_DUE), and the one heard pays its note on top (EVENT and HEARD).
+    two = Score.new(tempo: 150, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C5), Score::Note.new(at: 1, key: :E5)])])
+    { "of one frame" => one(:C5, length: 1), "of two notes a frame apart" => two }.each do |named, effect|
+      due = (0...32).to_h { |n| [:"e#{n}", effect] }
+      started = walk_spans(asking(due, due.keys, every: 6)).max_by(&:sum).sort
+      assert_operator started[-2], :<=, cost::WALK + cost::START_DUE, "an effect #{named} started, due at the next wake, in cycles"
+      assert_operator started.last - started[-2], :<=, cost::EVENT + cost::HEARD, "an effect #{named}: the start heard, in cycles more"
+    end
+
     own = (0...8).to_h { |n| [:"g#{n}", one(:E5, group: :"grp#{n}", priority: 1, length: 30)] }
     cut = walk_spans(game_over_two_squares(own, every: 12)).max_by(&:sum).sort
     assert_operator cut[-2], :<=, cost::WALK + cost::START + cost::ENDED, "an effect cut off and started again, in cycles"
@@ -233,19 +247,24 @@ class TestSNESSoundProgramCost < Minitest::Test
                     "the one heard and the voice let go of, in cycles"
   end
 
-  # The whole wake at the bound's edge: thirty-four one-note effects asked at once fit a frame,
-  # with the song switched on the same wake, and thirty-five do not. The thirty-four, played as
-  # built, keep every wake inside its frame (a checked run fails on one that is not,
-  # CheckedRun#late_moments_difference) and every key-on within its budget.
+  # The whole wake at the bound's edge, for one-note effects asked at once: of a long note, under a
+  # song switched on the same wake, thirty-four fit a frame and thirty-five do not; of a note one
+  # frame long, with no song, whose starts each mark the effect due for the next wake (START_DUE),
+  # twenty-seven fit and twenty-eight do not, and thirty-six and forty, whose wakes bsnes ends late,
+  # are refused. Each edge, played as built, keeps every wake inside its frame (a checked run fails
+  # on one that is not, CheckedRun#late_moments_difference) and every key-on within its budget.
   def test_the_effects_bound_refuses_one_effect_past_its_edge
-    game = ->(count) { game_over_two_squares(staggered(count, [nil], again: false), every: 80, second: false) }
-    edge = ->(count) { SNES::EffectWakeCost.from_program(game.call(count).program(console: :snes)) }
+    long = ->(count) { game_over_two_squares(staggered(count, [nil], again: false), every: 80, second: false) }
+    short = ->(count) { quiet_game((0...count).to_h { |n| [:"e#{n}", one(:C5, length: 1)] }, every: 80) }
+    { long => [34, []], short => [27, [36, 40]] }.each do |game, (edge, refused)|
+      fits = ->(count) { SNES::EffectWakeCost.from_program(game.call(count).program(console: :snes)).fits? }
 
-    assert_predicate edge.call(34), :fits?
-    refute_predicate edge.call(35), :fits?
-    SNES::CheckedRun.new.run(game.call(34).program(console: :snes), frames: 100)
-    latest = wake_key_ons(game.call(34), frames: 200).map { |keyed| keyed.map(&:first).max }.max
-    assert_operator latest, :<=, KEY_ON_SAMPLES
+      assert fits.call(edge), "#{edge} fit"
+      ([edge + 1] + refused).each { |count| refute fits.call(count), "#{count} do not fit" }
+      SNES::CheckedRun.new.run(game.call(edge).program(console: :snes), frames: 100)
+      latest = wake_key_ons(game.call(edge), frames: 200).map { |keyed| keyed.map(&:first).max }.max
+      assert_operator latest, :<=, KEY_ON_SAMPLES
+    end
   end
 
   # The shapes each phase of the wake after the key-on is held to: [the song's parts' kinds (nil for
@@ -816,6 +835,19 @@ class TestSNESSoundProgramCost < Minitest::Test
         effects.each_key { |name| sfx.play name if pass % 30 == 0 }
         hold_music if holds && pass % 30 == 10
         release_music if holds && pass % 30 == 20
+      end
+    end
+  end
+
+  # +effects+ with no song, every one asked every +every+ passes.
+  def quiet_game(effects, every:)
+    VBlank.game("QUIET", consoles: %i[gba snes]) do
+      enable_sound
+      sfx = sound_effects :sfx, effects
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        effects.each_key { |name| sfx.play name } if pass % every == 0
       end
     end
   end

@@ -67,9 +67,10 @@ module VBlank
           # The walk, after the key-on's work (below).
           WALK = 70              # Each effect walked by in the wake, its frames counted off
           START = 220            # An effect's start: its state and its log entry, a first step the voices' work did not look at passed over
-          STEP = 360             # A later step of one, in an effect that has one
+          START_DUE = 370        # ...or, where its next step or its end is on its second frame, that marked due for the next wake
+          STEP = 370             # A later step of one, in an effect that has one
           EVENT = 60             # Each event of a step the voices' work looked at, as one that loses its voice
-          HEARD = 500            # A note or rest heard, its voice taken and its log entry, once a voice
+          HEARD = 580            # A note or rest heard, its voice taken and its log entry, once a voice
           ENDED = 140            # An effect's end or cut, its voices aside
           RELEASE = 200          # A voice let go of and logged, once a voice
           SONG = 400             # The song's frame, its parts aside
@@ -92,9 +93,9 @@ module VBlank
           # asks decided, the voices worked out, and every voice written.
           KEY_MARK = 100             # From the blank's first word to the wake
           KEY_TURN = 110             # ...each word of asks taken in before the mark
-          KEY_DECIDE = 40            # Deciding the asks taken in, with nothing in them
+          KEY_DECIDE = 35            # Deciding the asks taken in begun and ended, with nothing in them
           KEY_DECIDE_WORD = 150      # ...each word taken in, marked for the voices' work and forgotten
-          KEY_FREE_WORD = 65         # ...and each holding effects of no group, the voices their first steps play on
+          KEY_FREE_WORD = 68         # ...and each holding effects of no group, the voices their first steps play on
           KEY_GROUP_WORD = 75        # ...and each holding effects of a group, those asked gathered
           KEY_DECIDE_GROUP = 125     # ...each group asked, weighed against its pending one and asked
           KEY_CUT = 125              # ...and that pending one cut off, its word marked
@@ -399,6 +400,14 @@ module VBlank
           # The most square voices one of +songs+ plays on.
           def square_parts(songs) = [songs.map { |song| IR::Tunes.parts_on(song, :square) }.max || 0, 2].min
 
+          # Whether an effect of +song+ has its next step or its end on its second frame, so its start
+          # marks it due for the next wake (SoundProgram's effect_start, effect_due): there is
+          # nothing to count off.
+          def due_after_start?(song)
+            later = song.voices.flat_map { |part| part.events.map(&:first) }.select { |frame| frame.positive? && frame < song.total_frames }
+            ([song.total_frames] + later).min <= 1
+          end
+
           # The most events +song+ has on one frame.
           def most_events(song) = song.voices.flat_map { |part| part.events.map(&:first) }.tally.values.max || 0
 
@@ -424,9 +433,10 @@ module VBlank
             effect_songs = effects.map(&:last)
             stepped = effect_songs.map { |song| most_events(song) * EVENT }.max(looks_at_most(effect_songs, effect_voices)).sum
             later = ->(song) { steps_of(song).any? { |step| !step.first } ? STEP : 0 }
+            start = ->(song) { due_after_start?(song) ? START_DUE : START }
             free, grouped = effects.partition { |effect, _| effect.group.zero? }
-            walked = (effects.size * WALK) + free.sum { |_, song| [START, later.call(song), ENDED].max } +
-                     grouped.group_by { |effect, _| effect.group }.values.sum { |members| members.map { |_, song| [START + ENDED, later.call(song)].max }.max }
+            walked = (effects.size * WALK) + free.sum { |_, song| [start.call(song), later.call(song), ENDED].max } +
+                     grouped.group_by { |effect, _| effect.group }.values.sum { |members| members.map { |_, song| [start.call(song) + ENDED, later.call(song)].max }.max }
             walked + stepped +
               ((voices + resting(effect_songs).size) * HEARD) + (voices * RELEASE)
           end
