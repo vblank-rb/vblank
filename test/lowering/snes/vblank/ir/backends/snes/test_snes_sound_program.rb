@@ -328,12 +328,13 @@ class TestSNESSoundProgram < Minitest::Test
     assert_operator run.audio.count { |entry| entry.first == :wobble }, :>=, 20
   end
 
-  # A game on the sound program with many effects, whose image takes the sound unit longer to be sent
-  # at power-on, counting frames since power-on: the frames its start took are the interpreter's too
-  # (CartridgeHeadlessRun#setting_up_counted), on every pass.
+  # A game on the sound program with as many effects as it takes (Lowering::Sound::PROGRAM_EFFECTS_MOST),
+  # whose image takes the sound unit longer to be sent at power-on, counting frames since power-on:
+  # the frames its start took are the interpreter's too (CartridgeHeadlessRun#setting_up_counted), on
+  # every pass.
   def test_frames_since_power_on_agree_on_a_game_of_many_effects
     score = VBlank::Audio::Score
-    effects = Array.new(40) { |n| [:"tone#{n}", score.new(tempo: 150, parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :C5)])])] }.to_h
+    effects = Array.new(SNES::Lowering::Sound::PROGRAM_EFFECTS_MOST) { |n| [:"tone#{n}", score.new(tempo: 150, parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :C5)])])] }.to_h
     game = VBlank.game("POWER ON", consoles: %i[gba snes]) do
       enable_sound
       sfx = sound_effects :sfx, effects

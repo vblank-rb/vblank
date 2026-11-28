@@ -84,12 +84,20 @@ module VBlank
             # A score's +tick_rate+ is read only on a sound driver's timer, which such a game has none of.
             PLAIN_SONG_SETTINGS = %i[name voices total_frames loop_frame low_notes_intended priority group tick_rate].freeze
 
+            # The most sound effects a game on the sound program has. Every one of them can be asked in
+            # one pass, and the program then decides and starts them all in the next wake, which must
+            # end before the mark after it. Eight started at once, each with its first frame walked,
+            # take the SPC700 about two thirds of its frame (measured in bsnes), so a game of more stays
+            # on the console's player until the program starts them more cheaply.
+            PROGRAM_EFFECTS_MOST = 8
+
             # Whether +program+'s sound effects, each in one list, all have room in the sound program
-            # (EffectPlan#fits?).
+            # (EffectPlan#fits?), and are few enough to start in one wake (PROGRAM_EFFECTS_MOST).
             def self.effects_fit?(program)
               lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
               names = lists.flat_map(&:effects)
-              names.uniq.size == names.size && EffectPlan.new(IR::Tunes.declared_songs(program), lists).fits?
+              names.uniq.size == names.size && names.size <= PROGRAM_EFFECTS_MOST &&
+                EffectPlan.new(IR::Tunes.declared_songs(program), lists).fits?
             end
 
             # The parts of each kind a song of #sound_program?'s kind has at most: a voice each.

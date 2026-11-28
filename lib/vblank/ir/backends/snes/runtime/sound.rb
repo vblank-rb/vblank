@@ -410,6 +410,10 @@ module VBlank
             # With +player+ (a SongsAt) it plays the songs itself, woken by the blank's mark (SoundProgram).
             def driver(whole_notes: false, chip_envelopes: false, sides: false, scene_sources_from: nil, strikes: false, player: nil)
               ports = PORTS
+              if (whole_notes || strikes) && SoundProgram.takes_effect_bits?(player)
+                raise ArgumentError, "the sound program takes effect asks only without whole notes and strikes"
+              end
+
               told = strikes ? Strikes::COMMAND_COPY : ports # where a command's three numbers are read
               past_key_off = if whole_notes then "whole"
                              elsif player then "frame_command"
@@ -444,6 +448,11 @@ module VBlank
                   bra "wait"
                   label "dispatch" # A the command, its numbers in Strikes::COMMAND_COPY
                 else
+                  if SoundProgram.takes_effect_bits?(player)
+                    bbc direct_bit(ports[1], SoundProgram::EFFECT_BITS_BIT), "wait_command"
+                    jmp "effect_bits" # the pass's asks, taken in at once (SoundProgram#emit_effect_bits_taken)
+                    label "wait_command"
+                  end
                   mov :a, direct(ports[1])
                 end
                 cmp :a, imm(WRITE_DSP)

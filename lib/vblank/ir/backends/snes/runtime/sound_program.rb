@@ -63,12 +63,22 @@ module VBlank
           # is sounding to keep it.
           #
           # The pass's end publishes the bits beside the word (PASS_PUBLISHED). The blank's interrupt
-          # sends each word of them that holds any as a command of its own (EFFECT_BITS) before the
-          # mark, and clears it, so the marks sent at the blanks inside a long pass send none; a game
-          # sends at most a command for each eight effects it has, and the blank stays the picture's.
-          # At the mark the program decides them (effects_decide): the pending one, if any, is the
-          # start of the chain the interpreter walked, so the asks below its priority are the ones
-          # the interpreter refused.
+          # sends each word of them that holds any, its asked and its chained byte together, in one
+          # turn of the mailboxes (EFFECT_BITS) before the mark, and clears it, so the marks sent at
+          # the blanks inside a long pass send none. The program takes each turn in and answers it at
+          # once, as the console's own drivers did (fullsnes, "SNES APU Main CPU Communication Port":
+          # the main processor writes its bytes and then a count, which the sound processor echoes
+          # once it has read them), so the console waits only for that read and never for the
+          # deciding: a turn for each eight effects asked, and the blank stays the picture's. At the
+          # mark the program decides what it took in (effects_decide), before anything else of the
+          # wake: the pending one, if any, is the start of the chain the interpreter walked, so the
+          # asks below its priority are the ones the interpreter refused.
+          #
+          # Nothing is lost: a turn the program has not answered in Sound::PATIENCE looks (it is
+          # still in a wake that overran its frame) is left, with the mark, for the next blank, and
+          # counted (MARKS_LATE), which fails a checked run. A game on the program has at most
+          # Lowering::Sound::PROGRAM_EFFECTS_MOST effects, so starting all of them in one wake ends
+          # well inside the frame and that never happens.
           #
           # The program keeps a record of each effect in its memory, after the songs (CompactSongs,
           # EffectPlan): whether it is asked for, sounding or cut off, its frame, and its parts' places.
@@ -130,11 +140,16 @@ module VBlank
             SENT_PLACES = "rt spc sent places"
             SENT_COUNT = "rt spc sent count"
 
-            # The commands a word of PASS_PUBLISHED is sent as, its chained byte and then its asked one:
-            # each with the word's place among them in its low five bits, the byte in mailbox 2.
-            EFFECT_CHAINED_BITS = 0x20
-            EFFECT_ASKED_BITS = 0x40
-            EFFECT_BITS_MASK = 0xE0
+            # Marks the sound unit did not answer in time for, each sent at a later blank, counted: none
+            # in a game that keeps up, and a checked run fails on any (CheckedRun#late_marks_difference).
+            MARKS_LATE = "rt spc marks late"
+
+            # The command a word of PASS_PUBLISHED is sent as, in one turn of the mailboxes: the word's
+            # place among them in its low five bits, its asked byte in mailbox 2 and its chained byte in
+            # mailbox 3. Its bit 5 is set in no other command (Sound's are below 16, and LEVEL_MARK
+            # holds the level in its low five bits), so the program finds it with one test.
+            EFFECT_BITS = 0x20
+            EFFECT_BITS_BIT = 5
             EFFECT_BITS_PLACE = 0x1F
 
             # The command the blank's mark is, beside Sound's; in a game that sets the music volume,
@@ -271,7 +286,7 @@ module VBlank
             # +effects+ is how many sound effects the game has.
             def reserve(memory, follows_level: false, effects: 0)
               [WANTED, STOPS, STOPS_PUBLISHED, HELD_WANTED, HOLDS, HOLDS_PUBLISHED, PUBLISHING, PUBLISHED, MARKS, BUSY,
-               OWED].each { |name| memory.reserve(name, 2) }
+               OWED, MARKS_LATE].each { |name| memory.reserve(name, 2) }
               memory.reserve(PUBLISHED_LEVEL, 2) if follows_level
               if effects.positive?
                 [TOUCHED_COUNT, GROUPS_TOUCHED_COUNT, SENT_COUNT].each { |name| memory.reserve(name, 2) }
@@ -356,10 +371,11 @@ module VBlank
               asm.rtl
             end
 
-            # rt_spc_frame_mark, the blank's interrupt's: the mark sent, or left owed while the mailboxes
-            # are held. No mark before the blank that ends the first pass, frame 1 (Frame::SETTING_UP is
-            # set just before it): the interpreter's first wake is there (Reference::Player#blank_wake at
-            # V(1)).
+            # rt_spc_frame_mark, the blank's interrupt's: the mark owed, and every mark owed sent, or left
+            # owed while the mailboxes are held. No mark before the blank that ends the first pass, frame
+            # 1 (Frame::SETTING_UP is set just before it): the interpreter's first wake is there
+            # (Reference::Player#blank_wake at V(1)). A mark the sound unit is not ready for stays owed,
+            # counted in MARKS_LATE, and goes at the next blank with that blank's own.
             def emit_frame_mark(asm, memory)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
               asm.label("rt_spc_frame_mark")
@@ -367,13 +383,18 @@ module VBlank
               asm.beq("rt_spc_frame_mark_done")
               asm.lda(at.call(Sound::LIVE))
               asm.beq("rt_spc_frame_mark_done")
-              asm.lda(at.call(BUSY))
-              asm.beq("rt_spc_frame_mark_send")
               asm.inc(at.call(OWED))
+              asm.lda(at.call(BUSY))
+              asm.beq("rt_spc_frame_mark_owed")
               asm.label("rt_spc_frame_mark_done")
               asm.rts
-              asm.label("rt_spc_frame_mark_send")
-              emit_mark_sent(asm, memory, "rt_spc_mark")
+              asm.label("rt_spc_frame_mark_owed")
+              emit_mark_sent(asm, memory, "rt_spc_mark", "rt_spc_frame_mark_late")
+              asm.dec(at.call(OWED))
+              asm.bne("rt_spc_frame_mark_owed")
+              asm.rts
+              asm.label("rt_spc_frame_mark_late")
+              asm.inc(at.call(MARKS_LATE))
               asm.rts
             end
 
@@ -397,14 +418,21 @@ module VBlank
               asm.tay
             end
 
-            # The mark sent, A 16 bits wide before and after: once the command before has been answered
-            # (Sound::PATIENCE looks, the program answering a mark as soon as it has read it), the
-            # published word in mailboxes 2 and 3, FRAME_MARK in mailbox 1, and the next number in
-            # mailbox 0. A mark the program never answers in time is lost, and that blank's wake with it.
-            def emit_mark_sent(asm, memory, named)
+            # The mark sent, A 16 bits wide before and after, X and Y lost: the asks first
+            # (rt_spc_asks_sent), then, once the command before has been answered, the published word
+            # in mailboxes 2 and 3, FRAME_MARK in mailbox 1, and the next number in mailbox 0. The
+            # program answers each turn as soon as it has read it and decides afterwards, in its wake,
+            # so the wait is the few of its cycles a read takes. Where it does not answer in
+            # Sound::PATIENCE looks (it is still in a wake, which happens only where its work overran
+            # a frame), nothing more is sent: what is not sent stays for the next mark, and the code
+            # goes on at +late+ with the mark still owed.
+            def emit_mark_sent(asm, memory, named, late)
               h = Console::SNESHardware
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
-              asm.jsr(asm.abs("rt_spc_asks_sent")) if memory.reserved?(PASS_BITS)
+              if memory.reserved?(PASS_BITS)
+                asm.jsr(asm.abs("rt_spc_asks_sent"))
+                asm.branch_long(:bcs, late)
+              end
               asm.sep(0x20)
               asm.ldx(Sound::PATIENCE)
               asm.label("#{named}_wait")
@@ -414,7 +442,7 @@ module VBlank
               asm.dex
               asm.bne("#{named}_wait")
               asm.rep(0x20)
-              asm.bra("#{named}_sent")
+              asm.brl(late)
               asm.label("#{named}_send")
               asm.widths(a16: false, xy16: true)
               asm.lda(at.call(PUBLISHED))
@@ -434,7 +462,6 @@ module VBlank
               asm.sta(asm.abs(h::APUIO0))
               asm.rep(0x20)
               asm.inc(at.call(MARKS))
-              asm.label("#{named}_sent")
             end
 
             # rt_spc_effect: the effect number R0 of a list whose first effect, in the order declared, is
@@ -546,20 +573,34 @@ module VBlank
               end
             end
 
-            # In rt_spc_publish, the mailboxes held: each word of the pass's asks listed copied for the
-            # next mark (PASS_PUBLISHED, its place in SENT_PLACES) and cleared, and each group listed
-            # given no last ask. X is lost.
+            # In rt_spc_publish, the mailboxes held: each word of the pass's asks listed given to the
+            # next mark (PASS_PUBLISHED, its place listed in SENT_PLACES where the word held nothing)
+            # and cleared, and each group listed given no last ask. X is lost.
+            #
+            # The word is merged into what PASS_PUBLISHED holds, not written over it: where a mark the
+            # sound unit was not ready for left its asks unsent (rt_spc_asks_sent), they go with this
+            # pass's, and none is lost.
             def emit_asks_published(asm, memory)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
               asm.ldx(0)
               asm.label("rt_spc_publish_asks")
               asm.cpx(at.call(TOUCHED_COUNT))
               asm.beq("rt_spc_publish_asks_done")
-              asm.lda(memory.indexed(asm, TOUCHED))
-              asm.sta(memory.indexed(asm, SENT_PLACES))
               asm.phx
+              asm.lda(memory.indexed(asm, TOUCHED))
               asm.tax
-              asm.lda(memory.indexed(asm, PASS_BITS))
+              asm.lda(memory.indexed(asm, PASS_PUBLISHED))
+              asm.bne("rt_spc_publish_asks_merged")
+              asm.txa # the word's first asks to send: its place listed
+              asm.ldx(at.call(SENT_COUNT))
+              asm.sta(memory.indexed(asm, SENT_PLACES))
+              asm.inx
+              asm.inx
+              asm.stx(at.call(SENT_COUNT))
+              asm.tax
+              asm.lda(0)
+              asm.label("rt_spc_publish_asks_merged")
+              asm.ora(memory.indexed(asm, PASS_BITS))
               asm.sta(memory.indexed(asm, PASS_PUBLISHED))
               asm.lda(0)
               asm.sta(memory.indexed(asm, PASS_BITS))
@@ -568,7 +609,6 @@ module VBlank
               asm.inx
               asm.bra("rt_spc_publish_asks")
               asm.label("rt_spc_publish_asks_done")
-              asm.stx(at.call(SENT_COUNT))
               asm.stz(at.call(TOUCHED_COUNT))
               asm.ldx(0)
               asm.label("rt_spc_publish_groups")
@@ -587,73 +627,62 @@ module VBlank
               asm.stz(at.call(GROUPS_TOUCHED_COUNT))
             end
 
-            # rt_spc_asks_sent, before every mark (a subroutine, A 16 bits wide before and after, X
-            # lost): the asks rt_spc_publish published sent, every chained byte that holds any and then
-            # every asked one, each a command of its own once the command before has been answered, and
-            # then forgotten, so the marks of a long pass's blanks, which come before its end, send
-            # none. Only the words the pass asked in are looked at, so the time it takes is the pass's
-            # asks', never how many effects the game has: at most two commands for each eight effects
-            # asked, and the blank is left for the picture. A command for each ask could take the
-            # whole blank, and the pass's picture then waited a frame more.
+            # rt_spc_asks_sent, before every mark (a subroutine, A 16 bits wide before and after, X and Y
+            # lost): the asks rt_spc_publish published sent, a turn of the mailboxes for each word the
+            # pass asked in (EFFECT_BITS, its asked and its chained byte together), from the last
+            # listed back, each word cleared and its listing dropped as it goes, so the marks of a long
+            # pass's blanks, which come before its end, send none. The carry is clear when all are sent.
+            #
+            # The program on the sound unit answers each turn as soon as it has read it, and decides
+            # the asks afterwards in its wake, so a turn costs the console only its writes and the few
+            # cycles of the sound unit's read: never the deciding, and never how many effects the game
+            # has. The blank stays the picture's. Where the sound unit does not answer in
+            # Sound::PATIENCE looks, the carry is set and what is not sent stays listed, for the next
+            # mark.
             def emit_asks_sent(asm, memory)
-              asm.label("rt_spc_asks_sent")
-              asm.phy
-              { "rt_spc_chained_sent" => [0xFF00, EFFECT_CHAINED_BITS], "rt_spc_asked_sent" => [0x00FF, EFFECT_ASKED_BITS] }
-                .each do |named, (byte, command)|
-                  emit_ask_bytes_sent(asm, memory, named, byte, command)
-                end
-              asm.stz(asm.abs(memory[SENT_COUNT]))
-              asm.ply
-              asm.rts
-            end
-
-            # One sweep of rt_spc_asks_sent: byte +byte+ (a mask) of each word published sent as
-            # +command+.
-            def emit_ask_bytes_sent(asm, memory, named, byte, command)
               h = Console::SNESHardware
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
-              asm.ldx(0)
-              asm.label(named)
-              asm.cpx(at.call(SENT_COUNT))
-              asm.branch_long(:beq, "#{named}_done")
-              asm.phx
+              asm.label("rt_spc_asks_sent")
+              asm.lda(at.call(SENT_COUNT))
+              asm.bne("rt_spc_asks_sent_word")
+              asm.clc
+              asm.rts
+              asm.label("rt_spc_asks_sent_word")
+              asm.dec
+              asm.dec
+              asm.tax
               asm.lda(memory.indexed(asm, SENT_PLACES))
               asm.tax
-              asm.lda(memory.indexed(asm, PASS_PUBLISHED))
-              asm.and_a(byte)
-              asm.beq("#{named}_next")
               asm.sep(0x20)
               asm.ldy(Sound::PATIENCE)
-              asm.label("#{named}_wait")
+              asm.label("rt_spc_asks_sent_wait")
               asm.lda(asm.abs(h::APUIO0))
               asm.cmp(at.call(Sound::SENT))
-              asm.beq("#{named}_send")
+              asm.beq("rt_spc_asks_sent_send")
               asm.dey
-              asm.bne("#{named}_wait")
+              asm.bne("rt_spc_asks_sent_wait")
               asm.rep(0x20)
-              asm.inc(at.call(Sound::DROPPED))
-              asm.bra("#{named}_next")
-              asm.label("#{named}_send")
+              asm.sec
+              asm.rts
+              asm.label("rt_spc_asks_sent_send")
               asm.rep(0x20)
               asm.lda(memory.indexed(asm, PASS_PUBLISHED))
-              asm.xba if byte == 0xFF00 # the chained byte is the word's high one
-              asm.sep(0x20)
-              asm.sta(asm.abs(h::APUIO2))
+              asm.sta(asm.abs(h::APUIO2)) # the asked byte in mailbox 2, the chained in mailbox 3
+              asm.lda(0)
+              asm.sta(memory.indexed(asm, PASS_PUBLISHED))
               asm.txa
               asm.lsr
-              asm.ora(command)
+              asm.sep(0x20)
+              asm.ora(EFFECT_BITS)
               asm.sta(asm.abs(h::APUIO1))
               asm.lda(at.call(Sound::SENT))
               asm.inc
               asm.sta(at.call(Sound::SENT))
               asm.sta(asm.abs(h::APUIO0))
               asm.rep(0x20)
-              asm.label("#{named}_next")
-              asm.plx
-              asm.inx
-              asm.inx
-              asm.brl(named)
-              asm.label("#{named}_done")
+              asm.dec(at.call(SENT_COUNT))
+              asm.dec(at.call(SENT_COUNT))
+              asm.bra("rt_spc_asks_sent")
             end
 
             # Around a command of the game's (Sound#emit_write), the mailboxes held from the blank's
@@ -676,7 +705,7 @@ module VBlank
               asm.label("#{named}_owed")
               asm.lda(at.call(OWED))
               far ? asm.branch_long(:beq, "#{named}_none_owed") : asm.beq("#{named}_none_owed")
-              emit_mark_sent(asm, memory, "#{named}_mark")
+              emit_mark_sent(asm, memory, "#{named}_mark", "#{named}_late")
               asm.dec(at.call(OWED))
               far ? asm.brl("#{named}_owed") : asm.bra("#{named}_owed")
               asm.label("#{named}_none_owed")
@@ -685,6 +714,11 @@ module VBlank
               asm.beq("#{named}_done")
               asm.inc(at.call(BUSY))
               far ? asm.brl("#{named}_owed") : asm.bra("#{named}_owed")
+              # A mark the sound unit is not ready for stays owed, for the next blank to send
+              # (rt_spc_frame_mark), and is counted.
+              asm.label("#{named}_late")
+              asm.inc(at.call(MARKS_LATE))
+              asm.stz(at.call(BUSY))
               asm.label("#{named}_done")
             end
 
@@ -712,7 +746,8 @@ module VBlank
               emit_level_routines(spc) if levels
               emit_voice_steps(spc, wobbles_at, shapes_at, plan) if steps
               if plan
-                emit_effect_bits_command(spc, ports)
+                emit_effect_bits_taken(spc, ports, plan)
+                emit_effect_bits_decided(spc)
                 emit_effect_frame(spc, songs_at, levels, steps)
                 emit_claims(spc, levels)
                 emit_effect_tables(spc, plan, store)
@@ -730,18 +765,6 @@ module VBlank
                 end
                 cmp :a, imm(FRAME_MARK)
                 beq "frame"
-                if plan
-                  mov :y, :a
-                  and_ :a, imm(EFFECT_BITS_MASK)
-                  cmp :a, imm(EFFECT_CHAINED_BITS)
-                  beq "frame_effect_bits"
-                  cmp :a, imm(EFFECT_ASKED_BITS)
-                  bne "frame_not_effect"
-                  label "frame_effect_bits"
-                  mov :a, :y
-                  jmp "effect_bits"
-                  label "frame_not_effect"
-                end
                 jmp "answer"
                 if levels
                   label "frame_level"
@@ -753,6 +776,7 @@ module VBlank
                 mov direct(ASKED_STOPS), direct(ports[3])
                 mov :a, direct(Sound::LAST_ANSWERED) # answered: the console can set out its next
                 mov direct(ports[0]), :a
+                call "effects_decide" if plan # the asks taken in before the mark, against the last wake's state
                 incw direct(WAKES)
                 mov :a, direct(ASKED_STOPS) # a hold asked: Reference::Player#hold, before the song is caught up with
                 and_ :a, imm((HOLDS_FIELD | HELD_BIT) >> 8)
@@ -1453,11 +1477,104 @@ module VBlank
               end
             end
 
-            # effect_bits, the commands EFFECT_CHAINED_BITS and EFFECT_ASKED_BITS, their low five bits
-            # which eight effects (in rank order) they tell of and mailbox 2 a bit for each: decided as
-            # they come, against the state the last wake left (Reference::Player#request_effect), in
-            # time for the mark after them. The work is a few instructions for each effect told of and
-            # none for the rest, so how many effects a game has never moves where a note starts.
+            # Whether the program made with +player+ (a Sound::SongsAt) takes effect asks: a game with
+            # sound effects.
+            def takes_effect_bits?(player) = !(player.nil? || player.effects.nil? || player.effects.effects.empty?)
+
+            # effect_bits, reached from the program's wait (Sound#driver) on a command with bit
+            # EFFECT_BITS_BIT set: a word of the pass's asks taken in, and answered at once, so the
+            # console never waits on the deciding. The word's two bytes are merged into what this
+            # blank has taken in (asks_in_asked, asks_in_chained), and its place listed the first time
+            # (asks_in_places), so a word sent again after a late mark is decided once. The console's
+            # side of the turn is #emit_asks_sent's.
+            #
+            # effects_decide, at the mark (#emit_wake, before anything else of the wake): every word
+            # taken in decided, its chained byte and then, once every chained byte is, its asked byte
+            # (#emit_effect_bits_decided), and forgotten. It costs the wake what the old commands
+            # cost the console; the time from the wake to its notes' key-ons is pinned with every
+            # effect of a game asked at once (test_snes_sound_program_cost.rb).
+            def emit_effect_bits_taken(spc, ports, plan)
+              words = pass_bytes(plan.effects.size) / 2
+              spc.instance_eval do
+                label "effect_bits"
+                mov :x, direct(ports[1])
+                mov direct(ASK_GROUP), direct(ports[2]) # the asked byte, kept a moment
+                mov direct(ASK_PRIORITY), direct(ports[3]) # the chained byte
+                mov :a, direct(Sound::LAST_ANSWERED) # answered: the console sets out its next
+                mov direct(ports[0]), :a
+                mov :a, :x
+                and_ :a, imm(EFFECT_BITS_PLACE)
+                mov :x, :a
+                mov :a, abs_x("asks_in_asked")
+                or_ :a, abs_x("asks_in_chained")
+                bne "effect_bits_listed"
+                mov :a, :x
+                mov :y, abs("asks_in_count")
+                mov abs_y("asks_in_places"), :a
+                inc abs("asks_in_count")
+                label "effect_bits_listed"
+                mov :a, abs_x("asks_in_asked")
+                or_ :a, direct(ASK_GROUP)
+                mov abs_x("asks_in_asked"), :a
+                mov :a, abs_x("asks_in_chained")
+                or_ :a, direct(ASK_PRIORITY)
+                mov abs_x("asks_in_chained"), :a
+                jmp "wait"
+
+                label "effects_decide"
+                mov :a, abs("asks_in_count")
+                bne "effects_decide_some"
+                ret
+                label "effects_decide_some"
+                { "effects_decide_chained" => ["asks_in_chained", "effect_chained_next"],
+                  "effects_decide_asked" => ["asks_in_asked", "effect_asked_next"] }.each do |named, (bytes, decided)|
+                  mov :a, imm(0)
+                  mov abs("asks_deciding"), :a
+                  label named
+                  mov :y, abs("asks_deciding")
+                  mov :a, abs_y("asks_in_places")
+                  mov :x, :a
+                  mov :a, abs_x(bytes)
+                  mov direct(ASK_PRIORITY), :a # the bits left to take
+                  if decided == "effect_asked_next" # the last of the word: forgotten
+                    mov :a, imm(0)
+                    mov abs_x("asks_in_asked"), :a
+                    mov abs_x("asks_in_chained"), :a
+                  end
+                  mov :a, :x
+                  asl :a
+                  asl :a
+                  asl :a
+                  mov direct(ASK_GROUP), :a # the first effect told of
+                  call decided
+                  inc abs("asks_deciding")
+                  mov :a, abs("asks_deciding")
+                  cmp :a, abs("asks_in_count")
+                  bne named
+                end
+                mov :a, imm(0)
+                mov abs("asks_in_count"), :a
+                ret
+
+                label "asks_in_asked"
+                data_bytes([0] * words)
+                label "asks_in_chained"
+                data_bytes([0] * words)
+                label "asks_in_places"
+                data_bytes([0] * words)
+                label "asks_in_count"
+                data_bytes(0)
+                label "asks_deciding"
+                data_bytes(0)
+              end
+            end
+
+            # effect_chained_next and effect_asked_next, called by effects_decide (#emit_effect_bits_taken)
+            # for each word taken in, ASK_GROUP the first effect it tells of (in rank order) and
+            # ASK_PRIORITY its chained or its asked byte, a bit an effect: those effects decided against
+            # the state the last wake left (Reference::Player#request_effect). The work is a few
+            # instructions for each effect told of and none for the rest, so how many effects a game has
+            # never moves where a note starts.
             #
             # Before the pass's asks, no effect is asked or cut off (each wake takes those up), so a
             # group's pending one is the one it asked for last and not refused (GROUP_LAST), where that
@@ -1465,22 +1582,10 @@ module VBlank
             # (STATE_STOPPING): the interpreter walked the pass's chain from the pending one, asking and
             # cutting off each in turn. Then each asked one: of no group, asked; of a group, refused
             # below the pending one's priority, and otherwise asked, cutting the pending one off, and
-            # its group's pending one from now. Every chained word comes before every asked one
-            # (rt_spc_asks_sent), so the pending one each is weighed against is the pass's first.
-            def emit_effect_bits_command(spc, ports)
+            # its group's pending one from now. Every chained word is decided before every asked one
+            # (effects_decide), so the pending one each is weighed against is the pass's first.
+            def emit_effect_bits_decided(spc)
               spc.instance_eval do
-                label "effect_bits"
-                mov :y, :a
-                and_ :a, imm(EFFECT_BITS_PLACE)
-                asl :a
-                asl :a
-                asl :a
-                mov direct(ASK_GROUP), :a # the first effect told of
-                mov direct(ASK_PRIORITY), direct(ports[2]) # the bits left to take
-                mov :a, :y
-                and_ :a, imm(EFFECT_BITS_MASK)
-                cmp :a, imm(EFFECT_ASKED_BITS)
-                beq "effect_asked_next"
                 label "effect_chained_next"
                 call "effect_bits_next"
                 beq "effect_bits_done"
@@ -1499,7 +1604,7 @@ module VBlank
                 label "effect_chained_skip"
                 bra "effect_chained_next"
                 label "effect_bits_done"
-                jmp "answer"
+                ret
                 label "effect_asked_next"
                 call "effect_bits_next"
                 beq "effect_bits_done"
@@ -1637,6 +1742,63 @@ module VBlank
                 bcc "effect_frame_in"
                 jmp "effect_finish" # its end: it returns from here
                 label "effect_frame_in"
+                # A frame on which none of its parts has an event due (each waiting, or stopped) only
+                # counts their waits down, as player_part does, in the record itself: no copying in
+                # and out. Most of an effect's frames are such, so many effects sounding at once fit a
+                # wake. A stopped part's wait is nought, so a wait of nought not stopped is an event due.
+                mov :y, direct(EFFECT)
+                mov :a, abs_y("player_effect_part_counts")
+                mov direct(PARTS_LEFT), :a
+                mov :y, imm(EFFECT_HEAD + LEFT)
+                label "effect_frame_look"
+                mov :a, direct_ind_y(EFFECT_AT)
+                inc :y
+                or_ :a, direct_ind_y(EFFECT_AT)
+                bne "effect_frame_look_next"
+                mov :a, :y
+                clrc
+                adc :a, imm(STOPPED_PART - LEFT - 1)
+                mov :y, :a
+                mov :a, direct_ind_y(EFFECT_AT)
+                beq "effect_frame_due"
+                mov :a, :y
+                clrc
+                adc :a, imm((LEFT + 1 - STOPPED_PART) & 0xFF) # back to where a wait not nought goes on from
+                mov :y, :a
+                label "effect_frame_look_next"
+                mov :a, :y
+                clrc
+                adc :a, imm(EFFECT_PART_BYTES - 1)
+                mov :y, :a
+                dec direct(PARTS_LEFT)
+                bne "effect_frame_look"
+                mov :y, direct(EFFECT) # none due: each wait counted down where it is
+                mov :a, abs_y("player_effect_part_counts")
+                mov direct(PARTS_LEFT), :a
+                mov :y, imm(EFFECT_HEAD + LEFT)
+                label "effect_frame_wait"
+                mov :a, direct_ind_y(EFFECT_AT)
+                inc :y
+                or_ :a, direct_ind_y(EFFECT_AT)
+                beq "effect_frame_waited" # stopped
+                dec :y
+                mov :a, direct_ind_y(EFFECT_AT)
+                setc
+                sbc :a, imm(1)
+                mov direct_ind_y(EFFECT_AT), :a
+                inc :y
+                mov :a, direct_ind_y(EFFECT_AT)
+                sbc :a, imm(0)
+                mov direct_ind_y(EFFECT_AT), :a
+                label "effect_frame_waited"
+                mov :a, :y
+                clrc
+                adc :a, imm(EFFECT_PART_BYTES - 1)
+                mov :y, :a
+                dec direct(PARTS_LEFT)
+                bne "effect_frame_wait"
+                jmp "effect_frame_count"
+                label "effect_frame_due"
                 mov :x, imm(EFFECT_WORK) # the parts' places in, from the record
                 mov :y, imm(EFFECT_HEAD)
                 call "effect_parts_bytes"
@@ -1678,6 +1840,7 @@ module VBlank
                 inc :y
                 dec direct(ORDER_AT)
                 bne "effect_frame_copy_out"
+                label "effect_frame_count"
                 mov :y, imm(EFFECT_FRAME) # the frame counted
                 mov :a, direct_ind_y(EFFECT_AT)
                 inc :a
