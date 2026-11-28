@@ -14,7 +14,7 @@ require_relative "ruby_compiler/calls"            # A call per-frame code makes,
 require_relative "ruby_compiler/branches"         # The tests of per-frame code
 require_relative "ruby_compiler/loops"            # The loops of per-frame code
 require_relative "ruby_compiler/methods"          # The methods of the game's own objects
-require_relative "ruby_compiler/flag_watch"       # What a once run while building is watched for
+require_relative "ruby_compiler/setup_watch"      # What a once run while building is watched for
 require_relative "ruby_compiler/once"             # Parts made once in per-frame code
 require_relative "ruby_compiler/order"            # Ruby's order of evaluation, kept for values read later
 require_relative "ruby_compiler/exits"            # Leaving a method or block part way

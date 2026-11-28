@@ -14,18 +14,24 @@ module VBlank
     # have it (PerFrameVerbs#made_once). In a method of a part, the block is written `game.once`,
     # `game` being the game's builder the part was handed, and `self` in the block is the part.
     #
-    # ### Probes
+    # ### What a once can reach
     #
     # Setup runs the block while building and Ruby runs it on the pass it is first reached, and the
-    # two agree unless the block reads a value the game works out. So the block runs with a Probe
-    # in every played place the build knows (setup's locals, the fields of setup's objects, the
-    # locals of the pass): an object that answers nothing, and that leaves the block the moment it
-    # is asked anything (ProbeRead). An error a core method raises when it is handed a probe counts
-    # as a read too, and so does a probe left in what the block made. A flag's probe is true to
-    # Ruby's `if`, which asks it nothing, and a verb such as `pressed` answers what the game works
-    # out with no probe at all, so the block runs watched for both (FlagWatch). The probes are
-    # taken out again before the walk goes on. A place found played only after a once ran builds
-    # the game again from the start (RubyCompiler.next_build), and that build's once has the probe.
+    # two agree unless the block can reach a value the game works out. So before it runs, the block
+    # is held to what it can reach (#played_reach): every local, instance variable of `self`,
+    # constant, global and class variable its tree names, what each of them holds, and every object
+    # those reach, at any depth (Places#reach). If any of that is played, the once is made as the
+    # game plays. Where `self` is a part named as `self`, the part is reached too; the builder is
+    # never followed, since only code whose `self` it is names its instance variables, and the tree
+    # shows those by name. A call that finds a place, a constant or an object by a name or a value
+    # given (`send`, `const_get`, `ObjectSpace`) makes it played at once. While the block runs, the
+    # game's methods and blocks it enters, and the verbs it asks, are held to the same rule
+    # (SetupWatch).
+    #
+    # The rule asks what the block could read, never what it does read: a block that reaches a
+    # played place it never looks at is made as the game plays too, which costs a flag and a test
+    # on every pass and never a wrong answer. A place found played only after a once ran builds the
+    # game again from the start (RubyCompiler.next_build), and that build's once reaches it.
     #
     # ### Made as the game plays
     #
@@ -41,35 +47,16 @@ module VBlank
       # from one build of the game to the next.
       Site = Data.define(:file, :offset)
 
-      # A value the game works out, put where a once's block may read it. Every method is a read.
-      class Probe < BasicObject
-        def initialize(name)
-          @name = name
-        end
+      # A once's block reaches a played place, or asks a verb what the game works out, for +reason+
+      # (words that follow "It"). An Exception outside StandardError, so no `rescue` in the game's
+      # setup code catches it.
+      class ReachesPlayed < Exception # rubocop:disable Lint/InheritException -- a signal of the compiler's own
+        attr_reader :reason
 
-        def method_missing(*) = ::Kernel.raise(ProbeRead.new(@name))
-        def respond_to_missing?(*) = ::Kernel.raise(ProbeRead.new(@name))
-        def ==(*) = ::Kernel.raise(ProbeRead.new(@name))
-        def !=(*) = ::Kernel.raise(ProbeRead.new(@name))
-        def ! = ::Kernel.raise(ProbeRead.new(@name))
-        def equal?(*) = ::Kernel.raise(ProbeRead.new(@name))
-        def instance_eval(*) = ::Kernel.raise(ProbeRead.new(@name))
-        def instance_exec(*) = ::Kernel.raise(ProbeRead.new(@name))
-      end
-
-      # A once's block read the played value +name+, or asked a verb what the game works out
-      # (+reason+, words that follow "It", where it is not a read). An Exception outside
-      # StandardError, so no `rescue` in the game's setup code catches it.
-      class ProbeRead < Exception # rubocop:disable Lint/InheritException -- a signal of the compiler's own
-        attr_reader :name
-
-        def initialize(name, reason: nil)
-          @name = name
+        def initialize(reason)
           @reason = reason
-          super("a once read #{name}")
+          super("a once reaches a played place: #{reason}")
         end
-
-        def reason = @reason || "reads `#{@name}`, which the game changes as it plays"
       end
 
       # Why a once is made as the game plays, for the build's warning: where it is (+place+, as
@@ -182,49 +169,94 @@ module VBlank
       end
 
       # Runs +source+ (Ruby, written at +line+ of the walk's file) as setup code: in the binding of
-      # the game block, or of the part whose method the walk is in, with the pass's locals in it and
-      # a Probe in every played place. Where the once at +site+ is one Ruby runs as the game plays,
-      # the build stops to start again with it marked (MadeAsPlayed), with setup's parts put back.
+      # the game block, or of the part whose method the walk is in, with the pass's known locals in
+      # it. Where the once at +site+ is one Ruby runs as the game plays (it reaches a played place,
+      # or changes one setup made), the build stops to start again with it marked (MadeAsPlayed),
+      # with setup's parts put back.
       def run_as_setup(node, source, line, site)
         binding = setup_binding
-        probes = {}
-        flags = {}
-        owners = {}
-        before = @places.parts_snapshot(place(node))
-        restore = put_probes(binding, probes, flags, owners)
-        watch = FlagWatch.new(flags, owners)
+        reads = SetupWatch.reads_of(node.is_a?(Prism::CallNode) ? node.block : node.value)
+        roots = []
+        reason = played_reach(reads, binding, roots)
+        reached = @places.reach(roots)
+        reason ||= @places.played_in(reached)&.then { |found| "reaches #{found}, which the game changes as it plays" }
+        before = @self.equal?(@builder) ? reached : reached.merge(@places.reach([[@self, [:self]]]))
+        made_as_played!(node, site, before, reason) if reason
+
+        restore = put_locals(binding, reads)
         mark = @builder.statement_mark
         changed = []
-        reason = nil
         made =
           begin
-            watch.refuse_flag_read!(node.is_a?(Prism::CallNode) ? node.block : node.value, binding, @self)
             # The game's own code, read from its file, run as setup runs it: what `once` means.
-            watch.watching { binding.eval(source, @found.file, line) } # rubocop:disable Security/Eval -- setup code the game wrote
-          rescue ProbeRead => e
+            SetupWatch.new(@places).watching { binding.eval(source, @found.file, line) } # rubocop:disable Security/Eval -- setup code the game wrote
+          rescue ReachesPlayed => e
             reason = e.reason
-          rescue StandardError => e
-            raise if probes.empty?
-
-            reason = "raised #{e.class} while values that the game changes were in it"
           ensure
             changed = restore.filter_map(&:call)
           end
-        reason ||= played_reason(changed, before, mark, made, probes)
+        reason ||= played_reason(changed, before, mark)
         made_as_played!(node, site, before, reason) if reason
         made
       end
 
-      # Why a once that ran as setup code without reading a played value is one Ruby runs as the
-      # game plays (Note#reason), or nil where it is not: +changed+ names the locals it wrote,
-      # +before+ is setup's parts before it ran, +mark+ where the build stood, +made+ its answer.
-      def played_reason(changed, before, mark, made, probes)
+      # Why the once whose tree reads +reads+ (SetupWatch::Reads), to run in +binding+, is made as
+      # the game plays before it runs, or nil: a played local or field it names, or a call that
+      # reaches places by a name given as a value. What it names that is known goes in +roots+, each
+      # as [object, path], for Places#reach.
+      def played_reach(reads, binding, roots)
+        return "reaches places by a name given as a value" if reads.by_name
+
+        reads.locals.each do |name|
+          held = local_held(name, binding)
+          return "reads `#{name}`, which the game changes as it plays" if held.equal?(PLAYED_LOCAL)
+
+          roots << [held, [name]] unless held.equal?(NOT_A_LOCAL)
+        end
+        played_field = reads.fields.find { |name| @places.played_field?(@self, name) }
+        return "reads `#{played_field}`, which the game changes as it plays" if played_field
+
+        reads.fields.each { |name| roots << [Places.field_start(@self, name), [name]] }
+        reads.looked_up.each do |written|
+          found = SetupWatch.looked_up_root(binding, written)
+          roots << found if found
+        end
+        roots << [@self, [:self]] if reads.self_named && !@self.equal?(@builder)
+        nil
+      end
+
+      # What the local +name+ of a once's block holds where the block is: PLAYED_LOCAL where it is played,
+      # NOT_A_LOCAL where it is none of the pass's or setup's (one the block makes).
+      def local_held(name, binding)
+        scope = @scopes.reverse_each.find { |each_scope| each_scope.key?(name) }
+        if scope
+          held = scope[name].value
+          return played_local?(held) ? PLAYED_LOCAL : held
+        end
+        return NOT_A_LOCAL unless binding.local_variable_defined?(name)
+
+        setup_locals(binding).include?(name) ? PLAYED_LOCAL : binding.local_variable_get(name)
+      end
+
+      # What #local_held gives for a played local, and for a name that is no local yet.
+      PLAYED_LOCAL = Object.new.freeze
+      NOT_A_LOCAL = Object.new.freeze
+
+      # Does a local of the pass holding +held+ hold a value the game works out: a variable, a local
+      # set on some paths, a played value, or an Array or Range of played values, which only the walk
+      # can read?
+      def played_local?(held)
+        [Kinds::Variable, Branches::Unset, Walk::PlayedArray, Walk::PlayedRange].any? { |kind| held.is_a?(kind) } || played?(held)
+      end
+
+      # Why a once that ran as setup code is one Ruby runs as the game plays (Note#reason), or nil
+      # where it is not: +changed+ names the locals and fields it wrote, +before+ is what it could
+      # reach before it ran, +mark+ where the build stood.
+      def played_reason(changed, before, mark)
         part = @places.changed_part(before)
-        held = probe_held(made, probes)
         if changed.any? then "changes `#{changed.first}`"
         elsif part then "changes `#{part.join('.')}`, a part that setup made"
         elsif @builder.recorded_since?(mark) then "draws, or changes the game, where it is written"
-        elsif held then "keeps `#{held}`, which the game changes as it plays"
         end
       end
 
@@ -364,74 +396,48 @@ module VBlank
         nil
       end
 
-      # --- probes ---
+      # --- locals ---
 
-      # Puts a Probe in every played place +binding+ reaches, each kept in +probes+ by its id, and the pass's
-      # known locals in +binding+ too. The Probes of the played places that hold true or false go in
-      # +flags+, the place's name by the Probe's id, and the names of such fields in +owners+, by the
-      # id of the object they are fields of (FlagWatch). Gives a lambda for each local and played
-      # field, which puts back what it held, and answers the place's name where the block wrote it:
-      # a once that writes a local, known or played, writes it on the pass it runs.
-      def put_probes(binding, probes, flags, owners)
+      # Puts the pass's known locals in +binding+, and gives a lambda for each local and for each
+      # field of the builder +reads+ names, which puts back what it held, and answers the name
+      # where the block wrote it: a once that writes a local or the game's field writes it on the
+      # pass it runs.
+      def put_locals(binding, reads)
         restore = []
         given_here = @scopes.each_with_object({}) do |scope, given_by_name|
           scope.each do |name, slot|
             held = slot.value
-            played = held.is_a?(Kinds::Variable) || held.is_a?(Branches::Unset) || played?(held)
-            given_by_name[name] = played ? new_probe(name, probes) : held
-            flags[given_by_name[name].__id__] = name if played && flag_kind?(held)
+            given_by_name[name] = held unless played_local?(held)
           end
-        end
-        played_setup = setup_locals(binding) - given_here.keys
-        played_setup.each do |name|
-          given_here[name] = new_probe(name, probes)
-          flags[given_here[name].__id__] = name if flag_kind?(binding.local_variable_get(name))
         end
         (binding.local_variables - given_here.keys).each { |name| given_here[name] = binding.local_variable_get(name) }
         given_here.each do |name, given|
           restore << put_back(binding, name, given)
           binding.local_variable_set(name, given)
         end
-        @places.played_fields.each do |object, name|
-          held = Places.field_start(object, name)
-          unset = !Places.field_set?(object, name)
-          probe = new_probe(name, probes)
-          if flag_kind?(held)
-            flags[probe.__id__] = name
-            (owners[object.__id__] ||= []) << name
-          end
-          Places.set_field(object, name, probe)
-          restore << lambda do
-            written = Places.field_start(object, name).__id__ != probe.__id__
-            unset ? Places.remove_field(object, name) : Places.set_field(object, name, held)
-            name if written
-          end
-        end
+        reads.fields.each { |name| restore << put_field_back(name) } if @self.equal?(@builder)
         restore
       end
 
-      # Does the played place holding +held+ hold true or false?
-      def flag_kind?(held)
-        held = held.variable if held.is_a?(Branches::Unset)
-        held.is_a?(Kinds::Variable) ? held.kind == :flag : Kinds.of(held) == :flag
-      end
-
-      # A Probe for the place +name+, kept in +probes+. A Probe answers no method, `tap` neither.
-      def new_probe(name, probes)
-        probe = Probe.new(name)
-        probes[probe.__id__] = name
-        probe
-      end
-
       # What puts the local +name+ back as it is now, answering its name where it no longer holds
-      # +given+, what was put in it: a Probe, or a known value. By identity, as a Probe answers no
-      # method.
+      # +given+, what was put in it.
       def put_back(binding, name, given)
         held = binding.local_variable_defined?(name) ? binding.local_variable_get(name) : nil
         lambda do
           now = binding.local_variable_get(name)
           binding.local_variable_set(name, held)
           name if now.__id__ != given.__id__
+        end
+      end
+
+      # The same for the builder's field +name+, a game's instance variable.
+      def put_field_back(name)
+        set = Places.field_set?(@builder, name)
+        held = Places.field_start(@builder, name)
+        lambda do
+          now = Places.field_start(@builder, name)
+          set ? Places.set_field(@builder, name, held) : Places.remove_field(@builder, name) if Places.field_set?(@builder, name)
+          name if now.__id__ != held.__id__
         end
       end
 
@@ -442,22 +448,6 @@ module VBlank
           scope = @found.scopes.find { |each_scope| each_scope.respond_to?(:locals) && each_scope.locals.include?(name) }
           scope && @places.played?(Places.key(@found.file, scope, name))
         end
-      end
-
-      # The name of the place whose Probe (one of +probes+, by id) +made+ holds at any depth, or nil.
-      def probe_held(made, probes)
-        queue = [made]
-        seen = {}.compare_by_identity
-        until queue.empty? || seen.size > Places::MOST_OBJECTS_SEARCHED
-          object = queue.shift
-          return probes[object.__id__] if Probe === object # rubocop:disable Style/CaseEquality -- a Probe answers no method
-
-          next if seen.key?(object)
-
-          seen[object] = true
-          queue.concat(@places.parts_of(object).map(&:last))
-        end
-        nil
       end
     end
   end

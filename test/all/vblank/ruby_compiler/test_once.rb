@@ -57,6 +57,12 @@ end
 # A switch the game flips, kept in a Struct.
 CompiledSwitch = Struct.new(:on)
 
+# A part keeping a switch in a field of its own, asked of it once.
+class CompiledSwitchHolder
+  def initialize(switch) = @switch = switch
+  def first(game) = game.once { @switch.on ? 1 : 2 }
+end
+
 # Parts inside a module, whose once blocks name the module's constants as their methods would.
 module CompiledParts
   START = 40
@@ -226,6 +232,88 @@ class TestOnce < Minitest::Test
     end
   end
 
+  # A Symbol compares by itself, asking the other side nothing, so only what the once can reach
+  # says it reads the state.
+  def test_a_once_that_compares_a_state_the_game_works_out_keeps_its_first_answer
+    agrees("once { case state when :play }, once { :play == state }", reads: %i[m n], passes: 3, on: COMPILER) do
+      state = :title
+      m = n = 0
+      game_loop do
+        state = :play
+        m = once { case state when :play then 1 else 2 end }
+        n = once { :play == state ? 3 : 4 }
+      end
+    end
+  end
+
+  # Ruby says 1: Struct#== reads sw's members with no call on sw. The once can reach sw, which the
+  # game changes, so it is made as the game plays, and its block makes a part, which the walk does
+  # not build yet.
+  def test_a_once_that_compares_or_searches_a_part_the_game_changes_is_made_as_the_game_plays
+    refused("once { Switch.new(true) == sw }", /`new` on Class/, on: :compiled) do
+      sw = CompiledSwitch.new(false)
+      m = 0
+      game_loop do
+        sw.on = !sw.on
+        m = once { CompiledSwitch.new(true) == sw ? 1 : 2 }
+      end
+    end
+    refused("once { [Switch.new(true)].include?(sw) }", /`new` on Class/, on: :compiled) do
+      sw = CompiledSwitch.new(false)
+      m = 0
+      game_loop do
+        sw.on = !sw.on
+        m = once { [CompiledSwitch.new(true)].include?(sw) ? 1 : 2 }
+      end
+    end
+  end
+
+  # The switch is reached through a field the block names, not a local: what the field holds is
+  # followed as a local's value is.
+  def test_a_once_that_reads_through_a_field_holding_a_part_keeps_its_first_answer
+    agrees("@sw = sw; once { @sw.on }, holder.first(self)", reads: %i[m n], passes: 3, on: COMPILER) do
+      sw = CompiledSwitch.new(false)
+      @sw = sw
+      holder = CompiledSwitchHolder.new(sw)
+      m = n = 0
+      game_loop do
+        sw.on = !sw.on
+        m = once { @sw.on ? 1 : 2 }
+        n = holder.first(self)
+      end
+    end
+  end
+
+  # Ruby says 1: the method reads the field, so the once is made as the game plays, and a method of
+  # the builder's own is not built yet.
+  def test_a_once_that_reads_a_field_through_a_method_of_its_own_is_made_as_the_game_plays
+    refused("def probe_find = @sw; once { probe_find.on }", /`probe_find`/, on: :compiled) do
+      sw = CompiledSwitch.new(false)
+      @sw = sw
+      def probe_find = @sw
+      m = 0
+      game_loop do
+        sw.on = !sw.on
+        m = once { probe_find.on ? 1 : 2 }
+      end
+    end
+  end
+
+  def test_a_once_that_looks_a_constant_or_object_up_by_value_is_made_as_the_game_plays
+    refused("once { Object.const_get(:CompiledSwitch) }", /`const_get`/, on: :compiled) do
+      m = 0
+      game_loop do
+        m = once { Object.const_get(:CompiledSwitch).members.size }
+      end
+    end
+    refused("once { ObjectSpace.count_objects }", /`ObjectSpace`|`count_objects`/, on: :compiled) do
+      m = 0
+      game_loop do
+        m = once { ObjectSpace.count_objects.size }
+      end
+    end
+  end
+
   def test_a_once_that_asks_a_button_keeps_its_first_answer
     agrees("once { pressed(:a) ? 1 : 2 }", reads: %i[m n], passes: 3, on: COMPILER) do
       m = n = 0
@@ -276,12 +364,12 @@ class TestOnce < Minitest::Test
     end
   end
 
-  def test_a_once_where_setup_holds_more_parts_than_it_can_keep_is_refused_for_now
-    refused("once beside 200,001 parts", /more than 200000 objects/, on: :compiled) do
+  def test_a_once_beside_many_parts_it_does_not_name_runs_while_building
+    agrees("once { 7 } beside 200,001 parts", reads: %i[m], passes: 2, on: COMPILER) do
       many = Array.new(200_001) { CompiledCounter.new }
       m = 0
       game_loop do
-        m = once { many.size }
+        m = once { 7 }
       end
     end
   end
