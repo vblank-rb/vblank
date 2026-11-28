@@ -38,6 +38,9 @@ module VBlank
       # A test changes what its sides change, and nothing more.
       TESTS = %i[if else].freeze
 
+      # The statements that end the game: nothing after one reads a variable again.
+      ENDS_THE_GAME = %i[stop].freeze
+
       # Does +statement+, and everything it holds, leave every variable in +read+ alone? Yes only
       # with a proof: each node is a working-out, a test, a draw, or a change to a variable not in
       # +read+. Anything else counts as a change (a call can change anything, a wait lets the
@@ -57,7 +60,7 @@ module VBlank
 
       # Does +node+, met inside a statement, leave every variable in +read+ alone?
       def self.leaves_variables?(node, read)
-        return true if node.value? || ONLY_DRAWING.include?(node.kind) || TESTS.include?(node.kind)
+        return true if node.value? || ONLY_DRAWING.include?(node.kind) || TESTS.include?(node.kind) || ENDS_THE_GAME.include?(node.kind)
 
         operand = VARIABLE_WRITERS[node.kind]
         !operand.nil? && !read.include?(node.operand_named(operand))

@@ -1,0 +1,154 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "ruby_answers"
+
+# A counter whose method changes the number it is read by.
+class OrderedCounter
+  def initialize = @count = 0
+  attr_reader :count
+
+  def bump = @count += 1
+end
+
+OrderedPoint = Struct.new(:x, :y)
+
+# Moves a point it is handed, and answers where it left it.
+class OrderedMover
+  def push(point) = point.x += 5
+
+  def push_twice(point)
+    point.x += 1
+    point.x
+  end
+end
+
+# Values the game works out, taken where Ruby takes them: a read of a place is what the place
+# held when Ruby read it, whatever later in the same line writes the place, and an Array or Range
+# holds what its items were when it was made.
+class TestOrder < Minitest::Test
+  include RubyAnswers
+
+  def test_a_local_read_before_the_same_line_changes_it
+    agrees("m = x + (x += 1)", reads: %i[m n x], passes: 3, on: COMPILER) do
+      x = 0
+      m = n = 0
+      game_loop do
+        m = x + (x += 1)
+        n = (x += 1) + (x += 1)
+      end
+    end
+  end
+
+  def test_a_field_read_before_a_method_changes_it
+    agrees("m = c.count + c.bump", reads: %i[m n], passes: 3, on: COMPILER) do
+      c = OrderedCounter.new
+      m = n = 0
+      game_loop do
+        m = c.count + c.bump
+        n = c.bump + c.bump
+      end
+    end
+  end
+
+  def test_a_struct_field_read_before_a_method_moves_it
+    agrees("m = pt.x + mover.push_twice(pt)", reads: %i[m], passes: 3, on: COMPILER) do
+      pt = OrderedPoint.new(0, 0)
+      mover = OrderedMover.new
+      m = 0
+      game_loop do
+        mover.push(pt)
+        m = pt.x + mover.push_twice(pt)
+      end
+    end
+  end
+
+  def test_the_value_of_an_assignment_is_what_it_wrote
+    agrees("y = (h.x += 5)", reads: %i[m n k], passes: 3, on: COMPILER) do
+      h = OrderedPoint.new(1, 0)
+      x = 2
+      m = n = k = 0
+      game_loop do
+        m = (h.x += 5)
+        n = (x = x + 1)
+        k = h.x - (h.x += 5)
+      end
+    end
+  end
+
+  def test_a_compound_assignment_reads_its_place_first
+    agrees("x += (x += 1)", reads: %i[x y], passes: 3, on: COMPILER) do
+      x = 1
+      y = 1
+      game_loop do
+        x += (x += 1)
+        y *= (y += 1)
+      end
+    end
+  end
+
+  def test_an_array_holds_its_items_as_they_were_when_made
+    agrees("arr = [a, b]; a += 100; arr.max", reads: %i[m n], passes: 2, on: COMPILER) do
+      a = 1
+      b = 2
+      m = n = 0
+      game_loop do
+        a += 0
+        arr = [a, b]
+        a += 100
+        m = arr.max
+        n = [a, (a += 1)].min
+      end
+    end
+  end
+
+  def test_an_array_kept_across_a_loop_the_game_runs
+    agrees("arr = [a, 0] read in a while that changes a", reads: %i[m a], passes: 2, on: COMPILER) do
+      a = 1
+      n = 3
+      m = 0
+      game_loop do
+        n += 0
+        arr = [a, 0]
+        i = 0
+        while i < n
+          m += arr.max
+          a += 1
+          i += 1
+        end
+      end
+    end
+  end
+
+  def test_a_case_subject_is_read_once
+    agrees("case x when (x += 1)", reads: %i[m], passes: 3, on: COMPILER) do
+      x = 0
+      m = 0
+      game_loop do
+        m = case x
+            when (x += 1) then 1
+            when x - 1 then 2
+            else 3
+            end
+      end
+    end
+  end
+
+  def test_no_copy_where_nothing_writes_before_the_use
+    program = built_program(:compiled) do
+      x = 0
+      y = 0
+      m = 0
+      game_loop do
+        x += 1
+        m = x + (y += 1)
+      end
+    end
+    assert_empty hidden_copies(program), "x is read where nothing after it in the line writes x"
+  end
+
+  private def hidden_copies(program)
+    prefix = VBlank::IR::Build::KEPT_VARIABLE_PREFIX
+    program.walk.select { |node| node.kind == :set && node.operand_named(:var).to_s.start_with?(prefix) }
+  end
+end

@@ -201,33 +201,38 @@ module VBlank
 
       def write_field(node, object, name, given)
         refuse_not_built!(node, "A change to a field of a frozen #{object.class}") if object.frozen? && !object.equal?(@builder)
-        @places.write_field(object, name, place(node)).write(given, place(node))
-        given
+        assigned(@places.write_field(object, name, place(node)).write(given, place(node)), given)
       end
 
       def instance_variable(node) = field(node, @self, node.name)
 
       def write_instance_variable(node) = write_field(node, @self, node.name, value(node.value))
 
-      # `@x += 1` and its relatives.
+      # `@x += 1` and its relatives: the field read, the right side, then the write, as Ruby runs
+      # them. Where nothing on the right side wrote the field, `+=` and `-=` are its variable's own
+      # changing words.
       def change_instance_variable(node)
-        given = value(node.value)
         operator = node.binary_operator
+        now = taken(field(node, @self, node.name))
+        given = value(node.value)
+        now = settled(now, node)
         variable = @places.write_field(@self, node.name, place(node))
-        if %i[+ -].include?(operator) && variable.kind == :number && Kinds.of(given) == :number
+        if %i[+ -].include?(operator) && variable.kind == :number && Kinds.of(given) == :number && now.equal?(variable.handle)
           operator == :+ ? variable.increase!(given) : variable.decrease!(given)
           return variable.read
         end
 
-        write_field(node, @self, node.name, apply(node, field(node, @self, node.name), operator, [given], {}))
+        write_field(node, @self, node.name, apply(node, now, operator, [given], {}))
       end
 
-      # `point.x += 1` and its relatives: the reader, the operator, then the writer, as Ruby runs them.
+      # `point.x += 1` and its relatives: the receiver, the reader, the right side, the operator,
+      # then the writer, as Ruby runs them.
       def change_by_call(node)
-        receiver = value(node.receiver)
+        receiver = taken(value(node.receiver))
+        now = taken(apply(node, settled(receiver, node), node.read_name, [], {}))
         given = value(node.value)
-        now = apply(node, receiver, node.read_name, [], {})
-        apply(node, receiver, node.write_name, [apply(node, now, node.binary_operator, [given], {})], {})
+        sum = apply(node, settled(now, node), node.binary_operator, [given], {})
+        apply(node, settled(receiver, node), node.write_name, [sum], {})
       end
     end
   end

@@ -193,10 +193,11 @@ module VBlank
         return once(node) if once_call?(node)
         return loop_forever(node, block) if node.name == :loop && node.receiver.nil? && core_method?(@self, :loop, Kernel)
 
-        receiver = node.receiver ? value(node.receiver) : @builder
+        receiver = node.receiver ? taken(value(node.receiver)) : @builder
         return verb_with_block(node, receiver, block) if block_verb?(receiver, node.name)
 
         arguments, = arguments(node)
+        receiver = settled(receiver, node)
         walked = counted_walk(node, node.name, receiver, arguments)
         refuse_not_built!(node, "A block given to `#{node.name}`") unless walked
 
@@ -310,6 +311,7 @@ module VBlank
       end
 
       def played_range_walk(node, range)
+        range = settled_range(range, node)
         to = range.exclusive ? apply(node, range.high, :-, [1], {}) : range.high
         span(node, range.low, to, 1)
       end
