@@ -136,10 +136,10 @@ module VBlank
 
       # --- case ---
 
-      # `case` at +node+: its subject worked out once, then each `when` in turn.
+      # `case` at +node+: its subject worked out once, as it is then (Order), then each `when` in turn.
       def case_of(node, wanted:)
         refuse_not_built!(node, "`case ... in`") unless node.is_a?(Prism::CaseNode)
-        subject = node.predicate ? value(node.predicate) : NO_SUBJECT
+        subject = node.predicate ? taken(value(node.predicate)) : NO_SUBJECT
         case_clauses(node, node.conditions, subject, node.else_clause, wanted)
       end
 
@@ -161,11 +161,15 @@ module VBlank
       def when_test(condition, subject)
         given = value(condition)
         return truth(given) if subject.equal?(NO_SUBJECT)
+
+        subject = settled(subject, condition)
         return given === subject unless played?(subject) || played?(given) # rubocop:disable Style/CaseEquality -- Ruby's own test of a `when`
 
         case given
         when Range then range_test(condition, subject, given.begin, given.end, given.exclude_end?)
-        when Walk::PlayedRange then range_test(condition, subject, given.low, given.high, given.exclusive)
+        when Walk::PlayedRange
+          given = settled_range(given, condition)
+          range_test(condition, subject, given.low, given.high, given.exclusive)
         when Module then class_test(condition, subject, given)
         else truth(apply(condition, subject, :==, [given], {}))
         end

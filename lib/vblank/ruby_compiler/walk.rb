@@ -29,6 +29,7 @@ module VBlank
       include Loops
       include Methods
       include Once
+      include Order
 
       # Calls with no receiver that per-frame code cannot make, each with why and the fix.
       READS_TEXT_AS_CODE = ["The game runs on the console, and the console has no Ruby to read text as code.",
@@ -241,37 +242,45 @@ module VBlank
 
       def setup_variable(node, depth, name) = @places.write(place_key(depth, name), @binding, place(node))
 
+      # +given+ written into the local +name+, +depth+ scopes out, and what the assignment gives
+      # (Order#assigned).
       def write_local(node, name, depth, given)
-        return setup_variable(node, depth, name).write(given, place(node)) && given unless pass_local?(depth)
+        return assigned(setup_variable(node, depth, name).write(given, place(node)), given) unless pass_local?(depth)
 
         scope = pass_scope(depth)
         slot = scope[name]
         if slot && slot.value.is_a?(Kinds::Variable)
-          slot.value.write(given, place(node))
+          return assigned(slot.value.write(given, place(node)), given)
         elsif slot && slot.value.is_a?(Branches::Unset)
           refuse_not_built!(node, "A local set on only some of the paths, then set under a test,") if slot.depth < @played_depth
           scope[name] = Slot.new(value: slot.value.variable.write(given, place(node)), depth: slot.depth)
+          return assigned(scope[name].value, given)
         elsif slot && slot.depth < @played_depth
           raise IR::InvariantError, "#{place(node)}: `#{name}` was not made a variable before the branch that writes it"
         elsif played?(given) || @played_depth.positive?
           scope[name] = Slot.new(value: Kinds::Variable.made(@builder, name, given, place(node)), depth: @played_depth)
-        else
-          scope[name] = Slot.new(value: given, depth: @played_depth)
+          return assigned(scope[name].value, given)
         end
+        scope[name] = Slot.new(value: given, depth: @played_depth)
         given
       end
 
-      # `x += 1` and its relatives. On a game variable, `+=` and `-=` are its own changing words.
+      # `x += 1` and its relatives: the local read, the right side, then the write, as Ruby runs
+      # them. On a game variable nothing on the right side wrote, `+=` and `-=` are its own
+      # changing words.
       def change_local(node)
         operator = node.binary_operator
-        given = value(node.value)
         variable = local_variable(node, node.depth, node.name)
-        if variable && %i[+ -].include?(operator) && variable.kind == :number && Kinds.of(given) == :number
+        now = taken(local(node))
+        given = value(node.value)
+        now = settled(now, node)
+        if variable && %i[+ -].include?(operator) && variable.kind == :number && Kinds.of(given) == :number &&
+           now.equal?(variable.handle)
           operator == :+ ? variable.increase!(given) : variable.decrease!(given)
           return variable.read
         end
 
-        write_local(node, node.name, node.depth, apply(node, local(node), operator, [given], {}))
+        write_local(node, node.name, node.depth, apply(node, now, operator, [given], {}))
       end
 
       # `x ||= y` and `x &&= y`: Ruby's test of the local's truth, then a write where it decides.
@@ -315,9 +324,9 @@ module VBlank
 
       # `a..b` and `a...b` of known ends. A range of played ends is a loop's, read by the loop.
       def range(node)
-        low = node.left && value(node.left)
-        high = node.right && value(node.right)
-        return PlayedRange.new(low, high, node.exclude_end?) if played?(low) || played?(high)
+        low = taken(node.left && value(node.left))
+        high = taken(node.right && value(node.right))
+        return PlayedRange.new(low, high, node.exclude_end?) if [low, high].any?(Taken)
 
         Range.new(low, high, node.exclude_end?)
       end
@@ -326,28 +335,34 @@ module VBlank
       def known_array(node)
         items = node.elements.map do |element|
           refuse_not_built!(element, "`#{element.slice}`") if element.is_a?(Prism::SplatNode)
-          value(element)
+          taken(value(element))
         end
-        return PlayedArray.new(items: items.freeze) if items.any? { |item| played?(item) }
+        return PlayedArray.new(items: items.freeze) if items.any?(Taken)
 
         items.freeze
       end
 
-      # A written-out Array holding values the game works out. It is never built: `max` and `min`
-      # are its numbers held against each other (Arithmetic.extreme), and anything else asked of
-      # it is the collections' work, not built yet.
+      # A written-out Array holding values the game works out, each Taken as it was when the
+      # Array was made (Order). It is never built: `max` and `min` are its numbers held against
+      # each other (Arithmetic.extreme), and anything else asked of it is the collections' work,
+      # not built yet.
       PlayedArray = Data.define(:items)
 
       def played_array_call(node, array, name, arguments)
-        unless %i[max min].include?(name) && arguments.empty? && array.items.all? { |item| Kinds.of(item) == :number }
+        items = array.items.map { |item| settled(item, node) }
+        unless %i[max min].include?(name) && arguments.empty? && items.all? { |item| Kinds.of(item) == :number }
           refuse_not_built!(node, "`#{name}` on an Array of values the game works out")
         end
 
-        array.items.reduce { |one, other| Arithmetic.extreme(one, other, name) }
+        items.reduce { |one, other| Arithmetic.extreme(one, other, name) }
       end
 
-      # A range with an end the game works out: what a counted loop runs over.
+      # A range with an end the game works out: what a counted loop runs over. A played end is
+      # Taken as it was when the Range was made (Order), and #settled_range gives its ends.
       PlayedRange = Data.define(:low, :high, :exclusive)
+
+      # +range+ with its ends as they are for a use at +node+.
+      def settled_range(range, node) = range.with(low: settled(range.low, node), high: settled(range.high, node))
 
       # --- calls ---
 
@@ -359,9 +374,9 @@ module VBlank
         refuse_not_built!(node, "A block given to `#{node.name}`") if node.block
 
         return not_of(node) if node.name == :! && node.receiver
-        receiver = node.receiver ? value(node.receiver) : @self
+        receiver = node.receiver ? taken(value(node.receiver)) : @self
         arguments, keywords = arguments(node)
-        apply(node, receiver, node.name, arguments, keywords)
+        apply(node, settled(receiver, node), node.name, arguments, keywords)
       end
 
       # A call to +name+ on +receiver+ made at +node+: a verb or a handle's method, a pure core
@@ -375,7 +390,8 @@ module VBlank
         end
 
         if [receiver, *arguments].any? { |given| played?(given) } || Arithmetic.rounds_toward_zero?(@settings, name)
-          answer = Arithmetic.answer(@builder, @settings, receiver, name, arguments, place(node))
+          opened = arguments.map { |given| given.is_a?(PlayedRange) ? settled_range(given, node) : given }
+          answer = Arithmetic.answer(@builder, @settings, receiver, name, opened, place(node))
           return answer unless answer.equal?(Arithmetic::NONE)
         end
         if Calls.verb?(receiver, name)
@@ -384,7 +400,7 @@ module VBlank
         end
         return mirrored(node, receiver, name, arguments) if mirrorable?(receiver, name, arguments)
 
-        known = [*arguments, *keywords.values].none? { |given| played?(given) }
+        known = [*arguments, *keywords.values].none? { |given| played?(given) || given.is_a?(PlayedRange) || given.is_a?(PlayedArray) }
         return pure_call(node, receiver, name, arguments, keywords) if known && CoreEffects.pure?(receiver, name)
 
         answer = part_call(node, receiver, name, arguments, keywords)
@@ -519,17 +535,17 @@ module VBlank
         refuse_not_built!(node, "`#{node.name}`")
       end
 
-      # The arguments of a call, and its keywords. The tree is read, never changed: it is kept for
-      # every build of the game.
+      # The arguments of a call, and its keywords, in Ruby's order: each as it was when Ruby
+      # worked it out, whatever a later one writes (Order). The tree is read, never changed: it
+      # is kept for every build of the game.
       def arguments(node)
         given = node.arguments&.arguments || []
-        keywords = {}
-        if given.last.is_a?(Prism::KeywordHashNode)
-          keywords = keyword_values(given.last)
-          given = given[0...-1]
-        end
+        written = given.last.is_a?(Prism::KeywordHashNode) ? given.last : nil
+        given = given[0...-1] if written
         given.each { |argument| refuse_not_built!(argument, "`#{argument.slice}`") if argument.is_a?(Prism::SplatNode) }
-        [given.map { |argument| value(argument) }, keywords]
+        values = given.map { |argument| taken(value(argument)) }
+        keywords = written ? keyword_values(written) : {}
+        [values.map { |each_value| settled(each_value, node) }, keywords.transform_values { |each_value| settled(each_value, node) }]
       end
 
       def keyword_values(node)
@@ -537,7 +553,7 @@ module VBlank
           unless element.is_a?(Prism::AssocNode) && element.key.is_a?(Prism::SymbolNode)
             refuse_not_built!(element, "`#{element.slice}`")
           end
-          [element.key.unescaped.to_sym, value(element.value)]
+          [element.key.unescaped.to_sym, taken(value(element.value))]
         end
       end
     end

@@ -1,0 +1,81 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # Ruby's order of evaluation, mixed into Walk: a played value is what it was at the moment Ruby
+    # worked it out, however late the game reads it.
+    #
+    # A read of a played place gives the place's handle, and a handle is read where the statement
+    # that uses it runs, not where the walk met it. Ruby reads `x` in `x + (x += 1)` before the
+    # right side changes it, and an Array keeps what its items were when it was made. So a played
+    # value that waits for a later use is Taken: kept with where the build stood when Ruby worked it
+    # out (a statement mark). When it is used (#settled), the statements recorded since are read.
+    # If none of them can write what the value reads, the handle is still right and costs nothing
+    # more. If one can, the value is copied into a hidden variable at the mark, where Ruby read it,
+    # and the use reads the copy.
+    #
+    # ### How the walk knows nothing wrote it
+    #
+    # From what it recorded, never from how the line is spelled: the value's tree names the
+    # variables it reads (IR::Unchanging.variables_read), and each statement recorded since the
+    # mark is proven to leave them alone, or the copy is made (IR::Unchanging.left_alone_by?). A
+    # call of a routine, a wait, or a value that reads anything but variables (a button, a list)
+    # has no proof, so it keeps a copy. A use inside a loop the game runs, opened after the value
+    # was taken, keeps a copy too: the rounds after the first run statements the walk has not
+    # recorded yet. A copy made once is the value's from then on.
+    module Order
+      # A played value as Ruby took it, waiting for its use. +mark+ is where the build stood
+      # (Builder#statement_mark), +loops+ the loops open then (Loops::Frame).
+      class Taken
+        attr_reader :value, :mark, :loops
+        attr_accessor :copy
+
+        def initialize(value, mark, loops)
+          @value = value
+          @mark = mark
+          @loops = loops
+          @copy = nil
+        end
+      end
+
+      private
+
+      # +value+ as Ruby takes it here: Taken where it is played, and as it is otherwise.
+      def taken(value)
+        return value unless played?(value)
+
+        Taken.new(value, @builder.statement_mark, @loops.dup)
+      end
+
+      # The value +given+ holds for a use here: a Taken's value, or its copy where something since
+      # may have written what it reads. Anything else is as it is.
+      def settled(given, node)
+        return given unless given.is_a?(Taken)
+        return given.copy if given.copy
+        return given.value unless written_since?(given)
+
+        given.copy = @builder.record_at(given.mark) { Kinds::Variable.made(@builder, :taken, given.value, place(node)).read }
+      end
+
+      # May a statement recorded since +taken+ was taken have changed what it reads?
+      def written_since?(taken)
+        return true if @loops.any? { |frame| frame.played && taken.loops.none? { |each| each.equal?(frame) } }
+
+        since = @builder.recorded_after(taken.mark)
+        return true if since.nil?
+        return false if since.empty?
+
+        read = IR::Unchanging.variables_read(played_node(taken.value))
+        read.nil? || since.any? { |statement| !IR::Unchanging.left_alone_by?(statement, read) }
+      end
+
+      # The IR tree a played value is worked out by.
+      def played_node(value) = value.is_a?(Kinds::State) ? value.handle.node : value.node
+
+      # What an assignment gives: the place it wrote, read, where +given+ is played (Ruby's answer
+      # is what the place holds now, and the written tree may read the place itself), and +given+
+      # where it is known.
+      def assigned(variable, given) = played?(given) ? variable.read : given
+    end
+  end
+end

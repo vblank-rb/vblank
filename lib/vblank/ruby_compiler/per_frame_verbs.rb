@@ -81,6 +81,17 @@ module VBlank
         @pending_conditions.replace(mark.conditions)
       end
 
+      # The statements recorded since +mark+ (Builder#statement_mark), those still open around the
+      # walk among them, or nil where the mark's container is no longer open: a side of a branch
+      # closed since, whose statements after it the walk cannot see from here (Order).
+      def recorded_after(mark)
+        return nil unless @container_stack.any? { |container| container.equal?(mark.container) }
+
+        children = mark.container.children
+        start = mark.last ? children.index { |statement| statement.equal?(mark.last) } : -1
+        start ? children.drop(start + 1) : nil
+      end
+
       # The game stops here with +message+ (IR::Nodes::Stop): an error Ruby raises as the line runs.
       def record_stop(message) = record(IR::Build.stop(message))
 

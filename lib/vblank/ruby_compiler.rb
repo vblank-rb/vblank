@@ -15,7 +15,8 @@ require_relative "ruby_compiler/branches"         # The tests of per-frame code
 require_relative "ruby_compiler/loops"            # The loops of per-frame code
 require_relative "ruby_compiler/methods"          # The methods of the game's own objects
 require_relative "ruby_compiler/once"             # Parts made once in per-frame code
-# Must load after branches, loops, methods and once: the walk includes them.
+require_relative "ruby_compiler/order"            # Ruby's order of evaluation, kept for values read later
+# Must load after branches, loops, methods, once and order: the walk includes them.
 require_relative "ruby_compiler/walk"             # Per-frame code compiled from its tree
 
 module VBlank
