@@ -10,24 +10,30 @@ module VBlank
     # How the file was loaded decides nothing. Ruby holds where every block and method was written
     # (`source_location`), and that is all this reads.
     module Source
-      # A block's tree, the file it is in, and the classes and modules it is written inside,
-      # innermost first, as Ruby's `Module.nesting` would answer there: where a constant it names
-      # is looked up.
-      Found = Data.define(:node, :file, :nesting)
+      # A block's tree, the file it is in, the classes and modules it is written inside, innermost
+      # first, as Ruby's `Module.nesting` would answer there (where a constant it names is looked
+      # up), and the scopes of locals around it, innermost first: a local the block reads +depth+
+      # scopes out (Prism's `depth`) was declared in `scopes[depth - 1]`.
+      Found = Data.define(:node, :file, :nesting, :scopes)
 
-      # A block or lambda that starts on a line, with the classes and modules around it.
-      Opening = Data.define(:node, :nesting)
+      # A block or lambda that starts on a line, with what is around it.
+      Opening = Data.define(:node, :nesting, :scopes)
+
+      # The nodes that open a scope of locals.
+      SCOPES = [Prism::ProgramNode, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode, Prism::ClassNode,
+                Prism::ModuleNode, Prism::SingletonClassNode].freeze
 
       module_function
 
       # The tree of +block+, a Proc written in a file.
-      def block(block)
+      def tree_of(block)
         file, line = block.source_location
         openings = openings_by_line(file).fetch(line, [])
         found = openings.one? ? openings.first : at_column(openings, block)
         raise Refused.not_built_yet("#{File.basename(file)}:#{line}", "A block made this way") unless found
 
-        Found.new(node: found.node, file: file, nesting: found.nesting.filter_map { |path| module_named(path) })
+        Found.new(node: found.node, file: file, nesting: found.nesting.filter_map { |path| module_named(path) },
+                  scopes: found.scopes)
       end
 
       # "game.rb:42" for +node+ in +file+: where an error points.
@@ -50,21 +56,31 @@ module VBlank
         end
       end
 
+      # A file's blocks by line, parsed again when the file changed since it was last parsed (a
+      # game reloaded by `vblank run`), so a tree is never read from a stale parse.
       def openings_by_line(file)
         files = (Ractor.current[:ruby_compiler_parsed_files] ||= {})
-        files[file] ||= collect_openings(Prism.parse_file(file).value, [], Hash.new { |all, line| all[line] = [] })
+        changed = File.mtime(file)
+        kept = files[file]
+        return kept.last if kept&.first == changed
+
+        openings = collect_openings(Prism.parse_file(file).value, [], [], Hash.new { |all, line| all[line] = [] })
+        files[file] = [changed, openings]
+        openings
       end
 
       # Every block and lambda under +node+, by the line it starts on. +nesting+ is the full name
-      # of each class and module around +node+, outermost first.
-      def collect_openings(node, nesting, found)
-        case node
-        when Prism::BlockNode, Prism::LambdaNode
-          found[node.location.start_line] << Opening.new(node: node, nesting: nesting.reverse)
-        when Prism::ClassNode, Prism::ModuleNode
+      # of each class and module around +node+, outermost first, and +scopes+ the scope nodes
+      # around it, outermost first.
+      def collect_openings(node, nesting, scopes, found)
+        if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
+          found[node.location.start_line] << Opening.new(node: node, nesting: nesting.reverse, scopes: scopes.reverse)
+        end
+        if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
           nesting = [*nesting, [nesting.last, node.constant_path.slice].compact.join("::")]
         end
-        node.compact_child_nodes.each { |child| collect_openings(child, nesting, found) }
+        scopes = [*scopes, node] if SCOPES.any? { |kind| node.is_a?(kind) }
+        node.compact_child_nodes.each { |child| collect_openings(child, nesting, scopes, found) }
         found
       end
 

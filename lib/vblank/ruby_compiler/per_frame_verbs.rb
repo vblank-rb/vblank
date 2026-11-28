@@ -20,11 +20,15 @@ module VBlank
       def repeat(*, **, &) = super(*, **, &per_frame_block(&))
       def each_pass(*, &) = super(*, &per_frame_block(&))
 
-      # Starts this builder on the compiler, with the game's +settings+ (Settings).
-      def start_compiling(settings)
+      # Starts this builder on the compiler, with the game's +settings+ (Settings) and the places
+      # +known+ to be played from the start (Places::Key).
+      def start_compiling(settings, known)
         @ruby_compiler_settings = settings
-        @ruby_compiler_places = Places.new(self)
+        @ruby_compiler_places = Places.new(self, known)
       end
+
+      # The places of this build (Places), which RubyCompiler.next_build reads once it is finalized.
+      def compiled_places = @ruby_compiler_places
 
       private
 
@@ -33,7 +37,7 @@ module VBlank
       def per_frame_block(&block)
         return block if block.nil? || library_block?(block)
 
-        found = Source.block(block)
+        found = Source.tree_of(block)
         binding = block.binding
         builder = self
         settings = @ruby_compiler_settings

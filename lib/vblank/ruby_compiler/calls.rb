@@ -6,7 +6,29 @@ module VBlank
     # (Builder, `DSL::Value`, a sprite), which is how IR is made, or a pure core method on known
     # inputs (CoreEffects). The method is the one the game wrote, so it is named by the Symbol the
     # tree holds, the way Ruby applies it.
+    #
+    # Only a method that the builder's own modules or a DSL handle's own class defines is a verb.
+    # What every object has from Object and Kernel (reflection, `extend`, `tap`, `freeze`) is none,
+    # so it never runs while building.
     module Calls
+      # The modules whose methods are the builder's verbs: Builder itself and the concern modules
+      # written inside it that it includes, and the builder of a game on the compiler.
+      VERB_MODULES = [Builder, PerFrameVerbs,
+                      *Builder.constants(false).filter_map do |name|
+                        found = Builder.const_get(name, false)
+                        found if found.instance_of?(Module) && Builder.include?(found)
+                      end].freeze
+
+      # The classes and modules of the handles the DSL hands a game. Today's front end, which a
+      # handle is not, is left out.
+      HANDLE_MODULES = DSL.constants(false).filter_map do |name|
+        found = DSL.const_get(name, false)
+        found if found.is_a?(Module) && !found.equal?(DSL::PlainRuby)
+      end.freeze
+
+      # The compiler's own methods on a builder, which no game calls.
+      COMPILER_METHODS = %i[start_compiling compiled_places].freeze
+
       module_function
 
       # +receiver+'s method +name+, given +arguments+ and +keywords+.
@@ -15,9 +37,16 @@ module VBlank
         receiver.public_send(name, *arguments, **keywords)
       end
 
-      # Is +object+ a builder or one of the handles the DSL hands a game, whose methods are verbs
-      # called with IR handles for played values?
-      def verb_receiver?(object) = object.is_a?(Builder) || object.class.name.to_s.start_with?("VBlank::DSL::")
+      # Is +name+ on +receiver+ a verb, or a method of a handle the DSL hands a game?
+      def verb?(receiver, name)
+        return false unless receiver.respond_to?(name)
+
+        owner = receiver.method(name).owner
+        modules = receiver.is_a?(Builder) ? VERB_MODULES : HANDLE_MODULES
+        return false if COMPILER_METHODS.include?(name)
+
+        modules.include?(owner) && (receiver.is_a?(Builder) || HANDLE_MODULES.any? { |kind| receiver.is_a?(kind) })
+      end
     end
   end
 end
