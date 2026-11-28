@@ -263,6 +263,10 @@ module VBlank
             # Wakes that ended after the next blank's first word to the sound unit had come, so each
             # took more than its frame, counted in two bytes (emit_wake_end).
             WAKES_LATE = 0x7D
+            # In a game with sound effects that sets the music volume: where in the level table
+            # (player_levels) the row for the level the wake plays at starts, set as the voices' work
+            # begins.
+            LEVEL_ROW = 0x7F
             EVENTS_LEFT = 0x81
             ORDER_AT = 0x82
             CLAIM_VOICE = 0x83
@@ -1696,14 +1700,43 @@ module VBlank
                 call "player_log"
                 ret
 
-                if plan # player_note_loudness, the part's written volume left as it was
+                if plan
+                  # player_note_loudness_kept, for voice_writes_planned: what the note writes to its
+                  # volume registers and its source at the level the wake plays at, the part's
+                  # written volume left as it was and nothing logged. The volume at the level is
+                  # read from the level table (player_levels, a row a level from 1 to FULL_LEVEL, a
+                  # byte a written volume), so a voice is written without multiplying, as N-SPC looks
+                  # a note's volume up in a table of its own rather than working it out.
                   label "player_note_loudness_kept"
-                  mov :a, direct_x(WRITTEN)
+                  call "player_written"
+                  mov :y, direct(ASKED_LEVEL)
+                  bne "player_note_level_heard"
+                  mov :a, imm(0) # at nought, nothing is heard
+                  bra "player_note_level_read"
+                  label "player_note_level_heard"
+                  or_ :a, direct(LEVEL_ROW)
+                  mov :y, :a
+                  mov :a, abs_y("player_levels")
+                  label "player_note_level_read"
+                  call "player_table_value"
                   push :a
-                  call "player_note_loudness"
+                  mov :a, direct_x(LEVEL)
+                  mov direct(VOLUME_NOW), :a
+                  mov :y, imm(2)
+                  mov :a, direct_ind_y(WORK)
+                  mov direct(SOURCE_NOW), :a
+                  mov :a, direct_x(VOICE)
+                  cmp :a, imm(dsp::WAVE_VOICE)
+                  beq "player_note_level_wave"
                   pop :a
-                  mov direct_x(WRITTEN), :a
+                  mov direct(VOLUME_NOW), :a
                   ret
+                  label "player_note_level_wave"
+                  pop :a
+                  mov direct(SOURCE_NOW), :a
+                  ret
+                  label "player_levels" # IR::Tunes.scaled_volume of each written volume, a row a level
+                  (1..full).each { |level| data_bytes((0...CompactSongs::LOUDNESS_STEPS).map { |volume| IR::Tunes.scaled_volume(volume, level) }) }
                 end
                 label "player_note_loudness"
                 call "player_written"
@@ -2317,6 +2350,12 @@ module VBlank
                   mov :a, direct(ASKED_LEVEL)
                   eor :a, imm(full)
                   mov direct(LEVEL_NOW), :a
+                  mov :a, direct(ASKED_LEVEL) # its row of the level table: a row a level past nought
+                  beq "voices_level_row"
+                  dec :a
+                  xcn :a
+                  label "voices_level_row"
+                  mov direct(LEVEL_ROW), :a
                 end
                 mov direct(LAST_KEYED), imm(0xFF)
                 # The song's parts due were read ahead at the end of the wake before (voices_songs),
