@@ -14,7 +14,8 @@ module VBlank
     # divide that follows is exact, and exact division rounds no way at all. By a power of two the
     # answer is a shift, which rounds down already, and costs one instruction. `remainder` is
     # Ruby's own truncating one. `VBlank.game ..., division: :toward_zero` rounds every `/` toward
-    # zero instead (Settings#division).
+    # zero instead, and makes `%` the truncating remainder (Settings#division). `div` and `modulo`
+    # stay Ruby's floor division, as do the compiler's own sums, such as a loop's count.
     #
     # Ruby raises ZeroDivisionError for a whole number divided by 0. So does the game: a divisor it
     # works out is tested first, and the game stops with Ruby's words on the pass it is 0
@@ -35,19 +36,22 @@ module VBlank
 
         case name
         when :nil? then Kinds.played?(receiver) && arguments.empty? ? false : NONE
-        when :/, :div then whole?(receiver, arguments) ? divide(builder, settings, receiver, arguments.first, place) : NONE
-        when :%, :modulo
+        when :/ then whole?(receiver, arguments) ? divide(builder, settings.division, receiver, arguments.first, place) : NONE
+        when :div then whole?(receiver, arguments) ? divide(builder, :floor, receiver, arguments.first, place) : NONE
+        when :%
           return NONE unless whole?(receiver, arguments)
 
           settings.division == :toward_zero ? remainder(builder, receiver, arguments.first, place) : modulo(builder, receiver, arguments.first, place)
+        when :modulo then whole?(receiver, arguments) ? modulo(builder, receiver, arguments.first, place) : NONE
         when :remainder then whole?(receiver, arguments) ? remainder(builder, receiver, arguments.first, place) : NONE
         when :fdiv, :divmod then raise Refused.not_built_yet(place, "`#{name}` on a number the game works out")
         else NONE
         end
       end
 
-      # Does +name+ round as the game set rather than as Ruby's own does on known numbers?
-      def rounds_toward_zero?(settings, name) = settings.division == :toward_zero && %i[/ div % modulo].include?(name)
+      # Does +name+ round as the game set rather than as Ruby's own does on known numbers? Only `/`
+      # and `%`: `div` and `modulo` are Ruby's floor division whatever the game set, as in Ruby.
+      def rounds_toward_zero?(settings, name) = settings.division == :toward_zero && %i[/ %].include?(name)
 
       # Is a played whole number worked out with a fraction? Ruby's answer is a Float, which a
       # place of whole numbers cannot hold, and the handle's own operator refuses it.
@@ -66,13 +70,13 @@ module VBlank
         end
       end
 
-      # +number+ / +divisor+, rounded as the game's settings say.
-      def divide(builder, settings, number, divisor, place)
+      # +number+ / +divisor+, rounded as +division+ (Settings#division) says.
+      def divide(builder, division, number, divisor, place)
         return known_toward_zero(builder, number, divisor, place) unless Kinds.played?(number) || Kinds.played?(divisor)
 
         number = handle(number, divisor)
         stop_on_zero(builder, divisor, place)
-        return number / divisor if settings.division == :toward_zero
+        return number / divisor if division == :toward_zero
         return number >> power_of_two(divisor) if power_of_two(divisor)
 
         (number - (number % divisor)) / divisor
@@ -86,14 +90,18 @@ module VBlank
 
       # Two known whole numbers divided toward zero, worked out while building.
       def known_toward_zero(builder, number, divisor, place)
-        return builder.record_stop("#{place}: divided by 0 (ZeroDivisionError)") && 0 if divisor.zero?
+        builder.stop_here!("#{place}: divided by 0 (ZeroDivisionError)") if divisor.zero?
 
         quotient = number.abs / divisor.abs
         number.negative? == divisor.negative? ? quotient : -quotient
       end
 
       def remainder(builder, number, divisor, place)
-        return number.remainder(divisor) unless Kinds.played?(number) || Kinds.played?(divisor) || divisor.zero?
+        unless Kinds.played?(number) || Kinds.played?(divisor)
+          return number.remainder(divisor) unless divisor.zero?
+
+          builder.stop_here!("#{place}: divided by 0 (ZeroDivisionError)")
+        end
 
         number = handle(number, divisor)
         stop_on_zero(builder, divisor, place)
@@ -114,7 +122,7 @@ module VBlank
       # The stop Ruby's ZeroDivisionError is, where +divisor+ is 0 or may be.
       def stop_on_zero(builder, divisor, place)
         message = "#{place}: divided by 0 (ZeroDivisionError)"
-        return builder.record_stop(message) if divisor.is_a?(Integer) && divisor.zero?
+        builder.stop_here!(message) if divisor.is_a?(Integer) && divisor.zero?
         return unless divisor.is_a?(DSL::Value)
 
         (divisor == 0).record_branch { builder.record_stop(message) } # rubocop:disable Style/NumericPredicate -- the game's test

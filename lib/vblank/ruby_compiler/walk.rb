@@ -88,6 +88,8 @@ module VBlank
         node = @found.node
         in_scope(block_locals(node, given)) { node.body && statement(node.body) }
         nil
+      rescue Stopped
+        nil
       end
 
       private
@@ -366,13 +368,22 @@ module VBlank
         return mirrored(node, receiver, name, arguments) if mirrorable?(receiver, name, arguments)
 
         known = [*arguments, *keywords.values].none? { |given| played?(given) }
-        return Calls.apply(receiver, name, arguments, keywords) if known && CoreEffects.pure?(receiver, name)
+        return pure_call(node, receiver, name, arguments, keywords) if known && CoreEffects.pure?(receiver, name)
 
         answer = part_call(node, receiver, name, arguments, keywords)
         return answer unless answer.equal?(NOT_A_PART)
         return no_method_stop(node, name) if receiver.nil? && !nil.respond_to?(name)
 
         refuse_not_built!(node, "`#{name}` on #{receiver.class}")
+      end
+
+      # A pure core method on known inputs, run while building. Where Ruby raises (`7 / 0`), the
+      # game stops there with Ruby's words, on the pass the line runs, as Ruby would.
+      def pure_call(node, receiver, name, arguments, keywords)
+        Calls.apply(receiver, name, arguments, keywords)
+      rescue StandardError => e
+        @builder.stop_here!("#{place(node)}: #{e.message} (#{e.class})")
+        nil
       end
 
       # Is +name+ an operator on a known number with a played number given?
@@ -408,14 +419,14 @@ module VBlank
           in [Class => error, String => text] then [error, text]
           else refuse_not_built!(node, "`raise` given `#{node.arguments.slice}`")
           end
-        @builder.record_stop("#{place(node)}: #{words} (#{kind.name})")
+        @builder.stop_here!("#{place(node)}: #{words} (#{kind.name})")
         nil
       end
 
       # A method the receiver has not, called on it: Ruby's NoMethodError, a stop where the line
       # runs. +receiver_words+ is how Ruby names the receiver: "nil", "an instance of Symbol".
       def no_method_stop(node, name, receiver_words = "nil")
-        @builder.record_stop("#{place(node)}: undefined method '#{name}' for #{receiver_words} (NoMethodError)")
+        @builder.stop_here!("#{place(node)}: undefined method '#{name}' for #{receiver_words} (NoMethodError)")
         nil
       end
 

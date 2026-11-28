@@ -20,5 +20,12 @@ module VBlank
             "To fix this, build the game with `plain_ruby: :rewritten` on `VBlank.game`.")
       end
     end
+
+    # The walk met a stop on the path it is walking (PerFrameVerbs#stop_here!): nothing after it on
+    # that path runs, so the walk leaves the path for the nearest place a path of the game's own
+    # ends, a side of a played test or a round of a played loop, or the block. An Exception outside
+    # StandardError, so nothing between rescues it by mistake.
+    class Stopped < Exception # rubocop:disable Lint/InheritException -- a signal of the compiler's own
+    end
   end
 end

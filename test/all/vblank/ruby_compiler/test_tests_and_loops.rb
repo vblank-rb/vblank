@@ -378,6 +378,51 @@ class TestTestsAndLoops < Minitest::Test
     assert_equal(-3, game_player.run(game.program(console: game_console), frames: 2)[:a])
   end
 
+  def test_division_toward_zero_changes_only_slash_and_percent
+    played = toward_zero(2) do
+      n = -7
+      k = -1
+      a = b = c = d = e = 0
+      game_loop do
+        n += 0
+        k += 0
+        a = n.div(2)
+        b = n.modulo(2)
+        c = n % 2
+        d = -7.div(2)
+        e = 0
+        0.step(k, 2) { e += 1 }
+      end
+    end
+
+    assert_equal({ a: -4, b: 1, c: -1, d: -4, e: 0 }, %i[a b c d e].to_h { |name| [name, played[name]] })
+  end
+
+  def test_a_known_divide_by_zero_stops_where_the_line_runs
+    stops("7 / 0 under a test", /divided by 0 \(ZeroDivisionError\)/, passes: 3, on: COMPILER) do
+      n = 0
+      q = 0
+      game_loop do
+        n += 1
+        q = 7 / 0 if n > 1
+      end
+    end
+  end
+
+  def test_a_known_remainder_by_zero_toward_zero_stops
+    error = assert_raises(VBlank::IR::ProgramError) do
+      toward_zero(3) do
+        n = 0
+        q = 0
+        game_loop do
+          n += 1
+          q = 7 % 0 if n > 1
+        end
+      end
+    end
+    assert_match(/divided by 0 \(ZeroDivisionError\)/, error.message)
+  end
+
   def test_dividing_by_zero_stops_the_game_with_rubys_words
     stops("n / d with d 0", /divided by 0 \(ZeroDivisionError\)/, passes: 3, on: COMPILER) do
       n = 7
@@ -388,5 +433,12 @@ class TestTestsAndLoops < Minitest::Test
         a = n / d
       end
     end
+  end
+
+  # The game built on the compiler with `division: :toward_zero`, played +passes+ passes.
+  private def toward_zero(passes, &game)
+    settings = VBlank::RubyCompiler::Settings.new(allow: answer_parts, division: :toward_zero)
+    program = VBlank::Cartridge::EvaluatedGame.new(VBlank::RubyCompiler.game_block(game, settings)).program
+    game_player.run(program, frames: passes)
   end
 end

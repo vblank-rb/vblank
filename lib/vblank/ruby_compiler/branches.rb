@@ -81,6 +81,8 @@ module VBlank
         @played_depth += 1
         begin
           yield
+        rescue Stopped
+          # The side ends at its stop.
         ensure
           @played_depth -= 1
           @builder.close_branch
