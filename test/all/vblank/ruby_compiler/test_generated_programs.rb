@@ -168,12 +168,13 @@ class TestGeneratedPrograms < Minitest::Test
     # A statement, +depth+ deep in tests and loops; +loops+ are the loops open around it, each
     # [:while or :block, its counter or block name].
     def statement(depth, loops)
-      kinds = %i[assign assign assign change flag state fraction call field]
+      kinds = %i[assign assign assign change flag state fraction call field swap]
       kinds += %i[if if unless case_state case_number times while loop] if depth < MOST_DEPTH
       kinds += %i[jump] unless loops.empty?
       case pick(kinds)
       when :assign then line("#{pick(WHOLE)} = #{pick([-> { whole(0, loops) }, -> { valued_test(loops) }]).call}")
       when :change then change(loops)
+      when :swap then line("#{pick(WHOLE)}, #{pick(%w[pt.x pt.y])}, #{pick(WHOLE)} = #{whole(1, loops)}, #{whole(1, loops)}, #{atom(loops)}")
       when :flag then line("flag = #{pick(["!flag", condition(1, loops), 'true', 'false'])}")
       when :state then line(pick(["st = #{pick(STATES).inspect}", "st = (#{condition(1, loops)} ? :run : :idle)"]))
       when :fraction then line(pick(["f += 0.25", "f -= 0.5", "f = 0.0 if f > 2.5", "a += 1 if f > 1.5", "f += 0.75 if flag",

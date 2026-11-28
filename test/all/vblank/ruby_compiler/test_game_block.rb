@@ -130,7 +130,7 @@ class TestGameBlock < Minitest::Test
       screen :bitmap
       left = 3
       other = 4
-      game_loop { left, other = other, left }
+      game_loop { left, other = [other, left].reverse }
     end
 
     error = assert_raises(Refused) { game.program }
