@@ -921,10 +921,10 @@ module VBlank
                 label "frame_start"
                 mov direct(PART_COUNT), imm(0)
                 mov direct(PLAYING), direct(ASKED_SONG)
-                mov direct(TUNE_PLACE), imm(0) # no part due, unless the opening copied in says so
-                DSPWrites::CHANNEL_VOICES.size.times { |voice| mov direct(SONG_DUE + voice), imm(0) }
                 mov :a, direct(PLAYING)
                 bne "frame_set_up"
+                mov direct(TUNE_PLACE), imm(0) # no song, and no part due: a song's opening sets both
+                DSPWrites::CHANNEL_VOICES.size.times { |voice| mov direct(SONG_DUE + voice), imm(0) }
                 jmp "frame_walk"
                 label "frame_set_up"
                 dec :a # the song's rank, as its place among the game's (EffectPlan)
@@ -939,12 +939,12 @@ module VBlank
                 mov :a, direct(PLAYING) # the song's opening copied in, a byte at a time (opening_bytes)
                 dec :a
                 mov :y, :a
-                opened.each_with_index do |(place, values, same), byte|
-                  if same
-                    mov direct(place), imm(values.first)
+                opened.each_with_index do |opening, byte|
+                  if opening.same
+                    mov direct(opening.place), imm(opening.values.first)
                   else
                     mov :a, abs_y("player_opening_#{byte}")
-                    mov direct(place), :a
+                    mov direct(opening.place), :a
                   end
                 end
                 mov :a, abs_y("player_opening_voices") # the voices whose parts are due on the song's first frame can change
@@ -962,11 +962,10 @@ module VBlank
             # first wait is read and, for a part due on the song's first frame, the commands before its
             # event too (CompactSongs#openings_at), is worked out when the game is built, and the switch
             # copies it in a byte at a time from a table a byte of the place wide, indexed by the
-            # song. With +plan+ the voices' work for the first frame is copied too: each voice's part
-            # due (SONG_DUE) and its note's row, as voices_songs would leave them.
+            # song. The voices' work for the first frame is copied too: each voice's part due
+            # (SONG_DUE) and its note's row, as voices_songs would leave them, for every voice.
             #
-            # Each entry is [a direct page byte, its value for each song in the order the player numbers
-            # them]; a byte the same for every song is written as a number, with no table.
+            # Each entry is an OpeningByte.
             def opening_bytes(openings, levels)
               count = [openings.map(&:size).max || 0, SONG_PARTS].min
               voices = DSPWrites::CHANNEL_VOICES.size
@@ -1013,17 +1012,24 @@ module VBlank
               # program is made once before they are placed, and must keep its length.
               fields = levels ? [STREAM, STREAM + 1, LOUDNESS_TABLE, LOUDNESS_TABLE + 1] : [STREAM, STREAM + 1]
               addresses = (0...count).flat_map { |number| fields.map { |field| PARTS + (number * PART_BYTES) + field } }
-              bytes.map { |place, values| [place, values, values.uniq.size == 1 && !(addresses.include?(place) && openings.size > 1)] }
+              bytes.map do |place, values|
+                OpeningByte.new(place: place, values: values, same: values.uniq.size == 1 && !(addresses.include?(place) && openings.size > 1))
+              end
             end
 
-            # The tables #opening_bytes's entries are copied from, a byte a song, and with +plan+ the
-            # voices each song's parts due on its first frame play on.
+            # A direct page byte a switch copies in (#opening_bytes): its +place+, its +values+ for
+            # each song in the order the player numbers them, and whether it is the +same+ for every
+            # song, written as a number with no table.
+            OpeningByte = Data.define(:place, :values, :same)
+
+            # The tables #opening_bytes's entries are copied from, a byte a song, and the voices each
+            # song's parts due on its first frame play on.
             def emit_opening_tables(spc, opened, openings)
-              opened.each_with_index do |(_, values, same), byte|
-                next if same
+              opened.each_with_index do |opening, byte|
+                next if opening.same
 
                 spc.label("player_opening_#{byte}")
-                spc.data_bytes(values)
+                spc.data_bytes(opening.values)
               end
               spc.label("player_opening_voices")
               spc.data_bytes(openings.map { |parts| parts.reject { |part| part.event.nil? }.sum { |part| 1 << (part.channel - 1) } })

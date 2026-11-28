@@ -14,20 +14,19 @@ module VBlank
         #
         # From the address it is laid out at:
         #
-        #   [song count]
-        #   [each song's part table address, two bytes], in declared order
         #   the pitch table: [pitch low, pitch high, source] a row, each sound once
-        #   each song's part table: [part count], then a row a part: [stream address, two bytes][channel]
-        #   each part's stream
+        #   each part's stream, the songs in declared order
         #   in a game that sets the music volume, each loudness table, once each
         #   in a game whose notes wobble, the wobble table: WOBBLE_BYTES a row of the pitch table
         #   in a game whose notes step their shapes, the shape table: SHAPE_BYTES a row
         #   in a game with sound effects, each effect's script (### Scripts, below), in rank order
         #
-        # In a game that sets the music volume, a part's row goes on: [the volume its wave or noise
-        # notes are written at][its loudness table's address, two bytes]. A loudness table is sixteen
-        # bytes, what a note at each volume from 0 to 15 writes (#loudness_table): a square or noise
-        # part's volume registers, or the wave part's source, its waveform recorded at that loudness.
+        # Nothing names a song's parts there: a switch copies the song's opening in, where each part
+        # starts and what it starts with (#openings_at), from tables in the program itself. In a
+        # game that sets the music volume, that opening names the volume a part's wave or noise notes
+        # are written at and its loudness table. A loudness table is sixteen bytes, what a note at
+        # each volume from 0 to 15 writes (#loudness_table): a square or noise part's volume
+        # registers, or the wave part's source, its waveform recorded at that loudness.
         #
         # A stream starts with how many frames to wait before its first event. Then each event is one
         # of these, and the wait after it:
@@ -140,10 +139,6 @@ module VBlank
           # A sound effect's part as #encode_part reads a song's (IR::Tunes.loop_passes): its events
           # once, and nothing every time round.
           EffectPass = Data.define(:first, :again)
-
-          # A part's row in its song's part table: without the music volume, and with it.
-          PART_ROW_BYTES = 3
-          LEVEL_PART_ROW_BYTES = 6
 
           # What a loudness table holds: a note at each volume from nought to this.
           LOUDNESS_STEPS = 16
@@ -292,8 +287,8 @@ module VBlank
             end
           end
 
-          # Where the wobble table is, laid out from +origin+: just before the shape table.
-          def wobbles_at(origin) = shapes_at(origin) - wobble_bytes.size
+          # Where the wobble table is, laid out from +origin+ (### The layout, above).
+          def wobbles_at(origin) = layout(origin).wobbles_at
 
           # Whether any note steps its shapes, so the shape table is laid out.
           def shapes? = @rows.keys.any? { |row| row[5]&.steps? }
@@ -314,13 +309,13 @@ module VBlank
             end
           end
 
-          # Where the shape table is, laid out from +origin+: just before the effects' scripts.
-          def shapes_at(origin) = origin + size - script_size - shape_bytes.size
+          # Where the shape table is, laid out from +origin+.
+          def shapes_at(origin) = layout(origin).shapes_at
 
           # Where each effect's script is, laid out from +origin+ (### Scripts, above): last, one after
           # another in rank order (EffectPlan#effects).
           def scripts_at(origin)
-            at = origin + size - script_size
+            at = layout(origin).scripts_at
             @scripts.map { |script| at.tap { at += script.size } }
           end
 
@@ -342,38 +337,40 @@ module VBlank
           # The pitch table's rows, in the order their numbers name them.
           def rows = @rows.keys
 
-          # The bytes laid out from +origin+ in the sound unit's memory.
+          # The bytes laid out from +origin+ in the sound unit's memory (### The layout, above).
           def bytes_at(origin)
-            table_at = origin + 1 + (@songs.size * 2)
-            parts_at = table_at + (@rows.size * 3)
-            part_tables = []
-            streams_at = parts_at + @parts.sum { |parts| 1 + (parts.size * part_row_bytes) }
-            tables_at = streams_at + @parts.sum { |parts| parts.sum { |part| part.stream.size } }
-            streams = []
-            @parts.each do |parts|
-              part_tables << parts.size
-              parts.each do |part|
-                at = streams_at + streams.size
-                part_tables.push(at & 0xFF, at >> 8, part.channel)
-                if @follows_level
-                  loudness_at = tables_at + (part.table * LOUDNESS_STEPS)
-                  part_tables.push(part.own_volume, loudness_at & 0xFF, loudness_at >> 8)
-                end
-                streams.concat(placed_stream(part, at))
-              end
-            end
-            heads = []
-            at = parts_at
-            @parts.each do |parts|
-              heads.push(at & 0xFF, at >> 8)
-              at += 1 + (parts.size * part_row_bytes)
-            end
             rows = @rows.keys.flat_map { |pitch, source, _| [pitch & 0xFF, pitch >> 8, source] }
-            [@songs.size, *heads, *rows, *part_tables, *streams, *@tables.keys.flatten, *wobble_bytes, *shape_bytes, *@scripts.flatten].tap do |laid|
+            streams = layout(origin).parts.flatten.flat_map { |placed| placed_stream(placed.part, placed.at) }
+            [*rows, *streams, *@tables.keys.flatten, *wobble_bytes, *shape_bytes, *@scripts.flatten].tap do |laid|
               next if origin + laid.size <= 0x10000
 
               raise ArgumentError, "the songs run past the end of the sound unit's memory"
             end
+          end
+
+          # Where each piece of the songs is, laid out from an origin (### The layout, above): the
+          # pitch table, each song's parts (PlacedParts), the loudness tables, the wobble table, the
+          # shape table and the effects' scripts.
+          Layout = Data.define(:rows_at, :parts, :tables_at, :wobbles_at, :shapes_at, :scripts_at)
+
+          # A song's +part+ placed: where its stream is (+at+), and in a game that sets the music
+          # volume where its loudness table is (+loudness_at+, nil in any other).
+          PlacedPart = Data.define(:part, :at, :loudness_at)
+
+          # The Layout of the songs from +origin+: the one place that decides where each piece goes.
+          def layout(origin)
+            at = origin + (@rows.size * 3)
+            streams = @parts.map { |parts| parts.map { |part| at.tap { at += part.stream.size } } }
+            tables_at = at
+            parts = @parts.zip(streams).map do |song_parts, places|
+              song_parts.zip(places).map do |part, place|
+                PlacedPart.new(part: part, at: place, loudness_at: (tables_at + (part.table * LOUDNESS_STEPS) if @follows_level))
+              end
+            end
+            wobbles_at = tables_at + (@tables.size * LOUDNESS_STEPS)
+            shapes_at = wobbles_at + wobble_bytes.size
+            Layout.new(rows_at: origin, parts: parts, tables_at: tables_at, wobbles_at: wobbles_at, shapes_at: shapes_at,
+                       scripts_at: shapes_at + shape_bytes.size)
           end
 
           # How each part of a song stands as the song starts, laid out from +origin+: what the sound
@@ -391,44 +388,28 @@ module VBlank
           # before that last song has none.
           def openings_at(origin)
             switched = (@tunes.rindex(true) || -1) + 1
-            placed_parts(origin).first(switched).each_with_index.map do |parts, number|
+            layout(origin).parts.first(switched).each_with_index.map do |parts, number|
               next [] unless @tunes[number]
 
-              parts.map { |part, at, loudness_at| opening(placed_stream(part, at), at, part, loudness_at) }
+              parts.map { |placed| opening(placed_stream(placed.part, placed.at), placed) }
             end
           end
 
           # Where the pitch table is, laid out from +origin+.
-          def rows_at(origin) = origin + 1 + (@songs.size * 2)
+          def rows_at(origin) = layout(origin).rows_at
 
           # How many bytes the songs take, wherever they are laid out.
-          def size
-            1 + (@songs.size * 2) + (@rows.size * 3) + @parts.sum { |parts| 1 + parts.sum { |part| part_row_bytes + part.stream.size } } +
-              (@tables.size * LOUDNESS_STEPS) + wobble_bytes.size + shape_bytes.size + script_size
-          end
+          def size = layout(0).scripts_at + script_size
 
           private
 
           def script_size = @scripts.sum(&:size)
 
-          # Each song's parts laid out from +origin+, as [Part, its stream's address, its loudness
-          # table's address or nil], as #bytes_at places them.
-          def placed_parts(origin)
-            parts_at = origin + 1 + (@songs.size * 2) + (@rows.size * 3)
-            at = parts_at + @parts.sum { |parts| 1 + (parts.size * part_row_bytes) }
-            tables_at = at + @parts.sum { |parts| parts.sum { |part| part.stream.size } }
-            @parts.map do |parts|
-              parts.map do |part|
-                placed = [part, at, (tables_at + (part.table * LOUDNESS_STEPS) if @follows_level)]
-                at += part.stream.size
-                placed
-              end
-            end
-          end
-
-          # A part's PartOpening, its placed +bytes+ at +at+: its first wait read, and where that is
-          # nought the commands before its first event, as the program's voices_part reads them.
-          def opening(bytes, at, part, loudness_at)
+          # A placed part's PartOpening, its stream's +bytes+ as placed: its first wait read, and
+          # where that is nought the commands before its first event, as the program's voices_part
+          # reads them.
+          def opening(bytes, placed)
+            at = placed.at
             read = 0
             left = bytes[read]
             if left == LONG_WAIT
@@ -458,8 +439,8 @@ module VBlank
                       else bytes[read]
                       end
             end
-            PartOpening.new(stream: at + read, left: left, level: level, envelope: envelope, channel: part.channel,
-                            own_volume: part.own_volume, loudness: loudness_at, event: event)
+            PartOpening.new(stream: at + read, left: left, level: level, envelope: envelope, channel: placed.part.channel,
+                            own_volume: placed.part.own_volume, loudness: placed.loudness_at, event: event)
           end
 
           # Song number +number+'s script, an effect's (### Scripts, above), as the interpreter plays it
@@ -492,8 +473,6 @@ module VBlank
               [due[frame].size, voices, *due[frame].flatten, idle & 0xFF, idle >> 8]
             end + [program::SCRIPT_END]
           end
-
-          def part_row_bytes = @follows_level ? LEVEL_PART_ROW_BYTES : PART_ROW_BYTES
 
           # Every part of +song+ (a Part each), with the channel the interpreter's player names it by.
           #

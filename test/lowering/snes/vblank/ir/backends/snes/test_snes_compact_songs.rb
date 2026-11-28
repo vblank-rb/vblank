@@ -38,19 +38,26 @@ class TestSNESCompactSongs < Minitest::Test
                   [0x0385, SNES::Samples.source(:quarter, 32), 220]], songs.rows
   end
 
+  # The songs laid out are the pitch table and the parts' streams, and nothing naming the parts: a
+  # switch copies a song's opening in from the program's own tables (SoundProgram, "A song
+  # switched to"). The lead's stream is ten bytes and the bass's eight (below).
+  def test_the_songs_hold_the_pitch_table_and_the_streams_alone
+    laid = songs.bytes_at(0x4000)
+
+    assert_equal (2 * 3) + 10 + 8, laid.size
+    assert_equal laid.size, songs.size
+  end
+
   # The lead: no wait, its volume (12, eight steps of the register a step), A4, eight frames, the rest,
   # eight frames to the song's end and none back from it to the loop, and the way back to its first
   # event. The bass: its volume (8), A3, sixteen frames, and back.
   def test_each_part_is_a_wait_then_events_and_a_way_back
     laid = songs.bytes_at(0x4000)
-    count, = laid
-    table = laid[1] | (laid[2] << 8)
-    parts = laid[table - 0x4000]
-    lead_at = laid[table - 0x4000 + 1] | (laid[table - 0x4000 + 2] << 8)
-    bass_at = laid[table - 0x4000 + 4] | (laid[table - 0x4000 + 5] << 8)
+    placed = songs.layout(0x4000).parts
+    lead_at, bass_at = placed.first.map(&:at)
 
-    assert_equal [1, 2], [count, parts]
-    assert_equal [1, 2], [laid[table - 0x4000 + 3], laid[table - 0x4000 + 6]]
+    assert_equal [1, 2], [placed.size, placed.first.size]
+    assert_equal [1, 2], placed.first.map { |part| part.part.channel }
     lead = [0, COMPACT::VOLUME, 96, 0, 8, COMPACT::REST, 8, COMPACT::LOOP, (lead_at + 1) & 0xFF, (lead_at + 1) >> 8]
     bass = [0, COMPACT::VOLUME, 64, 1, 16, COMPACT::LOOP, (bass_at + 1) & 0xFF, (bass_at + 1) >> 8]
 
@@ -66,9 +73,8 @@ class TestSNESCompactSongs < Minitest::Test
                     voice(:lead) { note :A4, :whole } }
       game_loop { play_song :long }
     end
-    laid = COMPACT.of(long.program(console: :snes)).bytes_at(0)
-    table = laid[1] | (laid[2] << 8)
-    stream = laid[laid[table + 1] | (laid[table + 2] << 8), 6]
+    compact = COMPACT.of(long.program(console: :snes))
+    stream = compact.bytes_at(0)[compact.layout(0).parts.first.first.at, 6]
 
     assert_equal [0, COMPACT::VOLUME, 96, 0, COMPACT::LONG_WAIT, 0xE0], stream
   end
