@@ -1170,24 +1170,26 @@ module VBlank
             #
             # Built inside ::marking_phases, the program writes a number to a DSP register the chip
             # does not use ($0E, fullsnes "SNES APU DSP Registers") as the wake reaches each of its
-            # phases (PHASES), so a test reading the DSP's writes in bsnes times each phase against
+            # phases (PHASES, numbered in the order a wake reaches them), so a test reading the DSP's writes in bsnes times each phase against
             # its figure in EffectWakeCost. A mark is two instructions, ten cycles, which a phase
             # measured with them counts too. Built anywhere else the program has none.
             PHASE_MARK = 0x0E
             PHASES = {
               deciding: 1,          # The mark answered, the asks not yet decided
               decided: 2,           # ...and decided
-              switching: 9,         # A switch begun
-              voices_planning: 7,   # The voices' work called
-              voices_begun: 8,      # ...its start done, the song's parts held or not
-              looks_done: 4,        # ...every effect looked at, the voices' writes begun
-              voices_written: 5,    # ...every voice written
-              switch_logged: 11,    # The switch's entries logged
-              walked: 12,           # The walk done: every effect and the song's frame
+              switching: 3,         # A switch begun
+              voices_planning: 4,   # The voices' work called
+              voices_begun: 5,      # ...its start done, the song's parts held or not
+              looks_done: 6,        # ...every effect looked at, the voices' writes begun
+              voices_written: 7,    # ...every voice written
+              switch_logged: 8,     # The switch's entries logged
+              walked: 9,            # The walk done: every effect and the song's frame
               reading_ahead: 10,    # The voices stepped, the read-ahead begun
-              wake_ended: 6         # The wake's work done
+              wake_ended: 11        # The wake's work done
             }.freeze
-            PHASES_MARKED = :vblank_snes_sound_phases_marked # Thread-local, as tests run side by side
+            # Fiber-local (Thread.current[]), as tests run side by side: a build in a fiber of its own
+            # makes no marks, and the tests that read them then fail
+            PHASES_MARKED = :vblank_snes_sound_phases_marked
 
             # Builds made inside the block put phase marks in the program. For a test alone.
             def self.marking_phases
