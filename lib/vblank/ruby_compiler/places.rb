@@ -49,12 +49,37 @@ module VBlank
         @bindings = {}
         @written = Set.new
         @roots = []
+        @made = []
         @paths = {}.compare_by_identity
       end
 
       # A binding of a game block, whose locals are where the paths to setup's objects start.
       def note_root(binding)
         @roots << binding unless @roots.any? { |root| root.equal?(binding) }
+      end
+
+      # An object a part of per-frame code made once (Once), where paths to its fields start too:
+      # +path+ names the line that made it, the same from one build to the next.
+      def note_made(object, path) = @made << [object, path]
+
+      # Is the local or field +key+ played in this build, as far as the build has seen?
+      def played?(key) = @known.include?(key) || @variables.key?(key)
+
+      # Each played field of an object setup made, as [object, name]: where a once's probes go.
+      def played_fields
+        keys = [*@known, *@variables.keys].grep(FieldKey).uniq
+        keys.filter_map do |key|
+          object = object_at(key.path)
+          [object, key.name] unless object.nil? || object.frozen?
+        end
+      end
+
+      # +object+'s field +name+ set to +value+, as Ruby sets it: for a once's probes, which are taken
+      # out again before the walk goes on.
+      def self.set_field(object, name, value)
+        return object[name] = value if object.is_a?(Struct) && !name.start_with?("@")
+
+        object.instance_variable_set(name, value) # rubocop:disable VBlank/ReachAround -- a probe put in and taken out by the compiler
       end
 
       # The variable a read of +object+'s field +name+ reads, or nil where it is not played.
@@ -131,23 +156,48 @@ module VBlank
         return [:self] if target.equal?(@builder)
 
         queue = @roots.flat_map { |root| root.local_variables.map { |name| [root.local_variable_get(name), [name]] } }
+        queue.concat(@made.map { |object, path| [object, path] })
         seen = {}.compare_by_identity
         until queue.empty? || seen.size > MOST_OBJECTS_SEARCHED
           object, path = queue.shift
           next if seen.key?(object)
 
           seen[object] = true
-          return path if object.equal?(target)
+          return path if target.equal?(object)
 
           parts(object).each { |step, part| queue << [part, [*path, step]] }
         end
         nil
       end
 
+      # The object +path+ (#path_to) reaches in this build, or nil.
+      def object_at(path)
+        return @builder if path == [:self]
+
+        made = @made.find { |_object, made_path| path[0, made_path.size] == made_path }
+        object, steps =
+          if made then [made.first, path.drop(made.last.size)]
+          else
+            root = @roots.find { |each_root| each_root.local_variable_defined?(path.first) } or return nil
+            [root.local_variable_get(path.first), path.drop(1)]
+          end
+        steps.reduce(object) do |held, step|
+          found = parts(held).find { |each_step, _part| each_step == step } or return nil
+          found.last
+        end
+      end
+
+      public
+
       # What +object+ holds, by the step that reaches each: VBlank's own objects hold nothing a
-      # game made.
+      # game made. Public for a once (Once), which looks through what it made for a probe.
+      def parts_of(object) = parts(object)
+
+      private
+
       def parts(object)
         case object
+        when Once::Probe then []
         when Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Module, Proc, Method then []
         when Struct then object.each_pair.to_a
         when Data then Places.members_of(object).to_a
