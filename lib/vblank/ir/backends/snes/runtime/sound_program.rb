@@ -1345,6 +1345,19 @@ module VBlank
                 end
                 label "player_wait"
                 call "player_read_wait"
+                if plan
+                  # A part whose next byte is its stop has nothing more to play, and its stop is heard
+                  # by nothing: it is stopped here, as an effect's start block leaves one (CompactSongs,
+                  # "Starts"), so no frame of its own is walked to read the stop. READ_AT is where the
+                  # wait's last byte was read.
+                  mov :y, imm(1)
+                  mov :a, direct_ind_y(READ_AT)
+                  cmp :a, imm(compact::STOP)
+                  bne "player_count"
+                  mov :a, imm(1)
+                  mov direct_x(STOPPED_PART), :a
+                  ret
+                end
                 label "player_count"
                 mov :a, direct_x(LEFT)
                 setc
