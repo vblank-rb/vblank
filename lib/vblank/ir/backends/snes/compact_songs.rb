@@ -166,6 +166,7 @@ module VBlank
             @rows = {}
             @tables = {}
             effect_names = effect_lists.flat_map(&:effects)
+            @tunes = songs.map { |song| !effect_names.include?(song.name) }
             @parts = songs.map { |song| encode_song(song, effect: effect_names.include?(song.name)) }
             @effects = EffectPlan.new(songs, effect_lists, channels_of: ->(number) { channels(number) })
             @scripts = @effects.effects.map { |effect| effect_script(effect.song_number) }
@@ -375,6 +376,28 @@ module VBlank
             end
           end
 
+          # How each part of a song stands as the song starts, laid out from +origin+: what the sound
+          # unit's program (Runtime::SoundProgram, "A song switched to") copies in as it switches songs
+          # rather than reading each part's stream then. +stream+ is where the part reads next: past
+          # its first wait, and where that wait is nought (the part has an event on the song's first
+          # frame) past the commands before the event too, as the program reads them ahead of the
+          # event. +left+ is the first wait, +level+ and +envelope+ what those commands set (nought
+          # where none did), +channel+, +own_volume+ and +loudness+ the part's row, and +event+ the
+          # event due on the first frame: :rest, a pitch table row, or nil for none.
+          PartOpening = Data.define(:stream, :left, :level, :envelope, :channel, :own_volume, :loudness, :event)
+
+          # Each song's PartOpenings, in the order the player numbers the songs, laid out from +origin+,
+          # as far as the last song that is not a sound effect: no effect is ever switched to, and one
+          # before that last song has none.
+          def openings_at(origin)
+            switched = (@tunes.rindex(true) || -1) + 1
+            placed_parts(origin).first(switched).each_with_index.map do |parts, number|
+              next [] unless @tunes[number]
+
+              parts.map { |part, at, loudness_at| opening(placed_stream(part, at), at, part, loudness_at) }
+            end
+          end
+
           # Where the pitch table is, laid out from +origin+.
           def rows_at(origin) = origin + 1 + (@songs.size * 2)
 
@@ -387,6 +410,57 @@ module VBlank
           private
 
           def script_size = @scripts.sum(&:size)
+
+          # Each song's parts laid out from +origin+, as [Part, its stream's address, its loudness
+          # table's address or nil], as #bytes_at places them.
+          def placed_parts(origin)
+            parts_at = origin + 1 + (@songs.size * 2) + (@rows.size * 3)
+            at = parts_at + @parts.sum { |parts| 1 + (parts.size * part_row_bytes) }
+            tables_at = at + @parts.sum { |parts| parts.sum { |part| part.stream.size } }
+            @parts.map do |parts|
+              parts.map do |part|
+                placed = [part, at, (tables_at + (part.table * LOUDNESS_STEPS) if @follows_level)]
+                at += part.stream.size
+                placed
+              end
+            end
+          end
+
+          # A part's PartOpening, its placed +bytes+ at +at+: its first wait read, and where that is
+          # nought the commands before its first event, as the program's voices_part reads them.
+          def opening(bytes, at, part, loudness_at)
+            read = 0
+            left = bytes[read]
+            if left == LONG_WAIT
+              left = bytes[read + 1] | (bytes[read + 2] << 8)
+              read += 3
+            else
+              read += 1
+            end
+            level = envelope = 0
+            event = nil
+            if left.zero?
+              loop do
+                case bytes[read]
+                when VOLUME then level = bytes[read + 1]
+                                 read += 2
+                when ENVELOPE then envelope = bytes[read + 1]
+                                   read += 2
+                when PAN then read += 3
+                when LOOP then read = bytes[read + 1] + (bytes[read + 2] << 8) - at
+                else break
+                end
+              end
+              event = case bytes[read]
+                      when STOP then nil
+                      when REST then :rest
+                      when LONG_ROW then ROW_LIMIT + bytes[read + 1]
+                      else bytes[read]
+                      end
+            end
+            PartOpening.new(stream: at + read, left: left, level: level, envelope: envelope, channel: part.channel,
+                            own_volume: part.own_volume, loudness: loudness_at, event: event)
+          end
 
           # Song number +number+'s script, an effect's (### Scripts, above), as the interpreter plays it
           # (Reference::Player#play_effect_frame): its first frame's events, and those of each later

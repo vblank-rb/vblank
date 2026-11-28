@@ -232,15 +232,25 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
-  # A song of every voice and one effect of a note, asked as the song switches: bsnes keys a note
-  # past the budget, so the bound refuses the game. Two squares and the wave under the same effect
-  # fit, and played as built key every note within the budget.
+  # A song switched to is copied in as it stands at its start (SoundProgram, "A song switched to"),
+  # and each part due is read at the end of the wake before, so a song of every voice at a music
+  # volume, an effect of a note and one of four parts asked as it switches, keys every note within
+  # the budget in bsnes. Played on the program whatever the bound says.
+  def test_a_song_of_every_voice_at_a_music_volume_keys_within_the_budget_as_it_switches
+    SWITCH_EFFECTS.each do |asked, parts|
+      game = switching_songs(SWITCHED_SONGS.fetch("every voice"), staggered(1, parts, again: false), levels: true)
+      latest = SNES::EffectWakeCost.passing_over { wake_key_ons(game, frames: 130) }.map { |keyed| keyed.map(&:first).max }.max
+
+      assert_operator latest, :<=, KEY_ON_SAMPLES, "every voice at a music volume, #{asked} asked as it switches: the latest key-on"
+    end
+  end
+
+  # A song of every voice and one effect of a note, asked as the song switches: the bound refuses
+  # the game. Two squares and the wave under the same effect fit, and played as built key every
+  # note within the budget.
   def test_a_song_of_every_voice_and_an_effect_is_refused_where_one_of_three_parts_fits
     effect = staggered(1, [nil], again: false)
     every_voice = switching_songs(SWITCHED_SONGS.fetch("every voice"), effect)
-    latest = SNES::EffectWakeCost.passing_over { wake_key_ons(every_voice, frames: 130) }.map { |keyed| keyed.map(&:first).max }.max
-
-    assert_operator latest, :>, KEY_ON_SAMPLES, "every voice, played over the bound"
     refute_predicate SNES::EffectWakeCost.from_program(every_voice.program(console: :snes)), :fits?
 
     three = switching_songs(SWITCHED_SONGS.fetch("two squares and the wave"), effect)
