@@ -72,11 +72,13 @@ module VBlank
             # +sprite_colors+ bring colours in by scene, +sprite_tiles+ and +background_tiles+ tiles.
             # +handover+ is what each of its scenes hands the next (SceneHandover) and +stacking+ how
             # its layers stack (Stacking.picture), each worked out once a build (BuildCache), and +row_bends+
-            # its bends (LoweringPlan#row_bends).
+            # its bends (LoweringPlan#row_bends). With +console_player+ the songs play from the console's own
+            # player wherever the sound program could play them (SNES#build, a game whose songs do not fit beside it).
             def self.of(program, board:, screen_colors:, sprite_colors:, sprite_tiles:, background_tiles:,
-                        handover: IR::SceneHandover.of(program), stacking: Stacking.picture(program), row_bends: RowBends.new(program))
+                        handover: IR::SceneHandover.of(program), stacking: Stacking.picture(program), row_bends: RowBends.new(program),
+                        console_player: false)
               picture = Lowering::Picture
-              sound_program = Lowering::Sound.sound_program?(program, chip: board.name == :super_fx)
+              sound_program = !console_player && Lowering::Sound.sound_program?(program, chip: board.name == :super_fx)
               songs = Lowering::Sound.songs?(program) && !sound_program # the console's player (Music)
               backdrops = picture.scene_backdrops?(program, handover)
               walks_areas = picture.walks_areas?(program) # an area's tiles and colours come in as the scene's do
