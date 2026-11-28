@@ -396,10 +396,11 @@ module VBlank
 
           # A number held inside a range: the floor if it is below it, then the ceiling if it
           # is above that — the order the `clamp` statement takes, which lowers through here.
+          # An end that is the farthest a whole number reaches is not tested (ClampEnds).
           def eval_clamped(node)
             @lowering.value(node.operand)
-            emit_clamp_acc_bound(node.min, cond: :ge) # below the floor? take the floor
-            emit_clamp_acc_bound(node.max, cond: :le) # above the ceiling? take the ceiling
+            emit_clamp_acc_bound(node.min, cond: :ge) if ClampEnds.floor_tested?(node.min)   # below the floor? take the floor
+            emit_clamp_acc_bound(node.max, cond: :le) if ClampEnds.ceiling_tested?(node.max) # above the ceiling? take the ceiling
           end
 
           # Replace r0 with +bound+ unless the comparison against it already holds.

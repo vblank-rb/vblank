@@ -2940,7 +2940,7 @@ module VBlank
           # written in the program, or not from nought to two bytes, go to rt_clamp32.
           def value_of_clamped(node)
             low, high = folded(node.min), folded(node.max)
-            return sum_of_three(node.operand, node.min, node.max, "rt_clamp32") unless range_within?(low, high, 0xFFFF)
+            return held_by_routine(node) unless range_within?(low, high, 0xFFFF)
 
             held = fresh("held")
             within = fresh("within")
@@ -2955,6 +2955,22 @@ module VBlank
             @asm.call("rt_clamp16_outside")
             @clamps_outside = true
             @asm.label(within)
+          end
+
+          # A clamp held by the runtime: rt_clamp32 for two ends, and for one whose other end is the
+          # farthest a whole number reaches (ClampEnds) the part of it that tests the one end, handed that
+          # end alone: one 32-bit compare, and one end pushed.
+          def held_by_routine(node)
+            floor = ClampEnds.floor_tested?(node.min)
+            ceiling = ClampEnds.ceiling_tested?(node.max)
+            return sum_of_three(node.operand, node.min, node.max, "rt_clamp32") if floor && ceiling
+            return value(node.operand) unless floor || ceiling
+
+            push_value(floor ? node.min : node.max)
+            value(node.operand)
+            @asm.load_hl_sp(0)
+            @asm.call(floor ? "rt_clamp32_floor_only" : "rt_clamp32_ceiling")
+            @asm.add_sp(4)
           end
 
           # Off to +within+ when BCDE is a byte from +low+ to +high+, both a byte; on to +held+

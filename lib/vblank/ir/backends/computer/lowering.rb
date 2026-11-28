@@ -977,7 +977,16 @@ module VBlank
           def value_of_neg(node) = call("rg_neg", value(node.operand))
           def value_of_bit_not(node) = call("rg_not", value(node.operand))
           def value_of_absolute(node) = call("rg_abs", value(node.operand))
-          def value_of_clamped(node) = call("rg_clamp", value(node.operand), value(node.min), value(node.max))
+          # An end that is the farthest a whole number reaches is not tested (ClampEnds).
+          def value_of_clamped(node)
+            floor = ClampEnds.floor_tested?(node.min)
+            ceiling = ClampEnds.ceiling_tested?(node.max)
+            return call("rg_clamp", value(node.operand), value(node.min), value(node.max)) if floor && ceiling
+            return call("rg_at_least", value(node.operand), value(node.min)) if floor
+            return call("rg_at_most", value(node.operand), value(node.max)) if ceiling
+
+            value(node.operand)
+          end
           def value_of_mul_fix(node) = call("rg_mul_fix", value(node.lhs), value(node.rhs), fraction_bits(node))
           def value_of_div_fix(node) = call("rg_div_fix", value(node.lhs), value(node.rhs), fraction_bits(node))
 
