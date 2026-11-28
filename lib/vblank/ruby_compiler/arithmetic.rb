@@ -68,6 +68,8 @@ module VBlank
           raise Refused.not_built_yet(place, "`#{name}` between a whole number and a fraction, one of them worked out as the game plays,")
         end
 
+        return beyond_every_whole(name, other.positive?) if other > IR::Int32::MAX || other < IR::Int32::MIN
+
         whole = other == other.floor ? other.to_i : nil
         case name
         when :< then number < other.ceil
@@ -76,6 +78,18 @@ module VBlank
         when :>= then number >= other.ceil
         when :== then whole ? number == whole : false
         else whole ? number != whole : true
+        end
+      end
+
+      # A whole number the game keeps compared by +name+ with a fraction past every one it can hold,
+      # +above+ them or below: the same answer whatever the number, and never a number past 32 bits
+      # handed to the game, where it would wrap.
+      def beyond_every_whole(name, above)
+        case name
+        when :<, :<= then above
+        when :>, :>= then !above
+        when :== then false
+        else true
         end
       end
 
