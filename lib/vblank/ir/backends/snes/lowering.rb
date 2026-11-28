@@ -50,7 +50,7 @@ module VBlank
           # test_snes_kind_coverage.rb.
           STATEMENT_KINDS = (%i[
             program set add sub copy negate abs negate_abs clamp call call_one_of
-            halt stop_full wait_vblank list_new list_push list_drop list_set list_fill list_copy list_sort list_pack
+            halt stop_full stop wait_vblank list_new list_push list_drop list_set list_fill list_copy list_sort list_pack
             timer_start timer_stop on_timer show_light_now rumble show_held_tiles load_table_group
           ] + ControlFlow::STATEMENT_KINDS + Picture::STATEMENT_KINDS + Paint::STATEMENT_KINDS + Saving::STATEMENT_KINDS +
             Sound::STATEMENT_KINDS + Nodes.of_role(:declaration)).freeze
@@ -73,6 +73,7 @@ module VBlank
             when :call_one_of then emit_call_one_of(node)
             when :halt then emit_halt(node)
             when :stop_full then emit_stop_full(node)
+            when :stop then emit_stop(node)
             when :wait_vblank then emit_wait_vblank(node)
             when :list_new then emit_list_new(node)
             when :list_push then emit_list_push(node)
@@ -1615,6 +1616,23 @@ module VBlank
               end
             end
             @asm.lda(Runtime::Frame::STOP_FULL)
+            @asm.jml(@asm.long("rt_fault"))
+          end
+
+          # The game stops with a message (Reference#exec_stop): no list, and the message's number
+          # into FAULT for the reader to word as the interpreter does (CartridgeFaults::STOPPED).
+          def emit_stop(node)
+            fault = @memory[Runtime::Frame::FAULT]
+            [[Runtime::Frame::FAULT_LIST, 0], [Runtime::Frame::FAULT_FIRST, @plan.stop_number(node)],
+             [Runtime::Frame::FAULT_SECOND, 0]].each do |at, number|
+              [[number & 0xFFFF, at], [number >> 16, at + 2]].each do |half, place|
+                next @asm.stz(@asm.abs(fault + place)) if half.zero?
+
+                @asm.lda(half)
+                @asm.sta(@asm.abs(fault + place))
+              end
+            end
+            @asm.lda(Runtime::Frame::STOPPED)
             @asm.jml(@asm.long("rt_fault"))
           end
 

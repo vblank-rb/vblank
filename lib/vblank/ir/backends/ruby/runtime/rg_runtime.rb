@@ -293,6 +293,9 @@ end
 # never comes back.
 def rg_fault(message) = rg_driver_fault(message)
 
+# The game stops with +message+, the words the build kept for it (IR::Nodes::Stop).
+def rg_stop(message) = rg_fault(message)
+
 def rg_dump_variable(name, value) = rg_driver_dump_variable(name, value)
 def rg_dump_list(list) = rg_driver_dump_list(list)
 

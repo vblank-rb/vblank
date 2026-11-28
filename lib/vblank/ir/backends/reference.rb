@@ -844,7 +844,7 @@ module VBlank
         STATEMENT_KINDS = (%i[
           program set add sub copy negate abs negate_abs clamp save_init save_store save_write save_erase
           save_load_list save_store_list if loop inside repeat break_repeat next_repeat every after list_new list_push list_drop list_set list_fill list_copy list_pack
-          list_sort blit blit_pose save_region restore_region call call_one_of case halt stop_full wait_vblank
+          list_sort blit blit_pose save_region restore_region call call_one_of case halt stop_full stop wait_vblank
           hide_sprites rumble screen clear_screen pixel fill_rect draw_rect_at draw_column_at
           draw_place fill_face draw_text draw_digit background scroll_background place_bar box_background
           affine_background background_colors color_list_holds show_picture_group load_table_group scroll_rows shade_outside
@@ -898,6 +898,7 @@ module VBlank
           when :case then exec_case(node)
           when :halt then exec_halt(node)
           when :stop_full then exec_stop_full(node)
+          when :stop then exec_stop(node)
           when :wait_vblank then exec_wait_vblank(node)
           when :hide_sprites then exec_hide_sprites(node)
           when :rumble then exec_rumble(node)
@@ -1157,6 +1158,9 @@ module VBlank
           words = node.in_walk ? Faults.full_in_walk(node.name, node.capacity) : Faults.list_full(node.name, node.capacity)
           raise ProgramError, words
         end
+
+        # The game stops with the message the build kept (Nodes::Stop).
+        def exec_stop(node) = raise(ProgramError, node.message)
 
         def exec_wait_vblank(node)
           advance_frame

@@ -35,9 +35,11 @@ module VBlank
           LIST_FULL_ROUTINE = :__list_full_stop
           # A full pool told to stop: r2 holds its capacity and r3 the stop's number.
           STOP_FULL_ROUTINE = :__stop_full_stop
+          # The game stopped with a message: r2 holds the message's number.
+          STOP_ROUTINE = :__message_stop
 
           # The steps that stop the game through here.
-          STOPPING_KINDS = %i[list_push stop_full].freeze
+          STOPPING_KINDS = %i[list_push stop_full stop].freeze
 
           # +bookkeeping+ is a checked build's (PassBookkeeping), nil for a player's. +placement+
           # says whether the code being written runs from the quick memory.
@@ -55,6 +57,7 @@ module VBlank
           def prepare(program)
             @wanted = program.walk.any? { |node| STOPPING_KINDS.include?(node.kind) }
             @stop_numbers = Nodes::StopFull.numbers(program)
+            @message_numbers = Nodes::Stop.numbers(program)
           end
 
           # The record cleared, in a cartridge for a player that can stop: the console's memory is
@@ -83,6 +86,13 @@ module VBlank
             @emitter.emit_number(2, node.capacity)
             @emitter.emit_number(3, @stop_numbers.fetch(Nodes::StopFull.key(node)))
             emit_jump(STOP_FULL_ROUTINE)
+          end
+
+          # The game stops with a message (Nodes::Stop): the number its words are found by
+          # (Nodes::Stop.words).
+          def emit_stop(node)
+            @emitter.emit_number(2, @message_numbers.fetch(node.message))
+            emit_jump(STOP_ROUTINE)
           end
 
           # A label for code that runs only when a step stops the game: the block writes it,
@@ -119,6 +129,7 @@ module VBlank
             @emitter.emit_number(3, 0)
             @emitter.emit_number(ACC, Frame::LIST_FULL)
             @emitter.emit_branch(:b, done)
+            emit_message_stop_routine(done) unless @message_numbers.empty?
             @emitter.place_label(STOP_FULL_ROUTINE)
             @emitter.emit_number(1, 0)                         # no list's place: its number names it
             @emitter.emit_number(ACC, Frame::STOP_FULL)
@@ -147,6 +158,15 @@ module VBlank
             raise LoweringError, "a stop was written in a program #prepare found none in" unless @wanted
 
             @placement.emit_jump_to_cold_routine(routine)
+          end
+
+          # The routine a stop with a message jumps to, written only in a program that has one.
+          def emit_message_stop_routine(done)
+            @emitter.place_label(STOP_ROUTINE)
+            @emitter.emit_number(1, 0)                         # no list, and no second number
+            @emitter.emit_number(3, 0)
+            @emitter.emit_number(ACC, Frame::STOPPED)
+            @emitter.emit_branch(:b, done)
           end
 
           # Where what went wrong is kept: the checked build's record, or one of its own.

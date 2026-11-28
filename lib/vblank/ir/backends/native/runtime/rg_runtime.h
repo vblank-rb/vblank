@@ -82,6 +82,9 @@ int32_t rg_motor_on(void);
 _Noreturn void rg_fault(const char *format, ...) __attribute__((format(printf, 1, 2)));
 #define RG_GAME_WENT_WRONG 3
 
+/* The game stops with +message+, the words the build kept for it (IR::Nodes::Stop). */
+static inline _Noreturn void rg_stop(const char *message) { rg_fault("%s", message); }
+
 /* Whether a button is down (held), or went down since the last frame (pressed): 1 or 0. The
  * buttons are numbered in IR::Buttons::NAMES's order — a, b, select, start, right, left, up,
  * down, r, l (the Advance's key register's), then x, y, c — and -1 means any of them. */

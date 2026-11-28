@@ -180,7 +180,7 @@ module VBlank
             routine ? @placement.emit_call_func(routine) : node.children.each { |stmt| @lowering.statement(stmt) }
           end
 
-          # Whether +node+ holds statements and every one is a full pool's stop, or a test choosing
+          # Whether +node+ holds statements and every one is a full pool's stop or a message's, or a test choosing
           # between stops on both its sides.
           #
           # Nothing jumps back from code written after the routine, so it must stop on every path:
@@ -192,7 +192,7 @@ module VBlank
 
             node.children.all? do |child|
               case child.kind
-              when :stop_full then true
+              when :stop_full, :stop then true
               when :if then child.else && only_stops?(child) && only_stops?(child.else)
               else false
               end

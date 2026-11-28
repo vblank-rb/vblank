@@ -1207,6 +1207,26 @@ module VBlank
         end
       end
 
+      # The game stops here with +message+: an error raised as a line of the game runs, Ruby's own
+      # or the game's `raise`, which ends the game on the pass that line runs. The build keeps the
+      # text, and a cartridge keeps only the number #numbers gives it, which its reader turns back
+      # into the text (#words), so the words read back are the words written on every lowering.
+      class Stop
+        include Node
+        kind :stop
+        category :control
+        operands message: :text
+
+        # The number each message a stop in +program+ gives is known by, in the order the program
+        # first gives them: what a cartridge keeps for its reader to find the words by.
+        def self.numbers(program)
+          program.walk.select { |node| node.kind == :stop }.map(&:message).uniq.each_with_index.to_h
+        end
+
+        # The message numbered +number+ in +program+.
+        def self.words(program, number) = numbers(program).key(number) || "the game stopped (#{number})"
+      end
+
       # How many players are connected now, at least 1: a player counts from the first time one of
       # their buttons is down (IR::Buttons.masks). A console that reads one controller answers 1.
       class PlayersConnected
