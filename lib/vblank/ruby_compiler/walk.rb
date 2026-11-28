@@ -332,6 +332,7 @@ module VBlank
 
       def call(node)
         refuse_reflection!(node)
+        return raise_as_stop(node) if node.name == :raise && node.receiver.nil? && !node.block
         refuse_call!(node) if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
         return iterate(node) if node.block.is_a?(Prism::BlockNode)
         refuse_not_built!(node, "A block given to `#{node.name}`") if node.block
@@ -358,6 +359,7 @@ module VBlank
 
         answer = part_call(node, receiver, name, arguments, keywords)
         return answer unless answer.equal?(NOT_A_PART)
+        return no_method_stop(node, name) if receiver.nil? && !nil.respond_to?(name)
 
         refuse_not_built!(node, "`#{name}` on #{receiver.class}")
       end
@@ -379,6 +381,30 @@ module VBlank
         refuse_not_built!(node, "`#{name}` with a test") unless played.is_a?(DSL::Value)
         left, right = played.coerce(receiver)
         apply(node, left, name, [right], {})
+      end
+
+      # `raise` at +node+: the game stops there, on the pass the line runs, with the words Ruby
+      # prints for an error nothing rescues (IR::Nodes::Stop). The error and its words must be
+      # known while building.
+      def raise_as_stop(node)
+        given, = arguments(node)
+        refuse_not_built!(node, "`raise` of words the game works out") if given.any? { |each| played?(each) }
+        kind, words =
+          case given
+          in [] then [RuntimeError, "unhandled exception"]
+          in [String => text] then [RuntimeError, text]
+          in [Class => error] then [error, error.name]
+          in [Class => error, String => text] then [error, text]
+          else refuse_not_built!(node, "`raise` given `#{node.arguments.slice}`")
+          end
+        @builder.record_stop("#{place(node)}: #{words} (#{kind.name})")
+        nil
+      end
+
+      # A method nil has not, called on nil: Ruby's NoMethodError, a stop where the line runs.
+      def no_method_stop(node, name)
+        @builder.record_stop("#{place(node)}: undefined method '#{name}' for nil (NoMethodError)")
+        nil
       end
 
       # `!x`: Ruby's truth turned round. A played number is a number, so true to Ruby, and its `!`
