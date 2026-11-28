@@ -145,6 +145,21 @@ class TestOrder < Minitest::Test
     end
   end
 
+  def test_a_multiple_assignment_works_its_right_side_out_first
+    agrees("a, b = b, a", reads: %i[a b c m], passes: 3, on: COMPILER) do
+      a = 1
+      b = 2
+      c = 0
+      pt = OrderedPoint.new(5, 6)
+      m = 0
+      game_loop do
+        a, b = b, a
+        pt.x, pt.y = pt.y, pt.x + a
+        c, m = (c += 1), pt.x
+      end
+    end
+  end
+
   def test_a_case_subject_is_read_once
     agrees("case x when (x += 1)", reads: %i[m], passes: 3, on: COMPILER) do
       x = 0

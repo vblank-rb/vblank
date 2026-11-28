@@ -140,6 +140,7 @@ module VBlank
         when Prism::ItLocalVariableReadNode then pass_local(0, :it, node)
         when Prism::LocalVariableWriteNode then write_local(node, node.name, node.depth, value(node.value))
         when Prism::LocalVariableOperatorWriteNode then change_local(node)
+        when Prism::MultiWriteNode then multiple_write(node)
         when Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode then logical_write_local(node)
         when Prism::ConstantReadNode then constant(node.name, node)
         when Prism::ConstantPathNode then constant_path(node)
@@ -283,6 +284,35 @@ module VBlank
         end
 
         write_local(node, node.name, node.depth, apply(node, now, operator, [given], {}))
+      end
+
+      # `a, b = b, a` and its relatives: the receivers of the targets, then every value on the
+      # right, each as it was when Ruby worked it out (Order), then each target written from the
+      # left. Its answer is the right side's Array, as Ruby's is. The right side is a written-out
+      # list of values; anything else (an Array a method gives, a splat) is not built yet.
+      def multiple_write(node)
+        unless node.rest.nil? && node.rights.empty? && node.value.is_a?(Prism::ArrayNode) &&
+               node.value.elements.size == node.lefts.size && node.value.elements.none?(Prism::SplatNode)
+          refuse_not_built!(node, "`#{node.slice}`")
+        end
+
+        receivers = node.lefts.map { |target| target.is_a?(Prism::CallTargetNode) ? taken(value(target.receiver)) : nil }
+        values = node.value.elements.map { |element| taken(value(element)) }
+        node.lefts.zip(values, receivers) { |target, given, receiver| write_target(target, settled(given, target), receiver) }
+        values.any?(Taken) ? PlayedArray.new(items: values.freeze) : values.freeze
+      end
+
+      # +given+ written into +target+, one target of a multiple assignment; +receiver+ is a call
+      # target's receiver, Taken.
+      def write_target(target, given, receiver)
+        case target
+        when Prism::LocalVariableTargetNode then write_local(target, target.name, target.depth, given)
+        when Prism::InstanceVariableTargetNode then write_field(target, @self, target.name, given)
+        when Prism::CallTargetNode
+          refuse_not_built!(target, "`#{target.slice}`") if target.safe_navigation?
+          apply(target, settled(receiver, target), target.name, [given], {})
+        else refuse_not_built!(target, "`#{target.slice}` in a multiple assignment")
+        end
       end
 
       # `x ||= y` and `x &&= y`: Ruby's test of the local's truth, then a write where it decides.
