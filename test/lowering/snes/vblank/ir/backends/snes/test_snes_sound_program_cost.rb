@@ -30,6 +30,7 @@ class TestSNESSoundProgramCost < Minitest::Test
   PORT_ZERO = 0x2140
   FRAME_SAMPLES = 533 # 32,000 samples a second over about 60 frames
   DSP_VOICES = 4          # The voices the program plays on: two squares, the wave and the noise
+  SETTLED_FRAMES = 30     # Frames from power-on past the sound unit being sent its program
 
   def test_the_frame_mark_costs_at_most_a_line_a_frame
     assert_operator sound_clocks(0, 0), :<=, MARK_BUDGET, "with nothing asked"
@@ -170,6 +171,36 @@ class TestSNESSoundProgramCost < Minitest::Test
     SNES::CheckedRun.new.run(game.call(16).program(console: :snes), frames: 100)
     latest = wake_key_ons(game.call(16), frames: 200).map { |keyed| keyed.map(&:first).max }.max
     assert_operator latest, :<=, KEY_ON_SAMPLES
+  end
+
+  # The voices' wobbles and shapes are stepped last in a wake (EffectWakeCost::STEPS), and their
+  # writes are its last: so bsnes's last write to the DSP in each wake of a song whose every voice
+  # that can step does (both squares wobbling, the widest and quickest, and stepping their shapes,
+  # the wave wobbling), an effect asked beside it, comes no later than the wake's sum. Played on the
+  # program whatever the bound says.
+  def test_the_wake_sum_is_never_sooner_than_bsnes_writes_a_stepping_wake_last
+    wobble = { depth: 15, speed: 1, after: 0 }
+    effects = staggered(1, [nil], again: false)
+    game = VBlank.game("STEPS", consoles: %i[gba snes]) do
+      enable_sound
+      song :tune do
+        tempo 900
+        voice(:lead) { 16.times { |i| note(i.even? ? :C5 : :E5, :quarter, vibrato: wobble, duty: %i[eighth quarter half quarter]) } }
+        voice(:second) { 16.times { |i| note(i.even? ? :G4 : :A4, :quarter, vibrato: wobble, duty: %i[half quarter]) } }
+        voice(:wave, plays: :sine) { 16.times { |i| note(i.even? ? :C4 : :E4, :quarter, vibrato: wobble) } }
+      end
+      sfx = sound_effects :sfx, effects
+      play_song :tune
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        sfx.play :e0 if pass % 40 == 0
+      end
+    end
+    bound = SNES::EffectWakeCost.of(game.program(console: :snes)).wake / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f
+    latest = SNES::EffectWakeCost.passing_over { wake_last_writes(game, frames: 120) }.max
+
+    assert_operator latest, :<=, bound, "bsnes's last DSP write of a wake against the wake's sum, in samples after its blank"
   end
 
   # The songs a switch is held to, each a list of its parts' kinds (nil for a square).
@@ -400,6 +431,22 @@ class TestSNESSoundProgramCost < Minitest::Test
            .group_by { |write| blanks.select { |blank| blank <= write.sample }.max }
            .select { |blank, writes_keyed| writes_keyed.last.sample - blank < FRAME_SAMPLES }
            .map { |blank, writes_keyed| writes_keyed.map { |write| [write.sample - blank, write.value] } }
+    end
+  end
+
+  # Each wake's last write to the DSP over +frames+ frames of +game+, in samples from its blank's
+  # first word to the sound unit, the wakes found as #wake_key_ons finds them.
+  def wake_last_writes(game, frames:)
+    rom = game.build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false, from_cache: false)
+    assert rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+    VBlank::Playthroughs::Probe.open(rom) do |probe|
+      probe.watch_sound
+      writes = Array.new(frames) { probe.step.sound_writes }.drop(SETTLED_FRAMES).flatten # past the sound unit being sent its program
+      blanks = writes.select { |write| write.chip == :port && write.address == PORT_ZERO }
+                     .chunk_while { |before, after| after.sample - before.sample < FRAME_SAMPLES / 2 }.map { |words| words.first.sample }
+      writes.select { |write| write.chip == :dsp && write.sample >= blanks.first && write.sample < blanks.last }
+            .group_by { |write| blanks.select { |blank| blank <= write.sample }.max }
+            .map { |blank, written| written.last.sample - blank }
     end
   end
 
