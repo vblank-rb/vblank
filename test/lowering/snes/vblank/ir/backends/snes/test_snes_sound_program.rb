@@ -241,9 +241,10 @@ class TestSNESSoundProgram < Minitest::Test
   # moving under them.
   def test_effects_over_a_song_agree_with_the_interpreter
     program = effects_band.program(console: :snes)
-    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS)
-
-    run = SNES::CheckedRun.new.run(program, frames: 120)
+    run = SNES::EffectWakeCost.passing_over do # its effects' parts and notes keep it off the program (EffectWakeCost)
+      assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS)
+      SNES::CheckedRun.new.run(program, frames: 120)
+    end
 
     assert_equal 121, run.dsp_reads.size
     started = run.audio.select { |entry| entry.first == :sound_effect }.map(&:last)
@@ -328,10 +329,10 @@ class TestSNESSoundProgram < Minitest::Test
     assert_operator run.audio.count { |entry| entry.first == :wobble }, :>=, 20
   end
 
-  # A game on the sound program with many effects (32 of one note, which EffectWakeCost takes),
-  # whose image takes the sound unit longer to be sent at power-on, counting frames since power-on:
+  # A game on the sound program with many effects (32 of one note), whose image takes the sound unit longer to be sent at power-on, counting frames since power-on:
   # the frames its start took are the interpreter's too (CartridgeHeadlessRun#setting_up_counted), on
-  # every pass.
+  # every pass. The bound keeps such a game off the program (EffectWakeCost), so it is put there
+  # for the test.
   def test_frames_since_power_on_agree_on_a_game_of_many_effects
     score = VBlank::Audio::Score
     effects = Array.new(32) { |n| [:"tone#{n}", score.new(tempo: 150, parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :C5)])])] }.to_h
@@ -345,9 +346,10 @@ class TestSNESSoundProgram < Minitest::Test
       end
     end
     program = game.program(console: :snes)
-    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS)
-
-    run = SNES::CheckedRun.new.run(program, frames: 20)
+    run = SNES::EffectWakeCost.passing_over do
+      assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS)
+      SNES::CheckedRun.new.run(program, frames: 20)
+    end
 
     assert_operator run[:seen], :>, 20, "counted from power-on"
     assert_includes run.audio, [:sound_effect, :"sfx.tone3"]
