@@ -69,6 +69,13 @@ module VBlank
       # The game stops here with +message+ (IR::Nodes::Stop): an error Ruby raises as the line runs.
       def record_stop(message) = record(IR::Build.stop(message))
 
+      # The game stops here with +message+, on every pass this path runs: recorded, and the walk
+      # leaves the path (Stopped), since nothing after it runs.
+      def stop_here!(message)
+        record_stop(message)
+        raise Stopped
+      end
+
       private
 
       # A block that compiles +block+ when the verb runs it, or +block+ itself where it is VBlank's

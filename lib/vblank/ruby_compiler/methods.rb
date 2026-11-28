@@ -73,7 +73,7 @@ module VBlank
       # where the line runs.
       def hidden_method_stop(node, receiver, method)
         hidden = method.owner.private_instance_methods(false).include?(method.name) ? "private" : "protected"
-        @builder.record_stop("#{place(node)}: #{hidden} method '#{method.name}' called for an instance of #{receiver.class} (NoMethodError)")
+        @builder.stop_here!("#{place(node)}: #{hidden} method '#{method.name}' called for an instance of #{receiver.class} (NoMethodError)")
         nil
       end
 

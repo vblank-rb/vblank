@@ -84,12 +84,14 @@ module VBlank
         played.call
       end
 
-      # Runs +body+ inside a loop the game runs.
+      # Runs +body+ inside a loop the game runs. A round ends at a stop in it.
       def in_played_loop
         frame = Frame.new(played: true, depth: @played_depth)
         @loops.push(frame)
         @played_depth += 1
         yield
+      rescue Stopped
+        nil
       ensure
         @played_depth -= 1
         @loops.delete(frame)
@@ -236,6 +238,8 @@ module VBlank
         @loops.push(frame)
         @played_depth += 1
         yield
+      rescue Stopped
+        nil
       ensure
         @played_depth -= 1
         @loops.delete(frame)
@@ -286,7 +290,8 @@ module VBlank
       def span_played(node, from, to, by)
         start = played?(from) ? Kinds::Variable.made(@builder, :from, from, place(node)).read : from
         reach = by.positive? ? apply(node, to, :-, [start], {}) : apply(node, start, :-, [to], {})
-        count = apply(node, apply(node, reach, :/, [by.abs], {}), :+, [1], {})
+        # The compiler's own sum, so floor division whatever the game set for its `/`.
+        count = apply(node, apply(node, reach, :div, [by.abs], {}), :+, [1], {})
         [start, by, count, ->(at, _) { [apply(node, start, :+, [apply(node, at, :*, [by], {})], {})] }]
       end
 
