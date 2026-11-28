@@ -253,37 +253,33 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
-  # A game with no effects writes each note as the walk reaches it (EffectWakeCost, "A game with no
-  # effects"): a song of every voice, two notes a part so it turns back to its start every other
-  # note, switched every thirty passes, fits with and without the music volume, and as built keys
-  # every note within the budget and no later than the sum. The same song with notes that wobble
-  # and step their shapes at a music volume is refused and stays on the console's player, and
-  # played on the program over the bound it keys no later than the sum, past the budget.
-  def test_a_game_with_no_effects_keys_within_the_bound_of_its_walk
+# A game with no effects works out its voices first too (SoundProgram, "Voices first"), so the
+# same sum holds it: a song of two notes a part, which turns back to its start every other note,
+# switched every thirty passes, with and without the music volume, some or all of its parts'
+# notes wobbling and stepping their shapes. Each shape is admitted, and as built keys every note
+# within the budget and no later than the sum, and agrees with the interpreter.
+NO_EFFECT_SHAPES = {
+  "every voice" => [SWITCHED_SONGS.fetch("every voice"), false],
+  "every voice, one square stepping" => [SWITCHED_SONGS.fetch("every voice"), [0]],
+  "every voice, a square and the wave stepping" => [SWITCHED_SONGS.fetch("every voice"), [0, 2]],
+  "every voice, every part stepping" => [SWITCHED_SONGS.fetch("every voice"), true],
+  "two squares and the wave, every part stepping" => [SWITCHED_SONGS.fetch("two squares and the wave"), true]
+}.freeze
+
+def test_a_game_with_no_effects_keys_within_the_bound
+  NO_EFFECT_SHAPES.each do |shape, (kinds, steps)|
     MUSIC_VOLUME_SET.each do |levels|
-      game = switching_songs(SWITCHED_SONGS.fetch("every voice"), {}, levels: levels, notes: 2)
-      cost = SNES::EffectWakeCost.from_program(game.program(console: :snes))
-      assert_predicate cost, :fits?
+      game = switching_songs(kinds, {}, levels: levels, notes: 2, steps: steps)
+      program = game.program(console: :snes)
+      cost = SNES::EffectWakeCost.from_program(program)
+      named = "#{shape}#{' at a music volume' if levels}, no effects"
+      assert_predicate cost, :fits?, named
       latest = wake_key_ons(game, frames: 130).map { |keyed| keyed.map(&:first).max }.max
-      assert_operator latest, :<=, [KEY_ON_SAMPLES, cost.key_on / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f].min,
-                      "every voice#{' at a music volume' if levels}, no effects: the latest key-on"
+      assert_operator latest, :<=, [KEY_ON_SAMPLES, cost.key_on / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f].min, "#{named}: the latest key-on"
+      SNES::CheckedRun.new.run(program, frames: 70)
     end
-    # One square that wobbles and steps its shapes, the dearest a part can add, and the switch
-    # stopping every voice's steps: admitted, and no sooner than bsnes.
-    one_stepping = switching_songs(SWITCHED_SONGS.fetch("every voice"), {}, notes: 2, steps: [0])
-    cost = SNES::EffectWakeCost.from_program(one_stepping.program(console: :snes))
-    assert_predicate cost, :fits?
-    latest = wake_key_ons(one_stepping, frames: 130).map { |keyed| keyed.map(&:first).max }.max
-    assert_operator latest, :<=, [KEY_ON_SAMPLES, cost.key_on / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f].min, "every voice, one square stepping, no effects: the latest key-on"
-    stepping = switching_songs(SWITCHED_SONGS.fetch("every voice"), {}, levels: true, notes: 2, steps: true)
-    program = stepping.program(console: :snes)
-    cost = SNES::EffectWakeCost.from_program(program)
-    refute_predicate cost, :fits?
-    refute SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the console's player"
-    latest = SNES::EffectWakeCost.passing_over { wake_key_ons(stepping, frames: 130) }.map { |keyed| keyed.map(&:first).max }.max
-    assert_operator latest, :<=, cost.key_on / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f, "stepping notes, no effects: bsnes's latest key-on against the sum's"
-    assert_operator latest, :>, KEY_ON_SAMPLES, "stepping notes, no effects: past the budget on the program"
   end
+end
 
   # A song switched to is copied in as it stands at its start (SoundProgram, "A song switched to"),
   # and each part due is read at the end of the wake before, so a song of every voice at a music
