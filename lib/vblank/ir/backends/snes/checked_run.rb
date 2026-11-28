@@ -31,6 +31,7 @@ module VBlank
           def further_difference(program, before)
             difference = self.class.sounds_difference(@interpreter_sounds, audio_played)
             difference ||= unfinished_wakes_difference
+            difference ||= late_marks_difference
             difference ||= dsp_difference(strikes: !IR::Tunes.effect_clock_step(program, program.described_console).nil?)
             difference || (self.class.save_difference(before, @save) if SaveLayout.named_by?(program))
           end
@@ -101,6 +102,16 @@ module VBlank
 
             "the sound unit was part way through a wake at the end of #{unfinished_wakes} passes, so its DSP " \
               "registers could not be held to the sound log there"
+          end
+
+          # A blank whose mark the sound unit was not ready for (Runtime::SoundProgram::MARKS_LATE) woke
+          # it a frame or more late, with the asks of its pass: nothing is lost, but the sound is
+          # no longer the interpreter's moment for moment, so the run fails, however alike the logs.
+          def late_marks_difference
+            late = marks_late
+            return if late.zero?
+
+            "the sound unit was not ready for #{late} of the blank's marks, so its wakes came late"
           end
 
           # Why KON, where it is not held to the log's last key-on (#dsp_difference), still holds nothing the game

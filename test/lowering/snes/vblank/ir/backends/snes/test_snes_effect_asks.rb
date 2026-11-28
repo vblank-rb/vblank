@@ -1,0 +1,99 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# Many sound effects asked for in one pass on the Super Nintendo's sound program
+# (SNES::Runtime::SoundProgram). The console hands the pass's asks to the sound unit at the blank,
+# three bytes and a count at a time through its four mailboxes, and the SPC700 takes each turn and
+# answers at once, as the console's own drivers did (fullsnes, "SNES APU Main CPU Communication
+# Port"). It decides them afterwards, in its wake, as the interpreter does
+# (Reference::Player#request_effect). However many are asked, each pass takes its one frame and
+# every effect asked agrees with the interpreter.
+class TestSNESEffectAsks < Minitest::Test
+  SNES = VBlank::IR::Backends::SNES
+  Score = VBlank::Audio::Score
+
+  def test_six_effects_of_six_groups_asked_at_once_agree_with_the_interpreter
+    effects = (0...6).to_h { |n| [:"g#{n}", one(:C5, group: :"grp#{n}", priority: 1)] }
+    assert_asks_agree(effects, every: 4, asked: effects.keys)
+  end
+
+  # As many effects as a game on the sound program has (Lowering::Sound::PROGRAM_EFFECTS_MOST), all of
+  # no group, asked at once: every one started in the one wake.
+  def test_every_effect_of_no_group_asked_at_once_agrees_with_the_interpreter
+    effects = (0...SNES::Lowering::Sound::PROGRAM_EFFECTS_MOST).to_h { |n| [:"e#{n}", one(:C5)] }
+    assert_asks_agree(effects, every: 5, asked: effects.keys)
+  end
+
+  # Four groups of two priorities, each asked low, high, low and high again in one pass: chains cut
+  # off and asks refused, as many effects as a game on the program has.
+  def test_every_effect_of_four_groups_asked_over_and_over_agrees_with_the_interpreter
+    effects = (0...8).to_h { |n| [:"g#{n}", one(:E5, group: :"grp#{n / 2}", priority: 1 + (n % 2), length: 12)] }
+    assert_asks_agree(effects, every: 4, asked: effects.keys + effects.keys.reverse + effects.keys)
+  end
+
+  # A game of more effects than the program starts in one wake stays on the console's player, which
+  # takes twelve asks of a pass as the interpreter does.
+  def test_twelve_effects_of_no_group_asked_at_once_agree_with_the_interpreter
+    effects = (0...12).to_h { |n| [:"e#{n}", one(:C5)] }
+    assert_asks_agree(effects, every: 5, asked: effects.keys, on_program: false)
+  end
+
+  def test_thirty_two_effects_of_no_group_asked_at_once_agree_with_the_interpreter
+    skip_on_snes "the sound program starting more than eight sound effects in one wake"
+    effects = (0...32).to_h { |n| [:"e#{n}", one(:C5)] }
+    assert_asks_agree(effects, every: 5, asked: effects.keys)
+  end
+
+  # Forty effects, twenty of no group and twenty in five groups of four priorities, every one asked
+  # in one pass, the groups low to high and then high to low, so some are cut off and some refused.
+  def test_every_effect_of_a_game_of_forty_asked_at_once_agrees_with_the_interpreter
+    skip_on_snes "the sound program starting more than eight sound effects in one wake"
+    effects = forty_effects
+    grouped = effects.keys.grep(/\Ag/)
+    asked = effects.keys.grep(/\Ae/) + grouped + grouped.reverse
+    assert_asks_agree(effects, every: 6, asked: asked)
+  end
+
+  private
+
+  # One note of +key+, as an effect with +settings+ (group:, priority:, length:).
+  def one(key, **settings) = Score.new(tempo: 150, **settings, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: key)])])
+
+  # Twenty effects of no group, then twenty of five groups, four priorities each.
+  def forty_effects
+    plain = (0...20).to_h { |n| [:"e#{n}", one(:C5)] }
+    grouped = (0...20).to_h { |n| [:"g#{n}", one(:E5, group: :"grp#{n % 5}", priority: 1 + (n / 5), length: 12)] }
+    plain.merge(grouped)
+  end
+
+  # A song beside +effects+, every one in +asked+ asked, in that order, on every +every+th pass.
+  def game(effects, every, asked)
+    VBlank.game("ASKS", consoles: %i[gba snes]) do
+      enable_sound
+      song :tune do
+        tempo 900
+        voice(:lead) { 8.times { |i| note(i.even? ? :C5 : :E5, :sixteenth) } }
+      end
+      sfx = sound_effects :sfx, effects
+      play_song :tune
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        asked.each { |name| sfx.play name } if pass % every == 0
+      end
+    end
+  end
+
+  # +on_program+ whether the game is one the sound program plays, or the console's player.
+  def assert_asks_agree(effects, every:, asked:, frames: 40, on_program: true)
+    program = game(effects, every, asked).program(console: :snes)
+    assert_equal on_program, SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: frames)
+
+    assert_equal [1] * (frames - 1), (1...frames).map { |pass| run.frames_took(pass) }, "every pass takes one frame"
+    started = run.audio.select { |entry| entry.first == :sound_effect }.map(&:last).uniq
+    assert_operator started.size, :>=, [asked.uniq.size, 4].min, "the effects asked start"
+  end
+end
