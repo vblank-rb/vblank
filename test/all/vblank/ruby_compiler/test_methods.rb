@@ -256,7 +256,11 @@ class TestMethods < Minitest::Test
     stops("secret.bump, bump private", /private method 'bump' called for an instance of CompiledSecret \(NoMethodError\)/,
           passes: 2, on: COMPILER) do
       secret = CompiledSecret.new
-      game_loop { secret.bump }
+      n = 0
+      game_loop do
+        n += 1
+        secret.bump if n > 1
+      end
     end
   end
 
