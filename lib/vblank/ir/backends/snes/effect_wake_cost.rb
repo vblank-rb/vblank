@@ -22,7 +22,8 @@ module VBlank
         #
         # The wake is a sum, each part at its dearest: the key-on's (the mark and every word of asks
         # decided, the voices worked out and written), each effect walked at the dearest of its
-        # frames (its start, any later step, or its end), and the song's frame. A game can ask its
+        # frames (its start, any later step, or its end, and for an effect of a group its end and
+        # its start together, cut off and asked again), and the song's frame. A game can ask its
         # effects in any order on any pass, so in some wake each can be at its dearest at once; the
         # sum takes them all there. Facts of the walk (Reference::Player#blank_wake,
         # #claim_channel) keep it from counting what cannot happen together, and each holds whatever
@@ -43,10 +44,10 @@ module VBlank
         #
         # ### The cycles
         #
-        # Each figure but STEPS and WAKE_CYCLES's margin is the program's cost of one step,
-        # measured in bsnes with marks written to an unused DSP register at the wake's steps and
-        # rounded up; test_snes_sound_program_cost.rb holds the key-on's sum to bsnes's latest
-        # key-on for its dearest shapes.
+        # Each figure but WAKE_CYCLES's margin is the program's cost of one step, measured in bsnes
+        # with marks written to an unused DSP register at the wake's steps and rounded up;
+        # test_snes_sound_program_cost.rb holds the key-on's sum to bsnes's latest key-on for its
+        # dearest shapes, and the wake's to its last write where every voice that can step does.
         class EffectWakeCost
           FRAME_CYCLES = 17_040   # The SPC700's cycles between two blanks (1.024 MHz over about 60 frames a second)
           WAKE_CYCLES = 16_800    # The most a wake may take: ended before the next blank's first word, with room to spare
@@ -62,7 +63,7 @@ module VBlank
           RELEASE = 200      # A voice let go of and logged, once a voice
           SONG = 400         # The song's frame, its parts aside
           SONG_PART = 600    # Each part of the song, its event heard
-          STEPS = 1_000      # The voices' wobbles and shapes stepped at the end of a wake; no measurement yet
+          STEPS = 1_600      # The voices' wobbles and shapes stepped at the end of a wake, both squares and the wave turning
 
           KEY_ON_CYCLES = 149 * CYCLES_A_SAMPLE # The design's budget: every key-on within 149 samples of its blank's first word
 
@@ -222,14 +223,16 @@ module VBlank
           def looks_at_most(effect_songs, effect_voices) = [effect_songs.size, (2 * effect_voices) + resting(effect_songs).size].min
 
           # The walk after the voices are written: every effect walked by at its dearest frame (its
-          # start, a later step or its end); the events of a step some event of which takes its voice,
-          # as ones that lose it, which only an effect the voices' work looked at plays (the walk passes
-          # every other step's events whole, SoundProgram's effect_keyed); a note or rest heard once a
-          # voice, and once more for each effect with a rest, which gives its voice back; and a voice
-          # let go of once a voice.
+          # start, a later step or its end, or for an effect of a group its end and its start in one
+          # frame: cut off as it sounds and asked again, effect_frame finishes it and starts it); the
+          # events of a step some event of which takes its voice, as ones that lose it, which only an
+          # effect the voices' work looked at plays (the walk passes every other step's events whole,
+          # SoundProgram's effect_keyed); a note or rest heard once a voice, and once more for each
+          # effect with a rest, which gives its voice back; and a voice let go of once a voice.
           def walk_cycles(effect_songs, voices, effect_voices)
             stepped = effect_songs.map { |song| most_events(song) * EVENT }.max(looks_at_most(effect_songs, effect_voices)).sum
-            (effect_songs.size * (WALK + [START, STEP, ENDED].max)) + stepped +
+            walked = effect_songs.sum { |song| WALK + (song.group ? [START + ENDED, STEP].max : [START, STEP, ENDED].max) }
+            walked + stepped +
               ((voices + resting(effect_songs).size) * HEARD) + (voices * RELEASE)
           end
         end
