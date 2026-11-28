@@ -220,6 +220,52 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
+  # The shapes each phase of the key-on is held to: [the song's parts' kinds (nil for a square), the
+  # effects asked as it switches (how many, and their parts' kinds; none for no effect), whether the
+  # game sets the music volume, whether every note wobbles and steps its shape, whether the song is
+  # held a while after each switch].
+  KEY_ON_PHASE_SHAPES = {
+    "one square" => [[nil], nil, false, false, false],
+    "one square, at a music volume" => [[nil], nil, true, false, false],
+    "one square, stepping" => [[nil], nil, false, true, false],
+    "every voice" => [EVERY_VOICE, nil, false, false, false],
+    "every voice, at a music volume" => [EVERY_VOICE, nil, true, false, false],
+    "every voice, at a music volume, held a while" => [EVERY_VOICE, nil, true, false, true],
+    "every voice, stepping" => [EVERY_VOICE, nil, false, true, false],
+    "every voice, stepping, at a music volume" => [EVERY_VOICE, nil, true, true, false],
+    "every voice, a one-note effect" => [EVERY_VOICE, [1, [nil]], false, false, false],
+    "every voice, a four-part effect" => [EVERY_VOICE, [1, EVERY_VOICE], false, false, false]
+  }.freeze
+
+  # Each phase of the key-on, timed in bsnes by the program's phase marks (SoundProgram::PHASES),
+  # comes within its part of the key-on's sum (EffectWakeCost#key_on_parts): from the blank's first
+  # word to the wake, the asks decided, a switch to a song, the voices' work begun (the hold looked
+  # at, the read-ahead's parts taken up), the effects looked at and the song's parts claimed, and
+  # every voice written. The second song differs from the first in every byte of its opening, and
+  # they are switched every thirty passes. Played on the program whatever the bound says.
+  def test_each_phase_of_the_key_on_comes_within_its_part_of_the_sum
+    KEY_ON_PHASE_SHAPES.each do |shape, (kinds, (count, effect), levels, steps, holds)|
+      game = switching_songs(kinds, count ? staggered(count, effect, again: false) : {}, levels: levels, steps: steps, apart: true, holds: holds)
+      parts = SNES::EffectWakeCost.from_program(game.program(console: :snes)).key_on_parts.map { |cycles| cycles / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f }
+      wakes = wake_phases(game, frames: 130)
+      refute_empty wakes.select { |wake| wake[:switching] }, "#{shape}: a wake switches songs"
+      switch = ->(wake) { wake[:switching] ? wake[:voices_planning] - wake[:switching] : 0 }
+      # [its column, how long it took, the marks it counts]
+      phases = {
+        "the mark" => [0, ->(wake) { wake[:deciding] }, 1],
+        "the asks decided" => [1, ->(wake) { wake[:decided] - wake[:deciding] }, 1],
+        "the switch" => [2, ->(wake) { wake[:switching] && switch.call(wake) }, 1],
+        "the voices' work begun" => [3, ->(wake) { wake[:voices_begun] - wake[:decided] - switch.call(wake) }, 2],
+        "the looks and the song's claims" => [4, ->(wake) { wake[:looks_done] - wake[:voices_begun] }, 1],
+        "the voices written" => [5, ->(wake) { wake[:voices_written] - wake[:looks_done] }, 1]
+      }
+      phases.each do |phase, (column, took, marks)|
+        latest = wakes.filter_map { |wake| took.call(wake) }.max - (marks * MARK_SAMPLES)
+        assert_operator latest, :<=, parts[column], "#{shape}: #{phase}, in samples, against its part of the sum"
+      end
+    end
+  end
+
   # The songs a switch is held to, each a list of its parts' kinds (nil for a square).
   SWITCHED_SONGS = { "one square" => [nil], "two squares" => [nil, nil], "two squares and the wave" => [nil, nil, :sine],
                      "every voice" => [nil, nil, :sine, :noise] }.freeze
@@ -432,18 +478,25 @@ end
   # every thirty passes, and +effects+ asked on each switch's pass; at a music volume of 80 where
   # +levels+. Each part has +notes+ notes, so a song of two turns back to its start every other
   # note, and where +steps+ its square notes wobble and step their shapes and its wave notes wobble;
-  # +steps+ may instead list the parts, by their places, that do.
-  def switching_songs(kinds, effects, levels: false, notes: 32, steps: false)
+  # +steps+ may instead list the parts, by their places, that do. Where +apart+, the second song's
+  # parts are the first's in the other order, an eighth long and at a volume of their own, so each
+  # byte of its opening differs from the first's, a switch's dearest (SoundProgram#opening_bytes);
+  # and where +holds+, the song is held ten passes after each switch and let go ten passes later.
+  def switching_songs(kinds, effects, levels: false, notes: 32, steps: false, apart: false, holds: false)
     wobble = { depth: 15, speed: 1, after: 0 }
     stepped = steps == true ? kinds.each_index.to_a : Array(steps)
     VBlank.game("SWITCHES", consoles: %i[gba snes]) do
       enable_sound
-      { tune: %i[C5 E5], other: %i[D5 F5] }.each do |name, keys|
+      other = apart ? [kinds.reverse, :eighth, 9] : [kinds, :sixteenth, nil]
+      { tune: [%i[C5 E5], kinds, :sixteenth, nil], other: [%i[D5 F5], *other] }.each do |name, (keys, played, length, loudness)|
         song name do
           tempo 900
-          kinds.each_with_index do |plays, n|
+          played.each_with_index do |plays, n|
             stepping = { nil => { vibrato: wobble, duty: %i[eighth half] }, sine: { vibrato: wobble } }.fetch(plays, {})
-            voice(:"part#{n}", plays: plays) { notes.times { |i| note(keys[i % 2], :sixteenth, **(stepped.include?(n) ? stepping : {})) } }
+            voice(:"part#{n}", plays: plays) do
+              volume loudness if loudness
+              notes.times { |i| note(keys[i % 2], length, **(stepped.include?(n) ? stepping : {})) }
+            end
           end
         end
       end
@@ -458,6 +511,8 @@ end
           play_song :other
         end
         effects.each_key { |name| sfx.play name if pass % 30 == 0 }
+        hold_music if holds && pass % 30 == 10
+        release_music if holds && pass % 30 == 20
       end
     end
   end
