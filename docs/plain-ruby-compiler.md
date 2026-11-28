@@ -571,11 +571,15 @@ refused (the node-table test holds `RubyCompiler::NodeTable` to this list):
 - `UndefNode`, `AliasGlobalVariableNode`, `AliasMethodNode`, `ClassNode`, `ModuleNode`,
   `SingletonClassNode`, `DefNode`: a class or a method made while the game plays.
 - `ImaginaryNode`, `RationalNode`: the console has no complex or rational numbers.
-- `ErrorRecoveryNode`: code Prism could not read (Prism 2's stand-in for a syntax error), met only
-  in a file changed after it was loaded.
+- `ErrorRecoveryNode`, `MissingNode`: code Prism could not read (Prism 2's stand-in for a syntax
+  error, and Prism 1's), met only in a file changed after it was loaded.
 
 Every other row is compiled. `BackReferenceReadNode` and `NumberedReferenceReadNode` go with
 Regexp, refused on played text and known on known text.
+
+A game's bundle resolves its own Prism, so the table holds both lines: a row for a kind one line has
+and the other lacks (Prism 2 added `NoBlockParameterNode` and renamed `MissingNode` to
+`ErrorRecoveryNode`) is kept, and is simply absent where the loaded Prism has no such class.
 
 ## Where it sits
 

@@ -56,9 +56,11 @@ module VBlank
                                    "To fix this, keep its two parts as two numbers."),
         RationalNode: Refusal.new("A rational number", "The console has no rational numbers.",
                                   "To fix this, use a fraction, like `0.5`, or keep the top and the bottom as two numbers."),
-        # Prism's stand-in for code it could not read. Ruby stops on such a file before any game
-        # is built, so this is only met in a file that changed after it was loaded.
-        ErrorRecoveryNode: Refusal.new("This line", "Ruby cannot read it.", "To fix this, correct the line.")
+        # Prism's stand-in for code it could not read (ErrorRecoveryNode from Prism 2, MissingNode
+        # before it). Ruby stops on such a file before any game is built, so this is only met in a
+        # file that changed after it was loaded.
+        ErrorRecoveryNode: Refusal.new("This line", "Ruby cannot read it.", "To fix this, correct the line."),
+        MissingNode: Refusal.new("This line", "Ruby cannot read it.", "To fix this, correct the line.")
       }.freeze
 
       # The kinds per-frame code compiles, each written out, so a kind a newer Prism adds is in
@@ -92,8 +94,9 @@ module VBlank
       ].freeze
 
       # Kinds written above that the loaded Prism may lack, since another Prism VBlank runs on has
-      # them. None yet.
-      KINDS_OF_OTHER_PRISMS = [].freeze
+      # them. A game's bundle resolves its own Prism, so both lines of Prism are decided: Prism 2
+      # added NoBlockParameterNode (`&nil`) and renamed MissingNode to ErrorRecoveryNode.
+      KINDS_OF_OTHER_PRISMS = %i[NoBlockParameterNode ErrorRecoveryNode MissingNode].freeze
 
       # Every row, for the kinds the loaded Prism has. A kind written here that an older Prism
       # lacks has no class to key by, and is left out.
