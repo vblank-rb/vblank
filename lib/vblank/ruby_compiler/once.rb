@@ -21,9 +21,11 @@ module VBlank
     # in every played place the build knows (setup's locals, the fields of setup's objects, the
     # locals of the pass): an object that answers nothing, and that leaves the block the moment it
     # is asked anything (ProbeRead). An error a core method raises when it is handed a probe counts
-    # as a read too, and so does a probe left in what the block made. The probes are taken out again
-    # before the walk goes on. A place found played only after a once ran builds the game again
-    # from the start (RubyCompiler.next_build), and that build's once has the probe.
+    # as a read too, and so does a probe left in what the block made. A flag's probe is true to
+    # Ruby's `if`, which asks it nothing, and a verb such as `pressed` answers what the game works
+    # out with no probe at all, so the block runs watched for both (FlagWatch). The probes are
+    # taken out again before the walk goes on. A place found played only after a once ran builds
+    # the game again from the start (RubyCompiler.next_build), and that build's once has the probe.
     #
     # ### Made as the game plays
     #
@@ -55,15 +57,19 @@ module VBlank
         def instance_exec(*) = ::Kernel.raise(ProbeRead.new(@name))
       end
 
-      # A once's block read the played value +name+. An Exception outside StandardError, so no
-      # `rescue` in the game's setup code catches it.
+      # A once's block read the played value +name+, or asked a verb what the game works out
+      # (+reason+, words that follow "It", where it is not a read). An Exception outside
+      # StandardError, so no `rescue` in the game's setup code catches it.
       class ProbeRead < Exception # rubocop:disable Lint/InheritException -- a signal of the compiler's own
         attr_reader :name
 
-        def initialize(name)
+        def initialize(name, reason: nil)
           @name = name
+          @reason = reason
           super("a once read #{name}")
         end
+
+        def reason = @reason || "reads `#{@name}`, which the game changes as it plays"
       end
 
       # Why a once is made as the game plays, for the build's warning: where it is (+place+, as
@@ -182,21 +188,21 @@ module VBlank
       def run_as_setup(node, source, line, site)
         binding = setup_binding
         probes = {}
-        flags = []
+        flags = {}
+        owners = {}
         before = @places.parts_snapshot
-        restore = put_probes(binding, probes, flags)
+        restore = put_probes(binding, probes, flags, owners)
+        watch = FlagWatch.new(flags, owners)
         mark = @builder.statement_mark
         changed = []
         reason = nil
         made =
           begin
-            flag = flag_named(node, flags)
-            raise ProbeRead, flag if flag
-
+            watch.refuse_flag_read!(node.is_a?(Prism::CallNode) ? node.block : node.value, binding, @self)
             # The game's own code, read from its file, run as setup runs it: what `once` means.
-            binding.eval(source, @found.file, line) # rubocop:disable Security/Eval -- setup code the game wrote
+            watch.watching { binding.eval(source, @found.file, line) } # rubocop:disable Security/Eval -- setup code the game wrote
           rescue ProbeRead => e
-            reason = "reads `#{e.name}`, which the game changes as it plays"
+            reason = e.reason
           rescue StandardError => e
             raise if probes.empty?
 
@@ -361,24 +367,25 @@ module VBlank
       # --- probes ---
 
       # Puts a Probe in every played place +binding+ reaches, each kept in +probes+ by its id, and the pass's
-      # known locals in +binding+ too. The names of the played places that hold true or false go in
-      # +flags+ (#flag_named). Gives a lambda for each local and played field, which puts back what
-      # it held, and answers the place's name where the block wrote it: a once that writes a local,
-      # known or played, writes it on the pass it runs.
-      def put_probes(binding, probes, flags)
+      # known locals in +binding+ too. The Probes of the played places that hold true or false go in
+      # +flags+, the place's name by the Probe's id, and the names of such fields in +owners+, by the
+      # id of the object they are fields of (FlagWatch). Gives a lambda for each local and played
+      # field, which puts back what it held, and answers the place's name where the block wrote it:
+      # a once that writes a local, known or played, writes it on the pass it runs.
+      def put_probes(binding, probes, flags, owners)
         restore = []
         given_here = @scopes.each_with_object({}) do |scope, given_by_name|
           scope.each do |name, slot|
             held = slot.value
             played = held.is_a?(Kinds::Variable) || held.is_a?(Branches::Unset) || played?(held)
-            flags << name if played && flag_kind?(held)
             given_by_name[name] = played ? new_probe(name, probes) : held
+            flags[given_by_name[name].__id__] = name if played && flag_kind?(held)
           end
         end
         played_setup = setup_locals(binding) - given_here.keys
         played_setup.each do |name|
-          flags << name if flag_kind?(binding.local_variable_get(name))
           given_here[name] = new_probe(name, probes)
+          flags[given_here[name].__id__] = name if flag_kind?(binding.local_variable_get(name))
         end
         (binding.local_variables - given_here.keys).each { |name| given_here[name] = binding.local_variable_get(name) }
         given_here.each do |name, given|
@@ -388,8 +395,11 @@ module VBlank
         @places.played_fields.each do |object, name|
           held = Places.field_start(object, name)
           unset = !Places.field_set?(object, name)
-          flags << name if flag_kind?(held)
           probe = new_probe(name, probes)
+          if flag_kind?(held)
+            flags[probe.__id__] = name
+            (owners[object.__id__] ||= []) << name
+          end
           Places.set_field(object, name, probe)
           restore << lambda do
             written = Places.field_start(object, name).__id__ != probe.__id__
@@ -404,34 +414,6 @@ module VBlank
       def flag_kind?(held)
         held = held.variable if held.is_a?(Branches::Unset)
         held.is_a?(Kinds::Variable) ? held.kind == :flag : Kinds.of(held) == :flag
-      end
-
-      # The name of a place in +flags+ that the once at +node+ names, or nil. Ruby's `if` asks a
-      # value nothing: it is false only where the value is nil or false. So a Probe, which is
-      # neither, cannot see a test of a flag, and a once whose tree names a played flag (as a local,
-      # an instance variable, or a method of the same name, a reader of it) is made as the game
-      # plays. A number and a Symbol are true to Ruby whatever they hold, so a Probe in a test of
-      # one gives Ruby's answer.
-      def flag_named(node, flags)
-        return nil if flags.empty?
-
-        wanted = flags.to_h { |name| [name.to_s.delete_prefix("@").delete_suffix("?").to_sym, name] }
-        named_in(node.is_a?(Prism::CallNode) ? node.block : node.value, wanted)
-      end
-
-      def named_in(node, wanted)
-        name =
-          case node
-          when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::CallNode
-            node.name.to_s.delete_prefix("@").delete_suffix("?").to_sym
-          end
-        return wanted[name] if name && wanted.key?(name)
-
-        node.compact_child_nodes.each do |child|
-          found = named_in(child, wanted)
-          return found if found
-        end
-        nil
       end
 
       # A Probe for the place +name+, kept in +probes+. A Probe answers no method, `tap` neither.
