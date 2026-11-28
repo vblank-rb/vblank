@@ -77,6 +77,7 @@ module VBlank
           SWELL_STEP = 130       # ...and in a game that holds swelling notes under the music volume, the voices looked at for a swell
           SWELL_STEP_VOICE = 375 # ...each voice a song's note swells on: struck where the music volume stops it, logged, and counted
           SWELL_START = 245      # Each note or rest heard in such a game (as HEARD counts them), its swell taken up or let go, and the chip's envelope put where the count starts
+          SWELL_RISE = 60        # Each note or rest heard in a game whose square notes fade or swell or whose drum hits swell, its gain set rising where it swells
           CLAIM_ALONE = 11       # Each note or rest heard in a game at the music volume whose square notes change by themselves, its envelope looked at as it is claimed (three instructions, counted)
           SLIDE_START = 150      # Each note or rest heard in a game whose notes slide, its slide taken up or let go
           READ_AHEAD = 60        # The song's parts due at the next wake read at the end of this one (voices_songs)
@@ -120,9 +121,9 @@ module VBlank
           KEY_WRITE = 320            # ...each voice an effect plays on, an effect's note's registers and its key-on, or a song's
           KEY_WRITE_SONG = 250       # ...each voice only the song plays on, its note's registers and its key-on
           KEY_WRITE_LEVEL = 110      # ...and in a game that sets the music volume, a song's note at its level
-          KEY_WRITE_FADE = 48        # ...and in a game whose square notes fade or swell, each square voice's note swelling in
+          KEY_WRITE_FADE = 64        # ...and in a game whose square notes fade or swell, each square voice's note swelling in, its gain fixed at its loudness
           KEY_WRITE_FADE_LOOKED = 12 # ...and the wave voice's note, its envelope looked at
-          KEY_WRITE_DRUM_SWELL = 30  # ...and in a game whose drum hits swell, the noise voice's hit swelling in
+          KEY_WRITE_DRUM_SWELL = 86  # ...and in a game whose drum hits swell, the noise voice's hit swelling in, its gain worked out from its level
           # The bound passed over (::passing_over); fiber-local (Thread.current[]), as tests run side by side
           PASSED_OVER = :vblank_snes_effect_bound_passed_over
 
@@ -158,6 +159,7 @@ module VBlank
             tunes = songs.reject { |song| effect_names.include?(song.name) }
             slides = CompactSongs.first_squares_slide?(songs)
             fades = CompactSongs.squares_fade?(songs)
+            drums_swell = CompactSongs.drums_swell?(songs)
             steps = slides || songs.any? { |song| song.voices.any? { |part| part.events.any? { |event| stepping_event?(part, event) } } }
             song_parts = tunes.map { |song| song.voices.size }.max || 0
             voices = voices_played(songs)
@@ -170,10 +172,11 @@ module VBlank
             @key_on_parts = key_on_parts_for(plan.effects.zip(effect_songs), tunes.zip(tune_places), [words, free_words], groups,
                                              [song_parts, levels, steps || swelling.positive?, slides, swelling.positive?], voices, effect_voices)
             @key_on_parts[-1] += fade_write_cycles(songs) if fades
-            @key_on_parts[-1] += KEY_WRITE_DRUM_SWELL if CompactSongs.drums_swell?(songs)
+            @key_on_parts[-1] += KEY_WRITE_DRUM_SWELL if drums_swell
             heard = voices + resting(effect_songs).size # the notes heard, as HEARD counts them
-            walk = walk_cycles(effect_songs, voices, effect_voices) + SONG + (song_parts * SONG_PART) +
-                   (swelling.positive? ? heard * SWELL_START : 0) + (slides ? heard * SLIDE_START : 0) + (alone ? heard * CLAIM_ALONE : 0)
+            each_heard = (swelling.positive? ? SWELL_START : 0) + (fades || drums_swell ? SWELL_RISE : 0) + (slides ? SLIDE_START : 0) +
+                         (alone ? CLAIM_ALONE : 0)
+            walk = walk_cycles(effect_songs, voices, effect_voices) + SONG + (song_parts * SONG_PART) + (heard * each_heard)
             stepped = (steps ? STEPS : 0) + (slides ? SLIDE_STEP : 0) + (swelling.positive? ? SWELL_STEP + (swelling * SWELL_STEP_VOICE) : 0)
             read_ahead = READ_AHEAD + (song_parts * READ_AHEAD_PART) + (fades || alone ? square_parts(tunes) * READ_AHEAD_FADE : 0)
             @wake_parts = [key_on, song_parts.zero? ? 0 : SWITCH_LOGGED, walk, stepped, read_ahead]

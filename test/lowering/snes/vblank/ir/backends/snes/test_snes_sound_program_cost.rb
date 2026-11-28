@@ -495,6 +495,8 @@ class TestSNESSoundProgramCost < Minitest::Test
   # every wake, against the same songs whose notes hold, timed in bsnes by the phase marks: each
   # span takes no more than its terms, and the key-on comes within the sum. A slide is taken up as
   # its note is heard (SLIDE_START): a lead whose last note slides, against one whose notes hold.
+  # With no music volume, a swelling note's gain is fixed at its loudness as it is written and set
+  # rising in the walk (KEY_WRITE_FADE, KEY_WRITE_DRUM_SWELL, SWELL_RISE): a square, then a drum.
   def test_a_swell_held_under_the_music_volume_costs_at_most_its_terms
     cost = SNES::EffectWakeCost
     { [1, false] => 1, [2, false] => 2, [2, true] => 3 }.each do |(squares, drum), swelling|
@@ -503,7 +505,8 @@ class TestSNESSoundProgramCost < Minitest::Test
       shape = "#{squares} squares#{' and the drum' if drum}"
       assert_operator (swells[:stepped] - MARK_SAMPLES) * cost::CYCLES_A_SAMPLE, :<=, cost::SWELL_STEP + (swelling * cost::SWELL_STEP_VOICE),
                       "#{shape}: the swells counted, in cycles, against their terms"
-      assert_operator more[:walk], :<=, (squares + (drum ? 1 : 0)) * cost::SWELL_START, "#{shape}: the walk, in cycles, against its term"
+      assert_operator more[:walk], :<=, (squares + (drum ? 1 : 0)) * (cost::SWELL_START + cost::SWELL_RISE),
+                      "#{shape}: the walk, in cycles, against its terms"
       assert_operator more[:switch], :<=, cost::KEY_SWITCH_STEPS + cost::KEY_SWITCH_SWELL, "#{shape}: the switch, in cycles"
       assert_operator more[:written], :<=, (squares * cost::KEY_WRITE_FADE) + (drum ? cost::KEY_WRITE_DRUM_SWELL : 0),
                       "#{shape}: the voices written, in cycles, against their terms"
@@ -517,6 +520,11 @@ class TestSNESSoundProgramCost < Minitest::Test
     drum_only = [false, true].map { |swell| swell_spans(swelling_game(1, true, swell, square_swells: false)) }
     assert_operator (drum_only[1][:written] - drum_only[0][:written]) * cost::CYCLES_A_SAMPLE, :<=, cost::KEY_WRITE_DRUM_SWELL,
                     "the drum hit swelling in, in cycles, against its term"
+    { nil => cost::KEY_WRITE_FADE, noise: cost::KEY_WRITE_DRUM_SWELL }.each do |plays, written|
+      plain, rising = [false, true].map { |swells| swell_spans(rising_game(plays, swells)) }
+      assert_operator (rising[:walk] - plain[:walk]) * cost::CYCLES_A_SAMPLE, :<=, cost::SWELL_RISE, "#{plays || :square}: the gain set rising, in cycles"
+      assert_operator (rising[:written] - plain[:written]) * cost::CYCLES_A_SAMPLE, :<=, written, "#{plays || :square}: the note written swelling, in cycles"
+    end
     sliding = [false, true].map { |slide| swell_spans(last_note_sliding(slide)) }
     assert_operator (sliding[1][:walk] - sliding[0][:walk]) * cost::CYCLES_A_SAMPLE, :<=, cost::SLIDE_START, "the slide taken up, in cycles, against its term"
   end
@@ -934,6 +942,23 @@ class TestSNESSoundProgramCost < Minitest::Test
           music_volume 100
         end
       end
+    end
+  end
+
+  # A part of sixteenths at volume 6 with no music volume, a square or (+plays+) the drum, every
+  # note swelling where +swells+.
+  def rising_game(plays, swells)
+    VBlank.game("SWELL RISE", consoles: %i[gba snes]) do
+      enable_sound
+      song :tune do
+        tempo 900
+        voice(:part, plays: plays) do |v|
+          v.volume 6
+          16.times { |i| v.note(i.even? ? :C5 : :E5, :sixteenth, **(swells ? { swell: :fast } : {})) }
+        end
+      end
+      play_song :tune
+      game_loop {}
     end
   end
 
