@@ -86,12 +86,12 @@ module VBlank
           KEY_FREE_WORD = 110     # ...and each holding effects of no group, the voices their first steps play on
           KEY_DECIDE_GROUP = 150  # ...each group asked, weighed against its pending one
           KEY_CUT = 200           # ...and that pending one cut off, its word marked
-          KEY_SWITCH = 270        # A song switched to: the one before let go, its opening's bytes but its parts' copied
+          KEY_SWITCH = 220        # A song switched to: the one before let go, its opening's bytes but its parts' copied
           SWITCH_LOGGED = 290     # ...and the songs stopped and started logged, after the voices are written (frame_switch_logged), at most 127 cycles an entry
           KEY_SWITCH_PART = 72    # ...each part's eight bytes of the opening, at most nine cycles a byte
-          KEY_SWITCH_LEVEL = 36   # ...and its four bytes more in a game that sets the music volume
-          KEY_SWITCH_STEPS = 200  # ...and in a game whose notes wobble or step their shapes, every voice's stopped
-          KEY_VOICES = 190        # The voices' work begun, the song held or not
+          KEY_SWITCH_LEVEL = 40   # ...and its four bytes more in a game that sets the music volume, and its voice's part
+          KEY_SWITCH_STEPS = 140  # ...and in a game whose notes wobble or step their shapes, every voice's stopped
+          KEY_VOICES = 140        # The voices' work begun, the song held or not
           KEY_SCAN_WORD = 130     # Each word of effects marked, looked through
           KEY_PASS = 50           # ...each effect marked in a word looked through, weighed against the voices unsettled
           KEY_UNSETTLED = 70      # The voices unsettled worked out again at an effect's rank, or below it
@@ -154,8 +154,8 @@ module VBlank
           def wake = @wake_parts.sum
 
           # The latest key-on's cycles from its blank's first word, in the order the wake comes to
-          # them: the mark and its turns, the asks decided, the voices' work begun with the song's
-          # parts looked at, the effects looked through, and the voices written.
+          # them: the mark and its turns, the asks decided, a switch to a song, the voices' work begun,
+          # the effects looked through and the song's parts claimed, and the voices written.
           attr_reader :key_on_parts
 
           def key_on = @key_on_parts.sum
@@ -209,7 +209,8 @@ module VBlank
             passed = [effect_songs.size, 8 * [words, (2 * effect_voices) + resting.size].min].min
             [KEY_MARK + (words * KEY_TURN),
              KEY_DECIDE + (words * KEY_DECIDE_WORD) + (free_words * KEY_FREE_WORD) + (groups * (KEY_DECIDE_GROUP + KEY_CUT)),
-             switch_cycles(song_parts, levels, steps) + KEY_VOICES,
+             switch_cycles(song_parts, levels, steps),
+             KEY_VOICES,
              (words * KEY_SCAN_WORD) + (passed * KEY_PASS) + ((effect_voices + (2 * looks) + 1) * KEY_UNSETTLED) + looked +
                (song_parts * KEY_SONG_CLAIM),
              KEY_WRITES + (effect_voices * [KEY_WRITE, song_write].max) + ((voices - effect_voices) * song_write)]
