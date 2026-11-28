@@ -6,9 +6,10 @@ require_relative "ruby_compiler/source"           # A block's tree, found from w
 require_relative "ruby_compiler/constants"        # The rule for a constant named in per-frame code
 require_relative "ruby_compiler/core_effects"     # Which core methods are pure
 require_relative "ruby_compiler/places"           # The places per-frame code writes
+# Must load before calls: its verbs are among the builder's.
+require_relative "ruby_compiler/per_frame_verbs"  # The builder of a game built on the compiler
 require_relative "ruby_compiler/calls"            # A call per-frame code makes, run for real
 require_relative "ruby_compiler/walk"             # Per-frame code compiled from its tree
-require_relative "ruby_compiler/per_frame_verbs"  # The builder of a game built on the compiler
 
 module VBlank
   # The compiler from plain Ruby to the IR, which a game opts in to with `plain_ruby: :compiled`
@@ -28,9 +29,28 @@ module VBlank
       def initialize(allow: []) = super(allow: allow.map(&:to_s).freeze)
     end
 
-    # The block a game built on the compiler runs on its builder. It is a Proc of its own kind, so
-    # nothing reads it as plain Ruby a second time.
-    class GameBlock < Proc; end
+    # The block a game built on the compiler runs on its builder: the game's own block (+setup+), run
+    # as Ruby, with its per-frame code compiled knowing the places in +known+ (Places::Key) are
+    # played from the start. A Proc of its own kind, so nothing reads it as plain Ruby again.
+    class GameBlock < Proc
+      def self.made(setup, settings, known)
+        block = new do
+          extend(PerFrameVerbs)
+          start_compiling(settings, known)
+          instance_exec(&setup)
+        end
+        block.keep(setup, settings, known)
+      end
+
+      attr_reader :setup, :settings, :known
+
+      def keep(setup, settings, known)
+        @setup = setup
+        @settings = settings
+        @known = known
+        self
+      end
+    end
 
     module_function
 
@@ -40,11 +60,19 @@ module VBlank
       return block if block.is_a?(GameBlock)
 
       refuse_block_with_no_file!(block)
-      GameBlock.new do
-        extend(PerFrameVerbs)
-        start_compiling(settings)
-        instance_exec(&block)
-      end
+      GameBlock.made(block, settings, Set.new.freeze)
+    end
+
+    # The block to build the game with again from the start, once +block+ has been built on
+    # +builder+ and finalized, or nil where the build is settled: its per-frame code wrote no place
+    # it did not know was played from the start (Places). Nil for a game on today's front end.
+    def next_build(block, builder)
+      return nil unless block.is_a?(GameBlock) && compiling?(builder)
+
+      written = builder.compiled_places.written
+      return nil if written.subset?(block.known)
+
+      GameBlock.made(block.setup, block.settings, (block.known | written).freeze)
     end
 
     # Is +builder+ building a game on the compiler? A test's game blocks are read by today's front
@@ -52,13 +80,12 @@ module VBlank
     def compiling?(builder) = builder.is_a?(PerFrameVerbs)
 
     # A game read from standard input, given with `ruby -e` or made by `eval` has no file whose tree
-    # the compiler can read.
+    # the compiler can read, and nor has a block made from a method or a Symbol.
     def refuse_block_with_no_file!(block)
       path = block.source_location&.first
-      return unless path.nil? || ["-", "-e"].include?(path) || path.start_with?("(eval")
+      return unless path.nil? || DSL::PlainRuby.no_file?(path)
 
-      raise Refused, "This game has no file, so VBlank cannot read it. To fix this, save it in a `.rb` file and run " \
-                     "that file."
+      raise Refused, DSL::PlainRuby::NO_FILE_MESSAGE
     end
   end
 end

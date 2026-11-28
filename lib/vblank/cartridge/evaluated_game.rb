@@ -38,6 +38,19 @@ module VBlank
       # build ends, however it ends: a part made after it finds no game being built.
       def initialize(block, options: Options.new, progress: Messages::Progress.silent, settings: {}, screen_as_asked: false)
         make = -> { Builder.new(options: options, progress: progress, settings: settings, screen_as_asked: screen_as_asked) }
+        # A game on the plain Ruby compiler is built again from the start while a build finds a
+        # place its per-frame code writes that the build did not know of (RubyCompiler.next_build).
+        # A game on today's front end is built once.
+        loop do
+          run_block(block, make)
+          block = RubyCompiler.next_build(block, @builder) or break
+        end
+        # Nothing changes the tree after this, so every pass that reads it can read an index
+        # rather than walking it again (see IR::Node#mark_written!).
+        @program = @builder.program.mark_written!
+      end
+
+      private def run_block(block, make)
         Builder::Session.building(make) do |builder|
           @builder = builder
           # `debug_halt` throws rather than returns, because it stops the game's block where it
@@ -52,9 +65,6 @@ module VBlank
           # builder writes that wait itself, so nothing downstream has to think about it.
           @builder.finalize_program
         end
-        # Nothing changes the tree after this, so every pass that reads it can read an index
-        # rather than walking it again (see IR::Node#mark_written!).
-        @program = @builder.program.mark_written!
       end
 
       # The op-tree the block built: what a backend lowers and what the reference

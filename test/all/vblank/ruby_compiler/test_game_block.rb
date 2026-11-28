@@ -137,6 +137,59 @@ class TestGameBlock < Minitest::Test
     assert_match(/plain_ruby: :rewritten/, error.message)
   end
 
+  # Each reaches a method or a place by a name given as a value. None runs while building.
+  def test_calls_made_by_a_given_name_are_refused
+    calls = {
+      "send" => -> { VBlank.game("SEND", consoles: %i[gba], plain_ruby: :compiled) { game_loop { send(:system, "true") } } },
+      "__send__" => -> { VBlank.game("SEND2", consoles: %i[gba], plain_ruby: :compiled) { game_loop { __send__(:eval, "1") } } },
+      "public_send" => -> { VBlank.game("SEND3", consoles: %i[gba], plain_ruby: :compiled) { game_loop { public_send(:frozen?) } } },
+      "instance_variable_set" => lambda {
+        VBlank.game("POKE", consoles: %i[gba], plain_ruby: :compiled) { game_loop { instance_variable_set(:@poked, 1) } }
+      },
+      "instance_variable_get" => lambda {
+        VBlank.game("PEEK", consoles: %i[gba], plain_ruby: :compiled) do
+          score = var :score, 0
+          game_loop { score.instance_variable_get(:@name) }
+        end
+      }
+    }
+    calls.each do |name, game|
+      error = assert_raises(Refused, name) { game.call.program }
+      assert_match(/`#{name}` cannot run on the console\./, error.message)
+      assert_match(/by the name written in the game/, error.message)
+    end
+  end
+
+  def test_a_method_every_object_has_is_no_verb
+    game = VBlank.game("TAP", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :bitmap
+      game_loop { freeze }
+    end
+
+    error = assert_raises(Refused) { game.program }
+    assert_match(/`freeze` cannot run on the console yet/, error.message)
+  end
+
+  def test_a_constant_named_from_the_top_goes_through_the_rule
+    game = VBlank.game("TOP", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :bitmap
+      game_loop { Object::File.read("level.txt") }
+    end
+
+    error = assert_raises(Refused) { game.program }
+    assert_match(/`(Object|File)`/, error.message)
+  end
+
+  def test_a_constant_inside_an_allowed_module_with_words_of_its_own_keeps_them
+    game = VBlank.game("INSIDE", consoles: %i[gba], plain_ruby: :compiled, allow: %w[Object]) do
+      screen :bitmap
+      game_loop { Object::IO.read("level.txt") }
+    end
+
+    error = assert_raises(Refused) { game.program }
+    assert_match(/`IO` cannot run on the console/, error.message)
+  end
+
   def test_an_unknown_constant_in_per_frame_code_is_refused_naming_its_line
     line = __LINE__ + 3
     game = VBlank.game("LIBRARY", consoles: %i[gba], plain_ruby: :compiled) do

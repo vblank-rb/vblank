@@ -96,11 +96,15 @@ module VBlank
       # back, so none of it could be read as normal Ruby. Run as it stands, `x += 1` would do nothing.
       def refuse_block_with_no_file!(block)
         path = block.source_location&.first
-        return unless ["-", "-e"].include?(path) || path&.start_with?("(eval")
-
-        raise Refused, "This game has no file, so VBlank cannot read it. To fix this, save it in a " \
-                       "`.rb` file and run that file."
+        raise Refused, NO_FILE_MESSAGE if path && no_file?(path)
       end
+
+      # Does +path+, where Ruby says a block was written, name no file? The plain Ruby compiler asks
+      # this too (RubyCompiler.refuse_block_with_no_file!).
+      def no_file?(path) = ["-", "-e"].include?(path) || path.start_with?("(eval")
+
+      NO_FILE_MESSAGE = "This game has no file, so VBlank cannot read it. To fix this, save it in a " \
+                        "`.rb` file and run that file."
 
       # A lambda stays one, since it checks what it is given and a proc does not. `->` has its
       # arrow in its own text, and `lambda { }` does not.

@@ -40,6 +40,8 @@ VBlank/ReachAround:
     - "lib/vblank/ir/backends/lowering_state.rb"
     # Its subject is game code calling `send`, which the rewriter refuses.
     - "test/all/vblank/dsl/test_plain_ruby_refusals.rb"
+    # Its subject is game code calling `send` and reading instance variables, which the compiler refuses.
+    - "test/all/vblank/ruby_compiler/test_game_block.rb"
     # Each swaps a module method for a stand-in and puts it back: nothing hands either one in yet.
     - "test/interpreter/vblank/testing/test_pictures_interpreter.rb"
     - "test/lowering/gba/vblank/diagnostics/test_full_collections_cost.rb"
