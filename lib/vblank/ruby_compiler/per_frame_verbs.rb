@@ -25,8 +25,8 @@ module VBlank
       def each_pass(*, &) = super(*, &per_frame_block(&))
 
       # Starts this builder on the compiler, with the game's +settings+ (Settings), the places
-      # +known+ to be played from the start (Places::Key), and the onces +played_onces+ names
-      # (Once::Site) made as the game plays.
+      # +known+ to be played from the start (Places::Key), and the onces made as the game plays,
+      # +played_onces+ (a Once::Note by its Once::Site).
       def start_compiling(settings, known, played_onces)
         @ruby_compiler_settings = settings
         @ruby_compiler_places = Places.new(self, known)
@@ -50,6 +50,9 @@ module VBlank
       # Is the once at +site+ (Once::Site) made as the game plays in this build?
       def once_played?(site) = @ruby_compiler_played_onces.include?(site)
 
+      # Each once made as the game plays in this build, as a Once::Note: what the build warns of
+      # (IR::Guardrails::Checks::OnceMadeAsPlayed).
+      def played_once_notes = @ruby_compiler_played_onces.values
 
       # The places of this build (Places), which RubyCompiler.next_build reads once it is finalized.
       def compiled_places = @ruby_compiler_places

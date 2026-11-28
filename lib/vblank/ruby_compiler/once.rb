@@ -66,14 +66,21 @@ module VBlank
         end
       end
 
-      # The once at +site+ is made as the game plays, found while +builder+ built the game: the
-      # build ends here and starts again (RubyCompiler.build_onces_known). An Exception outside
-      # StandardError, so no `rescue` in the game's setup code catches it.
-      class MadeAsPlayed < Exception # rubocop:disable Lint/InheritException -- a signal of the compiler's own
-        attr_reader :site, :builder
+      # Why a once is made as the game plays, for the build's warning: where it is (+place+, as
+      # "game.rb:12"), and +reason+, words that follow "It" ("reads `level`, which the game
+      # changes as it plays").
+      Note = Data.define(:place, :reason)
 
-        def initialize(site, builder)
+      # The once at +site+ is made as the game plays, for the reason +note+ (Note), found while
+      # +builder+ built the game: the build ends here and starts again
+      # (RubyCompiler.build_onces_known). An Exception outside StandardError, so no `rescue` in the
+      # game's setup code catches it.
+      class MadeAsPlayed < Exception # rubocop:disable Lint/InheritException -- a signal of the compiler's own
+        attr_reader :site, :note, :builder
+
+        def initialize(site, note, builder)
           @site = site
+          @note = note
           @builder = builder
           super("a once made as the game plays")
         end
@@ -180,7 +187,7 @@ module VBlank
         restore = put_probes(binding, probes, flags)
         mark = @builder.statement_mark
         changed = []
-        read = false
+        reason = nil
         made =
           begin
             flag = flag_named(node, flags)
@@ -188,25 +195,38 @@ module VBlank
 
             # The game's own code, read from its file, run as setup runs it: what `once` means.
             binding.eval(source, @found.file, line) # rubocop:disable Security/Eval -- setup code the game wrote
-          rescue ProbeRead
-            read = true
-          rescue StandardError
+          rescue ProbeRead => e
+            reason = "reads `#{e.name}`, which the game changes as it plays"
+          rescue StandardError => e
             raise if probes.empty?
 
-            read = true
+            reason = "raised #{e.class} while values that the game changes were in it"
           ensure
             changed = restore.filter_map(&:call)
           end
-        played = read || !changed.empty? || @places.changed_part(before) || @builder.recorded_since?(mark) || probe_held(made, probes)
-        made_as_played!(site, before) if played
+        reason ||= played_reason(changed, before, mark, made, probes)
+        made_as_played!(node, site, before, reason) if reason
         made
       end
 
-      # The once at +site+ is made as the game plays: setup's parts as they were before it ran, and
-      # the build stopped to start again.
-      def made_as_played!(site, before)
+      # Why a once that ran as setup code without reading a played value is one Ruby runs as the
+      # game plays (Note#reason), or nil where it is not: +changed+ names the locals it wrote,
+      # +before+ is setup's parts before it ran, +mark+ where the build stood, +made+ its answer.
+      def played_reason(changed, before, mark, made, probes)
+        part = @places.changed_part(before)
+        held = probe_held(made, probes)
+        if changed.any? then "changes `#{changed.first}`"
+        elsif part then "changes `#{part.join('.')}`, a part that setup made"
+        elsif @builder.recorded_since?(mark) then "draws, or changes the game, where it is written"
+        elsif held then "keeps `#{held}`, which the game changes as it plays"
+        end
+      end
+
+      # The once at +node+ and +site+ is made as the game plays, for +reason+: setup's parts as
+      # they were before it ran, and the build stopped to start again.
+      def made_as_played!(node, site, before, reason)
         @places.put_back(before)
-        raise MadeAsPlayed.new(site, @builder)
+        raise MadeAsPlayed.new(site, Note.new(place: place(node), reason: reason), @builder)
       end
 
       # Where a once's setup code runs: a copy of the game block's binding, or where the walk is of a

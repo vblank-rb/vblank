@@ -393,8 +393,9 @@ take a declaration back. In the build that follows, the block is not run while b
 pass that reaches the line runs the block as written as per-frame code, whatever it holds, and a
 flag remembers it ran. Its verbs keep their meaning there as anywhere in per-frame code: a declaring
 verb (`sprite`, `screen`) declares while building, and a verb the game may not call in per-frame
-code is refused, naming the verb. The build warns, naming the line and the value read (not built
-yet). Its answer is kept in a variable where it is a number, a flag or a state, and is the object
+code is refused, naming the verb. The build warns, naming the line and why
+(IR::Guardrails::Checks::OnceMadeAsPlayed). Its answer is kept in a variable where it is a number,
+a flag or a state, and is the object
 itself where it is known (a part, nil); a once reached at two places that gives a part at one and
 another answer at the other is refused for now. A `return`, `break` or `next` out of the block is
 refused for now, since Ruby then keeps no answer and runs the block again on the next pass.
