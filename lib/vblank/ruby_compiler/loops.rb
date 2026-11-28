@@ -59,6 +59,13 @@ module VBlank
         throw frame, word
       end
 
+      # Takes +frame+ off the loops open. By identity: two loops open at once can be equal Frames,
+      # and the outer one stays open.
+      def leave_loop(frame)
+        at = @loops.rindex { |each| each.equal?(frame) }
+        @loops.delete_at(at) if at
+      end
+
       # Runs +body+ as one round of the known loop +frame+: what a jump in it does to the loop, nil
       # for none.
       def round_of(frame, &body) = catch(frame) { yield && nil }
@@ -77,7 +84,7 @@ module VBlank
         rescue PlayedJump => e
           raise unless e.frame.equal?(frame)
         ensure
-          @loops.delete(frame)
+          leave_loop(frame)
         end
         @builder.undo_to(mark)
         @scopes.each_with_index { |scope, at| scope.replace(saved[at]) }
@@ -94,7 +101,7 @@ module VBlank
         nil
       ensure
         @played_depth -= 1
-        @loops.delete(frame)
+        leave_loop(frame)
       end
 
       # --- while, until, loop ---
@@ -244,7 +251,7 @@ module VBlank
         nil
       ensure
         @played_depth -= 1
-        @loops.delete(frame)
+        leave_loop(frame)
       end
 
       # What a counted walk goes round: +count+ rounds, a number or a played one, and +values+,
