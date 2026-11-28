@@ -28,9 +28,30 @@ module VBlank
       # The tree of +block+, a Proc written in a file.
       def tree_of(block)
         file, line = block.source_location
-        openings = openings_by_line(file).fetch(line, [])
+        openings = openings_by_line(file).fetch(line, []).reject { |opening| opening.node.is_a?(Prism::DefNode) }
         found = openings.one? ? openings.first : at_column(openings, block)
         raise Refused.not_built_yet("#{File.basename(file)}:#{line}", "A block made this way") unless found
+
+        Found.new(node: found.node, file: file, nesting: found.nesting.filter_map { |path| module_named(path) },
+                  scopes: found.scopes)
+      end
+
+      # The tree of +method+, an UnboundMethod written with `def` in a file: the `def` of its name
+      # on the line Ruby gives. A file changed after it was loaded holds no such `def` there, and is
+      # refused rather than read again, since the methods Ruby holds are the old code.
+      def method_tree(method)
+        file, line = method.source_location
+        if file.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
+          raise Refused.not_built_yet("#{File.basename(file)}:#{line}", "`#{method.name}`, a method today's front end made for a file loaded with `VBlank.require_game_file`,")
+        end
+
+        found = openings_by_line(file).fetch(line, []).find do |opening|
+          opening.node.is_a?(Prism::DefNode) && opening.node.name == method.original_name
+        end
+        unless found
+          raise Refused.at("#{File.basename(file)}:#{line}", "`#{method.name}`", why: "`#{File.basename(file)}` changed after it was loaded.",
+                                                                                 fix: "To fix this, build again.")
+        end
 
         Found.new(node: found.node, file: file, nesting: found.nesting.filter_map { |path| module_named(path) },
                   scopes: found.scopes)
@@ -73,7 +94,7 @@ module VBlank
       # of each class and module around +node+, outermost first, and +scopes+ the scope nodes
       # around it, outermost first.
       def collect_openings(node, nesting, scopes, found)
-        if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
+        if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode) || node.is_a?(Prism::DefNode)
           found[node.location.start_line] << Opening.new(node: node, nesting: nesting.reverse, scopes: scopes.reverse)
         end
         if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)

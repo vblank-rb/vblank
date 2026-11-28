@@ -10,10 +10,25 @@ module VBlank
     # (Places), and the Ruby local keeps its value.
     #
     # A test on a known value is decided while building, and only the branch Ruby takes is
-    # compiled. A test on a played value compiles both, as the game's branch.
+    # compiled. A test on a played value compiles both, as the game's branch (Branches), and a loop
+    # is a loop the game runs where its test or its count is played, and is gone round while
+    # building where they are known (Loops).
+    #
+    # ### Locals of the pass
+    #
+    # A local per-frame code makes is fresh on every pass, as Ruby's block locals are, and is
+    # followed as the walk goes: after `x = 3` it is known, after `x = hp` it is a variable of its
+    # own holding what hp held then. A local a played branch or loop may write is made a variable
+    # before the branch or loop is recorded, holding what it holds there, so each path writes it
+    # and the code after reads whichever the game took. Which locals a branch or loop may write is
+    # read from its tree: a local of a method or block is written only by the lines inside it.
     #
     # What the walk does not build yet stops with Refused.not_built_yet, naming the line.
     class Walk
+      include Branches
+      include Loops
+      include Methods
+
       # Calls with no receiver that per-frame code cannot make, each with why and the fix.
       READS_TEXT_AS_CODE = ["The game runs on the console, and the console has no Ruby to read text as code.",
                             "To fix this, do this work above the game block, or write the code out."].freeze
@@ -42,25 +57,52 @@ module VBlank
       BY_NAME = ["The console calls a method or reads a place only by the name written in the game.",
                  "To fix this, call the method by its name, or do this above the game block."].freeze
 
+      # The operators whose sides can trade places, and the operator they become: `3 < hp` is
+      # `hp > 3`. Ruby's own `3 == hp` asks hp nothing, so the compiler asks it this way round.
+      MIRRORED = { "==": :==, "!=": :!=, "<": :>, ">": :<, "<=": :>=, ">=": :<=, "+": :+, "*": :*,
+                   "&": :&, "|": :|, "^": :^ }.freeze
+
+      # A local of a scope, and how many played branches and loops were open when it was made.
+      Slot = Data.define(:value, :depth)
+
       # +builder+ records the game; +found+ is the block's tree (Source::Found); +binding+ is the
       # block's, through which setup's locals are read; +places+ the played places of this build.
-      def initialize(builder, found, binding, places, settings)
+      # +self_object+ is `self` where the walk is of a game object's method, and +calls_deep+ how
+      # many of the game's methods are being walked around it.
+      def initialize(builder, found, binding, places, settings, self_object: builder, calls_deep: 0)
         @builder = builder
         @found = found
         @binding = binding
         @places = places
         @settings = settings
-        @locals = {}
+        @scopes = []
+        @played_depth = 0
+        @loops = []
+        @self = self_object
+        @calls_deep = calls_deep
+        @return = nil
       end
 
       # Walks the block's body, given what the verb handed the block.
       def compile(given)
         node = @found.node
-        refuse_not_built!(node.parameters, "A block that takes arguments") if node.parameters && !given.empty?
-        node.body && value(node.body)
+        in_scope(block_locals(node, given)) { node.body && statement(node.body) }
+        nil
       end
 
       private
+
+      # +node+ walked for what it does, its value unused.
+      def statement(node)
+        case node
+        when Prism::StatementsNode then node.body.each { |each_statement| statement(each_statement) }
+        when Prism::IfNode then branch(node, node.predicate, node.statements, node.subsequent, wanted: false)
+        when Prism::UnlessNode then branch(node, node.predicate, node.else_clause, node.statements, wanted: false)
+        when Prism::CaseNode then case_of(node, wanted: false)
+        else value(node)
+        end
+        nil
+      end
 
       # What +node+ gives: a known value or a played handle.
       def value(node)
@@ -69,7 +111,9 @@ module VBlank
         raise Refused.at(place(node), refusal.what, why: refusal.why, fix: refusal.fix) if refusal
 
         case node
-        when Prism::StatementsNode then node.body.map { |statement| value(statement) }.last
+        when Prism::StatementsNode
+          node.body[0...-1].each { |each_statement| statement(each_statement) }
+          node.body.last && value(node.body.last)
         when Prism::ParenthesesNode then node.body && value(node.body)
         when Prism::IntegerNode, Prism::FloatNode then node.value
         when Prism::SymbolNode then node.unescaped.to_sym
@@ -77,15 +121,33 @@ module VBlank
         when Prism::TrueNode then true
         when Prism::FalseNode then false
         when Prism::NilNode then nil
-        when Prism::SelfNode then @builder
+        when Prism::SelfNode then @self
+        when Prism::InstanceVariableReadNode then instance_variable(node)
+        when Prism::InstanceVariableWriteNode then write_instance_variable(node)
+        when Prism::InstanceVariableOperatorWriteNode then change_instance_variable(node)
+        when Prism::CallOperatorWriteNode then change_by_call(node)
+        when Prism::ReturnNode then return_from(node)
+        when Prism::RangeNode then range(node)
+        when Prism::ArrayNode then known_array(node)
         when Prism::LocalVariableReadNode then local(node)
-        when Prism::LocalVariableWriteNode then write_local(node, value(node.value))
+        when Prism::ItLocalVariableReadNode then pass_local(0, :it, node)
+        when Prism::LocalVariableWriteNode then write_local(node, node.name, node.depth, value(node.value))
         when Prism::LocalVariableOperatorWriteNode then change_local(node)
+        when Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode then logical_write_local(node)
         when Prism::ConstantReadNode then constant(node.name, node)
         when Prism::ConstantPathNode then constant_path(node)
+        when Prism::AndNode then both(node)
+        when Prism::OrNode then either(node)
         when Prism::CallNode then call(node)
-        when Prism::IfNode then branch(node, value(node.predicate), node.statements, else_of(node.subsequent))
-        when Prism::UnlessNode then branch(node, value(node.predicate), node.else_clause&.statements, node.statements)
+        when Prism::IfNode then branch(node, node.predicate, node.statements, node.subsequent, wanted: true)
+        when Prism::UnlessNode then branch(node, node.predicate, node.else_clause, node.statements, wanted: true)
+        when Prism::ElseNode then node.statements && value(node.statements)
+        when Prism::CaseNode then case_of(node, wanted: true)
+        when Prism::WhileNode then while_loop(node, stops_when: false)
+        when Prism::UntilNode then while_loop(node, stops_when: true)
+        when Prism::ForNode then for_loop(node)
+        when Prism::BreakNode then jump(node, :break)
+        when Prism::NextNode then jump(node, :next)
         else refuse_not_built!(node, "`#{node.slice.lines.first.strip}`")
         end
       end
@@ -95,64 +157,130 @@ module VBlank
       def refuse_not_built!(node, what) = raise(Refused.not_built_yet(place(node), what))
 
       # Is +object+ a value that lives on the console?
-      def played?(object) = object.is_a?(DSL::Value) || object.is_a?(DSL::Condition)
+      def played?(object) = Kinds.played?(object)
+
+      # --- scopes of the pass ---
+
+      # Runs the block with a scope of per-frame locals of its own, holding +locals+.
+      def in_scope(locals)
+        @scopes.push(locals.transform_values { |each_value| Slot.new(value: each_value, depth: @played_depth) })
+        yield
+      ensure
+        @scopes.pop
+      end
+
+      # The locals a block takes, given +given+: its parameters, named or numbered, or `it`. A
+      # block given one Array and taking two or more names takes the Array's items, as Ruby does.
+      def block_locals(node, given)
+        names = parameter_names(node)
+        given = given.first if names.size > 1 && given.size == 1 && given.first.is_a?(Array)
+        names.each_with_index.to_h { |name, at| [name, as_local(given[at], node)] }
+      end
+
+      def parameter_names(node)
+        case (parameters = node.parameters)
+        when nil then []
+        when Prism::NumberedParametersNode then (1..parameters.maximum).map { |at| :"_#{at}" }
+        when Prism::ItParametersNode then [:it]
+        when Prism::BlockParametersNode
+          inner = parameters.parameters
+          return [] unless inner
+
+          unless inner.optionals.empty? && inner.rest.nil? && inner.posts.empty? && inner.keywords.empty? &&
+                 inner.keyword_rest.nil? && inner.block.nil? && inner.requireds.all?(Prism::RequiredParameterNode)
+            refuse_not_built!(parameters, "A block that takes `#{parameters.slice}`")
+          end
+          inner.requireds.map(&:name)
+        else refuse_not_built!(parameters, "A block that takes `#{parameters.slice}`")
+        end
+      end
+
+      # What a local holds for +given+: a known value as it is, and a played one in a variable
+      # of its own, since a local keeps what it was given whatever changes later.
+      def as_local(given, node)
+        return given unless played?(given)
+        return Kinds::Variable.new(@builder, given, Kinds.of(given)) if given.is_a?(DSL::Value) && given.handle?
+
+        Kinds::Variable.made(@builder, :local, given, place(node))
+      end
+
+      # The scope +depth+ scopes out from the innermost, where it is one of the pass's.
+      def pass_scope(depth) = @scopes[-1 - depth]
+
+      def pass_local?(depth) = depth < @scopes.size
+
+      def pass_local(depth, name, node)
+        slot = pass_scope(depth)[name]
+        refuse_not_built!(node, "`#{name}`") if slot.nil?
+        refuse_not_built!(node, "A local set on only some of the paths before `#{name}` is read,") if slot.value.is_a?(Branches::Unset)
+
+        slot.value.is_a?(Kinds::Variable) ? slot.value.read : slot.value
+      end
 
       # --- locals ---
-
-      # A local of setup (the block reaches out for it) or of this pass.
-      def setup_local?(node) = node.depth.positive?
 
       # A local of the pass, or setup's: its game variable where per-frame code writes it, and
       # otherwise the value setup left in it.
       def local(node)
-        return @locals.fetch(node.name) { refuse_not_built!(node, "`#{node.name}`") } unless setup_local?(node)
+        return pass_local(node.depth, node.name, node) if pass_local?(node.depth)
 
-        @places.read(place_key(node), @binding, place(node)) || @binding.local_variable_get(node.name)
+        variable = @places.read(place_key(node.depth, node.name), @binding, place(node))
+        variable ? variable.read : @binding.local_variable_get(node.name)
       end
 
-      # The Key of setup's local that +node+ reads or writes: the scope Prism's depth names.
-      def place_key(node) = Places.key(@found.file, @found.scopes.fetch(node.depth - 1), node.name)
+      # The Key of setup's local +name+, +depth+ scopes out: the scope Prism's depth names, counted
+      # past the pass's own scopes.
+      def place_key(depth, name) = Places.key(@found.file, @found.scopes.fetch(depth - @scopes.size), name)
 
-      def setup_variable(node) = @places.write(place_key(node), @binding, place(node))
+      def setup_variable(node, depth, name) = @places.write(place_key(depth, name), @binding, place(node))
 
-      def write_local(node, given)
-        if setup_local?(node)
-          variable = setup_variable(node)
-          refuse_not_built!(node, "A local given a value of another kind than it started with") unless fits?(node, given)
-          variable.store!(given)
+      def write_local(node, name, depth, given)
+        return setup_variable(node, depth, name).write(given, place(node)) && given unless pass_local?(depth)
+
+        scope = pass_scope(depth)
+        slot = scope[name]
+        if slot && slot.value.is_a?(Kinds::Variable)
+          slot.value.write(given, place(node))
+        elsif slot && slot.value.is_a?(Branches::Unset)
+          refuse_not_built!(node, "A local set on only some of the paths, then set under a test,") if slot.depth < @played_depth
+          scope[name] = Slot.new(value: slot.value.variable.write(given, place(node)), depth: slot.depth)
+        elsif slot && slot.depth < @played_depth
+          raise IR::InvariantError, "#{place(node)}: `#{name}` was not made a variable before the branch that writes it"
+        elsif played?(given) || @played_depth.positive?
+          scope[name] = Slot.new(value: Kinds::Variable.made(@builder, name, given, place(node)), depth: @played_depth)
         else
-          refuse_not_built!(node, "A local of the pass given a value the game works out") if played?(given)
-          @locals[node.name] = given
+          scope[name] = Slot.new(value: given, depth: @played_depth)
         end
         given
-      end
-
-      # Can setup's local at +node+ take +given+? A number takes a number, known or worked out;
-      # a name a name; a yes or no a yes or no. A test is no number.
-      def fits?(node, given)
-        start = @binding.local_variable_get(node.name)
-        case start
-        when DSL::Value then !given.is_a?(DSL::Condition)
-        when Numeric then given.is_a?(Numeric) || (given.is_a?(DSL::Value) && !given.is_a?(DSL::Condition))
-        when Symbol then given.is_a?(Symbol)
-        else given == true || given == false
-        end
       end
 
       # `x += 1` and its relatives. On a game variable, `+=` and `-=` are its own changing words.
       def change_local(node)
         operator = node.binary_operator
         given = value(node.value)
-        return write_local(node, apply(node, local(node), operator, [given], {})) unless setup_local?(node)
-
-        variable = setup_variable(node)
-        refuse_not_built!(node, "A local changed by a value of another kind") unless fits?(node, given)
-        case operator
-        when :+ then variable.increase!(given)
-        when :- then variable.decrease!(given)
-        else variable.store!(apply(node, variable, operator, [given], {}))
+        variable = local_variable(node, node.depth, node.name)
+        if variable && %i[+ -].include?(operator) && variable.kind == :number && Kinds.of(given) == :number
+          operator == :+ ? variable.increase!(given) : variable.decrease!(given)
+          return variable.read
         end
-        variable
+
+        write_local(node, node.name, node.depth, apply(node, local(node), operator, [given], {}))
+      end
+
+      # `x ||= y` and `x &&= y`: Ruby's test of the local's truth, then a write where it decides.
+      def logical_write_local(node)
+        now = local(node)
+        refuse_not_built!(node, "`#{node.slice}` on a value the game works out") if played?(now)
+        writes = node.is_a?(Prism::LocalVariableOrWriteNode) ? !now : now
+        writes ? write_local(node, node.name, node.depth, value(node.value)) : now
+      end
+
+      # The variable a local is, where it is one, or nil.
+      def local_variable(node, depth, name)
+        return @places.write(place_key(depth, name), @binding, place(node)) unless pass_local?(depth)
+
+        held = pass_scope(depth)[name]&.value
+        held if held.is_a?(Kinds::Variable)
       end
 
       # --- constants ---
@@ -176,26 +304,92 @@ module VBlank
         found
       end
 
+      # --- values made of others ---
+
+      # `a..b` and `a...b` of known ends. A range of played ends is a loop's, read by the loop.
+      def range(node)
+        low = node.left && value(node.left)
+        high = node.right && value(node.right)
+        return PlayedRange.new(low, high, node.exclude_end?) if played?(low) || played?(high)
+
+        Range.new(low, high, node.exclude_end?)
+      end
+
+      # A written-out Array of known values, which per-frame code reads and walks while building.
+      def known_array(node)
+        items = node.elements.map do |element|
+          refuse_not_built!(element, "`#{element.slice}`") if element.is_a?(Prism::SplatNode)
+          value(element)
+        end
+        refuse_not_built!(node, "`#{node.slice}`") if items.any? { |item| played?(item) }
+        items.freeze
+      end
+
+      # A range with an end the game works out: what a counted loop runs over.
+      PlayedRange = Data.define(:low, :high, :exclusive)
+
       # --- calls ---
 
       def call(node)
         refuse_reflection!(node)
         refuse_call!(node) if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
+        return iterate(node) if node.block.is_a?(Prism::BlockNode)
         refuse_not_built!(node, "A block given to `#{node.name}`") if node.block
-        receiver = node.receiver ? value(node.receiver) : @builder
+
+        return not_of(node) if node.name == :! && node.receiver
+        receiver = node.receiver ? value(node.receiver) : @self
         arguments, keywords = arguments(node)
         apply(node, receiver, node.name, arguments, keywords)
       end
 
-      # A call to +name+ on +receiver+ made at +node+: a verb or a handle's method, or a pure core
-      # method on known inputs. Nothing else runs while building.
+      # A call to +name+ on +receiver+ made at +node+: a verb or a handle's method, a pure core
+      # method on known inputs, or a core operator with a played side. Nothing else runs while
+      # building.
       def apply(node, receiver, name, arguments, keywords)
+        if [receiver, *arguments].any? { |given| played?(given) } || Arithmetic.rounds_toward_zero?(@settings, name)
+          answer = Arithmetic.answer(@builder, @settings, receiver, name, arguments, place(node))
+          return answer unless answer.equal?(Arithmetic::NONE)
+        end
         return Calls.apply(receiver, name, arguments, keywords) if Calls.verb?(receiver, name)
+        return mirrored(node, receiver, name, arguments) if mirrorable?(receiver, name, arguments)
 
         known = [*arguments, *keywords.values].none? { |given| played?(given) }
         return Calls.apply(receiver, name, arguments, keywords) if known && CoreEffects.pure?(receiver, name)
 
+        answer = part_call(node, receiver, name, arguments, keywords)
+        return answer unless answer.equal?(NOT_A_PART)
+
         refuse_not_built!(node, "`#{name}` on #{receiver.class}")
+      end
+
+      # Is +name+ an operator on a known number with a played number given?
+      def mirrorable?(receiver, name, arguments)
+        receiver.is_a?(Numeric) && arguments.size == 1 && played?(arguments.first) &&
+          CoreEffects.pure?(receiver, name)
+      end
+
+      # A known number's operator given a played one: the played side asks, as Ruby's own coerce
+      # would have it, so `3 == hp` compares hp with 3 rather than answering false.
+      def mirrored(node, receiver, name, arguments)
+        played = arguments.first
+        if (turned = MIRRORED[name])
+          return apply(node, played, turned, [receiver], {})
+        end
+
+        refuse_not_built!(node, "`#{name}` with a test") unless played.is_a?(DSL::Value)
+        left, right = played.coerce(receiver)
+        apply(node, left, name, [right], {})
+      end
+
+      # `!x`: Ruby's truth turned round. A played number is a number, so true to Ruby, and its `!`
+      # is false.
+      def not_of(node)
+        given = value(node.receiver)
+        case given
+        when DSL::Condition then !given
+        when DSL::Value then given.boolean? ? !Kinds::Variable.new(@builder, given, :flag).read : false
+        else !given
+        end
       end
 
       def refuse_reflection!(node)
@@ -209,7 +403,7 @@ module VBlank
       def refuse_call!(node)
         why, fix = REFUSED_CALLS[node.name] unless EVALS_OF_A_BLOCK.include?(node.name) && node.arguments.nil?
         raise Refused.at(place(node), "`#{node.name}`", why: why, fix: fix) if why
-        return if node.receiver || Calls.verb?(@builder, node.name)
+        return if node.receiver || node.name == :loop || !@self.equal?(@builder) || Calls.verb?(@builder, node.name)
 
         refuse_not_built!(node, "`#{node.name}`")
       end
@@ -235,30 +429,6 @@ module VBlank
           [element.key.unescaped.to_sym, value(element.value)]
         end
       end
-
-      # --- tests ---
-
-      # The statements after `else` or `elsif`.
-      def else_of(subsequent)
-        case subsequent
-        when nil then nil
-        when Prism::ElseNode then subsequent.statements
-        else subsequent
-        end
-      end
-
-      # `if` or `unless` at +node+ on +test+: +met+ runs where the test holds, +other+ where it does
-      # not. A known test is Ruby's truth, decided while building. A played one is the game's.
-      def branch(node, test, met, other)
-        return value_or_nil(test ? met : other) unless played?(test)
-
-        refuse_not_built!(node, "A test on a number alone") unless test.is_a?(DSL::Condition)
-        open = test.record_branch { value_or_nil(met) }
-        open.else { value_or_nil(other) } if other
-        nil
-      end
-
-      def value_or_nil(node) = node && value(node)
     end
   end
 end

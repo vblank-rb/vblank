@@ -129,7 +129,8 @@ class TestGameBlock < Minitest::Test
     game = VBlank.game("LATER", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap
       left = 3
-      game_loop { left -= 1 while left > 0 }
+      other = 4
+      game_loop { left, other = other, left }
     end
 
     error = assert_raises(Refused) { game.program }

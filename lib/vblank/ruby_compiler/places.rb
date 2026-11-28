@@ -31,8 +31,13 @@ module VBlank
       # starts in that file, and the local's name. The same from one build of the game to the next.
       Key = Data.define(:file, :scope_start, :name)
 
-      # The kinds of value a local of setup can start a game variable from.
-      STARTS = [Integer, Float, Symbol, TrueClass, FalseClass].freeze
+      # A field of an object setup made, an instance variable (`:@lit`) or a Struct's member
+      # (`:x`), keyed by the path setup's locals reach the object by: the same from one build of
+      # the game to the next, though each build makes its objects again.
+      FieldKey = Data.define(:path, :name)
+
+      # How many objects the search for a path looks at before it gives up.
+      MOST_OBJECTS_SEARCHED = 20_000
 
       # +known+ is the Keys known to be played from the start of this build.
       def initialize(builder, known)
@@ -41,6 +46,36 @@ module VBlank
         @variables = {}
         @bindings = {}
         @written = Set.new
+        @roots = []
+        @paths = {}.compare_by_identity
+      end
+
+      # A binding of a game block, whose locals are where the paths to setup's objects start.
+      def note_root(binding)
+        @roots << binding unless @roots.any? { |root| root.equal?(binding) }
+      end
+
+      # The variable a read of +object+'s field +name+ reads, or nil where it is not played.
+      def read_field(object, name, place)
+        key = field_key(object, name, place)
+        return nil unless @known.include?(key) || @variables.key?(key)
+
+        field_variable(key, object, name, place)
+      end
+
+      # The variable a write of +object+'s field +name+ goes into.
+      def write_field(object, name, place)
+        key = field_key(object, name, place)
+        @written << key
+        field_variable(key, object, name, place)
+      end
+
+      # What +object+'s field +name+ holds as setup left it.
+      def self.field_start(object, name)
+        return object[name] if object.is_a?(Struct) && !name.start_with?("@")
+
+        # The compiler reads the field Ruby holds, as the walk reads every setup object.
+        object.instance_variable_get(name) # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
       end
 
       # The Keys per-frame code wrote in this build.
@@ -65,19 +100,64 @@ module VBlank
 
       private
 
-      def variable(key, binding, place)
-        refuse_second_run!(key, binding, place)
-        @variables[key] ||= made_variable(key.name, binding.local_variable_get(key.name), place)
+      def field_key(object, name, place)
+        path = (@paths[object] ||= path_to(object))
+        raise Refused.not_built_yet(place, "A field of a part that no local of setup holds") unless path
+
+        FieldKey.new(path: path, name: name)
       end
 
-      # A local setup gave a `var` handle is that variable, and keeps the name and settings its
-      # `var` line gave. Any other is a variable named as the local is, or `name_2` where a variable
-      # has that name already.
-      def made_variable(name, start, place)
-        return start if start.is_a?(DSL::Value) && start.handle?
+      # A field holding a `var` line's handle is a place of its own, which Ruby changes without
+      # changing the `var` line's local, and starting it from that variable is not built yet.
+      def field_variable(key, object, name, place)
+        label = [*key.path, name].join("_").delete("@").to_sym
+        start = Places.field_start(object, name)
+        if start.is_a?(DSL::Value) && start.handle? && !@variables.key?(key)
+          raise Refused.not_built_yet(place, "A field that holds a `var` line's number, and that the game changes,")
+        end
 
-        refuse_unknown_start!(start, place)
-        @builder.var(@builder.reserve_free_variable_name(name), start)
+        @variables[key] ||= Kinds::Variable.started(@builder, label, start, place)
+      end
+
+      # The steps from a local of a game block to +target+, nearest first, or nil.
+      def path_to(target)
+        return [:self] if target.equal?(@builder)
+
+        queue = @roots.flat_map { |root| root.local_variables.map { |name| [root.local_variable_get(name), [name]] } }
+        seen = {}.compare_by_identity
+        until queue.empty? || seen.size > MOST_OBJECTS_SEARCHED
+          object, path = queue.shift
+          next if seen.key?(object)
+
+          seen[object] = true
+          return path if object.equal?(target)
+
+          parts(object).each { |step, part| queue << [part, [*path, step]] }
+        end
+        nil
+      end
+
+      # What +object+ holds, by the step that reaches each: VBlank's own objects hold nothing a
+      # game made.
+      def parts(object)
+        case object
+        when Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Module, Proc, Method then []
+        when Struct then object.each_pair.to_a
+        when Array then object.each_with_index.map { |item, at| [at, item] }
+        when Hash then object.to_a
+        else
+          return [] if object.class.name.to_s.start_with?("VBlank::")
+
+          object.instance_variables.map { |name| [name, Places.field_start(object, name)] }
+        end
+      end
+
+      def variable(key, binding, place)
+        refuse_second_run!(key, binding, place)
+        # A local setup gave a `var` handle is that variable, and keeps the name and settings its
+        # `var` line gave. Any other is a variable named as the local is, or `name_2` where a
+        # variable has that name already (Kinds::Variable.started).
+        @variables[key] ||= Kinds::Variable.started(@builder, key.name, binding.local_variable_get(key.name), place)
       end
 
       def refuse_second_run!(key, binding, place)
@@ -99,12 +179,6 @@ module VBlank
         one.local_variable_set(name, held)
       end
 
-      def refuse_unknown_start!(start, place)
-        return if STARTS.any? { |kind| start.is_a?(kind) }
-
-        article = start.class.name.match?(/\A[AEIOU]/) ? "an" : "a"
-        raise Refused.not_built_yet(place, "A local that holds #{article} #{start.class} and that the game changes")
-      end
     end
   end
 end

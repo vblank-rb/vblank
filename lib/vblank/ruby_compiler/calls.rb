@@ -27,14 +27,14 @@ module VBlank
       end.freeze
 
       # The compiler's own methods on a builder, which no game calls.
-      COMPILER_METHODS = %i[start_compiling compiled_places].freeze
+      COMPILER_METHODS = %i[start_compiling compiled_places undo_mark undo_to record_stop compiler_settings].freeze
 
       module_function
 
       # +receiver+'s method +name+, given +arguments+ and +keywords+.
-      def apply(receiver, name, arguments, keywords)
+      def apply(receiver, name, arguments, keywords, &)
         # The game's own call, named by the game: this is Ruby applying it.
-        receiver.public_send(name, *arguments, **keywords)
+        receiver.public_send(name, *arguments, **keywords, &)
       end
 
       # Is +name+ on +receiver+ a verb, or a method of a handle the DSL hands a game?

@@ -1,0 +1,291 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "ruby_answers"
+
+# Tests, loops and the locals of a pass on the plain Ruby compiler, held to Ruby's own answers
+# (RubyAnswers): each case runs as plain Ruby and as the game built by the compiler, and by the
+# rewrite where the rewrite answers it too, on every lowering.
+class TestTestsAndLoops < Minitest::Test
+  include RubyAnswers
+
+  # --- locals of the pass ---
+
+  def test_a_local_of_the_pass_keeps_what_it_was_given
+    agrees("x = hp, then hp changes", reads: %i[seen hp], passes: 3, on: BOTH) do
+      hp = 5
+      seen = 0
+      game_loop do
+        x = hp
+        hp += 2
+        seen = x + 1
+      end
+    end
+  end
+
+  def test_a_local_written_on_both_sides_of_a_played_test
+    agrees("x set under if and else", reads: %i[m], passes: 4, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        x = 10
+        if n > 2
+          x = 20
+        else
+          x += 1
+        end
+        m += x
+      end
+    end
+  end
+
+  def test_a_test_answer_kept_as_a_number
+    agrees("x = n > 2 ? 7 : 3", reads: %i[m], passes: 4, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        x = n > 2 ? 7 : 3
+        m += x
+      end
+    end
+  end
+
+  def test_a_number_is_true_to_ruby_zero_too
+    agrees("if hp, hp 0", reads: %i[m], passes: 2, on: COMPILER) do
+      hp = 0
+      m = 0
+      game_loop do
+        hp -= 1
+        m += 1 if hp
+        m += 10 unless hp
+      end
+    end
+  end
+
+  def test_and_or_and_not_on_tests
+    agrees("&&, || and !", reads: %i[m], passes: 6, on: BOTH) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        m += 1 if n > 1 && n < 5
+        m += 10 if n == 1 || n == 6
+        m += 100 if !(n > 3)
+      end
+    end
+  end
+
+  def test_a_flag_kept_and_tested
+    agrees("ready = n > 2, then if ready", reads: %i[m], passes: 5, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        ready = n > 2
+        m += 1 if ready
+        m += 10 unless ready
+      end
+    end
+  end
+
+  # --- case ---
+
+  def test_case_on_ranges_and_numbers
+    agrees("case n when 1, when 2..3, else", reads: %i[m], passes: 5, on: BOTH) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        case n
+        when 1 then m += 1
+        when 2..3 then m += 10
+        else m += 100
+        end
+      end
+    end
+  end
+
+  def test_case_with_no_subject
+    agrees("case when n > 3", reads: %i[m], passes: 5, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        case
+        when n > 3 then m += 5
+        when n == 2 then m += 50
+        end
+      end
+    end
+  end
+
+  def test_a_state_named_by_symbols
+    agrees("state = :rising, then :falling", reads: %i[m], passes: 6, on: COMPILER) do
+      state = :rising
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        case state
+        when :rising
+          m += 1
+          state = :falling if n > 2
+        when :falling then m += 10
+        end
+      end
+    end
+  end
+
+  # --- loops ---
+
+  def test_a_while_on_a_number_the_game_works_out
+    agrees("while i < n", reads: %i[m], passes: 3, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 2
+        i = 0
+        while i < n
+          m += i
+          i += 1
+        end
+      end
+    end
+  end
+
+  def test_an_until_and_a_while_after_a_statement
+    agrees("until and modifier while", reads: %i[m left], passes: 3, on: COMPILER) do
+      left = 10
+      m = 0
+      game_loop do
+        k = 0
+        k += 3 until k > left
+        m += k
+        left -= 1 while left > 7
+      end
+    end
+  end
+
+  def test_a_known_while_is_gone_round_while_building
+    agrees("while i < 4 on known numbers", reads: %i[m], passes: 2, on: BOTH) do
+      m = 0
+      game_loop do
+        i = 0
+        while i < 4
+          m += i
+          i += 1
+        end
+      end
+    end
+  end
+
+  def test_times_upto_downto_step_and_each_with_index_over_known_counts
+    agrees("known counted walks", reads: %i[m], passes: 2, on: COMPILER) do
+      m = 0
+      game_loop do
+        3.times { |i| m += i }
+        2.upto(4) { |i| m += i * 10 }
+        4.downto(2) { |i| m += i * 100 }
+        0.step(9, 3) { |i| m += i * 1000 }
+        [5, 6].each_with_index { |v, i| m += v * i }
+      end
+    end
+  end
+
+  def test_counted_walks_over_a_number_the_game_works_out
+    agrees("n.times, 1.upto(n), (0...n).each and for", reads: %i[m o p q], passes: 4, on: COMPILER) do
+      n = 0
+      m = o = p = q = 0
+      game_loop do
+        n += 1
+        n.times { |i| m += i }
+        1.upto(n) { |i| o += i }
+        (0...n).each { |i| p += i * 2 }
+        for i in 0..n
+          q += i
+        end
+      end
+    end
+  end
+
+  def test_a_large_known_count_is_a_loop_the_game_runs
+    agrees("100.times", reads: %i[m], passes: 2, on: COMPILER) do
+      m = 0
+      game_loop { 100.times { |i| m += i } }
+    end
+  end
+
+  def test_break_and_next_on_a_played_test_in_a_known_count
+    agrees("5.times with break and next on n", reads: %i[m], passes: 4, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        5.times do |i|
+          next if i == n
+          break if i > n + 1
+
+          m += i
+        end
+      end
+    end
+  end
+
+  def test_loop_with_a_break
+    agrees("loop do ... break", reads: %i[m], passes: 3, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        k = 0
+        loop do
+          k += 1
+          break if k > n
+        end
+        m += k
+      end
+    end
+  end
+
+  # --- division ---
+
+  def test_division_rounds_down_as_ruby_does
+    agrees("-7 / 2 and others", reads: %i[a b c d e], passes: 2, on: COMPILER) do
+      n = -6
+      a = b = c = d = e = 0
+      game_loop do
+        n -= 1
+        a = n / 2
+        b = n / 3
+        c = n % 3
+        d = n.remainder(3)
+        e = 7 / n
+      end
+    end
+  end
+
+  def test_division_toward_zero_when_the_game_asks
+    game = VBlank.game("ZERO", consoles: %i[gba gbc snes genesis ps1], plain_ruby: :compiled, division: :toward_zero) do
+      screen :bitmap
+      n = -7
+      a = 0
+      game_loop { a = n / 2 }
+    end
+
+    assert_equal(-3, game_player.run(game.program(console: game_console), frames: 2)[:a])
+  end
+
+  def test_dividing_by_zero_stops_the_game_with_rubys_words
+    stops("n / d with d 0", /divided by 0 \(ZeroDivisionError\)/, passes: 3, on: COMPILER) do
+      n = 7
+      d = 2
+      a = 0
+      game_loop do
+        d -= 1
+        a = n / d
+      end
+    end
+  end
+end
