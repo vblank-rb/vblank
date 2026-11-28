@@ -29,26 +29,45 @@ module VBlank
       def start_compiling(settings, known)
         @ruby_compiler_settings = settings
         @ruby_compiler_places = Places.new(self, known)
+        @ruby_compiler_states = {}
       end
 
-# The places of this build (Places), which RubyCompiler.next_build reads once it is finalized.
-def compiled_places = @ruby_compiler_places
+      # The places of this build (Places), which RubyCompiler.next_build reads once it is finalized.
+      def compiled_places = @ruby_compiler_places
 
-# Where the build stands, for #undo_to: what is recorded, and the expressions and tests made.
-UndoMark = Data.define(:statements, :expressions, :conditions)
+      # The number the Symbol +name+ is kept as in a state (Kinds::State): one numbering for the
+      # whole game, each name given the next number the first time a place holds it or a test
+      # names it. +place+ is where the line is, for the refusal past the most names a byte holds.
+      def state_number(name, place)
+        @ruby_compiler_states.fetch(name) do
+          if @ruby_compiler_states.size >= Kinds::MOST_STATE_NAMES
+            raise Refused.not_built_yet(place, "A game whose states name more than #{Kinds::MOST_STATE_NAMES} Symbols")
+          end
 
-def undo_mark = UndoMark.new(statement_mark, @expressions.dup, @pending_conditions.dup)
+          @ruby_compiler_states[name] = @ruby_compiler_states.size
+        end
+      end
 
-# Takes back what was recorded and made since +mark+: a known loop the walk went round that
-# turned out to be one the game runs (Loops#known_loop), or a test worked out again.
-def undo_to(mark)
-  take_statements_since(mark.statements)
-  @expressions.replace(mark.expressions)
-  @pending_conditions.replace(mark.conditions)
-end
+      # Where the build stands, for #undo_to: what is recorded, and the expressions and tests made.
+      UndoMark = Data.define(:statements, :expressions, :conditions)
 
-# The game stops here with +message+ (IR::Nodes::Stop): an error Ruby raises as the line runs.
-def record_stop(message) = record(IR::Build.stop(message))
+      def undo_mark = UndoMark.new(statement_mark, @expressions.dup, @pending_conditions.dup)
+
+      # Takes back what was recorded and made since +mark+: a known loop the walk went round that
+      # turned out to be one the game runs (Loops#known_loop), or a test worked out again.
+      #
+      # Variables declared in what is taken back stay declared, and places noted as written stay
+      # noted. Neither changes what the game does: a variable nothing reads holds its start, and a
+      # place noted as written is played, which only costs a variable where it was known; the loop
+      # walked again as the game's writes the same places.
+      def undo_to(mark)
+        take_statements_since(mark.statements)
+        @expressions.replace(mark.expressions)
+        @pending_conditions.replace(mark.conditions)
+      end
+
+      # The game stops here with +message+ (IR::Nodes::Stop): an error Ruby raises as the line runs.
+      def record_stop(message) = record(IR::Build.stop(message))
 
       private
 

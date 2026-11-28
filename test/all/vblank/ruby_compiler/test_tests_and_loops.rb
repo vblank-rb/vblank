@@ -138,6 +138,107 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
+  def test_two_states_compare_by_their_names
+    agrees("s == t, two states", reads: %i[m], passes: 2, on: COMPILER) do
+      s = :idle
+      t = :walk
+      m = 0
+      game_loop do
+        s = :jump
+        t = :fall
+        m += 1 if s == t
+        m += 10 if s != t
+        t = s
+        m += 100 if t == s
+      end
+    end
+  end
+
+  def test_a_state_is_never_a_number
+    agrees("s == 0 on a state", reads: %i[m], passes: 3, on: COMPILER) do
+      s = :idle
+      m = 0
+      game_loop do
+        s = s == :idle ? :run : :idle
+        m += 1 if s == 0
+        m += 10 if 1 == s
+        m += 100 if s == :run
+        m += 1000 if :idle == s
+      end
+    end
+  end
+
+  def test_a_case_on_a_state_passes_numbers_by
+    agrees("case state when 0, 1, 2 / when :run", reads: %i[m], passes: 2, on: COMPILER) do
+      s = :idle
+      m = 0
+      game_loop do
+        s = :run
+        case s
+        when 0, 1, 2 then m += 100
+        when 0..5 then m += 200
+        when :run then m += 1
+        end
+      end
+    end
+  end
+
+  def test_a_state_is_a_symbol_to_when
+    agrees("case state when Integer / when Symbol", reads: %i[m], passes: 2, on: COMPILER) do
+      s = :idle
+      m = 0
+      game_loop do
+        s = :run
+        case s
+        when Integer then m += 100
+        when Symbol then m += 1
+        end
+      end
+    end
+  end
+
+  def test_a_state_compared_with_a_name_it_never_holds
+    agrees("s == :never", reads: %i[m], passes: 2, on: COMPILER) do
+      s = :idle
+      m = 0
+      game_loop do
+        s = :run
+        m += 1 if s == :never
+        m += 10 if s == :run
+      end
+    end
+  end
+
+  def test_a_method_a_symbol_lacks_stops_as_ruby_raises
+    stops("s.zero?", /undefined method 'zero\?' for an instance of Symbol \(NoMethodError\)/, passes: 2, on: COMPILER) do
+      s = :idle
+      game_loop do
+        s = :run
+        s.zero?
+      end
+    end
+  end
+
+  def test_a_whole_number_place_given_a_fraction_is_refused_for_now
+    refused("x = 0, x += 0.5", /a fraction/, on: :compiled) do
+      x = 0
+      game_loop { x += 0.5 }
+    end
+    refused("x = 0, x = x + 0.5", /a fraction/, on: :compiled) do
+      x = 0
+      game_loop { x = x + 0.5 } # rubocop:disable Style/SelfAssignment -- the spelling under test
+    end
+  end
+
+  def test_a_state_is_kept_in_a_byte
+    program = built_program(:compiled) do
+      s = :idle
+      game_loop { s = s == :idle ? :run : :idle }
+    end
+
+    assert_equal :byte, program.kept_width_of(:s)
+  end
+
   # --- loops ---
 
   def test_a_while_on_a_number_the_game_works_out

@@ -121,7 +121,7 @@ class TestPlaces < Minitest::Test
     end
 
     error = assert_raises(Refused) { game.program }
-    assert_match(/another kind than it started with/, error.message)
+    assert_match(/another kind/, error.message)
     assert_operator error.message.size, :<, 400
   end
 

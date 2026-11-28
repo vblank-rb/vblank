@@ -31,6 +31,7 @@ module VBlank
         case given
         when DSL::Condition then given
         when DSL::Value then given.boolean? ? Kinds::Variable.new(@builder, given, :flag).read : true
+        when Kinds::State then true
         else given
         end
       end
@@ -169,6 +170,13 @@ module VBlank
       end
 
       def range_test(node, subject, low, high, exclusive)
+        if subject.is_a?(Kinds::State)
+          # A Range of numbers holds no Symbol; one of names compares their spelling.
+          return false if [low, high].all? { |each_end| each_end.nil? || each_end.is_a?(Numeric) || played?(each_end) }
+
+          refuse_not_built!(node, "A Range of names tested on a Symbol the game works out")
+        end
+
         above = low.nil? || apply(node, subject, :>=, [low], {})
         below = high.nil? || apply(node, subject, exclusive ? :< : :<=, [high], {})
         both_tests(above, below)
@@ -176,6 +184,8 @@ module VBlank
 
       # A played value's kind is known, so a class in a `when` is decided while building.
       def class_test(node, subject, kind)
+        return kind === :state if subject.is_a?(Kinds::State) # rubocop:disable Style/CaseEquality -- Ruby's own test of a `when`
+
         refuse_not_built!(node, "`when #{kind}` on a test") unless subject.is_a?(DSL::Value)
         made = subject.fraction? ? 0.5 : 1
         kind === made # rubocop:disable Style/CaseEquality -- Ruby's own test of a `when`

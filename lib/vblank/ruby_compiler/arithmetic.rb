@@ -29,6 +29,10 @@ module VBlank
       # What +name+ on +receiver+ given +arguments+ answers, one or more of them played, or NONE.
       # +place+ is where the line is ("game.rb:42"), for the words a stop gives.
       def answer(builder, settings, receiver, name, arguments, place)
+        if whole_with_fraction?(receiver, arguments)
+          raise Refused.not_built_yet(place, "`#{name}` of a whole number the game works out and a fraction, which Ruby answers as a fraction,")
+        end
+
         case name
         when :nil? then Kinds.played?(receiver) && arguments.empty? ? false : NONE
         when :/, :div then whole?(receiver, arguments) ? divide(builder, settings, receiver, arguments.first, place) : NONE
@@ -44,6 +48,16 @@ module VBlank
 
       # Does +name+ round as the game set rather than as Ruby's own does on known numbers?
       def rounds_toward_zero?(settings, name) = settings.division == :toward_zero && %i[/ div % modulo].include?(name)
+
+      # Is a played whole number worked out with a fraction? Ruby's answer is a Float, which a
+      # place of whole numbers cannot hold, and the handle's own operator refuses it.
+      def whole_with_fraction?(receiver, arguments)
+        return false unless arguments.size == 1
+
+        sides = [receiver, arguments.first]
+        sides.any? { |given| given.is_a?(DSL::Value) && !given.fraction? && !given.boolean? } &&
+          sides.any? { |given| given.is_a?(Float) || (given.is_a?(DSL::Value) && given.fraction?) }
+      end
 
       # Are +receiver+ and its one argument whole numbers?
       def whole?(receiver, arguments)
