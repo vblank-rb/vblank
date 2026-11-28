@@ -130,6 +130,7 @@ module VBlank
           @decided = nil
           @moments = []
           @passes_missed = []
+          @moments_read_late = []
           @vars = {}
           @lists = {}
           @sprites = []
@@ -153,6 +154,10 @@ module VBlank
         # Super Nintendo's, in a pass that ends inside the blank) leaves these; a checked run, which
         # must compare every pass, builds its cartridge so that none is left (#cartridge_builder).
         attr_reader :passes_missed
+
+        # The passes whose moment was read only after the next pass was shown, by number
+        # (#moment_after_its_picture): their sounds were counted late. None in a game that keeps up.
+        attr_reader :moments_read_late
 
         # Which song is playing, by its name, or nil for none (Reference#music_playing), as the
         # console's player kept it on the frame the run's picture is.
@@ -317,9 +322,10 @@ module VBlank
         # a pass's sounds after its wait waits for the count.
         def moment_ready?(_pass, _frames) = true
 
-        # The moment of +pass+ was ready only after the next pass was shown. A console whose sounds
-        # are counted by a processor of its own notes it as that processor's lateness.
-        def moment_after_its_picture(_pass) = nil
+        # The moment of +pass+ was ready only after the next pass was shown, so it is kept among
+        # #moments_read_late. A console whose sounds are counted by a processor of its own notes it
+        # as that processor's lateness instead.
+        def moment_after_its_picture(pass) = @moments_read_late << pass
 
         # Whether a run of +frames+ ends as the first pass does, before anything is shown.
         def ends_before_first_picture?(_frames) = false
