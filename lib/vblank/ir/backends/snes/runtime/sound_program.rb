@@ -1058,9 +1058,10 @@ module VBlank
               emit_song_frame(spc, levels, "song_frame_end")
               spc.label("song_frame_end")
               spc.ret
-              emit_part(spc, rows_at, levels, steps, fades)
+              emit_part(spc, rows_at, levels, steps, fades, drum_swells: drum_swells)
               emit_noise_note(spc, levels, drum_swells: drum_swells)
               emit_reads(spc)
+              emit_swell_rises(spc) if fades || drum_swells
             end
 
             # The wake's walk in a game with sound effects (Reference::Player#blank_wake): every effect,
@@ -1296,7 +1297,7 @@ module VBlank
             #
             # With +plan+ the event takes its voice first (player_claim), and plays nothing where it may
             # not; and an effect's note is played at its own volume, never the music's.
-            def emit_part(spc, rows_at, levels, steps, fades)
+            def emit_part(spc, rows_at, levels, steps, fades, drum_swells: false)
               compact = CompactSongs
               dsp = DSPWrites
               spc.instance_eval do
@@ -1418,7 +1419,11 @@ module VBlank
                 label "player_note_logged_low"
                 or_ :a, direct(PART)
                 mov :y, direct(ROW)
-                if steps
+                if fades || drum_swells
+                  call "player_log"
+                  call "player_swell_rises"
+                  steps ? jmp("player_voice_start") : ret
+                elsif steps
                   call "player_log"
                   jmp "player_voice_start" # it returns from there
                 else
@@ -1536,11 +1541,17 @@ module VBlank
                   inc direct(Sound::DSP_ADDRESS)
                   mov direct(Sound::DSP_DATA), direct(BITS)
                   bra "player_key_on"
-                  label "player_tone_swells" # swelling in: the gain rising, and the volume at the top
+                  # Swelling in: the gain fixed at the note's loudness, and the volume at the top. The
+                  # walk sets the gain rising once the key-on has taken (player_swell_rises).
+                  label "player_tone_swells"
                   mov direct(Sound::DSP_DATA), imm(dsp::ADSR_OFF)
                   inc direct(Sound::DSP_ADDRESS)
                   inc direct(Sound::DSP_ADDRESS)
-                  mov direct(Sound::DSP_DATA), direct(BITS)
+                  mov :a, (levels ? direct(VOLUME_NOW) : direct_x(LEVEL))
+                  (dsp::VOLUME_STEP.bit_length - 1).times { lsr :a } # the note's loudness, 0 to 15
+                  mov :y, :a
+                  mov :a, abs_y("swell_gains")
+                  mov direct(Sound::DSP_DATA), :a
                   mov :a, direct_x(VOICE)
                   xcn :a
                   mov direct(Sound::DSP_ADDRESS), :a
@@ -1625,8 +1636,25 @@ module VBlank
                   bne "player_noise_fades"
                   mov direct(Sound::DSP_ADDRESS), imm(base + dsp::ADSR1)
                   mov direct(Sound::DSP_DATA), imm(dsp::ADSR_OFF)
+                  # The gain fixed at the hit's loudness, its volume register's level against the top
+                  # it swells at (a rattle's level is not scaled for the generator's swing); the walk
+                  # sets it rising once the key-on has taken (player_swell_rises).
+                  push :x
+                  mov :a, (levels ? direct(VOLUME_NOW) : direct_x(LEVEL))
+                  push :a
+                  mov :x, imm(dsp.swell_top(dsp::NOISE_VOICE))
+                  mov :y, imm(2)
+                  mov :a, direct_ind_y(WORK)
+                  cmp :a, imm(Samples::METALLIC)
+                  bne "player_noise_hiss_top"
+                  mov :x, imm(dsp.swell_top(0))
+                  label "player_noise_hiss_top"
+                  pop :a
+                  mov :y, imm(dsp::FIXED_TOP)
+                  mul :ya
+                  div :ya, :x
+                  pop :x
                   mov direct(Sound::DSP_ADDRESS), imm(base + dsp::GAIN)
-                  mov :a, direct_x(ENVELOPE_SET)
                   mov direct(Sound::DSP_DATA), :a
                   mov direct(Sound::DSP_ADDRESS), imm(base + dsp::VOLUME_LEFT)
                   mov direct(Sound::DSP_DATA), imm(dsp.swell_top(dsp::NOISE_VOICE))
@@ -1641,6 +1669,35 @@ module VBlank
                 mov :a, direct_x(ENVELOPE_SET)
                 mov direct(Sound::DSP_DATA), :a
                 ret
+              end
+            end
+
+            # player_swell_rises, X a part's place, in the walk after its note is heard: where the
+            # note swells (its envelope byte the rising gain, DSPWrites::GAIN_RISES), its voice's gain
+            # set rising. Its writes fixed the gain at the note's loudness before the key-on, and a
+            # key-on starts the envelope from nought and holds the voice still for its first five
+            # samples (fullsnes, "KON"), so a gain fixed through them puts the envelope there, and the
+            # note climbs from its loudness as the Advance's voice climbs from its volume. The walk
+            # comes after every voice is written. Y is kept. With it the table of a fixed gain for
+            # each loudness (DSPWrites.swell_strike), swell_gains.
+            def emit_swell_rises(spc)
+              dsp = DSPWrites
+              spc.instance_eval do
+                label "player_swell_rises"
+                mov :a, direct_x(ENVELOPE_SET)
+                and_ :a, imm(0xE0)
+                cmp :a, imm(dsp::GAIN_RISES)
+                bne "player_swell_rises_done"
+                mov :a, direct_x(VOICE)
+                xcn :a
+                or_ :a, imm(dsp::GAIN)
+                mov direct(Sound::DSP_ADDRESS), :a
+                mov :a, direct_x(ENVELOPE_SET)
+                mov direct(Sound::DSP_DATA), :a
+                label "player_swell_rises_done"
+                ret
+                label "swell_gains"
+                data_bytes((0..IR::Tunes::LOUDEST).map { |volume| volume * dsp::FIXED_TOP / IR::Tunes::LOUDEST })
               end
             end
 
@@ -3601,8 +3658,6 @@ module VBlank
                 mov :a, imm(SWELLED)
                 jmp "player_log" # it returns from there
 
-                label "swell_gains" # GAIN fixed at each loudness (DSPWrites.swell_strike)
-                data_bytes((0..top).map { |volume| volume * dsp::FIXED_TOP / top })
                 label "swell_tops" # each voice's volume while it swells (DSPWrites.swell_top)
                 data_bytes((0...voices).map { |voice| dsp.swell_top(voice) })
                 label "swell_ceiling"

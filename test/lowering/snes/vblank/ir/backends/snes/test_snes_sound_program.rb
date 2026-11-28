@@ -14,6 +14,7 @@ class TestSNESSoundProgram < Minitest::Test
   SNES = VBlank::IR::Backends::SNES
   KEY_ON = 0x4C
   LEAD_ENVX = 0x08 # The first voice's envelope as the chip has it now, 0 to 127 (fullsnes, "ENVX")
+  DRUM_ENVX = 0x38 # ...and the noise voice's
 
   # The frequencies of song_over_a_long_pass's lead, C5 and E5, which no other part of it plays.
   LEAD_FREQUENCIES = [523, 659].freeze
@@ -305,6 +306,23 @@ class TestSNESSoundProgram < Minitest::Test
     assert_in_delta 8 * step, envelope[started + 1], step, "the swell starts at the note's loudness: #{envelope.first(8).inspect}"
     rises = envelope.drop(started + 1).each_cons(2).map { |before, after| after - before }
     assert_operator rises.max, :<=, step, "no frame climbs a whole step or more: #{envelope.inspect}"
+  end
+
+  # With no music volume too, a swelling note starts at its loudness, as the Advance's voice starts
+  # it, and climbs from there: a lead at volume 8 and a drum at volume 6, each swelling slowly. Each
+  # voice's ENVX on the frame after its note starts is its loudness, a fifteenth of 127 a step.
+  def test_a_swelling_note_starts_at_its_loudness
+    step = 127 / 15.0
+    envelopes = { LEAD_ENVX => [], DRUM_ENVX => [] }
+    run = SNES::HeadlessRun.new
+    run.each_vblank { envelopes.each { |register, seen| seen << run.live_dsp_registers.getbyte(register) } }
+    run.run(swelling_pair.program(console: :snes), frames: 12)
+
+    { LEAD_ENVX => 8, DRUM_ENVX => 6 }.each do |register, volume|
+      seen = envelopes.fetch(register)
+      started = seen.index(&:positive?)
+      assert_in_delta volume * step, seen[started + 1], step, "register #{format('$%02X', register)}: #{seen.inspect}"
+    end
   end
 
   # An effect of square notes a frame apart over a pass of about 30 frames: each frame's key-on of its
@@ -1022,6 +1040,28 @@ class TestSNESSoundProgram < Minitest::Test
         release_music if pass == 170
         sfx.play :pluck if pass == 200
       end
+    end
+  end
+
+  # #test_a_swelling_note_starts_at_its_loudness's game: no music volume.
+  def swelling_pair
+    VBlank.game("SWELL PAIR", consoles: %i[gba snes]) do
+      enable_sound
+      song :band do
+        tempo 150
+        voice :lead do |v|
+          v.swell :slow
+          v.volume 8
+          v.note :C5, :whole
+        end
+        voice :drum, plays: :noise do |v|
+          v.swell :slow
+          v.volume 6
+          v.note :C2, :whole
+        end
+      end
+      play_song :band
+      game_loop {}
     end
   end
 
