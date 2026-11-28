@@ -94,7 +94,7 @@ module VBlank
           #
           # The console's own sound drivers keyed their notes a voice at a time: the chip has eight
           # voices, and a driver's tick wrote what each sounds (the SNESdev wiki, "Audio drivers").
-          # So the walk is not where a note is written. At the start of the walk (voices_first),
+          # So the walk is not where a note is written. At the start of the walk (voice_writes_planned),
           # after the asks are decided, the program works out what each voice
           # does this wake, from what the wake before left (the effects marked due, the song's parts
           # whose wait has run out) and the effects just asked (their scripts' first steps, worked out
@@ -286,15 +286,15 @@ module VBlank
             VOICE_HIGH = 0xA0
             WORD_AT = 0xA4
             WORD_BITS = 0xA5
-            LEVEL_KEPT = 0xA6
+            LEVEL_AT_WAKE = 0xA6
             # ...the voices something can change this wake, a bit each (the song's parts due, and
             # the voices each effect marked can change, effect_open_voices), and those the effects
             # marked due (effect_due) can change, gathered for the next wake; and those of the voices
-            # open that were not yet held above the rank reached when voices_first last looked.
+            # open that were not yet held above the rank reached when voice_writes_planned last looked.
             VOICES_OPEN = 0xA7
             VOICES_DUE = 0xA8
             VOICES_UNSETTLED = 0xA9
-            LAST_KEYED = 0xAA # The voice of the last note voices_first finds heard, $FF for none
+            LAST_KEYED = 0xAA # The voice of the last note voice_writes_planned finds heard, $FF for none
             # ...and, a byte a voice, the song's part due on it this wake (its place, SONG_SOUNDS set
             # where its event sounds; nought for none) and its note's row.
             SONG_DUE = 0xAB
@@ -310,14 +310,14 @@ module VBlank
             FREE_ASKS = 0xED
             FREE_WORD = 0xEE
             FREE_NOW = 0xEF
-            EFFECT_OPEN = 0xEC # The voices the effect voices_first is at can change, a bit each
+            EFFECT_OPEN = 0xEC # The voices the effect voice_writes_planned is at can change, a bit each
             # ...and, while the asks are decided (effects_decide), named for that use, bytes the walk
-            # and voices_first use otherwise: the bit of the ask being decided, and of the word's,
+            # and voice_writes_planned use otherwise: the bit of the ask being decided, and of the word's,
             # those asked and the voices their first steps play on.
             ASK_BIT = WORD_AT
             ASKED_NOW = WORD_BITS
             ASKED_VOICES = EFFECT_OPEN
-            # ...and while voices_first looks at a word, bytes the deciding uses otherwise: the word's
+            # ...and while voice_writes_planned looks at a word, bytes the deciding uses otherwise: the word's
             # first effect, and its asks of no group.
             WORD_FIRST = ASK_GROUP
             WORD_FREE = ASK_PRIORITY
@@ -325,7 +325,7 @@ module VBlank
             # that byte's bits left.
             WORD_BYTE = ASK_EFFECT
             WORD_MARKS = ORDER_AT
-            GROUPS = EFFECT_OPEN - GROUP_LAST
+            MOST_GROUPS = EFFECT_OPEN - GROUP_LAST # The groups GROUP_LAST has room for
             # An effect's state, a byte of its own in effect_states, by its number in rank order, so a
             # wake passes over an effect with nothing to do in a few cycles and a decision sets a bit
             # without finding anything else: asked, sounding and cut off.
@@ -824,7 +824,7 @@ module VBlank
                 emit_effect_bits_taken(spc, ports, plan)
                 emit_effect_bits_decided(spc)
                 emit_effect_frame(spc, steps)
-                emit_voices_first(spc, plan, levels)
+                emit_voice_writes_planned(spc, plan, levels)
                 emit_claims(spc, levels)
                 emit_effect_tables(spc, plan, scripts, first_voices, started)
               end
@@ -1020,7 +1020,7 @@ module VBlank
               count = plan.effects.size
               spc.instance_eval do
                 label "frame_walk"
-                call "voices_first"
+                call "voice_writes_planned"
                 mov direct(SONG_DONE), imm(0)
                 mov direct(EFFECT), imm(0)
                 mov direct(FREE_WORD), imm(0)
@@ -1046,7 +1046,7 @@ module VBlank
                 label "frame_effect_state" # an effect not asked for, sounding or cut off has nothing to do
                 mov :a, abs_y("effect_states")
                 beq "frame_effect_idle"
-                mov :a, imm(0) # its marks read by voices_first: marked again from here
+                mov :a, imm(0) # its marks read by voice_writes_planned: marked again from here
                 mov abs_y("effect_open_voices"), :a
                 mov :a, abs_y("effect_states")
                 # One sounding, and neither asked nor cut off, with no step due this frame, counts the
@@ -1259,7 +1259,7 @@ module VBlank
                   mov :y, direct_x(VOICE)
                   call "player_voice_stop"
                 end
-                unless plan # a rest lets the voice go: with effects, written by voices_first
+                unless plan # a rest lets the voice go: with effects, written by voice_writes_planned
                   mov :y, direct_x(VOICE)
                   mov :a, abs_y("player_voice_bits")
                   mov direct(BITS), :a
@@ -1305,7 +1305,7 @@ module VBlank
                 end
                 label "player_note_heard"
                 SoundProgram.emit_note_loudness(self, rows_at, levels, plan, kept: false)
-                unless plan # with effects, voices_first writes the chip (player_note_dsp)
+                unless plan # with effects, voice_writes_planned writes the chip (player_note_dsp)
                   SoundProgram.emit_note_writes(self, levels)
                 end
                 unless levels # player_note_loudness set it
@@ -1324,7 +1324,7 @@ module VBlank
                 else
                   jmp "player_log"
                 end
-                if plan # player_note_dsp, for voices_first: the note's writes to the chip, X and ROW as above
+                if plan # player_note_dsp, for voice_writes_planned: the note's writes to the chip, X and ROW as above
                   label "player_note_dsp"
                   SoundProgram.emit_note_loudness(self, rows_at, levels, plan, kept: true)
                   SoundProgram.emit_note_writes(self, levels)
@@ -1335,7 +1335,7 @@ module VBlank
                 if plan
                   # A part whose next byte is its stop has nothing more to play, and its stop is heard
                   # by nothing: it is stopped here, so no frame of its own is walked, or looked at
-                  # first (voices_first), to read the stop. READ_AT is where the wait's last byte was
+                  # first (voice_writes_planned), to read the stop. READ_AT is where the wait's last byte was
                   # read.
                   mov :y, imm(1)
                   mov :a, direct_ind_y(READ_AT)
@@ -1361,7 +1361,7 @@ module VBlank
             # pitch table, and in a game that sets the music volume what the note writes (VOLUME_NOW,
             # SOURCE_NOW) and logs (LOG_LEVEL), an effect's at its own volume and a song's at the
             # music's. Where +kept+, a song part's written volume is left as it is
-            # (player_note_loudness_kept), for voices_first, which writes the note before the wake
+            # (player_note_loudness_kept), for voice_writes_planned, which writes the note before the wake
             # walks it.
             def emit_note_loudness(spc, rows_at, levels, plan, kept:)
               spc.instance_eval do
@@ -1621,7 +1621,7 @@ module VBlank
                 label "player_relevel_on"
                 call "player_scaled"
                 mov direct(LOG_LEVEL), :a
-                if plan # a voice voices_first wrote this wake keeps what it wrote
+                if plan # a voice voice_writes_planned wrote this wake keeps what it wrote
                   mov :y, direct_x(VOICE)
                   mov :a, abs_y(VOICE_DOES)
                   bne "player_relevel_written"
@@ -1792,7 +1792,7 @@ module VBlank
                 ret
 
                 # effect_word_marked, X a word of effects: its bit set in effect_marked_words, for
-                # voices_first to look through. A is lost; X and Y are kept.
+                # voice_writes_planned to look through. A is lost; X and Y are kept.
                 label "effect_word_marked"
                 push :y
                 mov :a, abs_x("player_word_bytes")
@@ -2067,8 +2067,8 @@ module VBlank
                 mov direct(SCRIPT_READ), imm(2) # past the count and the voices
                 mov direct(EVENTS_LEFT), :a
                 beq "effect_step_heard"
-                # Where voices_first found no event of this step taking its voice (effect_keyed), every
-                # one loses it here too, and the step is read past whole.
+                # Where voice_writes_planned found no event of this step taking its voice
+                # (effect_keyed), every one loses it here too, and the step is read past whole.
                 mov :y, direct(EFFECT)
                 mov :a, abs_y("effect_keyed")
                 bne "effect_step_keyed"
@@ -2201,7 +2201,7 @@ module VBlank
                 mov direct(BITS), :a
                 eor :a, imm(0xFF)
                 and_ :a, direct(EFFECT_VOICES)
-                mov direct(EFFECT_VOICES), :a # its key-off written by voices_first
+                mov direct(EFFECT_VOICES), :a # its key-off written by voice_writes_planned
                 if steps
                   mov :y, direct(CLAIM_VOICE)
                   call "player_voice_stop"
@@ -2219,7 +2219,7 @@ module VBlank
               end
             end
 
-            # voices_first, at the start of the walk ("Voices first", above): what each voice does
+            # voice_writes_planned, at the start of the walk ("Voices first", above): what each voice does
             # this wake worked out and written to the chip, before anything else of the wake.
             #
             # It looks only at the effects with something to do: those asked (asks_free, and those
@@ -2238,19 +2238,19 @@ module VBlank
             # A song part due has the commands before its event read here (its level, its noise fade,
             # its pan, its way back), which the walk would read first anyway, and its event looked at
             # and left for the walk.
-            def emit_voices_first(spc, plan, levels)
+            def emit_voice_writes_planned(spc, plan, levels)
               word_bytes = ((pass_bytes(plan.effects.size) / 2) + 7) / 8
               voices = DSPWrites::CHANNEL_VOICES.size
               compact = CompactSongs
               full = IR::Tunes::FULL_LEVEL
               spc.instance_eval do
-                label "voices_first"
+                label "voice_writes_planned"
                 voices.times do |voice|
                   mov direct(VOICE_HOLDERS + voice), direct(HOLDERS + voice)
                   mov direct(VOICE_DOES + voice), imm(0)
                 end
                 if levels # a new level is heard on the notes keyed now; the walk sets it as it relevels
-                  mov direct(LEVEL_KEPT), direct(LEVEL_NOW)
+                  mov direct(LEVEL_AT_WAKE), direct(LEVEL_NOW)
                   mov :a, direct(ASKED_LEVEL)
                   eor :a, imm(full)
                   mov direct(LEVEL_NOW), :a
@@ -2401,7 +2401,7 @@ module VBlank
                 call "voices_write"
                 label "voices_all_written"
                 mov direct(EFFECT_WALK), imm(0)
-                mov direct(LEVEL_NOW), direct(LEVEL_KEPT) if levels
+                mov direct(LEVEL_NOW), direct(LEVEL_AT_WAKE) if levels
                 ret
 
                 # voices_write, X a voice: what it does written to the chip, a note's registers and its
@@ -2458,10 +2458,6 @@ module VBlank
                 end
                 mov direct(EFFECT_WALK), imm(1)
                 jmp "player_note_dsp"
-
-                mov direct(EFFECT_WALK), imm(0)
-                mov direct(LEVEL_NOW), direct(LEVEL_KEPT) if levels
-                ret
 
                 # voices_effect, Y an effect and A the voices it can change, some of them in
                 # VOICES_UNSETTLED: what it does to the voices, as effect_frame does it. The song's
@@ -2932,9 +2928,9 @@ module VBlank
               end
               columns["effect_due_bits"] = [0] * words
               columns["effect_open_voices"] = [0] * effects.size
-              columns["effect_keyed"] = [0] * effects.size # 1 where voices_first found an event of its step taking its voice
+              columns["effect_keyed"] = [0] * effects.size # 1 where voice_writes_planned found an event of its step taking its voice
               columns["effect_open_words"] = [0] * words
-              columns["effect_marked_words"] = [0] * ((words + 7) / 8) # the words voices_first looks through, a bit each
+              columns["effect_marked_words"] = [0] * ((words + 7) / 8) # the words voice_writes_planned looks through, a bit each
               columns["player_word_bytes"] = (0...words).map { |word| word / 8 }
               columns["player_word_bits"] = (0...words).map { |word| 1 << (word % 8) }
               columns["group_priorities"] = [0] * (plan.effects.map(&:group).max + 1)
