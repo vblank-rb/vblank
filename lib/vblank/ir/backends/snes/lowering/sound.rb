@@ -86,7 +86,7 @@ module VBlank
 
             # Whether +program+'s sound effects, each in one list, all have room in the sound program
             # (EffectPlan#fits?), and every one of them asked in one pass still leaves each wake inside
-            # its frame and each key-on soon after its blank (EffectWakeCost#fits?). The cost grows
+            # its frame and each key-on within the budget of its blank (EffectWakeCost#fits?). The cost grows
             # with the effects' parts and voices, not their count alone.
             def self.effects_fit?(program)
               lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)

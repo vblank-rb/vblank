@@ -69,9 +69,10 @@ module VBlank
         # writes. Each effect is laid out as a script of steps (#effect_script), one for its first
         # frame and one for each later frame on which a part has an event, then SCRIPT_END:
         #
-        #   [events][each event: [kind][voice][row, two bytes][level][noise fade]][frames, two bytes]
+        #   [events][voices][each event: [kind][voice][row, two bytes][level][noise fade]][frames, two bytes]
         #
-        # An event's kind holds whether it sounds (SoundProgram::EVENT_SOUNDS, a note; else a rest)
+        # The voices are those its events play on, a bit each, so the program knows which voices a step
+        # can change without reading its events. An event's kind holds whether it sounds (SoundProgram::EVENT_SOUNDS, a note; else a rest)
         # and its part's number above it, which its log entry names. Its level and noise fade are
         # what its part had last set, as the stream sets them. The frames are those after the step
         # on which nothing is due, before the next step or the effect's end, which the program only
@@ -329,13 +330,13 @@ module VBlank
           # before its next step, and that step's place.
           def started_at(origin)
             scripts_at(origin).zip(@scripts).map do |at, script|
-              after = 1 + (script.first * Runtime::SoundProgram::EVENT_BYTES)
+              after = 2 + (script.first * Runtime::SoundProgram::EVENT_BYTES)
               [script[after] | (script[after + 1] << 8), at + after + 2]
             end
           end
 
-          # The voices each effect's steps play on, a bit each, in rank order.
-          def play_voices = @scripts.map { |script| step_voices(script).reduce(0, :|) }
+          # The voices each effect's first step plays on, a bit each, in rank order.
+          def first_voices = @scripts.map { |script| script[1] }
 
           # The pitch table's rows, in the order their numbers name them.
           def rows = @rows.keys
@@ -387,19 +388,6 @@ module VBlank
 
           def script_size = @scripts.sum(&:size)
 
-          # The voices each step of +script+ plays on, a bit each.
-          def step_voices(script)
-            event_bytes = Runtime::SoundProgram::EVENT_BYTES
-            at = 0
-            steps = []
-            until script[at] == Runtime::SoundProgram::SCRIPT_END
-              events = script[at]
-              steps << (0...events).sum { |event| 1 << script[at + 1 + (event * event_bytes) + 1] }
-              at += 1 + (events * event_bytes) + 2
-            end
-            steps
-          end
-
           # Song number +number+'s script, an effect's (### Scripts, above), as the interpreter plays it
           # (Reference::Player#play_effect_frame): its first frame's events, and those of each later
           # frame before its end; the end on its last frame, or its second if it lasts none.
@@ -426,7 +414,8 @@ module VBlank
             steps = ([0] + due.keys).uniq.sort
             steps.each_with_index.flat_map do |frame, at|
               idle = (steps[at + 1] || ends) - frame - 1
-              [due[frame].size, *due[frame].flatten, idle & 0xFF, idle >> 8]
+              voices = due[frame].map { |event| 1 << event[1] }.reduce(0, :|)
+              [due[frame].size, voices, *due[frame].flatten, idle & 0xFF, idle >> 8]
             end + [program::SCRIPT_END]
           end
 
