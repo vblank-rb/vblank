@@ -16,7 +16,10 @@ class GeneratedMover
   attr_reader :n
 
   def bump = @n += 1
-  def add(amount) = @n += amount
+
+  # Held near nought at once: a loop handing it its own answer would double it past 32 bits,
+  # where the console's numbers wrap and Ruby's grow.
+  def add(amount) = @n = (@n + amount).clamp(-1000, 1000)
 
   def push(point)
     point.x += 1
@@ -36,14 +39,30 @@ class GeneratedMover
   end
 end
 
+# A part holding a point another name holds too: its methods read and write that one point.
+class GeneratedHolder
+  def initialize(point) = @point = point
+
+  def x = @point.x
+
+  def push
+    @point.y += 2
+    @point.x += 1
+  end
+end
+
 # Small programs made at random inside what the plain Ruby compiler builds today, each run as
 # plain Ruby and as the game on the compiler, for a few passes, and compared name for name
 # (RubyAnswers#agrees). A program is numbers, a fraction, a flag and a Symbol state, the locals of
 # the pass, `if`, `unless`, `case`, the ternary, counted and tested loops with `break` and `next`,
-# method calls on a part and on a Struct, `clamp`, `max` and `min`, and compound assignments
-# inside expressions.
+# whose tests read the pass's Array and write numbers, method calls on a part and on a Struct
+# (one Struct held by two names and by a part, and written by a method inside an expression that
+# read it first), `clamp`, `max` and `min`, and compound assignments inside expressions. The one
+# collection is a two-item Array made each pass from numbers, read by `max` and `min`; other
+# collections are not drawn.
 #
-# The programs are drawn from a seed, printed first, so a failure is played again with
+# The programs are drawn from a seed, printed first and carried in every failure's message (the
+# native run's test processes keep what a test prints), so a failure is played again with
 # `GENERATED_SEED=<seed>`. `GENERATED_PROGRAMS=<count>` draws more than the few the nearby tests
 # play. A failing program is printed whole, ready to become a case of its own.
 class TestGeneratedPrograms < Minitest::Test
@@ -104,11 +123,13 @@ class TestGeneratedPrograms < Minitest::Test
   private def empty_binding = binding
 
   # The parts the generated programs use, beside the cases' own.
-  private def answer_parts = [*super, "GeneratedPoint", "GeneratedMover"]
+  private def answer_parts = [*super, "GeneratedPoint", "GeneratedMover", "GeneratedHolder"]
 
   # Writes one program as Ruby source: `proc do ... end` holding setup and a `game_loop`.
   class ProgramMaker
     WHOLE = %w[a b c t].freeze
+    POINTS = %w[pt pt2].freeze
+    CONTROL_KINDS = %i[if unless case_state case_number times while loop pass_next jump array_loop].freeze
     STATES = %i[idle run jump].freeze
     MOST_DEPTH = 3
 
@@ -127,6 +148,7 @@ class TestGeneratedPrograms < Minitest::Test
       line("t = a")
       line("i0 = i1 = i2 = 0")
       line("arr = [#{atom([], arrays: false)}, #{atom([], arrays: false)}]")
+      @array_remade = true
       rand(2..6).times { statement(0, []) }
       settle
       @indent -= 2
@@ -152,6 +174,8 @@ class TestGeneratedPrograms < Minitest::Test
       line("flag = #{pick(%w[true false])}")
       line("st = #{pick(STATES).inspect}")
       line("pt = GeneratedPoint.new(#{rand(-3..3)}, #{rand(-3..3)})")
+      line("pt2 = pt")
+      line("holder = GeneratedHolder.new(pt)")
       line("mover = GeneratedMover.new")
       line("fl = sn = px = py = mn = fn = 0")
     end
@@ -176,19 +200,28 @@ class TestGeneratedPrograms < Minitest::Test
     # [:while or :block, its counter or block name].
     def statement(depth, loops)
       kinds = %i[assign assign assign change flag state fraction call field swap]
+      # The Array is made again only ahead of the pass's first test or loop: one changed under
+      # a test the game makes is the collections' work, not built yet.
+      kinds += %i[array array_loop] if @array_remade
       kinds += %i[if if unless case_state case_number times while loop] if depth < MOST_DEPTH
       kinds += loops.empty? ? %i[pass_next] : %i[jump]
-      case pick(kinds)
+      kind = pick(kinds)
+      @array_remade = false if CONTROL_KINDS.include?(kind)
+      case kind
       when :assign then line("#{pick(WHOLE)} = #{pick([-> { whole(0, loops) }, -> { valued_test(loops) }]).call}")
+      when :array then line("arr = [#{atom(loops, arrays: false)}, #{atom(loops, arrays: false)}]")
+      when :array_loop
+        line("arr = [#{pick(WHOLE)}, #{atom(loops, arrays: false)}]")
+        while_loop(depth, loops, reading: true)
       when :change then change(loops)
       when :swap then line("#{pick(WHOLE)}, #{pick(%w[pt.x pt.y])}, #{pick(WHOLE)} = #{whole(1, loops)}, #{whole(1, loops)}, #{atom(loops)}")
       when :flag then line("flag = #{pick(["!flag", condition(1, loops), 'true', 'false'])}")
       when :state then line(pick(["st = #{pick(STATES).inspect}", "st = (#{condition(1, loops)} ? :run : :idle)"]))
       when :fraction then line(pick(["f += 0.25", "f -= 0.5", "f = 0.0 if f > 2.5", "a += 1 if f > 1.5", "f += 0.75 if flag",
                                      "f = f * 2 if f < 1.0", "f = f / 2 if f > 2.0"]))
-      when :call then line(pick(["mover.bump", "mover.add(#{small_whole(loops)})", "#{pick(WHOLE)} = mover.push(pt)",
-                                 "#{pick(WHOLE)} = pt.sum"]))
-      when :field then line("pt.#{pick(%w[x y])} #{pick(%w[+= -= =])} #{small_whole(loops)}")
+      when :call then line(pick(["mover.bump", "mover.add(#{small_whole(loops)})", "#{pick(WHOLE)} = mover.push(#{pick(POINTS)})",
+                                 "#{pick(WHOLE)} = pt.sum", "holder.push"]))
+      when :field then line("#{pick(POINTS)}.#{pick(%w[x y])} #{pick(%w[+= -= =])} #{small_whole(loops)}")
       when :if then if_statement(depth, loops, "if")
       when :unless then if_statement(depth, loops, "unless")
       when :case_state then case_state(depth, loops)
@@ -256,10 +289,22 @@ class TestGeneratedPrograms < Minitest::Test
       line("end")
     end
 
-    def while_loop(depth, loops)
+    # A `while` or `until` counted by its own number, its test sometimes reading the pass's Array
+    # or writing a number as well. What it writes is on the left of `&&` and `||`, which the game
+    # works out on every round, as Ruby does.
+    # +reading+ makes it one whose test reads the Array, held to eight rounds.
+    def while_loop(depth, loops, reading: false)
       name = "i#{depth}"
+      limit = pick([rand(1..4).to_s, "#{pick(WHOLE)}.clamp(0, 3)"])
+      read = "arr.#{pick(%w[max min])} + #{name} #{pick(%w[< <=])} #{rand(0..8)}"
+      write = "(#{pick(WHOLE)} #{pick(%w[+= -=])} #{rand(1..2)}) #{pick(%w[> <])} #{pick(%w[-100000 100000])}"
       line("#{name} = 0")
-      line("while #{name} < #{pick([rand(1..4).to_s, "#{pick(WHOLE)}.clamp(0, 3)"])}")
+      tests = ["while #{name} < 8 && #{read}", "until #{name} >= 8 || !(#{read})"]
+      unless reading
+        tests += ["while #{name} < #{limit}", "while #{write} && #{name} < #{limit}",
+                  "until #{name} >= #{limit}", "until !(#{write}) || #{name} >= #{limit}"]
+      end
+      line(pick(tests))
       @indent += 2
       line("#{name} += 1")
       @indent -= 2
@@ -300,7 +345,7 @@ class TestGeneratedPrograms < Minitest::Test
     # A number with no parts: a local, a field, a method's answer. +arrays+ where `arr` is made.
     def atom(loops, arrays: true)
       kept = arrays ? ["arr.#{pick(%w[max min])}"] : []
-      pick([*WHOLE, *WHOLE, *loop_names(loops), "pt.x", "pt.y", "mover.n", "pt.sum", *kept, rand(-4..9).to_s])
+      pick([*WHOLE, *WHOLE, *loop_names(loops), "pt.x", "pt.y", "pt2.x", "holder.x", "mover.n", "pt.sum", *kept, rand(-4..9).to_s])
     end
 
     # A whole number, +depth+ deep in the expression. A +pure+ one changes nothing: the right side
@@ -309,7 +354,7 @@ class TestGeneratedPrograms < Minitest::Test
       return atom(loops) if depth >= 2 || chance(0.3)
 
       one = -> { whole(depth + 1, loops, pure: pure) }
-      case pure ? pick([0, 1, 2, 3, 4, 6, 7, 8, 9, 10]) : rand(0..13)
+      case pure ? pick([0, 1, 2, 3, 4, 6, 7, 8, 9, 10]) : rand(0..15)
       when 0 then "(#{one.call} + #{one.call})"
       when 1 then "(#{one.call} - #{one.call})"
       when 2 then "(#{one.call} * #{rand(-2..3)})"
@@ -323,6 +368,8 @@ class TestGeneratedPrograms < Minitest::Test
       when 10 then "(#{one.call} & #{pick([1, 3, 7, 15])})"
       when 11 then "(pt.#{pick(%w[x y])} += #{rand(1..3)})"
       when 12 then pick(["mover.add(#{one.call})", "mover.capped(#{one.call})"])
+      when 13 then "(#{pick(%w[pt.x pt.y pt2.x pt.sum holder.x])} + mover.push(#{pick(POINTS)}))"
+      when 14 then "(#{pick(%w[pt.x pt2.y pt.sum])} - holder.push)"
       else pure ? "mover.n" : "mover.#{pick(%w[n bump])}"
       end
     end
