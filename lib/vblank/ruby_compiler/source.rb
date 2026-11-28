@@ -23,6 +23,9 @@ module VBlank
       SCOPES = [Prism::ProgramNode, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode, Prism::ClassNode,
                 Prism::ModuleNode, Prism::SingletonClassNode].freeze
 
+      # Where Ruby's own library is, whose methods (Forwardable's, made from text) no game wrote.
+      RUBY_LIBRARY = "#{RbConfig::CONFIG.fetch('rubylibdir')}/".freeze
+
       module_function
 
       # The tree of +block+, a Proc written in a file.
@@ -45,12 +48,20 @@ module VBlank
           raise Refused.not_built_yet("#{File.basename(file)}:#{line}", "`#{method.name}`, a method today's front end made for a file loaded with `VBlank.require_game_file`,")
         end
 
-        found = openings_by_line(file).fetch(line, []).find do |opening|
-          opening.node.is_a?(Prism::DefNode) && opening.node.name == method.original_name
+        place = "#{File.basename(file)}:#{line}"
+        if file.start_with?(RUBY_LIBRARY)
+          raise Refused.not_built_yet(place, "`#{method.name}`, a method made by Ruby's `#{File.basename(file, '.rb')}`,")
         end
+
+        openings = openings_by_line(file).fetch(line, [])
+        found = openings.find { |opening| opening.node.is_a?(Prism::DefNode) && opening.node.name == method.original_name }
         unless found
-          raise Refused.at("#{File.basename(file)}:#{line}", "`#{method.name}`", why: "`#{File.basename(file)}` changed after it was loaded.",
-                                                                                 fix: "To fix this, build again.")
+          if openings.any? { |opening| opening.node.is_a?(Prism::BlockNode) }
+            raise Refused.not_built_yet(place, "`#{method.name}`, a method made from a block (`define_method`),")
+          end
+
+          raise Refused.at(place, "`#{method.name}`", why: "`#{File.basename(file)}` changed after it was loaded.",
+                                                     fix: "To fix this, build again.")
         end
 
         Found.new(node: found.node, file: file, nesting: found.nesting.filter_map { |path| module_named(path) },

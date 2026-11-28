@@ -25,8 +25,13 @@ module VBlank
 
       module_function
 
-      # Is +name+ asked of +receiver+ a pure core method? `!` is, of any object.
-      def pure?(receiver, name) = name == :! || PURE.fetch(receiver.class, []).include?(name)
+      # Is +name+ asked of +receiver+ a pure core method? `!` is, of every class here: a game's
+      # object may have a `!` of its own, which is walked.
+      def pure?(receiver, name)
+        kept = PURE[receiver.class] or return false
+
+        name == :! || kept.include?(name)
+      end
     end
   end
 end

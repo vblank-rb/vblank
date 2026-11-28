@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "ruby_answers"
+require "forwardable"
 
 # Parts written in plain Ruby, loaded as Ruby loads them: what the compiler reads. (A file loaded
 # with VBlank.require_game_file holds methods today's front end made, which it refuses.)
@@ -54,6 +55,44 @@ class CompiledSecret
   def bump_self = bump
 
   private :bump
+end
+
+CompiledReading = Data.define(:x)
+
+# A part whose methods are made without `def`.
+class CompiledMadeMethods
+  extend Forwardable
+
+  def initialize
+    @items = [1, 2]
+  end
+
+  define_method(:made) { 1 }
+  def_delegator :@items, :size, :items_size
+end
+
+# A part whose own methods share their names with Kernel's and BasicObject's.
+class CompiledNamesake
+  def initialize
+    @count = 0
+    @rounds = 0
+  end
+
+  attr_reader :count, :rounds
+
+  def raise(given) = @count += given
+
+  def loop = @rounds += 1
+
+  def !
+    @count += 100
+    false
+  end
+
+  def go
+    raise(5)
+    loop
+  end
 end
 
 # The methods of the game's own objects on the plain Ruby compiler, held to Ruby's own answers
@@ -201,6 +240,42 @@ class TestMethods < Minitest::Test
         secret.bump_self
         m = secret.count
       end
+    end
+  end
+
+  # --- which method a name reaches ---
+
+  def test_a_part_s_own_raise_loop_and_not_are_its_methods
+    agrees("namesake.go and !namesake", reads: %i[m r], passes: 2, on: COMPILER) do
+      namesake = CompiledNamesake.new
+      m = r = 0
+      game_loop do
+        namesake.go
+        r = !namesake ? 1 : 2
+        m = namesake.count
+        r += namesake.rounds * 10
+      end
+    end
+  end
+
+  def test_a_method_made_without_def_is_refused_naming_how_it_was_made
+    refused("define_method", /made from a block \(`define_method`\)/, on: :compiled) do
+      made = CompiledMadeMethods.new
+      m = 0
+      game_loop { m += made.made }
+    end
+    refused("def_delegator", /made by Ruby's `forwardable`/, on: :compiled) do
+      made = CompiledMadeMethods.new
+      m = 0
+      game_loop { m += made.items_size }
+    end
+  end
+
+  def test_a_data_member_read_each_pass
+    agrees("reading.x", reads: %i[m], passes: 2, on: COMPILER) do
+      reading = CompiledReading.new(x: 5)
+      m = 0
+      game_loop { m += reading.x }
     end
   end
 end

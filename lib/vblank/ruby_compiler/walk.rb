@@ -337,7 +337,7 @@ module VBlank
 
       def call(node)
         refuse_reflection!(node)
-        return raise_as_stop(node) if node.name == :raise && node.receiver.nil? && !node.block
+        return raise_as_stop(node) if node.name == :raise && node.receiver.nil? && !node.block && core_method?(@self, :raise, Kernel)
         refuse_call!(node) if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
         return iterate(node) if node.block.is_a?(Prism::BlockNode)
         refuse_not_built!(node, "A block given to `#{node.name}`") if node.block
@@ -473,12 +473,18 @@ module VBlank
       # is false.
       def not_of(node)
         given = value(node.receiver)
+        return apply(node, given, :!, [], {}) unless played?(given) || core_method?(given, :!, BasicObject)
+
         case given
         when DSL::Condition then !given
         when DSL::Value then given.boolean? ? !Kinds::Variable.new(@builder, given, :flag).read : false
         else !given
         end
       end
+
+      # Does a call of +name+ on +receiver+ reach +owner+'s own method (Kernel's `raise`), rather
+      # than one the game wrote of that name? Ruby's answer, never the name's.
+      def core_method?(receiver, name, owner) = method_of(receiver, name)&.owner.equal?(owner)
 
       def refuse_reflection!(node)
         return unless REFLECTION.include?(node.name)
