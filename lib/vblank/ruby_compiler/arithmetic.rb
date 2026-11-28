@@ -31,6 +31,8 @@ module VBlank
       # +place+ is where the line is ("game.rb:42"), for the words a stop gives.
       def answer(builder, settings, receiver, name, arguments, place)
         if whole_with_fraction?(receiver, arguments)
+          return compared_with_fraction(receiver, name, arguments.first, place) if COMPARISONS.key?(name)
+
           raise Refused.not_built_yet(place, "`#{name}` of a whole number the game works out and a fraction, which Ruby answers as a fraction,")
         end
 
@@ -53,13 +55,38 @@ module VBlank
         end
       end
 
+      # The comparisons of a whole number and a fraction that are true or false, and each one with
+      # its sides traded: `1.5 > n` is `n < 1.5`.
+      COMPARISONS = { "<": :>, "<=": :>=, ">": :<, ">=": :<=, "==": :==, "!=": :!= }.freeze
+
+      # +number+, a played whole number, compared by +name+ with +other+. A known fraction is the
+      # whole number either side of it: `n < 1.5` holds just where `n < 2` does, and `n == 1.5` never
+      # holds. A fraction the game works out, or one that is no number (Infinity), is not built yet.
+      def compared_with_fraction(number, name, other, place)
+        return compared_with_fraction(other, COMPARISONS.fetch(name), number, place) if number.is_a?(Float)
+        unless number.is_a?(DSL::Value) && other.is_a?(Float) && other.finite?
+          raise Refused.not_built_yet(place, "`#{name}` between a whole number and a fraction, one of them worked out as the game plays,")
+        end
+
+        whole = other == other.floor ? other.to_i : nil
+        case name
+        when :< then number < other.ceil
+        when :<= then number <= other.floor
+        when :> then number > other.floor
+        when :>= then number >= other.ceil
+        when :== then whole ? number == whole : false
+        else whole ? number != whole : true
+        end
+      end
+
       # Does +name+ round as the game set rather than as Ruby's own does on known numbers? Only `/`
       # and `%`: `div` and `modulo` are Ruby's floor division whatever the game set, as in Ruby.
       def rounds_toward_zero?(settings, name) = settings.division == :toward_zero && %i[/ %].include?(name)
 
       # `number.clamp(lo, hi)`, `clamp(lo..hi)`, or a Range of one end (`clamp(..top)`): one held
       # number, the missing end the farthest a whole number reaches, so the lowering's test of
-      # it never holds. An exclusive Range is Ruby's ArgumentError, a stop where the line runs.
+      # it never holds. An exclusive Range is Ruby's ArgumentError, a stop where the line runs, and
+      # so are ends out of order (#stop_on_ends_out_of_order).
       def clamp(builder, number, arguments, place)
         low, high =
           case arguments
@@ -68,7 +95,22 @@ module VBlank
           in [Walk::PlayedRange => range] then range_ends(builder, range.low, range.high, range.exclusive, place)
           else raise Refused.not_built_yet(place, "`clamp` given #{arguments.size} arguments")
           end
+        stop_on_ends_out_of_order(builder, low, high, place)
         number.clamp(low.nil? ? IR::Int32::MIN : low, high.nil? ? IR::Int32::MAX : high)
+      end
+
+      # Ruby's ArgumentError for a clamp whose low end is above its high end: a stop where the line
+      # runs, on every pass where the ends are known, and on the passes they are out of order where
+      # the game works one out.
+      def stop_on_ends_out_of_order(builder, low, high, place)
+        return if low.nil? || high.nil?
+
+        message = "#{place}: min argument must be less than or equal to max argument (ArgumentError)"
+        return builder.stop_here!(message) if low.is_a?(Numeric) && high.is_a?(Numeric) && low > high
+        return unless Kinds.played?(low) || Kinds.played?(high)
+
+        out_of_order = low.is_a?(DSL::Value) ? low > high : high < low
+        out_of_order.record_branch { builder.record_stop(message) }
       end
 
       # Ruby's `<=>` of two numbers, one or both played: 1, 0 or -1 as a played number. A known

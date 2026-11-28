@@ -49,4 +49,48 @@ class TestErrors < Minitest::Test
       end
     end
   end
+
+  def test_a_clamp_with_its_low_end_above_its_high_end_stops
+    stops("x.clamp(5, 1)", /min argument must be less than or equal to max argument \(ArgumentError\)/, passes: 2, on: COMPILER) do
+      x = 0
+      m = 0
+      game_loop do
+        x += 1
+        m = x.clamp(5, 1)
+      end
+    end
+    stops("x.clamp(lo, hi), lo above hi", /min argument must be less than or equal to max argument/, passes: 3, on: COMPILER) do
+      x = 0
+      lo = 0
+      hi = 1
+      m = 0
+      game_loop do
+        x += 1
+        lo += 1
+        m = x.clamp(lo, hi)
+      end
+    end
+    stops("5.clamp(9, 1)", /min argument must be less than or equal to max argument/, passes: 2, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        m = 5.clamp(9, 1) if n > 1
+      end
+    end
+  end
+
+  def test_a_clamp_whose_played_ends_stay_in_order_plays_on
+    agrees("x.clamp(lo, hi), lo at hi", reads: %i[m], passes: 2, on: COMPILER) do
+      x = 0
+      lo = 0
+      hi = 2
+      m = 0
+      game_loop do
+        x += 3
+        lo += 1
+        m = x.clamp(lo, hi)
+      end
+    end
+  end
 end

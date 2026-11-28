@@ -80,7 +80,24 @@ class TestOnce < Minitest::Test
     end
   end
 
-  def test_a_once_that_draws_is_refused_for_now
+  def test_a_once_that_changes_a_part_setup_made_is_refused_for_now
+  refused("m = c.count, then once { c.bump }", /`once` that changes `c`, a part setup made/, on: :compiled) do
+    c = CompiledCounter.new
+    m = 0
+    game_loop do
+      m = c.count
+      once { c.bump }
+    end
+  end
+  refused("once { list << 1 }", /`once` that changes `list`/, on: :compiled) do
+    list = []
+    game_loop do
+      once { list << 1 }
+    end
+  end
+end
+
+def test_a_once_that_draws_is_refused_for_now
     refused("once that draws", /`once` that changes the game/, on: :compiled) do
       game_loop do
         once { clear_screen(:black) }

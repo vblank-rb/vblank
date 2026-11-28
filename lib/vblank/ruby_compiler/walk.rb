@@ -416,7 +416,6 @@ module VBlank
         Calls.apply(receiver, name, arguments, keywords)
       rescue StandardError => e
         @builder.stop_here!("#{place(node)}: #{e.message} (#{e.class})")
-        nil
       end
 
       # Is +name+ an operator on a known number with a played number given?
@@ -453,14 +452,12 @@ module VBlank
           else refuse_not_built!(node, "`raise` given `#{node.arguments.slice}`")
           end
         @builder.stop_here!("#{place(node)}: #{words} (#{kind.name})")
-        nil
       end
 
       # A method the receiver has not, called on it: Ruby's NoMethodError, a stop where the line
       # runs. +receiver_words+ is how Ruby names the receiver: "nil", "an instance of Symbol".
       def no_method_stop(node, name, receiver_words = "nil")
         @builder.stop_here!("#{place(node)}: undefined method '#{name}' for #{receiver_words} (NoMethodError)")
-        nil
       end
 
       # The comparisons a Symbol makes, which give the same answer either way round.
