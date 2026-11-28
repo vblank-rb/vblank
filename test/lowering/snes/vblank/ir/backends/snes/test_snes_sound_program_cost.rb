@@ -182,14 +182,16 @@ class TestSNESSoundProgramCost < Minitest::Test
 
   # The shapes each phase of the wake after the key-on is held to: [the song's parts' kinds (nil for
   # a square), the kinds of the parts of an effect asked as it switches (none for no effect),
-  # whether the game sets the music volume, whether every note wobbles and steps its shape].
+  # whether the game sets the music volume, whether every note wobbles and steps its shape, and
+  # where given how the first square's notes slide (#switching_songs' +slides+)].
   WAKE_SHAPES = {
     "one square" => [[nil], nil, false, false],
     "one square, stepping, at a music volume" => [[nil], nil, true, true],
     "every voice" => [EVERY_VOICE, nil, false, false],
     "every voice, stepping" => [EVERY_VOICE, nil, false, true],
     "every voice, stepping, at a music volume" => [EVERY_VOICE, nil, true, true],
-    "every voice, stepping, a four-part effect" => [EVERY_VOICE, EVERY_VOICE, false, true]
+    "every voice, stepping, a four-part effect" => [EVERY_VOICE, EVERY_VOICE, false, true],
+    "one square sliding every other note, at a music volume" => [[nil], nil, true, false, :every_other]
   }.freeze
 
   # Each phase of the wake after its voices are written, timed in bsnes by the program's phase
@@ -201,9 +203,9 @@ class TestSNESSoundProgramCost < Minitest::Test
   # read-ahead's dearest, and are switched every thirty passes. Played on the program whatever the
   # bound says.
   def test_each_phase_of_the_wake_comes_within_its_part_of_the_sum
-    WAKE_SHAPES.each do |shape, (kinds, effect, levels, steps)|
+    WAKE_SHAPES.each do |shape, (kinds, effect, levels, steps, slides)|
       effects = effect ? staggered(1, effect, again: false) : {}
-      game = switching_songs(kinds, effects, levels: levels, notes: 2, steps: steps)
+      game = switching_songs(kinds, effects, levels: levels, notes: 2, steps: steps, slides: slides || false)
       parts = SNES::EffectWakeCost.from_program(game.program(console: :snes)).wake_parts.map { |cycles| cycles / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f }
       wakes = wake_phases(game, frames: 130)
       switches = wakes.select { |wake| wake[:switch_logged] }
@@ -695,13 +697,17 @@ class TestSNESSoundProgramCost < Minitest::Test
   # byte of its opening differs from the first's, a switch's dearest (SoundProgram#opening_bytes);
   # and where +holds+, the song is held ten passes after each switch and let go ten passes later;
   # and where +fades+, its square notes swell in and fade out by turns, an envelope byte each;
-  # and where +slides+, its first square's notes slide down and up by turns, with no vibrato.
+  # and where +slides+, its first square's notes slide down and up by turns, with no vibrato, or
+  # where it is :every_other, every other note slides up and the rest hold.
   def switching_songs(kinds, effects, levels: false, notes: 32, steps: false, apart: false, holds: false, fades: false, slides: false)
     wobble = { depth: 15, speed: 1, after: 0 }
     stepped = steps == true ? kinds.each_index.to_a : Array(steps)
     faded = lambda do |plays, first, i|
       said = plays.nil? && fades ? (i.even? ? { swell: :fast } : { decay: :fast }) : {}
-      first && slides ? said.merge(i.even? ? { slide_down: :fast } : { slide_up: :fast }, vibrato: :none) : said
+      next said unless first && slides
+      next(i.even? ? said.merge(slide_up: :fast) : said) if slides == :every_other
+
+      said.merge(i.even? ? { slide_down: :fast } : { slide_up: :fast }, vibrato: :none)
     end
     VBlank.game("SWITCHES", consoles: %i[gba snes]) do
       enable_sound
