@@ -220,45 +220,45 @@ class TestTestsAndLoops < Minitest::Test
   end
 
   def test_a_whole_number_compared_with_a_known_fraction
-  agrees("n < 1.5 and its relatives", reads: %i[m], passes: 4, on: COMPILER) do
-    n = 0
-    m = 0
-    game_loop do
-      n += 1
-      m += 1 if n < 1.5
-      m += 10 if n <= 2.5
-      m += 100 if n > 2.5
-      m += 1_000 if n >= 3.0
-      m += 10_000 if n == 2.0
-      m += 100_000 if n != 2.5
-      m += 1_000_000 if 1.5 > n
+    agrees("n < 1.5 and its relatives", reads: %i[m], passes: 4, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        m += 1 if n < 1.5
+        m += 10 if n <= 2.5
+        m += 100 if n > 2.5
+        m += 1_000 if n >= 3.0
+        m += 10_000 if n == 2.0
+        m += 100_000 if n != 2.5
+        m += 1_000_000 if 1.5 > n
+      end
     end
   end
-end
 
-def test_a_whole_number_worked_out_with_a_fraction_is_refused_in_its_own_words
-  refused("n + 1.5", /`\+` of a whole number the game works out and a fraction/, on: :compiled) do
-    n = 0
-    m = 0
-    game_loop do
-      n += 1
-      m = n + 1.5
+  def test_a_whole_number_worked_out_with_a_fraction_is_refused_in_its_own_words
+    refused("n + 1.5", /`\+` of a whole number the game works out and a fraction/, on: :compiled) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        m = n + 1.5
+      end
     end
   end
-end
 
-def test_a_name_the_game_never_writes_reads_as_setup_left_it
-  agrees("s == 0 on a state", reads: %i[m], passes: 2, on: COMPILER) do
-    s = :idle
-    m = 0
-    game_loop do
-      s = s == :idle ? :run : :idle
-      m += 1 if s == 0
+  def test_a_name_the_game_never_writes_reads_as_setup_left_it
+    agrees("s == 0 on a state", reads: %i[m], passes: 2, on: COMPILER) do
+      s = :idle
+      m = 0
+      game_loop do
+        s = s == :idle ? :run : :idle
+        m += 1 if s == 0
+      end
     end
   end
-end
 
-def test_a_whole_number_place_given_a_fraction_is_refused_for_now
+  def test_a_whole_number_place_given_a_fraction_is_refused_for_now
     refused("x = 0, x += 0.5", /a fraction/, on: :compiled) do
       x = 0
       game_loop { x += 0.5 }

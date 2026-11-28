@@ -279,18 +279,18 @@ class TestMethods < Minitest::Test
   end
 
   def test_a_comparable_order_of_nil_on_a_played_test_is_refused_for_now
-  refused("<=> giving nil under a test the game makes", /answer is nil on one side/, on: :compiled) do
-    rank = CompiledOddRank.new(1)
-    other = CompiledOddRank.new(3)
-    m = 0
-    game_loop do
-      rank.n += 49
-      m += 1 if rank < other
+    refused("<=> giving nil under a test the game makes", /answer is nil on one side/, on: :compiled) do
+      rank = CompiledOddRank.new(1)
+      other = CompiledOddRank.new(3)
+      m = 0
+      game_loop do
+        rank.n += 49
+        m += 1 if rank < other
+      end
     end
   end
-end
 
-def test_a_data_member_read_each_pass
+  def test_a_data_member_read_each_pass
     agrees("reading.x", reads: %i[m], passes: 2, on: COMPILER) do
       reading = CompiledReading.new(x: 5)
       m = 0
