@@ -75,7 +75,6 @@ module VBlank
       def hidden_method_stop(node, receiver, method)
         hidden = method.owner.private_instance_methods(false).include?(method.name) ? "private" : "protected"
         @builder.stop_here!("#{place(node)}: #{hidden} method '#{method.name}' called for an instance of #{receiver.class} (NoMethodError)")
-        nil
       end
 
       # The comparisons Comparable gives a part, and the test of `<=>`'s answer each one is.
@@ -100,7 +99,9 @@ module VBlank
       end
 
       # `<=>`'s answer +found+ tested against 0 by +test+. Where `<=>` gives nil, `==` is false and
-      # any other test is Ruby's ArgumentError, a stop where the line runs.
+      # any other test is Ruby's ArgumentError, a stop where the line runs. A `<=>` that gives nil on
+      # one side of a test the game makes is refused before it gets here (Branches#keep_answer): its
+      # answer would be a number or nil, a tagged value.
       def compared_order(node, found, test, receiver, other)
         return apply(node, found, test, [0], {}) unless found.nil?
         return false if test == :==

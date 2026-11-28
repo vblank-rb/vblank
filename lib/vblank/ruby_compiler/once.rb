@@ -25,7 +25,8 @@ module VBlank
     #
     # A once that reads a played value is made as the game plays, which is not built yet, so it is
     # refused naming the value. So is a once that records game code where it is written (a verb
-    # that draws or changes a place), which Ruby runs on one pass alone.
+    # that draws or changes a place), which Ruby runs on one pass alone, and a once that changes a
+    # part setup made (Places#changed_part), which Ruby changes on that pass and not before.
     module Once
       # A value the game works out, put where a once's block may read it. Every method is a read.
       class Probe < BasicObject
@@ -105,6 +106,7 @@ module VBlank
 
         binding = @binding.dup
         probes = {}
+        before = @places.parts_snapshot
         restore = put_probes(binding, probes)
         mark = @builder.statement_mark
         changed = []
@@ -122,10 +124,21 @@ module VBlank
             changed = restore.filter_map(&:call)
           end
         refuse_not_built!(node, "A `once` that changes `#{changed.first}`, which the game works out as it plays,") unless changed.empty?
+        refuse_changed_part!(node, @places.changed_part(before))
         refuse_not_built!(node, "A `once` that changes the game where it is written") if @builder.recorded_since?(mark)
         left = probe_held(made, probes)
         refuse_once_reading!(node, left) if left
         made
+      end
+
+      # A once that changes a part setup made, at +path+ (nil for none). Ruby makes the change on the
+      # pass the once first runs, so the reads of the part before it on that pass, and on every pass
+      # where it has not run yet, see the part as it was; the build ran it already, and has no part
+      # as it was to give them.
+      def refuse_changed_part!(node, path)
+        return unless path
+
+        raise Refused.not_built_yet(place(node), "A `once` that changes `#{path.join('.')}`, a part setup made,")
       end
 
       def refuse_once_reading!(node, name)

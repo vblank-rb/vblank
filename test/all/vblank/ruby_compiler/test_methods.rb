@@ -99,6 +99,13 @@ end
 # (RubyAnswers): a method written with `def` is walked with `self` the real object, attr methods
 # and a Struct's members are its fields, and a field per-frame code writes is a place the game
 # plays on that object alone.
+# A rank whose `<=>` gives nil for one number: Comparable's test of it raises ArgumentError there.
+CompiledOddRank = Struct.new(:n) do
+  include Comparable
+
+  def <=>(other) = n == 99 ? nil : n <=> other.n
+end
+
 class TestMethods < Minitest::Test
   include RubyAnswers
 
@@ -271,7 +278,19 @@ class TestMethods < Minitest::Test
     end
   end
 
-  def test_a_data_member_read_each_pass
+  def test_a_comparable_order_of_nil_on_a_played_test_is_refused_for_now
+  refused("<=> giving nil under a test the game makes", /answer is nil on one side/, on: :compiled) do
+    rank = CompiledOddRank.new(1)
+    other = CompiledOddRank.new(3)
+    m = 0
+    game_loop do
+      rank.n += 49
+      m += 1 if rank < other
+    end
+  end
+end
+
+def test_a_data_member_read_each_pass
     agrees("reading.x", reads: %i[m], passes: 2, on: COMPILER) do
       reading = CompiledReading.new(x: 5)
       m = 0

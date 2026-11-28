@@ -78,7 +78,7 @@ module RubyAnswers
     on.each do |front_end|
       played = played_game(passes, front_end, &game)
       differences = reads.filter_map do |read|
-        got = game_answer(played, read, ruby.fetch(read))
+        got = game_answer(played, read, ruby.fetch(read)) { ruby_answers(0, [read], &game).fetch(read) }
         "#{read}: Ruby #{ruby.fetch(read).inspect}, the game #{got.inspect}" unless got == comparable(ruby.fetch(read))
       end
       assert_empty differences, "#{name}: the game built #{front_end} does not answer as Ruby does"
@@ -169,7 +169,9 @@ module RubyAnswers
     end
   end
 
-  # What +player+ holds for the name +read+, whose Ruby answer is +ruby+.
+  # What +player+ holds for the name +read+, whose Ruby answer is +ruby+. A number the game has no
+  # variable for is one per-frame code never writes, which the compiler leaves as setup left it
+  # (the block gives that, the case's names after no pass).
   private def game_answer(player, read, ruby)
     case ruby
     when Array
@@ -177,7 +179,10 @@ module RubyAnswers
 
       fields = ruby.first.members.map { |field| player.pool(read, field) }
       fields.transpose.reject { |thing| thing.first.nil? }.sort
-    else player[read]
+    else
+      return yield if block_given? && player.respond_to?(:var?) && !player.var?(read)
+
+      player[read]
     end
   end
 

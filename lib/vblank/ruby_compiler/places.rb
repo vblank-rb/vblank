@@ -193,6 +193,34 @@ module VBlank
       # game made. Public for a once (Once), which looks through what it made for a probe.
       def parts_of(object) = parts(object)
 
+      # Every object setup's locals reach, with what each holds (#parts), for #changed_part: what a
+      # once is held to.
+      def parts_snapshot
+        objects = {}.compare_by_identity
+        queue = @roots.flat_map { |root| root.local_variables.map { |name| [root.local_variable_get(name), [name]] } }
+        queue.concat(@made)
+        until queue.empty? || objects.size > MOST_OBJECTS_SEARCHED
+          object, path = queue.shift
+          next if objects.key?(object)
+
+          held = parts(object)
+          objects[object] = [path, held]
+          held.each { |step, part| queue << [part, [*path, step]] }
+        end
+        objects
+      end
+
+      # The path (#path_to) of an object in +snapshot+ (#parts_snapshot) that holds something else
+      # now, or nil where each holds what it held: one item more, one field given another object.
+      def changed_part(snapshot)
+        snapshot.each do |object, (path, held)|
+          now = parts(object)
+          same = now.size == held.size && now.zip(held).all? { |(step, part), (was_step, was)| step == was_step && part.equal?(was) }
+          return path unless same
+        end
+        nil
+      end
+
       private
 
       def parts(object)
