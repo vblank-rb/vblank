@@ -13,8 +13,10 @@ module VBlank
     # and a method's answer is a variable each way out writes: the value `return` gives, or the
     # method's last line where it ran to the end.
     #
-    # A way out inside a loop of the method or block is not built yet: each round after the one
-    # that left would need the flag tested again.
+    # A way out inside a loop the game runs sets the flag and breaks out of that loop, and each
+    # loop around it breaks too, where its body's line holding the inner loop left the flag set
+    # (#break_on_exit_flag). A known loop around the way out is walked as the game's, since a
+    # round after the one that left must not run.
     module Exits
       # The way out of one walk of a method or block: where it starts (a statement mark, for the
       # flag's start), and, once a played test may leave, the flag and the answer kept.
@@ -50,13 +52,35 @@ module VBlank
       def leave!(node, word, answer = nil)
         raise Stopped unless @played_depth.positive?
 
-        refuse_not_built!(node, "`#{word}` inside a loop, under a test the game makes,") unless @loops.empty?
+        refuse_leaving_verb_block!(node, word)
+        known = @loops.find { |frame| !frame.played && @played_depth > frame.depth }
+        raise Loops::PlayedJump, known if known
+
         exit = @exit
         exit.flag ||= @builder.record_at(exit.start) { Kinds::Variable.made(@builder, :left, false, place(node)) }
         keep_exit_answer(node, answer) if exit.kind == :method
         exit.flag.write(true, place(node))
+        @builder.record_loop_jump(:break) if @loops.last&.played
         exit.taken += 1
         raise Stopped
+      end
+
+      # A verb's block (`every`, `after`) is run by the game on its own, and no break leaves it.
+      def refuse_leaving_verb_block!(node, word)
+        return unless @loops.any? { |frame| frame.played == :verb }
+
+        refuse_not_built!(node, "`#{word}` inside a verb's block, under a test the game makes,")
+      end
+
+      # After a line of a loop's body that may have left the method or block: the loop breaks
+      # where the flag is set, so no round runs after the one that left.
+      def break_on_exit_flag
+        @exit.flag.read.open_branch
+        begin
+          @builder.record_loop_jump(:break)
+        ensure
+          @builder.close_branch
+        end
       end
 
       def keep_exit_answer(node, answer)
@@ -74,6 +98,7 @@ module VBlank
           taken = @exit&.taken
           given = last && wanted ? value(line) : statement(line)
           left = @exit && @exit.taken != taken
+          break_on_exit_flag if left && @loops.last&.played == true
           return guarded_lines(lines.drop(at + 1), wanted) if left && !last
           return guarded_answer(line, given) if left && wanted
           return given if last
