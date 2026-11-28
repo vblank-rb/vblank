@@ -1,0 +1,24 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # The one compiler error: per-frame code that the console cannot run. Its message has three
+    # lines. The first names the file and line, the construct, and says it cannot run on the
+    # console. The second says why, in one sentence about the console. The third says what to do,
+    # and starts "To fix this".
+    #
+    # A constant outside the subset is the one exception: it keeps the words today's front end
+    # gives it, with its `allow:` way out (Constants).
+    class Refused < BuildError
+      # The error for +what+ (a phrase, with code in backticks) at +place+ ("game.rb:42").
+      def self.at(place, what, why:, fix:) = new("#{place}: #{what} cannot run on the console.\n#{why}\n#{fix}")
+
+      # Part of Ruby the compiler does not build yet, though the design says it will.
+      def self.not_built_yet(place, what)
+        new("#{place}: #{what} cannot run on the console yet.\n" \
+            "The plain Ruby compiler builds only part of Ruby so far, and this is not in that part.\n" \
+            "To fix this, build the game with `plain_ruby: :rewritten` on `VBlank.game`.")
+      end
+    end
+  end
+end

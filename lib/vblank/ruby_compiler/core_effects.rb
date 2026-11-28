@@ -1,0 +1,32 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # Which core methods are pure: run for real while building when every input is known, so their
+    # answer is known and costs the console nothing (`size = 8 * 2` is 16 in the cartridge).
+    #
+    # This holds the operators on numbers, names and yes or no values that a small game needs. It
+    # grows into the one table of core methods, pure, changing their receiver, or drawing a random
+    # number, keyed by class and method, that replaces today's CallChanges and ItemQuestions.
+    module CoreEffects
+      COMPARING = %i[== != < > <= >= <=> between? clamp].freeze
+      NUMBER_OPERATORS = [*COMPARING, :+, :-, :*, :/, :%, :**, :-@, :+@, :abs, :zero?, :positive?, :negative?].freeze
+
+      # The pure methods, by the class they are asked of.
+      PURE = {
+        Integer => [*NUMBER_OPERATORS, :&, :|, :^, :<<, :>>, :~, :even?, :odd?].freeze,
+        Float => NUMBER_OPERATORS,
+        Symbol => %i[== !=].freeze,
+        String => %i[== != size].freeze,
+        TrueClass => %i[== != & | ^].freeze,
+        FalseClass => %i[== != & | ^].freeze,
+        NilClass => %i[== != nil?].freeze
+      }.freeze
+
+      module_function
+
+      # Is +name+ asked of +receiver+ a pure core method? `!` is, of any object.
+      def pure?(receiver, name) = name == :! || PURE.fetch(receiver.class, []).include?(name)
+    end
+  end
+end

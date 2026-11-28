@@ -339,6 +339,10 @@ end
 
 Limits: see [Refused › Parts and instance variables](#parts-and-instance-variables).
 
+## The plain Ruby compiler
+
+A new way to read plain Ruby is being built. It is not ready for a whole game yet. To try it, write `plain_ruby: :compiled` where the game is named: `VBlank.game "COUNTER", consoles: %i[gba], plain_ruby: :compiled do`. The code above the game verbs then runs as Ruby, and the blocks of `game_loop`, `scene` and the other game verbs are compiled. So far it builds numbers that the game changes, tests, and verbs. Other Ruby in those blocks stops the build with a message that says "cannot run on the console yet". Then remove the setting, or write `plain_ruby: :rewritten`, the default, to build the game as this page tells. `eval`, `system`, files and libraries in those blocks are refused there too, with a message that says why.
+
 ## Refused
 
 VBlank stops the build at each of these lines, before it builds anything. Each message ends with the file and the line, which this page leaves out. Open a row to see why, the refused code, the message, and the fix.
