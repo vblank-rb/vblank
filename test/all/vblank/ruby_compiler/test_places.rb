@@ -135,4 +135,21 @@ class TestPlaces < Minitest::Test
     error = assert_raises(Refused) { game.program }
     assert_match(/A place that holds a String and that the game changes cannot run on the console yet/, error.message)
   end
+
+  # The refusal names the class the game wrote, never one of the compiler's own.
+  def test_an_array_of_played_values_the_game_changes_is_refused_naming_an_array
+    game = VBlank.game("ARRAY", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :bitmap
+      a = 0
+      game_loop do
+        a += 1
+        arr = [a, 1]
+        arr = [1, a] if a > 2
+        a = arr.max
+      end
+    end
+
+    error = assert_raises(Refused) { game.program }
+    assert_match(/A place that holds an Array and that the game changes/, error.message)
+  end
 end
