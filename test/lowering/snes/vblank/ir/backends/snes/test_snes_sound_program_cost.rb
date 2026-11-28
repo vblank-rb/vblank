@@ -31,6 +31,9 @@ class TestSNESSoundProgramCost < Minitest::Test
   FRAME_SAMPLES = 533 # 32,000 samples a second over about 60 frames
   DSP_VOICES = 4          # The voices the program plays on: two squares, the wave and the noise
   SETTLED_FRAMES = 30     # Frames from power-on past the sound unit being sent its program
+  EVERY_VOICE = [nil, nil, :sine, :noise].freeze # A part of each kind: two squares, the wave and the noise
+  PHASE_MARK = SNES::Runtime::SoundProgram::PHASE_MARK
+  MARK_SAMPLES = 10 / 32.0 # A phase mark's own two instructions, which each phase timed by them counts
 
   def test_the_frame_mark_costs_at_most_a_line_a_frame
     assert_operator sound_clocks(0, 0), :<=, MARK_BUDGET, "with nothing asked"
@@ -161,8 +164,8 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_operator latest, :<=, KEY_ON_SAMPLES, "the latest key-on, in samples after its blank"
   end
 
-  # The whole wake at the bound's edge: twenty-two one-note effects asked at once fit a frame,
-  # with the song switched on the same wake, and twenty-three do not. The twenty-two, played as
+  # The whole wake at the bound's edge: twenty-three one-note effects asked at once fit a frame,
+  # with the song switched on the same wake, and twenty-four do not. The twenty-three, played as
   # built, keep
   # every wake inside its frame (a checked run fails on one that is not,
   # CheckedRun#late_moments_difference) and every key-on within its budget.
@@ -170,41 +173,51 @@ class TestSNESSoundProgramCost < Minitest::Test
     game = ->(count) { game_over_two_squares(staggered(count, [nil], again: false), every: 80, second: false) }
     edge = ->(count) { SNES::EffectWakeCost.from_program(game.call(count).program(console: :snes)) }
 
-    assert_predicate edge.call(22), :fits?
-    refute_predicate edge.call(23), :fits?
-    SNES::CheckedRun.new.run(game.call(22).program(console: :snes), frames: 100)
-    latest = wake_key_ons(game.call(22), frames: 200).map { |keyed| keyed.map(&:first).max }.max
+    assert_predicate edge.call(23), :fits?
+    refute_predicate edge.call(24), :fits?
+    SNES::CheckedRun.new.run(game.call(23).program(console: :snes), frames: 100)
+    latest = wake_key_ons(game.call(23), frames: 200).map { |keyed| keyed.map(&:first).max }.max
     assert_operator latest, :<=, KEY_ON_SAMPLES
   end
 
-  # The voices' wobbles and shapes are stepped last in a wake (EffectWakeCost::STEPS), and their
-  # writes are its last: so bsnes's last write to the DSP in each wake of a song whose every voice
-  # that can step does (both squares wobbling, the widest and quickest, and stepping their shapes,
-  # the wave wobbling), an effect asked beside it, comes no later than the wake's sum. Played on the
-  # program whatever the bound says.
-  def test_the_wake_sum_is_never_sooner_than_bsnes_writes_a_stepping_wake_last
-    wobble = { depth: 15, speed: 1, after: 0 }
-    effects = staggered(1, [nil], again: false)
-    game = VBlank.game("STEPS", consoles: %i[gba snes]) do
-      enable_sound
-      song :tune do
-        tempo 900
-        voice(:lead) { 16.times { |i| note(i.even? ? :C5 : :E5, :quarter, vibrato: wobble, duty: %i[eighth quarter half quarter]) } }
-        voice(:second) { 16.times { |i| note(i.even? ? :G4 : :A4, :quarter, vibrato: wobble, duty: %i[half quarter]) } }
-        voice(:wave, plays: :sine) { 16.times { |i| note(i.even? ? :C4 : :E4, :quarter, vibrato: wobble) } }
-      end
-      sfx = sound_effects :sfx, effects
-      play_song :tune
-      pass = var :pass, 0
-      game_loop do
-        pass += 1
-        sfx.play :e0 if pass % 40 == 0
-      end
-    end
-    bound = SNES::EffectWakeCost.from_program(game.program(console: :snes)).wake / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f
-    latest = SNES::EffectWakeCost.passing_over { wake_last_writes(game, frames: 120) }.max
+  # The shapes each phase of the wake after the key-on is held to: [the song's parts' kinds (nil for
+  # a square), the kinds of the parts of an effect asked as it switches (none for no effect),
+  # whether the game sets the music volume, whether every note wobbles and steps its shape].
+  WAKE_SHAPES = {
+    "one square" => [[nil], nil, false, false],
+    "one square, stepping, at a music volume" => [[nil], nil, true, true],
+    "every voice" => [EVERY_VOICE, nil, false, false],
+    "every voice, stepping" => [EVERY_VOICE, nil, false, true],
+    "every voice, stepping, at a music volume" => [EVERY_VOICE, nil, true, true],
+    "every voice, stepping, a four-part effect" => [EVERY_VOICE, EVERY_VOICE, false, true]
+  }.freeze
 
-    assert_operator latest, :<=, bound, "bsnes's last DSP write of a wake against the wake's sum, in samples after its blank"
+  # Each phase of the wake after its voices are written, timed in bsnes by the program's phase
+  # marks (SoundProgram::PHASES), comes within its part of the wake's sum (EffectWakeCost#wake_parts):
+  # the switch's log entries, the walk (every effect and the song's frame), the voices' wobbles and
+  # shapes stepped, and the parts due next read ahead; and the wake's end within the whole sum. The
+  # songs have two notes a part, so each part turns back to its start every other note, the
+  # read-ahead's dearest, and are switched every thirty passes. Played on the program whatever the
+  # bound says.
+  def test_each_phase_of_the_wake_comes_within_its_part_of_the_sum
+    WAKE_SHAPES.each do |shape, (kinds, effect, levels, steps)|
+      effects = effect ? staggered(1, effect, again: false) : {}
+      game = switching_songs(kinds, effects, levels: levels, notes: 2, steps: steps)
+      parts = SNES::EffectWakeCost.from_program(game.program(console: :snes)).wake_parts.map { |cycles| cycles / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f }
+      wakes = wake_phases(game, frames: 130)
+      refute_empty wakes.select { |wake| wake[:switch_logged] }, "#{shape}: a wake switches songs"
+      phases = {
+        "the switch logged" => [1, ->(wake) { wake[:switch_logged] && (wake[:switch_logged] - wake[:voices_written]) }],
+        "the walk" => [2, ->(wake) { wake[:walked] - (wake[:switch_logged] || wake[:voices_written]) }],
+        "the voices stepped" => [3, ->(wake) { wake[:reading_ahead] - wake[:walked] }],
+        "the read-ahead" => [4, ->(wake) { wake[:wake_ended] - wake[:reading_ahead] }]
+      }
+      phases.each do |phase, (column, took)|
+        latest = wakes.filter_map { |wake| took.call(wake) }.max - MARK_SAMPLES
+        assert_operator latest, :<=, parts[column], "#{shape}: #{phase}, in samples, against its part of the sum"
+      end
+      assert_operator wakes.map { |wake| wake[:wake_ended] }.max, :<=, parts.sum, "#{shape}: the wake's end against the sum"
+    end
   end
 
   # The songs a switch is held to, each a list of its parts' kinds (nil for a square).
@@ -235,22 +248,14 @@ class TestSNESSoundProgramCost < Minitest::Test
 
   # A switch stops every voice's wobble and shape (EffectWakeCost::KEY_SWITCH_STEPS): a song of
   # every voice whose notes wobble and step their shapes, with and without the music volume, an
-  # effect of a note asked as it switches, keys no later than the key-on's sum. And the parts due
-  # are read at the end of each wake (EffectWakeCost::READ_AHEAD), dearest where a part turns back to
-  # its start: the same song of two notes, which does so every other note, a four-part effect asked
-  # as it switches, writes a wake's last no later than the wake's sum. Played on the program
-  # whatever the bound says.
-  def test_the_sums_are_never_sooner_than_bsnes_for_a_song_whose_notes_step
+  # effect of a note asked as it switches, keys no later than the key-on's sum. Played on the
+  # program whatever the bound says.
+  def test_the_key_on_sum_is_never_sooner_than_bsnes_for_a_song_whose_notes_step
     MUSIC_VOLUME_SET.each do |levels|
       game = switching_songs(SWITCHED_SONGS.fetch("every voice"), staggered(1, [nil], again: false), levels: levels, steps: true)
       bound = SNES::EffectWakeCost.from_program(game.program(console: :snes)).key_on / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f
       latest = SNES::EffectWakeCost.passing_over { wake_key_ons(game, frames: 130) }.map { |keyed| keyed.map(&:first).max }.max
       assert_operator latest, :<=, bound, "stepping notes#{' at a music volume' if levels}: bsnes's latest key-on against the sum's"
-
-      looping = switching_songs(SWITCHED_SONGS.fetch("every voice"), staggered(1, [nil, nil, :sine, :noise], again: false), levels: levels, notes: 2, steps: true)
-      bound = SNES::EffectWakeCost.from_program(looping.program(console: :snes)).wake / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f
-      latest = SNES::EffectWakeCost.passing_over { wake_last_writes(looping, frames: 130) }.max
-      assert_operator latest, :<=, bound, "a song of two notes#{' at a music volume' if levels}: bsnes's last DSP write of a wake against the wake's sum"
     end
   end
 
@@ -530,19 +535,24 @@ end
     end
   end
 
-  # Each wake's last write to the DSP over +frames+ frames of +game+, in samples from its blank's
+  # Each wake's phases over +frames+ frames of +game+, built with the sound program's phase marks
+  # (SoundProgram.marking_phases) and played on the program whatever the bound says: for each wake
+  # that ends, the phases it reached (SoundProgram::PHASES) by name, each in samples from its blank's
   # first word to the sound unit, the wakes found as #wake_key_ons finds them.
-  def wake_last_writes(game, frames:)
-    rom = game.build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false, from_cache: false)
-    assert rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+  def wake_phases(game, frames:)
+    phases = SNES::Runtime::SoundProgram::PHASES.invert
+    rom = SNES::Runtime::SoundProgram.marking_phases do
+      SNES::EffectWakeCost.passing_over { game.build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false, from_cache: false) }
+    end
     VBlank::Playthroughs::Probe.open(rom) do |probe|
       probe.watch_sound
       writes = Array.new(frames) { probe.step.sound_writes }.drop(SETTLED_FRAMES).flatten # past the sound unit being sent its program
       blanks = writes.select { |write| write.chip == :port && write.address == PORT_ZERO }
                      .chunk_while { |before, after| after.sample - before.sample < FRAME_SAMPLES / 2 }.map { |words| words.first.sample }
-      writes.select { |write| write.chip == :dsp && write.sample >= blanks.first && write.sample < blanks.last }
+      writes.select { |write| write.chip == :dsp && write.address == PHASE_MARK && write.sample >= blanks.first && write.sample < blanks.last }
             .group_by { |write| blanks.select { |blank| blank <= write.sample }.max }
-            .map { |blank, written| written.last.sample - blank }
+            .map { |blank, marks| marks.to_h { |mark| [phases.fetch(mark.value), mark.sample - blank] } }
+            .select { |wake| wake.key?(:wake_ended) }
     end
   end
 

@@ -869,7 +869,9 @@ module VBlank
                 mov direct(ASKED_STOPS), direct(ports[3])
                 mov :a, direct(Sound::LAST_ANSWERED) # answered: the console can set out its next
                 mov direct(ports[0]), :a
+                SoundProgram.emit_phase_mark(self, :deciding)
                 call "effects_decide" if effected # the asks taken in before the mark, against the last wake's state
+                SoundProgram.emit_phase_mark(self, :decided)
                 incw direct(WAKES)
                 mov :a, direct(ASKED_STOPS) # a hold asked: Reference::Player#hold, before the song is caught up with
                 and_ :a, imm((HOLDS_FIELD | HELD_BIT) >> 8)
@@ -894,6 +896,7 @@ module VBlank
               dsp = DSPWrites
               spc.instance_eval do
                 label "frame_switch"
+                SoundProgram.emit_phase_mark(self, :switching)
                 mov :a, direct(ASKED_STOPS)
                 and_ :a, imm(STOPS_FIELD >> 8)
                 mov direct(STOPS_SEEN), :a
@@ -1065,15 +1068,20 @@ module VBlank
               count = plan.effects.size
               spc.instance_eval do
                 label "frame_walk_switched" # a wake that switched songs: logged once the voices are written
+                SoundProgram.emit_phase_mark(self, :voices_planning)
                 call "voice_writes_planned"
                 call "frame_switch_logged"
+                SoundProgram.emit_phase_mark(self, :switch_logged)
                 bra "frame_walk_written"
                 label "frame_walk"
+                SoundProgram.emit_phase_mark(self, :voices_planning)
                 call "voice_writes_planned"
                 label "frame_walk_written"
                 if count.zero? # a game with no effects: the song's frame alone
                   call "song_frame"
+                  SoundProgram.emit_phase_mark(self, :walked)
                   call "player_voice_steps" if steps
+                  SoundProgram.emit_phase_mark(self, :reading_ahead)
                   call "voices_songs"
                   SoundProgram.emit_wake_end(self)
                   next
@@ -1151,10 +1159,52 @@ module VBlank
                 bne "frame_done"
                 call "song_frame"
                 label "frame_done"
+                SoundProgram.emit_phase_mark(self, :walked)
                 call "player_voice_steps" if steps
+                SoundProgram.emit_phase_mark(self, :reading_ahead)
                 call "voices_songs" # read ahead for the next wake's voices
                 SoundProgram.emit_wake_end(self)
               end
+            end
+
+            # ### Phase marks, for measuring
+            #
+            # Built inside ::marking_phases, the program writes a number to a DSP register the chip
+            # does not use ($0E, fullsnes "SNES APU DSP Registers") as the wake reaches each of its
+            # phases (PHASES), so a test reading the DSP's writes in bsnes times each phase against
+            # its figure in EffectWakeCost. A mark is two instructions, ten cycles, which a phase
+            # measured with them counts too. Built anywhere else the program has none.
+            PHASE_MARK = 0x0E
+            PHASES = {
+              deciding: 1,          # The mark answered, the asks not yet decided
+              decided: 2,           # ...and decided
+              switching: 9,         # A switch begun
+              voices_planning: 7,   # The voices' work called
+              voices_begun: 8,      # ...its start done, the song's parts held or not
+              looks_done: 4,        # ...every effect looked at, the voices' writes begun
+              voices_written: 5,    # ...every voice written
+              switch_logged: 11,    # The switch's entries logged
+              walked: 12,           # The walk done: every effect and the song's frame
+              reading_ahead: 10,    # The voices stepped, the read-ahead begun
+              wake_ended: 6         # The wake's work done
+            }.freeze
+            PHASES_MARKED = :vblank_snes_sound_phases_marked # Thread-local, as tests run side by side
+
+            # Builds made inside the block put phase marks in the program. For a test alone.
+            def self.marking_phases
+              before = Thread.current[PHASES_MARKED]
+              Thread.current[PHASES_MARKED] = true
+              yield
+            ensure
+              Thread.current[PHASES_MARKED] = before
+            end
+
+            # +phase+'s mark (PHASES), in a build made inside ::marking_phases.
+            def self.emit_phase_mark(spc, phase)
+              return unless Thread.current[PHASES_MARKED] == true
+
+              spc.mov(spc.direct(Sound::DSP_ADDRESS), spc.imm(PHASE_MARK))
+              spc.mov(spc.direct(Sound::DSP_DATA), spc.imm(PHASES.fetch(phase)))
             end
 
             # The wake's end, in the SPC700 assembler +spc+: counted done, and counted late where the
@@ -1164,6 +1214,7 @@ module VBlank
             # words have begun while this wake went on: it ended past its frame (WAKES_LATE). A checked
             # run fails on any (CheckedRun#late_moments_difference), however small the overrun.
             def self.emit_wake_end(spc)
+              emit_phase_mark(spc, :wake_ended)
               spc.instance_eval do
                 incw direct(WAKES_DONE)
                 mov :a, direct(Sound::PORTS[0])
@@ -2320,6 +2371,7 @@ module VBlank
                   mov direct(LEVEL_ROW), :a
                 end
                 mov direct(LAST_KEYED), imm(0xFF)
+                SoundProgram.emit_phase_mark(self, :voices_begun)
                 # The song's parts due were read ahead at the end of the wake before (voices_songs),
                 # or copied in by a switch; a held song plays none of them.
                 mov :a, direct(HELD)
@@ -2458,6 +2510,7 @@ module VBlank
                 end
 
                 label "voices_written"
+                SoundProgram.emit_phase_mark(self, :looks_done)
                 mov direct(VOICES_OPEN), imm(0)
                 # Each voice written, the one whose note the walk hears last written last: the key-on
                 # register keeps the last voice keyed, as it does after the walk's own writes.
@@ -2474,6 +2527,7 @@ module VBlank
                 mov :x, :a
                 call "voices_write"
                 label "voices_all_written"
+                SoundProgram.emit_phase_mark(self, :voices_written)
                 mov direct(EFFECT_WALK), imm(0)
                 mov direct(LEVEL_NOW), direct(LEVEL_AT_WAKE) if levels
                 ret
