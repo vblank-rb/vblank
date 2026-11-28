@@ -74,6 +74,11 @@ module VBlank
           SONG_PART = 600    # Each part of the song, its event heard
           STEPS = 1_600      # The voices' wobbles and shapes stepped at the end of a wake, both squares and the wave turning
           SLIDE_STEP = 145   # ...and in a game whose notes slide, the slide's step: a pitch and a source written
+          SWELL_STEP = 130       # ...and in a game that holds swelling notes under the music volume, the voices looked at for a swell
+          SWELL_STEP_VOICE = 360 # ...each voice a song's note swells on: struck where the music volume stops it, logged, and counted
+          SWELL_START = 165      # Each note or rest heard in such a game (as HEARD counts them), its swell taken up or let go
+          CLAIM_ALONE = 11       # Each note or rest heard in a game at the music volume whose square notes change by themselves, its envelope looked at as it is claimed (three instructions, counted)
+          SLIDE_START = 150      # Each note or rest heard in a game whose notes slide, its slide taken up or let go
           READ_AHEAD = 60        # The song's parts due at the next wake read at the end of this one (voices_songs)
           READ_AHEAD_PART = 345  # ...each part, its commands read, at a wake where it turns back to its start: its way back and its event's volume
           READ_AHEAD_FADE = 37   # ...and in a game whose square notes fade or swell, each square part's envelope read too
@@ -95,6 +100,7 @@ module VBlank
           KEY_SWITCH_LEVEL = 40   # ...and its four bytes more in a game that sets the music volume, and its voice's part
           KEY_SWITCH_STEPS = 140  # ...and in a game whose notes wobble, step their shapes or slide, every voice's stopped
           KEY_SWITCH_SLIDE = 29   # ...and in a game whose notes slide, each stop looking for the slide's voice
+          KEY_SWITCH_SWELL = 26   # ...and in a game that holds swelling notes under the music volume, each stop letting its swell go
           KEY_VOICES = 140        # The voices' work begun, the song held or not
           KEY_LOOKS = 120         # The effects' looking begun and ended, the song's hold looked at
           KEY_SCAN_WORD = 165     # Each word of effects marked, looked through, and left
@@ -116,6 +122,7 @@ module VBlank
           KEY_WRITE_LEVEL = 110   # ...and in a game that sets the music volume, a song's note at its level
           KEY_WRITE_FADE = 48     # ...and in a game whose square notes fade or swell, each square voice's note swelling in
           KEY_WRITE_FADE_LOOKED = 12 # ...and the wave voice's note, its envelope looked at
+          KEY_WRITE_DRUM_SWELL = 30  # ...and in a game whose drum hits swell, the noise voice's hit swelling in
           # The bound passed over (::passing_over); fiber-local (Thread.current[]), as tests run side by side
           PASSED_OVER = :vblank_snes_effect_bound_passed_over
 
@@ -158,11 +165,16 @@ module VBlank
             free_words = plan.effects.each_with_index.select { |effect, _| effect.group.zero? }.map { |_, number| number / 8 }.uniq.size
             tune_places = songs.each_index.reject { |number| effect_names.include?(songs[number].name) }
                                .map { |number| plan.song_places[number] }
+            swelling = levels ? CompactSongs.swelling_voices(tunes).size : 0
+            alone = levels && CompactSongs.squares_change_alone?(tunes)
             @key_on_parts = key_on_parts_for(plan.effects.zip(effect_songs), tunes.zip(tune_places), [words, free_words], groups,
-                                             [song_parts, levels, steps, slides], voices, effect_voices)
+                                             [song_parts, levels, steps || swelling.positive?, slides, swelling.positive?], voices, effect_voices)
             @key_on_parts[-1] += fade_write_cycles(songs) if fades
-            walk = walk_cycles(effect_songs, voices, effect_voices) + SONG + (song_parts * SONG_PART)
-            stepped = (steps ? STEPS : 0) + (slides ? SLIDE_STEP : 0)
+            @key_on_parts[-1] += KEY_WRITE_DRUM_SWELL if CompactSongs.drums_swell?(songs)
+            heard = voices + resting(effect_songs).size # the notes heard, as HEARD counts them
+            walk = walk_cycles(effect_songs, voices, effect_voices) + SONG + (song_parts * SONG_PART) +
+                   (swelling.positive? ? heard * SWELL_START : 0) + (slides ? heard * SLIDE_START : 0) + (alone ? heard * CLAIM_ALONE : 0)
+            stepped = (steps ? STEPS : 0) + (slides ? SLIDE_STEP : 0) + (swelling.positive? ? SWELL_STEP + (swelling * SWELL_STEP_VOICE) : 0)
             read_ahead = READ_AHEAD + (song_parts * READ_AHEAD_PART) + (fades ? square_parts(tunes) * READ_AHEAD_FADE : 0)
             @wake_parts = [key_on, song_parts.zero? ? 0 : SWITCH_LOGGED, walk, stepped, read_ahead]
           end
@@ -210,7 +222,7 @@ module VBlank
           # +effects+ are [EffectPlan::Effect, its song] pairs in rank order, +tunes+ [a song, its
           # rank place] for each song the game can play, +voices+ those the game plays on, and
           # +effect_voices+ those its effects play on.
-          def key_on_parts_for(effects, tunes, (words, free_words), groups, (song_parts, levels, steps, slides), voices, effect_voices)
+          def key_on_parts_for(effects, tunes, (words, free_words), groups, (song_parts, levels, steps, slides, swells), voices, effect_voices)
             effect_songs = effects.map(&:last)
             song_write = KEY_WRITE_SONG + (levels ? KEY_WRITE_LEVEL : 0)
             # A word looked through one by one weighs an effect of it, and an effect is weighed only
@@ -219,7 +231,7 @@ module VBlank
             looked = (tunes.empty? ? [[nil, 0]] : tunes).map { |song, place| walk_looks(effects, song, place) }.max
             [KEY_MARK + (words * KEY_TURN),
              KEY_DECIDE + (words * KEY_DECIDE_WORD) + (free_words * KEY_FREE_WORD) + (groups * (KEY_DECIDE_GROUP + KEY_CUT)),
-             switch_cycles(song_parts, levels, steps, slides),
+             switch_cycles(song_parts, levels, steps, slides, swells),
              KEY_VOICES,
              KEY_LOOKS + (words * KEY_SCAN_WORD) + (passed * KEY_PASS) + looked,
              KEY_WRITES + (effect_voices * [KEY_WRITE, song_write].max) + ((voices - effect_voices) * song_write)]
@@ -327,12 +339,13 @@ module VBlank
           # work, so it is part of the key-on's wait wherever the game has a song to switch to.
           # +song_parts+ is the most parts a song has, and +steps+ whether any note wobbles, steps
           # its shape or slides, which the switch stops on every voice, looking for the slide's
-          # voice too where a note slides (+slides+).
-          def switch_cycles(song_parts, levels, steps, slides)
+          # voice too where a note slides (+slides+), and letting its swell go where a note is held
+          # swelling under the music volume (+swells+).
+          def switch_cycles(song_parts, levels, steps, slides, swells)
             return 0 if song_parts.zero?
 
             parts = song_parts * (KEY_SWITCH_PART + (levels ? KEY_SWITCH_LEVEL : 0))
-            KEY_SWITCH + parts + (steps ? KEY_SWITCH_STEPS : 0) + (slides ? KEY_SWITCH_SLIDE : 0)
+            KEY_SWITCH + parts + (steps ? KEY_SWITCH_STEPS : 0) + (slides ? KEY_SWITCH_SLIDE : 0) + (swells ? KEY_SWITCH_SWELL : 0)
           end
 
           # The voices +song+'s parts play on, by number (Reference::Player#console_channel): its

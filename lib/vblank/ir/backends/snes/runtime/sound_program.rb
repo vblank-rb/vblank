@@ -367,6 +367,7 @@ module VBlank
             EFFECT_RELEASED = 0xFC # The row is the voice given back
             WOBBLED = 0xFB         # The row is the voice, the level its steps from the note's pitch
             SHAPED = 0xFA          # The row is the voice, the level its shape's number (Audio::Duty::NUMBERS)
+            SWELLED = 0xF9         # The row is the voice, the level its loudness, and above it the swell's step where it climbs on
 
             module_function
 
@@ -825,24 +826,24 @@ module VBlank
             # shapes (#emit_wobbles, #emit_shapes). Below, +steps+ is whether either is played: a
             # voice stepped at the end of every wake.
             def emit_player(spc, rows_at:, plan:, levels: false, scripts: [], first_voices: [], started: [], wobbles_at: nil, shapes_at: nil, openings: [],
-                            fades: false, slides_at: nil)
+                            fades: false, slides_at: nil, alone: false, swells_at: nil, drum_swells: false)
               ports = Sound::PORTS
               effected = !plan.effects.empty?
-              steps = !(wobbles_at.nil? && shapes_at.nil? && slides_at.nil?)
+              steps = !(wobbles_at.nil? && shapes_at.nil? && slides_at.nil? && swells_at.nil?)
               emit_wake(spc, ports, levels, effected)
               opened = opening_bytes(openings, levels)
               emit_switch(spc, opened, steps)
-              emit_part_walk(spc, rows_at, levels, plan, steps, fades)
+              emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: drum_swells)
               emit_log_routine(spc)
               emit_level_routines(spc) if levels
-              emit_voice_steps(spc, wobbles_at, shapes_at, slides_at) if steps
+              emit_voice_steps(spc, wobbles_at, shapes_at, slides_at, swells_at) if steps
               if effected
                 emit_effect_bits_taken(spc, ports, plan)
                 emit_effect_bits_decided(spc)
                 emit_effect_frame(spc, steps)
               end
               emit_voice_writes_planned(spc, plan, levels)
-              emit_claims(spc, levels)
+              emit_claims(spc, levels, alone: alone)
               emit_effect_tables(spc, plan, scripts, first_voices, started) if effected
               emit_song_tables(spc, plan)
               emit_opening_tables(spc, opened, openings)
@@ -1051,14 +1052,14 @@ module VBlank
               spc.data_bytes(openings.map { |parts| parts.reject { |part| part.event.nil? }.sum { |part| 1 << (part.channel - 1) } })
             end
 
-            def emit_part_walk(spc, rows_at, levels, plan, steps, fades)
+            def emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: false)
               emit_ranked_walk(spc, plan, steps)
               spc.label("song_frame")
               emit_song_frame(spc, levels, "song_frame_end")
               spc.label("song_frame_end")
               spc.ret
               emit_part(spc, rows_at, levels, steps, fades)
-              emit_noise_note(spc, levels)
+              emit_noise_note(spc, levels, drum_swells: drum_swells)
               emit_reads(spc)
             end
 
@@ -1519,7 +1520,7 @@ module VBlank
                 inc direct(Sound::DSP_ADDRESS)
                 if fades # a note with an envelope of its own (CompactSongs, "Fades")
                   mov :a, direct_x(ENVELOPE_SET)
-                  bne "player_tone_fades"
+                  bmi "player_tone_fades" # bit 7 clear: a note that holds (CompactSongs::CHANGES_ALONE)
                 end
                 mov direct(Sound::DSP_DATA), imm(dsp::ADSR_OFF)
                 inc direct(Sound::DSP_ADDRESS)
@@ -1566,7 +1567,10 @@ module VBlank
             # FLG's low five bits are the generator's clock and the rest are left as they are, and NON
             # switches the noise voice to the generator or back to its recording (fullsnes, "SNES APU
             # DSP Noise").
-            def emit_noise_note(spc, levels)
+            #
+            # With +drum_swells+, a hit whose envelope byte swells (CompactSongs::ENVELOPE_FADES clear)
+            # climbs as DSPWrites.hit_envelope writes it: the rising gain, and the volume at the top.
+            def emit_noise_note(spc, levels, drum_swells: false)
               dsp = DSPWrites
               base = dsp::NOISE_VOICE << 4
               spc.instance_eval do
@@ -1615,6 +1619,22 @@ module VBlank
                 mov direct(Sound::DSP_ADDRESS), imm(dsp::NOISE_ON)
                 mov direct(Sound::DSP_DATA), imm(1 << dsp::NOISE_VOICE)
                 label "player_noise_envelope"
+                if drum_swells
+                  mov :a, direct_x(ENVELOPE_SET)
+                  and_ :a, imm(CompactSongs::ENVELOPE_FADES)
+                  bne "player_noise_fades"
+                  mov direct(Sound::DSP_ADDRESS), imm(base + dsp::ADSR1)
+                  mov direct(Sound::DSP_DATA), imm(dsp::ADSR_OFF)
+                  mov direct(Sound::DSP_ADDRESS), imm(base + dsp::GAIN)
+                  mov :a, direct_x(ENVELOPE_SET)
+                  mov direct(Sound::DSP_DATA), :a
+                  mov direct(Sound::DSP_ADDRESS), imm(base + dsp::VOLUME_LEFT)
+                  mov direct(Sound::DSP_DATA), imm(dsp.swell_top(dsp::NOISE_VOICE))
+                  inc direct(Sound::DSP_ADDRESS)
+                  mov direct(Sound::DSP_DATA), imm(dsp.swell_top(dsp::NOISE_VOICE))
+                  ret
+                  label "player_noise_fades"
+                end
                 mov direct(Sound::DSP_ADDRESS), imm(base + dsp::ADSR1)
                 mov direct(Sound::DSP_DATA), imm(dsp::ATTACK)
                 inc direct(Sound::DSP_ADDRESS)
@@ -3002,7 +3022,7 @@ module VBlank
             # held while the event sounds, a rest giving it back. In a game that sets the music volume,
             # an effect taking a voice takes the song's note there out of those a new level reaches,
             # and a song's event on a square or the wave voice puts it back in, last. X is kept.
-            def emit_claims(spc, levels)
+            def emit_claims(spc, levels, alone: false)
               spc.instance_eval do
                 label "player_claim"
                 mov :a, direct_x(VOICE)
@@ -3051,6 +3071,15 @@ module VBlank
                 label "player_claim_bits"
                 mov direct(EFFECT_VOICES), :a
                 if levels
+                  # Held at the music volume: a song's note that holds. One that changes by itself
+                  # (its envelope byte not nought, CompactSongs "Fades") is left alone as an
+                  # effect's is (Reference::Player#play_song_frame deletes it from @sounding).
+                  unheld = alone ? direct(BITS) : direct(EFFECT_WALK)
+                  if alone
+                    mov :a, direct_x(ENVELOPE_SET)
+                    or_ :a, direct(EFFECT_WALK)
+                    mov direct(BITS), :a
+                  end
                   push :x
                   mov :x, imm(0) # the voice's place among those held, if it has one
                   label "player_claim_held"
@@ -3062,9 +3091,9 @@ module VBlank
                   inc :x
                   bra "player_claim_held"
                   label "player_claim_is_held"
-                  mov :a, direct(EFFECT_WALK)
-                  beq "player_claim_held_done" # a song's note held stays where it is
-                  label "player_claim_unhold" # an effect's takes it out, the rest moved up
+                  mov :a, unheld
+                  beq "player_claim_held_done" # a song's note that holds stays where it is
+                  label "player_claim_unhold" # any other takes it out, the rest moved up
                   inc :x
                   cmp :x, direct(HELD_COUNT)
                   beq "player_claim_unheld"
@@ -3075,7 +3104,7 @@ module VBlank
                   dec direct(HELD_COUNT)
                   bra "player_claim_held_done"
                   label "player_claim_not_held"
-                  mov :a, direct(EFFECT_WALK)
+                  mov :a, unheld
                   bne "player_claim_held_done"
                   mov :a, direct(CLAIM_VOICE)
                   cmp :a, imm(DSPWrites::NOISE_VOICE) # a drum hit rings out by itself
@@ -3323,17 +3352,29 @@ module VBlank
             #   row; player_wobble_start and player_shape_start, ROW its row's place in the tables,
             #   which are a byte apart a row). X is kept.
             # - player_voice_stop, Y a voice: none of them moves it any more. X is kept.
-            # - player_voice_steps, at the end of every wake: the slide, then every voice's wobble,
-            #   then every voice's shape, in the voices' order.
-            def emit_voice_steps(spc, wobbles_at, shapes_at, slides_at)
+            # - player_voice_steps, at the end of every wake: every voice's swell held under the music
+            #   volume, the slide, then every voice's wobble, then every voice's shape, in the voices'
+            #   order (Reference::Player#finish_frame; a slide logs nothing).
+            #
+            # With +swells_at+, where the swell table is (CompactSongs, "Fades"), a song's note held
+            # swelling under the music volume is counted too (#emit_swells).
+            def emit_voice_steps(spc, wobbles_at, shapes_at, slides_at, swells_at = nil)
               raise ArgumentError, "the wobble and shape tables are not a byte apart a row alike" unless
                 CompactSongs::WOBBLE_BYTES == CompactSongs::SHAPE_BYTES
 
               spc.instance_eval do
                 label "player_voice_start"
                 push :x
+                if swells_at # the part's envelope byte, for the swell's rate
+                  mov :a, direct_x(ENVELOPE_SET)
+                  push :a
+                end
                 mov :a, direct_x(VOICE)
                 mov :x, :a
+                if swells_at
+                  pop :a
+                  call "player_swell_start"
+                end
                 call "player_slide_start" if slides_at
                 (CompactSongs::WOBBLE_BYTES.bit_length - 1).times do
                   asl direct(ROW)
@@ -3354,17 +3395,216 @@ module VBlank
                 end
                 mov abs_y("wobble_on"), :a if wobbles_at
                 mov abs_y("shape_on"), :a if shapes_at
+                mov abs_y("swell_step"), :a if swells_at
                 ret
 
                 label "player_voice_steps"
+                call "player_swells" if swells_at
                 call "player_slides" if slides_at
                 call "player_wobbles" if wobbles_at
                 call "player_shapes" if shapes_at
                 ret
               end
+              emit_swells(spc, swells_at) if swells_at
               emit_slides(spc, slides_at) if slides_at
               emit_wobbles(spc, wobbles_at) if wobbles_at
               emit_shapes(spc, shapes_at) if shapes_at
+            end
+
+            SWELL_FIELDS = %w[step volume counted_low counted_high swelling rate].freeze
+
+            # A song's note held swelling under the music volume, in a game that sets it and has such
+            # a note (CompactSongs, "Fades"), as Reference::Player#hold_swell_under_level and
+            # #step_swells keep it, a voice at a time (IR::Tunes::Swell). The sound chip climbs a
+            # swelling note's envelope by itself and knows nothing of the music volume, so the
+            # program counts the climb along with it, and strikes the note where the music volume
+            # stops it.
+            #
+            # - player_swell_start, X a voice, A the part's envelope byte, ROW the note's row and
+            #   LOG_LEVEL's low four bits its loudness at the music volume: a song's note whose row
+            #   swells (the swell table's step, nought for none) counted from that loudness; an
+            #   effect's note, or any other, swells under nothing.
+            # - player_swells, at the end of every wake before the slide, the voices in order, held
+            #   song or not: each swelling voice held under the music volume's ceiling
+            #   (IR::Tunes::Swell#held_under), struck there and logged (SWELLED), and counted a frame
+            #   (#stepped). The count is in 256ths of a 64th of a second, so it has climbed a step
+            #   when its high byte reaches the swell's step.
+            #
+            # The state is kept in the program beside its code (SWELL_FIELDS), by the voice: the step
+            # (nought for none), the loudness now, the count, whether the chip still climbs it, and the
+            # rising gain's byte.
+            def emit_swells(spc, swells_at)
+              dsp = DSPWrites
+              voices = dsp::CHANNEL_VOICES.size
+              top = IR::Tunes::LOUDEST
+              counted = IR::Tunes::COUNTED_A_FRAME
+              spc.instance_eval do
+                label "player_swell_start"
+                mov abs_x("swell_rate"), :a
+                mov :a, direct(EFFECT_WALK)
+                bne "player_swell_none"
+                mov direct(READ_AT), imm(swells_at & 0xFF)
+                mov direct(READ_AT + 1), imm(swells_at >> 8)
+                movw :ya, direct(ROW) # a byte a row
+                addw :ya, direct(READ_AT)
+                movw direct(READ_AT), :ya
+                mov :y, imm(0)
+                mov :a, direct_ind_y(READ_AT)
+                mov abs_x("swell_step"), :a
+                beq "player_swell_started"
+                mov :a, direct(LOG_LEVEL)
+                and_ :a, imm(0x0F)
+                mov abs_x("swell_volume"), :a
+                mov :a, imm(1)
+                mov abs_x("swell_swelling"), :a
+                mov :a, imm(0)
+                mov abs_x("swell_counted_low"), :a
+                mov abs_x("swell_counted_high"), :a
+                label "player_swell_started"
+                ret
+                label "player_swell_none"
+                mov :a, imm(0)
+                mov abs_x("swell_step"), :a
+                ret
+
+                label "player_swells"
+                mov :a, direct(LEVEL_NOW) # the ceiling: IR::Tunes.ceiling, the loudest at the level now
+                eor :a, imm(IR::Tunes::FULL_LEVEL)
+                mov :y, :a
+                mov :a, imm(top)
+                mul :ya # at most 15 x 16, so all in A
+                IR::Tunes::LEVEL_SHIFT.times { lsr :a }
+                mov abs("swell_ceiling"), :a
+                mov :x, imm(0)
+                label "player_swells_voice"
+                mov :a, abs_x("swell_step")
+                beq "player_swells_next"
+                mov :a, abs_x("swell_swelling")
+                beq "player_swells_still"
+                mov :a, abs("swell_ceiling") # climbing: held where it reaches a ceiling below the top
+                cmp :a, imm(top)
+                bcs "player_swells_count"
+                mov :a, abs_x("swell_volume")
+                cmp :a, abs("swell_ceiling")
+                bcc "player_swells_count"
+                mov :a, imm(0)
+                mov abs_x("swell_swelling"), :a
+                label "player_swells_hold"
+                mov :a, abs("swell_ceiling")
+                mov abs_x("swell_volume"), :a
+                call "player_swell_hold"
+                bra "player_swells_next"
+                label "player_swells_still" # held: lower where the ceiling is lower, climbing on where it is higher
+                mov :a, abs_x("swell_volume")
+                cmp :a, abs("swell_ceiling")
+                beq "player_swells_next"
+                bcs "player_swells_hold"
+                mov :a, imm(1)
+                mov abs_x("swell_swelling"), :a
+                mov :a, imm(0)
+                mov abs_x("swell_counted_low"), :a
+                mov abs_x("swell_counted_high"), :a
+                call "player_swell_climb"
+                label "player_swells_count" # a frame counted, a step a time its count passes
+                mov :a, abs_x("swell_volume")
+                cmp :a, imm(top)
+                bcs "player_swells_next"
+                mov :a, abs_x("swell_counted_low")
+                clrc
+                adc :a, imm(counted & 0xFF)
+                mov abs_x("swell_counted_low"), :a
+                mov :a, abs_x("swell_counted_high")
+                adc :a, imm(counted >> 8)
+                label "player_swells_climbs"
+                cmp :a, abs_x("swell_step")
+                bcc "player_swells_counted"
+                setc
+                sbc :a, abs_x("swell_step")
+                push :a
+                mov :a, abs_x("swell_volume")
+                inc :a
+                mov abs_x("swell_volume"), :a
+                cmp :a, imm(top)
+                pop :a # leaves the flags as they are
+                bcc "player_swells_climbs"
+                label "player_swells_counted"
+                mov abs_x("swell_counted_high"), :a
+                label "player_swells_next"
+                inc :x
+                cmp :x, imm(voices)
+                bne "player_swells_voice"
+                ret
+
+                # player_swell_hold, X a voice: the note struck at its loudness, holding
+                # (DSPWrites.swell_strike): its volume registers from its part's loudness table, then
+                # the envelope fixed at the top. X is kept.
+                label "player_swell_hold"
+                push :x
+                mov :a, direct_x(PART_OF_VOICE)
+                mov :y, :a
+                mov :a, abs_y("player_part_places")
+                mov :x, :a
+                pop :a
+                push :a
+                mov :y, :a
+                mov :a, abs_y("swell_volume")
+                call "player_table_value"
+                call "player_loudness_write"
+                pop :x
+                mov :a, :x
+                xcn :a
+                or_ :a, imm(dsp::GAIN)
+                mov direct(Sound::DSP_ADDRESS), :a
+                mov direct(Sound::DSP_DATA), imm(dsp::FIXED_TOP)
+                mov :a, abs_x("swell_volume")
+                bra "player_swell_logged"
+
+                # player_swell_climb, X a voice: the note struck where it is, climbing on: the envelope
+                # put at its loudness, the volume registers at the top, then the gain rising again.
+                label "player_swell_climb"
+                mov :a, :x
+                xcn :a
+                or_ :a, imm(dsp::GAIN)
+                mov direct(Sound::DSP_ADDRESS), :a
+                mov :a, abs_x("swell_volume")
+                mov :y, :a
+                mov :a, abs_y("swell_gains")
+                mov direct(Sound::DSP_DATA), :a
+                mov :a, :x
+                xcn :a
+                mov direct(Sound::DSP_ADDRESS), :a # VOLUME_LEFT, then VOLUME_RIGHT
+                mov :a, abs_x("swell_tops")
+                mov direct(Sound::DSP_DATA), :a
+                inc direct(Sound::DSP_ADDRESS)
+                mov direct(Sound::DSP_DATA), :a
+                mov :a, :x
+                xcn :a
+                or_ :a, imm(dsp::GAIN)
+                mov direct(Sound::DSP_ADDRESS), :a
+                mov :a, abs_x("swell_rate")
+                mov direct(Sound::DSP_DATA), :a
+                mov :a, abs_x("swell_step") # logged with the swell's step above its loudness
+                xcn :a
+                or_ :a, abs_x("swell_volume")
+                label "player_swell_logged"
+                mov direct(LOG_LEVEL), :a
+                mov :a, :x
+                mov :y, :a
+                mov :a, imm(SWELLED)
+                jmp "player_log" # it returns from there
+
+                label "swell_gains" # GAIN fixed at each loudness (DSPWrites.swell_strike)
+                data_bytes((0..top).map { |volume| volume * dsp::FIXED_TOP / top })
+                label "swell_tops" # each voice's volume while it swells (DSPWrites.swell_top)
+                data_bytes((0...voices).map { |voice| dsp.swell_top(voice) })
+                label "swell_ceiling"
+                data_bytes(0)
+                noughts = [0] * voices
+                SWELL_FIELDS.each do |field|
+                  label "swell_#{field}"
+                  data_bytes(noughts)
+                end
+              end
             end
 
             # The one voice that slides: the first square's (CompactSongs, "Slides").

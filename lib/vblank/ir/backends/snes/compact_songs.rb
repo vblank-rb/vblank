@@ -20,6 +20,7 @@ module VBlank
         #   in a game whose notes wobble, the wobble table: WOBBLE_BYTES a row of the pitch table
         #   in a game whose notes step their shapes, the shape table: SHAPE_BYTES a row
         #   in a game whose notes slide, the slide table, SLIDE_BYTES a row, then each slide's steps
+        #   in a game that holds a swelling note under the music volume, the swell table: a byte a row
         #   in a game with sound effects, each effect's script (### Scripts, below), in rank order
         #
         # Nothing names a song's parts there: a switch copies the song's opening in, where each part
@@ -72,7 +73,19 @@ module VBlank
         # sustain's fade (ADSR2, with DSPWrites::SUSTAIN_AT_TOP's bit 5) for one that fades out, and
         # the rising gain (GAIN, DSPWrites::GAIN_RISES, bit 5 clear) for one that swells in, which
         # starts at the bottom of the envelope with the voice's volume at the top. The row carries the
-        # fade as said, for the log.
+        # fade as said, for the log. A drum hit's fade is in its envelope byte the same way.
+        #
+        # In a game that sets the music volume, a note that changes by itself (IR::Tunes.changes_by_itself?)
+        # is not held at the music volume, so the program must know which those are as it takes the
+        # voice. A square part with such a note or rest says every event's envelope, and the byte is
+        # never nought for one of them: a fade or swell's, or CHANGES_ALONE for a note that holds
+        # its envelope and slides, and for a rest. The notes with bit 7 clear are written as ones
+        # that hold.
+        #
+        # A note held swelling under the music volume (Reference::Player#hold_swell_under_level) is
+        # counted by the program as the interpreter counts it, at its fade's step. The swell table
+        # gives that step, a byte a row of the pitch table: nought for a row that does not swell by
+        # itself or that slides, which the music volume leaves alone.
         #
         # ### Slides
         #
@@ -157,6 +170,11 @@ module VBlank
           # The bit of a square note's envelope byte set for a fade out, clear for a swell (### Fades).
           ENVELOPE_FADES = 0x20
 
+          # A square event's envelope byte, in a game that sets the music volume, for a note that
+          # holds its envelope but changes by itself (it slides) or a rest that would (### Fades).
+          # Bit 7 clear, so the note is written as one that holds.
+          CHANGES_ALONE = 0x01
+
           # A row's place in the slide table, and a slide's step's bytes (### Slides): [pitch low]
           # [pitch high, with SLIDE_SOURCE where the source is written too][source]. A pitch high of
           # SLIDE_STILL is a frame that moves nothing, SLIDE_OFF the voice switching itself off, and
@@ -203,7 +221,7 @@ module VBlank
             @songs = songs
             @waves = waves
             @follows_level = follows_level
-            @sound_of = sound_of || ->(part, event) { CompactSongs.part_sound(part, event, waves) }
+            @sound_of = sound_of || ->(part, event) { CompactSongs.part_sound(part, event, waves, follows_level: follows_level) }
             @rows = {}
             @tables = {}
             effect_names = effect_lists.flat_map(&:effects)
@@ -244,10 +262,11 @@ module VBlank
             end
           end
 
-          # An event of a square, wave or noise part as its voice plays it.
-          def self.part_sound(part, event, waves)
+          # An event of a square, wave or noise part as its voice plays it, in a game that sets the
+          # music volume where +follows_level+.
+          def self.part_sound(part, event, waves, follows_level: false)
             case IR::Tunes.part_kind(part)
-            when :square then square_sound(part, event)
+            when :square then square_sound(part, event, follows_level: follows_level)
             when :wave then wave_sound(part, event, waves)
             when :noise then noise_sound(part, event)
             else raise ArgumentError, "a part of kind #{IR::Tunes.part_kind(part).inspect} is not played from the sound unit's program"
@@ -278,8 +297,10 @@ module VBlank
             level = part.volume * DSPWrites::VOLUME_STEP
             level = (level * DSPWrites::HISS_SCALE).round unless metallic
             fade = IR::Tunes.said_fade(part, event)
-            rate = fade ? DSPWrites.hit_fade_rate(part.volume, fade) : DSPWrites.fade_rate(part.volume, part.decay)
-            envelope = DSPWrites::SUSTAIN_AT_TOP | rate
+            envelope = if fade&.swells_by_itself? then DSPWrites::GAIN_RISES | DSPWrites.swell_rate(fade)
+                       elsif fade then DSPWrites::SUSTAIN_AT_TOP | DSPWrites.hit_fade_rate(part.volume, fade)
+                       else DSPWrites::SUSTAIN_AT_TOP | DSPWrites.fade_rate(part.volume, part.decay)
+                       end
             return EventSound.new(pitch: nil, source: nil, level: level, envelope: envelope) unless frequency.positive?
 
             clock = DSPWrites.noise_clock(frequency)
@@ -297,20 +318,28 @@ module VBlank
 
           # A square note as the voice plays it (DSPWrites.song_note): the recording of the part's width
           # on the wave length the pitch needs, and eight steps of the volume register a step of the
-          # note's volume. A rest keeps its volume for the log.
-          def self.square_sound(part, event)
+          # note's volume. A rest keeps its volume for the log. Where +follows_level+, a part with
+          # a note or rest that changes by itself says every event's envelope (### Fades, above).
+          def self.square_sound(part, event, follows_level: false)
             frequency = event[1]
             level = (event[3] || part.volume) * DSPWrites::VOLUME_STEP
-            return EventSound.new(pitch: nil, source: nil, level: level) unless frequency.positive?
+            alone = follows_level && changes_alone?(part)
+            alone_mark = (IR::Tunes.changes_by_itself?(part, event) ? CHANGES_ALONE : 0 if alone)
+            return EventSound.new(pitch: nil, source: nil, level: level, envelope: alone_mark) unless frequency.positive?
 
             wave = DSPWrites.wave_for(frequency)
             duty = IR::Tunes.said_duty(part, event)
             fade = IR::Tunes.said_fade(part, event)
-            envelope = square_envelope(fade, event[3] || part.volume) if square_fades?(part)
+            envelope = square_envelope(fade, event[3] || part.volume) if square_fades?(part) || alone
+            envelope = alone_mark if alone && envelope.zero?
             EventSound.new(pitch: DSPWrites.pitch_for(frequency, wave), source: Samples.source(duty&.at(0) || part.duty, wave),
                            level: level, frequency: frequency, duty: duty, fade: fade, envelope: envelope,
                            slide: IR::Tunes.said_slide(part, event), **wobble_of(part, event, 1))
           end
+
+          # Whether a square +part+ has a note or rest that changes by itself (IR::Tunes.changes_by_itself?),
+          # which the music volume leaves alone (### Fades, above).
+          def self.changes_alone?(part) = part.events.any? { |event| IR::Tunes.changes_by_itself?(part, event) }
 
           # Whether a square +part+ has a note that changes its own loudness (### Fades, above), so
           # its notes say their envelope.
@@ -497,7 +526,7 @@ module VBlank
             rows = @rows.keys.flat_map { |pitch, source, _| [pitch & 0xFF, pitch >> 8, source] }
             streams = layout(origin).parts.flatten.flat_map { |placed| placed_stream(placed.part, placed.at) }
             [*rows, *streams, *@tables.keys.flatten, *wobble_bytes, *shape_bytes, *slide_bytes(layout(origin).slides_at),
-             *@scripts.flatten].tap do |laid|
+             *swell_bytes, *@scripts.flatten].tap do |laid|
               next if origin + laid.size <= 0x10000
 
               raise ArgumentError, "the songs run past the end of the sound unit's memory"
@@ -506,8 +535,8 @@ module VBlank
 
           # Where each piece of the songs is, laid out from an origin (### The layout, above): the
           # pitch table, each song's parts (PlacedParts), the loudness tables, the wobble table, the
-          # shape table and the effects' scripts.
-          Layout = Data.define(:rows_at, :parts, :tables_at, :wobbles_at, :shapes_at, :slides_at, :scripts_at)
+          # shape table, the slide table, the swell table and the effects' scripts.
+          Layout = Data.define(:rows_at, :parts, :tables_at, :wobbles_at, :shapes_at, :slides_at, :swells_at, :scripts_at)
 
           # A song's +part+ placed: where its stream is (+at+), and in a game that sets the music
           # volume where its loudness table is (+loudness_at+, nil in any other).
@@ -526,8 +555,71 @@ module VBlank
             wobbles_at = tables_at + (@tables.size * LOUDNESS_STEPS)
             shapes_at = wobbles_at + wobble_bytes.size
             slides_at = shapes_at + shape_bytes.size
+            swells_at = slides_at + slide_bytes(0).size
             Layout.new(rows_at: origin, parts: parts, tables_at: tables_at, wobbles_at: wobbles_at, shapes_at: shapes_at,
-                       slides_at: slides_at, scripts_at: slides_at + slide_bytes(0).size)
+                       slides_at: slides_at, swells_at: swells_at, scripts_at: swells_at + swell_bytes.size)
+          end
+
+          # Whether a note is held swelling under the music volume, so the swell table is laid out
+          # (### Fades, above).
+          def swells? = @follows_level && !CompactSongs.swelling_voices(@songs.select.with_index { |_, number| @tunes[number] }).empty?
+
+          # The voices +tunes+ (songs, not sound effects) hold a swelling note on under the music
+          # volume, by number (DSPWrites::CHANNEL_VOICES): the first two square parts' and the noise
+          # part's, where a note of the part swells by itself and does not slide.
+          def self.swelling_voices(tunes)
+            tunes.flat_map do |song|
+              squares = song.voices.select { |part| IR::Tunes.part_kind(part) == :square }
+              song.voices.filter_map do |part|
+                voice = case IR::Tunes.part_kind(part)
+                        when :noise then DSPWrites::NOISE_VOICE
+                        when :square then squares.index { |square| square.equal?(part) }.then { |at| at if at < DSPWrites::SQUARE_VOICES.size }
+                        end
+                voice if voice && part.events.any? { |event| event[1].positive? && held_swell?(part, event) }
+              end
+            end.uniq
+          end
+
+          # Whether +part+'s note +event+ is held swelling under the music volume
+          # (Reference::Player#hold_swell_under_level).
+          def self.held_swell?(part, event)
+            IR::Tunes.said_fade(part, event)&.swells_by_itself? && !VBlank::Audio::PitchSlide.moves?(IR::Tunes.said_slide(part, event))
+          end
+
+          # The swell table's bytes: each row's step (### Fades, above).
+          def swell_bytes = swells? ? @rows.keys.map { |row| CompactSongs.held_swell_step(row) } : []
+
+          # Where the swell table is, laid out from +origin+.
+          def swells_at(origin) = layout(origin).swells_at
+
+          # The step a pitch table +row+'s note swells at as the music volume holds it: its fade's,
+          # where it swells by itself and does not slide; nought for any other.
+          def self.held_swell_step(row)
+            fade, slide = row[6], row[7]
+            fade&.swells_by_itself? && !VBlank::Audio::PitchSlide.moves?(slide) ? fade.step : 0
+          end
+
+          # Whether a song's square part, in a game that sets the music volume, has a note or rest that
+          # changes by itself (### Fades, above), which the program does not hold at the music volume.
+          def changes_alone? = @follows_level && CompactSongs.squares_change_alone?(@songs.select.with_index { |_, number| @tunes[number] })
+
+          # Whether a square part of +tunes+ has a note or rest that changes by itself (#changes_alone?).
+          def self.squares_change_alone?(tunes)
+            tunes.any? { |song| song.voices.any? { |part| IR::Tunes.part_kind(part) == :square && changes_alone?(part) } }
+          end
+
+          # Whether a noise part's hit swells in (DSPWrites.hit_envelope), so the program writes a hit's
+          # rising gain.
+          def drum_swells? = CompactSongs.drums_swell?(@songs)
+
+          # Whether a noise part of +songs+ has a hit that swells in (#drum_swells?).
+          def self.drums_swell?(songs)
+            songs.any? do |song|
+              song.voices.any? do |part|
+                IR::Tunes.part_kind(part) == :noise &&
+                  part.events.any? { |event| event[1].positive? && IR::Tunes.said_fade(part, event)&.swells_by_itself? }
+              end
+            end
           end
 
           # How each part of a song stands as the song starts, laid out from +origin+: what the sound
@@ -561,6 +653,9 @@ module VBlank
           private
 
           def script_size = @scripts.sum(&:size)
+
+          # Whether square +part+'s events say their envelope (### Fades, above).
+          def says_envelope?(part) = CompactSongs.square_fades?(part) || (@follows_level && CompactSongs.changes_alone?(part))
 
           # A placed part's PartOpening, its stream's +bytes+ as placed: its first wait read, and
           # where that is nought the commands before its first event, as the program's voices_part
@@ -677,7 +772,7 @@ module VBlank
                 last = last.with(level: :unknown, sides: (:unknown if sides))
                 # A square part's envelope at the way back is its last note's, which may not be the
                 # one its first time through had there.
-                last = last.with(envelope: :unknown) if IR::Tunes.part_kind(part) == :square && CompactSongs.square_fades?(part)
+                last = last.with(envelope: :unknown) if IR::Tunes.part_kind(part) == :square && says_envelope?(part)
               end
               lasts = (following&.first || loop_time || total) - time
               written, last = event_bytes(part, event, last, lasts, channel)

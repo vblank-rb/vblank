@@ -54,15 +54,15 @@ module VBlank
             # Covered now: songs of at most two square parts (DSPWrites::SQUARE_VOICES), a wave part
             # and a noise part, each note a pitch and nothing more but these: a square note's volume,
             # shapes and fade or swell, a square or wave note's vibrato, the first square part's
-            # slide, and a drum hit's fade. The songs come round at their end, are started with
-            # `play_song` at the end of the pass, stopped with `stop_music` and held with
+            # slide, and a drum hit's fade or swell. The songs come round at their end, are started
+            # with `play_song` at the end of the pass, stopped with `stop_music` and held with
             # `hold_music`. Then `enable_sound`; the music volume, `music_volume` and the fades
-            # (Runtime::SoundProgram, "The music volume"), in a game whose songs' square notes hold
-            # their loudness and pitch (#changes_under_level?); and sound effects of the same plain
-            # parts, with their ranks and groups, asked with `play_sound_effect` at the end of the
-            # pass, each in one list, as many as the program has room for (EffectPlan#fits?). Not on
-            # a board with a Super FX (+chip+), whose copy of the blank's interrupt in work RAM sends
-            # no mark.
+            # (Runtime::SoundProgram, "The music volume"), which leave a note that changes by itself
+            # alone and hold a swelling one under them (CompactSongs, "Fades"); and sound effects of
+            # the same plain parts, with their ranks and groups, asked with `play_sound_effect` at the
+            # end of the pass, each in one list, as many as the program has room for
+            # (EffectPlan#fits?). Not on a board with a Super FX (+chip+), whose copy of the blank's
+            # interrupt in work RAM sends no mark.
             def self.sound_program?(program, chip: false)
               return false if chip
 
@@ -70,7 +70,6 @@ module VBlank
               return false unless nodes.any? { |node| %i[play_song play_sound_effect].include?(node.kind) }
               return false unless effects_fit?(program)
               return false if IR::Tunes.keeps_last_request?(program) || IR::SoundTimeline.of(program, program.described_console).timer?
-              return false if changes_under_level?(program)
 
               nodes.all? do |node|
                 case node.kind
@@ -146,30 +145,9 @@ module VBlank
             end
 
             # Whether the sound program plays +fade+ (an Audio::NoteFade) on a part of kind +kind+: a
-            # square note's fade or swell, in its envelope (CompactSongs, "Fades"), and a drum hit's
-            # fade, which the hit's own envelope already holds; not a drum that swells.
-            def self.fade_played?(fade, kind)
-              case kind
-              when :square then true
-              when :noise then !fade.swells? || fade.step.zero?
-              else false
-              end
-            end
-
-            # Whether a song's square note of +program+'s changes its own loudness or pitch under the
-            # music volume (IR::Tunes.changes_by_itself?), which the music volume leaves alone and the
-            # sound program does not play yet. A sound effect plays at its own volume, never the
-            # music's (Reference::Player#play_effect_frame), so its notes are not counted.
-            def self.changes_under_level?(program)
-              return false unless Music.follows_level?(program)
-
-              effects = program.walk.select { |node| node.kind == :sound_effect_list }.flat_map(&:effects)
-              IR::Tunes.declared_songs(program).reject { |song| effects.include?(song.name) }.any? do |song|
-                song.voices.any? do |part|
-                  IR::Tunes.part_kind(part) == :square && part.events.any? { |event| IR::Tunes.changes_by_itself?(part, event) }
-                end
-              end
-            end
+            # square note's fade or swell and a drum hit's, in its envelope (CompactSongs, "Fades").
+            # The wave voice plays its notes at a fixed gain.
+            def self.fade_played?(_fade, kind) = %i[square noise].include?(kind)
 
             # Whether +program+ plays songs, and so carries their player (Runtime::Music).
             def self.songs?(program) = program.walk.any? { |node| %i[song play_song stop_music hold_music play_from_list play_sound_effect].include?(node.kind) }
