@@ -92,7 +92,7 @@ module VBlank
               lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
               names = lists.flat_map(&:effects)
               names.uniq.size == names.size && EffectPlan.new(IR::Tunes.declared_songs(program), lists).fits? &&
-                (EffectWakeCost.passed_over? || EffectWakeCost.of(program).fits?)
+                (EffectWakeCost.passed_over? || EffectWakeCost.from_program(program).fits?)
             end
 
             # The parts of each kind a song of #sound_program?'s kind has at most: a voice each.

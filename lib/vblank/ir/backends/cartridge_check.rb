@@ -66,7 +66,7 @@ module VBlank
 
         private
 
-        # A moment read only after the next pass was shown (CartridgeHeadlessRun#moment_after_its_picture)
+        # A moment read only after the next pass was shown (CartridgeHeadlessRun#record_moment_read_late)
         # is reported first, since the passes the run missed meanwhile follow from it: nil where none
         # was. A console that knows why its sounds came late reports it in its own words.
         def late_moments_difference

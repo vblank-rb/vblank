@@ -109,7 +109,9 @@ module VBlank
           # Whether builds here pass the bound over (::passing_over).
           def self.passed_over? = Thread.current[PASSED_OVER] == true
 
-          def self.of(program)
+          # The cost of +program+'s dearest wake: its songs, its effects' lists, and whether it sets
+          # the music volume.
+          def self.from_program(program)
             songs = IR::Tunes.declared_songs(program)
             lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
             new(songs, lists, levels: Music.follows_level?(program))
@@ -128,7 +130,7 @@ module VBlank
             voices = voices_played(songs)
             effect_voices = voices_played(effect_songs)
             free_words = plan.effects.each_with_index.select { |effect, _| effect.group.zero? }.map { |_, number| number / 8 }.uniq.size
-            @key_on_parts = key_on_steps(effect_songs, [words, free_words], groups, [song_parts, levels], voices, effect_voices)
+            @key_on_parts = key_on_parts_for(effect_songs, [words, free_words], groups, [song_parts, levels], voices, effect_voices)
             @wake = key_on + walk_cycles(effect_songs, voices, effect_voices) + SONG + (song_parts * SONG_PART) + (steps ? STEPS : 0)
           end
 
@@ -167,7 +169,7 @@ module VBlank
           # only for a look, or where a voice is found held above, and is otherwise passed over
           # whole. +voices+ are those the game plays on, and +effect_voices+ those its effects play
           # on.
-          def key_on_steps(effect_songs, (words, free_words), groups, (song_parts, levels), voices, effect_voices)
+          def key_on_parts_for(effect_songs, (words, free_words), groups, (song_parts, levels), voices, effect_voices)
             resting = resting(effect_songs)
             stepped = effect_songs.map { |song| KEY_LOOK + (most_events(song) * KEY_LOOK_EVENT) }.sort.reverse
             fewer = effect_songs.map { |song| KEY_LOOK + ([most_events(song), effect_voices - 1].min * KEY_LOOK_EVENT) }.sort.reverse
