@@ -224,7 +224,7 @@ module VBlank
 
       # Walks +block+ given +given+, as code the game runs on some passes or rounds alone.
       def walk_block_played(block, given)
-        in_played_loop_or_branch { in_scope(block_locals(block, given.map { |each| as_local(each, block) })) { block.body && statement(block.body) } }
+        in_played_loop_or_branch { in_scope(block_locals(block, given)) { block.body && statement(block.body) } }
       end
 
       private

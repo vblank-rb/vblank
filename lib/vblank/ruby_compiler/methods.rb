@@ -40,6 +40,7 @@ module VBlank
         return NOT_A_PART if receiver.equal?(@builder) || played?(receiver) || CORE.any? { |kind| receiver.is_a?(kind) }
 
         method = method_of(receiver, name) or return NOT_A_PART
+        return hidden_method_stop(node, receiver, method) if hidden_from?(node, receiver, method)
         return member_call(node, receiver, method, arguments) if member?(receiver, method)
         return attribute_call(node, receiver, method, arguments) if attribute?(method)
         return NOT_A_PART unless method.source_location
@@ -48,11 +49,31 @@ module VBlank
         walk_method(node, receiver, method, arguments)
       end
 
-      # The method +name+ that +receiver+'s class answers with, or nil. The compiler asks Ruby which
-      # method a call reaches, as Ruby itself does when the call runs.
+      # The method +name+ that +receiver+ answers with, or nil. The compiler asks Ruby which method
+      # a call reaches, as Ruby itself does when the call runs. Kernel's own `method` is asked,
+      # which a game object cannot have changed, and which finds a method without making the
+      # object a singleton class, as `singleton_class` would: the walk never changes a setup object.
       def method_of(receiver, name)
-        receiver.singleton_class.instance_method(name) # rubocop:disable VBlank/ReachAround -- the compiler finding the method a call reaches
+        Kernel.instance_method(:method).bind_call(receiver, name) # rubocop:disable VBlank/ReachAround -- the compiler finding the method a call reaches
       rescue NameError
+        nil
+      end
+
+      # Is +method+ one Ruby refuses to call at +node+: private, called on a receiver written out
+      # other than `self`, or protected, called from outside its class?
+      def hidden_from?(node, receiver, method)
+        written = node.respond_to?(:receiver) ? node.receiver : nil
+        return false if written.nil? || written.is_a?(Prism::SelfNode)
+        return true if method.owner.private_instance_methods(false).include?(method.name)
+
+        method.owner.protected_instance_methods(false).include?(method.name) && !@self.is_a?(method.owner)
+      end
+
+      # Ruby's NoMethodError for a private or protected method called where it may not be: a stop
+      # where the line runs.
+      def hidden_method_stop(node, receiver, method)
+        hidden = method.owner.private_instance_methods(false).include?(method.name) ? "private" : "protected"
+        @builder.record_stop("#{place(node)}: #{hidden} method '#{method.name}' called for an instance of #{receiver.class} (NoMethodError)")
         nil
       end
 
@@ -104,12 +125,23 @@ module VBlank
         most = parameters.requireds.size + parameters.optionals.size
         refuse_arity!(node, definition, arguments) unless arguments.size.between?(parameters.requireds.size, most)
 
-        locals = parameters.requireds.each_with_index.to_h { |each, at| [each.name, as_local(arguments[at], node)] }
+        locals = parameters.requireds.each_with_index.to_h { |each, at| [each.name, parameter(each.name, arguments[at], node)] }
         parameters.optionals.each_with_index do |optional, at|
           given = arguments[parameters.requireds.size + at]
-          locals[optional.name] = as_local(given.nil? ? in_scope(locals) { value(optional.value) } : given, node)
+          given = in_scope(locals) { value(optional.value) } if arguments.size <= parameters.requireds.size + at
+          locals[optional.name] = parameter(optional.name, given, node)
         end
         locals
+      end
+
+      # What the parameter +name+ holds, given +given+: a known value as it is, and a played one
+      # copied into a variable of the method's own. A parameter is a local of the method, never
+      # the caller's place: `a += a` in the method leaves the caller's `k` as it was, and so does
+      # anything the method changes while it reads `a`.
+      def parameter(name, given, node)
+        return given unless played?(given)
+
+        Kinds::Variable.made(@builder, name, given, place(node))
       end
 
       def refuse_arity!(node, definition, arguments)

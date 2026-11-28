@@ -174,7 +174,8 @@ module VBlank
       def block_locals(node, given)
         names = parameter_names(node)
         given = given.first if names.size > 1 && given.size == 1 && given.first.is_a?(Array)
-        names.each_with_index.to_h { |name, at| [name, as_local(given[at], node)] }
+        changed = node.body ? local_writes(node.body).filter_map { |depth, name| name if depth.zero? } : []
+        names.each_with_index.to_h { |name, at| [name, as_local(given[at], node, changed: changed.include?(name))] }
       end
 
       def parameter_names(node)
@@ -195,11 +196,13 @@ module VBlank
         end
       end
 
-      # What a local holds for +given+: a known value as it is, and a played one in a variable
-      # of its own, since a local keeps what it was given whatever changes later.
-      def as_local(given, node)
+      # What a block's parameter holds for +given+, what the block was handed: a known value as it
+      # is, and a played one in a variable of its own, since a local keeps what it was given
+      # whatever changes later. A variable a verb or a loop hands its block, which nothing else
+      # writes while the block runs, is read where it is, unless the block +changed+ the parameter.
+      def as_local(given, node, changed: true)
         return given unless played?(given)
-        return Kinds::Variable.new(@builder, given, Kinds.of(given)) if given.is_a?(DSL::Value) && given.handle?
+        return Kinds::Variable.new(@builder, given, Kinds.of(given)) if given.is_a?(DSL::Value) && given.handle? && !changed
 
         Kinds::Variable.made(@builder, :local, given, place(node))
       end
