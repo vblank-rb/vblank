@@ -12,10 +12,11 @@ require "stringio"
 # and one more mailbox turn for each turn the pass's asks take. The asks of eight effects take one
 # turn.
 #
-# On the sound unit, a note's key-on is written within 149 samples of its wake, the latest the
-# retail driver the design was measured against took, whatever the effects asked at that wake: the
-# program works out each voice's note before anything else of the wake (SoundProgram, "Voices
-# first"), so the wait is the voices' work, not the effects'.
+# On the sound unit, a note's key-on is written within 149 samples of its blank's first word, the
+# latest the retail driver the design was measured against took. The program works out each
+# voice's note before the rest of the wake (SoundProgram, "Voices first"), so the wait is the asks
+# decided and the voices' work, not the walk; and a game is on the program only where that work at
+# its dearest fits the budget (EffectWakeCost#key_on), whatever its effects ask at one wake.
 class TestSNESSoundProgramCost < Minitest::Test
   SNES = VBlank::IR::Backends::SNES
   Score = VBlank::Audio::Score
@@ -102,19 +103,53 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
-  # Thirty-two effects of no group, and forty in and out of five groups (test_snes_effect_asks.rb,
-  # which holds them to the interpreter), every one asked in one pass: each key-on within its budget.
+  # Each shape at the bound's edge, as a game is built (no EffectWakeCost.passing_over): on the
+  # program, every key-on within its budget, asked in one pass and, where they are asked seldom,
+  # two passes apart, and one effect more does not fit. Each is [a maker of +count+ effects,
+  # whether the song has a second square, how often they are asked].
+  def test_the_dearest_shapes_the_bound_admits_key_every_note_within_the_budget
+    edge_shapes.each do |shape, (make, second, every)|
+      count = edge_of(make, second, every)
+      timings = { "asked in one pass" => {} }
+      timings["asked two passes apart"] = make.call(count).keys.each_with_index.to_h { |name, n| [name, 40 - (2 * n)] } if every == 80
+      timings.each do |timing, asked_at|
+        game = game_over_two_squares(make.call(count), every: every, second: second, asked_at: asked_at)
+        latest = wake_key_ons(game, frames: 200).map { |keyed| keyed.map(&:first).max }.max
+
+        assert_operator latest, :<=, KEY_ON_SAMPLES, "#{count} #{shape}, #{timing}: the latest key-on, in samples after its blank"
+      end
+      SNES::CheckedRun.new.run(game_over_two_squares(make.call(count), every: every, second: second).program(console: :snes), frames: 60)
+    end
+  end
+
+  # The key-on's sum (EffectWakeCost#key_on) is never sooner than bsnes keys the latest note, for
+  # each shape at its edge and at twice and three times that many effects, played on the program
+  # whatever the bound says: every figure of the sum is at least what the program spends there.
+  def test_the_key_on_sum_is_never_sooner_than_bsnes_keys_the_note
+    edge_shapes.each do |shape, (make, second, every)|
+      edge = edge_of(make, second, every)
+      [edge, 2 * edge, 3 * edge].each do |count|
+        game = game_over_two_squares(make.call(count), every: every, second: second)
+        latest = SNES::EffectWakeCost.passing_over { wake_key_ons(game, frames: 120) }.map { |keyed| keyed.map(&:first).max }.max
+        bound = SNES::EffectWakeCost.of(game.program(console: :snes)).key_on / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f
+
+        assert_operator latest, :<=, bound, "#{count} #{shape}: bsnes's latest key-on against the sum's, in samples"
+      end
+    end
+  end
+
+  # Thirty-two effects of no group (test_snes_effect_asks.rb, which holds them to the
+  # interpreter), every one asked in one pass: each key-on within its budget, and within the
+  # key-on's sum, which admits it.
   def test_a_key_on_comes_within_its_budget_with_every_effect_of_a_big_game_asked_at_once
     plain = (0...32).to_h { |n| [:"e#{n}", one(:C5)] }
-    grouped = (0...20).to_h { |n| [:"g#{n}", one(:E5, group: :"grp#{n % 5}", priority: 1 + (n / 5), length: 12)] }
-    forty = plain.first(20).to_h.merge(grouped)
-    { "thirty-two" => [plain, plain.keys], "forty" => [forty, forty.keys.grep(/\Ae/) + grouped.keys + grouped.keys.reverse] }.each do |name, (effects, asked)|
-      wakes = SNES::EffectWakeCost.passing_over { wake_key_ons(asking(effects, asked, every: 6), frames: 60) }
+    game = asking(plain, plain.keys, every: 6)
+    wakes = SNES::EffectWakeCost.passing_over { wake_key_ons(game, frames: 60) }
 
-      refute_empty wakes, name
-      latest = wakes.map { |keyed| keyed.map(&:first).max }.max
-      assert_operator latest, :<=, KEY_ON_SAMPLES, "#{name}: the latest key-on, in samples after its blank"
-    end
+    refute_empty wakes
+    latest = wakes.map { |keyed| keyed.map(&:first).max }.max
+    assert_operator latest, :<=, KEY_ON_SAMPLES, "the latest key-on, in samples after its blank"
+    assert_operator SNES::EffectWakeCost.of(game.program(console: :snes)).key_on, :<=, SNES::EffectWakeCost::KEY_ON_CYCLES
   end
 
   # The whole wake at the bound's edge: eleven one-note effects asked at once fit a frame, and twelve
@@ -135,7 +170,49 @@ class TestSNESSoundProgramCost < Minitest::Test
     refute SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the console's player"
   end
 
+  # Forty effects, twenty of no group and twenty in five groups (test_snes_effect_asks.rb), every one
+  # asked in one pass and each group's pending one cut off: deciding five words of asks and five
+  # cuts at one mark takes the key-on past its budget, so the game stays on the console's player.
+  def test_a_game_whose_asks_take_the_key_on_past_its_budget_stays_on_the_console_player
+    grouped = (0...20).to_h { |n| [:"g#{n}", one(:E5, group: :"grp#{n % 5}", priority: 1 + (n / 5), length: 12)] }
+    forty = (0...20).to_h { |n| [:"e#{n}", one(:C5)] }.merge(grouped)
+    program = asking(forty, forty.keys.grep(/\Ae/) + grouped.keys + grouped.keys.reverse, every: 6).program(console: :snes)
+
+    assert_operator SNES::EffectWakeCost.of(program).key_on, :>, SNES::EffectWakeCost::KEY_ON_CYCLES
+    refute SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the console's player"
+  end
+
   private
+
+  # The shapes the key-on's sum is dearest for, each [a maker of +count+ effects, whether the song
+  # has a second square, how often they are asked in passes]: each effect its own group's, one
+  # note at its start, or at its third frame, so its first step is empty; and the same of no group;
+  # asked again while each sounds, so each ask cuts its group's pending one off; four parts, a
+  # note on each; and one part with a second note later.
+  def edge_shapes
+    {
+      "each its own group's, a note" => [->(count) { grouped(count, 0) }, true, 80],
+      "each its own group's, a note at frame 3" => [->(count) { grouped(count, 3) }, true, 80],
+      "of no group, a note at frame 3" => [->(count) { (0...count).to_h { |n| [:"e#{n}", Score.new(tempo: 150, parts: [note_at(3)])] } }, true, 80],
+      "each its own group's, cut off as it is asked again" => [->(count) { (0...count).to_h { |n| [:"g#{n}", one(:E5, group: :"grp#{n}", priority: 1, length: 30)] } }, true, 12],
+      "of four parts, a note on each" => [->(count) { staggered(count, [nil, nil, :sine, :noise], again: false) }, true, 80],
+      "of one part, a note and another later" => [->(count) { staggered(count, [nil]) }, true, 80]
+    }
+  end
+
+  # +count+ effects, each its own group's, a note at frame +at+.
+  def grouped(count, at) = (0...count).to_h { |n| [:"g#{n}", Score.new(tempo: 150, group: :"grp#{n}", priority: 1, parts: [note_at(at)])] }
+
+  def note_at(at) = Score::Part.new(notes: [Score::Note.new(at: at, key: :C4)])
+
+  # The most effects the bound admits, of +make+'s shape, and that it refuses one more.
+  def edge_of(make, second, every)
+    fits = ->(count) { SNES::EffectWakeCost.of(game_over_two_squares(make.call(count), every: every, second: second).program(console: :snes)).fits? }
+    edge = (1..24).take_while { |count| fits.call(count) }.last
+    refute_nil edge, "one effect fits"
+    refute fits.call(edge + 1), "one more than #{edge} does not fit"
+    edge
+  end
 
   # +count+ effects of a part of each of +kinds+ (nil for a square), each a note at its start and,
   # where +again+, another a frame or two after the one before's.
