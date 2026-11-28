@@ -398,8 +398,8 @@ module VBlank
             # first step leaves (+started+, CompactSongs#started_at); and how each song's parts stand
             # as it starts (+openings+, CompactSongs#openings_at). +alone+, +swells+ and +drum_swells+
             # are CompactSongs#changes_alone?, where the swell table is (#swells_at) and #drum_swells?.
-            SongsAt =Data.define(:rows, :levels, :effects, :scripts, :first_voices, :started, :wobbles, :shapes, :openings, :fades, :slides,
-                                 :alone, :swells, :drum_swells) do
+            SongsAt = Data.define(:rows, :levels, :effects, :scripts, :first_voices, :started, :wobbles, :shapes, :openings, :fades, :slides,
+                                  :alone, :swells, :drum_swells) do
               def initialize(rows:, levels:, effects:, scripts:, first_voices:, started:, wobbles:, shapes:, openings:, fades: false,
                              slides: nil, alone: false, swells: nil, drum_swells: false) = super
             end

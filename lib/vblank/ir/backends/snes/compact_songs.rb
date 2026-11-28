@@ -150,13 +150,19 @@ module VBlank
           # [raised, lowered] where it moves, +duty+ a square note's shape as said, and +fade+ its fade
           # as said (### Fades, below), +slide+ its slide as said and +steps+ the frames the slide
           # moves it on, where it moves (### Slides, below). The row carries what it said of them.
+          # What a pitch table row holds, in order (EventSound#row); CompactSongs.row_field reads one.
+          ROW_FIELDS = %i[pitch source frequency vibrato wobble duty fade slide steps].freeze
+
+          # The field +name+ (one of ROW_FIELDS) of a pitch table +row+, nil where the row stops short.
+          def self.row_field(row, name) = row[ROW_FIELDS.index(name)]
+
           EventSound = Data.define(:pitch, :source, :level, :sides, :frequency, :envelope, :vibrato, :wobble, :duty, :fade, :slide,
                                    :steps) do
             def initialize(pitch:, source:, level:, sides: nil, frequency: nil, envelope: nil, vibrato: nil, wobble: nil, duty: nil,
                            fade: nil, slide: nil, steps: nil) = super
 
             def row
-              said = [pitch, source, frequency, vibrato, wobble, duty, fade, slide, steps]
+              said = to_h.values_at(*ROW_FIELDS)
               said.pop while said.size > 3 && said.last.nil?
               said
             end
@@ -595,7 +601,8 @@ module VBlank
           # The step a pitch table +row+'s note swells at as the music volume holds it: its fade's,
           # where it swells by itself and does not slide; nought for any other.
           def self.held_swell_step(row)
-            fade, slide = row[6], row[7]
+            fade = row_field(row, :fade)
+            slide = row_field(row, :slide)
             fade&.swells_by_itself? && !VBlank::Audio::PitchSlide.moves?(slide) ? fade.step : 0
           end
 
