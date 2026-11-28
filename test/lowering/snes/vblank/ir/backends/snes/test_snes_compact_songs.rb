@@ -6,7 +6,7 @@ require "test_helper"
 # few bytes a note, sent into the sound unit's memory beside the recordings, since the SPC700 cannot
 # read the cartridge (fullsnes, "SNES APU Memory"). The format is the lowering's contract with that
 # program, so its bytes are held here; a game whose sounds do not fit the sound memory with its
-# songs is refused at build time, naming the sizes.
+# songs plays them from the console's own player instead.
 class TestSNESCompactSongs < Minitest::Test
   SNES = VBlank::IR::Backends::SNES
   COMPACT = SNES::CompactSongs
@@ -79,22 +79,40 @@ class TestSNESCompactSongs < Minitest::Test
     assert_equal [0, COMPACT::VOLUME, 96, 0, COMPACT::LONG_WAIT, 0xE0], stream
   end
 
-  # A game whose songs, beside the sound program and the recordings, are more than the sound memory
-  # holds is refused, with each size named: seventeen thousand notes, each at a volume other than the
-  # one before, four bytes each.
-  def test_a_game_whose_songs_do_not_fit_is_refused_naming_the_sizes
-    big = VBlank.game("BIG", consoles: %i[gba snes]) do
-      enable_sound
-      song :big do
-        tempo 900 # a sixteenth a frame
-        voice(:lead) { 17_000.times { |i| note(:A4, :sixteenth, volume: i.even? ? 12 : 11) } }
-      end
-      game_loop { play_song :big }
+  # A game whose songs do not fit in the sound memory beside the sound program plays them from the
+  # console's own player, which keeps them in the cartridge, and one a hundred notes shorter that
+  # fits stays on the program: notes each at a volume other than the one before, four bytes each,
+  # about 61,400 bytes of songs beside the program and its waves.
+  def test_a_game_whose_songs_do_not_fit_beside_the_sound_program_plays_on_the_console_player
+    near = SNES.new.build(notes_game(15_300).program(console: :snes)).built
+    over = SNES.new.build(notes_game(15_400).program(console: :snes)).built
+
+    assert near.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "fifteen thousand three hundred notes on the sound program"
+    refute over.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "fifteen thousand four hundred on the console's player"
+  end
+
+  # Songs that do not fit beside the sound program and the recordings are refused there with each
+  # size named (Runtime::Sound#image), which SNES#build takes as the cue to play them from the
+  # console's own player: seventeen thousand notes.
+  def test_songs_that_do_not_fit_beside_the_sound_program_are_refused_naming_the_sizes
+    error = assert_raises(SNES::Runtime::Sound::TooBig) do
+      SNES::Runtime::Sound.image([], songs: COMPACT.of(notes_game(17_000).program(console: :snes)))
     end
-    error = assert_raises(SNES::LoweringError) { SNES.new.build(big.program(console: :snes)) }
 
     assert_match(/sound does not fit in the Super Nintendo's sound memory/, error.message)
     assert_match(/The songs use 680\d\d bytes/, error.message)
     assert_match(/room for 64192 bytes/, error.message)
+  end
+
+  # A game of +count+ notes of a song, each at a volume other than the one before.
+  private def notes_game(count)
+    VBlank.game("BIG", consoles: %i[gba snes]) do
+      enable_sound
+      song :big do
+        tempo 900 # a sixteenth a frame
+        voice(:lead) { count.times { |i| note(:A4, :sixteenth, volume: i.even? ? 12 : 11) } }
+      end
+      game_loop { play_song :big }
+    end
   end
 end

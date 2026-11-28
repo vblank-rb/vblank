@@ -123,17 +123,17 @@ module VBlank
         GameRoutine = Data.define(:addresses, :routine)
 
         # The settings of one try (#build, BuildTries), each the Lowering's setting of the same name
-        # (Art says what each does), +far_tables+ Memory's, and +notes_apart+ the runtime's
-        # (Runtime#reserve). +one_sprite_tile_set+ and +shared_pose_tiles+ are each false, true, or
+        # (Art says what each does), +far_tables+ Memory's, +notes_apart+ the runtime's
+        # (Runtime#reserve), and +console_player+ the runtime's and the Lowering's both (Runtime::Carries.of). +one_sprite_tile_set+ and +shared_pose_tiles+ are each false, true, or
         # :failed for a game that tried it and did not fit, which is not tried again.
         Tried = Data.define(:sprite_squares, :screen_colors, :sprite_colors, :sprite_tiles, :background_tiles,
                             :lean_square_scenes, :small_sprite_scenes, :one_sprite_tile_set, :scene_recordings,
-                            :shared_held_lists, :far_tables, :shared_pose_tiles, :notes_apart) do
+                            :shared_held_lists, :far_tables, :shared_pose_tiles, :notes_apart, :console_player) do
           # Everything the simple way: a game that fits so builds the bytes it always has.
           def self.first = new(sprite_squares: true, screen_colors: false, sprite_colors: false, sprite_tiles: false,
                                background_tiles: false, lean_square_scenes: {}, small_sprite_scenes: [],
                                one_sprite_tile_set: false, scene_recordings: false, shared_held_lists: false,
-                               far_tables: false, shared_pose_tiles: false, notes_apart: false)
+                               far_tables: false, shared_pose_tiles: false, notes_apart: false, console_player: false)
         end
 
         # A try that fit: the cartridge, the settings and lowering it was made with, what the
@@ -201,7 +201,10 @@ module VBlank
         #
         # A game whose recordings all together do not fit the sound unit's memory, some of them
         # played by one scene alone, is built again with each scene sending its own across as it
-        # takes over (+scene_recordings+, Runtime::Sound, "Each scene's recordings").
+        # takes over (+scene_recordings+, Runtime::Sound, "Each scene's recordings"). A game whose
+        # songs play from the sound unit's own program (Lowering::Sound.sound_program?), and do not fit
+        # in its memory beside that program, is built again on the console's own player
+        # (+console_player+), which keeps its songs in the cartridge.
         #
         # A game whose runtime and variables do not fit the first 8K of work RAM, even with the
         # variables it names least past it (Lowering#place_variables), is built again with the
@@ -258,7 +261,8 @@ module VBlank
           board = board_for(program)
           memory = Memory.new(far_tables: settings.far_tables)
           carries = cache.facts.carries(board, screen_colors: settings.screen_colors, sprite_colors: settings.sprite_colors,
-                                               sprite_tiles: settings.sprite_tiles, background_tiles: settings.background_tiles)
+                                               sprite_tiles: settings.sprite_tiles, background_tiles: settings.background_tiles,
+                                               console_player: settings.console_player)
           Runtime.reserve(memory, carries, notes_apart: settings.notes_apart)
           Runtime::Frame.reserve_last_pass(memory) if cache.plan.keeps_last_pass_number?
           memory.keep_scratch_room(Runtime.scratch_bytes(carries, fractions: Lowering.fractions_named?(program)))
@@ -271,7 +275,8 @@ module VBlank
                                                       one_sprite_tile_set: settings.one_sprite_tile_set == true,
                                                       chip: carries.chip?, scene_recordings: settings.scene_recordings,
                                                       shared_held_lists: settings.shared_held_lists,
-                                                      shared_pose_tiles: settings.shared_pose_tiles == true, cache: cache)
+                                                      shared_pose_tiles: settings.shared_pose_tiles == true,
+                                                      console_player: settings.console_player, cache: cache)
           begin
             game = lowering.sections + lowering.art_sections
           rescue LoweringError => e
@@ -328,6 +333,8 @@ module VBlank
           when Memory::NearFull then settings.with(far_tables: true) unless settings.far_tables
           when Runtime::Music::NotesApartUnheld then settings.with(notes_apart: true) unless settings.notes_apart
           when Runtime::Sound::TooBig
+            return settings.with(console_player: true) if lowering.sound_program?
+
             settings.with(scene_recordings: true) unless settings.scene_recordings || !lowering.recordings_of_one_scene?
           when Art::TooManyHeldBackgroundLists then settings.with(shared_held_lists: true)
           when Art::ScreenSpritesFull

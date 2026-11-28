@@ -288,7 +288,8 @@ module VBlank
             # +songs+ (CompactSongs) for a game whose songs play from the sound unit's own program
             # (Lowering::Sound.sound_program?, SoundProgram): they go in after the recordings, and the
             # program is made a second time knowing where. A game whose sounds do not fit with them,
-            # below that program's log (SoundProgram::LOG_AT), is refused.
+            # below that program's log (SoundProgram::LOG_AT), is refused, and SNES#build builds it again
+            # with its songs on the console's own player.
             def image(waves, recordings: [], scenes: nil, whole_notes: false, chip_envelopes: false, sides: false, strikes: false,
                       songs: nil)
               first_own = (Samples::FIRST_WAVE + waves.size + recordings.size - scenes.sum(&:count) if scenes)

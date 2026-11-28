@@ -662,11 +662,14 @@ module VBlank
 
             def emit_stop_music(_node) = runtime_call(sound_program? ? "rt_spc_stop" : "rt_music_stop", [])
 
-            # Whether this game's songs play on the sound unit (Sound.sound_program?).
+            # Whether this game's songs play on the sound unit (Sound.sound_program?). Public for SNES#build,
+            # which builds a game whose songs do not fit there again on the console's own player.
             def sound_program?
-              @sound_program = Sound.sound_program?(@program, chip: @chip) if @sound_program.nil?
+              @sound_program = !@console_player && Sound.sound_program?(@program, chip: @chip) if @sound_program.nil?
               @sound_program
             end
+            public :sound_program?
+
             def emit_hold_music(node)
               return runtime_call(node.held ? "rt_spc_hold" : "rt_spc_release", []) if sound_program?
 

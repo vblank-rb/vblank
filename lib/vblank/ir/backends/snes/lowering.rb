@@ -283,9 +283,10 @@ module VBlank
           def initialize(program, memory:, sprite_squares: true, screen_colors: false, sprite_colors: false, sprite_tiles: false,
                          background_tiles: false, lean_square_scenes: {}, small_sprite_scenes: [], one_sprite_tile_set: false,
                          chip: false, scene_recordings: false, shared_held_lists: false, shared_pose_tiles: false,
-                         cache: BuildCache.for(SNES, program))
+                         console_player: false, cache: BuildCache.for(SNES, program))
             @program = program
             @chip = chip
+            @console_player = console_player
             @shared_pose_tiles = shared_pose_tiles
             @shared_held_lists = shared_held_lists
             @scene_recordings = scene_recordings
