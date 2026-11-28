@@ -199,7 +199,7 @@ module VBlank
         walked = counted_walk(node, node.name, receiver, arguments)
         refuse_not_built!(node, "A block given to `#{node.name}`") unless walked
 
-        known_or_counted(node, block, *walked)
+        known_or_counted(node, block, walked)
         receiver
       end
 
@@ -245,8 +245,11 @@ module VBlank
         @loops.delete(frame)
       end
 
-      # What a counted walk of +receiver+ by +name+ goes over: its first value, its step, its
-      # count, and how each round's values are made from the round's value, or nil where it is none.
+      # What a counted walk goes round: +count+ rounds, a number or a played one, and +values+,
+      # which makes a round's block values from the round's number.
+      Rounds = Data.define(:count, :values)
+
+      # What a counted walk of +receiver+ by +name+ goes round (Rounds), or nil where it is none.
       def counted_walk(node, name, receiver, arguments)
         return played_range_walk(node, receiver) if receiver.is_a?(Walk::PlayedRange) && name == :each
         return nil if receiver.is_a?(DSL::Value) && receiver.fraction?
@@ -255,14 +258,15 @@ module VBlank
         return nil unless kind && COUNTED[kind].include?(name)
 
         case [kind.name.to_sym, name]
-        in [:Integer, :times] then [0, 1, receiver, ->(at, _) { [at] }]
+        in [:Integer, :times] then Rounds.new(count: receiver, values: ->(at) { [at] })
         in [:Integer, :upto] then span(node, receiver, arguments.first, 1)
         in [:Integer, :downto] then span(node, receiver, arguments.first, -1)
         in [:Integer, :step] then span(node, receiver, arguments[0], arguments[1] || 1)
         in [:Range, :step] then range_span(node, receiver, arguments.first)
         in [:Range, _] then range_span(node, receiver, 1, with_index: name == :each_with_index)
-        in [:Array, :each] then [0, 1, receiver.size, ->(at, _) { [receiver.fetch(known_index(node, at))] }]
-        in [:Array, :each_with_index] then [0, 1, receiver.size, ->(at, _) { [receiver.fetch(known_index(node, at)), at] }]
+        in [:Array, :each] then Rounds.new(count: receiver.size, values: ->(at) { [receiver.fetch(known_index(node, at))] })
+        in [:Array, :each_with_index]
+          Rounds.new(count: receiver.size, values: ->(at) { [receiver.fetch(known_index(node, at)), at] })
         end
       end
 
@@ -280,7 +284,7 @@ module VBlank
         refuse_not_built!(node, "A step of a fraction") unless by.is_a?(Integer) && !(from.is_a?(Float) || to.is_a?(Float))
         unless played?(from) || played?(to)
           count = by.positive? ? ((to - from).div(by) + 1) : ((from - to).div(-by) + 1)
-          return [from, by, [count, 0].max, ->(at, _) { [from + (at * by)] }]
+          return Rounds.new(count: [count, 0].max, values: ->(at) { [from + (at * by)] })
         end
 
         span_played(node, from, to, by)
@@ -292,16 +296,16 @@ module VBlank
         reach = by.positive? ? apply(node, to, :-, [start], {}) : apply(node, start, :-, [to], {})
         # The compiler's own sum, so floor division whatever the game set for its `/`.
         count = apply(node, apply(node, reach, :div, [by.abs], {}), :+, [1], {})
-        [start, by, count, ->(at, _) { [apply(node, start, :+, [apply(node, at, :*, [by], {})], {})] }]
+        Rounds.new(count: count, values: ->(at) { [apply(node, start, :+, [apply(node, at, :*, [by], {})], {})] })
       end
 
       def range_span(node, range, by, with_index: false)
         refuse_not_built!(node, "A walk of a Range with no end") if range.end.nil? || range.begin.nil?
         to = range.exclude_end? ? range.end - by : range.end
-        from, step, count, values = span(node, range.begin, to, by)
-        return [from, step, count, values] unless with_index
+        rounds = span(node, range.begin, to, by)
+        return rounds unless with_index
 
-        [from, step, count, ->(at, given) { [*values.call(at, given), at] }]
+        rounds.with(values: ->(at) { [*rounds.values.call(at), at] })
       end
 
       def played_range_walk(node, range)
@@ -309,51 +313,60 @@ module VBlank
         span(node, range.low, to, 1)
       end
 
-      # Goes round +count+ times: written out where the count is known and small, as a loop the
-      # game runs otherwise. +values+ makes a round's block values from the round's number.
-      def known_or_counted(node, block, _from, _by, count, values)
-        played = -> { counted_loop(node, block, count, values) }
+      # The values a round of +rounds+ hands +block+ on round +at+: none where the block takes
+      # none, so a round's value nothing reads is never worked out.
+      def round_values(block, rounds, at) = parameter_names(block).empty? ? [] : rounds.values.call(at)
+
+      # Goes round +rounds+ (Rounds): written out where the count is known and small, as a loop
+      # the game runs otherwise.
+      def known_or_counted(node, block, rounds)
+        count = rounds.count
+        played = -> { counted_loop(node, block, rounds) }
         return played.call if played?(count) || count > MOST_ROUNDS_WRITTEN_OUT
 
         known_loop(played) do |round|
           count.times do |at|
-            given = values.call(at, nil)
+            given = round_values(block, rounds, at)
             break if round.call { in_scope(block_locals(block, given)) { block.body && statement(block.body) } } == :break
           end
         end
       end
 
-      # A loop the game runs +count+ times, each round's values made from its number.
-      def counted_loop(node, block, count, values)
+      # A loop the game runs, each round's values made from its number.
+      def counted_loop(node, block, rounds)
         promote_written!(node, block)
-        @builder.repeat(count) do |at|
-          in_played_loop { in_scope(block_locals(block, values.call(at, nil))) { block.body && statement(block.body) } }
+        @builder.repeat(rounds.count) do |at|
+          in_played_loop { in_scope(block_locals(block, round_values(block, rounds, at))) { block.body && statement(block.body) } }
         end
         nil
       end
 
       # `for i in collection`: a counted walk whose value goes into a local of the scope it is in.
+      # Where the game's loop goes round no times, a local it made, its index too, is Ruby's nil
+      # after it.
       def for_loop(node)
         target = node.index
         refuse_not_built!(node, "`for` over more than one name") unless target.is_a?(Prism::LocalVariableTargetNode)
         collection = value(node.collection)
-        walked = counted_walk(node, :each, collection, [])
-        refuse_not_built!(node, "`for` over #{collection.class}") unless walked
+        rounds = counted_walk(node, :each, collection, [])
+        refuse_not_built!(node, "`for` over #{collection.class}") unless rounds
 
-        _from, _by, count, values = walked
         body = lambda do |at|
-          write_local(node, target.name, target.depth, values.call(at, nil).first)
+          write_local(node, target.name, target.depth, rounds.values.call(at).first)
           node.statements && statement(node.statements)
         end
         played = lambda do
           promote_written!(node, node)
-          @builder.repeat(count) { |at| in_played_loop { body.call(at) } }
+          scope = @scopes.last
+          before = scope.keys
+          @builder.repeat(rounds.count) { |at| in_played_loop { body.call(at) } }
+          unset_made_since(scope, before) if played?(rounds.count)
           nil
         end
-        return played.call if played?(count) || count > MOST_ROUNDS_WRITTEN_OUT
+        return played.call if played?(rounds.count) || rounds.count > MOST_ROUNDS_WRITTEN_OUT
 
         known_loop(played) do |round|
-          count.times { |at| break if round.call { body.call(at) } == :break }
+          rounds.count.times { |at| break if round.call { body.call(at) } == :break }
         end
       end
     end

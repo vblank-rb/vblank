@@ -350,6 +350,39 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
+  def test_upto_a_played_end_with_a_block_that_takes_no_name
+    agrees("1.upto(k) { m += 1 }, k 3", reads: %i[m], passes: 2, on: COMPILER) do
+      k = 3
+      m = 0
+      game_loop do
+        k += 0
+        1.upto(k) { m += 1 }
+      end
+    end
+    agrees("1.upto(k) { |i| m += i }, k -3", reads: %i[m], passes: 2, on: COMPILER) do
+      k = -3
+      m = 0
+      game_loop do
+        k += 0
+        1.upto(k) { |i| m += i }
+      end
+    end
+  end
+
+  def test_a_for_index_after_a_played_loop_of_no_rounds_is_refused_for_now
+    refused("for i in 0...n, i read after", /only some of the paths/, on: :compiled) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 0
+        for i in 0...n # rubocop:disable Style/For -- the spelling under test
+          m += 1
+        end
+        m += i.nil? ? 100 : 1
+      end
+    end
+  end
+
   # --- division ---
 
   def test_division_rounds_down_as_ruby_does
