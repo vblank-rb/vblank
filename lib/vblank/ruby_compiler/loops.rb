@@ -94,12 +94,21 @@ module VBlank
 
       # Runs +body+ inside a loop the game runs. A round ends at a stop in it.
       def in_played_loop
+        in_played_loop_frame do
+          yield
+        rescue Stopped
+          nil
+        end
+      end
+
+      # Runs +body+ with a loop the game runs open, as in_played_loop does, but a stop in it ends
+      # the path around the loop too: for a loop's test, which is worked out on every round, so
+      # what it reads must be taken as a round would take it.
+      def in_played_loop_frame
         frame = Frame.new(played: true, depth: @played_depth)
         @loops.push(frame)
         @played_depth += 1
         yield
-      rescue Stopped
-        nil
       ensure
         @played_depth -= 1
         leave_loop(frame)
@@ -135,15 +144,20 @@ module VBlank
         promote_written!(node, node)
         scope = @scopes.last
         before = scope.keys
-        mark = @builder.statement_mark
-        test = truth(value(node.predicate))
-        statements = @builder.take_statements_since(mark)
-        stop = played_stop(test, stops_when)
-        stop.open_repeat(MOST_PASSES, test_statements: statements)
-        begin
-          in_played_loop { node.statements && statement(node.statements) }
-        ensure
-          @builder.close_repeat
+        in_played_loop_frame do
+          mark = @builder.statement_mark
+          test = truth(value(node.predicate))
+          statements = @builder.take_statements_since(mark)
+          played_stop(test, stops_when).open_repeat(MOST_PASSES, test_statements: statements)
+          begin
+            begin
+              node.statements && statement(node.statements)
+            rescue Stopped
+              nil
+            end
+          ensure
+            @builder.close_repeat
+          end
         end
         unset_made_since(scope, before)
         nil

@@ -174,6 +174,100 @@ class TestOrder < Minitest::Test
     end
   end
 
+  # The test of a loop the game runs is worked out on every round, so an Array made before the
+  # loop holds what its items were then, whatever the body writes after.
+  def test_an_array_read_in_a_while_test_holds_its_items_as_made
+    agrees("while arr.max + i < 5", reads: %i[m a], passes: 2, on: COMPILER) do
+      a = 0
+      k = 0
+      m = 0
+      game_loop do
+        k += 0
+        a = k
+        arr = [a, -100]
+        i = 0
+        while arr.max + i < 5
+          a += 1
+          i += 1
+        end
+        m = i
+      end
+    end
+  end
+
+  def test_an_array_read_in_an_until_test_holds_its_items_as_made
+    agrees("until arr.max + i >= 5", reads: %i[m a], passes: 2, on: COMPILER) do
+      a = 0
+      k = 0
+      m = 0
+      game_loop do
+        k += 0
+        a = k
+        arr = [a, -100]
+        i = 0
+        until arr.max + i >= 5
+          a += 1
+          i += 1
+        end
+        m = i
+      end
+    end
+  end
+
+  def test_an_array_read_in_a_loop_break_test_holds_its_items_as_made
+    agrees("loop { break if arr.max + i >= 5 }", reads: %i[m a], passes: 2, on: COMPILER) do
+      a = 0
+      k = 0
+      m = 0
+      game_loop do
+        k += 0
+        a = k
+        arr = [a, -100]
+        i = 0
+        loop do
+          break if arr.max + i >= 5
+
+          a += 1
+          i += 1
+        end
+        m = i
+      end
+    end
+  end
+
+  def test_an_array_read_in_a_while_test_and_its_body
+    agrees("while arr.max + i < 5 ... n += arr.max", reads: %i[m n a], passes: 2, on: COMPILER) do
+      a = 0
+      k = 0
+      m = 0
+      n = 0
+      game_loop do
+        k += 0
+        a = k
+        arr = [a, -100]
+        i = 0
+        while arr.max + i < 5
+          a += 1
+          n += arr.max
+          i += 1
+        end
+        m = i
+      end
+    end
+  end
+
+  def test_an_assignment_in_a_while_test_reads_the_place_each_round
+    agrees("while (j += 1) < 4", reads: %i[m j], passes: 2, on: COMPILER) do
+      j = 0
+      m = 0
+      game_loop do
+        j = 0 if j > 10
+        m = 0
+        m += j while (j += 1) < 4
+      end
+    end
+  end
+
   def test_no_copy_where_nothing_writes_before_the_use
     program = built_program(:compiled) do
       x = 0
