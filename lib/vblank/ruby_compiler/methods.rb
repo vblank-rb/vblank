@@ -265,8 +265,11 @@ module VBlank
 
       # `point.x += 1` and its relatives: the receiver, the reader, the right side, the operator,
       # then the writer, as Ruby runs them.
+      # `point&.x += 1` on nil is nil, and nothing on its right side is worked out.
       def change_by_call(node)
         receiver = taken(value(node.receiver))
+        return nil if node.safe_navigation? && receiver.nil?
+
         now = taken(apply(node, settled(receiver, node), node.read_name, [], {}))
         given = value(node.value)
         sum = apply(node, settled(now, node), node.binary_operator, [given], {})
