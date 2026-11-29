@@ -225,6 +225,27 @@ class TestSNESRecordedSongs < Minitest::Test
     end
   end
 
+  # A recorded voice told a wrong volume, pitch, envelope byte or key-off fails the checked run, which the
+  # sound log would not show: here each register of the pluck's voice in turn reads a bit wrong.
+  def test_a_recorded_voice_told_a_wrong_register_fails_the_checked_run
+    program = same_part_twice(nil, nil).program(console: :snes)
+    voice = SNES::DSPWrites::RECORDING_VOICES.first
+    dsp = SNES::DSPWrites
+    registers = [dsp::VOLUME_LEFT, dsp::VOLUME_RIGHT, dsp::PITCH_LOW, dsp::PITCH_HIGH, dsp::ADSR1, dsp::ADSR2, dsp::GAIN]
+    flips = registers.to_h { |register| [(voice << 4) | register, 1] }.merge(dsp::KEY_OFF => 1 << voice)
+    flips.each do |address, bit|
+      misread = Class.new(SNES::CheckedRun) do
+        define_method(:dsp_registers_after_pass) do |pass|
+          super(pass)&.dup&.tap { |read| read.setbyte(address, read.getbyte(address) ^ bit) }
+        end
+      end
+      error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+        SNES::EffectWakeCost.passing_over { misread.new.run(program, frames: 10) }
+      end
+      assert_match(/the wake ending pass \d+: :pluck on voice #{voice}: /, error.message)
+    end
+  end
+
   # What GAIN the voice of each of #same_part_twice's effects holds, in the frames its note falls away.
   private def fading_gains(program)
     gains = [[], []]

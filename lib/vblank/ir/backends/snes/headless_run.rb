@@ -236,6 +236,8 @@ module VBlank
             @audio_handed = 0
             @dsp_reads = []
             @listed_key_ons_each_read = []
+            @dsp_by_wake = {}
+            @wakes_by_pass = {}
             @apu_ram = nil
             @sounding = nil
             @drops = nil
@@ -354,7 +356,8 @@ module VBlank
             if sound_program? && frame != :end
               logged = console_logged(logged_by_pass(frame))
               read_sound_entries(logged)
-              @sounds = merged_count(logged, marks_total(marks_by_pass(frame)))
+              @wakes_by_pass[frame] = marks_total(marks_by_pass(frame))
+              @sounds = merged_count(logged, @wakes_by_pass[frame])
               @last_pass_read = frame
             elsif sound_program? && @last_pass_read
               @sounds = sounds_at_end
@@ -421,9 +424,15 @@ module VBlank
               @unfinished_wakes += 1
             else
               @dsp_reads << [count, @core.dsp_registers]
+              @dsp_by_wake[done] = @dsp_reads.last.last
             end
             count
           end
+
+          # The S-DSP's registers as the sound program left them at the wake at the blank ending pass
+          # +pass+, in a game on it: nil where the game was not found waiting between that wake and the
+          # next, as in a pass that takes several frames.
+          def dsp_registers_after_pass(pass) = @dsp_by_wake[@wakes_by_pass[pass]]
 
           # How many passes ended with the sound program part way through a wake (#read_sounds_of_program).
           attr_reader :unfinished_wakes
