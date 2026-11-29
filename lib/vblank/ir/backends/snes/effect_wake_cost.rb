@@ -177,8 +177,8 @@ module VBlank
           # are one for each lane, the songs' and the effects', as far as the mixer goes
           # (CompactSongs::places_for).
           LANES_SHARED = 53          # The effects' turns begun and ended, and the song's lanes called among them
-          LANE_SHARED = 5            # Each of the song's lanes there, its number kept for the log (one instruction, counted)
-          EVENT_SHARED = 4           # Each event of an effect's step there, looked at for a recorded part's (one instruction, counted)
+          LANE_SHARED = 5            # Each of the song's lanes there, its number kept for the log
+          EVENT_SHARED = 4           # Each event of an effect's step there, looked at for a recorded part's
           LANE_PLACE_BELOW = 34      # A recorded note there, where the lanes are more than the places, each place looked through for a rank below
           LANE_BELOW_TAKEN = 7       # ...and the lowest of them taken
           LANE_EFFECT = 118          # Each effect with a recorded part, its turn taken and nothing to do
