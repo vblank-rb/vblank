@@ -751,7 +751,7 @@ module VBlank
           def compact_songs_played
             program = @rom.built.source_program
             @compact_songs_played ||= CompactSongs.of(program, waves: @rom.built.sound_voicing.waves,
-                                                               recorded: CompactSongs.recorded_read_back(program))
+                                                               recorded: CompactSongs.recorded_sounds_as_logged(program))
           end
 
           # The wave or noise voice's own entry for a note of +part+ (Reference::Player#log_wave_or_noise).
