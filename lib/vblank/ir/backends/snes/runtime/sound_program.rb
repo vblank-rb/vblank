@@ -1185,7 +1185,7 @@ module VBlank
               refuse_too_many_lanes!(songs)
               LanesAt.new(openings: songs.lane_openings_at(origin), orders: songs.walk_orders, recorded_at: songs.recorded_at(origin),
                           voices: Array.new(songs.places) { |place| songs.recording_voices[place] }, most: songs.most_lanes,
-                          effects: songs.effect_lanes, contended: songs.contended?, envelopes: songs.recording_envelopes, cuts: songs.effects_cut?,
+                          effects: songs.effect_lanes, contended: songs.contended?, envelopes: songs.recording_envelopes, cuts: songs.effects_cut_notes?,
                           glides: songs.glides?)
             end
 

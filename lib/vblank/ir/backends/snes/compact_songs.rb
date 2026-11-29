@@ -486,7 +486,7 @@ module VBlank
           def all_lanes = most_lanes + effect_lanes.sum(&:last)
 
           # Whether the sound effects' parts cut their own notes (IR::Tunes.effects_cut_notes?).
-          def effects_cut? = @songs.any?(&:cuts_own_notes)
+          def effects_cut_notes? = @songs.any?(&:cuts_own_notes)
 
           # The places the program keeps for the lanes: one for each lane, as far as the interpreter's
           # mixer goes (Console::Description#recordings_at_once).

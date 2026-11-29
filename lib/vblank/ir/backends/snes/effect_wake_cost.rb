@@ -196,6 +196,8 @@ module VBlank
           # kept, and each place's shape is stepped at the wake's end (SoundProgram's step_places).
           LANE_ENVELOPE = 104        # Each recorded note's envelope found, its shape begun and its first volume worked out
           LANE_PLACE_SHAPED = 19     # ...and each place looked through for a note falling away, the quietest
+          LANE_CUTS = 10             # Each recorded note, where the effects' parts cut their own notes (Audio::Score's +cuts_own_notes+), whose it is looked at
+          LANE_PLACE_OWNED = 26      # ...and an effect's, each place looked through for one of its part's, falling away or not
           LANE_EFFECT_SHAPED = 22    # Each place an effect's end gives back, its note's phase looked at
           RELEASE_PLACE_SHAPED = 13  # Each place a switch lets go of, the same
           STEP_PLACES = 12           # The places' shapes stepped, begun and ended
@@ -240,6 +242,7 @@ module VBlank
             @enveloped = enveloped
             @shaped = shaped
             @walked = walked
+            @cuts = shaped && songs.any?(&:cuts_own_notes)
             @glides = CompactSongs.recorded_parts_glide?(songs)
             plan = EffectPlan.new(songs, lists)
             effect_names = lists.flat_map(&:effects)
@@ -342,8 +345,11 @@ module VBlank
           # walk begun and its glide looked for.
           def lane_places_cycles
             (@places * (LANE_PLACE + (@contended ? LANE_PLACE_BELOW : 0) + (@shaped ? LANE_PLACE_SHAPED : 0))) +
-              (@enveloped ? LANE_ENVELOPE : 0) + (@walked ? LANE_WALKED : 0) + (@glides ? LANE_GLIDES : 0)
+              (@enveloped ? LANE_ENVELOPE : 0) + (@walked ? LANE_WALKED : 0) + (@glides ? LANE_GLIDES : 0) + (@cuts ? LANE_CUTS : 0)
           end
+
+          # An effect's recorded event, a note looking through the places.
+          def lane_event_cycles = LANE_EVENT + lane_places_cycles + (@cuts ? @places * LANE_PLACE_OWNED : 0)
 
           # The sound effects' turns in the lanes' frame (### Recorded parts), +lane_effects+ the
           # [EffectPlan::Effect, its song] pairs with a recorded part: each at its dearest step, or the
@@ -366,7 +372,7 @@ module VBlank
             recorded, voices = step.events.partition(&:nil?)
             return 0 if recorded.empty?
 
-            LANE_EFFECT_STEP + (voices.size * LANE_EVENT_PASSED) + (recorded.size * (LANE_EVENT + lane_places_cycles))
+            LANE_EFFECT_STEP + (voices.size * LANE_EVENT_PASSED) + (recorded.size * lane_event_cycles)
           end
 
           # What the walk adds for +lane_effects+: each one's dearest step with a recorded event played
