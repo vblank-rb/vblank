@@ -160,7 +160,8 @@ end
 # plain Ruby and as the game on the compiler, for a few passes, and compared name for name
 # (RubyAnswers#agrees). A program is numbers, a fraction, a flag and a Symbol state, the locals of
 # the pass, `if`, `unless`, `case`, the ternary, counted and tested loops with `break` and `next`,
-# whose tests read the pass's Array and write numbers, method calls on a part and on a Struct
+# whose tests read the pass's Array and write numbers, jumps and writes on the right of `&&`, `||`,
+# `and` and `or`, method calls on a part and on a Struct
 # (one Struct held by two names and by a part, and written by a method inside an expression that
 # read it first), `clamp`, `max` and `min`, compound assignments inside expressions, and `once`
 # and make-once `||=`, in the game block and in the part's methods, whose blocks read and write the
@@ -201,7 +202,7 @@ class TestGeneratedPrograms < Minitest::Test
 
   # The rooms of the classes the programs keep and make in loops: a loop goes round up to eight
   # times, and a line may make one on every round.
-  ROOMS = { GeneratedKept => 64, GeneratedTally => 64, GeneratedCell => 64, GeneratedBox => 64 }.freeze
+  ROOMS = { GeneratedKept => 64, GeneratedTally => 64, GeneratedCell => 64, GeneratedBox => 64, GeneratedNear => 64 }.freeze
 
   def test_generated_programs_answer_as_ruby_does
     seed = Integer(ENV.fetch("GENERATED_SEED", Random.new_seed % 1_000_000))
@@ -346,7 +347,7 @@ class TestGeneratedPrograms < Minitest::Test
     # A statement, +depth+ deep in tests and loops; +loops+ are the loops open around it, each
     # [:while or :block, its counter or block name].
     def statement(depth, loops)
-      kinds = %i[assign assign assign change flag state fraction call field swap once made made]
+      kinds = %i[assign assign assign joined change flag state fraction call field swap once made made]
       # The Array is made again only ahead of the pass's first test or loop: one changed under
       # a test the game makes is the collections' work, not built yet.
       kinds += %i[array array_loop] if @array_remade
@@ -365,6 +366,7 @@ class TestGeneratedPrograms < Minitest::Test
       when :array_loop
         line("arr = [#{pick(WHOLE)}, #{atom(loops, arrays: false)}]")
         while_loop(depth, loops, reading: true)
+      when :joined then joined(loops)
       when :change then change(loops)
       when :swap then line("#{pick(WHOLE)}, #{pick(%w[pt.x pt.y])}, #{pick(WHOLE)} = #{whole(1, loops)}, #{whole(1, loops)}, #{atom(loops)}")
       when :flag then line("flag = #{pick(["!flag", condition(1, loops), 'true', 'false'])}")
@@ -622,7 +624,21 @@ class TestGeneratedPrograms < Minitest::Test
     end
 
     def jump(loops)
-      line("#{pick(%w[break next])} if #{condition(1, loops)}")
+      word = pick(%w[break next])
+      test = condition(1, loops)
+      line(pick(["#{word} if #{test}", "#{test} && #{word}", "#{test} and #{word}", "(#{test}) || #{word}", "(#{test}) or #{word}",
+                 "if #{condition(1, loops)} && (#{test}) && #{word} then #{pick(WHOLE)} += 1 end"]))
+    end
+
+    # A local the walk knows, written on the right of `&&` or `||`, whose other side leaves it alone.
+    def joined(loops)
+      at = (@joined = (@joined || 0) + 1)
+      wrote = "(jn#{at} = #{rand(1..9)}) #{pick(%w[> < ==])} #{rand(1..9)}"
+      line("jn#{at} = #{rand(1..9)}")
+      line(pick(["#{pick(WHOLE)} += 1 if #{condition(1, loops)} #{pick(%w[&& ||])} #{wrote}",
+                 "#{condition(1, loops)} #{pick(%w[&& || and or])} jn#{at} = #{atom(loops)}",
+                 "#{condition(1, loops)} #{pick(%w[&& or])} #{pick(WHOLE)} += #{rand(1..3)}"]))
+      line("#{pick(WHOLE)} += jn#{at}")
     end
 
     # The names a loop open around the line gives it to read.

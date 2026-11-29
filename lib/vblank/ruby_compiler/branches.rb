@@ -381,23 +381,45 @@ module VBlank
 
       # +left+ and the test the block gives, walked from +written+, joined by `&&`, or by `||` where
       # +either+. Ruby works the right side out only where the left has not decided. A right side that
-      # does nothing but answer is asked on every pass, which nothing can tell; one that does something
-      # (checks a place in an Array, changes a number, stops the game) is taken back and walked again on
-      # its side of a branch the game takes, and the answer is kept.
+      # does nothing but answer is asked on every pass, which nothing can tell. One that does something
+      # is walked on its side of a branch the game takes, and the answer is kept: one that writes a local
+      # or a field, or jumps (#acts?), and one found to record something (a check of a place in an Array,
+      # a stop), which is taken back and walked again there.
       def joined_test(node, left, written, either:)
         return (left ? either || truth(yield) : either && truth(yield)) unless left.is_a?(DSL::Condition)
 
-        mark = @builder.undo_mark
-        saved = @scopes.map(&:dup)
-        begin
-          right = yield
-          return either ? either_test(left, right) : both_tests(left, right) unless @builder.recorded_since?(mark.statements)
-        rescue Stopped
-          nil # it stops the game, where the left side has not decided
+        unless acts?(written) || (made?(@self) && @self.building?)
+          mark = @builder.undo_mark
+          begin
+            right = yield
+            return either ? either_test(left, right) : both_tests(left, right) unless @builder.recorded_since?(mark.statements)
+          rescue Stopped
+            nil # it stops the game, where the left side has not decided
+          end
+          @builder.undo_to(mark)
         end
-        @builder.undo_to(mark)
-        @scopes.each_with_index { |scope, at| scope.replace(saved[at]) }
         truth(played_branch(node, left, [written], wanted: true) { |holds| holds == either ? either : yield })
+      end
+
+      # The kinds of Prism node that do something the walk keeps no statement of: a local or a field the
+      # walk knows the value of written, and a jump out of the line.
+      ACTS = [*LOCAL_WRITES, Prism::InstanceVariableWriteNode, Prism::InstanceVariableOperatorWriteNode,
+              Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableTargetNode,
+              Prism::BreakNode, Prism::NextNode, Prism::ReturnNode].freeze
+
+      # Does +node+, or anything inside it, write or jump?
+      def acts?(node) = ACTS.any? { |kind| node.is_a?(kind) } || node.compact_child_nodes.any? { |child| acts?(child) }
+
+      # `a && b`, or `a || b` where +either+, at +node+, a line whose answer nothing uses: its right side
+      # walked for what it does, where the left has not decided.
+      def joined_statement(node, either:)
+        left = truth(value(node.left))
+        unless left.is_a?(DSL::Condition)
+          statement(node.right) unless (left ? true : false) == either
+          return
+        end
+
+        played_branch(node, left, [node.right], wanted: false) { |holds| statement(node.right) unless holds == either }
       end
 
       # The right side of `&&` or `||` at +node+, on a played left side: a test, true, false or nil.
