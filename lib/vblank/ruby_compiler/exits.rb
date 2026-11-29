@@ -111,7 +111,6 @@ module VBlank
       def keep_exit_answer(node, answer)
         return if answer.equal?(Loops::ENDS_BY_LEAVING)
 
-        refuse_not_built!(node, "A `return` with no value, under a test the game makes,") if answer.nil?
         return @exit.answer.write(answer, place(node)) if @exit.answer
 
         @exit.answer = Kinds::Variable.made(@builder, :answer, answer, place(node))
@@ -183,7 +182,7 @@ module VBlank
           next unless wanted
           next keep_exit_answer(lines.last, given) if method_body?(node)
 
-          kept = given.nil? ? nil : Kinds::Variable.made(@builder, :answer, given, place(lines.last)) unless given.equal?(Loops::ENDS_BY_LEAVING)
+          kept = Kinds::Variable.made(@builder, :answer, given, place(lines.last)) unless given.equal?(Loops::ENDS_BY_LEAVING)
         end
         unset_again(unset)
         merge_made(scope, made, [])

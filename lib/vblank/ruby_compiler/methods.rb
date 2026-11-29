@@ -176,14 +176,19 @@ module VBlank
       end
 
       # `<=>`'s answer +found+ tested against 0 by +test+. Where `<=>` gives nil, `==` is false and
-      # any other test is Ruby's ArgumentError, a stop where the line runs. A `<=>` that gives nil on
-      # one side of a test the game makes is refused before it gets here (Branches#keep_answer): its
-      # answer would be a number or nil, a tagged value.
+      # any other test is Ruby's ArgumentError, a stop where the line runs.
       def compared_order(node, found, test, receiver, other)
+        kinds = [receiver, other].map { |each| Kinds::Variable.class_written(each) }
+        message = "#{place(node)}: comparison of #{kinds.first} with #{kinds.last} failed (ArgumentError)"
+        if or_nil?(found)
+          return where_present(node, found, false) { apply(node, taken_held(found), :==, [0], {}) } if test == :==
+
+          return apply(node, or_stop(found, message), test, [0], {})
+        end
         return apply(node, found, test, [0], {}) unless found.nil?
         return false if test == :==
 
-        @builder.stop_here!("#{place(node)}: comparison of #{receiver.class} with #{other.class} failed (ArgumentError)")
+        @builder.stop_here!(message)
       end
 
       # Is +method+ a Struct's or Data's member, which no tree holds?
@@ -234,7 +239,9 @@ module VBlank
                         routine: @routine, outer_live: live_locals?)
         # An object kept by value goes to the method with its fields read now, and its answer comes
         # back to be taken here (Order#carried).
-        answer = walk.call_method(arguments.map { |given| carried(given) }, node, wanted: answer_wanted?(node, method))
+        answer = @builder.in_call_at(node.location.start_offset) do
+          walk.call_method(arguments.map { |given| carried(given) }, node, wanted: answer_wanted?(node, method))
+        end
         made_fields_taken!(receiver) if building
         answer.is_a?(Kinds::Made) ? taken(answer) : answer
       end
@@ -269,12 +276,13 @@ module VBlank
       def parameter(name, given, node)
         return taken(given).tap(&:escape!) if given.is_a?(Kinds::Made)
         return given unless played?(given)
-        return Kinds::Variable.made(@builder, name, given, place(node)) unless given.is_a?(DSL::Value)
+        site = @builder.variable_site(name, place(node))
+        return Kinds::Variable.made(@builder, name, given, place(node)) if !given.is_a?(DSL::Value) || @builder.or_nil?(site)
 
         # A copy the build leaves out once it proves the method reads it before the number it was
         # given from can change (IR::UnneededCopies).
         copy = @builder.parameter_copy_variable(like: given)
-        Kinds::Variable.new(@builder, copy, Kinds.of(given)).write(given, place(node))
+        Kinds::Variable.new(@builder, copy, Kinds.of(given), site: site).write(given, place(node))
       end
 
       def refuse_arity!(node, definition, arguments)
@@ -325,7 +333,7 @@ module VBlank
       # changing words.
       def change_instance_variable(node)
         operator = node.binary_operator
-        now = taken(field(node, @self, node.name))
+        now = taken(narrowed(field(node, @self, node.name)))
         given = value(node.value)
         now = settled(now, node)
         variable = @self.is_a?(Kinds::Made) ? made_field_variable(@self, node.name) : @places.write_field(@self, node.name, place(node))
@@ -351,6 +359,7 @@ module VBlank
         receiver = taken(value(node.receiver))
         return nil if node.safe_navigation? && receiver.nil?
 
+        refuse_safe_write_or_nil!(node, receiver)
         now = value_in_room(apply(node, settled(receiver, node), node.read_name, [], {}), node)
         return now unless logical_write?(node, now, and_write: node.is_a?(Prism::CallAndWriteNode))
 
@@ -361,6 +370,12 @@ module VBlank
       # +given+, or the object of its slot where it is one setup made whose class has a room.
       def value_in_room(given, node) = room_object?(given) ? slot_of_setup_object(given, node) : given
 
+      def refuse_safe_write_or_nil!(node, receiver)
+        return unless node.safe_navigation? && receiver.is_a?(Order::Taken) && or_nil?(receiver.value)
+
+        refuse_not_built!(node, "`&.` on a value that may be nil")
+      end
+
       # `point.x += 1` and its relatives: the receiver, the reader, the right side, the operator,
       # then the writer, as Ruby runs them.
       # `point&.x += 1` on nil is nil, and nothing on its right side is worked out.
@@ -368,6 +383,7 @@ module VBlank
         receiver = taken(value(node.receiver))
         return nil if node.safe_navigation? && receiver.nil?
 
+        refuse_safe_write_or_nil!(node, receiver)
         now = taken(apply(node, settled(receiver, node), node.read_name, [], {}))
         given = value(node.value)
         sum = apply(node, settled(now, node), node.binary_operator, [given], {})

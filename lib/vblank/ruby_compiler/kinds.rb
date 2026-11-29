@@ -6,10 +6,10 @@ module VBlank
     #
     # A place takes its kind from the first value it is given: a whole number is a number, a
     # fraction a fraction, true, false or a test is a flag (1 or 0), and a Symbol is a state, kept
-    # as the number the game gave its name while building (State). A place given a value of another
-    # kind later is a tagged value,
-    # which the compiler does not build yet, so it is refused rather than answered otherwise than
-    # Ruby.
+    # as the number the game gave its name while building (State). A place may hold nil beside values
+    # of its kind (OrNil), and one that holds nil first takes its kind from the first other value it
+    # is given (NilVariable). A place given a value of another kind later is a tagged value, which the
+    # compiler does not build yet, so it is refused rather than answered otherwise than Ruby.
     module Kinds
       # The most Symbols one game's states may name: a state is kept in a byte.
       MOST_STATE_NAMES = IR::KeptWidths.highest(:byte) + 1
@@ -21,8 +21,8 @@ module VBlank
       State = Data.define(:handle)
 
       # A value the game works out as it plays: a number, a test or a state (DSL::Value,
-      # DSL::Condition, State).
-      def self.played?(value) = value.is_a?(DSL::Value) || value.is_a?(DSL::Condition) || value.is_a?(State)
+      # DSL::Condition, State), or one that may be nil (OrNil).
+      def self.played?(value) = [DSL::Value, DSL::Condition, State, OrNil].any? { |kind| value.is_a?(kind) }
 
       # The kind of +value+ (:number, :fraction, :flag or :state), or nil for a value no place
       # holds yet. A fraction is a kind of its own: a place holding whole numbers cannot hold one.
@@ -186,23 +186,54 @@ module VBlank
         def members? = (@kind <= Struct || @kind <= Data) || false
       end
 
-      # A variable that holds one place's value on the console, of one kind.
+      # A variable that holds one place's value on the console, of one kind, or nil beside it where
+      # the game gives the place nil (#or_nil?, OrNil).
       class Variable
         attr_reader :kind, :handle
 
-        # +handle+ is the variable's DSL::Value; +kind+ what it holds (Kinds.of).
-        def initialize(builder, handle, kind)
+        # +handle+ is the variable's DSL::Value; +kind+ what it holds (Kinds.of). +site+ is what the
+        # place is known by from one build of the game to the next (Places::OrNilPlace), nil for one
+        # that may never be given nil. +or_nil+ where it may hold nil, with +absent+ the variable
+        # beside a number that says so.
+        def initialize(builder, handle, kind, site: nil, or_nil: false, absent: nil)
           @builder = builder
           @handle = handle
           @kind = kind
+          @site = site
+          @or_nil = or_nil
+          @absent = absent
+        end
+
+        # May the place hold nil?
+        def or_nil? = @or_nil
+
+        # The place may be given nil: where it was not known to from the start, the game is built
+        # again from the start knowing it, since code walked before this took it as never nil.
+        def become_or_nil!(place)
+          return if or_nil?
+
+          raise Refused.not_built_yet(place, "A `var` line's number, then given nil,") unless @site
+          @builder.note_or_nil(@site)
+          @or_nil = true
+          @absent = Variable.absent_variable(@builder, @handle.name, 0) if %i[number fraction].include?(@kind)
+        end
+
+        # The variable beside the number +name+ that is 1 where its place holds nil.
+        def self.absent_variable(builder, name, start)
+          builder.var(builder.reserve_free_variable_name(:"#{name}_is_nil"), start, width: :byte)
         end
 
         # A new variable named +name+ (or a free name like it), holding values of +value+'s kind,
         # set to +value+ where it is written.
         def self.made(builder, name, value, place)
-          return ObjectReference.made(builder, name, value, place) if value.is_a?(Made) && value.in_room?
-          return HeldObject.new(builder, value) if value.is_a?(Made) && value.roomed?
-          return MadeVariable.made(builder, name, value, place) if value.is_a?(Made)
+          site = builder.variable_site(name, place)
+          return NilVariable.made(builder, name, site, place) if value.nil?
+          return made_or_nil(builder, name, value, place, site) if value.is_a?(OrNil)
+          return ObjectReference.made(builder, name, value, value.room, place, site) if value.is_a?(Made) && value.in_room?
+          if value.is_a?(Made)
+            MadeVariable.move_to_room!(value.kind, builder, place) if builder.or_nil?(site)
+            return value.roomed? ? HeldObject.new(builder, value) : MadeVariable.made(builder, name, value, place)
+          end
 
           # An object setup made, given to a local the game sets under a test: its class needs a
           # room, where the local holds the number of its slot.
@@ -218,25 +249,45 @@ module VBlank
             when Symbol, State then state_variable(builder, name, 0, place)
             else builder.var(builder.reserve_free_variable_name(name), value)
             end
-          new(builder, handle, kind).tap { |made| made.write(value, place) }
+          new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if builder.or_nil?(site) }.write(value, place)
+        end
+
+        # A new variable holding +value+, which may be nil (OrNil).
+        def self.made_or_nil(builder, name, value, place, site)
+          return ObjectReference.made(builder, name, value, value.room, place, site, or_nil: true) if value.kind == :object
+
+          name = builder.compiled_places.name_beside_setup(name)
+          handle =
+            case value.kind
+            when :state then state_variable(builder, name, 0, place)
+            when :flag then builder.var(builder.reserve_free_variable_name(name), 0, width: :byte)
+            else builder.hidden_variable(:copy, like: value.handle)
+            end
+          absent = value.absent && absent_variable(builder, handle.name, 0)
+          new(builder, handle, value.kind, site: site, or_nil: true, absent: absent).write(value, place)
         end
 
         # The variable a place of setup holding +start+ is, starting from +start+ at power-on: the
         # variable itself where +start+ is a `var` handle. +within+ are the objects kept by value
-        # that +start+ is in a field of.
-        def self.started(builder, name, start, place, within: [])
+        # that +start+ is in a field of, and +site+ what the place is known by (#initialize).
+        def self.started(builder, name, start, place, within: [], site: nil)
           return new(builder, start, Kinds.of(start)) if start.is_a?(DSL::Value) && start.handle?
+          return NilVariable.started(builder, name, site, place) if start.nil? && site
           if MadeVariable.keepable?(start)
             room = builder.object_room_holding(start, place)
-            return ObjectReference.started(builder, name, start, room, place) if room
+            return ObjectReference.started(builder, name, start, room, place, site) if room
 
-            return MadeVariable.started(builder, name, start, place, within: within)
+            MadeVariable.move_to_room!(start.class, builder, place) if site && builder.or_nil?(site)
+            return MadeVariable.started(builder, name, start, place, within: within, site: site)
           end
 
           kind = Kinds.of(start) or refuse_unknown_kind!(start, place)
-          return new(builder, state_variable(builder, name, builder.state_number(start, place), place), kind) if kind == :state
-
-          new(builder, builder.var(builder.reserve_free_variable_name(name), start), kind)
+          handle =
+            case kind
+            when :state then state_variable(builder, name, builder.state_number(start, place), place)
+            else builder.var(builder.reserve_free_variable_name(name), start)
+            end
+          new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if site && builder.or_nil?(site) }
         end
 
         # A variable for a state, kept in a byte: it holds the number of a name, never more than
@@ -245,8 +296,11 @@ module VBlank
           builder.var(builder.reserve_free_variable_name(name), start, width: :byte)
         end
 
-        # What a read of the place gives: a number's handle, a flag's test, a state's State.
+        # What a read of the place gives: a number's handle, a flag's test, a state's State, or an
+        # OrNil where it may hold nil.
         def read
+          return OrNil.new(@kind, @handle, absent: @absent) if or_nil?
+
           case @kind
           when :flag then DSL::Condition.new(@builder, IR::Build.binop(:!=, @handle.node, IR::Build.int(0)))
           when :state then State.new(handle: @handle)
@@ -256,9 +310,21 @@ module VBlank
 
         # +value+ written into the place, refused where it is of another kind.
         def write(value, place)
+          return write_nil(place) if value.nil?
+          return write_or_nil(value, place) if value.is_a?(OrNil)
+
           MadeVariable.refuse_placed!(value, place) if value.is_a?(Made) && value.placed? && !value.in_room?
           refuse_other_kind!(value, place) unless Kinds.of(value) == @kind
           @builder.carry_nil_answer(value, @handle)
+          store(value, place)
+          @absent&.store!(0)
+          self
+        end
+
+        def increase!(amount) = @handle.increase!(amount)
+        def decrease!(amount) = @handle.decrease!(amount)
+
+        private def store(value, place)
           case value
           when DSL::Condition
             @builder.consume_condition(value)
@@ -268,18 +334,34 @@ module VBlank
           when State then @handle.store!(value.handle)
           else @handle.store!(value)
           end
+        end
+
+        private def write_nil(place)
+          become_or_nil!(place)
+          case @kind
+          when :flag then @handle.store!(OrNil::NIL_FLAG)
+          when :state then @handle.store!(@builder.nil_state_number)
+          else @absent.store!(1)
+          end
           self
         end
 
-        def increase!(amount) = @handle.increase!(amount)
-        def decrease!(amount) = @handle.decrease!(amount)
+        # +value+, which may be nil (OrNil), written: the number that stands for it, nil or not.
+        private def write_or_nil(value, place)
+          refuse_other_kind!(value, place) unless value.kind == @kind
+          become_or_nil!(place)
+          @builder.carry_nil_answer(value.handle, @handle)
+          @handle.store!(value.handle)
+          @absent&.store!(value.absent)
+          self
+        end
 
         def self.refuse_unknown_kind!(value, place)
           raise Refused.not_built_yet(place, "A place that holds #{class_words(value)} and that the game changes")
         end
 
         # The class of +value+ as the game wrote it, with its article: "an Integer", "a Vec".
-        def self.class_words(value) = kind_words(class_written(value))
+        def self.class_words(value) = value.is_a?(OrNil) ? "a value that may be nil" : kind_words(class_written(value))
 
         # +kind+, a class, with its article.
         def self.kind_words(kind)
@@ -308,7 +390,7 @@ module VBlank
         KIND_WORDS = { number: "whole numbers", fraction: "a fraction", flag: "true or false", state: "a Symbol" }.freeze
 
         def refuse_other_kind!(value, place)
-          given = KIND_WORDS.fetch(Kinds.of(value)) { Variable.class_words(value) }
+          given = KIND_WORDS.fetch(value.is_a?(OrNil) ? value.kind : Kinds.of(value)) { Variable.class_words(value) }
           raise Refused.not_built_yet(place, "A place that holds #{KIND_WORDS.fetch(@kind)}, then is given #{given} (another kind),")
         end
       end
@@ -343,44 +425,72 @@ module VBlank
       class ObjectReference < Variable
         attr_reader :room
 
-        # A local of the pass, or a test's answer, holding +made+.
-        def self.made(builder, name, made, place)
-          new(builder, name, made.room, counted: false).tap { |reference| reference.write(made, place) }
+        # A local of the pass, or a test's answer, holding +value+, an object of +room+ or an OrNil
+        # of one.
+        def self.made(builder, name, value, room, place, site, or_nil: false)
+          new(builder, name, room, counted: false, site: site, or_nil: or_nil || builder.or_nil?(site)).tap { |reference| reference.write(value, place) }
         end
 
         # A place setup left holding +start+, an object setup made, whose class has +room+: the
         # slot +start+ holds from power-on (ObjectRoom#counted_start_slot).
-        def self.started(builder, name, start, room, place)
-          new(builder, name, room, counted: true, start: room.counted_start_slot(start, place))
+        def self.started(builder, name, start, room, place, site)
+          new(builder, name, room, counted: true, start: room.counted_start_slot(start, place), site: site, or_nil: !site.nil? && builder.or_nil?(site))
         end
 
-        def initialize(builder, name, room, counted:, start: 0)
-          super(builder, builder.var(builder.reserve_free_variable_name(name), start), :object)
+        def initialize(builder, name, room, counted:, start: 0, site: nil, or_nil: false)
+          super(builder, builder.var(builder.reserve_free_variable_name(name), start), :object, site: site, or_nil: or_nil)
           @room = room
           @counted = counted
         end
 
-        def read = Made.in_room(@room, @handle)
+        def read = or_nil? ? OrNil.new(:object, @handle, room: @room) : Made.in_room(@room, @handle)
 
-        # +value+, an object of the same room, written: its slot held one more time, and the slot
-        # the place held let go of, where the place is counted.
+        # +value+, an object of the same room, or nil, written: its slot held one more time, and the
+        # slot the place held let go of, where the place is counted.
         def write(value, place)
+          become_or_nil!(place) if value.nil? || value.is_a?(OrNil)
           # An object setup made has a slot of its own from power-on.
           value = Made.in_room(@room, @room.held_start_slot(value, place)) if value.instance_of?(@room.kind) && MadeVariable.keepable?(value)
-          unless value.is_a?(Made) && value.in_room? && value.room.equal?(@room)
+          unless value.nil? || (value.is_a?(OrNil) && value.room.equal?(@room)) || (value.is_a?(Made) && value.in_room? && value.room.equal?(@room))
             raise Refused.not_built_yet(place, "A place that holds #{@room.kind_words} made as the game plays, then is given " \
                                                "#{Variable.class_words(value)},")
           end
 
-          slot = value.slot_number
-          if @counted
-            # Read more than once: a number worked out (a field of another object) is kept first.
-            slot = @room.stepped(:number, slot)
-            @room.hold!(slot)
-            @room.let_go!(@handle)
-          end
+          slot = slot_written(value)
+          count_write(value, slot) if @counted
           @handle.store!(slot)
           self
+        end
+
+        # The number written for +value+. Read more than once where the place is counted: a number
+        # worked out (a field of another object) is kept first.
+        private def slot_written(value)
+          slot =
+            case value
+            when nil then OrNil::NIL_SLOT
+            when OrNil then value.handle
+            else value.slot_number
+            end
+          @counted ? @room.stepped(:number, slot) : slot
+        end
+
+        # The room's counts as +slot+, +value+'s, takes the place of what the place holds: the new one
+        # is held first, since they may be one object. nil is no slot, so it counts for none.
+        private def count_write(value, slot)
+          where_a_slot(slot, value.is_a?(OrNil)) { @room.hold!(slot) } unless value.nil?
+          where_a_slot(@handle, or_nil?) { @room.let_go!(@handle) }
+        end
+
+        # Runs the block where +slot+ is a slot: on every path, unless it +may_be_nil+.
+        private def where_a_slot(slot, may_be_nil)
+          return yield unless may_be_nil
+
+          (slot >= 0).open_branch
+          begin
+            yield
+          ensure
+            @builder.close_branch
+          end
         end
 
         def increase!(_amount) = raise(IR::InvariantError, "an object has no number to increase")
@@ -400,8 +510,12 @@ module VBlank
 
         def read = @object
 
+        # Given nil, a local needs a number to keep for it, which an object's slot in a room of many is.
+        def become_or_nil!(place) = MadeVariable.move_to_room!(@object.kind, @builder, place)
+
         def write(value, place)
           return self if value.equal?(@object)
+          return become_or_nil!(place) if value.nil? || value.is_a?(OrNil)
           raise Making::NeedsRoom.new(@object.kind, @builder) if value.is_a?(Made) && value.kind.equal?(@object.kind)
 
           raise Refused.not_built_yet(place, "A place that holds #{Variable.kind_words(@object.kind)} made as the game plays, " \
@@ -417,6 +531,16 @@ module VBlank
         # The kinds of value no object kept by value is: Ruby's own, and what VBlank hands a game.
         UNKEPT_CLASSES = [Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Array, Hash, Range, Module, Proc,
                           Method, DSL::Value, DSL::Condition, State, Made].freeze
+
+        # The build starts again with the objects of +kind+ in a room of many slots, where a place that
+        # may hold nil keeps the number of a slot. One a room cannot hold is refused.
+        def self.move_to_room!(kind, builder, place)
+          raise Making::NeedsRoom.new(kind, builder) if kind.name && !builder.room_class?(kind)
+
+          raise Refused.not_built_yet(place, "A place that holds nil or #{Variable.kind_words(kind)} that no room holds")
+        end
+
+        def become_or_nil!(place) = MadeVariable.move_to_room!(@made_kind, @builder, place)
 
         attr_reader :made_kind, :fields
 
@@ -443,7 +567,7 @@ module VBlank
         # The place setup left holding +start+, an object setup made (#keepable?), each field
         # starting from what setup left in it: an object setup left in one is a place of its own
         # there. One that holds itself, at any depth, has no end to keep by value, so it needs a room.
-        def self.started(builder, name, start, place, within: [])
+        def self.started(builder, name, start, place, within: [], site: nil)
           raise Making::NeedsRoom.new(start.class, builder) if within.any? { |outer| outer.equal?(start) }
 
           fields = fields_of(start).to_h do |field, value|
@@ -451,7 +575,7 @@ module VBlank
               raise Refused.not_built_yet(place, "A place the game changes that starts as #{Variable.kind_words(start.class)} holding #{Variable.class_words(value)}")
             end
 
-            [field, Variable.started(builder, field_label(name, field), value, place, within: [*within, start])]
+            [field, Variable.started(builder, field_label(name, field), value, place, within: [*within, start], site: site && [*site, field].freeze)]
           end
           new(builder, start.class, fields)
         end
@@ -495,6 +619,8 @@ module VBlank
 
         # +value+, an object kept by value of the place's class, written field by field.
         def write(value, place)
+          return become_or_nil!(place) if value.nil? || (value.is_a?(OrNil) && value.room)
+
           MadeVariable.refuse_placed!(value, place, @builder) if value.is_a?(Made) && value.placed? && value.kind.equal?(@made_kind)
           MadeVariable.refuse_placed!(value, place) if value.is_a?(Made) && value.placed?
           # Another object setup made, which another name may change: the class needs a room.

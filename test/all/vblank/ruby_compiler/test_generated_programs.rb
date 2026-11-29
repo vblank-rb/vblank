@@ -95,6 +95,20 @@ class GeneratedMover
     @n = @n.clamp(-1000, 1000)
   end
 
+  # A number or nil, left with on some paths.
+  def maybe(amount)
+    return if amount > 6
+    return amount + 1 if amount.even?
+
+    amount.negative? ? nil : @n
+  end
+
+  # +amount+, or what it is where it is nil.
+  def or_else(amount, other)
+    amount = nil if other == 2
+    amount.nil? ? other : amount
+  end
+
   def capped(amount)
     return 0 if amount.negative?
     return @n if amount > 50
@@ -181,7 +195,10 @@ end
 # by a loop the game runs, reached by two names and changed through either. The one collection is a
 # two-item Array made each pass from numbers, read by `max` and `min`; other collections are not drawn. A
 # global is not drawn: the programs play in a Ractor, which cannot reach one
-# (test_once_globals.rb holds that case).
+# (test_once_globals.rb holds that case). nil is held by a number, a flag, a Symbol and a part in
+# locals of setup and an instance variable, given and taken on any path, tested by `if`, `nil?`,
+# `==` and `case`, used where it was tested and written there, handed to a method and given by one,
+# and read from locals of the pass that only some paths set.
 #
 # The programs are drawn from a seed, printed first and carried in every failure's message (the
 # native run's test processes keep what a test prints), so a failure is played again with
@@ -198,7 +215,7 @@ class TestGeneratedPrograms < Minitest::Test
   PASSES = 4
 
   # The names each program's Ruby and game answers are compared by.
-  READS = %i[a b c t ln fl sn px py mn fn vx vy sw kn cn].freeze
+  READS = %i[a b c t ln fl sn px py mn fn vx vy sw kn cn nv].freeze
 
   # The rooms of the classes the programs keep and make in loops: a loop goes round up to eight
   # times, and a line may make one on every round.
@@ -255,7 +272,7 @@ class TestGeneratedPrograms < Minitest::Test
   class ProgramMaker
     WHOLE = %w[a b c t].freeze
     POINTS = %w[pt pt2].freeze
-    CONTROL_KINDS = %i[if unless case_state case_number times while loop pass_next jump array_loop].freeze
+    CONTROL_KINDS = %i[if_present if unless case_state case_number times while loop pass_next jump array_loop].freeze
     STATES = %i[idle run jump].freeze
     MOST_DEPTH = 3
 
@@ -318,7 +335,13 @@ class TestGeneratedPrograms < Minitest::Test
       line("@cell.other = @cell")
       line("cell = GeneratedCell.new(#{rand(-3..3)}, @cell)")
       line("box = GeneratedBox.new(#{pick(%w[cell @cell])}, 1)")
-      line("ln = fl = sn = px = py = mn = fn = vx = vy = sw = kn = cn = 0")
+      line("nn = #{pick(['nil', rand(-3..3).to_s])}")
+      line("nm = nil")
+      line("ns = #{pick(%w[nil :idle :run])}")
+      line("nf = #{pick(%w[nil true false])}")
+      line("@aim = #{pick(%w[nil keep])}")
+      line("aim = nil")
+      line("ln = fl = sn = px = py = mn = fn = vx = vy = sw = kn = cn = nv = 0")
     end
 
     # A part whose method leaves in the middle of its lines: from tests, sums, Arrays, loops and loops'
@@ -420,6 +443,10 @@ class TestGeneratedPrograms < Minitest::Test
       line("vy = pos.y")
       line("sw = @span.width")
       line("kn = @kept_tally.n + (keep.n * 3) + (keep.equal?(@kept_tally) ? 10_000 : 0)")
+      line("nn = nn.clamp(-1000, 1000) if nn")
+      line("nm = nm.clamp(-1000, 1000) unless nm.nil?")
+      line("nv = ((nv * 3) + (nn ? nn + 2000 : 1) + (nm.nil? ? 2 : nm * 5) + (case ns when nil then 3 when :idle then 4 else 5 end) + (nf ? 6 : (nf.nil? ? 7 : 8))) % 100_003")
+      line("nv = (nv + (@aim ? @aim.n * 3 : 9) + (aim.nil? ? 10 : aim.n * 7) + (aim == @aim ? 11 : 12) + (aim.equal?(keep) ? 13 : 14)) % 100_003")
       line("cn = @cell.n + (cell.n * 3) + (@cell.other.n * 5) + (cell.beyond.n * 7) + (box.cell.n * 11) + (box.cell.equal?(cell) ? 100_000 : 0)")
     end
 
@@ -435,6 +462,8 @@ class TestGeneratedPrograms < Minitest::Test
       kinds += %i[changing changing] if loops.empty?
       kinds += %i[kept kept tally] if loops.size <= 1
       kinds += %i[cells cells] if loops.size <= 1
+      kinds += %i[nils nils nils]
+      kinds += %i[if_present] if depth < MOST_DEPTH
       kinds += %i[if if unless case_state case_number times while loop] if depth < MOST_DEPTH
       kinds += loops.empty? ? %i[pass_next] : %i[jump]
       kind = pick(kinds)
@@ -460,6 +489,8 @@ class TestGeneratedPrograms < Minitest::Test
       when :changing then changing(loops)
       when :kept then kept(loops)
       when :tally then tally(loops)
+      when :nils then nils(loops)
+      when :if_present then if_present(depth, loops)
       when :cells then cells(loops)
       when :field then field(loops)
       when :if then if_statement(depth, loops, "if")
@@ -588,6 +619,59 @@ class TestGeneratedPrograms < Minitest::Test
               "tl#{at} = GeneratedTally.new(#{atom(loops)}); ak#{at} = tl#{at}; ak#{at}.add(2); #{name} = tl#{at}.n + ak#{at}.n"]
       line(pick([*held, "#{name} = GeneratedTally.new(#{atom(loops)}).add(#{small_whole(loops)})",
                  "@kept_tally = GeneratedKept.new(GeneratedTally.new(#{atom(loops)}).add(1))"]))
+    end
+
+    # A place that may hold nil given nil or a value, tested, used where it is tested, handed on and
+    # compared.
+    def nils(loops)
+      at = (@nil_line = (@nil_line || 0) + 1)
+      name = pick(WHOLE)
+      one, two = pick([%w[nn nm], %w[nm nn]])
+      test = condition(1, loops)
+      line(pick(["#{one} = nil", "#{one} = #{atom(loops)}", "#{one} = nil if #{test}", "#{one} = #{atom(loops)} if #{test}", "#{one} = #{two}",
+                 "#{one} = #{test} ? nil : #{atom(loops)}", "nn, nm = nm, nn", "#{one} = mover.maybe(#{atom(loops)})",
+                 "#{one} += 1 if #{one}", "#{one} = (#{one} - 2).clamp(-100, 100) unless #{one}.nil?",
+                 "#{name} = #{one} ? #{one} : #{small_whole(loops)}", "#{name} = #{one}.nil? ? #{small_whole(loops)} : #{one} + 1",
+                 "#{name} = #{one} == #{atom(loops)} ? 1 : 2", "#{name} = #{atom(loops)} != #{one} ? 3 : 4", "#{name} = #{one} == #{two} ? 5 : 6",
+                 "#{name} = case #{one} when nil then 7 when 0..4 then 8 when Integer then #{small_whole(loops)} else 9 end",
+                 "#{name} = #{one} && #{one} > #{rand(-1..3)} ? 1 : 2", "#{name} = !#{one} || #{one}.even? ? 3 : 4",
+                 "#{name} = mover.or_else(#{one}, #{small_whole(loops)})", "#{name} = mover.or_else(#{atom(loops)}, #{rand(1..3)})",
+                 "un#{at} = #{atom(loops)} if #{test}; #{name} = un#{at} ? un#{at} : #{rand(1..9)}",
+                 "if #{test} then un#{at} = :run else uo#{at} = #{atom(loops)} end; #{name} = un#{at} == :run ? 1 : (uo#{at} ? uo#{at} : 2)",
+                 "un#{at} = (#{atom(loops)} if #{test}); #{name} = un#{at}.nil? ? 2 : un#{at}",
+                 "ns = #{pick(%w[nil :idle :run])}", "ns = #{pick(%w[nil :idle])} if #{test}", "ns = st", "ns = (#{test} ? :run : nil)",
+                 "#{name} = ns == #{pick(%w[:idle :run st])} ? 1 : 2", "st = ns if ns", "#{name} = case ns when nil then 1 when :idle, :jump then 2 else 3 end",
+                 "nf = #{pick(%w[nil true false flag !nf nf.nil?])}", "nf = #{test}", "nf = nil if #{test}", "flag = nf == #{pick(%w[true false])}", "#{name} = nf ? 1 : 2",
+                 "#{name} = (nf && #{test}) ? 1 : (nf.nil? ? 2 : 3)",
+                 "@aim = #{pick(%w[nil keep @kept_tally aim])}", "aim = #{pick(%w[nil @aim keep])}", "aim, @aim = @aim, aim", "@aim = #{pick(%w[nil keep])} if #{test}",
+                 "aim = #{test} ? nil : keep", "@aim.add(#{rand(1..3)}) if @aim", "#{name} = aim ? aim.n : 4", "#{name} = @aim.nil? ? 5 : @aim.n",
+                 "#{name} = aim == @aim ? 1 : 2", "#{name} = aim.equal?(keep) ? 3 : 4", "#{name} = @aim != keep ? 5 : 6", "keep = aim if aim", "@kept_tally = @aim unless @aim.nil?",
+                 "ol#{at} = @aim; @aim = nil; #{name} = ol#{at} ? ol#{at}.n : 1", "oa#{at} = keep if #{test}; #{name} = oa#{at} ? oa#{at}.n : 1",
+                 *(loops.size <= 1 ? ["@aim = GeneratedKept.new(#{atom(loops)})", "aim = GeneratedKept.new(1) if #{test}"] : [])]))
+      line("#{name} = #{name}.clamp(-1000, 1000)") unless loops.empty?
+    end
+
+    # A place that may hold nil tested, and used as it is on the side where it holds something, then
+    # whatever else, then tested again.
+    def if_present(depth, loops)
+      name = pick(WHOLE)
+      held, used = pick([%w[nn nn], %w[nm nm], %w[@aim @aim.n], %w[aim aim.n]])
+      line(pick(["if #{held}", "unless #{held}.nil?", "if #{held} && #{condition(1, loops)}", "if !#{held}.nil? && #{used} > #{rand(-3..2)}"]))
+      line("  #{name} = (#{name} + #{used}).clamp(-1000, 1000)")
+      block(depth + 1, loops)
+      line("  #{name} = (#{name} - (#{held} ? #{used} : 1)).clamp(-1000, 1000)")
+      if chance(0.5)
+        line("else")
+        line("  #{name} += #{held} ? 1 : 2")
+        line("  #{name} = #{name}.clamp(-1000, 1000)")
+        block(depth + 1, loops)
+      end
+      line("end")
+      return unless chance(0.3)
+
+      word = loops.empty? ? "next" : pick(%w[next break])
+      line("#{word} #{pick(["if #{held}.nil?", "unless #{held}"])}")
+      line("#{name} = (#{name} + #{used}).clamp(-1000, 1000)")
     end
 
     # `x += n` and its relatives. A product is held near nought at once: a loop could otherwise

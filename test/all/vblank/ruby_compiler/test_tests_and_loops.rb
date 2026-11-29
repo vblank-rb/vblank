@@ -507,8 +507,8 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
-  def test_a_for_index_after_a_played_loop_of_no_rounds_is_refused_for_now
-    refused("for i in 0...n, i read after", /only some of the paths/, on: :compiled) do
+  def test_a_for_index_after_a_played_loop_of_no_rounds
+    agrees("for i in 0...n, i read after", reads: %i[m], passes: 4, on: COMPILER) do
       n = 0
       m = 0
       game_loop do
@@ -674,8 +674,8 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
-  def test_a_local_unset_then_set_under_a_test_inside_a_block_read_after_is_refused_for_now
-    refused("unset t, 2.times { t = 5 if n > 1 }, read after", /only some of the paths before `tl1`/, on: :compiled) do
+  def test_a_local_unset_then_set_under_a_test_inside_a_block_read_after
+    agrees("unset t, 2.times { t = 5 if n > 1 }, read after", reads: %i[m], passes: 4, on: COMPILER) do
       n = 0
       m = 0
       game_loop do
@@ -686,7 +686,7 @@ class TestTestsAndLoops < Minitest::Test
           tl1 = 3 if n > i0
         end
         2.times { tl1 = 5 if n > 1 }
-        m += tl1
+        m += tl1 ? tl1 : 1000
       end
     end
   end
@@ -730,8 +730,8 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
-  def test_a_local_made_after_a_next_in_a_known_for_read_after_is_refused_for_now
-    refused("for i in 0...100, next on a test, t = i, read after", /only some of the paths before `tl1`/, on: :compiled) do
+  def test_a_local_made_after_a_next_in_a_known_for_read_after
+    agrees("for i in 0...100, next on a test, t = i, read after", reads: %i[m], passes: 4, on: COMPILER) do
       n = 0
       m = 0
       game_loop do
@@ -741,13 +741,13 @@ class TestTestsAndLoops < Minitest::Test
 
           tl1 = i
         end
-        m += 1 if tl1
+        m += tl1 ? tl1 : 1000
       end
     end
   end
 
-  def test_a_local_first_set_under_a_test_inside_a_known_loop_read_after_is_refused_for_now
-    refused("while, case st when :idle then t = i, t read after", /only some of the paths before `tl1`/, on: :compiled) do
+  def test_a_local_first_set_under_a_test_inside_a_known_loop_read_after
+    agrees("while, case st when :idle then t = i, t read after", reads: %i[m], passes: 4, on: COMPILER) do
       st = :idle
       m = 0
       game_loop do
@@ -759,15 +759,15 @@ class TestTestsAndLoops < Minitest::Test
           end
           st = :jump
         end
-        m += tl1
+        m += tl1 ? tl1 : 1000
       end
     end
   end
 
   # A local unset before a loop the game runs, set inside it: nil after where the loop went
-  # round no times, so a read after is refused, and never reads a value no path set.
-  def test_a_local_unset_then_set_in_a_loop_the_game_runs_read_after_is_refused_for_now
-    refused("unset t, set in n.times, read after", /only some of the paths before `tl1`/, on: :compiled) do
+  # round no times, and never a value no path set.
+  def test_a_local_unset_then_set_in_a_loop_the_game_runs_read_after
+    agrees("unset t, set in n.times, read after", reads: %i[m], passes: 4, on: COMPILER) do
       n = 0
       m = 0
       game_loop do
@@ -778,7 +778,7 @@ class TestTestsAndLoops < Minitest::Test
           tl1 = 3 if n > i0
         end
         n.times { tl1 = 4 }
-        m += tl1
+        m += tl1 ? tl1 : 1000
       end
     end
   end
@@ -830,8 +830,8 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
-  def test_a_local_unset_then_set_after_a_break_in_a_loop_read_after_is_refused_for_now
-    refused("unset t, then loop do break ... t = k end", /only some of the paths before `tl1`/, on: :compiled) do
+  def test_a_local_unset_then_set_after_a_break_in_a_loop_read_after
+    agrees("unset t, then loop do break ... t = k end", reads: %i[m], passes: 4, on: COMPILER) do
       n = 0
       m = 0
       game_loop do
@@ -848,10 +848,10 @@ class TestTestsAndLoops < Minitest::Test
 
           tl1 = k
         end
-        m += tl1
+        m += tl1 ? tl1 : 1000
       end
     end
-    refused("unset t, then loop do t = k under a test ... break end", /only some of the paths before `tl1`/, on: :compiled) do
+    agrees("unset t, then loop do t = k under a test ... break end", reads: %i[m], passes: 4, on: COMPILER) do
       n = 0
       m = 0
       game_loop do
@@ -867,7 +867,7 @@ class TestTestsAndLoops < Minitest::Test
           tl1 = k if n > 2
           break if k > n
         end
-        m += tl1
+        m += tl1 ? tl1 : 1000
       end
     end
   end

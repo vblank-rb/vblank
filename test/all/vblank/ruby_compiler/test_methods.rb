@@ -474,8 +474,8 @@ class TestMethods < Minitest::Test
     end
   end
 
-  def test_a_comparable_order_of_nil_on_a_played_test_is_refused_for_now
-    refused("<=> giving nil under a test the game makes", /answer is nil on one side/, on: :compiled) do
+  def test_a_comparable_order_of_nil_on_a_played_test_stops_the_game
+    stops("<=> giving nil under a test the game makes", /comparison of CompiledOddRank with CompiledOddRank failed/, passes: 3, on: COMPILER) do
       rank = CompiledOddRank.new(1)
       other = CompiledOddRank.new(3)
       m = 0

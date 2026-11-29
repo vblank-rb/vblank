@@ -101,12 +101,18 @@ module VBlank
         return true if since.nil?
         return false if since.empty?
 
-        reads = IR::Unchanging.reads(played_node(taken.value)) { |list| @builder.compiled_list?(list) }
-        reads.nil? || since.any? { |statement| !IR::Unchanging.reads_left_alone_by?(statement, reads) }
+        reads = played_nodes(taken.value).map { |node| IR::Unchanging.reads(node) { |list| @builder.compiled_list?(list) } }
+        reads.any?(&:nil?) || since.any? { |statement| reads.any? { |each_reads| !IR::Unchanging.reads_left_alone_by?(statement, each_reads) } }
       end
 
-      # The IR tree a played value is worked out by.
-      def played_node(value) = value.is_a?(Kinds::State) ? value.handle.node : value.node
+      # The IR trees a played value is worked out by.
+      def played_nodes(value)
+        case value
+        when Kinds::OrNil then value.nodes
+        when Kinds::State then [value.handle.node]
+        else [value.node]
+        end
+      end
 
       # What an assignment gives: the place it wrote, read, where +given+ is played (Ruby's answer
       # is what the place holds now, and the written tree may read the place itself), and +given+

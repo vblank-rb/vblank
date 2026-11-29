@@ -58,6 +58,10 @@ module VBlank
       # the slot is never free.
       PINNED_HOLDERS = 1 << 30
 
+      # A field of a room an earlier build made, for #initialize: its +kind+, or the name of the class
+      # of what it holds.
+      FieldOfKind = Data.define(:kind)
+
       # How wide each kind of field's list is. An object's is the number of a slot.
       WIDTHS = { number: :word, fraction: :word, flag: :byte, state: :byte, object: :word }.freeze
 
@@ -122,6 +126,9 @@ module VBlank
         widths = @field_kinds.values.sum { |field| IR::KeptWidths::BYTES.fetch(WIDTHS.fetch(field), 4) }
         @capacity * (widths + 8)
       end
+
+      # Each field, with its kind, or the name of the class of what it holds (FieldOfKind).
+      def learnt_fields = @field_kinds.map { |name, kind| [name, @held_kinds.key?(name) ? @held_kinds.fetch(name).name : kind].freeze }.freeze
 
       # Is +name+ one of the room's lists?
       def list?(name) = [*@lists.values, @holders, @made_on].any? { |list| list.name == name }
@@ -356,6 +363,14 @@ module VBlank
       # The kind of field +name+, from +sample+, a value it holds. A field of a room's object that holds
       # an object of the game's own holds one of a room.
       def field_kind(name, sample, place)
+        if sample.is_a?(FieldOfKind)
+          return sample.kind if sample.kind.is_a?(Symbol)
+
+          kind = Object.const_get(sample.kind)
+          refuse_object_outside_room!(kind, place) unless @builder.room_class?(kind)
+          @held_kinds[name] = kind
+          return :object
+        end
         if sample.is_a?(Kinds::Made) || Kinds::MadeVariable.keepable?(sample)
           kind = sample.is_a?(Kinds::Made) ? sample.kind : sample.class
           refuse_object_outside_room!(kind, place) unless sample.is_a?(Kinds::Made) ? sample.in_room? : @builder.room_class?(kind)

@@ -10,7 +10,7 @@ module VBlank
     # (DSL::Condition) is the game's branch, and both sides are recorded. The locals either side may
     # write are made variables first (#promote_written!), so the code after the branch reads
     # whichever side the game took. A local a side makes that the other does not is Ruby's nil on
-    # the other path, which the compiler does not build yet: reading it after the branch is refused.
+    # the other path (NilCalls#unset_local).
     module Branches
       # A local one side of a played branch made and the other did not: its variable, which a
       # write after the branch sets on every path again.
@@ -33,6 +33,7 @@ module VBlank
       # Ruby's truth of +given+, or the played test it is.
       def truth(given)
         case given
+        when Kinds::OrNil then or_nil_truth(given)
         when DSL::Condition then given
         when DSL::Value
           return Kinds::Variable.new(@builder, given, :flag).read if given.boolean?
@@ -56,7 +57,11 @@ module VBlank
         when Prism::OrNode then return either(node, test: true)
         when Prism::CallNode then return not_of(node, test: true) if node.name == :! && node.receiver && node.arguments.nil?
         end
-        truth(value(node))
+        outside = @or_nil_tested
+        given = value(node)
+        # Noted for #both, whose answer where this is false may be nil.
+        @or_nil_tested = outside || or_nil?(given)
+        truth(given)
       end
 
       # `if` or `unless` at +node+ on +predicate+: +met+ runs where the test holds, +other+ where it
@@ -167,9 +172,11 @@ module VBlank
         before = scope.keys
         unset = unset_locals
         answer = nil
+        asked = known_where(test)
         if_node = test.open_branch
         met_goes_on = other_goes_on = false
         made_met = recorded_side(scope, before) do
+          note_on_side(asked.held)
           given = yield(true)
           answer = keep_answer(node, answer, given) if wanted
           met_goes_on = true
@@ -177,6 +184,7 @@ module VBlank
         set_met = unset_again(unset)
         test.open_other_branch(if_node)
         made_other = recorded_side(scope, before, unset: made_met) do
+          note_on_side(asked.failed)
           given = yield(false)
           answer = keep_answer(node, answer, given) if wanted
           other_goes_on = true
@@ -189,6 +197,8 @@ module VBlank
         made = made_met | made_other
         merge_made(scope, met_goes_on ? made_met : made, other_goes_on ? made_other : made)
         set_on_both(met_goes_on ? set_met : set_other, other_goes_on ? set_other : set_met)
+        # Only the other side reaches the lines after.
+        note_after_branch(met_goes_on ? asked.held : asked.failed) unless met_goes_on && other_goes_on
         wanted ? answer&.read : nil
       end
 
@@ -248,7 +258,7 @@ module VBlank
 
       # The variable the branch's answer goes into, given +given+ on one side.
       def keep_answer(node, answer, given)
-        refuse_not_built!(node, "A test whose answer is nil on one side, and that the game keeps,") if given.nil?
+        return answer if given.equal?(Loops::ENDS_BY_LEAVING)
         return answer.write(given, place(node)) if answer
 
         Kinds::Variable.made(@builder, :answer, given, place(node))
@@ -312,6 +322,14 @@ module VBlank
         given = value(condition)
         subject = settled(subject, condition)
         refuse_not_built!(condition, "A lambda in a `when`") if [Proc, Method].any? { |kind| given.is_a?(kind) }
+        return or_nil_when_test(condition, subject, given) if or_nil?(subject)
+        return truth(compared_with_or_nil(condition, subject, :==, given)) if or_nil?(given)
+
+        given_matches(condition, subject, given)
+      end
+
+      # Ruby's `given === subject`, +given+ being a `when`'s at +condition+.
+      def given_matches(condition, subject, given)
         return class_question(condition, given, subject) if class_question?(given, :===, [subject])
         return truth(apply(condition, given, :===, [subject], {})) if given.is_a?(Module)
         return array_when_test(condition, subject, given) if subject.is_a?(ArrayRoom) || given.is_a?(ArrayRoom)
@@ -424,13 +442,14 @@ module VBlank
       def class_question(node, kind, value)
         made_of =
           case value
+          when Kinds::OrNil then return or_nil_class_question(node, kind, value)
           when ArrayRoom, Walk::PlayedArray then Array
           when Walk::PlayedRange then Range
           when Kinds::State then Symbol
           when Kinds::Made then value.kind
-          when DSL::Condition then return test_class_question(node, kind, value)
+          when DSL::Condition then return test_class_question(kind, value)
           when DSL::Value
-            return test_class_question(node, kind, value) if value.boolean?
+            return test_class_question(kind, value) if value.boolean?
 
             unused_until_asked(value)
             value.fraction? ? Float : Integer
@@ -439,35 +458,35 @@ module VBlank
         made_of <= kind || false
       end
 
-      # `kind === test`, +test+ being true or false as the game plays: known for a class both are of, or
-      # neither is.
-      def test_class_question(node, kind, test)
-        both = [TrueClass, FalseClass].map { |each_kind| each_kind <= kind || false }.uniq
-        refuse_not_built!(node, "`#{kind} ===` given true or false, which the game works out,") unless both.one?
+      # `kind === given`, +given+ being true or false as the game plays: known for a class both are of, or
+      # neither is, and otherwise what it holds, or the opposite.
+      def test_class_question(kind, given)
+        of_true, of_false = [TrueClass, FalseClass].map { |each_kind| each_kind <= kind || false }
+        return of_true ? truth(given) : opposite(truth(given)) unless of_true == of_false
 
-        unused_until_asked(test)
-        both.first
+        unused_until_asked(given)
+        of_true
       end
 
       # --- && and || ---
 
       def both_tests(one, other)
         return one ? other : one unless one.is_a?(DSL::Condition)
-        return one & other if other.is_a?(DSL::Condition)
+        return all_of(one, other) if other.is_a?(DSL::Condition)
 
         other ? one : (@builder.consume_condition(one) && other)
       end
 
       def either_test(one, other)
         return one || other unless one.is_a?(DSL::Condition)
-        return one | other if other.is_a?(DSL::Condition)
+        return any_of(one, other) if other.is_a?(DSL::Condition)
 
         other ? (@builder.consume_condition(one) && other) : one
       end
 
       # `a && b` at +node+, as its value, or as a +test+ (#test_of).
       def both(node, test: false)
-        left = test_of(node.left)
+        left = test ? test_of(node.left) : test_kept_for_value(node)
         unless left.is_a?(DSL::Condition)
           return left unless left
 
@@ -475,6 +494,18 @@ module VBlank
         end
 
         joined_test(node, left, node.right, either: false) { played_side(node, test) }
+      end
+
+      # The left side of `&&` at +node+, whose answer where it is false is the left side's own value:
+      # false, and never nil, or the answer would be of two kinds.
+      def test_kept_for_value(node)
+        outside = @or_nil_tested
+        @or_nil_tested = false
+        left = test_of(node.left)
+        refuse_not_built!(node, "`&&` with a value that may be nil on its left, kept for its value,") if @or_nil_tested && left.is_a?(DSL::Condition)
+        left
+      ensure
+        @or_nil_tested = outside
       end
 
       # `a || b` at +node+, the same way. A left side Ruby takes as true is the answer as it is: a number
@@ -487,6 +518,9 @@ module VBlank
 
           return test ? test_of(node.right) : value(node.right)
         end
+
+        # What is true is the value itself, not true.
+        refuse_not_built!(node, "`||` with a value that may be nil on its left, kept for its value,") if or_nil?(given) && given.kind != :flag
 
         joined_test(node, left, node.right, either: true) { played_side(node, test) }
       end

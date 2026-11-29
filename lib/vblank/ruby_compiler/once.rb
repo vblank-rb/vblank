@@ -158,6 +158,8 @@ module VBlank
           now = variable.read
           # Never nil or false, so the right side never runs.
           return now unless logical_write?(node, now, and_write: false)
+
+          refuse_not_built!(node, "`#{node.slice}` on an instance variable that the game gives nil")
         end
 
         now = Places.field_start(@self, name)
@@ -338,7 +340,7 @@ module VBlank
 
       # `@x ||= ...` at +node+ made as the game plays: its right side walked as per-frame code on the
       # first pass that reaches the line, and its answer kept as @x's. Nothing else may read @x,
-      # since Ruby reads nil there before that pass, and nil in a place is not built yet.
+      # since Ruby reads nil there before that pass, which is not built yet.
       def played_make_once(node)
         name = node.name
         if (read = @places.field_read_at(@self, name))
@@ -377,6 +379,7 @@ module VBlank
         if given.is_a?(Walk::PlayedArray) || given.is_a?(Walk::PlayedRange)
           refuse_not_built!(node, "A `once` made as the game plays whose answer is an #{Kinds::Variable.class_written(given)}")
         end
+        refuse_not_built!(node, "A `once` made as the game plays whose answer may be nil") if or_nil?(given)
         # A slot of a room is made again on every pass that meets its site, so the once keeps a
         # copy of its own: the one object it gives.
         given = placed_once_answer(node, given, record.known) if made?(given) && (given.value? || given.roomed?)
