@@ -30,6 +30,15 @@ end
 # A Struct holding a made Vec, which a once keeps and the programs read through its field.
 GeneratedWrap = Struct.new(:inner)
 
+# A part the generated programs make on every pass and change after making it, through a name of
+# its own and another.
+class GeneratedTally
+  def initialize(n) = @n = n
+  attr_reader :n
+
+  def add(amount) = @n = (@n + amount).clamp(-1000, 1000)
+end
+
 # A part the generated programs call: a number it keeps, methods that change it, and one that
 # moves a point it is handed.
 class GeneratedMover
@@ -136,7 +145,10 @@ end
 # and dropped each pass, kept by value: a Struct summed, swapped, made from numbers, copied with
 # `dup` while what it was copied from moves on, compared, made by a `once` and read through the
 # field of the object a once keeps, a Data given another member with `with`, and a Struct whose own
-# `==` and `!=` the comparisons and a `when` ask. The one collection is a two-item
+# `==` and `!=` the comparisons and a `when` ask. Objects made each pass are also changed after they
+# are made, outside every loop: a field written through one name and read through another, a part's
+# method changing it, under a test the game makes too, and a copy kept while it changes. The one
+# collection is a two-item
 # Array made each pass from numbers, read by `max` and `min`; other collections are not drawn. A
 # global is not drawn: the programs play in a Ractor, which cannot reach one
 # (test_once_globals.rb holds that case).
@@ -203,7 +215,7 @@ class TestGeneratedPrograms < Minitest::Test
   private def empty_binding = binding
 
   # The parts the generated programs use, beside the cases' own.
-  private def answer_parts = [*super, "GeneratedPoint", "GeneratedMover", "GeneratedHolder", "GeneratedVec", "GeneratedSpan", "GeneratedNear", "GeneratedWrap"]
+  private def answer_parts = [*super, "GeneratedPoint", "GeneratedMover", "GeneratedHolder", "GeneratedVec", "GeneratedSpan", "GeneratedNear", "GeneratedWrap", "GeneratedTally"]
 
   # Writes one program as Ruby source: `proc do ... end` holding setup and a `game_loop`.
   class ProgramMaker
@@ -297,6 +309,8 @@ class TestGeneratedPrograms < Minitest::Test
       # The Array is made again only ahead of the pass's first test or loop: one changed under
       # a test the game makes is the collections' work, not built yet.
       kinds += %i[array array_loop] if @array_remade
+      # An object changed after it is made, made in a loop the game runs, is not built yet.
+      kinds += %i[changing changing] if loops.empty?
       kinds += %i[if if unless case_state case_number times while loop] if depth < MOST_DEPTH
       kinds += loops.empty? ? %i[pass_next] : %i[jump]
       kind = pick(kinds)
@@ -317,6 +331,7 @@ class TestGeneratedPrograms < Minitest::Test
                                  "#{pick(WHOLE)} = pt.sum", "holder.push", "mover.made_point(self).y += #{small_whole(loops)}"]))
       when :once then once(loops)
       when :made then made(loops)
+      when :changing then changing(loops)
       when :field then line("#{pick(POINTS)}.#{pick(%w[x y])} #{pick(%w[+= -= =])} #{small_whole(loops)}")
       when :if then if_statement(depth, loops, "if")
       when :unless then if_statement(depth, loops, "unless")
@@ -371,6 +386,21 @@ class TestGeneratedPrograms < Minitest::Test
                  "#{name} = near != GeneratedNear.new(#{atom(loops)}) ? 3 : 4",
                  "#{name} = case GeneratedNear.new(#{atom(loops)}) when near then 5 else 6 end",
                  "#{name} += once { GeneratedWrap.new(GeneratedVec.new(#{atom(loops)}, 2)) }.inner.x"]))
+    end
+
+    # An object made as the game plays and changed after it is made, its locals named for the line
+    # alone: a local given a second object is a choice, not built yet.
+    def changing(loops)
+      at = (@changing = (@changing || 0) + 1)
+      name = pick(WHOLE)
+      line(pick(["ch#{at} = GeneratedVec.new(#{atom(loops)}, #{atom(loops)}); al#{at} = ch#{at}; al#{at}.x += #{small_whole(loops)}; " \
+                 "ch#{at}.y = #{atom(loops)}; #{name} = (al#{at}.sum + ch#{at}.x).clamp(-1000, 1000)",
+                 "ta#{at} = GeneratedTally.new(#{atom(loops)}); ta#{at}.add(#{small_whole(loops)}); ot#{at} = ta#{at}; " \
+                 "ot#{at}.add(#{atom(loops)}); #{name} = ta#{at}.n",
+                 "ta#{at} = GeneratedTally.new(#{atom(loops)}); ta#{at}.add(#{rand(1..3)}) if #{condition(1, loops)}; #{name} = ta#{at}.n",
+                 "ch#{at} = GeneratedVec.new(#{atom(loops)}, 0); cp#{at} = ch#{at}.dup; ch#{at}.x += 3; #{name} = cp#{at}.x - ch#{at}.x",
+                 "ch#{at} = GeneratedVec.new(#{atom(loops)}, 1); al#{at} = ch#{at}; al#{at}.y -= 1; " \
+                 "#{name} = (ch#{at}.equal?(al#{at}) ? 1 : 2) + (ch#{at} == GeneratedVec.new(ch#{at}.x, 0) ? 10 : 20)"]))
     end
 
     # `x += n` and its relatives. A product is held near nought at once: a loop could otherwise

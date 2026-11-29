@@ -54,26 +54,34 @@ module VBlank
 
     # The block a game built on the compiler runs on its builder: the game's own block (+setup+), run
     # as Ruby, with its per-frame code compiled knowing the places in +known+ (Places::Key) are
-    # played from the start, and the onces in +played_onces+ made as the game plays (Once::Note by Once::Site).
-    # A Proc of its own kind, so nothing reads it as plain Ruby again.
+    # played from the start, the onces in +played_onces+ made as the game plays (Once::Note by
+    # Once::Site), and the making sites in +changing_sites+ (Making::Site) whose objects change
+    # after they are made. A Proc of its own kind, so nothing reads it as plain Ruby again.
     class GameBlock < Proc
-      def self.made(setup, settings, known, played_onces = {}.freeze)
+      def self.made(setup, settings, known, played_onces = {}.freeze, changing_sites = Set.new.freeze)
         block = new do
           extend(PerFrameVerbs)
-          start_compiling(settings, known, played_onces)
+          start_compiling(settings, known, played_onces, changing_sites)
           instance_exec(&setup)
         end
-        block.keep(setup, settings, known, played_onces)
+        block.keep(setup, settings, known, played_onces, changing_sites)
       end
 
-      attr_reader :setup, :settings, :known, :played_onces
+      attr_reader :setup, :settings, :known, :played_onces, :changing_sites
 
-      def keep(setup, settings, known, played_onces)
+      def keep(setup, settings, known, played_onces, changing_sites)
         @setup = setup
         @settings = settings
         @known = known
         @played_onces = played_onces
+        @changing_sites = changing_sites
         self
+      end
+
+      # This game built again from the start, knowing more: +known+ places, +played_onces+ and
+      # +changing_sites+, each this block's where not given.
+      def rebuilt_with(known: @known, played_onces: @played_onces, changing_sites: @changing_sites)
+        GameBlock.made(@setup, @settings, known, played_onces, changing_sites)
       end
     end
 
@@ -97,22 +105,28 @@ module VBlank
       written = builder.compiled_places.written
       return nil if written.subset?(block.known)
 
-      GameBlock.made(block.setup, block.settings, (block.known | written).freeze, block.played_onces)
+      block.rebuilt_with(known: (block.known | written).freeze)
     end
 
     # Builds +block+ by yielding, and gives the block to build the game with again from the start
-    # where a once was found to be made as the game plays (Once::MadeAsPlayed), or nil where the
-    # build ran to its end. Starting again takes back whatever the once's block did before it was
-    # stopped: what it declared went with the build it was declared in. The places that build
-    # found played are carried on, since they are played in every build.
+    # where a once was found to be made as the game plays (Once::MadeAsPlayed) or a making site's
+    # objects to change after they are made (Making::ChangedAfterMade), or nil where the build ran
+    # to its end. Starting again takes back whatever the build did before it was stopped: what it
+    # declared went with the build it was declared in. The places that build found played are
+    # carried on, since they are played in every build.
     def build_onces_known(block)
       yield
       nil
     rescue Once::MadeAsPlayed => e
       raise IR::InvariantError, "#{e.site.inspect} was made as the game plays already" if block.played_onces.include?(e.site)
 
-      known = (block.known | e.builder.compiled_places.written).freeze
-      GameBlock.made(block.setup, block.settings, known, block.played_onces.merge(e.site => e.note).freeze)
+      block.rebuilt_with(known: (block.known | e.builder.compiled_places.written).freeze,
+                        played_onces: block.played_onces.merge(e.site => e.note).freeze)
+    rescue Making::ChangedAfterMade => e
+      raise IR::InvariantError, "#{e.sites.inspect} change after they are made already" if e.sites.all? { |site| block.changing_sites.include?(site) }
+
+      block.rebuilt_with(known: (block.known | e.builder.compiled_places.written).freeze,
+                        changing_sites: (block.changing_sites | e.sites).freeze)
     end
 
     # Puts back the fields of the parts setup made that make-once `||=` lines set while +builder+

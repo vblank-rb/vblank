@@ -467,8 +467,9 @@ the object is that place's start (Places#kept_start).
 Kept by value is exact only while nothing can tell an object from an equal copy, so the rule is
 safe by construction, not found case by case:
 
-- Only `initialize` sets a field, and only where it began: a write after the object is made, or
-  inside a played test or loop of its `initialize`, is refused for now.
+- Only `initialize` sets a field, and only where it began: a write after the object is made makes
+  its site's objects slots of a room instead (below), and a write inside a played test or loop of
+  its `initialize` is refused for now.
 - `equal?`, `object_id`, `__id__` and `hash` on a made object are refused; `==` of a Struct or Data
   compares members, and a game's own `==` is walked.
 - A made object handed to a verb, a core method, a setup Array or a written-out Array is refused,
@@ -483,13 +484,40 @@ name for it is the one object, so `equal?` on it is known. It is a room of one, 
 flag rather than counted. The object must be held by nothing else when the once gives it (a local
 or a field holding it too is refused), and keeping it in another place is refused for now.
 
-**Not built yet: rooms.** An object made every pass that changes after it is made (a part with a
-`bump`), and so every object a game keeps in a setup Array, needs the room of slots above and a
-count of the places holding each. Until then it is refused, naming the field written. Decision E
-stands as written there: cycles keep their slots, and the full-room stop names a cycle as a
-possible reason. Today's front end's refusal of a part made under `plan unless @planned`
-(Uses#once_guard_flag) stays until rooms land: the compiler refuses that shape too, first for the
-buffer the plan changes after making it, and for a flag that starts as nil (a choice with nil).
+**Built so far: rooms the build can see** (Making#room_slot!, Kinds::HeldObject). A site whose
+objects have a field written after they are made (`v.x = 3`, a `bump` changing `@count`) is found
+as the walk goes: the first such write stops the build (Making::ChangedAfterMade), and the game is
+built again from the start with that site marked, as a `once` made as the game plays is. A place
+that held objects of several sites (a local given one under a test) passes on each site it was
+given, so a change through it marks them all. In the build after, each time the walk meets the
+site is a slot of the site's room: a variable for each field, set where the object is made. Every
+name for it is that one object, so a change through one name shows through every other, and
+`equal?` is known (one slot is never an object kept by value). A local of the pass given the
+object under a test holds that one object; given another, it would be a choice, refused for now.
+
+This is the room the design asks for wherever the build sees every slot: an object no place
+outlives the pass with is gone when the pass ends, and the next pass makes it again in the same
+slot. So, for now, the walk refuses what would put two of a site's objects in one slot at once: a
+place that lasts past the pass (a local or a field of setup's) or an object kept by value in such
+a place holding one, a `once` keeping an object that holds one, and making one in a loop the game
+runs or a verb's block (`repeat`, `every`), where every round is the same slot. Those need the
+room of many slots, each found as the game plays, and the count of what holds each. Decision E
+stands as written there for them: cycles keep their slots, and the full-room stop names a cycle as
+a possible reason.
+
+What a slot costs on the Advance is pinned in
+test/lowering/gba/vblank/ruby_compiler/test_made_objects_cost.rb: with its fields made from numbers
+the game works out, what the same fields by hand cost; a field made from a number written in the
+game is set where the object is made, where a number by hand stays known until written; and a
+game's `initialize` copies its parameter once more than a number by hand. Both are gaps to mend.
+
+Objects a game keeps in a setup Array are the collections' work: per-frame code cannot read an
+Array's item by index yet.
+
+Today's front end's refusal of a part made under `plan unless @planned` (Uses#once_guard_flag)
+stays: the compiler refuses that shape too, for the part the plan keeps in an instance variable,
+which lasts past the pass and so needs the room of many slots, and for a flag that starts as nil
+(a choice with nil).
 
 ### Several known objects in one place
 
