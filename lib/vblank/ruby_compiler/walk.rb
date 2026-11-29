@@ -124,7 +124,7 @@ module VBlank
         when Prism::ParenthesesNode then node.body && statement(node.body)
         when Prism::AndNode then joined_statement(node, either: false)
         when Prism::OrNode then joined_statement(node, either: true)
-        when Prism::CallNode then discard_answer(node, unused_call(node))
+        when Prism::CallNode, Prism::ForNode then discard_answer(node, unused_call(node))
         else discard_answer(node, value(node))
         end
         nil
@@ -137,7 +137,7 @@ module VBlank
         unused_until_asked(given.is_a?(Kinds::State) ? given.handle : given) if @answer_lines&.key?(node)
       end
 
-      # The call at +node+ walked, its answer unused (#unused?).
+      # The call or `for` at +node+ walked, its answer unused (#unused?).
       def unused_call(node)
         @unused_calls[node] = true
         value(node)
@@ -370,7 +370,7 @@ module VBlank
         given = value(node.value)
         now = settled(now, node)
         if variable && %i[+ -].include?(operator) && variable.kind == :number && Kinds.of(given) == :number &&
-           now.equal?(variable.handle)
+           now.equal?(variable.handle) && holds_value?(variable)
           operator == :+ ? variable.increase!(given) : variable.decrease!(given)
           return variable.read
         end
@@ -571,6 +571,8 @@ module VBlank
         end
         return flag_compare(receiver, name, arguments.first) if flag_compare?(receiver, name, arguments)
         return flag_compare(arguments.first, name, receiver) if arguments.size == 1 && flag_compare?(arguments.first, name, [receiver])
+        return flags_compare(receiver, name, arguments.first) if flags_compare?(receiver, name, arguments)
+        return joined_flag(receiver, name, arguments.first) if joined_flag?(receiver, name, arguments)
         return flag_and_other(receiver, name, arguments.first) if flag_and_other?(receiver, name, arguments)
         return value_compared_with_object(node, receiver, name, arguments.first) if value_compared_with_object?(receiver, name, arguments, keywords)
         return made_call(node, receiver, name, arguments, keywords) if made?(receiver)
@@ -631,7 +633,7 @@ module VBlank
       # Is +name+ `true == flag` or its relatives: true or false compared with a flag the game works
       # out, which holds true or false and nothing else?
       def flag_compare?(receiver, name, arguments)
-        [true, false].include?(receiver) && %i[== !=].include?(name) && arguments.size == 1 && Kinds.of(arguments.first) == :flag &&
+        [true, false].any? { |known| known.equal?(receiver) } && VALUE_COMPARES.include?(name) && arguments.size == 1 && Kinds.of(arguments.first) == :flag &&
           played?(arguments.first)
       end
 
@@ -641,13 +643,48 @@ module VBlank
         name == :!= ? !same : same
       end
 
+      # Is +name+ one flag the game works out compared with another? True is one object to Ruby, and
+      # false another, so each comparison asks the same.
+      def flags_compare?(receiver, name, arguments)
+        VALUE_COMPARES.include?(name) && arguments.one? && [receiver, arguments.first].all? { |side| played_flag?(side) }
+      end
+
+      def flags_compare(one, name, other)
+        differ = truth(one) ^ truth(other)
+        name == :!= ? differ : !differ
+      end
+
+      def played_flag?(value) = played?(value) && Kinds.of(value) == :flag
+
+      # Is +name+ `&`, `|` or `^` of a flag the game works out and a value that is no such flag, or of a
+      # known true, false or nil and such a flag?
+      def joined_flag?(receiver, name, arguments)
+        return false unless %i[& | ^].include?(name) && arguments.size == 1
+        return !played_flag?(arguments.first) if played_flag?(receiver)
+
+        played_flag?(arguments.first) && [true, false, nil].any? { |known| known.equal?(receiver) }
+      end
+
+      # What Ruby's true and false answer +name+ of +receiver+ and +other+, one a flag: by the truth of the other.
+      def joined_flag(receiver, name, other)
+        flag, side = played_flag?(receiver) ? [receiver, other] : [other, receiver]
+        holds = truth(side) ? true : false
+        test = truth(flag)
+        decided = { "&": !holds, "|": holds, "^": false }.fetch(name)
+        if decided
+          unused_until_asked(test)
+          return name == :|
+        end
+        name == :^ && holds ? opposite(test) : test
+      end
+
       # The kinds of value a flag is never equal to.
       NEVER_A_FLAG = %i[number fraction state].freeze
 
       # Is +name+ `flag == 3` or its relatives, either way round: a flag the game works out compared with a
       # value that is neither true nor false?
       def flag_and_other?(receiver, name, arguments)
-        return false unless %i[== !=].include?(name) && arguments.size == 1
+        return false unless VALUE_COMPARES.include?(name) && arguments.size == 1
 
         sides = [receiver, arguments.first]
         sides.any? { |side| played?(side) && Kinds.of(side) == :flag } &&

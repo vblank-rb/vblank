@@ -51,6 +51,9 @@ module VBlank
       class Answer
         attr_accessor :given, :broke, :variable, :plain, :set_at_jump
 
+        # What the loop gives where no `break` leaves it (Otherwise), where something uses what it gives.
+        attr_accessor :otherwise
+
         # Is the loop's test being walked, where a jump is not built?
         attr_accessor :in_test
 
@@ -62,6 +65,10 @@ module VBlank
           @broke = @plain = @in_test = false
         end
       end
+
+      # What a walk the game runs gives where it ends on its own: what it walked, +receiver+, as it was
+      # at +mark+, ahead of the loop.
+      Otherwise = Data.define(:receiver, :mark)
 
       # A jump under a played test, met while a known loop was gone round: that loop must be the
       # game's. An Exception outside StandardError, so nothing between rescues it by mistake.
@@ -90,7 +97,10 @@ module VBlank
         return leave!(node, word) if frame.nil? && word == :next && @exit&.kind == :block
         refuse_not_built!(node, "`#{word}` out of a game block") unless frame
         refuse_not_built!(node, "`#{word}` out of a verb's block") if frame.played == :verb
-        frame.answer.plain = true if frame.played && word == :break
+        if frame.played && word == :break
+          frame.answer.plain = true
+          keep_nil_left(node, frame.answer) if frame.answer.otherwise
+        end
         leave_round!(node, frame, word) if frame.played
         raise PlayedJump, frame if @played_depth > frame.depth
 
@@ -106,6 +116,24 @@ module VBlank
         given = node.arguments.arguments
         refuse_not_built!(node, "`#{word}` with more than one value") unless given.size == 1
         value(given.first)
+      end
+
+      # A `break` with no value at +node+ leaves a walk whose value is used: nil, where the walk gives what
+      # it walked otherwise. Only a number can be kept in a place beside nil.
+      def keep_nil_left(node, answer)
+        otherwise = answer.otherwise
+        unless Kinds.of(otherwise.receiver)
+          refuse_not_built!(node, "`break` out of a walk of #{Kinds::Variable.class_words(otherwise.receiver)}, whose value is kept,")
+        end
+        answer.variable ||= @builder.record_at(otherwise.mark) { Kinds::Variable.made(@builder, :answer, otherwise.receiver, place(node)) }
+        answer.variable.write(nil, place(node))
+      end
+
+      # The Answer of a walk of +receiver+ at +node+ the game runs, about to be recorded.
+      def walk_answer(node, receiver)
+        Answer.new(refusal: NO_LOOP_VALUE).tap do |answer|
+          answer.otherwise = Otherwise.new(receiver: receiver, mark: @builder.statement_mark) unless unused?(node)
+        end
       end
 
       # `break value` out of +frame+: on a known loop the value the loop gives; on one the game runs
@@ -476,9 +504,11 @@ module VBlank
       # walk gave.
       def known_or_counted(node, block, rounds, receiver)
         count = rounds.count
+        kept = taken(receiver)
         played = lambda do
-          counted_loop(node, block, rounds)
-          receiver
+          answer = walk_answer(node, receiver)
+          counted_loop(node, block, rounds, answer)
+          answer.variable ? answer.variable.read : settled(kept, node)
         end
         return played.call if played?(count) || count > MOST_ROUNDS_WRITTEN_OUT
 
@@ -496,12 +526,12 @@ module VBlank
 
       # A loop the game runs, each round's values made from its number. The block, where there is one,
       # is called as the loop opens.
-      def counted_loop(node, block, rounds)
+      def counted_loop(node, block, rounds, answer = Answer.new(refusal: NO_LOOP_VALUE))
         promote_written!(node, block)
         @builder.repeat(rounds.count) do |at|
           yield if block_given?
           below_rounds(rounds, at) do
-            in_played_loop(runs_once: known_rounds?(rounds)) do
+            in_played_loop(answer, runs_once: known_rounds?(rounds)) do
               in_scope(block_locals(block, round_values(block, rounds, at))) { block.body && statement(block.body) }
             end
           end
@@ -533,16 +563,16 @@ module VBlank
           promote_written!(node, node)
           scope = @scopes.last
           before = scope.keys
-          answer = Answer.new(refusal: NO_LOOP_VALUE)
+          answer = walk_answer(node, collection)
           runs_once = known_rounds?(rounds)
           @builder.repeat(rounds.count) { |at| in_played_loop(answer, runs_once: runs_once) { body.call(at) } }
           kept = runs_once ? (scope.keys - before).select { |name| set_before_jump?(answer, scope, name) } : []
           unset_made_since(scope, before, kept: kept)
-          nil
+          collection
         end
         return played.call if played?(rounds.count) || rounds.count > MOST_ROUNDS_WRITTEN_OUT
 
-        known_loop(played) do |round|
+        known_loop(played, finished: ->(answer) { answer.broke ? answer.given : collection }) do |round|
           rounds.count.times { |at| break if round.call { body.call(at) } == :break }
         end
       end

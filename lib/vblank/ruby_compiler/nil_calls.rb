@@ -32,13 +32,13 @@ module VBlank
       def narrowed(given) = or_nil?(given) && known_present?(given) ? given.held(@builder) : given
 
       def known_present?(given)
-        @known_present&.any? { |noted| same_place?(noted.value, given) && !written_since?(noted) } || false
+        @builder.present_notes(self).any? { |noted| same_place?(noted.value, given) && !written_since?(noted) }
       end
 
       def same_place?(one, other) = one.handle.handle? && other.handle.handle? && one.handle.name == other.handle.name
 
       # +given+ (an OrNil) is not nil on the paths that go on from here.
-      def note_present(given) = (@known_present ||= []) << taken(given)
+      def note_present(given) = @builder.note_present(self, taken(given))
 
       # --- tests ---
 
@@ -77,7 +77,11 @@ module VBlank
 
       # After a branch that only the side where +asked+ are not nil goes on from: so are they here,
       # unless something written since they were asked, in the branch too, may have changed them.
-      def note_after_branch(asked) = (@known_present ||= []).concat(asked)
+      def note_after_branch(asked) = note_on_side(asked.reject { |each| written_since?(each) })
+
+      # Does +variable+ hold a number now, so that adding to it where it is leaves it as Ruby would: may
+      # it not be nil, or is it known not to be (the right side of `n += ...` may set it to nil)?
+      def holds_value?(variable) = !variable.or_nil? || known_present?(variable.read)
 
       # --- calls ---
 

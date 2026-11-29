@@ -15,15 +15,19 @@ module VBlank
       # What any of these classes is asked of itself.
       KIND_QUESTIONS = %i[nil? is_a? kind_of?].freeze
 
+      # Whether it is the same object as another, or equal to one of its kind: known of a value that is
+      # one object wherever it is written.
+      SAMENESS = %i[equal? eql? ===].freeze
+
       # The pure methods, by the class they are asked of.
       PURE = {
-        Integer => [*NUMBER_OPERATORS, *KIND_QUESTIONS, :&, :|, :^, :<<, :>>, :~, :even?, :odd?].freeze,
+        Integer => [*NUMBER_OPERATORS, *KIND_QUESTIONS, *SAMENESS, :&, :|, :^, :<<, :>>, :~, :even?, :odd?].freeze,
         Float => [*NUMBER_OPERATORS, *KIND_QUESTIONS].freeze,
-        Symbol => [*KIND_QUESTIONS, :==, :!=].freeze,
+        Symbol => [*KIND_QUESTIONS, *SAMENESS, :==, :!=].freeze,
         String => [*KIND_QUESTIONS, :==, :!=, :size].freeze,
-        TrueClass => [*KIND_QUESTIONS, :==, :!=, :&, :|, :^].freeze,
-        FalseClass => [*KIND_QUESTIONS, :==, :!=, :&, :|, :^].freeze,
-        NilClass => [*KIND_QUESTIONS, :==, :!=].freeze
+        TrueClass => [*KIND_QUESTIONS, *SAMENESS, :==, :!=, :&, :|, :^].freeze,
+        FalseClass => [*KIND_QUESTIONS, *SAMENESS, :==, :!=, :&, :|, :^].freeze,
+        NilClass => [*KIND_QUESTIONS, *SAMENESS, :==, :!=].freeze
       }.freeze
 
       # The pure methods of an Array whose items are all numbers. Of any other Array they may call a

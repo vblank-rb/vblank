@@ -399,13 +399,14 @@ module VBlank
 
         values = name == :each ? ->(at) { [room.read(at)] } : ->(at) { [room.read(at), at] }
         rounds = Loops::Rounds.new(count: room.size, values: values)
+        answer = walk_answer(node, room)
         if room.known_size
-          counted_loop(node, block, rounds)
+          counted_loop(node, block, rounds, answer)
           return room
         end
 
         walked = nil
-        counted_loop(node, block, rounds) { walked = @builder.statement_mark.container }
+        counted_loop(node, block, rounds, answer) { walked = @builder.statement_mark.container }
         walk_to_size_now(room, walked) unless leaves_size_alone?(walked)
         room
       end

@@ -92,7 +92,13 @@ module VBlank
         @ruby_compiler_nil_answers = {}.compare_by_identity
         @ruby_compiler_places_below = {}
         @ruby_compiler_calls = [].freeze
+        @ruby_compiler_present = {}.compare_by_identity
       end
+
+      # What +walk+ noted as not nil, each as it was then (NilCalls#note_present). Kept here so that
+      # what is taken back (#undo_to) takes back what it proved.
+      def present_notes(walk) = @ruby_compiler_present.fetch(walk, [].freeze)
+      def note_present(walk, taken) = @ruby_compiler_present[walk] = [*present_notes(walk), taken].freeze
 
       # Runs the block, the walk of a method called at +place+ (an offset in its file).
       def in_call_at(place)
@@ -359,10 +365,11 @@ module VBlank
         end
       end
 
-      # Where the build stands, for #undo_to: what is recorded, and the expressions and tests made.
-      UndoMark = Data.define(:statements, :expressions, :conditions)
+      # Where the build stands, for #undo_to: what is recorded, the expressions and tests made, and what
+      # is known not to be nil.
+      UndoMark = Data.define(:statements, :expressions, :conditions, :present)
 
-      def undo_mark = UndoMark.new(statement_mark, @expressions.dup, @pending_conditions.dup)
+      def undo_mark = UndoMark.new(statement_mark, @expressions.dup, @pending_conditions.dup, @ruby_compiler_present.dup)
 
       # Takes back what was recorded and made since +mark+: a known loop the walk went round that
       # turned out to be one the game runs (Loops#known_loop), or a test worked out again.
@@ -377,6 +384,7 @@ module VBlank
         take_round_since(mark.statements)
         @expressions.replace(mark.expressions)
         @pending_conditions.replace(mark.conditions)
+        @ruby_compiler_present = mark.present.dup
       end
 
       # The statements recorded since +mark+ (Builder#statement_mark), those still open around the
