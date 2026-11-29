@@ -642,6 +642,61 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
+  # A `for` the game runs a known number of times: a local made in it is set after, and its
+  # index too, but one made after a `next` may be skipped on every round, nil to Ruby.
+  def test_a_local_made_in_a_large_known_for
+    agrees("for i in 0...100, t = i, read after", reads: %i[m], passes: 2, on: COMPILER) do
+      m = 0
+      game_loop do
+        for i in 0...100 # rubocop:disable Style/For -- the spelling under test
+          tl1 = i
+        end
+        m += tl1 + i
+      end
+    end
+    agrees("for i in 0...100, next on a test, i read after", reads: %i[m], passes: 2, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        for i in 0...100 # rubocop:disable Style/For -- the spelling under test
+          next if n > 0
+        end
+        m += i
+      end
+    end
+    agrees("for i in 0...300, t = i before a next on a test, t read after", reads: %i[m], passes: 2, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        for i in 0...300 # rubocop:disable Style/For -- the spelling under test
+          tl1 = i
+          next if n > 0
+
+          m += 1
+        end
+        m += tl1
+      end
+    end
+  end
+
+  def test_a_local_made_after_a_next_in_a_known_for_read_after_is_refused_for_now
+    refused("for i in 0...100, next on a test, t = i, read after", /only some of the paths before `tl1`/, on: :compiled) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        for i in 0...100 # rubocop:disable Style/For -- the spelling under test
+          next if n > 0
+
+          tl1 = i
+        end
+        m += 1 if tl1
+      end
+    end
+  end
+
   def test_a_local_first_set_under_a_test_inside_a_known_loop_read_after_is_refused_for_now
     refused("while, case st when :idle then t = i, t read after", /only some of the paths before `tl1`/, on: :compiled) do
       st = :idle
