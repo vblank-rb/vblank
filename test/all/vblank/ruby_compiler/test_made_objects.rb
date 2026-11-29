@@ -61,7 +61,7 @@ end
 
 # A value whose `initialize` works its total out in a loop, through a method reading a field it set
 # before the loop: the field holds the count as it was then. Ruby's total is the count squared.
-class KeptTally
+class KeptLoopTally
   def initialize(count)
     @count = count
     @total = 0
@@ -170,12 +170,12 @@ class TestMadeObjects < Minitest::Test
   end
 
   def test_an_initialize_that_sets_a_field_in_a_loop_the_game_runs_is_refused_for_now
-    refused("KeptTally.new(k).total", /under a test or in a loop the game makes/, on: :compiled) do
+    refused("KeptLoopTally.new(k).total", /under a test or in a loop the game makes/, on: :compiled) do
       k = 0
       m = 0
       game_loop do
         k += 1
-        m = KeptTally.new(k).total
+        m = KeptLoopTally.new(k).total
       end
     end
   end

@@ -5,7 +5,7 @@ require "test_helper"
 # The places per-frame code writes live on the console: a local of setup that a block writes is a
 # game variable, whichever block reads it, and two locals Ruby keeps apart are never one. Where the
 # compiler cannot tell yet, it refuses in plain words and never answers otherwise than Ruby.
-class TestPlaces < Minitest::Test
+class TestCompilerPlaces < Minitest::Test
   Refused = VBlank::RubyCompiler::Refused
 
   CONSOLES = %i[gba gbc snes genesis ps1].freeze
@@ -28,8 +28,8 @@ class TestPlaces < Minitest::Test
   private def played(game, frames) = game_player.run(game.program(console: game_console), frames: frames)
 
   def test_a_local_one_block_writes_is_read_as_the_game_has_it_in_another
-    rewritten = played(TestPlaces.read_elsewhere(:rewritten), 6)
-    compiled = played(TestPlaces.read_elsewhere(:compiled), 6)
+    rewritten = played(TestCompilerPlaces.read_elsewhere(:rewritten), 6)
+    compiled = played(TestCompilerPlaces.read_elsewhere(:compiled), 6)
 
     assert_equal 6, compiled[:ticks]
     assert_equal rewritten[:ticks], compiled[:ticks]
