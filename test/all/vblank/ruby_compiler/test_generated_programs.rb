@@ -426,17 +426,13 @@ class TestGeneratedPrograms < Minitest::Test
     end
 
     # A part kept past the pass (Ruby's heap, a slot of a room on the console): changed, given a
-    # new one, held by a second name across passes, copied and swapped.
-    #
-    # A local first set inside a loop the game runs is not drawn: set under a test on one round
-    # and again on the next, the walk refuses it whatever it holds (a local set on only some of
-    # the paths, then set under a test).
+    # new one, held by a second name across passes, copied and swapped, inside loops too.
     def kept(loops)
       at = (@kept_line = (@kept_line || 0) + 1)
       name = pick(WHOLE)
       passing = ["old#{at} = @kept_tally; @kept_tally = GeneratedKept.new(#{atom(loops)}); old#{at}.add(#{small_whole(loops)}); " \
                  "#{name} = old#{at}.n"]
-      line(pick([*(loops.empty? ? passing : []),
+      line(pick([*passing,
                  "@kept_tally.add(#{small_whole(loops)})",
                  "@kept_tally = GeneratedKept.new(#{atom(loops)})",
                  "keep = @kept_tally if #{condition(1, loops)}",
@@ -446,14 +442,13 @@ class TestGeneratedPrograms < Minitest::Test
                  "#{name} = (@kept_tally.n + keep.n).clamp(-1000, 1000)"]))
     end
 
-    # A part changed after it is made, made in a loop the game runs too: held by no local there
-    # (see #kept).
+    # A part changed after it is made, made in a loop the game runs too, and held by locals there.
     def tally(loops)
       at = (@tally_line = (@tally_line || 0) + 1)
       name = pick(WHOLE)
       held = ["tl#{at} = GeneratedTally.new(#{atom(loops)}); tl#{at}.add(#{small_whole(loops)}); #{name} = tl#{at}.n",
               "tl#{at} = GeneratedTally.new(#{atom(loops)}); ak#{at} = tl#{at}; ak#{at}.add(2); #{name} = tl#{at}.n + ak#{at}.n"]
-      line(pick([*(loops.empty? ? held : []), "#{name} = GeneratedTally.new(#{atom(loops)}).add(#{small_whole(loops)})",
+      line(pick([*held, "#{name} = GeneratedTally.new(#{atom(loops)}).add(#{small_whole(loops)})",
                  "@kept_tally = GeneratedKept.new(GeneratedTally.new(#{atom(loops)}).add(1))"]))
     end
 

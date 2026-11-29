@@ -116,12 +116,14 @@ module VBlank
         promote_written!(lines.first, *lines)
         scope = @scopes.last
         before = scope.keys
+        unset = unset_locals
         (!@exit.flag.read).open_branch
         made = recorded_side(scope, before) do
           taken = @exit.taken
           given = walk_lines(lines, wanted)
           keep_exit_answer(lines.last, given) if wanted && @exit.kind == :method && @exit.taken == taken
         end
+        unset_again(unset)
         merge_made(scope, made, [])
         nil
       end

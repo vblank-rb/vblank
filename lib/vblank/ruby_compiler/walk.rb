@@ -305,7 +305,8 @@ module VBlank
         if slot && slot.value.is_a?(Kinds::Variable)
           return assigned(slot.value.write(given, place(node)), given)
         elsif slot && slot.value.is_a?(Branches::Unset)
-          refuse_not_built!(node, "A local set on only some of the paths, then set under a test,") if slot.depth < @played_depth
+          # Set from here on this path. Under a played side or loop, the local is unset again
+          # after it (Branches#unset_again), where another path left it nil.
           scope[name] = Slot.new(value: slot.value.variable.write(given, place(node)), depth: slot.depth)
           return assigned(scope[name].value, given)
         elsif slot && slot.depth < @played_depth
