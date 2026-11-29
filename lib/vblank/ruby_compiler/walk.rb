@@ -31,6 +31,7 @@ module VBlank
       include Once
       include Order
       include Exits
+      include Making
 
       # Calls with no receiver that per-frame code cannot make, each with why and the fix.
       READS_TEXT_AS_CODE = ["The game runs on the console, and the console has no Ruby to read text as code.",
@@ -112,8 +113,14 @@ module VBlank
         nil
       end
 
-      # What +node+ gives: a known value or a played handle.
+      # What +node+ gives: a known value or a played handle. An object kept by value is held as
+      # this walk's own (Order#taken_made), however it was given.
       def value(node)
+        given = node_value(node)
+        given.is_a?(Kinds::Made) ? taken(given) : given
+      end
+
+      def node_value(node)
         row = NodeTable.row(node.class)
         refusal = row&.refusal
         raise Refused.at(place(node), refusal.what, why: refusal.why, fix: refusal.fix) if refusal
@@ -264,6 +271,9 @@ module VBlank
           scope[name] = Slot.new(value: Kinds::Variable.made(@builder, name, given, place(node)), depth: @played_depth)
           return assigned(scope[name].value, given)
         end
+        # An object kept by value is held in the local as it is, each field as Ruby took it; the
+        # local is a name for it, so a `once` may not turn it into one kept in variables after.
+        given.escape! if made?(given)
         scope[name] = Slot.new(value: given, depth: @played_depth)
         given
       end
@@ -367,7 +377,9 @@ module VBlank
       def known_array(node)
         items = node.elements.map do |element|
           refuse_not_built!(element, "`#{element.slice}`") if element.is_a?(Prism::SplatNode)
-          taken(value(element))
+          item = taken(value(element))
+          refuse_not_built!(element, "A #{item.kind} made as the game plays, in a written-out Array,") if made?(item)
+          item
         end
         return items.freeze unless items.any?(Taken)
 
@@ -431,6 +443,12 @@ module VBlank
           return state_call(node, arguments.first, name, [receiver])
         end
         return flag_compare(receiver, name, arguments.first) if flag_compare?(receiver, name, arguments)
+        return made_call(node, receiver, name, arguments, keywords) if made?(receiver)
+
+        # A made object may be a field of another one made here, so a making site goes first.
+        made = making_call(node, receiver, name, arguments, keywords)
+        return made unless made.equal?(NOT_MADE)
+        return made_argument_call(node, receiver, name, arguments, keywords) if [*arguments, *keywords.values].any? { |given| holds_made?(given) }
 
         if [receiver, *arguments].any? { |given| played?(given) } || Arithmetic.rounds_toward_zero?(@settings, name)
           opened = arguments.map { |given| given.is_a?(PlayedRange) ? settled_range(given, node) : given }

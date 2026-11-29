@@ -9,6 +9,27 @@ GeneratedPoint = Struct.new(:x, :y) do
   def sum = x + y
 end
 
+# A small value the generated programs make as they play, kept by value.
+GeneratedVec = Struct.new(:x, :y) do
+  def +(other) = GeneratedVec.new(x + other.x, y + other.y)
+  def swapped = GeneratedVec.new(y, x)
+  def sum = x + y
+end
+
+# A Data the generated programs give other members with `with`.
+GeneratedSpan = Data.define(:low, :high) do
+  def width = high - low
+end
+
+# A Struct with operators of its own: its `==` says near, and its `!=` is no opposite of it.
+GeneratedNear = Struct.new(:x) do
+  def ==(other) = (x - other.x).abs < 2
+  def !=(other) = x > other.x
+end
+
+# A Struct holding a made Vec, which a once keeps and the programs read through its field.
+GeneratedWrap = Struct.new(:inner)
+
 # A part the generated programs call: a number it keeps, methods that change it, and one that
 # moves a point it is handed.
 class GeneratedMover
@@ -111,7 +132,11 @@ end
 # and make-once `||=`, in the game block and in the part's methods, whose blocks read and write the
 # pass's numbers, so some are made as the game plays and some run while building; their blocks
 # also test states and flags, compare parts, and reach the point through the builder's instance
-# variable, a method that hands it out, and a part's own field. The one collection is a two-item
+# variable, a method that hands it out, and a part's own field. Objects are made as the game plays
+# and dropped each pass, kept by value: a Struct summed, swapped, made from numbers, copied with
+# `dup` while what it was copied from moves on, compared, made by a `once` and read through the
+# field of the object a once keeps, a Data given another member with `with`, and a Struct whose own
+# `==` and `!=` the comparisons and a `when` ask. The one collection is a two-item
 # Array made each pass from numbers, read by `max` and `min`; other collections are not drawn. A
 # global is not drawn: the programs play in a Ractor, which cannot reach one
 # (test_once_globals.rb holds that case).
@@ -131,7 +156,7 @@ class TestGeneratedPrograms < Minitest::Test
   PASSES = 4
 
   # The names each program's Ruby and game answers are compared by.
-  READS = %i[a b c t fl sn px py mn fn].freeze
+  READS = %i[a b c t fl sn px py mn fn vx vy sw].freeze
 
   def test_generated_programs_answer_as_ruby_does
     seed = Integer(ENV.fetch("GENERATED_SEED", Random.new_seed % 1_000_000))
@@ -178,7 +203,7 @@ class TestGeneratedPrograms < Minitest::Test
   private def empty_binding = binding
 
   # The parts the generated programs use, beside the cases' own.
-  private def answer_parts = [*super, "GeneratedPoint", "GeneratedMover", "GeneratedHolder"]
+  private def answer_parts = [*super, "GeneratedPoint", "GeneratedMover", "GeneratedHolder", "GeneratedVec", "GeneratedSpan", "GeneratedNear", "GeneratedWrap"]
 
   # Writes one program as Ruby source: `proc do ... end` holding setup and a `game_loop`.
   class ProgramMaker
@@ -202,6 +227,8 @@ class TestGeneratedPrograms < Minitest::Test
       @indent += 2
       line("t = a")
       line("i0 = i1 = i2 = 0")
+      line("v = GeneratedVec.new(0, 0)")
+      line("copy = pos.dup")
       line("arr = [#{atom([], arrays: false)}, #{atom([], arrays: false)}]")
       @array_remade = true
       rand(2..6).times { statement(0, []) }
@@ -234,7 +261,11 @@ class TestGeneratedPrograms < Minitest::Test
       line("holder2 = GeneratedHolder.new(GeneratedPoint.new(0, 0))")
       line("@kept_point = pt")
       line("mover = GeneratedMover.new")
-      line("fl = sn = px = py = mn = fn = 0")
+      line("pos = GeneratedVec.new(#{rand(-3..3)}, #{rand(-3..3)})")
+      line("vel = GeneratedVec.new(#{rand(-2..2)}, #{rand(-2..2)})")
+      line("@span = GeneratedSpan.new(low: #{rand(-3..0)}, high: #{rand(1..4)})")
+      line("near = GeneratedNear.new(#{rand(-3..3)})")
+      line("fl = sn = px = py = mn = fn = vx = vy = sw = 0")
     end
 
     # What every pass ends with: each number held near nought, so no sum leaves 32 bits, and the
@@ -251,12 +282,18 @@ class TestGeneratedPrograms < Minitest::Test
       line("py = pt.y")
       line("mn = mover.n")
       line("fn = f > 1.0 ? 1 : 0")
+      line("pos = GeneratedVec.new(pos.x.clamp(-1000, 1000), pos.y.clamp(-1000, 1000))")
+      line("vel = GeneratedVec.new(vel.x.clamp(-5, 5), vel.y.clamp(-5, 5))")
+      line("@span = @span.with(low: @span.low.clamp(-1000, 1000), high: @span.high.clamp(-1000, 1000))")
+      line("vx = pos.x")
+      line("vy = pos.y")
+      line("sw = @span.width")
     end
 
     # A statement, +depth+ deep in tests and loops; +loops+ are the loops open around it, each
     # [:while or :block, its counter or block name].
     def statement(depth, loops)
-      kinds = %i[assign assign assign change flag state fraction call field swap once]
+      kinds = %i[assign assign assign change flag state fraction call field swap once made made]
       # The Array is made again only ahead of the pass's first test or loop: one changed under
       # a test the game makes is the collections' work, not built yet.
       kinds += %i[array array_loop] if @array_remade
@@ -279,6 +316,7 @@ class TestGeneratedPrograms < Minitest::Test
       when :call then line(pick(["mover.bump", "mover.flip", "mover.add(#{small_whole(loops)})", "#{pick(WHOLE)} = mover.push(#{pick(POINTS)})",
                                  "#{pick(WHOLE)} = pt.sum", "holder.push", "mover.made_point(self).y += #{small_whole(loops)}"]))
       when :once then once(loops)
+      when :made then made(loops)
       when :field then line("#{pick(POINTS)}.#{pick(%w[x y])} #{pick(%w[+= -= =])} #{small_whole(loops)}")
       when :if then if_statement(depth, loops, "if")
       when :unless then if_statement(depth, loops, "unless")
@@ -311,6 +349,28 @@ class TestGeneratedPrograms < Minitest::Test
                  "#{name} += once { holder.point.x }",
                  "#{name} += holder.first_x(self)",
                  "#{name} = (@kept#{@kept} ||= #{whole(1, loops)}.abs + 1)"]))
+    end
+
+    # An object made as the game plays, kept by value: a sum, a swap, a copy kept while what it
+    # was copied from moves on, a Data given another member, a comparison, and a once that makes one.
+    def made(loops)
+      name = pick(WHOLE)
+      line(pick(["pos = pos + vel",
+                 "pos = pos.swapped",
+                 "pos = GeneratedVec.new(#{whole(1, loops)}, #{atom(loops)})",
+                 "vel = GeneratedVec.new(#{small_whole(loops)}.clamp(-5, 5), #{rand(-2..2)})",
+                 "@span = @span.with(#{pick(%w[low high])}: #{whole(1, loops)})",
+                 # Held near nought at once: a loop adding a sum of itself would double it past 32 bits.
+                 "v = GeneratedVec.new(#{atom(loops)}, #{atom(loops)}); #{name} = (#{name} + v.sum).clamp(-1000, 1000)",
+                 "copy = pos.dup; pos = pos + vel; #{name} = copy.x",
+                 "#{name} = pos == GeneratedVec.new(#{atom(loops)}, #{atom(loops)}) ? 1 : 2",
+                 "#{name} += once { GeneratedVec.new(#{atom(loops)}, 2) }.sum",
+                 "#{name} = (pos + GeneratedVec.new(#{small_whole(loops)}, 0)).x",
+                 "#{name} = GeneratedNear.new(#{atom(loops)}) == GeneratedNear.new(#{atom(loops)}) ? 1 : 2",
+                 "#{name} = GeneratedNear.new(#{atom(loops)}) != GeneratedNear.new(#{atom(loops)}) ? 1 : 2",
+                 "#{name} = near != GeneratedNear.new(#{atom(loops)}) ? 3 : 4",
+                 "#{name} = case GeneratedNear.new(#{atom(loops)}) when near then 5 else 6 end",
+                 "#{name} += once { GeneratedWrap.new(GeneratedVec.new(#{atom(loops)}, 2)) }.inner.x"]))
     end
 
     # `x += n` and its relatives. A product is held near nought at once: a loop could otherwise

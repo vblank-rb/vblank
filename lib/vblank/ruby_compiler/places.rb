@@ -55,6 +55,7 @@ module VBlank
         @field_reads = {}
         @owned_fields = {}
         @reached = {}
+        @value_starts = {}.compare_by_identity
       end
 
       # A field of a part setup made that a make-once `||=` set while building, and what it held,
@@ -146,6 +147,7 @@ module VBlank
 
       # The variable a write of +object+'s field +name+ goes into.
       def write_field(object, name, place)
+        refuse_kept_by_value!(object, place) if @value_starts.key?(object)
         key = field_key(object, name, place)
         @written << key
         field_variable(key, object, name, place)
@@ -202,7 +204,26 @@ module VBlank
           raise Refused.not_built_yet(place, "A field that holds a `var` line's number, and that the game changes,")
         end
 
-        @variables[key] ||= Kinds::Variable.started(@builder, label, start, place)
+        @variables[key] ||= kept_start(Kinds::Variable.started(@builder, label, start, place), start, place)
+      end
+
+      # +variable+, the place setup left holding +start+, noted where it keeps +start+ by value
+      # (Kinds::MadeVariable): the place holds a copy of +start+'s fields from power-on, so a change
+      # to +start+'s own fields through another name, which Ruby would show through this place
+      # too, is refused, whichever the walk meets first.
+      def kept_start(variable, start, place)
+        return variable unless variable.is_a?(Kinds::MadeVariable)
+
+        path = path_of(start)
+        written = path && [*@known, *@variables.keys].grep(FieldKey).any? { |key| key.path == path }
+        refuse_kept_by_value!(start, place) if written
+        @value_starts[start] = place
+        variable
+      end
+
+      def refuse_kept_by_value!(object, place)
+        raise Refused.not_built_yet(place, "A change to the fields of #{Kinds::Variable.kind_words(object.class)} that setup made, " \
+                                           "where a place the game changes keeps a copy of it,")
       end
 
       # The steps from a local of a game block to +target+, nearest first, or nil.
@@ -452,7 +473,8 @@ module VBlank
         # A local setup gave a `var` handle is that variable, and keeps the name and settings its
         # `var` line gave. Any other is a variable named as the local is, or `name_2` where a
         # variable has that name already (Kinds::Variable.started).
-        @variables[key] ||= Kinds::Variable.started(@builder, key.name, binding.local_variable_get(key.name), place)
+        start = binding.local_variable_get(key.name)
+        @variables[key] ||= kept_start(Kinds::Variable.started(@builder, key.name, start, place), start, place)
       end
 
       def refuse_second_run!(key, binding, place)

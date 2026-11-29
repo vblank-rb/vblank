@@ -163,6 +163,7 @@ module VBlank
         return truth(given) if subject.equal?(NO_SUBJECT)
 
         subject = settled(subject, condition)
+        return made_when_test(condition, subject, given) if holds_made?(subject) || holds_made?(given)
         return given === subject unless played?(subject) || played?(given) # rubocop:disable Style/CaseEquality -- Ruby's own test of a `when`
 
         case given
@@ -172,6 +173,18 @@ module VBlank
           range_test(condition, subject, given.low, given.high, given.exclusive)
         when Module then class_test(condition, subject, given)
         else truth(apply(condition, subject, :==, [given], {}))
+        end
+      end
+
+      # `when given` with a made object on either side (Making): Ruby asks +given+'s own `===`,
+      # whichever object that is. A class is decided by the made object's class; a Symbol, nil,
+      # true and false match only themselves; anything else is asked as a call.
+      def made_when_test(node, subject, given)
+        case given
+        when Module then class_test(node, subject, given)
+        when Symbol, nil, true, false then false
+        when Range, Walk::PlayedRange then refuse_not_built!(node, "A Range in a `when` on an object made as the game plays")
+        else truth(apply(node, given, :===, [subject], {}))
         end
       end
 
@@ -191,6 +204,7 @@ module VBlank
       # A played value's kind is known, so a class in a `when` is decided while building.
       def class_test(node, subject, kind)
         return kind === :state if subject.is_a?(Kinds::State) # rubocop:disable Style/CaseEquality -- Ruby's own test of a `when`
+        return (subject.kind <= kind) || false if subject.is_a?(Kinds::Made)
 
         refuse_not_built!(node, "`when #{kind}` on a test") unless subject.is_a?(DSL::Value)
         made = subject.fraction? ? 0.5 : 1

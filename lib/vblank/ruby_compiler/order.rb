@@ -42,9 +42,29 @@ module VBlank
 
       # +value+ as Ruby takes it here: Taken where it is played, and as it is otherwise.
       def taken(value)
+        return taken_made(value) if value.is_a?(Kinds::Made) && value.value?
         return value unless played?(value)
 
         Taken.new(value, @builder.statement_mark, @loops.dup)
+      end
+
+      # +made+, an object kept by value, held by this walk: each played field Taken as it is now,
+      # where it is not already, and read through this walk (Kinds::Made#value_of). A field Taken
+      # by this walk stays as it was taken.
+      def taken_made(made)
+        fields = made.fields.transform_values { |held| held.is_a?(Taken) ? held : taken(held) }
+        made.copied(fields).tap do |held|
+          node = @found.node
+          held.settle = ->(field) { settled(field, node) }
+        end
+      end
+
+      # +made+, an object kept by value, with every field read now: what is handed to another walk,
+      # a method's, which takes it as its own (#taken_made).
+      def carried(made)
+        return made unless made.is_a?(Kinds::Made) && made.value?
+
+        made.copied(made.fields.keys.to_h { |field| [field, carried(made.value_of(field))] })
       end
 
       # The value +given+ holds for a use here: a Taken's value, or its copy where something since

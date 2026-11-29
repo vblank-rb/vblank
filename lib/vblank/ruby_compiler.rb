@@ -18,7 +18,8 @@ require_relative "ruby_compiler/setup_watch"      # What a once run while buildi
 require_relative "ruby_compiler/once"             # Parts made once in per-frame code
 require_relative "ruby_compiler/order"            # Ruby's order of evaluation, kept for values read later
 require_relative "ruby_compiler/exits"            # Leaving a method or block part way
-# Must load after branches, loops, methods, once, order and exits: the walk includes them.
+require_relative "ruby_compiler/making"           # Objects made in per-frame code
+# Must load after branches, loops, methods, once, order, exits and making: the walk includes them.
 require_relative "ruby_compiler/walk"             # Per-frame code compiled from its tree
 
 module VBlank

@@ -28,9 +28,15 @@ module VBlank
       # Walks the method this walk was made for, given +arguments+, and gives its answer.
       def call_method(arguments, node)
         definition = @found.node
+        @self = taken(@self) if @self.is_a?(Kinds::Made)
+        # An object being made is the same object in every walk its `initialize` reaches: its
+        # fields come in read, and are taken by this walk, and go back read.
+        made_fields_taken!(@self) if @self.is_a?(Kinds::Made) && @self.building?
         locals = method_locals(definition, arguments, node)
         @return = Object.new
-        leaving_on_played_tests(:method) { catch(@return) { in_scope(locals) { definition.body && value(definition.body) } } }
+        answer = leaving_on_played_tests(:method) { catch(@return) { in_scope(locals) { definition.body && value(definition.body) } } }
+        read_made_fields!(@self, node) if @self.is_a?(Kinds::Made) && @self.building?
+        carried(answer)
       end
 
       private
@@ -54,7 +60,10 @@ module VBlank
       # a call reaches, as Ruby itself does when the call runs. Kernel's own `method` is asked,
       # which a game object cannot have changed, and which finds a method without making the
       # object a singleton class, as `singleton_class` would: the walk never changes a setup object.
+      # A made object (Kinds::Made) is no real object, and answers with its class's method.
       def method_of(receiver, name)
+        return receiver.kind.instance_method(name) if receiver.is_a?(Kinds::Made)
+
         Kernel.instance_method(:method).bind_call(receiver, name) # rubocop:disable VBlank/ReachAround -- the compiler finding the method a call reaches
       rescue NameError
         nil
@@ -67,8 +76,10 @@ module VBlank
         return false if written.nil? || written.is_a?(Prism::SelfNode)
         return true if method.owner.private_instance_methods(false).include?(method.name)
 
-        method.owner.protected_instance_methods(false).include?(method.name) && !@self.is_a?(method.owner)
+        method.owner.protected_instance_methods(false).include?(method.name) && !self_is_a?(method.owner)
       end
+
+      def self_is_a?(kind) = @self.is_a?(Kinds::Made) ? (@self.kind <= kind || false) : @self.is_a?(kind)
 
       # Ruby's NoMethodError for a private or protected method called where it may not be: a stop
       # where the line runs.
@@ -112,9 +123,11 @@ module VBlank
       # Is +method+ a Struct's or Data's member, which no tree holds?
       def member?(receiver, method)
         return false if method.source_location
-        return false unless receiver.is_a?(Struct) || receiver.is_a?(Data)
 
-        receiver.class.members.include?(method.name.to_s.delete_suffix("=").to_sym)
+        kind = receiver.is_a?(Kinds::Made) ? receiver.kind : receiver.class
+        return false unless kind <= Struct || kind <= Data
+
+        kind.members.include?(method.name.to_s.delete_suffix("=").to_sym)
       end
 
       # Is +method+ written in a file of Ruby source the walk can read: not one of Ruby's own core
@@ -146,8 +159,16 @@ module VBlank
         refuse_not_built!(node, "A method that calls itself, or calls more than #{MOST_CALLS_DEEP} deep,") if @calls_deep >= MOST_CALLS_DEEP
 
         found = Source.method_tree(method)
-        walk = Walk.new(@builder, found, nil, @places, @settings, self_object: receiver, calls_deep: @calls_deep + 1)
-        walk.call_method(arguments, node)
+        being_made = arguments.find { |given| given.is_a?(Kinds::Made) && given.building? }
+        refuse_not_built!(node, "A #{being_made.kind} handed to `#{method.name}` while its `initialize` runs") if being_made
+        building = receiver.is_a?(Kinds::Made) && receiver.building?
+        read_made_fields!(receiver, node) if building
+        walk = Walk.new(@builder, found, nil, @places, @settings, self_object: carried(receiver), calls_deep: @calls_deep + 1)
+        # An object kept by value goes to the method with its fields read now, and its answer comes
+        # back to be taken here (Order#carried).
+        answer = walk.call_method(arguments.map { |given| carried(given) }, node)
+        made_fields_taken!(receiver) if building
+        answer.is_a?(Kinds::Made) ? taken(answer) : answer
       end
 
       # The locals a method takes, given +arguments+: its required parameters, then its optional
@@ -178,6 +199,7 @@ module VBlank
       # the caller's place: `a += a` in the method leaves the caller's `k` as it was, and so does
       # anything the method changes while it reads `a`.
       def parameter(name, given, node)
+        return taken(given).tap(&:escape!) if given.is_a?(Kinds::Made)
         return given unless played?(given)
 
         Kinds::Variable.made(@builder, name, given, place(node))
@@ -205,12 +227,16 @@ module VBlank
       # What +object+'s field +name+ (`:@lit`, or a member `:x`) holds: its variable where per-frame
       # code writes it, and otherwise what setup left in it.
       def field(node, object, name)
+        return made_field(node, object, name) if object.is_a?(Kinds::Made)
+
         @places.note_field_read(object, name, place(node))
         variable = @places.read_field(object, name, place(node))
         variable ? variable.read : Places.field_start(object, name)
       end
 
       def write_field(node, object, name, given)
+        return write_made_field(node, object, name, given) if object.is_a?(Kinds::Made)
+
         refuse_not_built!(node, "A change to a field of a frozen #{object.class}") if object.frozen? && !object.equal?(@builder)
         assigned(@places.write_field(object, name, place(node)).write(given, place(node)), given)
       end
@@ -227,8 +253,8 @@ module VBlank
         now = taken(field(node, @self, node.name))
         given = value(node.value)
         now = settled(now, node)
-        variable = @places.write_field(@self, node.name, place(node))
-        if %i[+ -].include?(operator) && variable.kind == :number && Kinds.of(given) == :number && now.equal?(variable.handle)
+        variable = @self.is_a?(Kinds::Made) ? made_field_variable(@self, node.name) : @places.write_field(@self, node.name, place(node))
+        if variable && %i[+ -].include?(operator) && variable.kind == :number && Kinds.of(given) == :number && now.equal?(variable.handle)
           operator == :+ ? variable.increase!(given) : variable.decrease!(given)
           return variable.read
         end

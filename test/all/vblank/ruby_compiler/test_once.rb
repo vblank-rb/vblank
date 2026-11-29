@@ -247,10 +247,10 @@ class TestOnce < Minitest::Test
   end
 
   # Ruby says 1: Struct#== reads sw's members with no call on sw. The once can reach sw, which the
-  # game changes, so it is made as the game plays, and its block makes a part, which the walk does
-  # not build yet.
+  # game changes, so it is made as the game plays, and its block makes a Switch kept by value and
+  # compares its members with sw's. An Array holding a made object is not built yet.
   def test_a_once_that_compares_or_searches_a_part_the_game_changes_is_made_as_the_game_plays
-    refused("once { Switch.new(true) == sw }", /`new` on Class/, on: :compiled) do
+    agrees("once { Switch.new(true) == sw }", reads: %i[m], passes: 3, on: COMPILER) do
       sw = CompiledSwitch.new(false)
       m = 0
       game_loop do
@@ -258,7 +258,7 @@ class TestOnce < Minitest::Test
         m = once { CompiledSwitch.new(true) == sw ? 1 : 2 }
       end
     end
-    refused("once { [Switch.new(true)].include?(sw) }", /`new` on Class/, on: :compiled) do
+    refused("once { [Switch.new(true)].include?(sw) }", /in a written-out Array/, on: :compiled) do
       sw = CompiledSwitch.new(false)
       m = 0
       game_loop do

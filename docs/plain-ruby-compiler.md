@@ -452,6 +452,45 @@ travel with it, and it needs no room and no counting.
 So `spots << Spot.new(1, 2)` eight times holds eight Spots, `@point = Point.new(1, 1)` sets a new
 point, and `pos = pos + vel + wind` builds, as Ruby says.
 
+**Built so far: objects kept by value** (RubyCompiler::Making, Kinds::Made, Kinds::MadeVariable).
+A making site's object is never a real Ruby object while the walk holds it: it is its fields, each
+known or played. `new` of a Struct or a Data sets the members from the arguments as Ruby's own
+`initialize` does (positional or keyword); `new` of a game's class walks its `initialize` with the
+object as `self`; `dup`, `clone` and Data's `with` copy the fields there are now. A local of the
+pass holds the object as it is, each played field taken as Ruby worked it out (Order); a place that
+outlives the pass, or a local a played test or loop writes, holds a variable for each field, so
+`pos = pos + vel` and `pos = Vec.new(pos.y, pos.x)` cost what the same lines written with a number
+per field cost on the Advance (test/lowering/gba/vblank/ruby_compiler/test_made_objects_cost.rb). A
+place setup left holding a real object of a game's own class starts from that object's fields, and
+the object is that place's start (Places#kept_start).
+
+Kept by value is exact only while nothing can tell an object from an equal copy, so the rule is
+safe by construction, not found case by case:
+
+- Only `initialize` sets a field, and only where it began: a write after the object is made, or
+  inside a played test or loop of its `initialize`, is refused for now.
+- `equal?`, `object_id`, `__id__` and `hash` on a made object are refused; `==` of a Struct or Data
+  compares members, and a game's own `==` is walked.
+- A made object handed to a verb, a core method, a setup Array or a written-out Array is refused,
+  so no real Ruby code ever holds one; a game's own method is walked with it.
+- A setup object that a place keeps by value, changed through another name (`spawn.x += 1` where
+  `pos` started as the same object), is refused whichever line the walk meets first, since Ruby
+  would show the change through the place too.
+
+**A once made as the game plays that gives a new object** keeps that one object: its fields are
+variables of their own, written on the pass the once runs, and the game may change it after. Every
+name for it is the one object, so `equal?` on it is known. It is a room of one, made by the once's
+flag rather than counted. The object must be held by nothing else when the once gives it (a local
+or a field holding it too is refused), and keeping it in another place is refused for now.
+
+**Not built yet: rooms.** An object made every pass that changes after it is made (a part with a
+`bump`), and so every object a game keeps in a setup Array, needs the room of slots above and a
+count of the places holding each. Until then it is refused, naming the field written. Decision E
+stands as written there: cycles keep their slots, and the full-room stop names a cycle as a
+possible reason. Today's front end's refusal of a part made under `plan unless @planned`
+(Uses#once_guard_flag) stays until rooms land: the compiler refuses that shape too, first for the
+buffer the plan changes after making it, and for a flag that starts as nil (a choice with nil).
+
 ### Several known objects in one place
 
 A played place that holds one of several objects (a Struct made under an `if`, two parts kept in
