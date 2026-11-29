@@ -95,6 +95,7 @@ module VBlank
         @return = nil
         @exit = nil
         @unused_calls = {}.compare_by_identity
+        @leaving_lines = 0
         @answer_wanted = true
       end
 
@@ -112,7 +113,7 @@ module VBlank
       # +node+ walked for what it does, its value unused.
       def statement(node)
         case node
-        when Prism::StatementsNode then walk_lines(node.body, false)
+        when Prism::StatementsNode then walk_lines(node, false)
         when Prism::IfNode then branch(node, node.predicate, node.statements, node.subsequent, wanted: false)
         when Prism::UnlessNode then branch(node, node.predicate, node.else_clause, node.statements, wanted: false)
         when Prism::CaseNode then case_of(node, wanted: false)
@@ -147,7 +148,7 @@ module VBlank
       # What +node+ gives: a known value or a played handle. An object kept by value is held as
       # this walk's own (Order#taken_made), however it was given.
       def value(node)
-        given = node_value(node)
+        given = loop_node?(node) ? leaving_loop(node) { node_value(node) } : node_value(node)
         # An object setup made whose class lives in a room is its slot, by whatever name.
         given = slot_of_setup_object(given, node) if room_object?(given)
         given = changing_array_room(given, node) || given
@@ -160,7 +161,7 @@ module VBlank
         raise Refused.at(place(node), refusal.what, why: refusal.why, fix: refusal.fix) if refusal
 
         case node
-        when Prism::StatementsNode then walk_lines(node.body, true)
+        when Prism::StatementsNode then walk_lines(node, true)
         when Prism::ParenthesesNode then node.body && value(node.body)
         when Prism::IntegerNode, Prism::FloatNode then node.value
         when Prism::SymbolNode then node.unescaped.to_sym
@@ -551,6 +552,8 @@ module VBlank
           return state_call(node, arguments.first, name, [receiver])
         end
         return flag_compare(receiver, name, arguments.first) if flag_compare?(receiver, name, arguments)
+        return flag_compare(arguments.first, name, receiver) if arguments.size == 1 && flag_compare?(arguments.first, name, [receiver])
+        return flag_and_other(receiver, name, arguments.first) if flag_and_other?(receiver, name, arguments)
         return value_compared_with_object(node, receiver, name, arguments.first) if value_compared_with_object?(receiver, name, arguments, keywords)
         return made_call(node, receiver, name, arguments, keywords) if made?(receiver)
 
@@ -612,6 +615,24 @@ module VBlank
         test = truth(flag)
         same = receiver ? test : !test
         name == :!= ? !same : same
+      end
+
+      # The kinds of value a flag is never equal to.
+      NEVER_A_FLAG = %i[number fraction state].freeze
+
+      # Is +name+ `flag == 3` or its relatives, either way round: a flag the game works out compared with a
+      # value that is neither true nor false?
+      def flag_and_other?(receiver, name, arguments)
+        return false unless %i[== !=].include?(name) && arguments.size == 1
+
+        sides = [receiver, arguments.first]
+        sides.any? { |side| played?(side) && Kinds.of(side) == :flag } &&
+          sides.any? { |side| side.nil? || side.is_a?(String) || NEVER_A_FLAG.include?(Kinds.of(side)) }
+      end
+
+      def flag_and_other(receiver, name, other)
+        [receiver, other].each { |side| unused_until_asked(side.is_a?(Kinds::State) ? side.handle : side) }
+        name == :!=
       end
 
       # The tests that hold a value against an object of the game's own.
@@ -728,10 +749,11 @@ module VBlank
 
       # `!x`: Ruby's truth turned round. A played number is a number, so true to Ruby, and its `!`
       # is false.
-      def not_of(node)
-        given = value(node.receiver)
+      def not_of(node, test: false)
+        given = test ? test_of(node.receiver) : value(node.receiver)
         return apply(node, given, :!, [], {}) unless played?(given) || core_method?(given, :!, BasicObject)
 
+        @builder.refuse_nil_test!(given)
         case given
         when DSL::Condition then !given
         when DSL::Value then given.boolean? ? !Kinds::Variable.new(@builder, given, :flag).read : false

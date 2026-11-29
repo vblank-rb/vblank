@@ -289,7 +289,8 @@ module VBlank
         given = node.arguments&.arguments || []
         refuse_not_built!(node, "`return` of more than one value") if given.size > 1
         answer = given.first && answer_line(given.first)
-        return leave!(node, :return, answer) if @played_depth.positive?
+        # A path that left earlier in the line gave an answer of its own, so this one's is kept beside it.
+        return leave!(node, :return, answer) if @played_depth.positive? || @exit.taken.positive?
 
         throw @return, answer
       end

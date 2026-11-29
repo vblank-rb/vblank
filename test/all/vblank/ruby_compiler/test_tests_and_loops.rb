@@ -1165,4 +1165,74 @@ class TestTestsAndLoops < Minitest::Test
       end
     end
   end
+
+  # The body runs only where the whole test held, so a local its right side wrote is set there.
+  def test_a_local_written_on_the_right_of_a_test_is_set_in_its_body
+    agrees("if a > 2 && (n = 5) == 5", reads: %i[b c d], passes: 6, on: COMPILER) do
+      a = 0
+      b = 0
+      c = 0
+      d = 0
+      game_loop do
+        a += 1
+        if a > 2 && (n = 5) == 5
+          b += n
+        end
+        if a > 1 && (m = a * 2) < 9 && (k = m + 1) > 5
+          c += m + k
+        else
+          m = 2
+        end
+        c += m
+        d += a > 3 && (j = a) > 4 ? j : 1
+        d += 10 unless !(a > 2 && (i = 4) == 4)
+        unless a > 2 && (z = a) > 3
+          d += 100
+        else
+          d += z
+        end
+      end
+    end
+  end
+
+  def test_a_number_on_the_right_of_a_test_the_game_keeps_is_refused
+    { "||" => proc { a = 0; b = 0; game_loop { a += 1; x = a > 2 || a; b += x == true ? 10 : 1 } },
+      "&&" => proc { a = 0; b = 0; game_loop { a += 1; x = a > 2 && a; b += 1 if x } } }.each do |operator, game|
+      refused(operator, /`#{Regexp.escape(operator)}` with a number on its right, kept for its value,/, on: :compiled, &game)
+    end
+  end
+
+  def test_a_number_on_the_right_of_a_test_is_true
+    agrees("if a > 2 || a", reads: %i[b], passes: 4, on: COMPILER) do
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        b += 1 if a > 2 && a
+        b += 10 if !(a > 2 || a + 1)
+        b += 100 unless (a > 3) && a
+        i = 0
+        while i < 3 && a
+          i += 1
+          b += 1
+        end
+        f = a > 2 && a < 4
+        b += 1000 if f
+        b += 1 if a == (a > 1)
+      end
+    end
+  end
+
+  def test_next_in_a_second_test_of_a_when
+    agrees("case a when 2, (a > 3 && next)", reads: %i[b], passes: 5, on: COMPILER) do
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        case a when 2, (a > 3 && next) then b += 1 else b += 5 end
+        case when a == 2, (a > 2 && next) then b += 1 else b += 5 end
+        b += 10
+      end
+    end
+  end
 end

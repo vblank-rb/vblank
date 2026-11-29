@@ -187,7 +187,13 @@ class TestGeneratedArrays < Minitest::Test
         line("#{pick([rand(1..4).to_s, 'q.size', 'xs.size', "#{pick(NAMES)}.clamp(0, 3)"])}.times do |#{name}|")
         block(depth + 1, [*loops, name])
         line("end")
-      when :jump then line(pick(["#{word = pick(%w[break next])} if #{condition(loops)}", "(#{condition(loops)}) && #{word}", "(#{condition(loops)}) or #{word}"]))
+      when :jump
+        word = pick(%w[break next])
+        name = pick(NAMES)
+        line(pick(["#{name} += (#{condition(loops)} ? (#{word}) : #{small})", "if (#{condition(loops)}) && (#{word}) then xs[0] += 1 else q.pop end",
+                   "xs[#{place(@fixed, loops)}] = ((#{condition(loops)}) ? #{small} : (#{word}))", "((#{condition(loops)}) && (#{word})) || q.shift",
+                   "#{word} if #{condition(loops)}", "(#{condition(loops)}) && #{word}", "(#{condition(loops)}) or #{word}"]))
+        line("#{name} = #{name}.clamp(-1000, 1000)")
       end
     end
 

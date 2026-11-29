@@ -237,7 +237,7 @@ module VBlank
             saved = @scopes.map(&:dup)
             test = nil
             # A jump in the test: `break` ends the loop, and `next` asks the test again.
-            jumped = round.call { test = truth(value(node.predicate)) }
+            jumped = round.call { test = test_of(node.predicate) }
             if jumped
               refuse_endless_build_loop!(node) if (rounds += 1) > MOST_BUILD_ROUNDS
               next if jumped == :next
@@ -268,7 +268,7 @@ module VBlank
         in_played_loop_frame(answer) do
           mark = @builder.statement_mark
           answer.in_test = true
-          test = truth(value(node.predicate))
+          test = test_of(node.predicate)
           answer.in_test = false
           statements = @builder.take_statements_since(mark)
           played_stop(test, stops_when).open_repeat(MOST_PASSES, test_statements: statements)

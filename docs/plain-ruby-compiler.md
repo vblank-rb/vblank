@@ -147,7 +147,15 @@ method's answer is then a variable each way out writes (RubyCompiler::Exits). Un
 the walk only stops walking the path. Leaving inside a loop the game runs sets the flag and
 breaks that loop, and each loop around it breaks after the line that may have set the flag; a
 known loop around such a way out is walked as the game's, so no round runs after the one that
-left.
+left. Leaving from inside an expression (`@n += (v > 2 ? (return 4) : 5)`, `if v > 2 && (return 4)`)
+ends the line there too: where no loop is around it, the line is walked in a loop of one round, which
+leaving breaks out of.
+
+`a && b` and `a || b` on a test the game makes are a test where nothing reads more of them (the test of
+an `if`, a `while`, a `!`), and there a number on the right is true. Kept for its value (`x = a > 2 || hp`)
+it would be true on one pass and a number on another, a tagged value, so it is refused. An `if` on tests
+joined by `&&`, one of which writes a local or leaves, is a branch inside a branch, so its body reads what
+they wrote.
 
 ## Constants in per-frame code
 
@@ -708,8 +716,9 @@ another Array, is a list in memory. Decisions, each the one easiest to undo:
   their own they are the `if` or `unless` they mean.
 - **A method's answer nothing reads** is not worked out: its last line may be an `if` with no `else`
   or a `q.shift`. A writer's answer is read by nothing, since Ruby gives what was assigned.
-- **An Array or a Hash that holds one the game changes** is Ruby's own with setup's contents, so a
-  `when` that compares it with another is refused, as is handing it to a verb.
+- **An Array, a Hash or a Set that holds one the game changes, or an object**, is Ruby's own with setup's
+  contents, so a `when` that compares it with another is refused, and an Array of Arrays the game changes
+  is handed to no verb.
 - **`width:`** narrower than a word on an Array of fractions is refused: a fraction fills a word.
 
 Refused for now, each in plain words: an Array made in per-frame code and then changed; a name or a

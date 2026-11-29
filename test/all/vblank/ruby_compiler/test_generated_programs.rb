@@ -161,7 +161,7 @@ end
 # (RubyAnswers#agrees). A program is numbers, a fraction, a flag and a Symbol state, the locals of
 # the pass, `if`, `unless`, `case`, the ternary, counted and tested loops with `break` and `next`,
 # whose tests read the pass's Array and write numbers, jumps and writes on the right of `&&`, `||`,
-# `and` and `or`, method calls on a part and on a Struct
+# `and` and `or`, a method that leaves in the middle of its lines, method calls on a part and on a Struct
 # (one Struct held by two names and by a part, and written by a method inside an expression that
 # read it first), `clamp`, `max` and `min`, compound assignments inside expressions, and `once`
 # and make-once `||=`, in the game block and in the part's methods, whose blocks read and write the
@@ -198,7 +198,7 @@ class TestGeneratedPrograms < Minitest::Test
   PASSES = 4
 
   # The names each program's Ruby and game answers are compared by.
-  READS = %i[a b c t fl sn px py mn fn vx vy sw kn cn].freeze
+  READS = %i[a b c t ln fl sn px py mn fn vx vy sw kn cn].freeze
 
   # The rooms of the classes the programs keep and make in loops: a loop goes round up to eight
   # times, and a line may make one on every round.
@@ -311,13 +311,91 @@ class TestGeneratedPrograms < Minitest::Test
       line("vel = GeneratedVec.new(#{rand(-2..2)}, #{rand(-2..2)})")
       line("@span = GeneratedSpan.new(low: #{rand(-3..0)}, high: #{rand(1..4)})")
       line("near = GeneratedNear.new(#{rand(-3..3)})")
+      leaver
       line("@kept_tally = GeneratedKept.new(#{rand(-3..3)})")
       line("keep = GeneratedKept.new(#{rand(-3..3)})")
       line("@cell = GeneratedCell.new(#{rand(-3..3)}, 0)")
       line("@cell.other = @cell")
       line("cell = GeneratedCell.new(#{rand(-3..3)}, @cell)")
       line("box = GeneratedBox.new(#{pick(%w[cell @cell])}, 1)")
-      line("fl = sn = px = py = mn = fn = vx = vy = sw = kn = cn = 0")
+      line("ln = fl = sn = px = py = mn = fn = vx = vy = sw = kn = cn = 0")
+    end
+
+    # A part whose method leaves in the middle of its lines: from tests, sums, Arrays, loops and loops'
+    # tests, so what the rest of a line does is seen in the number the part keeps.
+    def leaver
+      line("lv = Class.new do")
+      line("  def initialize = @n = #{rand(-2..4)}")
+      line("  attr_reader :n")
+      line("  def lift(x) = x > 4 ? (return 4) : x + 1")
+      line("  def go(v)")
+      @indent += 4
+      line("w = 0")
+      line("@n = @n.clamp(-100, 100)")
+      line("v = v.clamp(-100, 100)")
+      rand(2..5).times { leaving_line(0) }
+      line(pick(["w", "return #{leaving_around}", "return 1 + lift(#{leaving_around})", "#{leaving_test} ? #{leaving_number} : #{leaving}", "(#{leaving_side}) ? (return w) : (return 3)",
+                 "if #{leaving_side} then return #{leaving_number} else return #{leaving_number} end", "return (return #{leaving_number} if #{leaving_test}; #{leaving_number})"]))
+      @indent -= 4
+      line("  end")
+      line("end.new")
+    end
+
+    def leaving_around = pick(["(#{leaving_test} ? #{leaving} : #{leaving_number})", "(#{leaving_test} ? #{leaving} : (w = #{leaving_number}))", "(w > 1 ? (return 9) : 1) + (#{leaving_test} ? #{leaving} : 2)",
+                               "(#{leaving_test} ? #{leaving} : 1) + (w == w ? (return 9) : 1)"])
+
+    def leaving_test(more = []) = "#{pick(%w[v v @n w] + more)} #{pick(%w[> < == >=])} #{rand(-2..5)}"
+    def leaving_number = pick(%w[v w @n 1 2 -3])
+    def leaving = pick(["(return #{leaving_number})", "(return #{leaving_number})", "(@n += #{rand(1..3)}; return #{leaving_number})"])
+    def leaving_side(test = leaving_test) = pick(["#{test} && #{leaving}", "#{test} || #{leaving}", "#{leaving_test} && (#{test} || #{leaving})"])
+
+    def leaving_line(depth)
+      kinds = (0..13).to_a
+      kinds = kinds.first(10) if depth > 1
+      kinds += [14, 15]
+      case pick(kinds)
+      when 0 then line("@n += (#{leaving_test} ? #{leaving} : #{leaving_number})")
+      when 1 then line("if #{leaving_side} then @n += #{rand(1..3)} else @n -= #{rand(1..3)} end")
+      when 2 then line("(#{leaving_side}) #{pick(%w[&& ||])} @n += #{rand(1..3)}")
+      when 3 then line("@n += #{rand(1..3)} #{pick(%w[if unless])} #{leaving_side}")
+      when 4 then line("w = [#{leaving_test} ? #{leaving} : #{leaving_number}, (@n += 1)].max")
+      when 5 then line("#{leaving_test} #{pick(%w[&& and || or])} (return #{leaving_number})")
+      when 6 then line("case v when #{rand(0..2)}, (#{leaving_test} && #{leaving}) then @n += 1 else @n += 2 end")
+      when 7 then line("w = (#{leaving_test} ? #{leaving_number} : #{leaving})")
+      when 8 then line("return #{leaving_number} if #{leaving_test}")
+      when 9 then line("@n = (@n + w).clamp(-100, 100)")
+      when 14 then line("return #{leaving_around} if #{leaving_test}")
+      when 15 then line("w = lift(#{leaving_around})")
+      when 10
+        line("if #{leaving_test}")
+        leaving_block(depth)
+        line("else")
+        leaving_block(depth)
+        line("end")
+      when 11
+        line("3.times do |i#{depth}|")
+        line("  @n += (#{leaving_test(["i#{depth}"])} ? #{leaving} : i#{depth})")
+        leaving_block(depth)
+        line("  @n = @n.clamp(-100, 100)")
+        line("  w = w.clamp(-100, 100)")
+        line("end")
+      when 12
+        counter = "j#{depth}"
+        line("#{counter} = 0")
+        line("while #{counter} < 3 && (#{leaving_test} || #{leaving})")
+        line("  #{counter} += 1")
+        leaving_block(2)
+        line("  @n = @n.clamp(-50, 50)")
+        line("  w = w.clamp(-50, 50)")
+        line("end")
+      when 13 then line("w = (2.times { |q#{depth}| @n += q#{depth}; #{leaving_test(["q#{depth}"])} && #{leaving} }) + (@n += 1)")
+      end
+    end
+
+    def leaving_block(depth)
+      @indent += 2
+      rand(1..2).times { leaving_line(depth + 1) }
+      @indent -= 2
     end
 
     # What every pass ends with: each number held near nought, so no sum leaves 32 bits, and the
@@ -328,6 +406,7 @@ class TestGeneratedPrograms < Minitest::Test
       line("pt.y = pt.y.clamp(-1000, 1000)")
       line("f = 0.0 if f > 4.0 || f < -4.0")
       line("mover.settle")
+      line("ln = ((ln * 3) + (lv.go(a % 5) * 5) + lv.go(3 - (b % 5)) + (lv.n * 7)) % 100_003")
       line("fl = flag ? 1 : 0")
       line("sn = case st when :idle then 0 when :run then 1 else 2 end")
       line("px = pt.x")
@@ -374,7 +453,8 @@ class TestGeneratedPrograms < Minitest::Test
       when :fraction then line(pick(["f += 0.25", "f -= 0.5", "f = 0.0 if f > 2.5", "a += 1 if f > 1.5", "f += 0.75 if flag",
                                      "f = f * 2 if f < 1.0", "f = f / 2 if f > 2.0"]))
       when :call then line(pick(["mover.bump", "mover.flip", "mover.add(#{small_whole(loops)})", "#{pick(WHOLE)} = mover.push(#{pick(POINTS)})",
-                                 "#{pick(WHOLE)} = pt.sum", "holder.push", "mover.made_point(self).y += #{small_whole(loops)}"]))
+                                 "#{pick(WHOLE)} = pt.sum", "holder.push",
+                                 "lv.go(#{small_whole(loops)})", "#{pick(WHOLE)} = lv.go(#{atom(loops)})", "#{pick(WHOLE)} = lv.go(#{atom(loops)}).clamp(-9, 9) + lv.n", "mover.made_point(self).y += #{small_whole(loops)}"]))
       when :once then once(loops)
       when :made then made(loops)
       when :changing then changing(loops)
@@ -390,7 +470,7 @@ class TestGeneratedPrograms < Minitest::Test
       when :while then while_loop(depth, loops)
       when :loop then forever_loop(depth, loops)
       when :jump then jump(loops)
-      when :pass_next then line("next if #{condition(1, loops)}")
+      when :pass_next then pass_next(loops)
       end
     end
 
@@ -623,8 +703,25 @@ class TestGeneratedPrograms < Minitest::Test
            ]).call
     end
 
+    # `next` out of the game block, as a line and inside one.
+    def pass_next(loops)
+      test = condition(1, loops)
+      name = pick(WHOLE)
+      line(pick(["next if #{test}", "#{test} and next", "#{name} += (#{test} ? (next) : #{rand(1..3)})",
+                 "if (#{test}) && (next) then #{name} += 1 else #{name} += 10 end", "((#{test}) && (next)) || #{name} += 1",
+                 "#{name} = [(#{test} ? (next) : #{rand(1..3)}), (#{pick(WHOLE)} += 1)].max",
+                 "case #{name} when #{rand(0..3)}, ((#{test}) && next) then #{name} += 1 else #{name} += 2 end"]))
+    end
+
     def jump(loops)
       word = pick(%w[break next])
+      if chance(0.4)
+        test = condition(1, loops)
+        name = pick(WHOLE)
+        line(pick(["#{name} += (#{test} ? (#{word}) : #{rand(1..3)})", "if (#{test}) && (#{word}) then #{name} += 1 else #{name} += 10 end",
+                   "((#{test}) && (#{word})) || #{name} += 1"]))
+        return line("#{name} = #{name}.clamp(-1000, 1000)")
+      end
       test = condition(1, loops)
       line(pick(["#{word} if #{test}", "#{test} && #{word}", "#{test} and #{word}", "(#{test}) || #{word}", "(#{test}) or #{word}",
                  "if #{condition(1, loops)} && (#{test}) && #{word} then #{pick(WHOLE)} += 1 end"]))

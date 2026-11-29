@@ -82,6 +82,27 @@ class CompiledDropper
   end
 end
 
+# A part with a local named as a game's own often is.
+class CompiledNamer
+  def pick(given)
+    b = given > 2 && given < 5
+    b ? 10 : 1
+  end
+end
+
+# A part with an index of its own, whose reader and writer change what it holds.
+class CompiledIndexed
+  def initialize = @n = 0
+  attr_accessor :n
+
+  def []=(at, amount)
+    @n = at + amount
+    77
+  end
+
+  def [](at) = @n + at
+end
+
 CompiledPoint = Struct.new(:x, :y)
 
 CompiledMover = Struct.new(:x, :y) do
@@ -749,6 +770,38 @@ class TestMethods < Minitest::Test
         c = dropper.n
         d += (dropper.level = a)
         d += dropper.n
+      end
+    end
+  end
+
+  # `part[0] += 1` gives what it assigned, not what the part gives at that place after.
+  def test_an_assignment_by_an_operator_gives_what_it_assigned
+    agrees("x = (part[0] += 1)", reads: %i[a b c], passes: 5, on: COMPILER) do
+      part = CompiledIndexed.new
+      a = 0
+      b = 0
+      c = 0
+      game_loop do
+        x = (part[0] += 1)
+        a += x
+        b += (part[2] = a)
+        y = (part.n += 3)
+        c += y + part.n
+      end
+    end
+  end
+
+  # A test, a profile and a save read a setup local's number by its name, so a local of the same name in
+  # a method, met first, does not take it.
+  def test_a_local_of_a_method_leaves_a_setup_local_its_name
+    agrees("b = given > 2", reads: %i[a b], passes: 5, on: COMPILER) do
+      namer = CompiledNamer.new
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        picked = namer.pick(a)
+        b += picked
       end
     end
   end
