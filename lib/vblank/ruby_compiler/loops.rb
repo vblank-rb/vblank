@@ -43,15 +43,18 @@ module VBlank
 
       # What a loop gives through `break`: on a known loop, whether a break left it and the value it
       # gave; on a loop the game runs, the variable each `break` with a value writes, and whether
-      # any `break` gave none. +refusal+ names a loop the game runs whose `break` with a value is
-      # not built yet, since the loop can also end on its own and give nil.
+      # any `break` gave none. +set_at_jump+ is nil until a `break` or `next` is met in a loop the
+      # game runs, and then the locals set at the first one, by scope ([scope, names]): the lines
+      # after a jump may not run on a round, so only those are set on every round.
+      # +refusal+ names a loop the game runs whose `break` with a value is not built yet, since
+      # the loop can also end on its own and give nil.
       class Answer
-        attr_accessor :given, :broke, :variable, :plain
+        attr_accessor :given, :broke, :variable, :plain, :set_at_jump
         attr_reader :refusal
 
         def initialize(refusal: nil)
           @refusal = refusal
-          @given = @variable = nil
+          @given = @variable = @set_at_jump = nil
           @broke = @plain = false
         end
       end
@@ -84,6 +87,7 @@ module VBlank
         refuse_not_built!(node, "`#{word}` out of a game block") unless frame
         refuse_not_built!(node, "`#{word}` out of a verb's block") if frame.played == :verb
         frame.answer.plain = true if frame.played && word == :break
+        note_jump(frame) if frame.played
         return @builder.record_loop_jump(word) && nil if frame.played
         raise PlayedJump, frame if @played_depth > frame.depth
 
@@ -118,8 +122,27 @@ module VBlank
         else
           answer.variable = Kinds::Variable.made(@builder, :answer, given, place(node))
         end
+        note_jump(frame)
         @builder.record_loop_jump(:break)
         nil
+      end
+
+      # A `break` or `next` met in +frame+, a loop the game runs: the locals set now are noted at
+      # the first one (Answer#set_at_jump).
+      def note_jump(frame)
+        frame.answer.set_at_jump ||= @scopes.map do |scope|
+          [scope, scope.filter_map { |name, slot| name unless slot.value.is_a?(Branches::Unset) }]
+        end
+      end
+
+      # Is the local +name+ of +scope+ set on every round of the loop the game runs that gave
+      # +answer+, where it is set at the end of the round's walk: set before the first jump in it,
+      # or there was none?
+      def set_before_jump?(answer, scope, name)
+        return true unless answer.set_at_jump
+
+        _, names = answer.set_at_jump.find { |each_scope, _| each_scope.equal?(scope) }
+        names&.include?(name) || false
       end
 
       # What a loop the game runs that broke through +answer+ gives: the variable its breaks wrote,
@@ -243,9 +266,10 @@ module VBlank
         stops_when ? test : !test
       end
 
-      # The locals a loop the game runs made are Ruby's nil after it, where it never went round.
-      def unset_made_since(scope, before)
-        (scope.keys - before).each do |name|
+      # The locals a loop the game runs made are Ruby's nil after it, where it never went round:
+      # all but those +kept+.
+      def unset_made_since(scope, before, kept: [])
+        (scope.keys - before - kept).each do |name|
           held = scope[name].value
           variable = held.is_a?(Branches::Unset) ? held.variable : held
           scope[name] = Walk::Slot.new(value: Branches::Unset.new(variable), depth: @played_depth)
@@ -452,7 +476,9 @@ module VBlank
 
       # `for i in collection`: a counted walk whose value goes into a local of the scope it is in.
       # Where the game's loop goes round no times, a local it made, its index too, is Ruby's nil
-      # after it.
+      # after it. Where it goes round, a local made after a `break` or `next` is nil after it too,
+      # since every round may jump before the write; one made before the first jump, the index
+      # among them, is set.
       def for_loop(node)
         target = node.index
         refuse_not_built!(node, "`for` over more than one name") unless target.is_a?(Prism::LocalVariableTargetNode)
@@ -468,8 +494,10 @@ module VBlank
           promote_written!(node, node)
           scope = @scopes.last
           before = scope.keys
-          @builder.repeat(rounds.count) { |at| in_played_loop { body.call(at) } }
-          unset_made_since(scope, before) if played?(rounds.count)
+          answer = Answer.new(refusal: NO_LOOP_VALUE)
+          @builder.repeat(rounds.count) { |at| in_played_loop(answer) { body.call(at) } }
+          kept = played?(rounds.count) ? [] : (scope.keys - before).select { |name| set_before_jump?(answer, scope, name) }
+          unset_made_since(scope, before, kept: kept)
           nil
         end
         return played.call if played?(rounds.count) || rounds.count > MOST_ROUNDS_WRITTEN_OUT
