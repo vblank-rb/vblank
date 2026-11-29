@@ -482,6 +482,69 @@ class TestMethods < Minitest::Test
     end
   end
 
+  # A routine's locals are one set for the game, so a `call` back into the routine while one of
+  # them still holds a number the game works out would overwrite it; Ruby gives each call its own.
+  def test_a_call_back_into_a_routine_whose_local_lives_across_it_is_refused_for_now
+    refused("n = d * 10 + 1; call :deeper; m = m * 100 + n", /`call` that can come back to the routine it is in/, on: :compiled) do
+      d = 0
+      m = 0
+      func :deeper do
+        n = (d * 10) + 1
+        if d < 2
+          d += 1
+          call :deeper
+        end
+        m = (m * 100) + n
+      end
+      game_loop do
+        d = 0
+        m = 0
+        call :deeper
+      end
+    end
+  end
+
+  def test_a_call_back_through_another_routine_with_an_object_living_across_it_is_refused_for_now
+    refused("c = CompiledPoint.new(d, 0); c.x += 1; call :other", /`call` that can come back to the routine it is in/, on: :compiled) do
+      d = 0
+      m = 0
+      func :first do
+        c = CompiledPoint.new(d, 0)
+        c.x += 1
+        call :other
+        m += c.x
+      end
+      func :other do
+        if d < 2
+          d += 1
+          call :first
+        end
+      end
+      game_loop do
+        d = 0
+        m = 0
+        call :first
+      end
+    end
+  end
+
+  def test_a_routine_called_twice_in_a_pass_with_a_local_of_its_own
+    agrees("call :count; call :count", reads: %i[m], passes: 2, on: COMPILER) do
+      k = 0
+      m = 0
+      func :count do
+        c = CompiledPoint.new(k, 0)
+        c.x += 1
+        m += c.x
+      end
+      game_loop do
+        k += 1
+        call :count
+        call :count
+      end
+    end
+  end
+
   # `&.` on nil is nil, and asks nothing: its arguments are not worked out either.
   def test_safe_navigation_on_nil_and_on_an_object
     agrees("prev&.x || 0, and &. on a part", reads: %i[m n k], passes: 3, on: COMPILER) do
