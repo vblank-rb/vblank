@@ -958,6 +958,56 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_operator around, :<=, cost::LANES_SHARED, "the effects' turns begun and ended, against their term"
   end
 
+  # Each piece of recorded notes with a shape (SoundProgram's emit_place_shapes), timed in bsnes, comes
+  # within its terms of EffectWakeCost: a lane's frame and to its key-on, with the places free and with
+  # every one holding a note falling away; every place's shape stepped; and the levels kept.
+  def test_each_piece_of_recorded_notes_with_a_shape_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    places = 8 * (cost::LANE_PLACE + cost::LANE_PLACE_BELOW + cost::LANE_PLACE_SHAPED)
+    falling = { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.3 }
+    { "falling away" => lone_lane_game(falling), "more falling away" => shaped_lanes_game(4, { release: 0.5 }),
+      "seven falling away at once" => resting_lanes_game({ attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.6 }) }.each do |named, game|
+      wakes = lane_wakes(game, frames: 350)
+      {
+        "a lane's frame" => [lane_entries(wakes).map(&:first), cost::LANE_PART + cost::LANE_ENVELOPE + places],
+        "a lane's frame to its key-on" => [lane_entries(wakes).filter_map(&:last), cost::LANE_KEYED + cost::LANE_ENVELOPE + places],
+        "the places stepped" => [lane_spans(wakes, :places_stepping, :lanes_keeping), cost::STEP_PLACES + (8 * cost::STEP_PLACE)],
+        "the places kept" => [lane_spans(wakes, :lanes_keeping, :wake_ended), cost::KEEP_RECORDINGS + (8 * (cost::KEEP_RECORDING + cost::KEEP_LEVEL))]
+      }.each do |piece, (cycles, term)|
+        refute_empty cycles, "#{named}: #{piece} timed"
+        assert_operator cycles.max, :<=, term, "#{named}: #{piece}, in cycles, against its terms"
+      end
+    end
+
+    released = lane_spans(lane_wakes(flat_lanes_switching_game, frames: 200), :lanes_releasing, :lanes_released).max
+    assert_operator released, :<=, cost::RELEASE_PLACES + (8 * (cost::RELEASE_PLACE + cost::RELEASE_PLACE_SHAPED)), "every place let go of at a switch, against its terms"
+
+    ends = lane_wakes(effect_lanes_game({ held: organs(4, length: 4_000, priority: 9), m: organs(3, length: 3, plays: :flat) }, { held: [1, 1000], m: [35, 60] }, envelope: falling), frames: 130)
+    ended = effect_lane_turns(ends).select { |spent| spent < 1_000 }.max
+    terms = cost::LANE_EFFECT + cost::LANE_EFFECT_RELEASE + (8 * cost::LANE_EFFECT_PLACE) + (3 * (cost::LANE_EFFECT_GIVEN + cost::LANE_EFFECT_SHAPED))
+    assert_operator ended, :<=, terms, "an effect's end giving three places back, against its terms"
+  end
+
+  # The key-on's sum and the wake's are never sooner than bsnes for recorded notes with shapes, in a
+  # song and in an effect cut off and asked again; and a game the bound admits keys every note within
+  # the budget.
+  def test_the_sums_are_never_sooner_than_bsnes_for_recorded_notes_with_shapes
+    sample = SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f
+    falling = { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.3 }
+    chip = VBlank::Audio::SNESEnvelope.new(adsr1: 0xAF, adsr2: 0x92, gain: 0x7F)
+    { "one lane" => shaped_lanes_game(1, falling), "three lanes" => shaped_lanes_game(3, falling), "the chip's own" => shaped_lanes_game(2, chip),
+      "an effect" => effect_lanes_game({ m: organs(1, length: 9, group: :g) }, { m: [0, 1] }, envelope: falling) }.each do |named, game|
+      cost = SNES::EffectWakeCost.from_program(game.program(console: :snes))
+      wakes = lane_wakes(game, frames: 150)
+      latest = wakes.filter_map { |wake| wake[:keys].max }.max
+      ended = wakes.filter_map { |wake| wake[:marks].find { |phase, _| phase == :wake_ended }&.last }.max / sample
+
+      assert_operator latest, :<=, cost.key_on / sample, "#{named}: the latest key-on, in samples"
+      assert_operator ended, :<=, cost.wake / sample, "#{named}: the wake's end, in samples"
+      assert_operator latest, :<=, KEY_ON_SAMPLES, "#{named}: admitted, so within the budget" if cost.fits?
+    end
+  end
+
   # A recorded note of an effect with every place held by one of lower rank: it takes the lowest
   # ranked, which is the last looked at, as each place ranks below the one before.
   def test_a_recorded_note_taking_a_lower_ranked_place_comes_within_its_terms
@@ -1180,12 +1230,14 @@ class TestSNESSoundProgramCost < Minitest::Test
   end
 
   # A game of +effects+ (a Score each, by name), each asked on the passes +asked+ gives it, the first
-  # of every so many, and a song of a lane resting every other quarter at the lowest rank.
-  def effect_lanes_game(effects, asked)
+  # of every so many, and a song of a lane resting every other quarter at the lowest rank. Their
+  # recording is shaped by +envelope+ where given.
+  def effect_lanes_game(effects, asked, envelope: nil)
     VBlank.game("EFFECT LANES", consoles: %i[gba snes]) do
       enable_sound
       sfx = sound_effects :sfx, effects
-      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
+      instrument :flat, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
       song :tune do
         tempo 900
         voice(:r, plays: :organ) do
@@ -1202,12 +1254,97 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
-  # A Score of +count+ recorded parts, each a held organ's note of +length+ frames at its start, after a
+  # A Score of +count+ recorded parts of +plays+, each a held organ's note of +length+ frames at its start, after a
   # note the same length on each voice of +beside+.
-  def organs(count, length:, beside: [], **settings)
+  def organs(count, length:, beside: [], plays: :organ, **settings)
     note = ->(key) { [Score::Note.new(at: 0, key: key, length: length)] }
     parts = beside.map { |plays| plays ? Score::Part.new(plays: plays, notes: note.call(:E5)) : Score::Part.new(notes: note.call(:E5)) }
-    Score.new(tempo: 150, **settings, parts: parts + Array.new(count) { Score::Part.new(plays: :organ, notes: note.call(:C4)) })
+    Score.new(tempo: 150, **settings, parts: parts + Array.new(count) { Score::Part.new(plays: plays, notes: note.call(:C4)) })
+  end
+
+  # A song of +lanes+ lanes of an organ shaped by +envelope+, each a note every other frame, on a row past
+  # CompactSongs::ROW_LIMIT, so every place holds a note, most falling away.
+  def shaped_lanes_game(lanes, envelope)
+    VBlank.game("SHAPED LANES", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
+      song :fill do
+        tempo 900
+        voice(:run, plays: :organ) { 230.times { |i| note 300 + i, :sixteenth } }
+      end
+      song :walk do
+        tempo 450
+        lanes.times { |lane| voice(:"lane#{lane}", plays: :organ) { 8.times { |i| note 700 + i, :sixteenth } } }
+      end
+      game_loop { play_song :walk }
+    end
+  end
+
+  # A song of one lane of an organ shaped by +envelope+ and a frame long, so every frame it reads its way
+  # back, its volume and a row past CompactSongs::ROW_LIMIT, and every other place holds a note of it
+  # falling away.
+  def lone_lane_game(envelope)
+    VBlank.game("LONE LANE", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
+      song :fill do
+        tempo 900
+        voice(:run, plays: :organ) { 230.times { |i| note 300 + i, :sixteenth } }
+      end
+      song :walk do
+        tempo 900
+        voice(:lane, plays: :organ) { note 700, :sixteenth }
+      end
+      game_loop { play_song :walk }
+    end
+  end
+
+  # Seven lanes of notes one after another, so that every place holds a note shaped by +envelope+ when
+  # they rest together.
+  def resting_lanes_game(envelope)
+    VBlank.game("RESTING LANES", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
+      song :walk do
+        tempo 900
+        voice(:lane, plays: :organ) { note 700, :sixteenth }
+        7.times do |lane|
+          voice(:"h#{lane}", plays: :organ) do
+            280.times { rest :sixteenth }
+            note 310, :sixteenth
+            8.times { note 320, :sixteenth }
+            11.times { rest :sixteenth }
+          end
+        end
+      end
+      game_loop { play_song :walk }
+    end
+  end
+
+  # Two songs of eight lanes, seven of a recording that sounds flat out and one of a shaped one, switched
+  # every forty passes: each switch lets eight held places go.
+  def flat_lanes_switching_game
+    VBlank.game("FLAT LANES", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: { release: 0.1 }
+      instrument :flat, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+      %i[a b].each do |name|
+        song name do
+          tempo 450
+          8.times { |lane| voice(:"v#{lane}", plays: lane.zero? ? :organ : :flat) { note :C4, :whole } }
+        end
+      end
+      n = 0
+      game_loop do
+        n += 1
+        n = 0 if n == 80
+        if n < 40
+          play_song :a
+        else
+          play_song :b
+        end
+      end
+    end
   end
 
   # Each turn an effect takes in the lanes' frame in +wakes+ (SoundProgram's play_effect_lanes), in

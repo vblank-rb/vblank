@@ -312,8 +312,8 @@ module VBlank
                 return Image.new(bytes: program + padding + table, table_at: table_at, scene_area: nil, scene_bytes: []) unless songs
 
                 songs_at = table_at + table.size
-                if songs_at + songs.size > SoundProgram.songs_end(songs.lanes?)
-                  refuse_songs_too_big!(table_at - DRIVER_AT, table.size, songs.size, songs_end: SoundProgram.songs_end(songs.lanes?))
+                if songs_at + songs.size > SoundProgram.songs_end(songs.lanes?, shaped: songs.shaped?)
+                  refuse_songs_too_big!(table_at - DRIVER_AT, table.size, songs.size, songs_end: SoundProgram.songs_end(songs.lanes?, shaped: songs.shaped?))
                 end
                 placed = made.call(SongsAt.new(rows: songs.rows_at(songs_at), levels: songs.follows_level?,
                                               effects: songs.effects, scripts: songs.scripts_at(songs_at), first_voices: songs.first_voices, started: songs.started_at(songs_at),

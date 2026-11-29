@@ -82,7 +82,6 @@ module VBlank
                 when :enable_sound, :stop_music, :hold_music, :sound_effect_list then true
                 when :play_song, :play_sound_effect then !node.sent_after_rows && !node.this_frame
                 when :song then plain_song?(node)
-                when :sample then plain_recording?(node)
                 when :define_sound then false
                 else !STATEMENT_KINDS.include?(node.kind)
                 end
@@ -111,27 +110,24 @@ module VBlank
               end
             end
 
-            # A recording the sound program plays as a song's instrument: one whose voice is told no
-            # envelope bytes of the chip's own.
-            def self.plain_recording?(node) = node.chip_envelope.nil?
-
             # A recorded part of #recorded_parts_played?'s: its own instrument (+recordings+ the game's,
-            # by name) on every note, sounding flat out from its first sample to its last (no shape, no
-            # pan, no glide, no envelope of the chip's own), each note at the part's volume, loud
-            # enough to hear, and ending by itself on a frame its start can count to
+            # by name) on every note, flat out or shaped by an envelope, its own or the chip's own bytes
+            # (CompactSongs::RecordedEnvelope), with no pan and no glide, each note at the part's volume,
+            # loud enough to hear, and ending by itself on a frame its start can count to
             # (Runtime::Recordings.frames_left).
             def self.plain_recorded_part?(part, recordings)
-              return false unless [part.pan, part.chip_envelope, part.from_file, part.slide, part.fade, part.duties, part.vibrato].all?(&:nil?)
-              return false unless part.envelope.nil? || part.envelope.plain?
+              return false unless [part.pan, part.from_file, part.slide, part.fade, part.duties, part.vibrato].all?(&:nil?)
 
               recording = recordings[part.instrument] or return false
               info = Assets::Sample.of(recording)
-              return false unless info.envelope.nil? || info.envelope.plain?
               return false unless IR::Tunes.mix_loudness(part.volume).positive?
 
               clock = Console::SUPER_NINTENDO.sample_clock(recording.rate)
               part.events.all? do |event|
-                next false unless event.drop(2).all? { |said| said.nil? || said == false }
+                said = event.drop(2)
+                said[2] = nil # the note's own envelope, and its bytes
+                said[VBlank::Audio::Music::Part::CHIP_ENVELOPE_SLOT - 2] = nil
+                next false unless said.all? { |given| given.nil? || given == false }
                 next true unless event[1].positive?
 
                 recorded_frames(info, IR::Mixing.step(info, event[1], clock.rate), clock) != Runtime::Recordings::COUNTS_SAMPLES
@@ -141,10 +137,10 @@ module VBlank
             # The song settings the sound unit's program plays as the interpreter does (#sound_program?).
             # `plays_once` stays out until the program's STOP meets the interpreter's silence at the end
             # of a song that plays once.
-            # A part that cuts its own notes plays recordings with no shape as any other does
-            # (Reference::Mixer#start_music_note), and those are the only ones played here.
+            # A song's parts take no notice of +cuts_own_notes+, and an effect's recorded parts play it
+            # (Runtime::SoundProgram, "Recorded parts").
             # A score's +tick_rate+ is read only on a sound driver's timer, which such a game has none of.
-            PLAIN_SONG_SETTINGS = %i[name voices total_frames loop_frame low_notes_intended priority group tick_rate cuts_own_notes].freeze
+            PLAIN_SONG_SETTINGS = %i[name voices total_frames loop_frame low_notes_intended priority group tick_rate cuts_own_notes note_fade_out].freeze
 
             # Whether +program+'s sound effects, each in one list, all have room in the sound program
             # (EffectPlan#fits?), and every one of them asked in one pass still leaves each wake inside
@@ -336,7 +332,7 @@ module VBlank
             def compact_songs
               return unless sound_program?
 
-              @compact_songs ||= CompactSongs.of(@program, waves: @sound_waves, recorded: ->(part, event) { program_recorded_sound(part, event) })
+              @compact_songs ||= CompactSongs.of(@program, waves: @sound_waves, recorded: ->(part, event, fade_out) { program_recorded_sound(part, event, fade_out) })
             end
 
             # A recorded part's note or rest as the sound program plays it (CompactSongs, "Recorded
@@ -345,7 +341,7 @@ module VBlank
             # back to where it holds from at its end; the voice's volume registers at its written
             # volume as a mixer voice's loudness; and the frames it sounds before its recording runs
             # out (Runtime::Recordings.frames_left). A rest keeps the part's level.
-            def program_recorded_sound(part, event)
+            def program_recorded_sound(part, event, fade_out)
               frequency = event[1]
               loudness = IR::Tunes.mix_loudness(event[3] || part.volume)
               level = (loudness * DSPWrites::VOICE_VOLUME_LOUDEST / IR::Tunes::MIX_FULL.to_f).round
@@ -360,7 +356,8 @@ module VBlank
               refuse_unreadable_play!(name, step, back)
               CompactSongs::EventSound.new(pitch: [step / RECORDING_STEP_TO_PITCH, 1].max, source: source_of_recording(declared, back),
                                            level: level, frequency: frequency, recording: @samples.keys.index(name) + 1,
-                                           frames: Sound.recorded_frames(info, step, clock))
+                                           frames: Sound.recorded_frames(info, step, clock),
+                                           envelope_kept: CompactSongs::RecordedEnvelope.of(part, event, info, declared, fade_out))
             end
 
             # The frames a note reading a recording of +info+ by +step+ on +clock+ sounds before it runs
