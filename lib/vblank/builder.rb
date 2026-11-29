@@ -475,6 +475,7 @@ module VBlank
       example = full_of if holds.nil? && full_of.is_a?(Numeric)
       bits = list_fraction_bits(name, example)
       refuse_unsigned_half_fractions!(name, bits)
+      refuse_narrow_fractions!(name, width) if bits
       # A build started in a chosen state makes it empty and then holds the items given (Game#starting_with).
       chosen = chosen_list_pushes(name, capacity, bits) if chosen_start?(name)
       full_of = nil if chosen
