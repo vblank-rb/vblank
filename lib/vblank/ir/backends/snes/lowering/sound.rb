@@ -64,10 +64,11 @@ module VBlank
             # (EffectPlan#fits?). Not on a board with a Super FX (+chip+), whose copy of the blank's
             # interrupt in work RAM sends no mark.
             #
-            # And songs' recorded parts (#plain_recorded_part?), in a game with no music volume, whose
-            # recordings are played by its songs alone, its sound effects playing none: a song's recorded parts,
-            # at most one for each voice recordings play on (SNES::Music.recording_voices), each take
-            # a voice by the interpreter's rule (CompactSongs, "Recorded parts").
+            # And recorded parts (#plain_recorded_part?) of songs and sound effects, in a game with no
+            # music volume whose recordings nothing else plays: at most one in a song or an effect for
+            # each voice recordings play on (SNES::Music.recording_voices), each taking a voice by the
+            # interpreter's rule (CompactSongs, "Recorded parts"), by rank where more sound at once than
+            # its mixer has places.
             def self.sound_program?(program, chip: false)
               return false if chip
 
@@ -90,17 +91,14 @@ module VBlank
             end
 
             # Whether +program+'s recorded parts are ones the sound program plays (#sound_program?): none,
-            # or each a #plain_recorded_part? of a song in a game with no music volume, whose sound
-            # effects have none, at most as many in a song as there are voices recordings play on.
+            # or each a #plain_recorded_part? of a song or a sound effect in a game with no music
+            # volume, at most as many in one as there are voices recordings play on.
             def self.recorded_parts_played?(program)
-              effects = IR::Tunes.effects(program)
               songs = IR::Tunes.declared_songs(program)
               lanes = songs.map { |song| IR::Tunes.recorded_parts(song) }.max || 0
               return true if lanes.zero?
               return false if lanes > SNES::Music.recording_voices(program).size
               return false if SNES::Music.follows_level?(program)
-              # Sound effects play on the voices the songs' plain parts play on, never a recording's.
-              return false if songs.any? { |song| effects.include?(song.name) && IR::Tunes.recorded_parts(song).positive? }
 
               recordings = program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
               songs.all? do |song|
@@ -144,8 +142,10 @@ module VBlank
             # The song settings the sound unit's program plays as the interpreter does (#sound_program?).
             # `plays_once` stays out until the program's STOP meets the interpreter's silence at the end
             # of a song that plays once.
+            # A part that cuts its own notes plays recordings with no shape as any other does
+            # (Reference::Mixer#start_music_note), and those are the only ones played here.
             # A score's +tick_rate+ is read only on a sound driver's timer, which such a game has none of.
-            PLAIN_SONG_SETTINGS = %i[name voices total_frames loop_frame low_notes_intended priority group tick_rate].freeze
+            PLAIN_SONG_SETTINGS = %i[name voices total_frames loop_frame low_notes_intended priority group tick_rate cuts_own_notes].freeze
 
             # Whether +program+'s sound effects, each in one list, all have room in the sound program
             # (EffectPlan#fits?), and every one of them asked in one pass still leaves each wake inside

@@ -524,13 +524,21 @@ module VBlank
             end
           end
 
-          # #owners_now in a game on the sound program: each held place's lane, [:song, lane]
-          # (Runtime::SoundProgram::PLACES_OWNER, the lane one up).
+          # #owners_now in a game on the sound program: each held place's lane
+          # (Runtime::SoundProgram::PLACES_OWNER, the lane one up), [:song, lane] or an effect's
+          # (CompactSongs#effect_lanes), [effect, lane].
           def lane_owners_now
             program = Runtime::SoundProgram
+            songs = compact_songs_played
             ram = @core.apu_ram
-            (0...compact_songs_played.most_lanes).reject { |place| ram.getbyte(program::PLACES_HELD + place).zero? }
-                                                 .map { |place| [:song, ram.getbyte(program::PLACES_OWNER + place) - 1] }
+            held = (0...songs.places).reject { |place| ram.getbyte(program::PLACES_HELD + place).zero? }
+            held.map do |place|
+              lane = ram.getbyte(program::PLACES_OWNER + place) - 1
+              next [:song, lane] if lane < songs.most_lanes
+
+              number = songs.effect_lanes.index { |first, count| (first...(first + count)).cover?(lane) }
+              [songs.effects.effects.fetch(number).name, lane - songs.effect_lanes.fetch(number).first]
+            end
           end
 
           # #recordings_at in a game on the sound program: the recordings its places held as the wake
@@ -538,10 +546,10 @@ module VBlank
           # wake's count. The moment the run ended on is read at the end of the pass after the last
           # one read, whose blanks the interpreter never plays (#sounds_at_end), so it is that last
           # pass's; or, where none was read, the places as they are now. Each sounds flat out, at
-          # Audio::Envelope::FULL. None in a game whose songs have no recorded part.
+          # Audio::Envelope::FULL. None in a game whose songs and effects have no recorded part.
           def lane_recordings_at(frame)
             program = Runtime::SoundProgram
-            places = compact_songs_played.most_lanes
+            places = compact_songs_played.places
             return [] if places.zero?
 
             pass = frame == :end ? @last_pass_read : frame
@@ -578,9 +586,20 @@ module VBlank
           # game that plays no recording.
           def drops_now
             recordings = Runtime::Recordings
+            return lane_drops_now if sound_program?
             return [0, 0] unless @places.runtime.key?(recordings::DROPS)
 
             [half(runtime_place(recordings::DROPS)), half(runtime_place(recordings::DROPS_MUSIC))]
+          end
+
+          # #drops_now in a game on the sound program: the recorded notes that found every place held
+          # and none to take (Runtime::SoundProgram::NOTES_DROPPED). Only songs and effects hold places
+          # there, and every one was held.
+          def lane_drops_now
+            return [0, 0] if compact_songs_played.places.zero?
+
+            dropped = spc_word(Runtime::SoundProgram::NOTES_DROPPED)
+            [dropped, dropped.zero? ? 0 : Runtime::SoundProgram::MOST_PLACES]
           end
 
           # How many entries the sound log held as pass +pass+'s wait ended.
@@ -723,7 +742,8 @@ module VBlank
 
           # One entry of the program's log of the sound effect +number+ (in rank order, EffectPlan), as
           # Reference::Player#play_effect_frame and #finish_effect log it: its start; a voice given
-          # back at its end (+row+ the voice), quiet, with that voice's own entry; or its part's note
+          # back at its end (+row+ the voice), quiet, with that voice's own entry, or a recorded part's
+          # place; a recorded part's note or rest; or its part's note
           # or rest, its [:voice ...] at its own volume (the volume register's +level+ on a square
           # voice, the part's on the wave or noise voice), and that voice's own entry.
           def effect_entry_words(number, what, row, level)
@@ -733,11 +753,15 @@ module VBlank
             case what
             when program::EFFECT_STARTED then [[:sound_effect, name]]
             when program::EFFECT_RELEASED
+              return [[:note, name, 0]] if row == CompactSongs::EVENT_LANE # a recorded part's place
+
               channel = row + 1
               [[:note, name, 0], [:voice, channel, name, 0, 0], *([[:noise, nil]] if channel == Reference::Player::NOISE_CHANNEL),
                *([[:stop_wave]] if channel == Reference::Player::WAVE_CHANNEL)]
             else
               index = what & 0x1F
+              return [[:note, name, logged_frequency(what, row)]] if index >= program::LANE_LOGGED
+
               channel = effect.channels.fetch(index)
               part = IR::Tunes.declared_songs(@rom.built.source_program).fetch(effect.song_number - 1).voices.fetch(index)
               kind = IR::Tunes.part_kind(part)

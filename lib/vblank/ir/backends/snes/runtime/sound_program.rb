@@ -379,10 +379,22 @@ module VBlank
             #
             # The lanes play their frame with the voices' work, right after the voices are written,
             # each lane in turn, so a recorded note keys as soon as the places allow and waits on no
-            # effect or other part. Only the lanes take the places (a sound effect plays no recording
-            # on the program), so their order among the song's other parts and the effects changes
-            # nothing they hear. Each lane keeps its log entry, and the walk logs it where the song's
-            # walk order puts the lane, so the log keeps the interpreter's order.
+            # effect's walk. Only the lanes take the places, so their order among the song's other parts
+            # and the effects' changes nothing they hear. Each lane keeps its log entry, and the walk
+            # logs it where the song's walk order puts the lane, so the log keeps the interpreter's
+            # order.
+            #
+            # A sound effect's recorded part is a lane too, numbered past the songs'
+            # (CompactSongs#effect_lanes), and its events are in the effect's script (CompactSongs,
+            # "Scripts"). So the lanes' frame takes the effects that have one in rank order, the song's
+            # lanes in their place among them (play_lanes): an effect cut off or ended gives its places
+            # back, and one whose step is due or that starts plays the step's recorded events. Each
+            # note takes the part's own place, the first free, or with none free the place of the
+            # lowest rank below its own (Reference::Mixer#lowest_ranked_slot_below), and with none of
+            # those it is not heard, its entry not logged, and it is counted (NOTES_DROPPED). The
+            # program keeps as many places as the game has lanes, as far as the interpreter's mixer
+            # goes; a place past the voices recordings play on is held and counted off as any other,
+            # and heard by nobody, as the console's own player keeps it (Runtime::Recordings).
             #
             # A reader holds which recordings sound at each moment to the interpreter's mix, so at the end
             # of every wake the places' PLACES_HELD are copied into a ring, PLACES_KEPT wakes of
@@ -390,15 +402,18 @@ module VBlank
             # fixed places, where songs with recorded parts end (#songs_end).
             MOST_PLACES = 8
             PLACES_KEPT = 32
-            PLACES_HELD = LOG_AT - (MOST_PLACES * 2) - (PLACES_KEPT * MOST_PLACES)
-            PLACES_OWNER = PLACES_HELD + MOST_PLACES
-            PLACES_KEPT_AT = PLACES_OWNER + MOST_PLACES
+            PLACES_KEPT_AT = LOG_AT - (PLACES_KEPT * MOST_PLACES)
+            PLACES_OWNER = PLACES_KEPT_AT - MOST_PLACES
+            PLACES_HELD = PLACES_OWNER - MOST_PLACES
+            # Notes that found every place held and none to take, counted in two bytes
+            # (Reference::Mixer#drops), below the places.
+            NOTES_DROPPED = PLACES_HELD - 2
             # A lane's entry in the log: its number in the low bits (### What is logged, for a reader).
             LANE_LOGGED = 0x10
 
             # Where the songs must end in the sound unit's memory: below the places, in a game whose
             # songs have recorded parts (+lanes+), or below the log.
-            def self.songs_end(lanes) = lanes ? PLACES_HELD : LOG_AT
+            def self.songs_end(lanes) = lanes ? NOTES_DROPPED : LOG_AT
 
             NOTE_HIGH_ROW = 0x20
             RESTED = 0x40
@@ -406,7 +421,7 @@ module VBlank
             STARTED = 0xFE
             STOPPED = 0xFF
             EFFECT_STARTED = 0xFD  # The row is the effect's number in rank order
-            EFFECT_RELEASED = 0xFC # The row is the voice given back
+            EFFECT_RELEASED = 0xFC # The row is the voice given back, or CompactSongs::EVENT_LANE for a recorded part's place
             WOBBLED = 0xFB         # The row is the voice, the level its steps from the note's pitch
             SHAPED = 0xFA          # The row is the voice, the level its shape's number (Audio::Duty::NUMBERS)
             SWELLED = 0xF9         # The row is the voice, the level its loudness, and above it the swell's step where it climbs on
@@ -877,7 +892,7 @@ module VBlank
               steps = !(wobbles_at.nil? && shapes_at.nil? && slides_at.nil? && swells_at.nil?)
               emit_wake(spc, ports, levels, effected)
               opened = opening_bytes(openings, levels)
-              emit_switch(spc, opened, steps, lanes)
+              emit_switch(spc, opened, steps, lanes&.songs?)
               emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: drum_swells, lanes: lanes)
               emit_lanes(spc, rows_at, lanes) if lanes
               emit_log_routine(spc)
@@ -886,9 +901,9 @@ module VBlank
               if effected
                 emit_effect_bits_taken(spc, ports, plan, first_voices)
                 emit_effect_bits_decided(spc, plan, first_voices)
-                emit_effect_frame(spc, steps)
+                emit_effect_frame(spc, steps, effect_lanes: lanes&.effects?)
               end
-              emit_voice_writes_planned(spc, plan, levels)
+              emit_voice_writes_planned(spc, plan, levels, effect_lanes: lanes&.effects?)
               emit_claims(spc, levels, alone: alone)
               emit_effect_tables(spc, plan, scripts, first_voices, started) if effected
               emit_song_tables(spc, plan)
@@ -941,7 +956,7 @@ module VBlank
               end
             end
 
-            def emit_switch(spc, opened, steps, lanes = nil)
+            def emit_switch(spc, opened, steps, lanes)
               dsp = DSPWrites
               spc.instance_eval do
                 label "frame_switch"
@@ -1112,8 +1127,23 @@ module VBlank
             # What the program knows of the songs' recorded parts (CompactSongs, "Recorded parts"):
             # each song's lanes as it starts (+openings+, CompactSongs#lane_openings_at), each song's
             # walk order (+orders+, CompactSongs#walk_orders), where the recorded table is
-            # (+recorded_at+), the voice of each place (+voices+), and the most lanes a song has (+most+).
-            LanesAt = Data.define(:openings, :orders, :recorded_at, :voices, :most)
+            # (+recorded_at+), the voice of each place (+voices+, nil for a place no voice plays), the most
+            # lanes a song has (+most+), each sound effect's lanes in rank order, the first's number and
+            # how many (+effects+, CompactSongs#effect_lanes), and whether the lanes are more than the
+            # places, so a note can find none free (+contended+).
+            LanesAt = Data.define(:openings, :orders, :recorded_at, :voices, :most, :effects, :contended) do
+              # Whether a sound effect has a recorded part.
+              def effects? = effects.any? { |_, count| count.positive? }
+
+              # Every lane, the songs' and the effects'.
+              def count = most + effects.sum(&:last)
+
+              # Whether a song has a recorded part.
+              def songs? = most.positive?
+
+              # Whether a place has no voice.
+              def voiceless? = voices.any?(&:nil?)
+            end
 
             # The LanesAt of +songs+ (CompactSongs) laid out from +origin+; nil where no song has a
             # recorded part.
@@ -1121,19 +1151,20 @@ module VBlank
               return unless songs.lanes?
 
               LanesAt.new(openings: songs.lane_openings_at(origin), orders: songs.walk_orders, recorded_at: songs.recorded_at(origin),
-                          voices: songs.recording_voices.first(songs.most_lanes), most: songs.most_lanes)
+                          voices: Array.new(songs.places) { |place| songs.recording_voices[place] }, most: songs.most_lanes,
+                          effects: songs.effect_lanes, contended: songs.all_lanes > songs.places)
             end
 
             # The places free as the program starts (### Recorded parts): PLACES_HELD and PLACES_OWNER
-            # set to nought. The ring is not: a reader reads a wake's row only once that wake has
+            # set to nought, and NOTES_DROPPED. The ring is not: a reader reads a wake's row only once that wake has
             # written it. Kept short, as the console's first command waits on it.
             def self.emit_places_start(spc)
               spc.instance_eval do
                 mov :a, imm(0)
-                mov :x, imm(MOST_PLACES * 2)
+                mov :x, imm((MOST_PLACES * 2) + 2)
                 label "places_start"
                 dec :x
-                mov abs_x(PLACES_HELD), :a
+                mov abs_x(NOTES_DROPPED), :a
                 bne "places_start"
               end
             end
@@ -1146,7 +1177,9 @@ module VBlank
             # - count_places_off: each place's frames counted off, and one whose recording has run out
             #   given back (Reference::Mixer#mix_voice);
             # - keep_place_recordings: the places' recordings copied into the ring for this wake (PLACES_KEPT_AT);
-            # - play_lanes: the places counted off and every lane's frame, with the voices' work;
+            # - play_lanes: the places counted off and every lane's frame, with the voices' work, the
+            #   effects' (#emit_effect_lanes) among them;
+            # - song_lanes: the song's lanes' frame;
             # - keep_lane_log and write_lane_log: a lane's log entry kept for the walk, and logged there;
             # - lane_part: A a lane, its frame (#emit_part's, the lane's state copied into EFFECT_WORK
             #   for it and back after);
@@ -1154,45 +1187,12 @@ module VBlank
             #   EFFECT_WORK (Reference::Player#play_recorded_note).
             def emit_lanes(spc, rows_at, lanes)
               places = lanes.voices.size
-              songs = lanes.openings.size
-              compact = CompactSongs
               dsp = DSPWrites
               work = EFFECT_WORK
+              # What a lane's log entry names it by: its number, or for an effect's nought.
+              log_number = lanes.effects? ? "lane_log_number" : "lane_now"
+              emit_song_lanes(spc, lanes) if lanes.songs?
               spc.instance_eval do
-                label "release_places"
-                mov direct(BITS), imm(0)
-                mov :x, imm(0)
-                label "release_places_place"
-                mov :a, abs_x(PLACES_HELD)
-                beq "release_places_next"
-                mov :a, abs_x("place_voice_bits")
-                or_ :a, direct(BITS)
-                mov direct(BITS), :a
-                mov :a, imm(0)
-                mov abs_x(PLACES_HELD), :a
-                mov abs_x(PLACES_OWNER), :a
-                label "release_places_next"
-                inc :x
-                cmp :x, imm(places)
-                bne "release_places_place"
-                mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_OFF)
-                mov :a, direct(Sound::DSP_DATA)
-                or_ :a, direct(BITS)
-                mov direct(Sound::DSP_DATA), :a
-                ret
-
-                label "open_lanes"
-                mov :a, abs_y("player_walk_starts")
-                mov abs("walk_from"), :a
-                lanes.most.times do |lane|
-                  mov :x, imm(lane)
-                  %w[stream_low stream_high left_low left_high level stopped].each do |field|
-                    mov :a, abs_y("lane_opening_#{field}_#{lane}")
-                    mov abs_x("lane_#{field}"), :a
-                  end
-                end
-                ret
-
                 label "count_places_off"
                 mov :x, imm(0)
                 label "count_places_off_place"
@@ -1229,18 +1229,13 @@ module VBlank
                 SoundProgram.emit_phase_mark(self, :lanes_counting)
                 call "count_places_off"
                 SoundProgram.emit_phase_mark(self, :lanes_counted)
-                mov :a, direct(PLAYING)
-                beq "play_lanes_done"
-                mov :a, direct(HELD)
-                bne "play_lanes_done"
-                lanes.most.times do |lane|
-                  SoundProgram.emit_phase_mark(self, :lane_walking)
-                  mov :a, imm(lane)
-                  call "lane_part"
+                if lanes.effects?
+                  call "play_effect_lanes"
+                  SoundProgram.emit_phase_mark(self, :lane_walked)
+                  ret
+                else
+                  jmp "song_lanes" # it returns from there
                 end
-                SoundProgram.emit_phase_mark(self, :lane_walked)
-                label "play_lanes_done"
-                ret
 
                 # keep_lane_log, A a lane's log entry, Y its row and LOG_LEVEL its level: kept for the
                 # walk, by the lane (lane_now). LOG_WHAT and LOG_ROW are player_log's own, free here.
@@ -1284,9 +1279,238 @@ module VBlank
                 end
                 ret
 
+                # The lane's own place, sounding its note, in Y: carry clear where it has one.
+                label "lane_own_place"
+                mov :y, imm(0)
+                label "lane_own_place_next"
+                mov :a, abs_y(PLACES_HELD)
+                beq "lane_own_place_passed"
+                mov :a, abs_y(PLACES_OWNER)
+                cmp :a, abs("lane_owner")
+                bne "lane_own_place_passed"
+                clrc
+                ret
+                label "lane_own_place_passed"
+                inc :y
+                cmp :y, imm(places)
+                bne "lane_own_place_next"
+                setc
+                ret
+
+                label "lane_rest"
+                call "lane_own_place"
+                bcs "lane_rest_logged"
+                mov :a, imm(0)
+                mov abs_y(PLACES_HELD), :a
+                mov abs_y(PLACES_OWNER), :a
+                mov :a, abs_y("place_voice_bits")
+                mov direct(BITS), :a
+                mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_OFF)
+                mov :a, direct(Sound::DSP_DATA)
+                or_ :a, direct(BITS)
+                mov direct(Sound::DSP_DATA), :a
+                label "lane_rest_logged"
+                mov :a, direct_x(LEVEL)
+                mov direct(LOG_LEVEL), :a
+                mov :a, abs(log_number)
+                or_ :a, imm(LANE_LOGGED | RESTED)
+                mov :y, imm(0)
+                jmp "keep_lane_log" # it returns from there
+
+                label "lane_note"
+                call "lane_own_place" # the part's own place, still sounding its note: taken over
+                bcc "lane_note_placed"
+                mov :y, imm(0) # or the first free
+                label "lane_note_free"
+                mov :a, abs_y(PLACES_HELD)
+                beq "lane_note_placed"
+                inc :y
+                cmp :y, imm(places)
+                bne "lane_note_free"
+                if lanes.contended
+                  # ...or the place of the lowest rank below the note's, the first of those that rank
+                  # the same (Reference::Mixer#lowest_ranked_slot_below).
+                  mov direct(BITS), direct(RANK)
+                  mov :x, imm(0xFF)
+                  mov :y, imm(0)
+                  label "lane_note_below"
+                  mov :a, abs_y("place_ranks")
+                  cmp :a, direct(BITS)
+                  bcs "lane_note_not_below"
+                  mov direct(BITS), :a
+                  mov :a, :y
+                  mov :x, :a
+                  label "lane_note_not_below"
+                  inc :y
+                  cmp :y, imm(places)
+                  bne "lane_note_below"
+                  mov :a, :x
+                  mov :y, :a
+                  mov :x, imm(work)
+                  cmp :y, imm(0xFF)
+                  bne "lane_note_placed"
+                  inc abs(NOTES_DROPPED)
+                  bne "lane_note_dropped"
+                  inc abs(NOTES_DROPPED + 1)
+                  label "lane_note_dropped"
+                end
+                ret # none: never, where the lanes are no more than the places
+                label "lane_note_placed"
+                mov abs("place_now"), :y
+                if lanes.contended
+                  mov :a, direct(RANK)
+                  mov abs_y("place_ranks"), :a
+                end
+                movw :ya, direct(ROW) # the row's place in the pitch table and in the recorded table, three bytes a row each
+                addw :ya, direct(ROW)
+                addw :ya, direct(ROW)
+                movw direct(READ_AT), :ya
+                mov direct(WORK), imm(rows_at & 0xFF)
+                mov direct(WORK + 1), imm(rows_at >> 8)
+                addw :ya, direct(WORK)
+                movw direct(WORK), :ya
+                movw :ya, direct(READ_AT)
+                mov direct(READ_AT), imm(lanes.recorded_at & 0xFF)
+                mov direct(READ_AT + 1), imm(lanes.recorded_at >> 8)
+                addw :ya, direct(READ_AT)
+                movw direct(READ_AT), :ya
+                mov :y, imm(2) # which recording, whose, and its frames
+                mov :a, direct_ind_y(READ_AT)
+                mov :y, abs("place_now")
+                mov abs_y(PLACES_HELD), :a
+                mov :a, abs("lane_owner")
+                mov abs_y(PLACES_OWNER), :a
+                mov :y, imm(0)
+                mov :a, direct_ind_y(READ_AT)
+                mov :y, abs("place_now")
+                mov abs_y("place_frames_low"), :a
+                mov :y, imm(1)
+                mov :a, direct_ind_y(READ_AT)
+                mov :y, abs("place_now")
+                mov abs_y("place_frames_high"), :a
+                mov :a, abs_y("place_voice_registers") # its voice: the volume, the pitch, the recording, no envelope
+                if lanes.voiceless?
+                  bpl "lane_note_voiced"
+                  jmp "lane_note_keyed" # a place with no voice: held, and heard by nobody
+                  label "lane_note_voiced"
+                end
+                mov direct(Sound::DSP_ADDRESS), :a
+                mov :a, direct_x(LEVEL)
+                mov direct(Sound::DSP_DATA), :a
+                inc direct(Sound::DSP_ADDRESS)
+                mov direct(Sound::DSP_DATA), :a
+                mov :y, imm(0)
+                mov :a, direct_ind_y(WORK)
+                inc direct(Sound::DSP_ADDRESS)
+                mov direct(Sound::DSP_DATA), :a
+                inc :y
+                mov :a, direct_ind_y(WORK)
+                inc direct(Sound::DSP_ADDRESS)
+                mov direct(Sound::DSP_DATA), :a
+                inc :y
+                mov :a, direct_ind_y(WORK)
+                inc direct(Sound::DSP_ADDRESS)
+                mov direct(Sound::DSP_DATA), :a
+                inc direct(Sound::DSP_ADDRESS)
+                mov direct(Sound::DSP_DATA), imm(dsp::ADSR_OFF)
+                inc direct(Sound::DSP_ADDRESS)
+                inc direct(Sound::DSP_ADDRESS)
+                mov direct(Sound::DSP_DATA), imm(dsp::FIXED_TOP)
+                mov :y, abs("place_now") # key-off's bit cleared, then key-on (DSPWrites.key_on)
+                mov :a, abs_y("place_voice_bits")
+                mov direct(BITS), :a
+                eor :a, imm(0xFF)
+                mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_OFF)
+                and_ :a, direct(Sound::DSP_DATA)
+                mov direct(Sound::DSP_DATA), :a
+                mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_ON)
+                mov direct(Sound::DSP_DATA), direct(BITS)
+                label "lane_note_keyed"
+                mov :a, direct_x(LEVEL)
+                mov direct(LOG_LEVEL), :a
+                mov :a, direct(ROW + 1)
+                beq "lane_note_logged_low"
+                mov :a, imm(NOTE_HIGH_ROW)
+                label "lane_note_logged_low"
+                or_ :a, imm(LANE_LOGGED)
+                or_ :a, abs(log_number)
+                mov :y, direct(ROW)
+                jmp "keep_lane_log" # it returns from there
+              end
+              emit_effect_lanes(spc, lanes) if lanes.effects?
+              raise ArgumentError, "more places than the program keeps" if places > MOST_PLACES
+              raise ArgumentError, "no song" if lanes.songs? && lanes.openings.empty?
+            end
+
+            # The songs' lanes' routines (#emit_lanes): release_places, open_lanes, song_lanes and lane_part.
+            def emit_song_lanes(spc, lanes)
+              places = lanes.voices.size
+              compact = CompactSongs
+              dsp = DSPWrites
+              work = EFFECT_WORK
+              spc.instance_eval do
+                label "release_places"
+                mov direct(BITS), imm(0)
+                mov :x, imm(0)
+                label "release_places_place"
+                mov :a, abs_x(PLACES_HELD)
+                beq "release_places_next"
+                if lanes.effects? # a sound effect's places are the effect's
+                  mov :a, abs_x(PLACES_OWNER)
+                  cmp :a, imm(lanes.most + 1)
+                  bcs "release_places_next"
+                end
+                mov :a, abs_x("place_voice_bits")
+                or_ :a, direct(BITS)
+                mov direct(BITS), :a
+                mov :a, imm(0)
+                mov abs_x(PLACES_HELD), :a
+                mov abs_x(PLACES_OWNER), :a
+                label "release_places_next"
+                inc :x
+                cmp :x, imm(places)
+                bne "release_places_place"
+                mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_OFF)
+                mov :a, direct(Sound::DSP_DATA)
+                or_ :a, direct(BITS)
+                mov direct(Sound::DSP_DATA), :a
+                ret
+
+                label "open_lanes"
+                mov :a, abs_y("player_walk_starts")
+                mov abs("walk_from"), :a
+                lanes.most.times do |lane|
+                  mov :x, imm(lane)
+                  %w[stream_low stream_high left_low left_high level stopped].each do |field|
+                    mov :a, abs_y("lane_opening_#{field}_#{lane}")
+                    mov abs_x("lane_#{field}"), :a
+                  end
+                end
+                ret
+
+                # Where the song plays and is not held, each lane's frame in lane order, the order the
+                # walk takes them in, as only the lanes take the places. Each keeps its log entry for
+                # the walk (keep_lane_log), which logs it where the song's walk order puts the lane
+                # among the voice parts and the effects (write_lane_log).
+                label "song_lanes"
+                mov :a, direct(PLAYING)
+                beq "song_lanes_done"
+                mov :a, direct(HELD)
+                bne "song_lanes_done"
+                mov direct(RANK), direct(TUNE_PLACE) if lanes.contended
+                lanes.most.times do |lane|
+                  SoundProgram.emit_phase_mark(self, :lane_walking)
+                  mov :a, imm(lane)
+                  call "lane_part"
+                end
+                SoundProgram.emit_phase_mark(self, :lane_walked) unless lanes.effects?
+                label "song_lanes_done"
+                ret
+
                 label "lane_part"
                 mov :y, :a
                 mov abs("lane_now"), :a
+                mov abs("lane_log_number"), :a if lanes.effects?
                 inc :a
                 mov abs("lane_owner"), :a
                 mov :a, abs_y("lane_stopped")
@@ -1376,138 +1600,206 @@ module VBlank
                   mov abs_y(table), :a
                 end
                 ret
+              end
+            end
 
-                # The lane's own place, sounding its note, in Y: carry clear where it has one.
-                label "lane_own_place"
-                mov :y, imm(0)
-                label "lane_own_place_next"
-                mov :a, abs_y(PLACES_HELD)
-                beq "lane_own_place_passed"
-                mov :a, abs_y(PLACES_OWNER)
-                cmp :a, abs("lane_owner")
-                bne "lane_own_place_passed"
-                clrc
-                ret
-                label "lane_own_place_passed"
-                inc :y
-                cmp :y, imm(places)
-                bne "lane_own_place_next"
-                setc
-                ret
-
-                label "lane_rest"
-                call "lane_own_place"
-                bcs "lane_rest_logged"
+            # The sound effects' recorded parts (### Recorded parts), +lanes+ a LanesAt:
+            #
+            # - play_effect_lanes: each effect with a recorded part taken in rank order, and the song's
+            #   lanes (song_lanes) before the first that does not outrank the tune;
+            # - play_one_effect_lanes: Y and EFFECT an effect, what it does on the places this wake, as
+            #   the walk will do it (effect_frame): cut off or at its end, its places given back
+            #   (release_effect_lanes); asked, its script's first step's recorded events; its next step
+            #   due, that step's. The walk is told to play such a step (effect_keyed), which logs each
+            #   event's entry kept here;
+            # - release_effect_lanes: EFFECT's places keyed off and free, each lane that held one noted
+            #   for the walk to log (lane_released, effect_finish; Reference::Player#finish_effect).
+            def emit_effect_lanes(spc, lanes)
+              places = lanes.voices.size
+              recorded = lanes.effects.each_index.select { |number| lanes.effects[number].last.positive? }
+              work = EFFECT_WORK
+              spc.instance_eval do
+                label "play_effect_lanes"
+                mov direct(SONG_DONE), imm(0)
                 mov :a, imm(0)
-                mov abs_y(PLACES_HELD), :a
-                mov abs_y(PLACES_OWNER), :a
-                mov :a, abs_y("place_voice_bits")
+                mov abs("lane_effect_at"), :a
+                label "play_effect_lanes_one"
+                SoundProgram.emit_phase_mark(self, :lane_effect)
+                mov :y, abs("lane_effect_at")
+                mov :a, abs_y("lane_effects")
+                mov direct(EFFECT), :a
+                mov :y, :a
+                if lanes.songs?
+                  mov :a, direct(SONG_DONE)
+                  bne "play_effect_lanes_song_taken"
+                  mov :a, abs_y("player_effect_places")
+                  cmp :a, direct(TUNE_PLACE)
+                  beq "play_effect_lanes_song"
+                  bcs "play_effect_lanes_song_taken"
+                  label "play_effect_lanes_song"
+                  mov direct(SONG_DONE), imm(1)
+                  call "song_lanes"
+                  SoundProgram.emit_phase_mark(self, :lane_effect)
+                  mov :y, direct(EFFECT)
+                  label "play_effect_lanes_song_taken"
+                end
+                call "play_one_effect_lanes"
+                inc abs("lane_effect_at")
+                mov :a, abs("lane_effect_at")
+                cmp :a, imm(recorded.size)
+                bne "play_effect_lanes_one"
+                SoundProgram.emit_phase_mark(self, :lane_effects_done)
+                if lanes.songs?
+                  mov :a, direct(SONG_DONE)
+                  bne "play_effect_lanes_done"
+                  call "song_lanes"
+                  label "play_effect_lanes_done"
+                end
+                ret
+
+                label "play_one_effect_lanes"
+                mov :a, abs_y("player_effect_words") # asked of no group: its bit in asks_free
+                mov :x, :a
+                mov :a, abs_y("player_effect_bits")
+                and_ :a, abs_x("asks_free")
+                bne "effect_lanes_asked"
+                mov :a, abs_y("effect_states")
+                bne "effect_lanes_marked"
+                ret
+                label "effect_lanes_marked"
+                and_ :a, imm(STATE_STOPPING)
+                beq "effect_lanes_not_cut"
+                call "release_effect_lanes" # cut off: nothing more unless asked again
+                mov :y, direct(EFFECT)
+                mov :a, abs_y("effect_states")
+                and_ :a, imm(STATE_ASKED)
+                bne "effect_lanes_asked"
+                ret
+                label "effect_lanes_not_cut"
+                mov :a, abs_y("effect_states")
+                and_ :a, imm(STATE_ASKED)
+                bne "effect_lanes_asked"
+                mov :a, abs_y("effect_left_low") # sounding: its next step due
+                or_ :a, abs_y("effect_left_high")
+                beq "effect_lanes_due"
+                ret
+                label "effect_lanes_due"
+                mov :a, abs_y("effect_next_low")
+                mov direct(SCRIPT_AT), :a
+                mov :a, abs_y("effect_next_high")
+                mov direct(SCRIPT_AT + 1), :a
+                mov :y, imm(0)
+                mov :a, direct_ind_y(SCRIPT_AT)
+                cmp :a, imm(SCRIPT_END)
+                bne "effect_lanes_step"
+                jmp "release_effect_lanes" # its end: it returns from there
+                label "effect_lanes_asked"
+                mov :a, abs_y("player_effect_scripts_low")
+                mov direct(SCRIPT_AT), :a
+                mov :a, abs_y("player_effect_scripts_high")
+                mov direct(SCRIPT_AT + 1), :a
+                mov :y, imm(0)
+                mov :a, direct_ind_y(SCRIPT_AT)
+                bne "effect_lanes_step"
+                ret # a first step with no events
+                label "effect_lanes_step" # A its count of events
+                mov direct(EVENTS_LEFT), :a
+                mov direct(SCRIPT_READ), imm(2) # past the count and the voices
+                label "effect_lanes_event"
+                mov :y, direct(SCRIPT_READ)
+                inc :y
+                mov :a, direct_ind_y(SCRIPT_AT)
+                bmi "effect_lanes_recorded"
+                jmp "effect_lanes_next" # a voice's event
+                label "effect_lanes_recorded"
+                and_ :a, imm(CompactSongs::EVENT_LANE ^ 0xFF)
+                mov abs("lane_now"), :a
+                inc :a
+                mov abs("lane_owner"), :a
+                mov :a, imm(0)
+                mov abs("lane_log_number"), :a
+                mov :y, direct(EFFECT)
+                mov :a, imm(1)
+                mov abs_y("effect_keyed"), :a
+                mov :a, abs_y("player_effect_places")
+                mov direct(RANK), :a
+                mov :y, direct(SCRIPT_READ)
+                mov :a, direct_ind_y(SCRIPT_AT)
+                mov direct(SOUNDS), :a
+                inc :y
+                [ROW, ROW + 1, work + LEVEL].each do |field|
+                  inc :y
+                  mov :a, direct_ind_y(SCRIPT_AT)
+                  mov direct(field), :a
+                end
+                mov :x, imm(work)
+                bbc direct_bit(SOUNDS, 0), "effect_lanes_rest"
+                call "lane_note"
+                bra "effect_lanes_next"
+                label "effect_lanes_rest" # heard only where the part has a place to give back
+                call "lane_own_place"
+                bcs "effect_lanes_next"
+                call "lane_rest"
+                label "effect_lanes_next"
+                mov :a, direct(SCRIPT_READ)
+                clrc
+                adc :a, imm(EVENT_BYTES)
+                mov direct(SCRIPT_READ), :a
+                dec direct(EVENTS_LEFT)
+                beq "effect_lanes_played"
+                jmp "effect_lanes_event"
+                label "effect_lanes_played"
+                ret
+
+                label "release_effect_lanes"
+                mov :y, direct(EFFECT)
+                mov :a, abs_y("effect_lane_first")
+                mov direct(WORK), :a
+                mov :a, abs_y("effect_lane_count")
+                mov direct(WORK + 1), :a
+                mov direct(BITS), imm(0)
+                mov :x, imm(0)
+                label "release_effect_lanes_place"
+                mov :a, abs_x(PLACES_HELD)
+                beq "release_effect_lanes_next"
+                mov :a, abs_x(PLACES_OWNER)
+                setc
+                sbc :a, imm(1)
+                setc
+                sbc :a, direct(WORK)
+                cmp :a, direct(WORK + 1)
+                bcs "release_effect_lanes_next" # another's, as the carry says of one below the first too
+                clrc
+                adc :a, direct(WORK)
+                mov :y, :a
+                mov :a, imm(1)
+                mov abs_y("lane_released"), :a
+                mov :a, abs_x("place_voice_bits")
+                or_ :a, direct(BITS)
                 mov direct(BITS), :a
-                mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_OFF)
+                mov :a, imm(0)
+                mov abs_x(PLACES_HELD), :a
+                mov abs_x(PLACES_OWNER), :a
+                label "release_effect_lanes_next"
+                inc :x
+                cmp :x, imm(places)
+                bne "release_effect_lanes_place"
+                mov direct(Sound::DSP_ADDRESS), imm(DSPWrites::KEY_OFF)
                 mov :a, direct(Sound::DSP_DATA)
                 or_ :a, direct(BITS)
                 mov direct(Sound::DSP_DATA), :a
-                label "lane_rest_logged"
-                mov :a, direct_x(LEVEL)
-                mov direct(LOG_LEVEL), :a
-                mov :a, abs("lane_now")
-                or_ :a, imm(LANE_LOGGED | RESTED)
-                mov :y, imm(0)
-                jmp "keep_lane_log" # it returns from there
-
-                label "lane_note"
-                call "lane_own_place" # the part's own place, still sounding its note: taken over
-                bcc "lane_note_placed"
-                mov :y, imm(0) # or the first free
-                label "lane_note_free"
-                mov :a, abs_y(PLACES_HELD)
-                beq "lane_note_placed"
-                inc :y
-                cmp :y, imm(places)
-                bne "lane_note_free"
-                ret # none: never, as a song has no more lanes than places
-                label "lane_note_placed"
-                mov abs("place_now"), :y
-                movw :ya, direct(ROW) # the row's place in the pitch table and in the recorded table, three bytes a row each
-                addw :ya, direct(ROW)
-                addw :ya, direct(ROW)
-                movw direct(READ_AT), :ya
-                mov direct(WORK), imm(rows_at & 0xFF)
-                mov direct(WORK + 1), imm(rows_at >> 8)
-                addw :ya, direct(WORK)
-                movw direct(WORK), :ya
-                movw :ya, direct(READ_AT)
-                mov direct(READ_AT), imm(lanes.recorded_at & 0xFF)
-                mov direct(READ_AT + 1), imm(lanes.recorded_at >> 8)
-                addw :ya, direct(READ_AT)
-                movw direct(READ_AT), :ya
-                mov :y, imm(2) # which recording, whose, and its frames
-                mov :a, direct_ind_y(READ_AT)
-                mov :y, abs("place_now")
-                mov abs_y(PLACES_HELD), :a
-                mov :a, abs("lane_owner")
-                mov abs_y(PLACES_OWNER), :a
-                mov :y, imm(0)
-                mov :a, direct_ind_y(READ_AT)
-                mov :y, abs("place_now")
-                mov abs_y("place_frames_low"), :a
-                mov :y, imm(1)
-                mov :a, direct_ind_y(READ_AT)
-                mov :y, abs("place_now")
-                mov abs_y("place_frames_high"), :a
-                mov :a, abs_y("place_voice_registers") # its voice: the volume, the pitch, the recording, no envelope
-                mov direct(Sound::DSP_ADDRESS), :a
-                mov :a, direct_x(LEVEL)
-                mov direct(Sound::DSP_DATA), :a
-                inc direct(Sound::DSP_ADDRESS)
-                mov direct(Sound::DSP_DATA), :a
-                mov :y, imm(0)
-                mov :a, direct_ind_y(WORK)
-                inc direct(Sound::DSP_ADDRESS)
-                mov direct(Sound::DSP_DATA), :a
-                inc :y
-                mov :a, direct_ind_y(WORK)
-                inc direct(Sound::DSP_ADDRESS)
-                mov direct(Sound::DSP_DATA), :a
-                inc :y
-                mov :a, direct_ind_y(WORK)
-                inc direct(Sound::DSP_ADDRESS)
-                mov direct(Sound::DSP_DATA), :a
-                inc direct(Sound::DSP_ADDRESS)
-                mov direct(Sound::DSP_DATA), imm(dsp::ADSR_OFF)
-                inc direct(Sound::DSP_ADDRESS)
-                inc direct(Sound::DSP_ADDRESS)
-                mov direct(Sound::DSP_DATA), imm(dsp::FIXED_TOP)
-                mov :y, abs("place_now") # key-off's bit cleared, then key-on (DSPWrites.key_on)
-                mov :a, abs_y("place_voice_bits")
-                mov direct(BITS), :a
-                eor :a, imm(0xFF)
-                mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_OFF)
-                and_ :a, direct(Sound::DSP_DATA)
-                mov direct(Sound::DSP_DATA), :a
-                mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_ON)
-                mov direct(Sound::DSP_DATA), direct(BITS)
-                mov :a, direct_x(LEVEL)
-                mov direct(LOG_LEVEL), :a
-                mov :a, direct(ROW + 1)
-                beq "lane_note_logged_low"
-                mov :a, imm(NOTE_HIGH_ROW)
-                label "lane_note_logged_low"
-                or_ :a, imm(LANE_LOGGED)
-                or_ :a, abs("lane_now")
-                mov :y, direct(ROW)
-                jmp "keep_lane_log" # it returns from there
+                ret
               end
-              raise ArgumentError, "more places than the program keeps" if places > MOST_PLACES
-              raise ArgumentError, "no song" if songs.zero?
+              { "lane_effects" => recorded, "effect_lane_first" => lanes.effects.map(&:first), "effect_lane_count" => lanes.effects.map(&:last),
+                "lane_released" => [0] * lanes.count, "lane_effect_at" => [0], "lane_log_number" => [0] }.each do |label, bytes|
+                spc.label(label)
+                spc.data_bytes(bytes)
+              end
             end
 
-            # The recorded parts' tables (#emit_lanes): each lane's state, a byte a lane; each lane's
-            # opening, a byte a song; each song's walk order, one after another, and where each starts;
-            # each place's frames, its voice's first register and its bit; and the bytes the routines
-            # work in.
-            def emit_lane_tables(spc, lanes)
-              places = lanes.voices.size
+            # #emit_lane_tables's of the songs' lanes: each lane's state, a byte a lane; each lane's
+            # opening, a byte a song; each song's walk order, one after another, and where each starts.
+            def song_lane_tables(lanes)
               fields = { "stream_low" => ->(o) { o.stream & 0xFF }, "stream_high" => ->(o) { o.stream >> 8 },
                          "left_low" => ->(o) { o.left & 0xFF }, "left_high" => ->(o) { o.left >> 8 }, "level" => ->(o) { o.level },
                          "stopped" => ->(_) { 0 } }
@@ -1535,12 +1827,24 @@ module VBlank
 
               columns["player_walk_orders"] = lanes.orders.flatten
               columns["player_walk_starts"] = starts.first(lanes.orders.size)
-              %w[lane_log_what lane_log_row lane_log_level].each { |table| columns[table] = [0] * lanes.most }
+              columns
+            end
+
+            # The recorded parts' tables (#emit_lanes; #emit_effect_lanes's follow its routines): the
+            # songs' lanes' (#song_lane_tables); each lane's log entry, a byte a lane; each place's
+            # frames, its voice's first register and its bit; and the bytes the routines work in.
+            def emit_lane_tables(spc, lanes)
+              places = lanes.voices.size
+              columns = {}
+              columns.merge!(song_lane_tables(lanes)) if lanes.songs?
+              %w[lane_log_what lane_log_row lane_log_level].each { |table| columns[table] = [0] * lanes.count }
               columns["place_frames_low"] = [0] * places
               columns["place_frames_high"] = [0] * places
-              columns["place_voice_registers"] = lanes.voices.map { |voice| voice << 4 }
-              columns["place_voice_bits"] = lanes.voices.map { |voice| 1 << voice }
-              columns.merge!("walk_from" => [0], "walk_at" => [0], "lane_now" => [0], "lane_owner" => [0], "place_now" => [0])
+              columns["place_voice_registers"] = lanes.voices.map { |voice| voice ? voice << 4 : 0xFF }
+              columns["place_voice_bits"] = lanes.voices.map { |voice| voice ? 1 << voice : 0 }
+              columns["place_ranks"] = [0] * places if lanes.contended
+              columns.merge!("walk_from" => [0], "walk_at" => [0]) if lanes.songs?
+              columns.merge!("lane_now" => [0], "lane_owner" => [0], "place_now" => [0])
               columns.each do |label, bytes|
                 spc.label(label)
                 spc.data_bytes(bytes)
@@ -1550,7 +1854,7 @@ module VBlank
             def emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: false, lanes: nil)
               emit_ranked_walk(spc, plan, steps, lanes: !lanes.nil?)
               spc.label("song_frame")
-              emit_song_frame(spc, levels, "song_frame_end", lanes: !lanes.nil?)
+              emit_song_frame(spc, levels, "song_frame_end", lanes: lanes&.songs?)
               spc.label("song_frame_end")
               spc.ret
               emit_part(spc, rows_at, levels, steps, fades, drum_swells: drum_swells)
@@ -1759,7 +2063,9 @@ module VBlank
               lanes_released: 30,   # ...and let go
               lanes_opening: 31,    # A switch copying the song's lanes in (open_lanes)
               lanes_opened: 32,     # ...and copied
-              walk_entry: 33        # The song's walk order read for its next part
+              walk_entry: 33,       # The song's walk order read for its next part
+              lane_effect: 34,      # In a game whose effects have recorded parts: one's turn in the lanes' frame
+              lane_effects_done: 35 # ...and the last's done
             }.freeze
             # Fiber-local (Thread.current[]), as tests run side by side: a build in a fiber of its own
             # makes no marks, and the tests that read them then fail
@@ -2894,7 +3200,7 @@ module VBlank
             # one effect's frame. Cut off, it lets go first; asked for, it starts, its start logged and its
             # script's first step played; at its end it lets go of the voices it still holds; and
             # sounding, the step due is played (effect_step), at the effect's rank.
-            def emit_effect_frame(spc, steps)
+            def emit_effect_frame(spc, steps, effect_lanes: false)
               spc.instance_eval do
                 label "effect_frame"
                 mov :a, abs_y("player_effect_places")
@@ -3054,6 +3360,13 @@ module VBlank
                 mov direct(SOUNDS), :a
                 inc :y
                 mov :a, direct_ind_y(SCRIPT_AT)
+                if effect_lanes # a recorded part's: its frame kept its entry (play_effect_lanes)
+                  bpl "effect_step_voice"
+                  and_ :a, imm(CompactSongs::EVENT_LANE ^ 0xFF)
+                  call "write_lane_log"
+                  bra "effect_step_next"
+                  label "effect_step_voice"
+                end
                 mov direct_x(VOICE), :a
                 mov :y, :a # a holder above keeps the voice: lost, as player_claim would find it
                 mov :a, abs_y(HOLDERS)
@@ -3119,7 +3432,7 @@ module VBlank
                   cmp :a, direct(HOLDERS + voice)
                   beq "effect_finish_holds"
                 end
-                ret
+                effect_lanes ? jmp("effect_finish_lanes") : ret
                 label "effect_finish_holds"
                 mov :a, direct(EFFECT)
                 inc :a
@@ -3155,6 +3468,31 @@ module VBlank
                 inc direct(ORDER_AT)
                 bra "effect_finish_voice"
                 label "effect_finish_done"
+                if effect_lanes # then each lane whose place was given back (release_effect_lanes), logged by its number
+                  label "effect_finish_lanes"
+                  mov :y, direct(EFFECT)
+                  mov :a, :y
+                  inc :a
+                  mov direct(LOG_WHO), :a
+                  mov direct(LOG_LEVEL), imm(0)
+                  mov :a, abs_y("effect_lane_count")
+                  beq "effect_finish_lanes_done"
+                  mov direct(ORDER_AT), :a
+                  mov :a, abs_y("effect_lane_first")
+                  mov :x, :a
+                  label "effect_finish_lane"
+                  mov :a, abs_x("lane_released")
+                  beq "effect_finish_lane_next"
+                  mov :a, imm(0)
+                  mov abs_x("lane_released"), :a
+                  mov :y, imm(CompactSongs::EVENT_LANE)
+                  mov :a, imm(EFFECT_RELEASED)
+                  call "player_log"
+                  label "effect_finish_lane_next"
+                  inc :x
+                  dbnz direct(ORDER_AT), "effect_finish_lane"
+                  label "effect_finish_lanes_done"
+                end
                 mov direct(LOG_WHO), imm(0)
                 ret
               end
@@ -3183,7 +3521,7 @@ module VBlank
             # same in for its song's first frame ("A song switched to"). So the voices' work reads no
             # song stream, as a driver's tick reads each track's next event and writes the voices
             # after (the SNESdev wiki, "Audio drivers").
-            def emit_voice_writes_planned(spc, plan, levels)
+            def emit_voice_writes_planned(spc, plan, levels, effect_lanes: false)
               word_bytes = (effect_words(plan.effects.size) + 7) / 8
               voices = DSPWrites::CHANNEL_VOICES.size
               compact = CompactSongs
@@ -3533,6 +3871,7 @@ module VBlank
                   mov direct(SOUNDS), :a
                   inc :y # its voice
                   mov :a, direct_ind_y(SCRIPT_AT)
+                  bmi "voices_step_next" if effect_lanes # a recorded part's (play_effect_lanes)
                   mov :x, :a
                   mov :a, direct(RANK)
                   cmp :a, direct_x(VOICE_HOLDERS)

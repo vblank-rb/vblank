@@ -23,8 +23,8 @@ class TestSNESRecordedSongs < Minitest::Test
   # the first free. The bells rest on the first frame, so the organ takes the first place.
   #
   # With +effects+ (a Score each, by name), the effect +:high+ is asked every seventh pass from the
-  # second, so it is cut off and asked again, and +:low+ every fifth from the first; and the first
-  # song has its pad where +pad+.
+  # second, so it is cut off and asked again, +:low+ every fifth from the first, and any other every
+  # eleventh and more; and the first song has its pad where +pad+.
   private def recorded_band(effects: nil, pad: true)
     VBlank.game("RECORDED", consoles: %i[gba snes]) do
       enable_sound
@@ -72,6 +72,8 @@ class TestSNESRecordedSongs < Minitest::Test
         if effects
           sfx.play :high if n % 7 == 2
           sfx.play :low if n % 5 == 1
+          sfx.play :other if n % 11 == 3 && effects.key?(:other)
+          sfx.play :alone if n % 13 == 4 && effects.key?(:alone)
         end
       end
     end
@@ -144,16 +146,80 @@ class TestSNESRecordedSongs < Minitest::Test
     assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS)
   end
 
-  # A sound effect with a recorded part keeps a game with recorded parts on the console's player,
-  # which shares the recordings' voices between the songs and the effects by rank.
-  def test_a_sound_effect_with_a_recorded_part_keeps_the_console_player
+  # The band beside sound effects that play its recordings too, a pluck and an organ, ranked over the
+  # tune and under it, two of a group that cut each other off, one with a rest, one with none of a
+  # voice's parts: each recorded note takes its own place, or the first free, and an effect's end or
+  # cut gives its places back, so the log, the recordings sounding and the DSP's registers are the
+  # interpreter's at every pass.
+  def test_sound_effects_with_recorded_parts_agree_with_the_interpreter
+    [false, true].each do |cuts|
+      program = recorded_band(effects: recorded_effects(cuts: cuts)).program(console: :snes)
+      run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 200) }
+
+      assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+      recorded_effects.each_key do |name|
+        assert_operator run.audio.count { |entry| entry.first == :note && entry[1] == :"sfx.#{name}" && entry[2].positive? }, :>=, 3, name.to_s
+      end
+    end
+  end
+
+  # Songs and effects with more recorded notes held at once than the mixer has places: a note with no
+  # place free takes the lowest ranked below its own (Reference::Mixer#lowest_ranked_slot_below), one
+  # that ranks below them all is not heard, and each is counted as the interpreter counts it.
+  def test_recorded_notes_past_the_mixers_places_give_way_by_rank
+    program = crowded_game.program(console: :snes)
+    run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 195) }
+    interpreter = Reference.new
+    interpreter.run(program, frames: 195)
+
+    assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+    assert_operator run.sound_drops.dropped, :>, 0
+    assert_equal interpreter.sound_drops, run.sound_drops
+    assert_equal interpreter.sound_owners, run.sound_owners
+  end
+
+  # Sound effects that play recordings (#test_sound_effects_with_recorded_parts_agree_with_the_interpreter).
+  # With +cuts+, every one's parts cut their own notes, which with no shape is the same.
+  private def recorded_effects(cuts: false)
     score = VBlank::Audio::Score
-    plucked = score.new(tempo: 150, parts: [score::Part.new(plays: :pluck, notes: [score::Note.new(at: 0, key: :C4, length: 6)])])
+    note = ->(key, at, length) { score::Note.new(at: at, key: key, length: length) }
+    plays = ->(kind, *notes) { score::Part.new(plays: kind, notes: notes.map { |given| note.call(*given) }) }
+    { high: score.new(tempo: 150, priority: 10, group: :over, cuts_own_notes: cuts,
+                      parts: [score::Part.new(notes: [note.call(:E5, 0, 6)]), plays.call(:pluck, [:E4, 0, 2], [:G4, 4, 3]), plays.call(:organ, [:C4, 1, 8])]),
+      other: score.new(tempo: 150, priority: 10, group: :over, cuts_own_notes: cuts, parts: [plays.call(:organ, [:G3, 0, 9])]),
+      low: score.new(tempo: 150, cuts_own_notes: cuts, parts: [plays.call(:noise, [:C4, 0, 12]), plays.call(:pluck, [:C5, 0, 3], [:D5, 6, 3])]),
+      alone: score.new(tempo: 150, priority: 5, cuts_own_notes: cuts, parts: [plays.call(:pluck, [:A4, 2, 2], [:B4, 4, 6])]) }
+  end
 
-    on_program = ->(effects) { SNES::EffectWakeCost.passing_over { SNES::Lowering::Sound.sound_program?(recorded_band(effects: effects).program(console: :snes)) } }
-
-    refute on_program.call(band_effects.merge(plucked: plucked)), "an effect plays a recording"
-    assert on_program.call(band_effects), "the effects play none"
+  # A song of four held organs beside effects of three each, ranked over the tune and under it: more
+  # than eight held at once.
+  private def crowded_game
+    score = VBlank::Audio::Score
+    held = lambda do |keys, length, **settings|
+      score.new(tempo: 150, **settings, parts: keys.map { |key| score::Part.new(plays: :organ, notes: [score::Note.new(at: 0, key: key, length: length)]) })
+    end
+    effects = { over: held.call(%i[C5 E5 G5], 20, priority: 10), under: held.call(%i[C3 E3 G3], 30), least: held.call(%i[D3 F3], 25) }
+    VBlank.game("CROWDED", consoles: %i[gba snes]) do
+      enable_sound
+      sfx = sound_effects :sfx, effects
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+      songs(:tune, { four: score.new(tempo: 150, priority: 5, length: 40, loop_from: 0,
+                                     parts: %i[C4 E4 G4 A4].each_with_index.map do |key, at|
+                                       score::Part.new(plays: :organ, notes: [score::Note.new(at: at * 3, key: key, length: 20)])
+                                     end) })
+      n = 0
+      game_loop do
+        n += 1
+        if n % 90 < 70
+          play_song :"tune.four"
+        else
+          stop_music
+        end
+        sfx.play :least if n % 31 == 1
+        sfx.play :under if n % 23 == 2
+        sfx.play :over if n % 37 == 4
+      end
+    end
   end
 
   # A game of so many songs with a recorded part that their walk orders take more than the page

@@ -916,6 +916,85 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
+  # Each piece of the effects' recorded parts (SoundProgram, "Recorded parts"), timed in bsnes by the
+  # program's phase marks, comes within its terms of EffectWakeCost: an effect's turn in the lanes'
+  # frame with nothing to do, a step's notes with the first place free and with the last, the places
+  # given back at its end, a note with no place free taking the lowest rank's, where each place ranks
+  # below the one before, and voice events passed over; and in the walk, a step's events and an end's
+  # lanes logged. Beside a song with a lane, whose own turn the first effect not above it waits on.
+  def test_each_piece_of_the_effects_recorded_parts_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    note = ->(places, count = 1) { cost::LANE_EFFECT_STEP + (count * (cost::LANE_EVENT + (places * cost::LANE_PLACE))) }
+    release = ->(places, count) { cost::LANE_EFFECT_RELEASE + (places * cost::LANE_EFFECT_PLACE) + (count * cost::LANE_EFFECT_GIVEN) }
+    turn = cost::LANE_EFFECT
+    once = [35, 60]
+    held = { held: [1, 1000] } # six organs held from the first pass
+    {
+      "a turn with nothing to do" => [{}, {}, { m: organs(1, length: 3) }, once, [0..130, turn]],
+      "one note" => [{}, {}, { m: organs(1, length: 3) }, once, [500..2_000, turn + note.call(2)]],
+      "three notes" => [{}, {}, { m: organs(3, length: 3) }, once, [1_000..4_000, turn + note.call(4, 3)]],
+      "an end of one place" => [{}, {}, { m: organs(1, length: 3) }, once, [250..330, turn + release.call(2, 1)]],
+      "an end of three places" => [{}, {}, { m: organs(3, length: 3) }, once, [400..500, turn + release.call(4, 3)]],
+      "an end of one place of eight" => [{ held: organs(6, length: 4_000, priority: 9) }, held, { m: organs(1, length: 3) }, once, [450..560, turn + release.call(8, 1)]],
+      "three voice events passed over" => [{}, {}, { m: organs(1, length: 3, beside: [nil, :sine, :noise]) }, once, [700..2_000, turn + note.call(2) + (3 * cost::LANE_EVENT_PASSED)]]
+    }.each do |piece, (others, asked, effects, (at, every), (range, term))|
+      game = effect_lanes_game(others.merge(effects), asked.merge(m: [at, every]))
+      cycles = effect_lane_turns(lane_wakes(game, frames: 130)).select { |spent| range.cover?(spent) }
+      refute_empty cycles, "#{piece} timed"
+      assert_operator cycles.max, :<=, term, "#{piece}, in cycles, against its terms"
+    end
+
+    walked = ->(count) { cost::WALK + cost::WALK_ASKS + cost::WALK_WORD + cost::START_FREE + cost::LANE_STEP_WALKED + (count * cost::LANE_EVENT_WALKED) }
+    ended = ->(count) { cost::WALK + cost::ENDED + cost::LANE_FINISH + (count * cost::LANE_RELEASED) }
+    [1, 3].each do |count|
+      wakes = lane_wakes(effect_lanes_game({ m: organs(count, length: 3) }, { m: once }), frames: 130)
+      spans = wakes.flat_map { |wake| wake[:marks].each_cons(2).filter_map { |(phase, from), (_, to)| (to - from - MARK_CYCLES).round if phase == :effect_walking } }.uniq.sort
+      assert_operator spans[-1], :<=, walked.call(count), "#{count} recorded events walked, against their terms"
+      assert_operator spans.reverse.find { |spent| spent < spans[-1] - 100 }, :<=, ended.call(count), "an end of #{count} lanes walked, against its terms"
+    end
+
+    wakes = lane_wakes(effect_lanes_game({ m: organs(1, length: 3) }, { m: once }), frames: 130)
+    around = lane_spans(wakes, :lanes_counted, :lane_effect).max + lane_spans(wakes, :lane_effects_done, :lane_walking).max + LANES_FRAME_RETURN
+    assert_operator around, :<=, cost::LANES_SHARED, "the effects' turns begun and ended, against their term"
+  end
+
+  # A recorded note of an effect with every place held by one of lower rank: it takes the lowest
+  # ranked, which is the last looked at, as each place ranks below the one before.
+  def test_a_recorded_note_taking_a_lower_ranked_place_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    [1, 3].each do |count|
+      effects = (0...8).to_h { |number| [:"h#{number}", organs(1, length: 4_000)] }.merge(m: organs(count, length: 9, priority: 9))
+      wakes = lane_wakes(effect_lanes_game(effects, (0...8).to_h { |number| [:"h#{number}", [1, 40]] }.merge(m: [35, 40])), frames: 130)
+      places = 8 * (cost::LANE_PLACE + cost::LANE_PLACE_BELOW)
+      taken = effect_lane_turns(wakes).max
+      assert_operator taken, :<=, cost::LANE_EFFECT + cost::LANE_EFFECT_STEP + (count * (cost::LANE_EVENT + places)), "#{count} notes, against their terms"
+      assert_operator taken, :>, cost::LANE_EFFECT + cost::LANE_EFFECT_STEP + (count * (cost::LANE_EVENT + (8 * cost::LANE_PLACE))), "#{count}: they look for a rank below"
+    end
+  end
+
+  # The key-on's sum and the wake's are never sooner than bsnes for effects that play recordings, each
+  # asked as the last one's notes are still held and cut off and asked again, beside a song with lanes
+  # and beside voice parts, and where more are held than there are places; and a game the bound
+  # admits keys every note within the budget.
+  def test_the_sums_are_never_sooner_than_bsnes_for_effects_with_recorded_parts
+    sample = SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f
+    { "one note" => [{ m: organs(1, length: 9, group: :g) }, { m: [0, 1] }],
+      "three notes over voice parts" => [{ m: organs(3, length: 9, group: :g, beside: [nil, :noise], priority: 5) }, { m: [0, 1] }],
+      "two effects" => [{ m: organs(1, length: 2, priority: 4), n: organs(2, length: 3) }, { m: [0, 2], n: [0, 1] }],
+      "past the places" => [(0...8).to_h { |number| [:"h#{number}", organs(1, length: 30)] }.merge(m: organs(3, length: 9, priority: 9)),
+                            (0...8).to_h { |number| [:"h#{number}", [1, 40]] }.merge(m: [35, 40])] }.each do |named, (effects, asked)|
+      game = effect_lanes_game(effects, asked)
+      cost = SNES::EffectWakeCost.from_program(game.program(console: :snes))
+      wakes = lane_wakes(game, frames: 130)
+      latest = wakes.filter_map { |wake| wake[:keys].max }.max
+      ended = wakes.filter_map { |wake| wake[:marks].find { |phase, _| phase == :wake_ended }&.last }.max / sample
+
+      assert_operator latest, :<=, cost.key_on / sample, "#{named}: the latest key-on, in samples"
+      assert_operator ended, :<=, cost.wake / sample, "#{named}: the wake's end, in samples"
+      assert_operator latest, :<=, KEY_ON_SAMPLES, "#{named}: admitted, so within the budget" if cost.fits?
+    end
+  end
+
   # Every voice part of a song at its dearest, each note at its way back read after its volume, on a
   # row past CompactSongs::ROW_LIMIT, with a long wait after it (#four_voices_walking_game): the
   # song's frame in the walk of a game with no recorded part comes within its parts at SONG_PART, and
@@ -1097,6 +1176,45 @@ class TestSNESSoundProgramCost < Minitest::Test
         play_song :walk
         effects&.each_key { |name| sfx.play name }
       end
+    end
+  end
+
+  # A game of +effects+ (a Score each, by name), each asked on the passes +asked+ gives it, the first
+  # of every so many, and a song of a lane resting every other quarter at the lowest rank.
+  def effect_lanes_game(effects, asked)
+    VBlank.game("EFFECT LANES", consoles: %i[gba snes]) do
+      enable_sound
+      sfx = sound_effects :sfx, effects
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+      song :tune do
+        tempo 900
+        voice(:r, plays: :organ) do
+          note :C4, :quarter
+          rest :quarter
+        end
+      end
+      tick = 0
+      game_loop do
+        tick += 1
+        play_song :tune
+        asked.each { |name, (at, every)| sfx.play(name) if tick % every == at }
+      end
+    end
+  end
+
+  # A Score of +count+ recorded parts, each a held organ's note of +length+ frames at its start, after a
+  # note the same length on each voice of +beside+.
+  def organs(count, length:, beside: [], **settings)
+    note = ->(key) { [Score::Note.new(at: 0, key: key, length: length)] }
+    parts = beside.map { |plays| plays ? Score::Part.new(plays: plays, notes: note.call(:E5)) : Score::Part.new(notes: note.call(:E5)) }
+    Score.new(tempo: 150, **settings, parts: parts + Array.new(count) { Score::Part.new(plays: :organ, notes: note.call(:C4)) })
+  end
+
+  # Each turn an effect takes in the lanes' frame in +wakes+ (SoundProgram's play_effect_lanes), in
+  # cycles, its mark taken off.
+  def effect_lane_turns(wakes)
+    wakes.flat_map do |wake|
+      wake[:marks].each_cons(2).filter_map { |(phase, from), (_, to)| (to - from - MARK_CYCLES).round if phase == :lane_effect }
     end
   end
 

@@ -111,7 +111,8 @@ module VBlank
         # recording it is, its number among the game's recordings and one (nought for a row that is
         # not recorded). A reader names what sounds by that number.
         #
-        # Such a part is a lane, numbered among its song's recorded parts. Its stream is placed with
+        # Such a part is a lane, numbered among its song's recorded parts, and a sound effect's past
+        # the most a song has and the effects before it in rank order (#effect_lanes). Its stream is placed with
         # the rest, and its opening is copied in as a song starts (#lane_openings_at); each song's
         # walk order (#walk_orders) says which of its parts is a lane, so the program walks them all
         # in the order the song wrote them, as the interpreter does.
@@ -126,7 +127,8 @@ module VBlank
         #   [events][voices][each event: [kind][voice][row, two bytes][level][noise fade]][frames, two bytes]
         #
         # The voices are those its events play on, a bit each, so the program knows which voices a step
-        # can change without reading its events. An event's kind holds whether it sounds (SoundProgram::EVENT_SOUNDS, a note; else a rest)
+        # can change without reading its events. A recorded part's event plays on none of them: its
+        # voice is EVENT_LANE and its lane's number (### Recorded parts). An event's kind holds whether it sounds (SoundProgram::EVENT_SOUNDS, a note; else a rest)
         # and its part's number above it, which its log entry names. Its level and noise fade are
         # what its part had last set, as the stream sets them. The frames are those after the step
         # on which nothing is due, before the next step or the effect's end, which the program only
@@ -230,6 +232,10 @@ module VBlank
           # A recorded table row's bytes (### Recorded parts).
           RECORDED_BYTES = 3
 
+          # In a script's event's voice (### Scripts), set for a recorded part's, which has a lane's number
+          # in place of a voice's.
+          EVENT_LANE = 0x80
+
           # In a song's walk order (#walk_orders), a lane's entry, its number in the low bits; any
           # other entry is a part's place among its song's voice parts. WALK_END ends a song's order.
           WALK_LANE = 0x80
@@ -272,8 +278,8 @@ module VBlank
             effect_names = effect_lists.flat_map(&:effects)
             @tunes = songs.map { |song| !effect_names.include?(song.name) }
             @parts = songs.map { |song| encode_song(song, effect: effect_names.include?(song.name)) }
-            @effects = EffectPlan.new(songs, effect_lists, channels_of: ->(number) { channels(number) })
-            @scripts = @effects.effects.map { |effect| effect_script(effect.song_number) }
+            @effects = EffectPlan.new(songs, effect_lists, channels_of: ->(number) { @parts.fetch(number - 1).map(&:channel) })
+            @scripts = @effects.effects.each_with_index.map { |effect, number| effect_script(effect.song_number, effect_lanes.fetch(number).first) }
           end
 
           # Whether the parts' rows carry loudness tables, for a game that sets the music volume.
@@ -385,11 +391,34 @@ module VBlank
           # parts is, by its place among them: its recorded parts (### Recorded parts) left out.
           def voice_part_indices(number) = @parts.fetch(number - 1).each_index.reject { |at| @parts.fetch(number - 1)[at].lane }
 
-          # Whether a song has a recorded part, which the program then plays (### Recorded parts).
-          def lanes? = most_lanes.positive?
+          # Whether a song or a sound effect has a recorded part, which the program then plays
+          # (### Recorded parts).
+          def lanes? = @parts.any? { |parts| parts.any?(&:lane) }
 
-          # The most recorded parts a song has: the places the program keeps for them.
-          def most_lanes = @parts.map { |parts| parts.count(&:lane) }.max || 0
+          # The most recorded parts a song has, its sound effects aside: the first lanes' numbers.
+          def most_lanes = @parts.zip(@tunes).filter_map { |parts, tune| parts.count(&:lane) if tune }.max || 0
+
+          # Each sound effect's lanes, in rank order (EffectPlan#effects): the number of its first,
+          # past the songs' and those of the effects before it, and how many it has.
+          def effect_lanes
+            @effect_lanes ||= begin
+              first = most_lanes
+              @effects.effects.map do |effect|
+                count = @parts.fetch(effect.song_number - 1).count(&:lane)
+                [first, count].tap { first += count }
+              end
+            end
+          end
+
+          # Every lane the game can sound at once: the most a song has and every sound effect's.
+          def all_lanes = most_lanes + effect_lanes.sum(&:last)
+
+          # The places the program keeps for the lanes: one for each lane, as far as the interpreter's
+          # mixer goes (Console::Description#recordings_at_once).
+          def places = CompactSongs.places_for(all_lanes)
+
+          # The places a game of +lanes+ lanes keeps (#places).
+          def self.places_for(lanes) = [lanes, Runtime::SoundProgram::MOST_PLACES].min
 
           # Each song's walk order, in the order the player numbers the songs, as far as #openings_at
           # goes: an entry for each of its parts in the song's order, a voice part's place among its
@@ -816,17 +845,22 @@ module VBlank
           # Song number +number+'s script, an effect's (### Scripts, above), as the interpreter plays it
           # (Reference::Player#play_effect_frame): its first frame's events, and those of each later
           # frame before its end; the end on its last frame, or its second if it lasts none.
-          def effect_script(number)
+          # A recorded part's event names its lane in place of a voice (EVENT_LANE): +lane+ is the
+          # effect's first.
+          def effect_script(number, lane)
             program = Runtime::SoundProgram
             song = @songs.fetch(number - 1)
-            channels = channels(number)
+            channels = @parts.fetch(number - 1).map(&:channel)
             ends = [song.total_frames, 1].max
             due = Hash.new { |frames, frame| frames[frame] = [] }
             song.voices.each_with_index do |part, index|
               level = envelope = 0
+              channel = channels.fetch(index)
+              plays_on = channel ? channel - 1 : EVENT_LANE | lane
+              lane += 1 unless channel
               part.events.each_with_index do |event, at|
                 lasts = (part.events[at + 1]&.first || ends) - event.first
-                sound = CompactSongs.with_slide_steps(@sound_of.call(part, event), part, lasts, channels.fetch(index))
+                sound = CompactSongs.with_slide_steps(@sound_of.call(part, event), part, lasts, channel || 0)
                 level = sound.level || level
                 envelope = sound.envelope || envelope
                 frame = event.first
@@ -834,13 +868,13 @@ module VBlank
 
                 row = sound.pitch ? @rows.fetch(sound.row) : 0
                 kind = (index << 1) | (sound.pitch ? program::EVENT_SOUNDS : 0)
-                due[frame] << [kind, channels.fetch(index) - 1, row & 0xFF, row >> 8, level, envelope]
+                due[frame] << [kind, plays_on, row & 0xFF, row >> 8, level, envelope]
               end
             end
             steps = ([0] + due.keys).uniq.sort
             steps.each_with_index.flat_map do |frame, at|
               idle = (steps[at + 1] || ends) - frame - 1
-              voices = due[frame].map { |event| 1 << event[1] }.reduce(0, :|)
+              voices = due[frame].reject { |event| event[1].anybits?(EVENT_LANE) }.map { |event| 1 << event[1] }.reduce(0, :|)
               [due[frame].size, voices, *due[frame].flatten, idle & 0xFF, idle >> 8]
             end + [program::SCRIPT_END]
           end
