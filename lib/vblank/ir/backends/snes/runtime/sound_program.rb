@@ -965,7 +965,7 @@ module VBlank
                 SoundProgram.emit_voices_stopped(self) if steps
                 if lanes # every place the song's recorded parts hold (Reference::Mixer#release_all_music)
                   SoundProgram.emit_phase_mark(self, :lanes_releasing)
-                  call "lanes_let_go"
+                  call "release_places"
                   SoundProgram.emit_phase_mark(self, :lanes_released)
                 end
                 label "frame_start"
@@ -997,7 +997,7 @@ module VBlank
                 mov direct(VOICES_OPEN), :a
                 if lanes # the song's recorded parts as it starts, Y still the song
                   SoundProgram.emit_phase_mark(self, :lanes_opening)
-                  call "lanes_opened"
+                  call "open_lanes"
                   SoundProgram.emit_phase_mark(self, :lanes_opened)
                 end
                 jmp "frame_walk_switched"
@@ -1134,11 +1134,11 @@ module VBlank
             # The recorded parts' routines (### Recorded parts), +rows_at+ the pitch table and +lanes+ a
             # LanesAt:
             #
-            # - lanes_let_go: every place given back, its voice keyed off (Reference::Mixer#release_all_music);
-            # - lanes_opened: Y the song's number less one, its lanes as it starts and its walk order;
-            # - lanes_counted: each place's frames counted off, and one whose recording has run out
+            # - release_places: every place given back, its voice keyed off (Reference::Mixer#release_all_music);
+            # - open_lanes: Y the song's number less one, its lanes as it starts and its walk order;
+            # - count_places_off: each place's frames counted off, and one whose recording has run out
             #   given back (Reference::Mixer#mix_voice);
-            # - lanes_kept: the places' recordings copied into the ring for this wake (PLACES_KEPT_AT);
+            # - keep_place_recordings: the places' recordings copied into the ring for this wake (PLACES_KEPT_AT);
             # - lane_part: A a lane, its frame (#emit_part's, the lane's state copied into EFFECT_WORK
             #   for it and back after);
             # - lane_note and lane_rest: a lane's note, ROW its row, and its rest, X its place in
@@ -1150,29 +1150,29 @@ module VBlank
               dsp = DSPWrites
               work = EFFECT_WORK
               spc.instance_eval do
-                label "lanes_let_go"
+                label "release_places"
                 mov direct(BITS), imm(0)
                 mov :x, imm(0)
-                label "lanes_let_go_place"
+                label "release_places_place"
                 mov :a, abs_x(PLACES_HELD)
-                beq "lanes_let_go_next"
+                beq "release_places_next"
                 mov :a, abs_x("place_voice_bits")
                 or_ :a, direct(BITS)
                 mov direct(BITS), :a
                 mov :a, imm(0)
                 mov abs_x(PLACES_HELD), :a
                 mov abs_x(PLACES_OWNER), :a
-                label "lanes_let_go_next"
+                label "release_places_next"
                 inc :x
                 cmp :x, imm(places)
-                bne "lanes_let_go_place"
+                bne "release_places_place"
                 mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_OFF)
                 mov :a, direct(Sound::DSP_DATA)
                 or_ :a, direct(BITS)
                 mov direct(Sound::DSP_DATA), :a
                 ret
 
-                label "lanes_opened"
+                label "open_lanes"
                 mov :a, abs_y("player_walk_starts")
                 mov abs("walk_from"), :a
                 lanes.most.times do |lane|
@@ -1184,15 +1184,15 @@ module VBlank
                 end
                 ret
 
-                label "lanes_counted"
+                label "count_places_off"
                 mov :x, imm(0)
-                label "lanes_counted_place"
+                label "count_places_off_place"
                 mov :a, abs_x(PLACES_HELD)
-                beq "lanes_counted_next"
+                beq "count_places_off_next"
                 mov :a, abs_x("place_frames_low")
                 and_ :a, abs_x("place_frames_high")
                 cmp :a, imm(0xFF) # a recording that holds never runs out (Runtime::Recordings::NEVER_ENDS)
-                beq "lanes_counted_next"
+                beq "count_places_off_next"
                 mov :a, abs_x("place_frames_low")
                 setc
                 sbc :a, imm(1)
@@ -1201,16 +1201,16 @@ module VBlank
                 sbc :a, imm(0)
                 mov abs_x("place_frames_high"), :a
                 or_ :a, abs_x("place_frames_low")
-                bne "lanes_counted_next"
+                bne "count_places_off_next"
                 mov abs_x(PLACES_HELD), :a # run out: A is nought
                 mov abs_x(PLACES_OWNER), :a
-                label "lanes_counted_next"
+                label "count_places_off_next"
                 inc :x
                 cmp :x, imm(places)
-                bne "lanes_counted_place"
+                bne "count_places_off_place"
                 ret
 
-                label "lanes_kept"
+                label "keep_place_recordings"
                 mov :a, direct(WAKES)
                 and_ :a, imm(PLACES_KEPT - 1)
                 (MOST_PLACES.bit_length - 1).times { asl :a }
@@ -1518,7 +1518,7 @@ module VBlank
                   call "voices_songs"
                   if lanes
                     SoundProgram.emit_phase_mark(self, :lanes_keeping)
-                    call "lanes_kept"
+                    call "keep_place_recordings"
                   end
                   SoundProgram.emit_wake_end(self)
                   next
@@ -1606,7 +1606,7 @@ module VBlank
                 call "voices_songs" # read ahead for the next wake's voices
                 if lanes
                   SoundProgram.emit_phase_mark(self, :lanes_keeping)
-                  call "lanes_kept"
+                  call "keep_place_recordings"
                 end
                 SoundProgram.emit_wake_end(self)
               end
@@ -1689,7 +1689,7 @@ module VBlank
               lane_walking: 26,     # A lane's frame begun (lane_part)
               lane_walked: 27,      # ...and done
               lanes_keeping: 28,    # The places' recordings being kept for a reader, before the wake's end
-              lanes_releasing: 29,  # A switch letting the places go (lanes_let_go)
+              lanes_releasing: 29,  # A switch letting the places go (release_places)
               lanes_released: 30,   # ...and let go
               lanes_opening: 31,    # A switch copying the song's lanes in (lanes_opened)
               lanes_opened: 32,     # ...and copied
@@ -1750,7 +1750,7 @@ module VBlank
               spc.instance_eval do
                 if lanes
                   SoundProgram.emit_phase_mark(self, :lanes_counting)
-                  call "lanes_counted"
+                  call "count_places_off"
                   SoundProgram.emit_phase_mark(self, :lanes_counted)
                 end
                 if levels # a new level reaches the notes held, a held song's too (Reference::Player#apply_music_volume)

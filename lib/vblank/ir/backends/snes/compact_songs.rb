@@ -293,11 +293,12 @@ module VBlank
           # The voices recordings play on, the first lane's place's first.
           attr_reader :recording_voices
 
-          # A recorded note's EventSound as far as a reader of the sound program's log reads its row,
-          # for +program+ (CompactSongs.of's +recorded+): its frequency and which recording it is.
+          # A lambda giving a recorded note's EventSound (of a part and an event) as far as a reader
+          # of the sound program's log reads its row, for +program+ (CompactSongs.of's +recorded+):
+          # its frequency and which recording it is.
           # Every row the build makes for a recorded note is the one of its recording at its
           # frequency, and so is each of these, so the two number their rows alike.
-          def self.recorded_read_back(program)
+          def self.recorded_sounds_as_logged(program)
             names = program.walk.select { |node| node.kind == :sample }.map(&:name).uniq
             lambda do |part, event|
               next EventSound.new(pitch: nil, source: nil, level: 0) unless event[1].positive?
