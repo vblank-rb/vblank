@@ -274,9 +274,7 @@ module VBlank
       # all but those +kept+.
       def unset_made_since(scope, before, kept: [])
         (scope.keys - before - kept).each do |name|
-          held = scope[name].value
-          variable = held.is_a?(Branches::Unset) ? held.variable : held
-          scope[name] = Walk::Slot.new(value: Branches::Unset.new(variable), depth: @played_depth)
+          scope[name] = Walk::Slot.new(value: unset_variable(scope[name].value), depth: @played_depth)
         end
       end
 

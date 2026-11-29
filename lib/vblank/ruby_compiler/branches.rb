@@ -117,7 +117,7 @@ module VBlank
       # Runs one side of a played branch, open since the caller opened it, and closes it. Gives the
       # locals the side made, by name. +unset+ are the other side's, which this side reads as nil.
       def recorded_side(scope, before, unset: [])
-        unset.each { |name| scope[name] = Walk::Slot.new(value: Unset.new(scope[name].value), depth: @played_depth) }
+        unset.each { |name| scope[name] = Walk::Slot.new(value: unset_variable(scope[name].value), depth: @played_depth) }
         @played_depth += 1
         begin
           yield
@@ -133,12 +133,14 @@ module VBlank
       # After both sides: a local both made is a variable from here; one side made is unset.
       def merge_made(scope, made_met, made_other)
         (made_met | made_other).each do |name|
-          held = scope[name].value
-          variable = held.is_a?(Unset) ? held.variable : held
+          held = unset_variable(scope[name].value)
           set = made_met.include?(name) && made_other.include?(name)
-          scope[name] = Walk::Slot.new(value: set ? variable : Unset.new(variable), depth: @played_depth)
+          scope[name] = Walk::Slot.new(value: set ? held.variable : held, depth: @played_depth)
         end
       end
+
+      # A local holding +held+, unset: as it is where it is unset already.
+      def unset_variable(held) = held.is_a?(Unset) ? held : Unset.new(held)
 
       # The variable the branch's answer goes into, given +given+ on one side.
       def keep_answer(node, answer, given)
