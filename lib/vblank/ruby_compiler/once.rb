@@ -119,6 +119,7 @@ module VBlank
       # as per-frame code behind a flag where it is made as the game plays.
       def once(node)
         refuse_not_built!(node, "`once` given arguments") if node.arguments
+        refuse_not_built!(node, "`once` in a method of a #{@self.kind} made as the game plays") if made?(@self)
 
         block = node.block
         site = Site.new(file: @found.file, offset: block.location.start_offset)
@@ -148,6 +149,7 @@ module VBlank
       # which Ruby works out again on every pass, it is not built yet.
       def make_once(node)
         name = node.name
+        refuse_not_built!(node, "`#{name} ||=` in a method of a #{@self.kind} made as the game plays") if made?(@self)
         site = Site.new(file: @found.file, offset: node.location.start_offset)
         return played_make_once(node) if @builder.once_played?(site)
 
@@ -246,7 +248,8 @@ module VBlank
       # set on some paths, a played value, or an Array or Range of played values, which only the walk
       # can read?
       def played_local?(held)
-        [Kinds::Variable, Branches::Unset, Walk::PlayedArray, Walk::PlayedRange].any? { |kind| held.is_a?(kind) } || played?(held)
+        [Kinds::Variable, Branches::Unset, Walk::PlayedArray, Walk::PlayedRange].any? { |kind| held.is_a?(kind) } ||
+          played?(held) || holds_made?(held)
       end
 
       # Why a once that ran as setup code is one Ruby runs as the game plays (Note#reason), or nil
@@ -357,6 +360,7 @@ module VBlank
         if given.is_a?(Walk::PlayedArray) || given.is_a?(Walk::PlayedRange)
           refuse_not_built!(node, "A `once` made as the game plays whose answer is an #{Kinds::Variable.class_written(given)}")
         end
+        given = placed_once_answer(node, given, record.known) if made?(given) && given.value?
 
         if Kinds.of(given)
           refuse_answers_differ!(node) if record.answered

@@ -1,0 +1,381 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # Objects made in per-frame code, mixed into Walk: every `new` of a game's own class, and every
+    # `dup`, `clone` and Data's `with`, is a making site. Ruby makes a new object each time such a
+    # line runs, and so does the game.
+    #
+    # ### Kept by value
+    #
+    # The object is held by the walk as its fields (Kinds::Made), never made as a real Ruby object:
+    # a Struct's or Data's members from the arguments, as Ruby's own `new` sets them, or the
+    # instance variables a game's `initialize`, walked, sets. A place that keeps it keeps its
+    # fields, a variable each (Kinds::MadeVariable), so `pos = pos + vel` costs what the same sums
+    # written out by hand cost.
+    #
+    # Two copies of a value are the same to Ruby as long as nothing can tell them apart, and the
+    # walk refuses all that could. Only `initialize` may set a field: a change after it is made
+    # (`v.x = 3`, a method that changes `@count`) is refused, since it would show through every
+    # name for the object. `equal?`, `object_id` and `hash`, which tell an object from an equal
+    # copy, are refused too. A made object handed anywhere the walk cannot follow it (a verb, a
+    # core method, a setup Array) is refused, so no real Ruby code ever holds one.
+    #
+    # An object setup made that a place the game changes held first is that place's start
+    # (Places#kept_start), and the place keeps a copy of its fields from power-on. Its own fields
+    # changed through another name would show through the place in Ruby, so that is refused.
+    #
+    # ### Made once
+    #
+    # `once { Counter.new(level) }` made as the game plays gives one object, made on the pass the
+    # once runs, which the game may change after: its fields are put in variables of their own
+    # (#placed_once_answer), and every name for it is that one object.
+    #--
+    # Objects made every pass that change after they are made, which need a room of slots and a
+    # count of the places holding each, are not built yet.
+    #++
+    module Making
+      # The core methods that copy an object, given no arguments.
+      COPY_METHODS = %i[dup clone].freeze
+
+      # The methods Ruby's `dup` and `clone` call on the copy, and the classes whose own are Ruby's:
+      # a game's own one copies some other way than field for field.
+      COPY_HOOKS = %i[initialize_copy initialize_dup initialize_clone].freeze
+      RUBY_COPY_OWNERS = [Kernel, BasicObject, Object, Struct, Data].freeze
+
+      # The questions that tell an object from an equal copy of it.
+      IDENTITY_METHODS = %i[equal? object_id __id__ hash].freeze
+
+      # What a call gives where it is no making site.
+      NOT_MADE = Object.new.freeze
+
+      private
+
+      def made?(value) = value.is_a?(Kinds::Made)
+
+      # Does +value+ hold a made object, itself or as an item of an Array or a Hash?
+      def holds_made?(value)
+        case value
+        when Kinds::Made then true
+        when Array then value.any? { |item| holds_made?(item) }
+        when Hash then value.any? { |key, item| holds_made?(key) || holds_made?(item) }
+        when Walk::PlayedArray then value.items.any? { |item| holds_made?(item) }
+        else false
+        end
+      end
+
+      # +name+ on +receiver+ where it makes an object: `new` of a game's class, a copy, or a Data's
+      # `with`. NOT_MADE where it does not.
+      def making_call(node, receiver, name, arguments, keywords)
+        return make_new(node, receiver, arguments, keywords) if name == :new && game_class?(receiver)
+        return copy_object(node, receiver, name, arguments, keywords) if COPY_METHODS.include?(name) && copyable?(receiver, name)
+        return copy_data_with(node, receiver, arguments, keywords) if name == :with && data_with?(receiver)
+
+        NOT_MADE
+      end
+
+      # Is +kind+ a class of the game's own, whose `new` is Ruby's own?
+      def game_class?(kind)
+        return false unless kind.is_a?(Class) && !kind.name.to_s.start_with?("VBlank::")
+        return false if kind.equal?(Struct) || kind.equal?(Data) || Kinds::MadeVariable::UNKEPT_CLASSES.any? { |core| kind <= core }
+
+        maker = method_of(kind, :new)
+        maker && !game_source?(maker)
+      end
+
+      # `kind.new(...)`: a Struct's or Data's members set from +arguments+ or +keywords+ as Ruby's own
+      # `initialize` sets them, or a game class's `initialize` walked with the new object as `self`.
+      def make_new(node, kind, arguments, keywords)
+        refuse_made_items!(node, arguments, keywords)
+        initializer = kind.instance_method(:initialize)
+        fields =
+          if kind <= Data then data_fields(node, kind, initializer, arguments, keywords)
+          elsif kind <= Struct then struct_fields(node, kind, initializer, arguments, keywords)
+          end
+        return make_object(kind, fields) if fields
+
+        make_by_initialize(node, kind, initializer, arguments, keywords)
+      end
+
+      # A new object of +kind+ holding +fields+, held by this walk. Ruby works out every field
+      # whether or not anything reads it after, so a field nothing reads is no number thrown away
+      # (Walk#unused_until_asked).
+      def make_object(kind, fields)
+        fields.each_value { |held| unused_until_asked(held) }
+        taken(Kinds::Made.new(kind, fields, made_here: true))
+      end
+
+      def data_fields(node, kind, initializer, arguments, keywords)
+        refuse_not_built!(node, "`new` of #{kind}, which has an `initialize` of its own,") unless initializer.owner.equal?(Data)
+
+        members = kind.members
+        if keywords.empty?
+          refuse_not_built!(node, "`#{kind}.new` given #{arguments.size} of its #{members.size} members") unless arguments.size == members.size
+          return members.zip(arguments).to_h
+        end
+        refuse_not_built!(node, "`#{kind}.new` given other keywords than its members") unless arguments.empty? && keywords.keys.sort == members.sort
+
+        members.to_h { |member| [member, keywords.fetch(member)] }
+      end
+
+      def struct_fields(node, kind, initializer, arguments, keywords)
+        refuse_not_built!(node, "`new` of #{kind}, which has an `initialize` of its own,") unless initializer.owner.equal?(Struct)
+
+        members = kind.members
+        if keywords.empty? && !kind.keyword_init?
+          refuse_not_built!(node, "`#{kind}.new` given more than its #{members.size} members") if arguments.size > members.size
+          return members.each_with_index.to_h { |member, at| [member, arguments[at]] }
+        end
+        unless arguments.empty? && kind.keyword_init? != false && (keywords.keys - members).empty?
+          refuse_not_built!(node, "`#{kind}.new` given `#{node.arguments&.slice}`")
+        end
+        members.to_h { |member| [member, keywords[member]] }
+      end
+
+      # A game class's object, its `initialize` walked with the object being made as `self`: the
+      # instance variables it sets are the object's fields.
+      def make_by_initialize(node, kind, initializer, arguments, keywords)
+        made = Kinds::Made.new(kind, {}, building: true, made_here: true)
+        made.built_in = @builder.statement_mark.container
+        if initializer.owner.equal?(BasicObject)
+          refuse_not_built!(node, "`#{kind}.new` given arguments its `initialize` does not take") unless arguments.empty? && keywords.empty?
+        else
+          refuse_not_built!(node, "`new` of #{kind}, whose `initialize` is not written in the game") unless game_source?(initializer)
+          refuse_not_built!(node, "Keywords given to `#{kind}.new`") unless keywords.empty?
+          walk_method(node, made, initializer, arguments)
+        end
+        made.built!
+        taken(made)
+      end
+
+      # A made object's field values, never a made object itself: an Array or Range the walk keeps
+      # as its own is the collections' work.
+      def refuse_made_items!(node, arguments, keywords)
+        given = [*arguments, *keywords.values].find { |each| each.is_a?(Walk::PlayedArray) || each.is_a?(Walk::PlayedRange) }
+        refuse_not_built!(node, "An object made from #{Kinds::Variable.class_words(given)} of values the game works out") if given
+        being_made = [*arguments, *keywords.values].find { |each| made?(each) && each.building? }
+        Kinds::MadeVariable.refuse_building!(being_made, place(node)) if being_made
+      end
+
+      # Is +name+ on +receiver+ Ruby's own copy of an object the walk can keep by value?
+      def copyable?(receiver, name)
+        return false unless made?(receiver) || Kinds::MadeVariable.keepable?(receiver)
+
+        method_of(receiver, name)&.owner.equal?(Kernel)
+      end
+
+      # `receiver.dup` or `receiver.clone`: a new object holding what each field holds now.
+      def copy_object(node, receiver, name, arguments, keywords)
+        refuse_not_built!(node, "`#{name}` given `#{node.arguments&.slice}`") unless arguments.empty? && keywords.empty?
+        refuse_not_built!(node, "`#{name}` of an object still being made") if made?(receiver) && receiver.building?
+        kind = made_kind(receiver)
+        if COPY_HOOKS.any? { |hook| !RUBY_COPY_OWNERS.include?(kind.instance_method(hook).owner) }
+          refuse_not_built!(node, "`#{name}` of #{Kinds::Variable.kind_words(kind)}, which copies itself its own way,")
+        end
+
+        make_object(made_kind(receiver), read_fields(node, receiver))
+      end
+
+      # Is +receiver+ a Data whose `with` is Data's own?
+      def data_with?(receiver)
+        kind = made_kind(receiver)
+        return false unless kind.is_a?(Class) && kind <= Data && (made?(receiver) || Kinds::MadeVariable.keepable?(receiver))
+
+        method_of(receiver, :with)&.owner.equal?(Data)
+      end
+
+      # `reading.with(level: 2)`: a new Data holding +keywords+ for the members they name and what
+      # the receiver holds for the rest. Given nothing, Ruby gives the receiver itself.
+      def copy_data_with(node, receiver, arguments, keywords)
+        kind = made_kind(receiver)
+        refuse_made_items!(node, arguments, keywords)
+        refuse_not_built!(node, "`with` given `#{node.arguments&.slice}`") unless arguments.empty? && (keywords.keys - kind.members).empty?
+        refuse_not_built!(node, "`with` on #{kind}, which has an `initialize` of its own,") unless kind.instance_method(:initialize).owner.equal?(Data)
+        return receiver if keywords.empty?
+
+        make_object(kind, read_fields(node, receiver).merge(keywords))
+      end
+
+      def made_kind(receiver) = made?(receiver) ? receiver.kind : receiver.class
+
+      # What each field of +object+, made or setup's, holds now.
+      def read_fields(node, object)
+        names = made?(object) ? object.fields.keys : Kinds::MadeVariable.fields_of(object).keys
+        names.to_h { |name| [name, field(node, object, name)] }
+      end
+
+      # --- calls on a made object ---
+
+      # +name+ asked of +made+, a made object: its class's method walked, a member or attribute
+      # read, or one of Ruby's own methods that cannot tell it from an equal copy.
+      def made_call(node, made, name, arguments, keywords)
+        answer = making_call(node, made, name, arguments, keywords)
+        return answer unless answer.equal?(NOT_MADE)
+
+        unless method_of(made, name)
+          unless made.kind.instance_method(:method_missing).owner.equal?(BasicObject)
+            refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.kind_words(made.kind)}, which answers methods it has not got,")
+          end
+          return no_method_stop(node, name, "an instance of #{made.kind}")
+        end
+
+        answer = part_call(node, made, name, arguments, keywords)
+        return answer unless answer.equal?(Methods::NOT_A_PART)
+
+        made_core_call(node, made, name, arguments)
+      end
+
+      # Ruby's own method +name+ asked of +made+. Only reached where the class has no method of
+      # that name of its own (#made_call asks Methods#part_call first, which walks a game's `nil?`,
+      # `!`, `==` or `frozen?`), so the answers here are what Ruby's own Kernel, BasicObject, Struct
+      # and Data give: `nil?` and `!` false, `frozen?` true for a Data.
+      def made_core_call(node, made, name, arguments)
+        case name
+        when :==
+          refuse_argument_count!(node, name, arguments, 1)
+          made.members? ? compare_members(node, made, arguments.first) : same_object_or_refuse!(node, made, name, arguments.first)
+        when :!=
+          # Ruby's own `!=` asks the object's `==`, which may be the game's.
+          !truth(apply(node, made, :==, arguments, {}))
+        when :=== then apply(node, made, :==, arguments, {})
+        when :equal? then same_object_or_refuse!(node, made, name, arguments.first)
+        when :nil?, :! then false
+        when :class then made.kind
+        when :itself then made
+        when :frozen?
+          refuse_not_built!(node, "`frozen?` on #{Kinds::Variable.kind_words(made.kind)} made as the game plays") unless made.kind <= Data
+          true
+        when :is_a?, :kind_of?, :instance_of?
+          refuse_argument_count!(node, name, arguments, 1)
+          kind = arguments.first
+          refuse_not_built!(node, "`#{name}` given #{kind.inspect}") unless kind.is_a?(Module)
+          name == :instance_of? ? made.kind.equal?(kind) : made.kind <= kind || false
+        when *IDENTITY_METHODS then refuse_identity!(node, made, name)
+        else refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.kind_words(made.kind)} made as the game plays")
+        end
+      end
+
+      # Is +made+ the same object as +other+? Known for an object a once keeps, which is one object
+      # wherever it is held; any other made object may be one copy of several.
+      def same_object_or_refuse!(node, made, name, other)
+        return made.equal?(other) if made.placed? && (!made?(other) || other.placed?)
+
+        refuse_identity!(node, made, name)
+      end
+
+      def refuse_identity!(node, made, name)
+        refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.kind_words(made.kind)} made as the game plays, which can be one of several equal copies,")
+      end
+
+      # `==` of a Struct or Data: the same class, and each member `==` the other's.
+      def compare_members(node, made, other)
+        return false unless made_kind(other).equal?(made.kind) && (made?(other) || other.is_a?(Struct) || other.is_a?(Data))
+
+        tests = made.kind.members.map do |member|
+          truth(apply(node, field(node, made, member), :==, [field(node, other, member)], {}))
+        end
+        tests.reduce(true) { |all, test| both_tests(all, test) }
+      end
+
+      # +name+ on +receiver+, given a made object among +arguments+ or +keywords+: a method of the
+      # game's own walked, a field written, or `==` of a setup Struct or Data. Anything else would
+      # hand the object to code the walk cannot follow.
+      def made_argument_call(node, receiver, name, arguments, keywords)
+        given = [*arguments, *keywords.values].find { |each| holds_made?(each) }
+        unless receiver.is_a?(Kinds::State) || receiver.is_a?(Walk::PlayedArray) || played?(receiver)
+          # The receiver's own method first, a game's `!=` or `==` among them; Ruby's own after.
+          answer = part_call(node, receiver, name, arguments, keywords)
+          return answer unless answer.equal?(Methods::NOT_A_PART)
+
+          owner = method_of(receiver, name)&.owner
+          if arguments.size == 1 && keywords.empty?
+            # BasicObject's `!=` and Kernel's `===` are the receiver's `==`, which may be the game's.
+            return !truth(apply(node, receiver, :==, arguments, {})) if name == :!= && owner.equal?(BasicObject)
+            return apply(node, receiver, :==, arguments, {}) if name == :=== && owner.equal?(Kernel)
+            return compare_members(node, given, receiver) if name == :== && made?(given) && given.members? && [Struct, Data].include?(owner)
+          end
+        end
+
+        refuse_not_built!(node, "#{Kinds::Variable.kind_words(made_in(given).kind).sub(/\Aa/, "A")} made as the game plays, handed to `#{name}`,")
+      end
+
+      # The made object +value+ holds (#holds_made?).
+      def made_in(value)
+        case value
+        when Kinds::Made then value
+        when Array then made_in(value.find { |item| holds_made?(item) })
+        when Hash then made_in(value.to_a.flatten(1).find { |item| holds_made?(item) })
+        when Walk::PlayedArray then made_in(value.items)
+        end
+      end
+
+      # --- fields of a made object ---
+
+      def made_field(node, made, name)
+        if made.placed?
+          variable = made.fields[name] or refuse_new_field!(node, made, name)
+          return variable.read
+        end
+        made.fields.key?(name) ? settled(made.value_of(name), node) : nil
+      end
+
+      def write_made_field(node, made, name, given)
+        if made.placed?
+          variable = made.fields[name] or refuse_new_field!(node, made, name)
+          return assigned(variable.write(given, place(node)), given)
+        end
+        unless made.building?
+          refuse_not_built!(node, "A change to a field of #{Kinds::Variable.kind_words(made.kind)} made as the game plays, after it is made,")
+        end
+
+        Kinds::MadeVariable.refuse_building!(given, place(node)) if made?(given) && given.building?
+        # A field is a value the walk holds, never a variable, so a write the game makes on some
+        # passes or rounds alone, inside a played test or loop, would be taken as made on all.
+        unless @builder.statement_mark.container.equal?(made.built_in)
+          refuse_not_built!(node, "A field set by the `initialize` of #{Kinds::Variable.kind_words(made.kind)} under a test or in a loop the game makes")
+        end
+        unused_until_asked(given)
+        made.fields[name] = taken(given).tap { |held| Kinds::Made.escape_field_value!(held) }
+        given
+      end
+
+      # The variable field +name+ of +made+ is kept in, where a once keeps it, or nil.
+      def made_field_variable(made, name) = made.placed? ? made.fields[name] : nil
+
+      def refuse_new_field!(node, made, name)
+        refuse_not_built!(node, "`#{name}` set on #{Kinds::Variable.kind_words(made.kind)} made as the game plays, which its `initialize` does not set,")
+      end
+
+      # The fields of +made+, being made by the method this walk is of, read now: what the walk that
+      # made it takes as its own once `initialize` returns.
+      def read_made_fields!(made, node)
+        made.fields.each_key { |name| made.fields[name] = carried(settled(made.fields[name], node)) }
+      end
+
+      # The fields of +made+, being made, taken by this walk as they are now (Order#taken).
+      def made_fields_taken!(made)
+        made.fields.each_key { |name| made.fields[name] = taken(made.fields[name]) }
+      end
+
+      # +given+, a once's answer that is a new object, kept as the one object the once gives on every
+      # pass: its fields put in variables of their own, written on the pass the once runs, which
+      # the game may change after. Where the once is reached at another place too (a round of a
+      # loop written out), +kept+ is the object that place keeps, and this one writes the same
+      # variables: whichever runs first makes the once's object.
+      def placed_once_answer(node, given, kept)
+        unless given.fresh?
+          refuse_not_built!(node, "A `once` made as the game plays that gives #{Kinds::Variable.kind_words(given.kind)} a local or a field holds too")
+        end
+        if made?(kept) && kept.placed? && kept.kind.equal?(given.kind) && kept.fields.keys == given.fields.keys
+          kept.fields.each { |name, variable| variable.write(given.value_of(name), place(node)) }
+          return kept
+        end
+
+        fields = given.fields.keys.to_h do |name|
+          [name, Kinds::Variable.made(@builder, Kinds::MadeVariable.field_label(:once, name), given.value_of(name), place(node))]
+        end
+        Kinds::Made.new(given.kind, fields, placed: true)
+      end
+    end
+  end
+end

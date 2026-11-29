@@ -40,6 +40,97 @@ module VBlank
         end
       end
 
+      # An object per-frame code made (`Vec.new(x, y)`, `point.dup`, `reading.with(level: 2)`): an
+      # object of a game's own class, held by the walk as its fields, never as a real Ruby object.
+      #
+      # ### Kept by value
+      #
+      # Most such objects are small values: a Struct, a Data or a class whose fields only
+      # `initialize` sets. One of those is kept by value: it lives as its fields, each a known
+      # value or a played one, and a place that holds it holds its fields (MadeVariable). That is
+      # what Ruby means as long as nothing tells one object from an equal copy, so the walk refuses
+      # what could: a change to one of its fields after it is made, and `equal?` or `object_id`
+      # asked of it (Making). A played field is Order::Taken where the walk holds it, with
+      # +settle+ the walk's own way to read it, so the object holds what its fields were when it
+      # was made, however late the game reads them.
+      #
+      # ### Made once
+      #
+      # A `once` made as the game plays that gives a new object keeps that one object, which the
+      # game may change after (+placed+): its fields are variables, one set for the game, and a
+      # change goes into them. Two names for it are one object, as in Ruby.
+      class Made
+        attr_reader :kind, :fields, :origin
+        # +settle+ reads a field's value for the walk holding the object; +built_in+ is where the
+        # build stood (the IR container) when its `initialize` began.
+        attr_accessor :settle, :built_in
+
+        # +kind+ is the object's class, +fields+ each field's value by name (a Struct's or Data's
+        # member, `:x`, or an instance variable, `:@x`). +origin+ is the object this one is a copy
+        # of, as the walk carries it.
+        def initialize(kind, fields, origin: nil, building: false, placed: false, made_here: false)
+          @kind = kind
+          @fields = fields
+          @origin = origin
+          @building = building
+          @placed = placed
+          @made_here = made_here
+          @escaped = false
+          @settle = nil
+          fields.each_value { |held| Made.escape_field_value!(held) }
+        end
+
+        # +held+, a field's value, is held by that field: a made object there is held by a place,
+        # so a `once` may never keep it as its own one object (#fresh?) while this one keeps a copy.
+        def self.escape_field_value!(held)
+          held.escape! if held.is_a?(Made)
+        end
+
+        # Is the object being made: its `initialize` still being walked, which sets its fields?
+        def building? = @building
+
+        def built! = @building = false
+
+        # Does the object keep its fields in variables (field name to Variable), as a `once` made
+        # as the game plays keeps it?
+        def placed? = @placed
+
+        # Is the object kept by value, and made: neither kept in variables nor still being made?
+        def value? = !@placed && !@building
+
+        # Was the object made by the line that gave it, and is it held by no place: no copy of it
+        # has been put anywhere? Such an object is held by nothing but the walk, so it may be
+        # turned into one kept in variables (Making#placed_once_answer) with no other name left
+        # holding a copy.
+        def fresh?
+          root = self
+          root = root.origin while root.origin
+          root.made_here? && !root.escaped?
+        end
+
+        def made_here? = @made_here
+
+        # The same object held again, with +fields+ in place of its own: a copy the walk carries.
+        def copied(fields) = Made.new(@kind, fields, origin: self)
+
+        # The object, or the one it was copied from, is held by a place now.
+        def escape!
+          @escaped = true
+          @origin&.escape!
+        end
+
+        def escaped? = @escaped
+
+        # What field +name+ holds, read now.
+        def value_of(name)
+          held = @fields.fetch(name)
+          @settle && !@placed ? @settle.call(held) : held
+        end
+
+        # Is the object a Struct or a Data, whose `==` compares its members?
+        def members? = (@kind <= Struct || @kind <= Data) || false
+      end
+
       # A variable that holds one place's value on the console, of one kind.
       class Variable
         attr_reader :kind, :handle
@@ -54,6 +145,8 @@ module VBlank
         # A new variable named +name+ (or a free name like it), holding values of +value+'s kind,
         # set to +value+ where it is written.
         def self.made(builder, name, value, place)
+          return MadeVariable.made(builder, name, value, place) if value.is_a?(Made)
+
           kind = Kinds.of(value) or refuse_unknown_kind!(value, place)
           handle =
             case value
@@ -69,6 +162,7 @@ module VBlank
         # variable itself where +start+ is a `var` handle.
         def self.started(builder, name, start, place)
           return new(builder, start, Kinds.of(start)) if start.is_a?(DSL::Value) && start.handle?
+          return MadeVariable.started(builder, name, start, place) if MadeVariable.keepable?(start)
 
           kind = Kinds.of(start) or refuse_unknown_kind!(start, place)
           return new(builder, state_variable(builder, name, builder.state_number(start, place), place), kind) if kind == :state
@@ -110,9 +204,16 @@ module VBlank
         def decrease!(amount) = @handle.decrease!(amount)
 
         def self.refuse_unknown_kind!(value, place)
-          shown = class_written(value).name.to_s
-          article = shown.match?(/\A[AEIOU]/) ? "an" : "a"
-          raise Refused.not_built_yet(place, "A place that holds #{article} #{shown} and that the game changes")
+          raise Refused.not_built_yet(place, "A place that holds #{class_words(value)} and that the game changes")
+        end
+
+        # The class of +value+ as the game wrote it, with its article: "an Integer", "a Vec".
+        def self.class_words(value) = kind_words(class_written(value))
+
+        # +kind+, a class, with its article.
+        def self.kind_words(kind)
+          shown = kind.name.to_s
+          "#{shown.match?(/\A[AEIOU]/) ? 'an' : 'a'} #{shown}"
         end
 
         # The class of +value+ as the game wrote it: an Array or a Range holding values the game
@@ -124,6 +225,7 @@ module VBlank
           when Walk::PlayedRange then Range
           when DSL::Value then value.fraction? ? Float : Integer
           when State then Symbol
+          when Made then value.kind
           else value.class
           end
         end
@@ -134,8 +236,99 @@ module VBlank
         KIND_WORDS = { number: "whole numbers", fraction: "a fraction", flag: "true or false", state: "a Symbol" }.freeze
 
         def refuse_other_kind!(value, place)
-          given = KIND_WORDS.fetch(Kinds.of(value), "a #{value.class}")
+          given = KIND_WORDS.fetch(Kinds.of(value)) { Variable.class_words(value) }
           raise Refused.not_built_yet(place, "A place that holds #{KIND_WORDS.fetch(@kind)}, then is given #{given} (another kind),")
+        end
+      end
+
+      # A place that holds an object kept by value (Made): a variable for each of its fields.
+      class MadeVariable < Variable
+        # The kinds of value no object kept by value is: Ruby's own, and what VBlank hands a game.
+        UNKEPT_CLASSES = [Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Array, Hash, Range, Module, Proc,
+                          Method, DSL::Value, DSL::Condition, State, Made].freeze
+
+        attr_reader :made_kind, :fields
+
+        def initialize(builder, made_kind, fields)
+          super(builder, nil, :object)
+          @made_kind = made_kind
+          @fields = fields
+        end
+
+        # A new place holding +made+, each field a variable of its own named after +name+.
+        def self.made(builder, name, made, place)
+          refuse_placed!(made, place) if made.placed?
+          refuse_building!(made, place) if made.building?
+          made.escape!
+          fields = made.fields.keys.to_h do |field|
+            [field, Variable.made(builder, field_label(name, field), made.value_of(field), place)]
+          end
+          new(builder, made.kind, fields)
+        end
+
+        # The place setup left holding +start+, an object setup made (#keepable?), each field
+        # starting from what setup left in it.
+        def self.started(builder, name, start, place)
+          fields = fields_of(start).to_h do |field, value|
+            if value.is_a?(DSL::Value) || keepable?(value)
+              raise Refused.not_built_yet(place, "A place the game changes that starts as #{Variable.kind_words(start.class)} holding #{Variable.class_words(value)}")
+            end
+
+            [field, Variable.started(builder, field_label(name, field), value, place)]
+          end
+          new(builder, start.class, fields)
+        end
+
+        # Is +start+ an object setup made whose place may keep it by value: one of a game's own
+        # classes, with no methods of its own beside its class's.
+        def self.keepable?(start)
+          return false if UNKEPT_CLASSES.any? { |kind| start.is_a?(kind) } || start.class.name.to_s.start_with?("VBlank::")
+
+          start.singleton_methods.empty?
+        end
+
+        # Each field of +object+, a real object setup made, and what it holds.
+        def self.fields_of(object)
+          names = object.is_a?(Struct) || object.is_a?(Data) ? object.class.members : object.instance_variables
+          names.to_h { |field| [field, Places.field_start(object, field)] }
+        end
+
+        def self.refuse_building!(made, place)
+          raise Refused.not_built_yet(place, "#{Variable.kind_words(made.kind).sub(/\Aa/, "A")} kept in a place while its `initialize` runs")
+        end
+
+        def self.field_label(name, field) = :"#{name}_#{field.to_s.delete('@')}"
+
+        def self.refuse_placed!(made, place)
+          raise Refused.not_built_yet(place, "#{Variable.kind_words(made.kind).sub(/\Aa/, "A")} that a `once` makes as the game plays, kept in a second place,")
+        end
+
+        # What a read of the place gives: the object, its fields read from their variables.
+        def read = Made.new(@made_kind, @fields.transform_values(&:read))
+
+        # +value+, an object kept by value of the place's class, written field by field.
+        def write(value, place)
+          MadeVariable.refuse_placed!(value, place) if value.is_a?(Made) && value.placed?
+          unless value.is_a?(Made) && value.kind.equal?(@made_kind) && value.fields.keys == @fields.keys
+            raise Refused.not_built_yet(place, "A place that holds #{Variable.kind_words(@made_kind)} made as the game plays, then is given #{written(value)},")
+          end
+          MadeVariable.refuse_building!(value, place) if value.building?
+
+          value.escape!
+          @fields.each { |field, variable| variable.write(value.value_of(field), place) }
+          self
+        end
+
+        def increase!(_amount) = raise(IR::InvariantError, "an object has no number to increase")
+        def decrease!(_amount) = raise(IR::InvariantError, "an object has no number to decrease")
+
+        private
+
+        def written(value)
+          return "#{Variable.class_words(value)} with other fields" if value.is_a?(Made) && value.kind.equal?(@made_kind)
+          return "#{Variable.class_words(value)} that setup made" if MadeVariable.keepable?(value)
+
+          Variable.class_words(value)
         end
       end
     end
