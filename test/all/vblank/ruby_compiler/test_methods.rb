@@ -481,4 +481,39 @@ class TestMethods < Minitest::Test
       game_loop { m += @reading.x }
     end
   end
+
+  # `&.` on nil is nil, and asks nothing: its arguments are not worked out either.
+  def test_safe_navigation_on_nil_and_on_an_object
+    agrees("prev&.x || 0, and &. on a part", reads: %i[m n k], passes: 3, on: COMPILER) do
+      lamp = CompiledLamp.new
+      point = CompiledPoint.new(4, 0)
+      gone = nil
+      k = 0
+      m = n = 0
+      game_loop do
+        prev = nil
+        m += prev&.x || 0
+        m += point&.x || 100
+        gone&.switch(k += 1)
+        lamp&.switch
+        n = lamp.lit
+        k += 1
+      end
+    end
+  end
+
+  def test_safe_navigation_on_a_struct_made_each_pass
+    agrees("v = CompiledPoint.new(k, 1); v&.x += 2", reads: %i[m], passes: 3, on: COMPILER) do
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        v = CompiledPoint.new(k, 1)
+        prev = nil
+        prev&.x += 5
+        v&.x += 2
+        m += v.x + (prev&.y || 0)
+      end
+    end
+  end
 end

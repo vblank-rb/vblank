@@ -432,11 +432,25 @@ module VBlank
         refuse_reflection!(node)
         return raise_as_stop(node) if node.name == :raise && node.receiver.nil? && !node.block && core_method?(@self, :raise, Kernel)
         refuse_call!(node) if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
+        return safe_call(node) if node.safe_navigation?
         return iterate(node) if node.block.is_a?(Prism::BlockNode)
         refuse_not_built!(node, "A block given to `#{node.name}`") if node.block
 
         return not_of(node) if node.name == :! && node.receiver
         receiver = node.receiver ? taken(value(node.receiver)) : @self
+        arguments, keywords = arguments(node)
+        apply(node, settled(receiver, node), node.name, arguments, keywords)
+      end
+
+      # `receiver&.name(...)`: nil where the receiver is nil, with its arguments not worked out, as
+      # Ruby skips them; the call otherwise. A value the game works out is a number, a flag, a
+      # state or an object, never nil (a place that could hold nil is a choice, refused before it
+      # is read), so whether the receiver is nil is known while building.
+      def safe_call(node)
+        refuse_not_built!(node, "`&.` given a block") if node.block
+        receiver = taken(value(node.receiver))
+        return nil if receiver.nil?
+
         arguments, keywords = arguments(node)
         apply(node, settled(receiver, node), node.name, arguments, keywords)
       end
