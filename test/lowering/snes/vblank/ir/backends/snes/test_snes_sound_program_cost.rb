@@ -154,13 +154,15 @@ class TestSNESSoundProgramCost < Minitest::Test
 
   # Thirty-two effects of no group (test_snes_effect_asks.rb, which holds them to the
   # interpreter), every one asked in one pass; eight effects each of a group of its own over a
-  # song of two squares, cut off and asked again while they sound; and forty, twenty of no group
+  # song of two squares, cut off and asked again while they sound; forty, twenty of no group
   # and twenty in five groups (test_snes_effect_asks.rb), every one asked in one pass and each
-  # group's pending one cut off: the bound admits each, and played as built every key-on is within
-  # its budget and every wake ends in its frame, as the program's work before a key-on does not
-  # grow with the effects it passes over, a turn of the mailboxes takes two words of asks, a word
-  # of asks is decided in a few table reads, and a start in the walk is a few instructions and a
-  # log entry.
+  # group's pending one cut off; and thirty-two of two notes over a song of two squares, every one
+  # asked in one pass, each second note a frame or two after the one before's: the bound admits
+  # each, and played as built every key-on is within its budget and every wake ends in its frame,
+  # as the program's work before a key-on does not grow with the effects it passes over, a turn
+  # of the mailboxes takes two words of asks, a word of asks is decided in a few table reads, a
+  # start in the walk is a few instructions and a log entry, and a later step the voices' work did
+  # not look at is read past whole.
   def test_a_big_game_asking_every_effect_at_once_fits_and_keys_within_the_budget
     plain = (0...32).to_h { |n| [:"e#{n}", one(:C5)] }
     own = (0...8).to_h { |n| [:"g#{n}", one(:E5, group: :"grp#{n}", priority: 1, length: 30)] }
@@ -168,7 +170,8 @@ class TestSNESSoundProgramCost < Minitest::Test
     forty = (0...20).to_h { |n| [:"e#{n}", one(:C5)] }.merge(grouped)
     { "thirty-two of no group" => asking(plain, plain.keys, every: 6),
       "eight of groups of their own, cut off" => game_over_two_squares(own, every: 12),
-      "forty, twenty in five groups, cut off" => asking(forty, forty.keys.grep(/\Ae/) + grouped.keys + grouped.keys.reverse, every: 6) }.each do |named, game|
+      "forty, twenty in five groups, cut off" => asking(forty, forty.keys.grep(/\Ae/) + grouped.keys + grouped.keys.reverse, every: 6),
+      "thirty-two of two notes, staggered" => game_over_two_squares(staggered(32, [nil]), every: 40) }.each do |named, game|
       program = game.program(console: :snes)
       assert_predicate SNES::EffectWakeCost.from_program(program), :fits?, named
       wakes = wake_key_ons(game, frames: 60)
@@ -260,49 +263,116 @@ class TestSNESSoundProgramCost < Minitest::Test
     games.each { |game| SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(game.program(console: :snes), frames: 100) } }
   end
 
-  # Each effect walked by in the wake after its voices are written, timed in bsnes from one
-  # effect's walk to the next's (SoundProgram::PHASES), comes within its terms of the wake's sum
-  # (EffectWakeCost): walked by idle or counting its frames off (WALK), started with its first step
-  # passed over (START), a group's pending one cut off and another started in its place (ENDED),
-  # and the one start whose note is heard, its step looked at (EVENT and HEARD) and, where it cuts
-  # one off, the voice let go of (RELEASE). Played on the program whatever the bound says.
-  def test_each_effect_walked_comes_within_its_terms
+  # Each effect started in the wake after its voices are written, timed in bsnes from one effect's
+  # walk to the next's (SoundProgram::PHASES), comes within its terms of the wake's sum
+  # (EffectWakeCost): of no group, every effect walked by while its asks are reached (WALK and
+  # WALK_ASKS) and each word's first taking them (WALK_WORD), started with its first step passed
+  # over (START_FREE), and the one start whose note is heard, its step looked at (EVENT and HEARD);
+  # where its end or its next note is on its second frame, marked due as it starts (DUE); and of a
+  # group, started (START), or cut off and started again (ENDED), the voice let go of where one is
+  # heard (RELEASE). Walked by with no ask of no group to reach, counting its frames off, an effect
+  # costs WALK alone. Played on the program whatever the bound says.
+  def test_each_effect_started_comes_within_its_terms
     cost = SNES::EffectWakeCost
+    reaching = cost::WALK + cost::WALK_ASKS
     plain = (0...32).to_h { |n| [:"e#{n}", one(:C5)] }
-    walks = walk_spans(asking(plain, plain.keys, every: 6))
-    started = walks.max_by(&:sum).sort
+    walks = walk_wakes(asking(plain, plain.keys, every: 6))
+    started = walks.max_by(&:sum)
     assert_equal 32, started.size, "every effect walked"
-    assert_operator started[-2], :<=, cost::WALK + cost::START, "an effect started, its first step passed over, in cycles"
-    assert_operator started.last, :<=, cost::WALK + cost::START + cost::EVENT + cost::HEARD, "the start heard, in cycles"
+    words, others = started.each_with_index.partition { |_, number| (number % 8).zero? }.map { |pairs| pairs.map(&:first) }
+    assert_operator others.max, :<=, reaching + cost::START_FREE, "an effect started, its first step passed over, in cycles"
+    assert_operator words.drop(1).max, :<=, reaching + cost::WALK_WORD + cost::START_FREE, "a word's first effect started, in cycles"
+    assert_operator started.first, :<=, reaching + cost::WALK_WORD + cost::START_FREE + cost::EVENT + cost::HEARD, "the start heard, in cycles"
     assert_operator walks.min_by(&:sum).max, :<=, cost::WALK, "an effect walked by, its frames counted off, in cycles"
+    # Forty-eight sounding, the last asked: every other counts its frames off as the ask is reached,
+    # and each of six words' first takes the word's asks, which all six together are held to, each
+    # against the effect after it.
+    counting = walk_wakes(game_over_two_squares(staggered(48, [nil]), every: 40, asked_at: { e47: 3 })).select { |spans| spans[47] > cost::WALK + cost::WALK_ASKS }
+    refute_empty counting, "a wake starting the last effect, the others counting their frames off"
+    assert_operator counting.map { |spans| spans[1..6].max }.max, :<=, reaching, "an effect walked by as an ask is reached, its frames counted off, in cycles"
+    assert_operator counting.map(&:first).max, :<=, reaching + cost::WALK_WORD, "a word's first effect walked by as an ask is reached, in cycles"
+    words = counting.map { |spans| (0...6).sum { |word| spans[word * 8] - spans[(word * 8) + 1] } }
+    assert_operator words.max, :<=, 6 * cost::WALK_WORD, "six words' asks taken as their first effects are walked by, in cycles"
 
     # Effects whose end, or next note, is on their second frame: each start marks it due for the
-    # next wake (START_DUE), and the one heard pays its note on top (EVENT and HEARD).
+    # next wake (DUE), and the one heard pays its note on top (EVENT and HEARD).
     two = Score.new(tempo: 150, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C5), Score::Note.new(at: 1, key: :E5)])])
     { "of one frame" => one(:C5, length: 1), "of two notes a frame apart" => two }.each do |named, effect|
       due = (0...32).to_h { |n| [:"e#{n}", effect] }
-      started = walk_spans(asking(due, due.keys, every: 6)).max_by(&:sum).sort
-      assert_operator started[-2], :<=, cost::WALK + cost::START_DUE, "an effect #{named} started, due at the next wake, in cycles"
-      assert_operator started.last - started[-2], :<=, cost::EVENT + cost::HEARD, "an effect #{named}: the start heard, in cycles more"
+      started = walk_wakes(asking(due, due.keys, every: 6)).max_by(&:sum)
+      assert_operator started.drop(1).max, :<=, reaching + cost::WALK_WORD + cost::START_FREE + cost::DUE, "an effect #{named} started, due at the next wake, in cycles"
+      assert_operator started.first - started.drop(1).max, :<=, cost::EVENT + cost::HEARD, "an effect #{named}: the start heard, in cycles more"
     end
 
+    once = (0...8).to_h { |n| [:"g#{n}", one(:C4, group: :"grp#{n}", priority: 1, length: 10)] }
+    started = walk_wakes(game_over_two_squares(once, every: 80), frames: 120).max_by(&:sum)
+    assert_operator started.drop(1).max, :<=, cost::WALK + cost::START, "an effect of a group started, in cycles"
+    assert_operator started.first, :<=, cost::WALK + cost::START + cost::EVENT + cost::HEARD, "an effect of a group started and heard, in cycles"
+
     own = (0...8).to_h { |n| [:"g#{n}", one(:E5, group: :"grp#{n}", priority: 1, length: 30)] }
-    cut = walk_spans(game_over_two_squares(own, every: 12)).max_by(&:sum).sort
+    cut = walk_wakes(game_over_two_squares(own, every: 12)).max_by(&:sum).sort
     assert_operator cut[-2], :<=, cost::WALK + cost::START + cost::ENDED, "an effect cut off and started again, in cycles"
     assert_operator cut.last, :<=, cost::WALK + cost::START + cost::ENDED + cost::RELEASE + cost::EVENT + cost::HEARD,
                     "the one heard and the voice let go of, in cycles"
   end
 
+  # Each frame of an effect after its first, timed as above, comes within its terms: its frames
+  # counted down to its next step and marked due (DUE), that step played where the voices' work did
+  # not look at it, read past whole (STEP), and where it did, its note heard (EVENT and HEARD); its
+  # frames counted down to its end and marked due, the voices it holds found (DUE_HELD); and its end
+  # (ENDED), the voice it holds let go of (RELEASE), of no group and of a group. Thirty-two effects
+  # of two notes, asked two passes apart, latest first, so every second note falls on one wake and
+  # every end ten frames later; and eight of a group each, of one note ten frames long, asked at
+  # once. No ask of no group is reached at any of these wakes. Played whatever the bound says.
+  def test_each_later_frame_of_an_effect_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    second = ->(n) { 6 + (2 * n) }
+    two_notes = (0...32).to_h do |n|
+      [:"e#{n}", Score.new(tempo: 150, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C4, length: second.call(n)), Score::Note.new(at: second.call(n), key: :C4, length: 10)])])]
+    end
+    walks = walk_wakes(game_over_two_squares(two_notes, every: 80, asked_at: two_notes.keys.each_with_index.to_h { |name, n| [name, 70 - (2 * n)] }), frames: 130)
+    stepped = walks.index(walks.max_by(&:sum))
+    { "counted down to its next step and marked due" => [stepped - 1, cost::WALK + cost::DUE, cost::WALK + cost::DUE],
+      "at a step not looked at, and the one heard" => [stepped, cost::WALK + cost::STEP, cost::WALK + cost::STEP + cost::EVENT + cost::HEARD],
+      "counted down to its end and marked due, the voice it holds found" => [stepped + 9, cost::WALK + cost::DUE, cost::WALK + cost::DUE + cost::DUE_HELD],
+      "at its end, and the one letting its voice go" => [stepped + 10, cost::WALK + cost::ENDED, cost::WALK + cost::ENDED + cost::RELEASE] }.each do |frame, (wake, each, first)|
+      spans = walks.fetch(wake)
+      assert_operator spans.min, :>, cost::WALK, "every effect #{frame} at that wake"
+      assert_operator spans.drop(1).max, :<=, each, "an effect #{frame}, in cycles"
+      assert_operator spans.first, :<=, first, "the first effect #{frame}, in cycles"
+    end
+
+    # Of a group, over a song of two squares and over one of every voice, which the voice let go
+    # of is found among.
+    once = (0...8).to_h { |n| [:"g#{n}", one(:C4, group: :"grp#{n}", priority: 1, length: 10)] }
+    { "two squares" => [game_over_two_squares(once, every: 80), 120, 0],
+      "every voice" => [switching_songs(EVERY_VOICE, once), 80, 0],
+      "every voice, stepping" => [switching_songs(EVERY_VOICE, once, steps: true), 80, cost::RELEASE_STEPS] }.each do |song, (game, frames, stepping)|
+      walks = walk_wakes(game, frames: frames)
+      ended = walks.fetch(walks.index(walks.max_by(&:sum)) + 10)
+      assert_operator ended.min, :>, cost::WALK, "over #{song}: every effect of a group at its end at that wake"
+      assert_operator ended.drop(1).max, :<=, cost::WALK + cost::ENDED, "over #{song}: an effect of a group at its end, in cycles"
+      assert_operator ended.first, :<=, cost::WALK + cost::ENDED + cost::RELEASE + stepping,
+                      "over #{song}: an effect of a group at its end, letting its voice go, in cycles"
+    end
+
+    # With no song to play, its frame is begun and ended alone (SONG).
+    quiet = wake_phases(quiet_game({ e0: one(:C5, length: 1) }, every: 9), frames: 60)
+    song = quiet.filter_map { |wake| wake[:effects_walked] && ((wake[:walked] - wake[:effects_walked] - MARK_SAMPLES) * cost::CYCLES_A_SAMPLE) }.max
+    assert_operator song, :<=, cost::SONG, "the song's frame with no song, in cycles"
+  end
+
   # The whole wake at the bound's edge, for one-note effects asked at once: of a long note, under a
-  # song switched on the same wake, thirty-seven fit a frame and thirty-eight do not; of a note one
-  # frame long, with no song, whose starts each mark the effect due for the next wake (START_DUE),
-  # twenty-nine fit and thirty do not, and thirty-six and forty, whose wakes bsnes ends late,
-  # are refused. Each edge, played as built, keeps every wake inside its frame (a checked run fails
-  # on one that is not, CheckedRun#late_moments_difference) and every key-on within its budget.
+  # song switched on the same wake, forty-two fit a frame and forty-three do not; of a note one
+  # frame long, with no song, whose starts each mark the effect due for the next wake (DUE),
+  # thirty-two fit and thirty-three do not, and forty-four and forty-eight, whose wakes bsnes
+  # ends late, are refused. Each edge, played as built, keeps every wake inside its frame (a
+  # checked run fails on one that is not, CheckedRun#late_moments_difference) and every key-on
+  # within its budget.
   def test_the_effects_bound_refuses_one_effect_past_its_edge
     long = ->(count) { game_over_two_squares(staggered(count, [nil], again: false), every: 80, second: false) }
     short = ->(count) { quiet_game((0...count).to_h { |n| [:"e#{n}", one(:C5, length: 1)] }, every: 80) }
-    { long => [37, []], short => [29, [36, 40]] }.each do |game, (edge, refused)|
+    { long => [42, []], short => [32, [44, 48]] }.each do |game, (edge, refused)|
       fits = ->(count) { SNES::EffectWakeCost.from_program(game.call(count).program(console: :snes)).fits? }
 
       assert fits.call(edge), "#{edge} fit"
@@ -319,8 +389,11 @@ class TestSNESSoundProgramCost < Minitest::Test
   # where given how the first square's notes slide (#switching_songs' +slides+)].
   WAKE_SHAPES = {
     "one square" => [[nil], nil, false, false],
+    "one square, stepping" => [[nil], nil, false, true],
     "one square, stepping, at a music volume" => [[nil], nil, true, true],
+    "noise" => [[:noise], nil, false, false],
     "every voice" => [EVERY_VOICE, nil, false, false],
+    "every voice, at a music volume" => [EVERY_VOICE, nil, true, false],
     "every voice, stepping" => [EVERY_VOICE, nil, false, true],
     "every voice, stepping, at a music volume" => [EVERY_VOICE, nil, true, true],
     "every voice, stepping, a four-part effect" => [EVERY_VOICE, EVERY_VOICE, false, true],
@@ -579,6 +652,30 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
+  # In a game at the music volume whose square notes change by themselves, each claim looks at the
+  # note's envelope before it walks the notes held (SoundProgram#emit_claims), which
+  # EffectWakeCost::CLAIM_ALONE counts. The instructions that adds to player_claim are found by
+  # building it with and without the look, and their cycles counted from the SPC700's table
+  # (fullsnes, "SPC700 Opcodes"): too few to time apart from the claim in bsnes.
+  def test_a_claim_looking_at_a_note_changing_by_itself_costs_at_most_its_term
+    plain = claim_bytes(alone: false)
+    looking = claim_bytes(alone: true)
+    from = plain.each_index.find { |at| plain[at] != looking[at] }
+    added = looking[from, looking.size - plain.size]
+    timed = []
+    until added.empty?
+      size, cycles = SPC700_TIMES.fetch(added.first) { flunk format("player_claim's look has an opcode the table here lacks: $%02X", added.first) }
+      timed << cycles
+      added = added.drop(size)
+    end
+    assert_equal 3, timed.size, "the look's instructions"
+    assert_operator timed.sum, :<=, SNES::EffectWakeCost::CLAIM_ALONE, "the envelope looked at as a claim is made, in cycles"
+  end
+
+  # The SPC700 instructions player_claim's look is made of, by opcode: [its bytes, its cycles]
+  # (fullsnes, "SPC700 Opcodes"): MOV A,dp+X; OR A,dp; MOV dp,A.
+  SPC700_TIMES = { 0xF4 => [2, 4], 0x04 => [2, 3], 0xC4 => [2, 4] }.freeze
+
   # A square note that swells in writes its volume and gain apart from a plain note's, and every
   # square or wave note looks at its envelope as it is written (EffectWakeCost::KEY_WRITE_FADE,
   # KEY_WRITE_FADE_LOOKED); a square part's stream says each note's envelope, read ahead
@@ -754,13 +851,15 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
-  # A game over the bound stays on the console's own player: thirty-two effects of two notes over a
-  # song of two squares. Their key-ons fit the budget, but every one of them can be at its later
-  # note in one wake, which with the dearest asks takes the wake's sum past its frame.
+  # A game over the bound stays on the console's own player: forty-three one-note effects over a
+  # song of a square. Their key-ons fit the budget, but all of them can start in one wake, which
+  # takes the wake's sum past its frame.
   def test_a_game_over_the_effects_bound_stays_on_the_console_player
-    program = game_over_two_squares(staggered(32, [nil]), every: 40).program(console: :snes)
+    program = game_over_two_squares(staggered(43, [nil], again: false), every: 80, second: false).program(console: :snes)
+    cost = SNES::EffectWakeCost.from_program(program)
 
-    refute SNES::EffectWakeCost.from_program(program).fits?
+    assert_operator cost.key_on, :<=, SNES::EffectWakeCost::KEY_ON_CYCLES, "the key-ons fit"
+    refute cost.fits?
     refute SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the console's player"
   end
 
@@ -1011,13 +1110,11 @@ class TestSNESSoundProgramCost < Minitest::Test
       SNES::EffectWakeCost::CYCLES_A_SAMPLE)
   end
 
-  # For each wake of +game+ that walks an effect, the cycles from each effect's walk to the next's,
-  # the last's to the walk's end, each mark's own taken off.
-  def walk_spans(game)
-    wake_phases(game, frames: 60).filter_map do |wake|
-      walked = spans(wake, :effect_walking, %i[effect_walking effects_walked])
-      walked unless walked.empty?
-    end
+  # For each wake of +game+ over +frames+ frames, in order, the cycles from each effect's walk to
+  # the next's, the last's to the walk's end, each mark's own taken off: a span each effect, in
+  # rank order.
+  def walk_wakes(game, frames: 60)
+    wake_phases(game, frames: frames).map { |wake| spans(wake, :effect_walking, %i[effect_walking effects_walked]) }
   end
 
   # +wake+'s looks and the song's claims, from the voices' work begun to every effect looked at, in
@@ -1075,6 +1172,26 @@ class TestSNESSoundProgramCost < Minitest::Test
     8.times { |n| effects[:"e#{n}"] = one(:C5, priority: 1) }
     effects[:low] = parted.call(:G5, group: :pair, priority: 0, length: 30)
     game_over_two_squares(effects, every: 12, asked_at: { low: 3, high: 6 }.merge((0...8).to_h { |n| [:"e#{n}", 9] }))
+  end
+
+  # player_claim's bytes in a game at the music volume, built alone, looking at a note's envelope
+  # as it claims where +alone+. Every label it reaches outside itself is placed before it, at one
+  # address, so the two builds differ only where the look is.
+  def claim_bytes(alone:)
+    outside = []
+    loop do
+      spc = SNES::SPC700.new(origin: 0x0200)
+      outside.each { |name| spc.label(name) }
+      SNES::Runtime::SoundProgram.emit_claims(spc, true, alone: alone)
+      begin
+        return spc.assembled.unpack("C*")
+      rescue SNES::SPC700::Error => e
+        name = e.message[/\Ano label (\S+)\z/, 1]
+        raise unless name
+
+        outside << name
+      end
+    end
   end
 
   # How many of +wake+'s marks come after +from+'s and before +to+'s.
