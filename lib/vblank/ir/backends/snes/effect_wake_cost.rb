@@ -83,7 +83,7 @@ module VBlank
           RELEASE = 335          # A voice let go of and logged, once a voice effects play on, found among the four the walk has taken
           RELEASE_STEPS = 28     # ...and in a game whose notes wobble, step their shapes or slide, its steps stopped
           SONG = 55              # The song's frame, its parts aside
-          SONG_PART = 755        # Each part of the song, its event read and heard: its voice taken, its row and loudness, and its log entry, at its dearest its way back, volume, a row past ROW_LIMIT and a long wait
+          SONG_PART = 785        # Each part of the song, its event read and heard: its voice taken, found last among the four first taken, its row and loudness, and its log entry, at its dearest its way back, volume, a row past ROW_LIMIT and a long wait
           SONG_PART_LEVEL = 253  # ...and in a game that sets the music volume, its note at its level
           STEPS = 1_600          # The voices' wobbles and shapes stepped at the end of a wake, both squares and the wave turning
           SLIDE_STEP = 145       # ...and in a game whose notes slide, the slide's step: a pitch and a source written
@@ -158,19 +158,19 @@ module VBlank
           LANES_FRAME = 33           # The lanes' frame called from the voices written, the song looked at playing and not held, and its way back
           LANES_COUNT = 13           # The places' frames counted off, begun and ended
           LANE_COUNT = 76            # ...each place, its frames counted off, and given back where its recording has run out
-          LANE_VOICE_PART = 770      # Each voice part of such a song, from its entry in the walk order to the next, as SONG_PART at its dearest
+          LANE_VOICE_PART = 808      # Each voice part of such a song, from its entry in the walk order to the next, as SONG_PART at its dearest
           LANE_ENTRY = 196           # ...and each lane's, its frame's log entry logged
           LANE_PART = 1_112          # Each lane's frame at its dearest, from its turn in the lanes' frame to the next, each place aside
           LANE_PLACE = 44            # ...each place looked through for the part's own and for a free one
           LANE_OPENING = 837         # ...or at a switch, its event as the song starts (its way back and volume read already)
           LANE_KEYED = 765           # ...and from its turn to its note's key-on, at its dearest
           LANE_OPENING_KEYED = 490   # ...or at a switch
-          LANES_LET_GO = 33          # A song switched to: the places let go of, begun and ended
-          LANE_LET_GO = 41           # ...each place, held, let go of and keyed off
-          LANES_OPENED = 23          # ...and the song's lanes copied in and its walk order found
-          LANE_OPENED = 68           # ...each lane's opening, six bytes
-          LANES_KEPT = 26            # The places' recordings kept for a reader at the wake's end
-          LANE_KEPT = 10             # ...each place's
+          RELEASE_PLACES = 33        # A song switched to: the places let go of, begun and ended
+          RELEASE_PLACE = 41         # ...each place, held, let go of and keyed off
+          OPEN_LANES = 23            # ...and the song's lanes copied in and its walk order found
+          OPEN_LANE = 68             # ...each lane's opening, six bytes
+          KEEP_RECORDINGS = 26       # The places' recordings kept for a reader at the wake's end
+          KEEP_RECORDING = 10        # ...each place's
           # The bound passed over (::passing_over); fiber-local (Thread.current[]), as tests run side by side
           PASSED_OVER = :vblank_snes_effect_bound_passed_over
 
@@ -259,14 +259,14 @@ module VBlank
             walk = walk_cycles(plan.effects.zip(effect_songs), effect_voices, free_decides, steps: steps) + song_frame + (heard * each_heard)
             stepped = (steps ? STEPS : 0) + (slides ? SLIDE_STEP : 0) + (swelling.positive? ? SWELL_STEP + (swelling * SWELL_STEP_VOICE) : 0)
             read_ahead = READ_AHEAD + (song_parts * READ_AHEAD_PART) + (fades || alone ? square_parts(tunes) * READ_AHEAD_FADE : 0)
-            read_ahead += LANES_KEPT + (places * LANE_KEPT) if places.positive?
+            read_ahead += KEEP_RECORDINGS + (places * KEEP_RECORDING) if places.positive?
             @wake_parts = [voices_keyed - free_decides.values.sum, song_parts.zero? ? 0 : SWITCH_LOGGED, walk, stepped, read_ahead]
           end
 
           # What a switch to a song adds in a game with recorded parts (### Recorded parts): every one
           # of +places+ let go of, and as many lanes copied in, the most a song has.
           def lane_switch_cycles(places)
-            LANES_LET_GO + LANES_OPENED + (places * (LANE_LET_GO + LANE_OPENED))
+            RELEASE_PLACES + OPEN_LANES + (places * (RELEASE_PLACE + OPEN_LANE))
           end
 
           # The song's frame in a game with recorded parts (### Recorded parts), of the dearest of

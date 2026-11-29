@@ -885,9 +885,9 @@ class TestSNESSoundProgramCost < Minitest::Test
         "a lane's frame at a switch" => [lane_entries(switches).map(&:first), cost::LANE_OPENING + each_place],
         "a lane's frame at a switch to its key-on" => [lane_entries(switches).filter_map(&:last), cost::LANE_OPENING_KEYED + each_place],
         "the places counted off" => [lane_spans(walking, :lanes_counting, :lanes_counted), cost::LANES_COUNT + (places * cost::LANE_COUNT)],
-        "the places let go of" => [lane_spans(switches, :lanes_releasing, :lanes_released), cost::LANES_LET_GO + (places * cost::LANE_LET_GO)],
-        "the lanes copied in" => [lane_spans(switches, :lanes_opening, :lanes_opened), cost::LANES_OPENED + (places * cost::LANE_OPENED)],
-        "the places kept" => [lane_spans(walking, :lanes_keeping, :wake_ended), cost::LANES_KEPT + (places * cost::LANE_KEPT)],
+        "the places let go of" => [lane_spans(switches, :lanes_releasing, :lanes_released), cost::RELEASE_PLACES + (places * cost::RELEASE_PLACE)],
+        "the lanes copied in" => [lane_spans(switches, :lanes_opening, :lanes_opened), cost::OPEN_LANES + (places * cost::OPEN_LANE)],
+        "the places kept" => [lane_spans(walking, :lanes_keeping, :wake_ended), cost::KEEP_RECORDINGS + (places * cost::KEEP_RECORDING)],
         "a lane's entry in the walk" => [lane_log_entries(walking), cost::LANE_ENTRY],
         "the lanes' frame itself" => [lanes_frame_spans(walking), cost::LANES_FRAME]
       }.each do |piece, (cycles, term)|
@@ -939,6 +939,31 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
     refute_empty entries, "the voice parts' entries timed"
     assert_operator entries.max, :<=, 4 * cost::LANE_VOICE_PART, "four voice parts' entries in the walk order, in cycles, against their terms"
+  end
+
+  # The same for parts among the last voices first taken: the song before them takes other voices
+  # first (#late_voices_walking_game), so each part's note looks past those for its own
+  # (SoundProgram's player_claim): two squares after the noise and the wave, and the wave and the
+  # noise each after the three others. The parts come within their terms, and nine tenths of them
+  # would be too little.
+  def test_each_part_of_a_song_claiming_a_late_voice_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    { [:noise, :sine, nil, nil] => [nil, nil], [nil, nil, :noise, :sine] => [:sine], [nil, nil, :sine, :noise] => [:noise] }.each do |first, kinds|
+      parts = kinds.size
+      named = "#{kinds.inspect} after #{first.inspect}"
+      plain = lane_wakes(late_voices_walking_game(first, kinds, lane: false), frames: 1300).filter_map { |wake| walk_frame(wake, :voices_written) }
+      plain = plain.drop(SETTLED_FRAMES) # past the song before
+      refute_empty plain, "the walk timed"
+      assert_operator plain.max, :<=, cost::SONG + (parts * cost::SONG_PART), "#{named}: the song's frame, in cycles, against its terms"
+      assert_operator plain.max, :>, cost::SONG + (parts * cost::SONG_PART * 9 / 10), "#{named}: the shape is the dearest"
+
+      laned = lane_wakes(late_voices_walking_game(first, kinds, lane: true), frames: 1300)
+      frames = laned.filter_map { |wake| walk_frame(wake, :lane_walked) }
+      frames = frames.drop(SETTLED_FRAMES)
+      terms = cost::SONG + (parts * cost::LANE_VOICE_PART) + cost::LANE_ENTRY
+      assert_operator frames.max, :<=, terms, "#{named}: with a lane, the song's frame against its terms"
+      assert_operator frames.max, :>, terms - (parts * cost::LANE_VOICE_PART / 10), "#{named}: the shape is the dearest"
+    end
   end
 
   # The key-on's sum and the wake's are never sooner than bsnes for a song of every voice at its
@@ -1001,6 +1026,53 @@ class TestSNESSoundProgramCost < Minitest::Test
       end
       game_loop { play_song :walk }
     end
+  end
+
+  # A song of the voices +first+ (nil for a square, or what it plays) for the first passes, so the
+  # voices are first taken in that order, and then a song of the parts +kinds+, each at its dearest as
+  # #four_voices_walking_game's; and where +lane+, a recorded part after them.
+  def late_voices_walking_game(first, kinds, lane:)
+    VBlank.game("LATE VOICES WALKING", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :short, pcm: [40, -40] * 200, rate: 8000, note: :C4
+      song :fill do
+        tempo 900
+        voice(:run) { 230.times { |i| note 300 + i, :sixteenth } }
+      end
+      song :first do
+        tempo 900
+        first.each_with_index do |plays, i|
+          plays ? voice(:"v#{i}", plays: plays) { note 300, :sixteenth } : voice(:"v#{i}") { note 300, :sixteenth }
+        end
+      end
+      song :walk do
+        tempo 48 # a whole of 300 frames
+        kinds.each_with_index do |plays, i|
+          plays ? voice(:"v#{i}", plays: plays) { note 700 + i, :whole } : voice(:"v#{i}") { note 700 + i, :whole, volume: 9 }
+        end
+        voice(:r, plays: :short) { note :C4, :whole } if lane
+      end
+      n = 0
+      game_loop do
+        n += 1
+        if n < 40
+          play_song :first
+        else
+          play_song :walk
+        end
+      end
+    end
+  end
+
+  # The song's frame in +wake+'s walk, from its mark of +from+ to the walk's end, in cycles, its marks
+  # taken off; nil for a wake that switches songs or makes no such mark.
+  def walk_frame(wake, from)
+    marks = wake[:marks]
+    return if marks.any? { |phase, _| phase == :switching }
+
+    first = marks.index { |phase, _| phase == from } or return
+    last = marks.index { |phase, _| phase == :walked } or return
+    (marks[last].last - marks[first].last - (MARK_CYCLES * (last - first))).round
   end
 
   # A square of 230 pitches, a note a frame, so every lane's row is past CompactSongs::ROW_LIMIT; and
@@ -1111,7 +1183,7 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
-  # The lanes' frame's own cycles in each of +wakes+ (SoundProgram's lanes_frame), its marks taken
+  # The lanes' frame's own cycles in each of +wakes+ (SoundProgram's play_lanes), its marks taken
   # off: from the voices written to the places' count begun, and from the count ended to the first
   # lane's turn, and its way back after the last lane (LANES_FRAME_RETURN).
   def lanes_frame_spans(wakes)
@@ -1121,7 +1193,7 @@ class TestSNESSoundProgramCost < Minitest::Test
   end
 
   # Each lane's entry in the song's walk order in +wakes+, in cycles, its mark taken off: the log
-  # entry its frame kept, logged (SoundProgram's lane_logged), from its walk_entry mark to the next or
+  # entry its frame kept, logged (SoundProgram's write_lane_log), from its walk_entry mark to the next or
   # the walk's end, the song's first +voice_parts+ entries left out.
   def lane_log_entries(wakes, voice_parts: 1)
     wakes.flat_map do |wake|
