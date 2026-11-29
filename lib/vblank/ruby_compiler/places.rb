@@ -221,9 +221,34 @@ module VBlank
         variable
       end
 
+      # A change to the fields of +object+, an object setup made, where a place the game changes
+      # keeps a copy of it, which Ruby would show through the place too: the object's class needs a
+      # room of many slots (ObjectRoom), where the place holds the object itself.
       def refuse_kept_by_value!(object, place)
+        raise Making::NeedsRoom.new(object.class, @builder) if object.class.name && !@builder.room_class?(object.class)
+
         raise Refused.not_built_yet(place, "A change to the fields of #{Kinds::Variable.kind_words(object.class)} that setup made, " \
                                            "where a place the game changes keeps a copy of it,")
+      end
+
+      # The game's own parts the builder holds in instance variables the game block set (`@ball`),
+      # each as [name, part]: where a path starts too. The builder's own instance variables hold
+      # nothing of the game's (VBlank's own objects, and collections the walk never follows here).
+      def builder_parts
+        @builder.instance_variables.filter_map do |name|
+          # The compiler reading the parts the game block set on its builder.
+          part = @builder.instance_variable_get(name) # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
+          [name, part] if game_part?(part)
+        end
+      end
+
+      # Is +value+ an object of the game's own: none of Ruby's core values or collections, and none
+      # of VBlank's?
+      def game_part?(value)
+        return false if [Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Module, Proc, Method, Array, Hash, Set,
+                         Range].any? { |kind| value.is_a?(kind) }
+
+        !value.class.name.to_s.start_with?("VBlank::")
       end
 
       # The steps from a local of a game block to +target+, nearest first, or nil.
@@ -231,6 +256,7 @@ module VBlank
         return [:self] if target.equal?(@builder)
 
         queue = @roots.flat_map { |root| root.local_variables.map { |name| [root.local_variable_get(name), [name]] } }
+        queue.concat(builder_parts.map { |name, part| [part, [:self, name]] })
         queue.concat(@made.map { |object, path| [object, path] })
         seen = {}.compare_by_identity
         until queue.empty? || seen.size > MOST_OBJECTS_SEARCHED
@@ -252,6 +278,9 @@ module VBlank
         made = @made.find { |_object, made_path| path[0, made_path.size] == made_path }
         object, steps =
           if made then [made.first, path.drop(made.last.size)]
+          elsif path.first == :self
+            found = builder_parts.find { |name, _part| name == path[1] } or return nil
+            [found.last, path.drop(2)]
           else
             root = @roots.find { |each_root| each_root.local_variable_defined?(path.first) } or return nil
             [root.local_variable_get(path.first), path.drop(1)]
@@ -320,6 +349,8 @@ module VBlank
         snapshot.each do |object, reached|
           name = owners[object.__id__]
           return "`#{[*reached_path(snapshot, object), name].join('.')}`" if name
+          # An object setup made whose class lives in a room: the game keeps its fields in a slot.
+          return "`#{reached_path(snapshot, object).join('.')}`" if @builder.room_class?(object.class) && Kinds::MadeVariable.keepable?(object)
           next unless object.is_a?(Proc)
 
           captured = reached.held.find { |each_name, _value| local_names.include?(each_name) }

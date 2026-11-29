@@ -63,11 +63,19 @@ module VBlank
       # An object of a making site whose objects change after they are made (Making) is kept the
       # same way, a set of variables for each time the walk meets the site: a slot of that site's
       # room, which the build can see.
+      #
+      # ### In a room of many slots
+      #
+      # An object of a class whose objects outlive the pass, or are made in a loop the game runs, is
+      # a slot of its class's ObjectRoom (#in_room?): +room+, and +index+, the number of its slot,
+      # which the game works out as it plays. Its fields are the room's lists at that number
+      # (RoomField). Two names for it are one object where they hold one number.
       class Made
-        attr_reader :kind, :fields, :origin
+        attr_reader :kind, :fields, :origin, :room, :index
         # +settle+ reads a field's value for the walk holding the object; +built_in+ is where the
-        # build stood (the IR container) when its `initialize` began.
-        attr_accessor :settle, :built_in
+        # build stood (the IR container) when its `initialize` began. +settle_index+ reads the
+        # number of a slot of a room for the walk holding the object (Order#taken).
+        attr_accessor :settle, :built_in, :settle_index
 
         # +kind+ is the object's class, +fields+ each field's value by name (a Struct's or Data's
         # member, `:x`, or an instance variable, `:@x`). +origin+ is the object this one is a copy
@@ -123,7 +131,32 @@ module VBlank
 
         # Is the object a slot of a making site's room: kept in variables, for one time the walk
         # met the site, rather than the one object of a `once`?
-        def roomed? = @placed && !sites.empty?
+        def roomed? = @placed && !sites.empty? && !in_room?
+
+        # Is the object a slot of its class's room of many slots (ObjectRoom)?
+        def in_room? = !@room.nil?
+
+        # The object in slot +index+ of +room+.
+        def self.in_room(room, index)
+          Made.new(room.kind, {}).tap { |made| made.put_in_room!(room, index) }
+        end
+
+        # The object kept in slot +index+ of +room+ from here on: each field the room's list at
+        # that number.
+        def put_in_room!(room, index)
+          @room = room
+          @index = index
+          @placed = true
+          @building = false
+          @fields = room.field_kinds.to_h { |name, kind| [name, RoomField.new(room, name, kind, self)] }
+        end
+
+        # The same object, its slot's number held as +index+ (a value Order took): what another
+        # walk holds.
+        def with_index(index) = Made.in_room(@room, index)
+
+        # The number of the object's slot, read now.
+        def slot_number = @settle_index ? @settle_index.call(@index) : @index
 
         # The object kept in +variables+ (field name to Variable) from here on.
         def place_in!(variables)
@@ -166,9 +199,15 @@ module VBlank
         # A new variable named +name+ (or a free name like it), holding values of +value+'s kind,
         # set to +value+ where it is written.
         def self.made(builder, name, value, place)
+          return ObjectReference.made(builder, name, value, place) if value.is_a?(Made) && value.in_room?
           return HeldObject.new(builder, value) if value.is_a?(Made) && value.roomed?
           return MadeVariable.made(builder, name, value, place) if value.is_a?(Made)
 
+          # An object setup made, given to a local the game sets under a test: its class needs a
+          # room, where the local holds the number of its slot.
+          if MadeVariable.keepable?(value) && value.class.name && !builder.room_class?(value.class)
+            raise Making::NeedsRoom.new(value.class, builder)
+          end
           kind = Kinds.of(value) or refuse_unknown_kind!(value, place)
           handle =
             case value
@@ -184,7 +223,12 @@ module VBlank
         # variable itself where +start+ is a `var` handle.
         def self.started(builder, name, start, place)
           return new(builder, start, Kinds.of(start)) if start.is_a?(DSL::Value) && start.handle?
-          return MadeVariable.started(builder, name, start, place) if MadeVariable.keepable?(start)
+          if MadeVariable.keepable?(start)
+            room = builder.object_room_holding(start, place)
+            return ObjectReference.started(builder, name, start, room, place) if room
+
+            return MadeVariable.started(builder, name, start, place)
+          end
 
           kind = Kinds.of(start) or refuse_unknown_kind!(start, place)
           return new(builder, state_variable(builder, name, builder.state_number(start, place), place), kind) if kind == :state
@@ -209,7 +253,7 @@ module VBlank
 
         # +value+ written into the place, refused where it is of another kind.
         def write(value, place)
-          MadeVariable.refuse_placed!(value, place) if value.is_a?(Made) && value.placed?
+          MadeVariable.refuse_placed!(value, place) if value.is_a?(Made) && value.placed? && !value.in_room?
           refuse_other_kind!(value, place) unless Kinds.of(value) == @kind
           case value
           when DSL::Condition
@@ -264,6 +308,78 @@ module VBlank
         end
       end
 
+      # A field of an object in a room of many slots (Made#in_room?): the room's list for the field,
+      # at the number of the object's slot. Read and written as a variable is.
+      class RoomField
+        attr_reader :kind
+
+        def initialize(room, name, kind, owner)
+          @room = room
+          @name = name
+          @kind = kind
+          @owner = owner
+        end
+
+        # A field is no variable of its own, so no changing word of a variable stands for a write.
+        def handle = nil
+
+        def read = @room.read(@name, @owner.slot_number)
+
+        def write(value, place)
+          @room.write(@name, @owner.slot_number, value, place)
+          self
+        end
+      end
+
+      # A place that holds an object of a room of many slots (Made#in_room?): the number of its
+      # slot, in a variable of its own. A place that lasts past the pass (+counted+) is one of the
+      # object's holders, counted in the room as it is written (ObjectRoom#hold!); a local of the
+      # pass is not, since it is gone when the pass ends.
+      class ObjectReference < Variable
+        attr_reader :room
+
+        # A local of the pass, or a test's answer, holding +made+.
+        def self.made(builder, name, made, place)
+          new(builder, name, made.room, counted: false).tap { |reference| reference.write(made, place) }
+        end
+
+        # A place setup left holding +start+, an object setup made, whose class has +room+: the
+        # slot +start+ holds from power-on (ObjectRoom#counted_start_slot).
+        def self.started(builder, name, start, room, place)
+          new(builder, name, room, counted: true, start: room.counted_start_slot(start, place))
+        end
+
+        def initialize(builder, name, room, counted:, start: 0)
+          super(builder, builder.var(builder.reserve_free_variable_name(name), start), :object)
+          @room = room
+          @counted = counted
+        end
+
+        def read = Made.in_room(@room, @handle)
+
+        # +value+, an object of the same room, written: its slot held one more time, and the slot
+        # the place held let go of, where the place is counted.
+        def write(value, place)
+          # An object setup made has a slot of its own from power-on.
+          value = Made.in_room(@room, @room.held_start_slot(value, place)) if value.instance_of?(@room.kind) && MadeVariable.keepable?(value)
+          unless value.is_a?(Made) && value.in_room? && value.room.equal?(@room)
+            raise Refused.not_built_yet(place, "A place that holds #{@room.kind_words} made as the game plays, then is given " \
+                                               "#{Variable.class_words(value)},")
+          end
+
+          slot = value.slot_number
+          if @counted
+            @room.hold!(slot)
+            @room.let_go!(@handle)
+          end
+          @handle.store!(slot)
+          self
+        end
+
+        def increase!(_amount) = raise(IR::InvariantError, "an object has no number to increase")
+        def decrease!(_amount) = raise(IR::InvariantError, "an object has no number to decrease")
+      end
+
       # A local of the pass, or a test's answer, that holds one slot of a making site's room
       # (Made#roomed?): a name for that one object. Given another object, it would be a choice
       # between two, which is not built yet.
@@ -279,6 +395,7 @@ module VBlank
 
         def write(value, place)
           return self if value.equal?(@object)
+          raise Making::NeedsRoom.new(@object.kind, @builder) if value.is_a?(Made) && value.kind.equal?(@object.kind)
 
           raise Refused.not_built_yet(place, "A place that holds #{Variable.kind_words(@object.kind)} made as the game plays, " \
                                              "then is given #{Variable.class_words(value)} as well,")
@@ -307,7 +424,7 @@ module VBlank
 
         # A new place holding +made+, each field a variable of its own named after +name+.
         def self.made(builder, name, made, place)
-          refuse_placed!(made, place) if made.placed?
+          refuse_placed!(made, place, builder) if made.placed?
           refuse_building!(made, place) if made.building?
           made.escape!
           fields = made.fields.keys.to_h do |field|
@@ -349,8 +466,12 @@ module VBlank
 
         def self.field_label(name, field) = :"#{name}_#{field.to_s.delete('@')}"
 
-        def self.refuse_placed!(made, place)
+        # +made+, an object kept in variables, given to a place that keeps its objects by value. An
+        # object of a room the build can see needs a room of many slots, which the build starts
+        # again to make (Making::NeedsRoom).
+        def self.refuse_placed!(made, place, builder = nil)
           kind = Variable.kind_words(made.kind).sub(/\Aa/, "A")
+          raise Making::NeedsRoom.new(made.kind, builder) if made.roomed? && builder
           if made.roomed?
             raise Refused.not_built_yet(place, "#{kind} made as the game plays and changed after it is made, " \
                                                "kept in a place that lasts past the pass, a local set under a test, or an object kept by value,")
@@ -364,7 +485,10 @@ module VBlank
 
         # +value+, an object kept by value of the place's class, written field by field.
         def write(value, place)
+          MadeVariable.refuse_placed!(value, place, @builder) if value.is_a?(Made) && value.placed? && value.kind.equal?(@made_kind)
           MadeVariable.refuse_placed!(value, place) if value.is_a?(Made) && value.placed?
+          # Another object setup made, which another name may change: the class needs a room.
+          raise Making::NeedsRoom.new(@made_kind, @builder) if value.instance_of?(@made_kind) && MadeVariable.keepable?(value) && @made_kind.name
           unless value.is_a?(Made) && value.kind.equal?(@made_kind) && value.fields.keys == @fields.keys
             raise Refused.not_built_yet(place, "A place that holds #{Variable.kind_words(@made_kind)} made as the game plays, then is given #{written(value)},")
           end

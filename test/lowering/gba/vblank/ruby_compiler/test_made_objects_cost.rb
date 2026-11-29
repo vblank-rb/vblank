@@ -15,6 +15,14 @@ class CostCounter
   def bump = @count += 1
 end
 
+# A ball a game keeps past the pass and moves, given a new one now and then.
+class CostBall
+  def initialize(x) = @x = x
+  attr_reader :x
+
+  def move(by) = @x += by
+end
+
 # What an object kept by value costs on the Advance: the ARM the GBA lowering emits for a game that
 # makes one each pass, against the same game written with a number for each field, as a game
 # writes it by hand today. A straight run of instructions, so its size is its cost
@@ -175,7 +183,69 @@ class TestMadeObjectsCost < Minitest::Test
     assert_operator made, :<=, by_hand + PARAMETER_COPY, "counter.bump on a CostCounter made this pass emits more than its parameter's copy past count += 1 by hand"
   end
 
+  # A ball kept past the pass lives in its class's room (RubyCompiler::ObjectRoom): its field is a
+  # list's item at the slot's number. The same job by hand keeps the balls in a list of numbers and
+  # the one in play as a number of its own.
+  def test_a_kept_object_s_field_costs_what_a_list_by_hand_costs
+    once = kept_ball_size(moves: 1)
+    twice = kept_ball_size(moves: 2)
+    by_hand_once = ball_list_size(moves: 1)
+    by_hand_twice = ball_list_size(moves: 2)
+
+    assert_operator twice - once, :<=, by_hand_twice - by_hand_once, "@ball.move(1) emits more than xs[cur] = xs[cur] + 1 by hand"
+  end
+
+  # What the room costs past a list by hand, in a game with one place that keeps a ball and one line
+  # that makes a new one, measured on these games: the search for a free slot where the ball is
+  # made (a loop over the slots, two list reads a slot), the stop with its words where none is
+  # free, the holder counts the place keeps as it is given the new ball, and the room's lists and
+  # the starting ball's slot set before the game starts. A list by hand takes the next item, and
+  # never knows whether something still holds it. Ruby frees an object nothing holds, and a game
+  # whose room is a ring would give a ball a slot another name still reads, so this is the cost of
+  # Ruby's answer, paid where a ball is made. Each pass costs one addition more, the pass number.
+  KEPT_OBJECT_ROOM = 696
+
+  def test_a_kept_object_made_again_costs_its_room_past_a_list_by_hand
+    made = kept_ball_size(moves: 1)
+    by_hand = ball_list_size(moves: 1)
+
+    assert_operator made, :<=, by_hand + KEPT_OBJECT_ROOM, "a ball kept and made again emits more than its room past a list by hand"
+  end
+
   private
+
+  # A game keeping a ball in `@ball`, moving it +moves+ times a pass and giving it a new one once.
+  def kept_ball_size(moves:)
+    emitted_size do
+      @ball = CostBall.new(10)
+      k = 0
+      game_loop do
+        k += 1
+        @ball.move(1)
+        @ball = CostBall.new(k) if k == 60
+        @ball.move(1) if moves > 1
+      end
+    end
+  end
+
+  # The same game by hand: the balls' places in a list of eight, the one in play a number.
+  def ball_list_size(moves:)
+    emitted_size do
+      xs = list :xs, capacity: 8, full_of: 0
+      xs[0] = 10
+      cur = 0
+      k = 0
+      game_loop do
+        k += 1
+        xs[cur] = xs[cur] + 1
+        if k == 60
+          cur = (cur + 1) & 7
+          xs[cur] = k
+        end
+        xs[cur] = xs[cur] + 1 if moves > 1
+      end
+    end
+  end
 
   def emitted_size(&game)
     built = VBlank.game("COST", consoles: %i[gba], plain_ruby: :compiled) do

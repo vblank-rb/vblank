@@ -19,6 +19,7 @@ require_relative "ruby_compiler/once"             # Parts made once in per-frame
 require_relative "ruby_compiler/order"            # Ruby's order of evaluation, kept for values read later
 require_relative "ruby_compiler/exits"            # Leaving a method or block part way
 require_relative "ruby_compiler/making"           # Objects made in per-frame code
+require_relative "ruby_compiler/object_room"      # The room of many slots a class's objects live in
 # Must load after branches, loops, methods, once, order, exits and making: the walk includes them.
 require_relative "ruby_compiler/walk"             # Per-frame code compiled from its tree
 
@@ -40,15 +41,28 @@ module VBlank
     # What a game tells the compiler. +allow+ names constants per-frame code may use, on the game's
     # word that they are safe there.
     # +division+ is how `/` and `%` round a whole number: `:floor`, Ruby's, or `:toward_zero`, as C
-    # and today's front end round.
-    Settings = Data.define(:allow, :division) do
-      def initialize(allow: [], division: :floor)
+    # and today's front end round. +rooms+ is how many objects of each class the game may keep at
+    # once where the build cannot count them (ObjectRoom), by class: `rooms: { Ball => 16 }`. It is
+    # kept by the class's name, the same from one build to the next.
+    Settings = Data.define(:allow, :division, :rooms) do
+      def initialize(allow: [], division: :floor, rooms: {})
         unless DIVISIONS.include?(division)
           raise ArgumentError, "division: is #{division.inspect}. It must be :floor, Ruby's division and the default, " \
                                "or :toward_zero."
         end
 
-        super(allow: allow.map(&:to_s).freeze, division: division)
+        super(allow: allow.map(&:to_s).freeze, division: division, rooms: Settings.room_sizes(rooms))
+      end
+
+      # +rooms+ as each class's name to its size, refused where it is not a class and a number of
+      # objects.
+      def self.room_sizes(rooms)
+        unless rooms.is_a?(Hash) && rooms.all? { |kind, size| kind.is_a?(Class) && kind.name && size.is_a?(Integer) && size.positive? }
+          raise ArgumentError, "rooms: is #{rooms.inspect}. It must name each class and how many of its objects " \
+                               "the game can keep at once, like `rooms: { Ball => 16 }`."
+        end
+
+        rooms.to_h { |kind, size| [kind.name.freeze, size] }.freeze
       end
     end
 
@@ -58,30 +72,31 @@ module VBlank
     # Once::Site), and the making sites in +changing_sites+ (Making::Site) whose objects change
     # after they are made. A Proc of its own kind, so nothing reads it as plain Ruby again.
     class GameBlock < Proc
-      def self.made(setup, settings, known, played_onces = {}.freeze, changing_sites = Set.new.freeze)
+      def self.made(setup, settings, known, played_onces = {}.freeze, changing_sites = Set.new.freeze, room_classes = Set.new.freeze)
         block = new do
           extend(PerFrameVerbs)
-          start_compiling(settings, known, played_onces, changing_sites)
+          start_compiling(settings, known, played_onces, changing_sites, room_classes)
           instance_exec(&setup)
         end
-        block.keep(setup, settings, known, played_onces, changing_sites)
+        block.keep(setup, settings, known, played_onces, changing_sites, room_classes)
       end
 
-      attr_reader :setup, :settings, :known, :played_onces, :changing_sites
+      attr_reader :setup, :settings, :known, :played_onces, :changing_sites, :room_classes
 
-      def keep(setup, settings, known, played_onces, changing_sites)
+      def keep(setup, settings, known, played_onces, changing_sites, room_classes)
         @setup = setup
         @settings = settings
         @known = known
         @played_onces = played_onces
         @changing_sites = changing_sites
+        @room_classes = room_classes
         self
       end
 
-      # This game built again from the start, knowing more: +known+ places, +played_onces+ and
-      # +changing_sites+, each this block's where not given.
-      def rebuilt_with(known: @known, played_onces: @played_onces, changing_sites: @changing_sites)
-        GameBlock.made(@setup, @settings, known, played_onces, changing_sites)
+      # This game built again from the start, knowing more: +known+ places, +played_onces+,
+      # +changing_sites+ and +room_classes+ (names of classes), each this block's where not given.
+      def rebuilt_with(known: @known, played_onces: @played_onces, changing_sites: @changing_sites, room_classes: @room_classes)
+        GameBlock.made(@setup, @settings, known, played_onces, changing_sites, room_classes)
       end
     end
 
@@ -104,6 +119,7 @@ module VBlank
 
       # Every routine is recorded by now, so every call that can come back is known.
       builder.refuse_recursive_calls!
+      builder.refuse_parts_with_rooms!
       written = builder.compiled_places.written
       return nil if written.subset?(block.known)
 
@@ -129,6 +145,13 @@ module VBlank
 
       block.rebuilt_with(known: (block.known | e.builder.compiled_places.written).freeze,
                         changing_sites: (block.changing_sites | e.sites).freeze)
+    rescue Making::NeedsRoom => e
+      name = e.kind.name
+      raise Refused, "An object of a class with no name, made as the game plays and kept past the pass, is not built yet." unless name
+      raise IR::InvariantError, "#{name} has a room of many slots already" if block.room_classes.include?(name)
+
+      block.rebuilt_with(known: (block.known | e.builder.compiled_places.written).freeze,
+                        room_classes: (block.room_classes | [name]).freeze)
     end
 
     # Puts back the fields of the parts setup made that make-once `||=` lines set while +builder+

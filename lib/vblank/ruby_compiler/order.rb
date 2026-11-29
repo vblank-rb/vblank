@@ -43,6 +43,7 @@ module VBlank
       # +value+ as Ruby takes it here: Taken where it is played, and as it is otherwise.
       def taken(value)
         return taken_made(value) if value.is_a?(Kinds::Made) && value.value?
+        return with_slot_number_taken(value) if value.is_a?(Kinds::Made) && value.in_room?
         return value unless played?(value)
 
         Taken.new(value, @builder.statement_mark, @loops.dup)
@@ -59,9 +60,21 @@ module VBlank
         end
       end
 
+      # +made+, an object in a room of many slots, held by this walk: the number of its slot Taken
+      # as it is now, where it is not already, and read through this walk. A place the number was
+      # read from may be given another object before the walk uses this one.
+      def with_slot_number_taken(made)
+        index = made.index.is_a?(Taken) ? made.index : taken(made.slot_number)
+        made.with_index(index).tap do |held|
+          node = @found.node
+          held.settle_index = ->(number) { settled(number, node) }
+        end
+      end
+
       # +made+, an object kept by value, with every field read now: what is handed to another walk,
       # a method's, which takes it as its own (#taken_made).
       def carried(made)
+        return made.with_index(made.slot_number) if made.is_a?(Kinds::Made) && made.in_room?
         return made unless made.is_a?(Kinds::Made) && made.value?
 
         made.copied(made.fields.keys.to_h { |field| [field, carried(made.value_of(field))] })

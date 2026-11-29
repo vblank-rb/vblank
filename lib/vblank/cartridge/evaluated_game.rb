@@ -106,6 +106,10 @@ module VBlank
       # RubyCompiler::Once::Note, and none for a game on today's front end.
       def onces_made_as_played = RubyCompiler.compiling?(@builder) ? @builder.played_once_notes : []
 
+      # The rooms of objects of a game on the plain Ruby compiler whose size the game did not set
+      # (RubyCompiler::ObjectRoom), and none for a game on today's front end.
+      def guessed_object_rooms = RubyCompiler.compiling?(@builder) ? @builder.guessed_object_rooms : []
+
       # The lines outside game code that keep a button for game code to read.
       def kept_buttons = @builder.kept_buttons
 

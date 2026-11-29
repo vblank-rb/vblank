@@ -15,7 +15,17 @@ module VBlank
     module PerFrameVerbs
       # The verbs whose blocks are per-frame code. A timer's `on_tick`, a menu's `item` and a data
       # pack's `fill_from_copy` are handles' methods, which join them as the compiler grows.
-      def game_loop(&) = super(&per_frame_block(&))
+      # The loop's body notes where each pass starts, which is where the rooms' pass number goes
+      # up (#room_pass_number).
+      def game_loop(&block)
+        walked = per_frame_block(&block)
+        return super(&walked) if walked.nil?
+
+        super() do |*given|
+          mark_pass_start
+          walked.call(*given)
+        end
+      end
       def scene(name, *, **, &) = super(name, *, **, &per_frame_block(routine: name, &))
       def func(name, *, **, &) = super(name, *, **, &per_frame_block(routine: name, &))
       def once_a_frame(*, &) = super(*, &per_frame_block(&))
@@ -23,6 +33,13 @@ module VBlank
       def after(*, &) = super(*, &per_frame_block(&))
       def repeat(*, **, &) = super(*, **, &per_frame_block(&))
       def each_pass(*, &) = super(*, &per_frame_block(&))
+
+      # A save record's `keep part:`, noted where it is written: a game whose objects live in a
+      # room refuses it (#refuse_parts_with_rooms!), as it refuses `start_over` (#note_part_reset).
+      def save_data_keep(name, things)
+        @ruby_compiler_part_resets << Messages::AuthorSource.author_file_and_line if things.any?(SaveRecords::KeptPart)
+        super
+      end
 
       # A `call` per-frame code makes: the routine it is written in (+from+, a `func` or `scene`
       # name, or nil outside one), the routines it may run (+to+, names, or ANY_ROUTINE for a name
@@ -55,8 +72,9 @@ module VBlank
       # Starts this builder on the compiler, with the game's +settings+ (Settings), the places
       # +known+ to be played from the start (Places::Key), and the onces made as the game plays,
       # +played_onces+ (a Once::Note by its Once::Site), and the making sites whose objects change
-      # after they are made, +changing_sites+ (Making::Site).
-      def start_compiling(settings, known, played_onces, changing_sites)
+      # after they are made, +changing_sites+ (Making::Site), and the names of the classes whose
+      # objects live in a room of many slots, +room_classes+ (ObjectRoom).
+      def start_compiling(settings, known, played_onces, changing_sites, room_classes = Set.new.freeze)
         @ruby_compiler_settings = settings
         @ruby_compiler_places = Places.new(self, known)
         @ruby_compiler_states = {}
@@ -64,10 +82,81 @@ module VBlank
         @ruby_compiler_changing_sites = changing_sites
         @ruby_compiler_once = {}
         @ruby_compiler_routine_calls = []
+        @ruby_compiler_room_classes = room_classes
+        @ruby_compiler_rooms = {}
+        @ruby_compiler_pass_starts = []
+        @ruby_compiler_pass = nil
+        @ruby_compiler_part_resets = []
       end
 
       # Do the objects made at +site+ (Making::Site) change after they are made, in this build?
       def changing_site?(site) = @ruby_compiler_changing_sites.include?(site)
+
+      # Do the objects of +kind+, a class, live in a room of many slots in this build?
+      def room_class?(kind) = !kind.name.nil? && @ruby_compiler_room_classes.include?(kind.name)
+
+      # The room of many slots of +kind+, made the first time it is asked for, with the fields of
+      # +samples+ (name to a value of the field's kind). +place+ is the line that needs it.
+      def object_room_for(kind, samples, place)
+        @ruby_compiler_rooms.fetch(kind) do
+          size = @ruby_compiler_settings.rooms.fetch(kind.name, ObjectRoom::DEFAULT_SLOTS)
+          @ruby_compiler_rooms[kind] = ObjectRoom.new(self, kind, size, samples, room_pass_number(place), place)
+        end
+      end
+
+      # The room of +start+'s class, an object setup made, where its class has one in this build,
+      # or nil.
+      def object_room_holding(start, place)
+        return nil unless room_class?(start.class)
+
+        object_room_for(start.class, Kinds::MadeVariable.fields_of(start), place)
+      end
+
+      # A `start_over` per-frame code makes, at +place+ (Walk#apply).
+      def note_part_reset(place) = @ruby_compiler_part_resets << place
+
+      # Refuses `start_over` and `keep part:` in a game whose objects live in a room of many slots
+      # (ObjectRoom). Putting a part back as it was declared would have to put back each slot's
+      # fields and holders with the places that hold them, which the room does not do yet.
+      def refuse_parts_with_rooms!
+        return if @ruby_compiler_rooms.empty? || @ruby_compiler_part_resets.empty?
+
+        raise Refused.not_built_yet(@ruby_compiler_part_resets.compact.first || object_rooms.first.made_at,
+                                    "`start_over` or `keep part:` in a game whose objects live in a room (#{object_rooms.first.kind.name} objects " \
+                                    "kept after the pass),")
+      end
+
+      # Each room of many slots this build made (ObjectRoom).
+      def object_rooms = @ruby_compiler_rooms.values
+
+      # Each room whose size the game's `rooms:` setting did not give, which the build warns of
+      # (IR::Guardrails::Checks::ObjectRoomGuessed).
+      def guessed_object_rooms = object_rooms.reject { |room| @ruby_compiler_settings.rooms.key?(room.kind.name) }
+
+      # The number of the pass the game is on, which the rooms keep to tell an object made or let
+      # go of in this pass (ObjectRoom): a variable that goes up by one at the top of each pass of
+      # the game loop, made the first time a room needs it.
+      def room_pass_number(place)
+        return @ruby_compiler_pass if @ruby_compiler_pass
+        if @ruby_compiler_pass_starts.empty?
+          raise Refused.not_built_yet(place, "An object made as the game plays and kept past the pass, in a game whose " \
+                                             "per-frame code is outside a `game_loop`,")
+        end
+
+        refuse_second_game_loop!(place)
+        @ruby_compiler_pass = var(reserve_free_variable_name(:object_room_pass), 0)
+        @ruby_compiler_pass_starts.each { |mark| record_at(mark) { @ruby_compiler_pass.increase!(1) } }
+        @ruby_compiler_pass
+      end
+
+      # Records what the block records before the game starts, once, in the order given: the lists
+      # of a room and the objects setup made that start in it.
+      def record_at_boot
+        mark = statement_mark
+        answer = yield
+        take_statements_since(mark).each { |statement| at_boot(statement) }
+        answer
+      end
 
       # Makes a part once, in per-frame code: the block runs as setup code the first time the build
       # reaches the line, and every pass gets its answer back (Once). In setup, which runs once,
@@ -146,6 +235,24 @@ module VBlank
       end
 
       private
+
+      # Where a pass of the game loop starts: the rooms' pass number goes up there.
+      def mark_pass_start
+        @ruby_compiler_pass_starts << statement_mark
+        return unless @ruby_compiler_pass
+
+        refuse_second_game_loop!(object_rooms.first.made_at)
+        @ruby_compiler_pass.increase!(1)
+      end
+
+      # Refuses a second `game_loop` in a game whose objects live in a room: the pass number goes up
+      # at the top of each pass of the one loop, and a second would count passes of its own while
+      # what the first let go of may still be held.
+      def refuse_second_game_loop!(place)
+        return unless @ruby_compiler_pass_starts.size > 1
+
+        raise Refused.not_built_yet(place, "A second `game_loop` in a game whose objects live in a room")
+      end
 
       # Can a call of +targets+ (names, or ANY_ROUTINE) run +routine+, through the calls +edges+
       # holds (each routine's names to the routines its calls may run)?

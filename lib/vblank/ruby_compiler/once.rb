@@ -363,6 +363,10 @@ module VBlank
         # A slot of a room is made again on every pass that meets its site, so the once keeps a
         # copy of its own: the one object it gives.
         given = placed_once_answer(node, given, record.known) if made?(given) && (given.value? || given.roomed?)
+        # The once would be one more holder of the slot, kept for ever, which no count has yet.
+        if made?(given) && given.in_room?
+          refuse_not_built!(node, "A `once` made as the game plays that gives #{given.room.kind_words} the game keeps in a room,")
+        end
 
         if Kinds.of(given)
           refuse_answers_differ!(node) if record.answered

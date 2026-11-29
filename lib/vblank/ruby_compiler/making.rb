@@ -43,12 +43,18 @@ module VBlank
     # own, so `3.times { KeptCounter.new(i) }` gone round while building is three.
     #
     # That is exact while no slot can hold two objects at once. An object no place outlives the
-    # pass with is gone when the pass ends, and the next pass makes it again in the same slot. So
-    # for now the walk refuses what would put two of a site's objects in one slot: a place that
-    # lasts past the pass (a local or field of setup's), a `once` keeping an object that holds
-    # one, and making one in a loop the game runs or a verb's block, where every round is the same
-    # slot. Those need the room of many slots, each found as the game plays with a count of what
-    # holds it.
+    # pass with is gone when the pass ends, and the next pass makes it again in the same slot.
+    # What would put two of a site's objects in one slot (a place that lasts past the pass, a
+    # local given a second, a loop the game runs or a verb's block, where every round is the same
+    # slot) stops the build instead (NeedsRoom), which starts again with the class in a room of
+    # many slots.
+    #
+    # ### A room of many slots
+    #
+    # Every object of such a class is a slot of its class's ObjectRoom, found as the game plays,
+    # with the places that last past the pass counted as its holders (#place_in_room!). An object
+    # setup made of the class has a slot of its own from power-on, which every name for it reaches
+    # (#slot_of_setup_object).
     module Making
       # A making site: the file, and where the call that makes the object starts in it. The same
       # from one build of the game to the next.
@@ -66,6 +72,21 @@ module VBlank
           @sites = sites
           @builder = builder
           super("an object made as the game plays is changed after it is made")
+        end
+      end
+
+      # The objects of +kind+, a class, need a room of many slots (ObjectRoom), which +builder+ found
+      # while it built the game: one is kept in a place that lasts past the pass, made in a loop
+      # the game runs or a verb's block, or given to a local that held another. The build ends here
+      # and starts again with every object of the class in its room
+      # (RubyCompiler.build_onces_known). An Exception outside StandardError, as ChangedAfterMade is.
+      class NeedsRoom < Exception # rubocop:disable Lint/InheritException -- a signal of the compiler's own
+        attr_reader :kind, :builder
+
+        def initialize(kind, builder)
+          @kind = kind
+          @builder = builder
+          super("the objects of #{kind} need a room of many slots")
         end
       end
 
@@ -138,6 +159,7 @@ module VBlank
       def make_object(node, kind, fields)
         site = making_site(node)
         made = Kinds::Made.new(kind, fields, made_here: true, sites: [site].freeze)
+        return place_in_room!(node, made) if @builder.room_class?(kind)
         return room_slot!(node, made) if @builder.changing_site?(site)
 
         fields.each_value { |held| unused_until_asked(held) }
@@ -151,10 +173,8 @@ module VBlank
       # site's room: a variable for each field, holding what it was made with. Refused where the
       # slot would be one for every round of a loop the game runs.
       def room_slot!(node, made)
-        if repeating?
-          refuse_not_built!(node, "#{Kinds::Variable.kind_words(made.kind).sub(/\Aa/, 'A')} changed after it is made, " \
-                                  "made in a loop the game runs,")
-        end
+        # Every round would be the same slot: the class needs a room of many.
+        raise NeedsRoom.new(made.kind, @builder) if repeating?
 
         variables = made.fields.to_h do |name, held|
           [name, Kinds::Variable.made(@builder, Kinds::MadeVariable.field_label(:made, name), settled(held, node), place(node))]
@@ -163,10 +183,25 @@ module VBlank
         made
       end
 
+      # +made+, a new object of a class whose objects live in a room of many slots (ObjectRoom),
+      # given a slot no object holds: each field written into the room's list at its number, which
+      # the game works out as it plays.
+      def place_in_room!(node, made)
+        fields = made.fields.transform_values { |held| settled(held, node) }
+        room = @builder.object_room_for(made.kind, fields, place(node))
+        room.refuse_other_fields!(place(node)) unless room.fits?(fields)
+        slot = room.take_slot!(place(node))
+        fields.each { |name, value| room.write(name, slot, value, place(node)) }
+        made.put_in_room!(room, slot)
+        made
+      end
+
       # +made+, its `initialize` walked, kept in variables where its site's objects change after
       # they are made.
       def finish_made_object(node, made)
         made.built!
+        return place_in_room!(node, made) if @builder.room_class?(made.kind)
+
         @builder.changing_site?(made.sites.first) ? room_slot!(node, made) : taken(made)
       end
 
@@ -323,10 +358,51 @@ module VBlank
       # slot of a room, which is one object wherever it is held, and never one kept by value; two
       # objects kept by value may be copies of one.
       def same_object_or_refuse!(node, made, name, other)
+        return same_slot?(node, made, other) if made.in_room? || (made?(other) && other.in_room?)
         return made.equal?(other) if made.placed? && (!made?(other) || other.placed?)
         return false if made?(other) && (made.placed? || other.placed?)
+        # Objects in a room are one object under every name, so the question has Ruby's answer there.
+        raise NeedsRoom.new(made.kind, @builder) if made.kind.name && !@builder.room_class?(made.kind)
 
         refuse_identity!(node, made, name)
+      end
+
+      # Are +made+ and +other+, one of them in a room of many slots, one object: the same room's,
+      # in one slot? A test the game makes.
+      def same_slot?(node, made, other)
+        made = slot_of_setup_object(made, node) if room_object?(made)
+        other = slot_of_setup_object(other, node) if room_object?(other)
+        return false unless made?(made) && made?(other) && made.in_room? && other.in_room? && made.room.equal?(other.room)
+
+        apply(node, made.slot_number, :==, [other.slot_number], {})
+      end
+
+      # Is +value+ an object setup made whose class lives in a room of many slots in this build?
+      # Every name for it reaches its slot (#slot_of_setup_object), where the game keeps its fields.
+      def room_object?(value) = Kinds::MadeVariable.keepable?(value) && @builder.room_class?(value.class)
+
+      # +object+, one setup made whose class lives in a room (#room_object?), met through a name the
+      # game never changes, as the object of its slot: the one it holds from power-on, the same for
+      # every name, and held for the whole game (ObjectRoom#held_start_slot).
+      def slot_of_setup_object(object, node)
+        room = @builder.object_room_holding(object, place(node))
+        Kinds::Made.in_room(room, room.held_start_slot(object, place(node)))
+      end
+
+      # `object.equal?(other)` on +object+, a part setup made whose `equal?` is Ruby's own: known,
+      # since a name per-frame code does not change holds the same object on every pass, or a
+      # test of two slots where +other+ is an object of a room.
+      def setup_object_identity(node, object, other)
+        return same_slot?(node, other, object) if made?(other) || room_object?(object)
+        return false if played?(other)
+
+        object.equal?(other)
+      end
+
+      # Is `name` on +receiver+ given +arguments+ Ruby's own `equal?` of a part setup made?
+      def setup_object_identity?(receiver, name, arguments, keywords)
+        name == :equal? && arguments.size == 1 && keywords.empty? && Kinds::MadeVariable.keepable?(receiver) &&
+          method_of(receiver, :equal?)&.owner.equal?(BasicObject)
       end
 
       def refuse_identity!(node, made, name)
@@ -368,7 +444,7 @@ module VBlank
       # The slot of a room (Kinds::Made#roomed?) +value+ is or holds in a field at any depth, or nil.
       def roomed_in(value)
         return nil unless made?(value)
-        return value if value.roomed?
+        return value if value.roomed? || value.in_room?
         return nil if value.placed?
 
         value.fields.each_key.lazy.filter_map { |name| roomed_in(value.value_of(name)) }.first
@@ -397,12 +473,18 @@ module VBlank
       def write_made_field(node, made, name, given)
         if made.placed?
           variable = made.fields[name] or refuse_new_field!(node, made, name)
-          return assigned(variable.write(given, place(node)), given)
+          answer = assigned(variable.write(given, place(node)), given)
+          # A field in a room is read from its list, a number worked out that the line's answer
+          # may leave unused, as an assignment's answer often is.
+          unused_until_asked(answer.is_a?(Kinds::State) ? answer.handle : answer) if made.in_room?
+          return answer
         end
         unless made.building?
           # Every site the object may be from: which one it is, only the game knows.
           unchanged = made.sites.reject { |site| @builder.changing_site?(site) }
           raise ChangedAfterMade.new(unchanged, @builder) unless unchanged.empty?
+          # An object setup made, which a place keeps by value: its class needs a room.
+          raise NeedsRoom.new(made.kind, @builder) if made.sites.empty? && !@builder.room_class?(made.kind)
 
           refuse_not_built!(node, "A change to a field of #{Kinds::Variable.kind_words(made.kind)} made as the game plays, after it is made,")
         end
