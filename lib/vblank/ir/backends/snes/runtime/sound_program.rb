@@ -374,8 +374,15 @@ module VBlank
             # recording runs out. A rest gives the part's place back, and a song stopped or switched
             # gives every place back, each keyed off; a recording that runs out stops by itself, its
             # last block marked so (fullsnes, "SNES APU DSP BRR Samples"), and its place is counted free
-            # at the start of the song's frame, as the interpreter's mix frees it before its player wakes
+            # at the start of the lanes' frame, as the interpreter's mix frees it before its player wakes
             # (Reference#advance_frame).
+            #
+            # The lanes play their frame with the voices' work, right after the voices are written,
+            # each lane in turn, so a recorded note keys as soon as the places allow and waits on no
+            # effect or other part. Only the lanes take the places (a sound effect plays no recording
+            # on the program), so their order among the song's other parts and the effects changes
+            # nothing they hear. Each lane keeps its log entry, and the walk logs it where the song's
+            # walk order puts the lane, so the log keeps the interpreter's order.
             #
             # A reader holds which recordings sound at each moment to the interpreter's mix, so at the end
             # of every wake the places' PLACES_HELD are copied into a ring, PLACES_KEPT wakes of
@@ -1139,6 +1146,8 @@ module VBlank
             # - count_places_off: each place's frames counted off, and one whose recording has run out
             #   given back (Reference::Mixer#mix_voice);
             # - keep_place_recordings: the places' recordings copied into the ring for this wake (PLACES_KEPT_AT);
+            # - lanes_frame: the places counted off and every lane's frame, with the voices' work;
+            # - lane_log_kept and lane_logged: a lane's log entry kept for the walk, and logged there;
             # - lane_part: A a lane, its frame (#emit_part's, the lane's state copied into EFFECT_WORK
             #   for it and back after);
             # - lane_note and lane_rest: a lane's note, ROW its row, and its rest, X its place in
@@ -1208,6 +1217,60 @@ module VBlank
                 inc :x
                 cmp :x, imm(places)
                 bne "count_places_off_place"
+                ret
+
+                # The lanes' frame, played with the voices' work so each note keys as soon as it can: the
+                # places counted off, as the mix frees them before the player wakes, a held song's
+                # too; then, where the song plays and is not held, each lane's frame in lane order,
+                # the order the walk takes them in, as only the lanes take the places. Each keeps its
+                # log entry for the walk (lane_log_kept), which logs it where the song's walk order
+                # puts the lane among the voice parts and the effects (lane_logged).
+                label "lanes_frame"
+                SoundProgram.emit_phase_mark(self, :lanes_counting)
+                call "count_places_off"
+                SoundProgram.emit_phase_mark(self, :lanes_counted)
+                mov :a, direct(PLAYING)
+                beq "lanes_frame_done"
+                mov :a, direct(HELD)
+                bne "lanes_frame_done"
+                lanes.most.times do |lane|
+                  SoundProgram.emit_phase_mark(self, :lane_walking)
+                  mov :a, imm(lane)
+                  call "lane_part"
+                end
+                SoundProgram.emit_phase_mark(self, :lane_walked)
+                label "lanes_frame_done"
+                ret
+
+                # lane_log_kept, A a lane's log entry, Y its row and LOG_LEVEL its level: kept for the
+                # walk, by the lane (lane_now). LOG_WHAT and LOG_ROW are player_log's own, free here.
+                label "lane_log_kept"
+                mov direct(LOG_WHAT), :a
+                mov direct(LOG_ROW), :y
+                mov :y, abs("lane_now")
+                mov :a, direct(LOG_WHAT)
+                mov abs_y("lane_log_what"), :a
+                mov :a, direct(LOG_ROW)
+                mov abs_y("lane_log_row"), :a
+                mov :a, direct(LOG_LEVEL)
+                mov abs_y("lane_log_level"), :a
+                ret
+
+                # lane_logged, A a lane, in the walk: the entry its frame kept logged, and forgotten.
+                label "lane_logged"
+                mov :y, :a
+                mov :a, abs_y("lane_log_what")
+                beq "lane_logged_none"
+                push :a
+                mov :a, abs_y("lane_log_level")
+                mov direct(LOG_LEVEL), :a
+                mov :a, imm(0)
+                mov abs_y("lane_log_what"), :a
+                mov :a, abs_y("lane_log_row")
+                mov :y, :a
+                pop :a
+                jmp "player_log" # it returns from there
+                label "lane_logged_none"
                 ret
 
                 label "keep_place_recordings"
@@ -1350,7 +1413,7 @@ module VBlank
                 mov :a, abs("lane_now")
                 or_ :a, imm(LANE_LOGGED | RESTED)
                 mov :y, imm(0)
-                jmp "player_log" # it returns from there
+                jmp "lane_log_kept" # it returns from there
 
                 label "lane_note"
                 call "lane_own_place" # the part's own place, still sounding its note: taken over
@@ -1433,7 +1496,7 @@ module VBlank
                 or_ :a, imm(LANE_LOGGED)
                 or_ :a, abs("lane_now")
                 mov :y, direct(ROW)
-                jmp "player_log" # it returns from there
+                jmp "lane_log_kept" # it returns from there
               end
               raise ArgumentError, "more places than the program keeps" if places > MOST_PLACES
               raise ArgumentError, "no song" if songs.zero?
@@ -1471,6 +1534,7 @@ module VBlank
 
               columns["player_walk_orders"] = lanes.orders.flatten
               columns["player_walk_starts"] = starts.first(lanes.orders.size)
+              %w[lane_log_what lane_log_row lane_log_level].each { |table| columns[table] = [0] * lanes.most }
               columns["place_frames_low"] = [0] * places
               columns["place_frames_high"] = [0] * places
               columns["place_voice_registers"] = lanes.voices.map { |voice| voice << 4 }
@@ -1510,6 +1574,7 @@ module VBlank
                 SoundProgram.emit_phase_mark(self, :voices_planning)
                 call "voice_writes_planned"
                 label "frame_walk_written"
+                call "lanes_frame" if lanes
                 if count.zero? # a game with no effects: the song's frame alone
                   call "song_frame"
                   SoundProgram.emit_phase_mark(self, :walked)
@@ -1748,11 +1813,6 @@ module VBlank
             def emit_song_frame(spc, levels, done, lanes: false)
               full = IR::Tunes::FULL_LEVEL
               spc.instance_eval do
-                if lanes
-                  SoundProgram.emit_phase_mark(self, :lanes_counting)
-                  call "count_places_off"
-                  SoundProgram.emit_phase_mark(self, :lanes_counted)
-                end
                 if levels # a new level reaches the notes held, a held song's too (Reference::Player#apply_music_volume)
                   mov :a, direct(ASKED_LEVEL)
                   eor :a, imm(full)
@@ -1803,9 +1863,7 @@ module VBlank
                   bra "frame_walk_entry"
                   label "frame_walk_lane"
                   and_ :a, imm(CompactSongs::WALK_LANE - 1)
-                  SoundProgram.emit_phase_mark(self, :lane_walking) # A is kept: a mark writes the DSP's registers alone
-                  call "lane_part"
-                  SoundProgram.emit_phase_mark(self, :lane_walked)
+                  call "lane_logged" # its frame was played with the voices' work (lanes_frame)
                   bra "frame_walk_entry"
                   next
                 end

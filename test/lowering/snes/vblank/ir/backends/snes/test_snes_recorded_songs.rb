@@ -23,8 +23,9 @@ class TestSNESRecordedSongs < Minitest::Test
   # the first free. The bells rest on the first frame, so the organ takes the first place.
   #
   # With +effects+ (a Score each, by name), the effect +:high+ is asked every seventh pass from the
-  # second, so it is cut off and asked again, and +:low+ every fifth from the first.
-  private def recorded_band(effects: nil)
+  # second, so it is cut off and asked again, and +:low+ every fifth from the first; and the first
+  # song has its pad where +pad+.
+  private def recorded_band(effects: nil, pad: true)
     VBlank.game("RECORDED", consoles: %i[gba snes]) do
       enable_sound
       sfx = sound_effects :sfx, effects if effects
@@ -44,10 +45,12 @@ class TestSNESRecordedSongs < Minitest::Test
           note :C5, :quarter
           rest :half
         end
-        voice(:pad, plays: :organ) do
-          note :C3, :half
-          rest :quarter
-          note :G3, :quarter
+        if pad
+          voice(:pad, plays: :organ) do
+            note :C3, :half
+            rest :quarter
+            note :G3, :quarter
+          end
         end
       end
       song :other do
@@ -119,9 +122,8 @@ class TestSNESRecordedSongs < Minitest::Test
   # its recorded notes and a switch, the first cut off and asked again: the effects take the square
   # and noise voices by rank (Reference::Player#claim_channel), and the songs' recorded parts keep
   # theirs, which no effect plays on, so the log, the DSP's registers and the recordings sounding
-  # are the interpreter's at every pass. Played on the program whatever the bound says: the effects
-  # are walked before the song's frame, so its recorded notes key later than the budget
-  # (EffectWakeCost, "Recorded parts").
+  # are the interpreter's at every pass. Played on the program whatever the bound says: two lanes
+  # beside the effects' voices key later than the budget (EffectWakeCost, "Recorded parts").
   def test_recorded_parts_beside_sound_effects_agree_with_the_interpreter
     program = recorded_band(effects: band_effects).program(console: :snes)
     run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 130) }
@@ -129,6 +131,17 @@ class TestSNESRecordedSongs < Minitest::Test
     assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
     assert_operator run.audio.count { |entry| entry.first == :note && entry[1] == :tune }, :>=, 10
     assert_operator run.audio.count { |entry| entry.first == :voice && entry[2].to_s.start_with?("sfx.") }, :>=, 3
+  end
+
+  # The band with one lane to a song (its pad left out) beside the same effects is admitted: the
+  # lanes play their frame with the voices' work, so the effects walked before the song's frame
+  # delay none of its recorded notes, and the checked run agrees.
+  def test_one_lane_beside_sound_effects_is_on_the_sound_program
+    program = recorded_band(effects: band_effects, pad: false).program(console: :snes)
+
+    assert SNES::Lowering::Sound.sound_program?(program), "within the bound"
+    run = SNES::CheckedRun.new.run(program, frames: 130)
+    assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS)
   end
 
   # A sound effect with a recorded part keeps a game with recorded parts on the console's player,

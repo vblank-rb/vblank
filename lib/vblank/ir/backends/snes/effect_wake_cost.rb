@@ -145,23 +145,26 @@ module VBlank
 
           # ### Recorded parts
           #
-          # A song's recorded part (SoundProgram, "Recorded parts") keys its note in the song's frame,
-          # in the walk, so its key-on waits on the switch's log entries and on the song's frame up to
-          # it: the effects that outrank the song, walked first, the places counted off, and every part
-          # before it. The key-on's sum takes that as a part of its own after the voices written, with
-          # the switch's log entries, those effects at their walk's dearest, and each part at the
-          # dearer of a part's frame and a lane's. The wake's sum counts the same in the walk, the places let
-          # go of and each lane's opening copied at a switch, and the places kept for a reader at its
-          # end. A lane's frame is at its dearest a note after its way back and its volume, on a row
-          # past CompactSongs::ROW_LIMIT, with a long wait after it, finding the last place free.
+          # A song's recorded parts (SoundProgram, "Recorded parts") play their frame with the voices'
+          # work, after the voices written (and a switch's log entries), so a lane's note keys after
+          # the places counted off and the lanes before it, never the song's other parts or the
+          # effects. The key-on's sum takes that as a part of its own. The walk logs each lane's
+          # entry where the song's walk order puts it. The wake's sum counts the lanes' frame and
+          # those entries in the walk, the places let go of and each lane's opening copied at a
+          # switch, and the places kept for a reader at its end. A lane's frame is at its dearest a
+          # note after its way back and its volume, on a row past CompactSongs::ROW_LIMIT, with a long
+          # wait after it, finding the last place free; the lanes' frame takes every lane the most a
+          # song has, each at its dearest.
+          LANES_FRAME = 33           # The lanes' frame called from the voices written, the song looked at playing and not held, and its way back
           LANES_COUNT = 13           # The places' frames counted off, begun and ended
           LANE_COUNT = 76            # ...each place, its frames counted off, and given back where its recording has run out
           LANE_VOICE_PART = 770      # Each voice part of such a song, from its entry in the walk order to the next, as SONG_PART at its dearest
-          LANE_PART = 1_208          # Each lane's frame at its dearest, from its entry in the walk order to the next, each place aside
+          LANE_ENTRY = 196           # ...and each lane's, its frame's log entry logged
+          LANE_PART = 1_112          # Each lane's frame at its dearest, from its turn in the lanes' frame to the next, each place aside
           LANE_PLACE = 44            # ...each place looked through for the part's own and for a free one
-          LANE_OPENING = 934         # ...or at a switch, its event as the song starts (its way back and volume read already)
-          LANE_KEYED = 788           # ...and from its entry to its note's key-on, at its dearest
-          LANE_OPENING_KEYED = 513   # ...or at a switch
+          LANE_OPENING = 837         # ...or at a switch, its event as the song starts (its way back and volume read already)
+          LANE_KEYED = 765           # ...and from its turn to its note's key-on, at its dearest
+          LANE_OPENING_KEYED = 490   # ...or at a switch
           LANES_LET_GO = 33          # A song switched to: the places let go of, begun and ended
           LANE_LET_GO = 41           # ...each place, held, let go of and keyed off
           LANES_OPENED = 23          # ...and the song's lanes copied in and its walk order found
@@ -248,11 +251,9 @@ module VBlank
             free_decides = free_word_decide_cycles(numbered, effect_songs)
             if places.positive?
               # The latest lane's key-on, at a wake that switches songs (its log entries first, each
-              # lane at its opening) or at any other (no switch, each lane at its dearest), after the
-              # effects walked before the song's frame.
-              ahead = effects_ahead_cycles(plan, effect_songs, tune_places, free_decides, steps, each_heard)
-              switched = voices_keyed + SWITCH_LOGGED + ahead + lanes_key_on_cycles(tunes, song_part, places, LANE_OPENING, LANE_OPENING_KEYED)
-              walked = voices_keyed - @key_on_parts[2] + ahead + lanes_key_on_cycles(tunes, song_part, places, LANE_PART, LANE_KEYED)
+              # lane at its opening) or at any other (no switch, each lane at its dearest).
+              switched = voices_keyed + SWITCH_LOGGED + lanes_key_on_cycles(places, LANE_OPENING, LANE_OPENING_KEYED)
+              walked = voices_keyed - @key_on_parts[2] + lanes_key_on_cycles(places, LANE_PART, LANE_KEYED)
               @key_on_parts << [switched, walked].max - voices_keyed
             end
             walk = walk_cycles(plan.effects.zip(effect_songs), effect_voices, free_decides, steps: steps) + song_frame + (heard * each_heard)
@@ -262,19 +263,6 @@ module VBlank
             @wake_parts = [voices_keyed - free_decides.values.sum, song_parts.zero? ? 0 : SWITCH_LOGGED, walk, stepped, read_ahead]
           end
 
-          # The walk of the effects that outrank a song's frame, so are walked before it (SoundProgram's
-          # emit_ranked_walk), at their dearest: those ranked above the lowest of the tunes' ranks
-          # (+tune_places+), the first in rank order, each note or rest they hear at +each_heard+ more.
-          def effects_ahead_cycles(plan, effect_songs, tune_places, free_decides, steps, each_heard)
-            lowest = tune_places.min or return 0
-            ahead = plan.effects.zip(effect_songs).take_while { |effect, _| effect.place > lowest }
-            return 0 if ahead.empty?
-
-            songs = ahead.map(&:last)
-            voices = voices_played(songs)
-            walk_cycles(ahead, voices, free_decides, steps: steps) + ((voices + resting(songs).size) * each_heard)
-          end
-
           # What a switch to a song adds in a game with recorded parts (### Recorded parts): every one
           # of +places+ let go of, and as many lanes copied in, the most a song has.
           def lane_switch_cycles(places)
@@ -282,27 +270,22 @@ module VBlank
           end
 
           # The song's frame in a game with recorded parts (### Recorded parts), of the dearest of
-          # +tunes+: the places counted off, each voice part at +song_part+, and each lane at +lane+
-          # (LANE_PART, or LANE_OPENING at a switch) and its look through the +places+.
+          # +tunes+, and the lanes' frame: the places counted off and every lane of the most a song
+          # has (+places+) at +lane+ (LANE_PART) and its look through the places; and in the walk,
+          # each voice part at +song_part+ and each lane's entry.
           def lanes_frame_cycles(tunes, song_part, places, lane)
             parts = tunes.map do |song|
               lanes = IR::Tunes.recorded_parts(song)
-              ((song.voices.size - lanes) * song_part) + (lanes * (lane + (places * LANE_PLACE)))
+              ((song.voices.size - lanes) * song_part) + (lanes * LANE_ENTRY)
             end
-            SONG + LANES_COUNT + (places * LANE_COUNT) + parts.max
+            SONG + parts.max + lanes_key_on_cycles(places, lane, lane)
           end
 
-          # The song's frame of the dearest of +tunes+ to its last lane's key-on: the places counted off,
-          # each part before that lane whole (#lanes_frame_cycles, a lane at +lane+), and the lane to its
-          # note's key-on (+keyed+); the parts after it key no recording.
-          def lanes_key_on_cycles(tunes, song_part, places, lane, keyed)
-            parts = tunes.map do |song|
-              kinds = song.voices.map { |part| IR::Tunes.part_kind(part) }
-              last = kinds.rindex(:recorded) or next 0
-              lanes = kinds.first(last).count(:recorded)
-              ((last - lanes) * song_part) + (lanes * (lane + (places * LANE_PLACE))) + keyed + (places * LANE_PLACE)
-            end
-            SONG + LANES_COUNT + (places * LANE_COUNT) + parts.max
+          # The lanes' frame to its last lane's key-on: the places counted off, each lane of the
+          # +places+ before the last whole (a lane at +lane+), and the last to its note's key-on
+          # (+keyed+), each looking through the places.
+          def lanes_key_on_cycles(places, lane, keyed)
+            LANES_FRAME + LANES_COUNT + (places * LANE_COUNT) + ((places - 1) * (lane + (places * LANE_PLACE))) + keyed + (places * LANE_PLACE)
           end
 
           # The dearest wake's cycles, in the order the wake comes to them: the key-on's (to every
