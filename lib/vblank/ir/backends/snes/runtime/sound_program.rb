@@ -1146,8 +1146,8 @@ module VBlank
             # - count_places_off: each place's frames counted off, and one whose recording has run out
             #   given back (Reference::Mixer#mix_voice);
             # - keep_place_recordings: the places' recordings copied into the ring for this wake (PLACES_KEPT_AT);
-            # - lanes_frame: the places counted off and every lane's frame, with the voices' work;
-            # - lane_log_kept and lane_logged: a lane's log entry kept for the walk, and logged there;
+            # - play_lanes: the places counted off and every lane's frame, with the voices' work;
+            # - keep_lane_log and write_lane_log: a lane's log entry kept for the walk, and logged there;
             # - lane_part: A a lane, its frame (#emit_part's, the lane's state copied into EFFECT_WORK
             #   for it and back after);
             # - lane_note and lane_rest: a lane's note, ROW its row, and its rest, X its place in
@@ -1223,28 +1223,28 @@ module VBlank
                 # places counted off, as the mix frees them before the player wakes, a held song's
                 # too; then, where the song plays and is not held, each lane's frame in lane order,
                 # the order the walk takes them in, as only the lanes take the places. Each keeps its
-                # log entry for the walk (lane_log_kept), which logs it where the song's walk order
-                # puts the lane among the voice parts and the effects (lane_logged).
-                label "lanes_frame"
+                # log entry for the walk (keep_lane_log), which logs it where the song's walk order
+                # puts the lane among the voice parts and the effects (write_lane_log).
+                label "play_lanes"
                 SoundProgram.emit_phase_mark(self, :lanes_counting)
                 call "count_places_off"
                 SoundProgram.emit_phase_mark(self, :lanes_counted)
                 mov :a, direct(PLAYING)
-                beq "lanes_frame_done"
+                beq "play_lanes_done"
                 mov :a, direct(HELD)
-                bne "lanes_frame_done"
+                bne "play_lanes_done"
                 lanes.most.times do |lane|
                   SoundProgram.emit_phase_mark(self, :lane_walking)
                   mov :a, imm(lane)
                   call "lane_part"
                 end
                 SoundProgram.emit_phase_mark(self, :lane_walked)
-                label "lanes_frame_done"
+                label "play_lanes_done"
                 ret
 
-                # lane_log_kept, A a lane's log entry, Y its row and LOG_LEVEL its level: kept for the
+                # keep_lane_log, A a lane's log entry, Y its row and LOG_LEVEL its level: kept for the
                 # walk, by the lane (lane_now). LOG_WHAT and LOG_ROW are player_log's own, free here.
-                label "lane_log_kept"
+                label "keep_lane_log"
                 mov direct(LOG_WHAT), :a
                 mov direct(LOG_ROW), :y
                 mov :y, abs("lane_now")
@@ -1256,11 +1256,11 @@ module VBlank
                 mov abs_y("lane_log_level"), :a
                 ret
 
-                # lane_logged, A a lane, in the walk: the entry its frame kept logged, and forgotten.
-                label "lane_logged"
+                # write_lane_log, A a lane, in the walk: the entry its frame kept logged, and forgotten.
+                label "write_lane_log"
                 mov :y, :a
                 mov :a, abs_y("lane_log_what")
-                beq "lane_logged_none"
+                beq "write_lane_log_none"
                 push :a
                 mov :a, abs_y("lane_log_level")
                 mov direct(LOG_LEVEL), :a
@@ -1270,7 +1270,7 @@ module VBlank
                 mov :y, :a
                 pop :a
                 jmp "player_log" # it returns from there
-                label "lane_logged_none"
+                label "write_lane_log_none"
                 ret
 
                 label "keep_place_recordings"
@@ -1413,7 +1413,7 @@ module VBlank
                 mov :a, abs("lane_now")
                 or_ :a, imm(LANE_LOGGED | RESTED)
                 mov :y, imm(0)
-                jmp "lane_log_kept" # it returns from there
+                jmp "keep_lane_log" # it returns from there
 
                 label "lane_note"
                 call "lane_own_place" # the part's own place, still sounding its note: taken over
@@ -1496,7 +1496,7 @@ module VBlank
                 or_ :a, imm(LANE_LOGGED)
                 or_ :a, abs("lane_now")
                 mov :y, direct(ROW)
-                jmp "lane_log_kept" # it returns from there
+                jmp "keep_lane_log" # it returns from there
               end
               raise ArgumentError, "more places than the program keeps" if places > MOST_PLACES
               raise ArgumentError, "no song" if songs.zero?
@@ -1528,8 +1528,9 @@ module VBlank
               # songs than that is built again on the console's own player (SNES#settings_after).
               if starts.last > 0x100
                 raise Sound::TooBig, "This game's songs do not fit in the Super Nintendo's sound program. " \
-                                     "It has room for 256 parts in all its songs, and the songs have #{starts.last - lanes.orders.size}. " \
-                                     "To fix this, use fewer songs."
+                                     "The program has room for 256 bytes of part lists. Each part of a song uses one byte, and " \
+                                     "each song uses one byte more. These songs use #{starts.last} bytes. " \
+                                     "To fix this, use fewer songs or fewer parts."
               end
 
               columns["player_walk_orders"] = lanes.orders.flatten
@@ -1574,7 +1575,7 @@ module VBlank
                 SoundProgram.emit_phase_mark(self, :voices_planning)
                 call "voice_writes_planned"
                 label "frame_walk_written"
-                call "lanes_frame" if lanes
+                call "play_lanes" if lanes
                 if count.zero? # a game with no effects: the song's frame alone
                   call "song_frame"
                   SoundProgram.emit_phase_mark(self, :walked)
@@ -1806,10 +1807,11 @@ module VBlank
             # changed hands (HELD_ORDER), as Reference::Player#apply_music_volume walks them, and the
             # parts play at the song's rank.
             #
-            # With +lanes+, the places that run out are counted free first, as the interpreter's mix
-            # frees them before its player wakes, a held song's too; and the parts are walked in the
-            # song's own walk order (CompactSongs#walk_orders), each lane among the voice parts where
-            # the song wrote it, as Reference::Player#play_song_frame walks them.
+            # With +lanes+, the parts are walked in the song's own walk order (CompactSongs#walk_orders),
+            # each lane among the voice parts where the song wrote it, as
+            # Reference::Player#play_song_frame walks them. A lane's entry there only logs what its
+            # frame kept: that frame was played with the voices' work (play_lanes), which counts the
+            # places free too.
             def emit_song_frame(spc, levels, done, lanes: false)
               full = IR::Tunes::FULL_LEVEL
               spc.instance_eval do
@@ -1863,7 +1865,7 @@ module VBlank
                   bra "frame_walk_entry"
                   label "frame_walk_lane"
                   and_ :a, imm(CompactSongs::WALK_LANE - 1)
-                  call "lane_logged" # its frame was played with the voices' work (lanes_frame)
+                  call "write_lane_log" # its frame was played with the voices' work (play_lanes)
                   bra "frame_walk_entry"
                   next
                 end
