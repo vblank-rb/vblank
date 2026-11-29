@@ -22,19 +22,22 @@ module VBlank
         #
         # The wake is a sum, each part at its dearest: the key-on's (the mark and every word of asks
         # decided, the voices worked out and written), each effect walked at the dearest of its
-        # frames (its start, any later step, or its end, and for an effect of a group its end and
-        # its start together, cut off and asked again), and the song's frame. A game can ask its
-        # effects in any order on any pass, so in some wake each can be at its dearest at once; the
-        # sum takes them all there. Facts of the walk (Reference::Player#blank_wake,
-        # #claim_channel) keep it from counting what cannot happen together, and each holds whatever
-        # was asked: each voice keys at most one note a wake, the highest ranked that takes it, so a
-        # note heard is counted once a voice (HEARD), and once more for each effect with a rest,
-        # which gives its voice back; each voice is let go of at most once a wake, by its holder
-        # (RELEASE); only a step the voices' work looked at has its events played, so only those
-        # pay for their events (EVENT); a group sounds one effect at a time, so a wake cuts one of
-        # it off and starts one in its place at most; and only an effect with a step after its
-        # first plays one later (STEP). The key-on's sum takes the
-        # same care, and says how in "What the voices' work can cost", below.
+        # frames (its start, any later step, its frames counted down and marked due, or its end,
+        # and for an effect of a group its end and its start together, cut off and asked again),
+        # and the song's frame. A game can ask its effects in any order on any pass, so in some wake
+        # each can be at its dearest at once; the sum takes them all there. Facts of the walk
+        # (Reference::Player#blank_wake, #claim_channel) keep it from counting what cannot happen
+        # together, and each holds whatever was asked: an effect of no group starts only where its
+        # word of asks was decided at the mark, so the two are counted together ("The asks and the
+        # walk together", below); each voice keys at most one note a wake, the highest ranked that
+        # takes it, so an effect's note heard is counted once a voice effects play on (HEARD), and
+        # once more for each effect with a rest, which gives its voice back, while a voice only the
+        # song plays on is heard by its part (SONG_PART); each voice is let go of at most once a
+        # wake, by its holder, an effect (RELEASE); only a step the voices' work looked at has its
+        # events played, so only those pay for their events (EVENT); a group sounds one effect at a
+        # time, so a wake cuts one of it off and starts one in its place at most; and only an effect
+        # with a step after its first plays one later (STEP). The key-on's sum takes the same care,
+        # and says how in "What the voices' work can cost", below.
         #
         # ### A song switched to, and the music volume
         #
@@ -65,26 +68,33 @@ module VBlank
           CYCLES_A_SAMPLE = 32    # The SPC700's cycles a sample of the DSP's (1.024 MHz over 32,000 samples a second)
 
           # The walk, after the key-on's work (below).
-          WALK = 70              # Each effect walked by in the wake, its frames counted off
-          START = 220            # An effect's start: its state and its log entry, a first step the voices' work did not look at passed over
-          START_DUE = 370        # ...or, where its next step or its end is on its second frame, that marked due for the next wake
-          STEP = 370             # A later step of one, in an effect that has one
+          WALK = 66              # Each effect walked by in the wake, its frames counted off
+          WALK_ASKS = 14         # ...and in a game with effects of no group, more each while an ask of one is being reached
+          WALK_WORD = 23         # ...and each word's first then, its asks taken
+          START_FREE = 170       # An effect of no group started: its state and its log entry, a first step the voices' work did not look at passed over
+          START = 215            # ...or an effect of a group, its state looked at first
+          DUE = 140              # An effect's next step or its end marked due for the next wake, its frames counted down (or at a start or a step, at once)
+          DUE_HELD = 45          # ...and at its end, the voices it holds found, once a voice effects play on
+          STEP = 163             # A later step the voices' work did not look at, read past whole
           EVENT = 60             # Each event of a step the voices' work looked at, as one that loses its voice
-          HEARD = 580            # A note or rest heard, its voice taken and its log entry, once a voice
-          ENDED = 140            # An effect's end or cut, its voices aside
-          RELEASE = 200          # A voice let go of and logged, once a voice
-          SONG = 400             # The song's frame, its parts aside
-          SONG_PART = 600        # Each part of the song, its event heard
+          HEARD = 580            # An effect's note or rest heard, its voice taken and its log entry, once a voice effects play on
+          HEARD_STEPS = 565      # ...and in a game whose notes wobble, step their shapes or slide, each note heard, a song's too, its steps begun
+          ENDED = 160            # An effect's end or cut, its voices aside
+          RELEASE = 335          # A voice let go of and logged, once a voice effects play on, found among the four the walk has taken
+          RELEASE_STEPS = 28     # ...and in a game whose notes wobble, step their shapes or slide, its steps stopped
+          SONG = 55              # The song's frame, its parts aside
+          SONG_PART = 600        # Each part of the song, its event read and heard: its voice taken, its row and loudness, and its log entry
+          SONG_PART_LEVEL = 253  # ...and in a game that sets the music volume, its note at its level
           STEPS = 1_600          # The voices' wobbles and shapes stepped at the end of a wake, both squares and the wave turning
           SLIDE_STEP = 145       # ...and in a game whose notes slide, the slide's step: a pitch and a source written
           SWELL_STEP = 130       # ...and in a game that holds swelling notes under the music volume, the voices looked at for a swell
           SWELL_STEP_VOICE = 375 # ...each voice a song's note swells on: struck where the music volume stops it, logged, and counted
-          SWELL_START = 245      # Each note or rest heard in such a game (as HEARD counts them), its swell taken up or let go, and the chip's envelope put where the count starts
+          SWELL_START = 245      # Each note or rest heard in such a game, a song's or an effect's, its swell taken up or let go, and the chip's envelope put where the count starts
           SWELL_RISE = 60        # Each note or rest heard in a game whose square notes fade or swell or whose drum hits swell, its gain set rising where it swells
           CLAIM_ALONE = 11       # Each note or rest heard in a game at the music volume whose square notes change by themselves, its envelope looked at as it is claimed (three instructions, counted)
           SLIDE_START = 150      # Each note or rest heard in a game whose notes slide, its slide taken up or let go
           READ_AHEAD = 60        # The song's parts due at the next wake read at the end of this one (voices_songs)
-          READ_AHEAD_PART = 345  # ...each part, its commands read, at a wake where it turns back to its start: its way back and its event's volume
+          READ_AHEAD_PART = 350  # ...each part, its commands read, at a wake where it turns back to its start: its way back and its event's volume, and a noise part's fade
           READ_AHEAD_FADE = 37   # ...and in a game whose square notes fade or swell, or change by themselves at a music volume, each square part's envelope read too
 
           KEY_ON_CYCLES = 149 * CYCLES_A_SAMPLE # The design's budget: every key-on within 149 samples of its blank's first word
@@ -195,13 +205,17 @@ module VBlank
                                              [song_parts, levels, steps || swelling.positive?, slides, swelling.positive?], voices, effect_voices)
             @key_on_parts[-1] += fade_write_cycles(songs) if fades
             @key_on_parts[-1] += KEY_WRITE_DRUM_SWELL if drums_swell
-            heard = voices + resting(effect_songs).size # the notes heard, as HEARD counts them
+            heard = voices + resting(effect_songs).size # every note heard, a song's or an effect's
             each_heard = (swelling.positive? ? SWELL_START : 0) + (fades || drums_swell ? SWELL_RISE : 0) + (slides ? SLIDE_START : 0) +
-                         (alone ? CLAIM_ALONE : 0)
-            walk = walk_cycles(plan.effects.zip(effect_songs), voices, effect_voices) + SONG + (song_parts * SONG_PART) + (heard * each_heard)
+                         (alone ? CLAIM_ALONE : 0) + (steps ? HEARD_STEPS : 0)
+            song_frame = SONG + (song_parts * (SONG_PART + (levels ? SONG_PART_LEVEL : 0)))
+            # The words of asks of no group decided at the mark, which the walk's sum takes up where
+            # it counts their starts ("The asks and the walk together").
+            free_decides = free_word_decide_cycles(numbered, effect_songs)
+            walk = walk_cycles(plan.effects.zip(effect_songs), effect_voices, free_decides, steps: steps) + song_frame + (heard * each_heard)
             stepped = (steps ? STEPS : 0) + (slides ? SLIDE_STEP : 0) + (swelling.positive? ? SWELL_STEP + (swelling * SWELL_STEP_VOICE) : 0)
             read_ahead = READ_AHEAD + (song_parts * READ_AHEAD_PART) + (fades || alone ? square_parts(tunes) * READ_AHEAD_FADE : 0)
-            @wake_parts = [key_on, song_parts.zero? ? 0 : SWITCH_LOGGED, walk, stepped, read_ahead]
+            @wake_parts = [key_on - free_decides.values.sum, song_parts.zero? ? 0 : SWITCH_LOGGED, walk, stepped, read_ahead]
           end
 
           # The dearest wake's cycles, in the order the wake comes to them: the key-on's (to every
@@ -462,27 +476,95 @@ module VBlank
           # The most effects the voices' work looks at ("What the voices' work can cost").
           def looks_at_most(effect_songs, effect_voices) = [effect_songs.size, (2 * effect_voices) + resting(effect_songs).size].min
 
-          # The walk after the voices are written: every effect walked by at its dearest frame (its
-          # start, a later step where it has one, or its end); a group's at the dearest one of them
-          # can be at, as a group sounds one effect at a time: its pending one cut off and another
-          # started in its place (effect_frame finishes the one and starts the other), or a later
-          # step of the one sounding, every other effect of it walked by with nothing to do; the
-          # events of a step the voices' work looked at, as ones that lose their voices (the walk
-          # passes every other step's events whole, SoundProgram's effect_keyed); a note or rest
-          # heard once a voice, and once more for each effect with a rest, which gives its voice
-          # back; and a voice let go of once a voice. +effects+ are [EffectPlan::Effect, its song]
-          # pairs.
-          def walk_cycles(effects, voices, effect_voices)
+          # ### The asks and the walk together
+          #
+          # The walk after the voices are written takes every effect at the dearest it can be at
+          # this wake: started, at a later step, its frames counted down to its next step or its
+          # end (marked due), or at its end. An effect of no group starts only where it was asked at
+          # the mark, and its word of asks was then decided, which the key-on's sum counts (#key_on).
+          # So the wake's sum couples the two for each word of such effects (#free_word_cycles): one
+          # asked costs its word's deciding once and its start, one not asked its dearest other
+          # frame, and never both. A group's ask is decided even where it is refused, so a group is
+          # counted at its dearest either way, its deciding with the key-on.
+          #
+          # Besides: the events of a step the voices' work looked at, as ones that lose their
+          # voices (the walk passes every other step's events whole, SoundProgram's effect_keyed);
+          # an effect's note or rest heard once a voice effects play on, and once more for each
+          # effect with a rest, which gives its voice back (a voice only the song plays on is heard
+          # by its part, SONG_PART). A step the voices' work looked at plays its events through
+          # SoundProgram's effect_step, dearer than a step read past whole (STEP). That work is
+          # counted with HEARD, measured with it: the voices' work looks at a step only where a
+          # voice it can change is unsettled and not held above it, so the walk hears a note or a
+          # rest of every step looked at, and no more steps are looked at than notes are heard.
+          # And a voice let go of, and found held as its holder's end is
+          # marked due, once a voice effects play on, as only an effect lets one go (SoundProgram's
+          # effect_finish), its steps stopped where +steps+. +effects+ are [EffectPlan::Effect, its
+          # song] pairs in rank order, and +free_decides+ each word of effects of no group's
+          # deciding (#free_word_decide_cycles).
+          def walk_cycles(effects, effect_voices, free_decides, steps:)
             effect_songs = effects.map(&:last)
             stepped = effect_songs.map { |song| most_events(song) * EVENT }.max(looks_at_most(effect_songs, effect_voices)).sum
-            later = ->(song) { steps_of(song).any? { |step| !step.first } ? STEP : 0 }
-            start = ->(song) { due_after_start?(song) ? START_DUE : START }
-            free, grouped = effects.partition { |effect, _| effect.group.zero? }
-            walked = (effects.size * WALK) + free.sum { |_, song| [start.call(song), later.call(song), ENDED].max } +
-                     grouped.group_by { |effect, _| effect.group }.values.sum { |members| members.map { |_, song| [start.call(song) + ENDED, later.call(song)].max }.max }
-            walked + stepped +
-              ((voices + resting(effect_songs).size) * HEARD) + (voices * RELEASE)
+            numbered = effects.each_with_index
+            free, grouped = numbered.partition { |(effect, _), _| effect.group.zero? }
+            # Every effect, and more where an ask of no group can be being reached (SoundProgram's
+            # FREE_ASKS): each effect tests for its ask, and each word's first takes the word's asks.
+            asks = free.empty? ? 0 : (effects.size * WALK_ASKS) + (((effects.size + 7) / 8) * WALK_WORD)
+            walked = (effects.size * WALK) + asks +
+                     free.group_by { |_, number| number / 8 }.sum { |word, members| free_word_cycles(members.map { |(_, song), _| song }, free_decides.fetch(word)) } +
+                     grouped.group_by { |(effect, _), _| effect.group }.values
+                            .sum { |members| members.map { |(_, song), _| [START + due_start_cycles(song) + ENDED, later_cycles(song)].max }.max }
+            walked + stepped + ((effect_voices + resting(effect_songs).size) * HEARD) + (effect_voices * (RELEASE + (steps ? RELEASE_STEPS : 0) + DUE_HELD))
           end
+
+          # A word of effects of no group in the walk, +songs+ its effects', +decide+ its asks'
+          # deciding: none asked, each at its dearest other frame; or some asked, the word decided
+          # and each at the dearer of its start and its other frames, one at least started.
+          def free_word_cycles(songs, decide)
+            frames = songs.map { |song| [START_FREE + due_start_cycles(song), later_cycles(song)] }
+            dearest = frames.sum(&:max)
+            [frames.sum(&:last), decide + dearest - frames.map { |start, other| [start, other].max - start }.min].max
+          end
+
+          # Each word holding effects of no group, by number, to its deciding at the mark where one
+          # of them is asked: the word taken in (where no effect of a group shares it, whose ask the
+          # key-on's sum counts it for too), and the voices their first steps play on. +numbered+ is
+          # [EffectPlan::Effect, its number in rank order] pairs, +effect_songs+ their songs.
+          def free_word_decide_cycles(numbered, effect_songs)
+            numbered.group_by { |_, number| number / 8 }.filter_map do |word, members|
+              free = members.select { |effect, _| effect.group.zero? }
+              next if free.empty?
+
+              taken = free.size == members.size ? KEY_DECIDE_WORD : 0
+              mixed = first_voices_differ?(free.map { |_, number| effect_songs[number] }) ? KEY_FREE_WORD_MIXED : 0
+              [word, taken + KEY_FREE_WORD + mixed]
+            end.to_h
+          end
+
+          # What an effect of +song+ adds to its start where its next step or its end is on its
+          # second frame, so the start marks it due at once (DUE covers the marking).
+          def due_start_cycles(song) = due_after_start?(song) ? DUE : 0
+
+          # The dearest an effect of +song+ can be at a wake it was not asked: a later step (and
+          # marked due at once where the step after is on the next frame), its frames counted down
+          # to its next step or its end (marked due), or its end.
+          def later_cycles(song)
+            later = steps_of(song).any? { |step| !step.first } ? STEP + (later_step_due?(song) ? DUE : 0) : 0
+            [later, counts_down?(song) ? DUE : 0, ENDED].max
+          end
+
+          # The frame of each of +song+'s steps, its first and each later, with the frame of what
+          # comes after it, the next step or its end (CompactSongs#effect_script).
+          def step_frames(song)
+            frames = ([0] + song.voices.flat_map { |part| part.events.map(&:first) }.select { |frame| frame < song.total_frames }).uniq.sort
+            frames.zip(frames.drop(1) + [[song.total_frames, 1].max])
+          end
+
+          # Whether a later step of +song+ has its next step or its end on the frame after it.
+          def later_step_due?(song) = step_frames(song).drop(1).any? { |frame, after| after - frame <= 1 }
+
+          # Whether an effect of +song+ has frames to count down after a step, before its next or its
+          # end, which mark it due as they run out.
+          def counts_down?(song) = step_frames(song).any? { |frame, after| after - frame > 1 }
         end
       end
     end

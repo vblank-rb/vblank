@@ -1116,32 +1116,21 @@ module VBlank
                 label "frame_effect_free_bit"
                 lsr direct(FREE_NOW)
                 bcc "frame_effect_state"
-                mov :a, abs_y("effect_states") # asked: walked, its marks read as below
-                or_ :a, imm(STATE_ASKED)
-                mov abs_y("effect_states"), :a
-                mov :a, imm(0)
+                mov :a, imm(0) # asked: its marks read as below
                 mov abs_y("effect_open_voices"), :a
-                # Of no group, it is never cut off, so it starts (effect_start) with nothing more
-                # looked at, after the song's frame where it does not outrank the tune.
-                mov :a, direct(SONG_DONE)
-                bne "frame_effect_free_now"
-                mov :a, abs_y("player_effect_places")
-                cmp :a, direct(TUNE_PLACE)
-                beq "frame_effect_free_song"
-                bcs "frame_effect_free_now"
-                label "frame_effect_free_song"
-                call "song_frame"
-                mov direct(SONG_DONE), imm(1)
-                mov :y, direct(EFFECT)
-                label "frame_effect_free_now"
+                # Of no group, it is never cut off, so it starts (effect_start, which sets its state)
+                # with nothing more looked at, after the song's frame where it does not outrank the
+                # tune.
+                SoundProgram.emit_song_frame_first(self, "frame_free_song")
                 call "effect_start"
                 bra "frame_effect_idle"
                 label "frame_effect_state" # an effect not asked for, sounding or cut off has nothing to do
                 mov :a, abs_y("effect_states")
                 beq "frame_effect_idle"
+                mov :x, :a # its state, kept a moment
                 mov :a, imm(0) # its marks read by voice_writes_planned: marked again from here
                 mov abs_y("effect_open_voices"), :a
-                mov :a, abs_y("effect_states")
+                mov :a, :x
                 # One sounding, and neither asked nor cut off, with no step due this frame, counts the
                 # frame off in effect_left and is not walked.
                 and_ :a, imm(STATE_ASKED | STATE_STOPPING)
@@ -1149,7 +1138,7 @@ module VBlank
                 mov :a, abs_y("effect_left_low")
                 bne "frame_effect_waited"
                 mov :a, abs_y("effect_left_high")
-                beq "frame_effect_walked"
+                beq "frame_effect_due_now"
                 dec :a
                 mov abs_y("effect_left_high"), :a
                 mov :a, imm(0)
@@ -1162,18 +1151,14 @@ module VBlank
                 mov :a, :y
                 call "effect_due"
                 bra "frame_effect_idle"
+                # Sounding, its next step or its end due now: its state is known, so effect_frame's
+                # tests of it are passed over (effect_frame_due).
+                label "frame_effect_due_now"
+                SoundProgram.emit_song_frame_first(self, "frame_due_song")
+                call "effect_frame_due"
+                bra "frame_effect_idle"
                 label "frame_effect_walked"
-                mov :a, direct(SONG_DONE)
-                bne "frame_effect_now"
-                mov :a, abs_y("player_effect_places")
-                cmp :a, direct(TUNE_PLACE)
-                beq "frame_song_first"
-                bcs "frame_effect_now" # it outranks the tune
-                label "frame_song_first"
-                call "song_frame"
-                mov direct(SONG_DONE), imm(1)
-                mov :y, direct(EFFECT)
-                label "frame_effect_now" # Y the effect
+                SoundProgram.emit_song_frame_first(self, "frame_asked_song")
                 call "effect_frame"
                 label "frame_effect_idle"
                 inc direct(EFFECT)
@@ -1193,6 +1178,44 @@ module VBlank
                 SoundProgram.emit_phase_mark(self, :reading_ahead)
                 call "voices_songs" # read ahead for the next wake's voices
                 SoundProgram.emit_wake_end(self)
+              end
+            end
+
+            # The song's frame played in the walk, in the SPC700 assembler +spc+, before the effect in
+            # Y where that effect does not outrank the tune and the song has not had its frame yet;
+            # Y is the effect after. Its labels start +prefix+.
+            def self.emit_song_frame_first(spc, prefix)
+              spc.instance_eval do
+                mov :a, direct(SONG_DONE)
+                bne "#{prefix}_now"
+                mov :a, abs_y("player_effect_places")
+                cmp :a, direct(TUNE_PLACE)
+                beq "#{prefix}_song"
+                bcs "#{prefix}_now" # it outranks the tune
+                label "#{prefix}_song"
+                call "song_frame"
+                mov direct(SONG_DONE), imm(1)
+                mov :y, direct(EFFECT)
+                label "#{prefix}_now"
+              end
+            end
+
+            # The word of effect Y's bit set in effect_marked_words, for voice_writes_planned to look
+            # through, in the SPC700 assembler +spc+, in a game of +words+ words of effects. A and X
+            # are lost.
+            def self.emit_effect_word_marked(spc, words)
+              spc.instance_eval do
+                if words > 8 # a byte of effect_marked_words holds eight words' bits
+                  mov :a, abs_y("player_effect_marked_bytes")
+                  mov :x, :a
+                  mov :a, abs_y("player_effect_marked_bits")
+                  or_ :a, abs_x("effect_marked_words")
+                  mov abs_x("effect_marked_words"), :a
+                else
+                  mov :a, abs_y("player_effect_marked_bits")
+                  or_ :a, abs("effect_marked_words")
+                  mov abs("effect_marked_words"), :a
+                end
               end
             end
 
@@ -2111,18 +2134,6 @@ module VBlank
                 mov abs("asks_in_count"), :a
                 ret
 
-                # effect_word_marked, X a word of effects: its bit set in effect_marked_words, for
-                # voice_writes_planned to look through. A is lost; X and Y are kept.
-                label "effect_word_marked"
-                push :y
-                mov :a, abs_x("player_word_bytes")
-                mov :y, :a
-                mov :a, abs_x("player_word_bits")
-                or_ :a, abs_y("effect_marked_words")
-                mov abs_y("effect_marked_words"), :a
-                pop :y
-                ret
-
                 label "asks_in_asked"
                 data_bytes([0] * (words + 1)) # a byte past the last word, which a turn's second byte names
                 label "asks_in_places"
@@ -2274,17 +2285,7 @@ module VBlank
                 # than the one being decided, and BITS the voices it holds. Its word is marked, and its
                 # voices opened, there.
                 label "effect_cut_elsewhere"
-                if words > 8 # its word's bit set in effect_marked_words
-                  mov :a, abs_y("player_effect_marked_bytes")
-                  mov :x, :a
-                  mov :a, abs_y("player_effect_marked_bits")
-                  or_ :a, abs_x("effect_marked_words")
-                  mov abs_x("effect_marked_words"), :a
-                else
-                  mov :a, abs_y("player_effect_marked_bits")
-                  or_ :a, abs("effect_marked_words")
-                  mov abs("effect_marked_words"), :a
-                end
+                SoundProgram.emit_effect_word_marked(self, words)
                 mov :a, abs_y("player_effect_words")
                 mov :x, :a
                 mov :a, abs_y("player_effect_bits")
@@ -2321,29 +2322,26 @@ module VBlank
                 mov direct(WORK), :a
                 mov :a, abs_y("effect_next_high")
                 mov direct(WORK + 1), :a
-                push :y
-                mov :y, imm(0)
-                mov :a, direct_ind_y(WORK)
+                mov :x, imm(0) # read through X, as Y holds the effect
+                mov :a, direct_x_ind(WORK)
                 cmp :a, imm(SCRIPT_END)
                 beq "effect_due_end"
-                inc :y
-                mov :a, direct_ind_y(WORK)
-                pop :y
+                incw direct(WORK)
+                mov :a, direct_x_ind(WORK)
                 bra "effect_due_marked"
                 label "effect_due_end"
-                pop :y
                 call "effect_held"
                 bne "effect_due_marked"
                 ret
                 label "effect_due_marked"
                 mov abs_y("effect_open_voices"), :a
                 mov direct(BITS), :a
+                SoundProgram.emit_effect_word_marked(self, words)
                 mov :a, abs_y("player_effect_words")
                 mov :x, :a
                 mov :a, abs_y("player_effect_bits")
                 or_ :a, abs_x("effect_marked_bits")
                 mov abs_x("effect_marked_bits"), :a
-                call "effect_word_marked"
                 mov :a, direct(BITS)
                 or_ :a, abs_x("effect_open_words")
                 mov abs_x("effect_open_words"), :a
@@ -2374,19 +2372,59 @@ module VBlank
                 and_ :a, imm(STATE_RUNNING)
                 bne "effect_frame_running"
                 ret
+                # effect_frame_due, Y and EFFECT an effect sounding, neither asked for nor cut off, its
+                # next step or its end due now (from the walk, which has tested its state).
+                label "effect_frame_due"
+                mov :a, abs_y("player_effect_places")
+                mov direct(RANK), :a
                 label "effect_frame_running"
                 mov :a, abs_y("effect_next_low")
                 mov direct(SCRIPT_AT), :a
                 mov :a, abs_y("effect_next_high")
                 mov direct(SCRIPT_AT + 1), :a
+                mov :a, abs_y("effect_keyed") # a step voice_writes_planned looked at: its events played
+                bne "effect_frame_keyed"
                 mov :y, imm(0)
                 mov :a, direct_ind_y(SCRIPT_AT)
                 cmp :a, imm(SCRIPT_END)
                 beq "effect_frame_ended"
-                call "effect_step"
-                jmp "effect_step_done"
+                # A step voice_writes_planned did not look at loses every event's voice, as effect_step
+                # finds, and does nothing else: it is read past whole, to its frames after its events.
+                mov :y, imm(EVENT_BYTES)
+                mul :ya
+                clrc
+                adc :a, imm(2) # past the count and the voices
+                mov :y, :a
+                bra "effect_step_tail"
                 label "effect_frame_ended"
                 jmp "effect_finish" # its end: it returns from there
+                label "effect_frame_keyed"
+                call "effect_step"
+                mov :y, direct(SCRIPT_READ)
+                # effect_step_tail, Y the place in SCRIPT_AT of a step's frames after its events: those
+                # frames, before the next step, kept in effect_left, and that step in effect_next.
+                # With nothing to count off, the next step is marked due for the next wake.
+                label "effect_step_tail"
+                mov :x, direct(EFFECT)
+                mov :a, :y # the next step's place, two bytes on
+                setc
+                adc :a, imm(1)
+                adc :a, direct(SCRIPT_AT) # the carry is clear, as a step is under a page long
+                mov abs_x("effect_next_low"), :a
+                mov :a, imm(0)
+                adc :a, direct(SCRIPT_AT + 1)
+                mov abs_x("effect_next_high"), :a
+                mov :a, direct_ind_y(SCRIPT_AT)
+                mov abs_x("effect_left_low"), :a
+                inc :y
+                mov :a, direct_ind_y(SCRIPT_AT)
+                mov abs_x("effect_left_high"), :a
+                or_ :a, abs_x("effect_left_low")
+                bne "effect_step_counted"
+                mov :a, direct(EFFECT)
+                jmp "effect_due"
+                label "effect_step_counted"
+                ret
 
                 # effect_start: sounding from its script's first step, the start logged first. Every
                 # effect asked at one mark starts in the same wake, so this is the walk's dearest
@@ -2447,10 +2485,15 @@ module VBlank
                 label "effect_start_counted"
                 ret
 
-                # effect_step, SCRIPT_AT a step of the effect in EFFECT (CompactSongs, "Scripts"): each
-                # event takes its voice first (player_claim) and is heard (player_note_heard,
-                # player_rest_heard) where it may, played as the part EFFECT_WORK.
+                # effect_step, SCRIPT_AT a step of the effect in EFFECT (CompactSongs, "Scripts") that
+                # voice_writes_planned looked at (effect_keyed, cleared here): each event takes its
+                # voice first (player_claim) and is heard (player_note_heard, player_rest_heard) where
+                # it may, played as the part EFFECT_WORK. A step it did not look at loses every
+                # event's voice, and its callers read past it whole.
                 label "effect_step"
+                mov :y, direct(EFFECT)
+                mov :a, imm(0)
+                mov abs_y("effect_keyed"), :a
                 mov :a, direct(EFFECT)
                 inc :a
                 mov direct(LOG_WHO), :a
@@ -2461,23 +2504,6 @@ module VBlank
                 mov direct(SCRIPT_READ), imm(2) # past the count and the voices
                 mov direct(EVENTS_LEFT), :a
                 beq "effect_step_heard"
-                # Where voice_writes_planned did not look at this step (effect_keyed), every event
-                # loses its voice here too, and the step is read past whole.
-                mov :y, direct(EFFECT)
-                mov :a, abs_y("effect_keyed")
-                bne "effect_step_keyed"
-                mov :a, direct(EVENTS_LEFT)
-                asl :a
-                mov direct(SCRIPT_READ), :a
-                asl :a
-                clrc
-                adc :a, direct(SCRIPT_READ)
-                adc :a, imm(2)
-                mov direct(SCRIPT_READ), :a
-                bra "effect_step_heard"
-                label "effect_step_keyed"
-                mov :a, imm(0)
-                mov abs_y("effect_keyed"), :a
                 label "effect_step_event"
                 mov :y, direct(SCRIPT_READ)
                 mov :a, direct_ind_y(SCRIPT_AT)
@@ -2526,34 +2552,6 @@ module VBlank
                 mov direct(EFFECT_WALK), imm(0)
                 mov direct(LOG_WHO), imm(0)
                 ret
-                # effect_step_done, after effect_step: the frames before the next step kept in
-                # effect_left, and that step in effect_next.
-                label "effect_step_done"
-                mov :y, direct(SCRIPT_READ) # the frames before the next step
-                mov :a, direct_ind_y(SCRIPT_AT)
-                push :a
-                inc :y
-                mov :a, direct_ind_y(SCRIPT_AT)
-                inc :y
-                mov :x, direct(EFFECT)
-                mov abs_x("effect_left_high"), :a
-                pop :a
-                mov abs_x("effect_left_low"), :a
-                mov :a, :y # and that step's place
-                clrc
-                adc :a, direct(SCRIPT_AT)
-                mov abs_x("effect_next_low"), :a
-                mov :a, imm(0)
-                adc :a, direct(SCRIPT_AT + 1)
-                mov abs_x("effect_next_high"), :a
-                mov :a, abs_x("effect_left_low") # nothing to count off: due at the next wake
-                or_ :a, abs_x("effect_left_high")
-                bne "effect_step_counted"
-                mov :a, direct(EFFECT)
-                jmp "effect_due"
-                label "effect_step_counted"
-                ret
-
                 # effect_finish: RANK the effect's rank place (Reference::Player#finish_effect). It stops,
                 # and every voice it still holds is let go and free, in the order they were first taken,
                 # each logged with the voice as its row.
@@ -2574,6 +2572,15 @@ module VBlank
                 mov direct_x(GROUP_LAST - 1), :a
                 mov abs_x("group_priorities"), :a
                 label "effect_finish_pending"
+                # Holding no voice, as most effects ending do (one ranked above has taken it), it has
+                # nothing to let go of, and the voices it has taken are not walked.
+                mov :a, direct(RANK)
+                DSPWrites::CHANNEL_VOICES.size.times do |voice|
+                  cmp :a, direct(HOLDERS + voice)
+                  beq "effect_finish_holds"
+                end
+                ret
+                label "effect_finish_holds"
                 mov :a, direct(EFFECT)
                 inc :a
                 mov direct(LOG_WHO), :a
