@@ -16,13 +16,41 @@ module VBlank
       # The verbs whose blocks are per-frame code. A timer's `on_tick`, a menu's `item` and a data
       # pack's `fill_from_copy` are handles' methods, which join them as the compiler grows.
       def game_loop(&) = super(&per_frame_block(&))
-      def scene(*, **, &) = super(*, **, &per_frame_block(&))
-      def func(*, **, &) = super(*, **, &per_frame_block(&))
+      def scene(name, *, **, &) = super(name, *, **, &per_frame_block(routine: name, &))
+      def func(name, *, **, &) = super(name, *, **, &per_frame_block(routine: name, &))
       def once_a_frame(*, &) = super(*, &per_frame_block(&))
       def every(*, &) = super(*, &per_frame_block(&))
       def after(*, &) = super(*, &per_frame_block(&))
       def repeat(*, **, &) = super(*, **, &per_frame_block(&))
       def each_pass(*, &) = super(*, &per_frame_block(&))
+
+      # A `call` per-frame code makes: the routine it is written in (+from+, a `func` or `scene`
+      # name, or nil outside one), the routines it may run (+to+, names, or ANY_ROUTINE for a name
+      # the game works out), whether a local of the pass holds a value the game works out across it
+      # (+live+), and where it is.
+      RoutineCall = Data.define(:from, :to, :live, :place)
+
+      # What a `call` of a name the game works out may run.
+      ANY_ROUTINE = :any
+
+      def note_routine_call(from, to, live, place)
+        @ruby_compiler_routine_calls << RoutineCall.new(from: from, to: to, live: live, place: place)
+      end
+
+      # Refuses a `call` that can come back to the routine it is written in, through any chain of
+      # calls, while a local of that routine holds a value the game works out. The routine's
+      # locals are one set of variables for the game, where Ruby gives every call its own, so the
+      # inner call would overwrite what the outer one reads after.
+      def refuse_recursive_calls!
+        edges = Hash.new { |hash, name| hash[name] = Set.new }
+        @ruby_compiler_routine_calls.each { |each_call| edges[each_call.from].merge(Array(each_call.to)) if each_call.from }
+        @ruby_compiler_routine_calls.each do |each_call|
+          next unless each_call.live && each_call.from && routine_reaches?(edges, each_call.to, each_call.from)
+
+          raise Refused.not_built_yet(each_call.place, "A `call` that can come back to the routine it is in, " \
+                                                       "while a local of that routine holds a value the game works out,")
+        end
+      end
 
       # Starts this builder on the compiler, with the game's +settings+ (Settings), the places
       # +known+ to be played from the start (Places::Key), and the onces made as the game plays,
@@ -35,6 +63,7 @@ module VBlank
         @ruby_compiler_played_onces = played_onces
         @ruby_compiler_changing_sites = changing_sites
         @ruby_compiler_once = {}
+        @ruby_compiler_routine_calls = []
       end
 
       # Do the objects made at +site+ (Making::Site) change after they are made, in this build?
@@ -118,9 +147,27 @@ module VBlank
 
       private
 
+      # Can a call of +targets+ (names, or ANY_ROUTINE) run +routine+, through the calls +edges+
+      # holds (each routine's names to the routines its calls may run)?
+      def routine_reaches?(edges, targets, routine)
+        return true if targets == ANY_ROUTINE
+
+        seen = Set.new
+        queue = targets.dup
+        until queue.empty?
+          name = queue.shift
+          next unless seen.add?(name)
+          return true if name == routine || edges[name].include?(ANY_ROUTINE)
+
+          queue.concat(edges[name].to_a)
+        end
+        false
+      end
+
       # A block that compiles +block+ when the verb runs it, or +block+ itself where it is VBlank's
-      # own: the library records its game code by hand, and none of it is a game's.
-      def per_frame_block(&block)
+      # own: the library records its game code by hand, and none of it is a game's. +routine+ is
+      # the `func` or `scene` the block is the body of.
+      def per_frame_block(routine: nil, &block)
         return block if block.nil? || block.is_a?(WalkedBlock) || library_block?(block)
 
         found = Source.tree_of(block)
@@ -129,7 +176,7 @@ module VBlank
         settings = @ruby_compiler_settings
         places = @ruby_compiler_places
         places.note_root(binding)
-        proc { |*given| Walk.new(builder, found, binding, places, settings).compile(given) }
+        proc { |*given| Walk.new(builder, found, binding, places, settings, routine: routine).compile(given) }
       end
 
       def library_block?(block) = block.source_location&.first.to_s.start_with?(DSL::PlainRuby::BlockChecks.library_folder)

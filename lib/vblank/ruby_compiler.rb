@@ -102,6 +102,8 @@ module VBlank
     def next_build(block, builder)
       return nil unless block.is_a?(GameBlock) && compiling?(builder)
 
+      # Every routine is recorded by now, so every call that can come back is known.
+      builder.refuse_recursive_calls!
       written = builder.compiled_places.written
       return nil if written.subset?(block.known)
 

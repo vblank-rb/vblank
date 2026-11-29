@@ -73,8 +73,11 @@ module VBlank
       # block's, through which setup's locals are read; +places+ the played places of this build.
       # +self_object+ is `self` where the walk is of a game object's method, and +calls_deep+ how
       # many of the game's methods are being walked around it. +repeating+ is how many loops the
-      # game runs, and verbs' blocks run on some rounds, are open in the walks around it.
-      def initialize(builder, found, binding, places, settings, self_object: builder, calls_deep: 0, repeating: 0)
+      # game runs, and verbs' blocks run on some rounds, are open in the walks around it. +routine+
+      # is the `func` or `scene` the code is in, and +outer_live+ whether a local of a walk around
+      # this one holds a value the game works out (#live_locals?).
+      def initialize(builder, found, binding, places, settings, self_object: builder, calls_deep: 0, repeating: 0,
+                     routine: nil, outer_live: false)
         @builder = builder
         @found = found
         @binding = binding
@@ -86,6 +89,8 @@ module VBlank
         @self = self_object
         @calls_deep = calls_deep
         @repeating = repeating
+        @routine = routine
+        @outer_live = outer_live
         @return = nil
         @exit = nil
       end
@@ -181,6 +186,34 @@ module VBlank
       def repeating_depth = @repeating + @loops.count(&:played)
 
       def repeating? = repeating_depth.positive?
+
+      # Does a local of the pass, here or in a walk around this one, hold a value the game works
+      # out: a variable, an object, or a played value? Such a local lives across a `call` made now,
+      # and a known one is written into the code rather than kept.
+      def live_locals?
+        @outer_live || @scopes.any? { |scope| scope.each_value.any? { |slot| live_local_value?(slot.value) } }
+      end
+
+      def live_local_value?(held)
+        case held
+        when Kinds::Variable, Branches::Unset, Kinds::Made, PlayedArray, PlayedRange then true
+        else played?(held)
+        end
+      end
+
+      # `call` at +node+, given +arguments+: noted for the build's check that no call comes back to
+      # the routine it is in while a local of it lives across (PerFrameVerbs#refuse_recursive_calls!).
+      def note_routine_call(node, arguments)
+        named = arguments.first
+        targets =
+          case named
+          when Symbol then [named]
+          when Array then named.grep(Symbol)
+          when Hash then named.values.grep(Symbol)
+          else PerFrameVerbs::ANY_ROUTINE
+          end
+        @builder.note_routine_call(@routine, targets, live_locals?, place(node))
+      end
 
       # --- scopes of the pass ---
 
@@ -479,6 +512,7 @@ module VBlank
         end
         if Calls.verb?(receiver, name)
           refuse_not_built!(node, "A state handed to `#{name}`") if [*arguments, *keywords.values].any?(Kinds::State)
+          note_routine_call(node, arguments) if name == :call && receiver.equal?(@builder)
           return Calls.apply(receiver, name, arguments, keywords)
         end
         return mirrored(node, receiver, name, arguments) if mirrorable?(receiver, name, arguments)
