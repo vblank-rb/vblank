@@ -532,13 +532,24 @@ Kinds::RoomField). Decisions, each the one easiest to undo:
   which a local may still read. Making an object looks through the slots for a free one; where
   none is free, the game stops naming the line, the room's size and the setting
   (ObjectRoom#take_slot!). Ruby would have freed some of them; a game that makes many objects in
-  one pass and drops them needs a room as big as that pass makes.
+  one pass and drops them needs a room as big as that pass makes, and so does a loop that gives a
+  kept place a new object on every round (`while i < 10; @b = Ball.new(i)`). The stop says so: an
+  object made or let go of in a pass keeps its place until the pass ends. Freeing a slot at once
+  where the walk proves no local of the pass, nor a value the walk holds for later, can hold it is
+  not built.
 - **Objects setup made** of such a class each have a slot of their own from power-on, their fields
-  set before the game starts and held for ever (ObjectRoom#pinned_slot), since setup's names for
-  them are not counted. Every name that reaches one, a place the game changes or one it never
-  changes, reaches that slot (Making#pinned_as_made), so `ball = Ball.new; @ball = ball` agrees
-  with Ruby whichever name changes it. A `once` that can reach one is made as the game plays
-  (Places#played_in), since the slot holds its fields now.
+  set before the game starts (ObjectRoom#pinned_slot). Every name that reaches one, a place the game
+  changes or one it never changes, reaches that slot (Making#slot_of_setup_object), so
+  `ball = Ball.new; @ball = ball` agrees with Ruby whichever name changes it. Each place the game
+  counts that starts holding it is one of its holders from power-on
+  (ObjectRoom#counted_start_slot), so its slot is freed as any is once they let go. Where the walk
+  reads it through a name the game never changes (a setup local, a field of setup's, a constant),
+  no count knows when that name lets go, so the slot is held for the whole game
+  (ObjectRoom#held_start_slot); the stop says that too. A `once` that can reach one is made as the
+  game plays (Places#played_in), since the slot holds its fields now.
+- **The first holder of a new object** set in the lines that run once each time it is made (no
+  test or loop the game makes between) sets the slot's holders to one, since a slot found free
+  holds nothing, rather than adding one.
 - **Decision E stands**: cycles keep their slots, and the full-room stop names a cycle as a
   possible reason once a cycle can be made. For now no field of an object in a room may hold another
   object (refused, "kept in a field of another"), so no cycle can be made, and a slot is let go of
@@ -548,13 +559,22 @@ Still refused, each in plain words: a field of an object in a room holding anoth
 that starts as nil (a choice with nil); a `once` made as the game plays that gives an object of a
 room; a place given objects of two classes; more objects setup made of one class than its room
 holds; `object_id` and `hash` of a made object; a game whose per-frame code is outside a
-`game_loop`, which has no pass number.
+`game_loop`, which has no pass number, and a second `game_loop` in a game with a room, which would
+count passes of its own (a `game_loop` inside per-frame code is refused by the walk already);
+`start_over` and `keep part:` in a game with a room, since putting a part back would have to put
+back each slot's fields and holders with the places that hold them; a block given to `on_tick`
+(the walk refuses it whatever it holds: a timer's handler runs between any two lines of the game,
+so when the walk builds one, making an object of a room there must stay refused). An `every` or an
+`after` block runs where it is written, inside the pass, so a local of the pass it reads holds its
+object as it does anywhere else.
 
 What a slot costs on the Advance is pinned in
 test/lowering/gba/vblank/ruby_compiler/test_made_objects_cost.rb: with its fields made from numbers
 the game works out, what the same fields by hand cost; a field made from a number written in the
-game is set where the object is made, where a number by hand stays known until written; and a
-game's `initialize` copies its parameter once more than a number by hand. Both are gaps to mend.
+game is set where the object is made, where a number by hand stays known until written, a gap to
+mend. A parameter a method is given is a copy the build leaves out where the method reads it before
+the number it was given from can change (Builder#parameter_copy_variable, IR::UnneededCopies), so
+`initialize` costs nothing past a number by hand.
 A field of an object in a room costs what the same field kept by hand in a list of numbers costs;
 the room costs a search where an object is made, the full-room stop, and the holder counts where a
 place is given one, against a list by hand that takes its next item and cannot know whether

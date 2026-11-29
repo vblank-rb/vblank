@@ -6,6 +6,24 @@ require "forwardable"
 
 # Parts written in plain Ruby, loaded as Ruby loads them: what the compiler reads. (A file loaded
 # with VBlank.require_game_file holds methods today's front end made, which it refuses.)
+# A part whose method is handed its own field and changes the field before it reads what it was
+# handed: the parameter keeps the number it was given.
+class CompiledArgumentChanger
+  def initialize
+    @x = 1
+    @m = 0
+  end
+
+  attr_reader :m
+
+  def keep(given)
+    @x += 5
+    @m = given
+  end
+
+  def keep_own = keep(@x)
+end
+
 class CompiledLamp
   def initialize
     @lit = 0
@@ -576,6 +594,19 @@ class TestMethods < Minitest::Test
         prev&.x += 5
         v&.x += 2
         m += v.x + (prev&.y || 0)
+      end
+    end
+  end
+
+  # The copy a parameter keeps is left out only where the method reads it before what it was given
+  # from can change (IR::UnneededCopies); here the method changes it first.
+  def test_a_parameter_keeps_its_number_when_the_method_changes_what_it_was_given_from
+    agrees("keep(@x) where keep does @x += 5, then reads its parameter", reads: %i[m], passes: 3, on: COMPILER) do
+      part = CompiledArgumentChanger.new
+      m = 0
+      game_loop do
+        part.keep_own
+        m = (m * 10) + part.m
       end
     end
   end
