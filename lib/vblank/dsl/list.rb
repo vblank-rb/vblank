@@ -212,7 +212,7 @@ module VBlank
       # ```
       def include?(value)
         wanted = item_node(value, "compare with")
-        found = answer_by_walking(Build.int(0)) do |kept, item|
+        found = answer_by_walking(Build.int(0), whole: true) do |kept, item|
           Build.if_(Build.binop(:==, item, wanted), Build.set(kept, Build.int(1)))
         end
         found == 1
@@ -426,8 +426,10 @@ module VBlank
       # statement that changes it. The answer carries the list's fraction, as an item does.
       #
       # +from_first+ starts it at the first item instead, where the list holds one.
-      def answer_by_walking(start, from_first: false)
-        kept = @builder.hidden_variable(:list_answer, like: @fraction_bits ? 0.0 : nil)
+      #
+      # +whole+ where the answer is a whole number whatever the items are.
+      def answer_by_walking(start, from_first: false, whole: false)
+        kept = @builder.hidden_variable(:list_answer, like: @fraction_bits && !whole ? 0.0 : nil)
         name = kept.name
         list_name = @name
         record(Build.set(name, start))
