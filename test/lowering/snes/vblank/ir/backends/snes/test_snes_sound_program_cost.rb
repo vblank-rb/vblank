@@ -1149,6 +1149,34 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_operator released.last, :<=, cost::RELEASE_PLACES + (8 * (cost::RELEASE_PLACE + cost::RELEASE_PLACE_SHARED)), "every place let go of"
   end
 
+  # What sound effects with recorded parts add to an effect's end in the walk, over the end of one in a
+  # game with none, which holds no voice then (an effect ranked over it has taken it): its lanes
+  # looked through and each whose place was given back logged; and to the end of an effect with no
+  # recorded part beside them, which the sum counts too.
+  def test_an_effects_end_looking_for_its_lanes_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    note = ->(length) { [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C4, length: length)])] }
+    over = { over: Score.new(tempo: 150, priority: 9, parts: note.call(90)) }
+    plain = { m: Score.new(tempo: 150, priority: 5, parts: note.call(3)) }
+    lanes = { lane: organs(1, length: 3) }
+    asked = { over: [34, 60], m: [35, 60] }
+    plain_end, plain_end_beside = [{ lane: Score.new(tempo: 150, parts: note.call(3)) }, lanes].map do |last|
+      end_walk(effect_lanes_game({ **over, **plain, **last }, asked), effect: 1, lasting: 3)
+    end
+    lane_end = end_walk(effect_lanes_game({ m: organs(1, length: 3) }, { m: [35, 60] }), effect: 0, lasting: 3)
+    looked = plain_end_beside - plain_end
+    assert_operator looked, :>, 0, "an end with no recorded part beside one that has some"
+    assert_operator looked, :<=, cost::LANE_FINISH, "an end with no recorded part, against its term"
+    assert_term lane_end - plain_end - cost::LANE_RELEASED, cost::LANE_FINISH, "an end of one lane past the lane logged"
+
+    wake = ->(effects) { cost.from_program(effect_lanes_game(effects, {}).program(console: :snes)).wake }
+    more = { n: Score.new(tempo: 150, priority: 4, parts: note.call(3)) }
+    added = [{ lane: Score.new(tempo: 150, parts: note.call(3)) }, lanes].map do |last|
+      wake.call({ **over, **plain, **more, **last }) - wake.call({ **over, **plain, **last })
+    end
+    assert_operator added.last - added.first, :>=, looked, "the sum counts the look at a plain effect's end"
+  end
+
   # What an effect whose parts cut their own notes adds to its recorded notes with a shape, where every
   # place holds another's: a look for one of its part's among them all, falling away or not, which
   # finds none. Its terms are what it costs.
@@ -1476,6 +1504,16 @@ class TestSNESSoundProgramCost < Minitest::Test
         end
       end
     end
+  end
+
+  # The walk of the effect in rank place +effect+ of +game+ at the wake it ends, in cycles, +lasting+ frames
+  # after its start, the dearest of its walks.
+  def end_walk(game, effect:, lasting:)
+    walks = lane_wakes(game, frames: 130).map do |wake|
+      spans = wake[:marks].each_cons(2).filter_map { |(phase, from), (_, to)| (to - from - MARK_CYCLES).round if phase == :effect_walking }
+      spans.fetch(effect, 0)
+    end
+    walks.fetch(walks.index(walks.max) + lasting)
   end
 
   # A Score of +count+ recorded parts of +plays+, each a held organ's note of +length+ frames at its start, after a
