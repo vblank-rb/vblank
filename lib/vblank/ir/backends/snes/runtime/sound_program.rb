@@ -1691,7 +1691,7 @@ module VBlank
               lanes_keeping: 28,    # The places' recordings being kept for a reader, before the wake's end
               lanes_releasing: 29,  # A switch letting the places go (release_places)
               lanes_released: 30,   # ...and let go
-              lanes_opening: 31,    # A switch copying the song's lanes in (lanes_opened)
+              lanes_opening: 31,    # A switch copying the song's lanes in (open_lanes)
               lanes_opened: 32,     # ...and copied
               walk_entry: 33        # The song's walk order read for its next part
             }.freeze
