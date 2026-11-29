@@ -118,6 +118,8 @@ module VBlank
         when Prism::CaseNode then case_of(node, wanted: false)
         when Prism::ElseNode then node.statements && statement(node.statements)
         when Prism::ParenthesesNode then node.body && statement(node.body)
+        when Prism::AndNode then joined_statement(node, either: false)
+        when Prism::OrNode then joined_statement(node, either: true)
         when Prism::CallNode then discard_answer(node, unused_call(node))
         else discard_answer(node, value(node))
         end

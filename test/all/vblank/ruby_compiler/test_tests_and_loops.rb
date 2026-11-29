@@ -1034,4 +1034,135 @@ class TestTestsAndLoops < Minitest::Test
       end
     end
   end
+
+  # Ruby works out the right side of `&&` and `||` where the left has not decided, and not before: a
+  # local it writes is as it was where it did not.
+  def test_a_known_local_written_on_the_right_of_and_or_or
+    agrees("a > 2 && (n = 5) == 5", reads: %i[b c d], passes: 5, on: COMPILER) do
+      a = 0
+      b = 0
+      c = 0
+      d = 0
+      game_loop do
+        a += 1
+        n = 7
+        b += 1 if a > 2 && (n = 5) == 5
+        b += n
+        m = 7
+        c += 1 if a > 2 || (m = 5) == 4
+        c += m
+        k = 1
+        a > 3 and k = 2
+        a > 3 or k += 4
+        d += k
+        d += 100 if (case a when 2, (k = 9) then true else false end)
+        d += k
+      end
+    end
+  end
+
+  def test_a_jump_on_the_right_of_and_or_or
+    agrees("i + a > 3 && next", reads: %i[b], passes: 4, on: COMPILER) do
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        5.times do |i|
+          b += 1
+          i + a > 3 && next
+          b += 10
+        end
+        5.times do |i|
+          b += 1
+          i + a > 4 and break
+          i + a > 2 or next
+          b += 10
+        end
+        i = 0
+        while i < a + 5
+          i += 1
+          i + a > 3 && break
+          b += 10
+        end
+        i = 0
+        loop do
+          i += 1
+          b += 1
+          i + a > 6 and break
+          b += 10
+        end
+        5.times do |k|
+          if k + a > 3 && (next)
+            b += 1
+          end
+          x = k + a > 2 ? (break) : 2
+          b += x
+        end
+      end
+    end
+  end
+
+  def test_a_jump_in_the_test_of_a_loop_is_refused
+    refused("while a < 5 && (break)", /`break` in the test of a loop the game runs/, on: :compiled) do
+      a = 0
+      game_loop do
+        a += 1
+        while a < 5 && (break)
+          a += 1
+        end
+      end
+    end
+  end
+
+  def test_a_jump_in_the_test_of_a_known_loop
+    agrees("while i < 5 && (i < 3 || (break))", reads: %i[a], on: COMPILER) do
+      a = 0
+      game_loop do
+        i = 0
+        while i < 5 && (i < 3 || (break))
+          i += 1
+          a += 1
+        end
+      end
+    end
+  end
+
+  def test_a_lambda_in_a_when_is_refused
+    refused("when ->", /A lambda in a `when`/, on: :compiled) do
+      a = 0
+      limit = 1
+      over = ->(n) { n > limit }
+      game_loop do
+        limit += 1
+        a = case 3 when over then 1 else 2 end
+      end
+    end
+  end
+
+  # A local that one side of a test sets on some of its own paths, set by the other side and again after.
+  def test_a_local_set_on_some_paths_of_one_side_and_by_the_other
+    agrees("tl = a * 2", reads: %i[b c], passes: 5, on: COMPILER) do
+      a = 0
+      b = 0
+      c = 0
+      game_loop do
+        a += 1
+        if a > 1
+          if a > 2
+            b += 1
+          else
+            tl = a * 2
+            b += tl
+          end
+        else
+          tl = a + 5
+          b += tl
+        end
+        if a > 2
+          tl = 4
+          c += tl
+        end
+      end
+    end
+  end
 end

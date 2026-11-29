@@ -50,12 +50,16 @@ module VBlank
       # the loop can also end on its own and give nil.
       class Answer
         attr_accessor :given, :broke, :variable, :plain, :set_at_jump
+
+        # Is the loop's test being walked, where a jump is not built?
+        attr_accessor :in_test
+
         attr_reader :refusal
 
         def initialize(refusal: nil)
           @refusal = refusal
           @given = @variable = @set_at_jump = nil
-          @broke = @plain = false
+          @broke = @plain = @in_test = false
         end
       end
 
@@ -87,8 +91,7 @@ module VBlank
         refuse_not_built!(node, "`#{word}` out of a game block") unless frame
         refuse_not_built!(node, "`#{word}` out of a verb's block") if frame.played == :verb
         frame.answer.plain = true if frame.played && word == :break
-        note_jump(frame) if frame.played
-        return @builder.record_loop_jump(word) && nil if frame.played
+        leave_round!(node, frame, word) if frame.played
         raise PlayedJump, frame if @played_depth > frame.depth
 
         frame.answer.broke = true if word == :break
@@ -122,9 +125,17 @@ module VBlank
         else
           answer.variable = Kinds::Variable.made(@builder, :answer, given, place(node))
         end
+        leave_round!(node, frame, :break)
+      end
+
+      # Leaves a round of +frame+, a loop the game runs, by +word+ at +node+: the path ends here, so no
+      # line after the jump is walked as one that runs.
+      def leave_round!(node, frame, word)
+        refuse_not_built!(node, "`#{word}` in the test of a loop the game runs") if frame.answer.in_test
+
         note_jump(frame)
-        @builder.record_loop_jump(:break)
-        nil
+        @builder.record_loop_jump(word)
+        raise Stopped
       end
 
       # A `break` or `next` met in +frame+, a loop the game runs: the locals set now are noted at
@@ -224,7 +235,15 @@ module VBlank
           loop do
             undo = @builder.undo_mark
             saved = @scopes.map(&:dup)
-            test = truth(value(node.predicate))
+            test = nil
+            # A jump in the test: `break` ends the loop, and `next` asks the test again.
+            jumped = round.call { test = truth(value(node.predicate)) }
+            if jumped
+              refuse_endless_build_loop!(node) if (rounds += 1) > MOST_BUILD_ROUNDS
+              next if jumped == :next
+
+              break
+            end
             if test.is_a?(DSL::Condition)
               @builder.undo_to(undo)
               @scopes.each_with_index { |scope, at| scope.replace(saved[at]) }
@@ -245,9 +264,12 @@ module VBlank
         promote_written!(node, node)
         scope = @scopes.last
         before = scope.keys
-        in_played_loop_frame(Answer.new(refusal: "`break` with a value out of a `#{stops_when ? 'until' : 'while'}` the game runs")) do
+        answer = Answer.new(refusal: "`break` with a value out of a `#{stops_when ? 'until' : 'while'}` the game runs")
+        in_played_loop_frame(answer) do
           mark = @builder.statement_mark
+          answer.in_test = true
           test = truth(value(node.predicate))
+          answer.in_test = false
           statements = @builder.take_statements_since(mark)
           played_stop(test, stops_when).open_repeat(MOST_PASSES, test_statements: statements)
           begin

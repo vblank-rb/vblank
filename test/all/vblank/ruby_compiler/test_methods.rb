@@ -52,6 +52,26 @@ class CompiledDropper
     @n += 10
   end
 
+  def either(most)
+    @n > most && (return 5)
+    7
+  end
+
+  def skip(most)
+    @n > most && return
+    @n += 3
+  end
+
+  def <<(amount)
+    @n += amount
+    5 if amount > 2
+  end
+
+  def level=(amount)
+    @n = amount
+    amount + 100 if amount > 1
+  end
+
   def double
     return @n * 2 if @n > 100
 
@@ -708,6 +728,27 @@ class TestMethods < Minitest::Test
         dropper.double
         a = dropper.n
         b = dropper.double
+      end
+    end
+  end
+
+  # `return` on the right of `&&` leaves the method only where the left holds, and an operator's and a
+  # writer's answers are read by nothing.
+  def test_a_return_on_the_right_of_and_and_answers_ruby_ignores
+    agrees("dropper << a", reads: %i[a b c d], passes: 5, on: COMPILER) do
+      dropper = CompiledDropper.new
+      a = 0
+      b = 0
+      c = 0
+      d = 0
+      game_loop do
+        a += 1
+        dropper << a
+        dropper.skip(6)
+        b = (b * 10) + dropper.either(4)
+        c = dropper.n
+        d += (dropper.level = a)
+        d += dropper.n
       end
     end
   end

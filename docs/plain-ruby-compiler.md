@@ -702,10 +702,15 @@ another Array, is a list in memory. Decisions, each the one easiest to undo:
   `if xs[i]`) is refused while building. A `pop` or `shift` nothing reads the answer of does nothing on
   an empty Array. A write at the size or past it, which makes an Array longer in Ruby, stops the game
   too.
-- **`&&`, `||` and a `when`'s second test** whose right side does something (a check, a change of a
-  number) are a branch the game takes, so `i < q.size && q[i] == 3` reads the item only where Ruby does.
+- **`&&`, `||`, `and`, `or` and a `when`'s second test** whose right side does something (a check, a
+  change of a number, a write of a local, a `break`, `next` or `return`) are a branch the game takes
+  (Branches#joined_test), so `i < q.size && q[i] == 3` reads the item only where Ruby does. On a line of
+  their own they are the `if` or `unless` they mean.
 - **A method's answer nothing reads** is not worked out: its last line may be an `if` with no `else`
-  or a `q.shift`.
+  or a `q.shift`. A writer's answer is read by nothing, since Ruby gives what was assigned.
+- **An Array or a Hash that holds one the game changes** is Ruby's own with setup's contents, so a
+  `when` that compares it with another is refused, as is handing it to a verb.
+- **`width:`** narrower than a word on an Array of fractions is refused: a fraction fills a word.
 
 Refused for now, each in plain words: an Array made in per-frame code and then changed; a name or a
 field given another Array; items of two kinds, flags, Symbols, nil, objects; an Array never changed,
