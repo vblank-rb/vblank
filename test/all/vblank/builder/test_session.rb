@@ -49,6 +49,24 @@ class TestSession < Minitest::Test
     assert_equal 5, player[:n]
   end
 
+  # What a test helper asks before each test, so no test sees a builder another made by hand.
+  def test_ending_the_standing_session_leaves_no_game_on_the_thread
+    builder = Builder.new
+    assert_same builder, VBlank::Builder::Session.builder
+
+    VBlank::Builder::Session.end_standing
+
+    assert_nil VBlank::Builder::Session.builder
+  end
+
+  def test_ending_the_standing_session_leaves_a_game_being_built
+    VBlank::Builder::Session.building(-> { Builder.new }) do |builder|
+      VBlank::Builder::Session.end_standing
+
+      assert_same builder, VBlank::Builder::Session.builder
+    end
+  end
+
   def test_a_game_bringing_in_a_class_itself_builds
     player = game_player
     player.run(bumping_game(brings_in: true), frames: 3)
