@@ -175,15 +175,18 @@ module VBlank
 
       # Runs +body+ with a loop the game runs open, as in_played_loop does, but a stop in it ends
       # the path around the loop too: for a loop's test, which is worked out on every round, so
-      # what it reads must be taken as a round would take it.
+      # what it reads must be taken as a round would take it. A local unset before the loop and
+      # set in it is unset after, since the game may go round no times or leave before the write.
       def in_played_loop_frame(answer = Answer.new(refusal: NO_LOOP_VALUE))
         frame = Frame.new(played: true, depth: @played_depth, answer: answer)
+        unset = unset_locals
         @loops.push(frame)
         @played_depth += 1
         yield
       ensure
         @played_depth -= 1
         leave_loop(frame)
+        unset_again(unset)
       end
 
       # --- while, until, loop ---
@@ -330,9 +333,11 @@ module VBlank
       private
 
       # A played region that is no loop of Ruby's: a `break` in it is refused, as Ruby's `break`
-      # out of a verb's block goes out of the verb, which the game cannot.
+      # out of a verb's block goes out of the verb, which the game cannot. A local unset before it
+      # and set in it is unset after, as after a played loop.
       def in_played_loop_or_branch
         frame = Frame.new(played: :verb, depth: @played_depth)
+        unset = unset_locals
         @loops.push(frame)
         @played_depth += 1
         yield
@@ -341,6 +346,7 @@ module VBlank
       ensure
         @played_depth -= 1
         leave_loop(frame)
+        unset_again(unset)
       end
 
       # What a counted walk goes round: +count+ rounds, a number or a played one, and +values+,

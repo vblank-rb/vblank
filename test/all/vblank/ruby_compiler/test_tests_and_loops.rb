@@ -472,6 +472,213 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
+  # --- a local first set under a test inside a known loop ---
+
+  # The loop is gone round while building, so the local is made under the test in the first
+  # round and met again, unset, under the same test in the next.
+  def test_a_local_first_set_under_a_case_inside_a_known_while
+    agrees("while, case st when :idle then t = i", reads: %i[m], passes: 3, on: COMPILER) do
+      st = :idle
+      m = 0
+      game_loop do
+        i0 = 0
+        while i0 < 4
+          i0 += 1
+          case st
+          when :idle then tl1 = i0
+          end
+          st = :jump
+        end
+        m += st == :jump ? 1 : 100
+      end
+    end
+  end
+
+  def test_a_local_first_set_under_an_if_inside_a_known_while_read_in_its_round
+    agrees("while, if n > 1 then t = i, read there", reads: %i[m], passes: 4, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        i0 = 0
+        while i0 < 4
+          i0 += 1
+          if n > 1
+            tl1 = i0 * 10
+            m += tl1
+          end
+          m += 1
+        end
+      end
+    end
+  end
+
+  def test_a_local_first_set_under_a_test_inside_a_known_until
+    agrees("until, case st when :idle then t = i, read there", reads: %i[m], passes: 3, on: COMPILER) do
+      st = :idle
+      m = 0
+      game_loop do
+        i0 = 0
+        until i0 >= 3
+          i0 += 1
+          case st
+          when :idle
+            tl1 = i0
+            m += tl1
+          end
+          st = st == :idle ? :jump : :idle
+        end
+      end
+    end
+  end
+
+  # Unset after the first round, then set on both sides of a test in the next: Ruby's value on
+  # every path, read after.
+  def test_a_local_unset_in_one_round_then_set_on_both_sides_in_the_next
+    agrees("round 1 one side, round 2 both sides", reads: %i[m], passes: 4, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        i0 = 0
+        while i0 < 2
+          i0 += 1
+          if i0 == 1
+            tl1 = 5 if n > 2
+          else
+            if n > 1 # rubocop:disable Style/IfInsideElse -- the shape under test
+              tl1 = 7
+            else
+              tl1 = 9
+            end
+            m += tl1
+          end
+        end
+      end
+    end
+  end
+
+  # A local set under a test in a later round only: unset in the rounds after it, as it is in
+  # Ruby where the test does not hold.
+  def test_a_local_set_under_a_test_in_a_later_round_only
+    agrees("round 2 sets t under n > 1, read there", reads: %i[m], passes: 3, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        i0 = 0
+        while i0 < 3
+          i0 += 1
+          if i0 == 2 && n > 1
+            tl1 = n * 100
+            m += tl1
+          end
+          m += 1
+        end
+      end
+    end
+  end
+
+  # Set on every path in the first round, then under a test in the next and read there: the
+  # first round's value where the test does not hold.
+  def test_a_local_set_in_one_round_and_read_in_the_next
+    agrees("round 1 sets t on both sides, round 2 under n > 2", reads: %i[m], passes: 4, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        i0 = 0
+        while i0 < 2
+          i0 += 1
+          if i0 == 1
+            tl1 = n > 1 ? 1 : 2
+          else
+            tl1 = 30 if n > 2
+            m += tl1
+          end
+        end
+      end
+    end
+  end
+
+  # Unset, then set on both sides of a test inside a block: set after the block's rounds.
+  def test_a_local_unset_then_set_on_both_sides_inside_a_block
+    agrees("unset t, then 2.times { if/else sets t }", reads: %i[m], passes: 3, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        i0 = 0
+        while i0 < 2
+          i0 += 1
+          tl1 = 3 if n > i0
+        end
+        2.times do |i|
+          if n > i
+            tl1 = 5
+          else
+            tl1 = i
+          end
+        end
+        m += tl1
+      end
+    end
+  end
+
+  def test_a_local_unset_then_set_under_a_test_inside_a_block_read_after_is_refused_for_now
+    refused("unset t, 2.times { t = 5 if n > 1 }, read after", /only some of the paths before `tl1`/, on: :compiled) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        i0 = 0
+        while i0 < 2
+          i0 += 1
+          tl1 = 3 if n > i0
+        end
+        2.times { tl1 = 5 if n > 1 }
+        m += tl1
+      end
+    end
+  end
+
+  def test_a_local_first_set_under_a_test_inside_a_known_loop_read_after_is_refused_for_now
+    refused("while, case st when :idle then t = i, t read after", /only some of the paths before `tl1`/, on: :compiled) do
+      st = :idle
+      m = 0
+      game_loop do
+        i0 = 0
+        while i0 < 4
+          i0 += 1
+          case st
+          when :idle then tl1 = i0
+          end
+          st = :jump
+        end
+        m += tl1
+      end
+    end
+  end
+
+  # A local unset before a loop the game runs, set inside it: nil after where the loop went
+  # round no times, so a read after is refused, and never reads a value no path set.
+  def test_a_local_unset_then_set_in_a_loop_the_game_runs_read_after_is_refused_for_now
+    refused("unset t, set in n.times, read after", /only some of the paths before `tl1`/, on: :compiled) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 0
+        i0 = 0
+        while i0 < 2
+          i0 += 1
+          tl1 = 3 if n > i0
+        end
+        n.times { tl1 = 4 }
+        m += tl1
+      end
+    end
+  end
+
   # --- division ---
 
   def test_division_rounds_down_as_ruby_does

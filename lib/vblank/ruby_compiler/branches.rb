@@ -16,6 +16,10 @@ module VBlank
       # write after the branch sets on every path again.
       Unset = Data.define(:variable)
 
+      # A local unset (Unset) when a played side or loop began: the scope holding it, its name,
+      # and its slot then. A write on the side sets it there, and it is unset again after.
+      UnsetLocal = Data.define(:scope, :name, :slot)
+
       # The subject of a `case` written with none, whose each `when` is a test of its own.
       NO_SUBJECT = Object.new.freeze
 
@@ -59,19 +63,49 @@ module VBlank
         promote_written!(node, *written)
         scope = @scopes.last
         before = scope.keys
+        unset = unset_locals
         answer = nil
         if_node = test.open_branch
         made_met = recorded_side(scope, before) do
           given = yield(true)
           answer = keep_answer(node, answer, given) if wanted
         end
+        set_met = unset_again(unset)
         test.open_other_branch(if_node)
         made_other = recorded_side(scope, before, unset: made_met) do
           given = yield(false)
           answer = keep_answer(node, answer, given) if wanted
         end
+        set_other = unset_again(unset)
         merge_made(scope, made_met, made_other)
+        set_on_both(set_met, set_other)
         wanted ? answer&.read : nil
+      end
+
+      # Every local of the pass that is unset now (UnsetLocal), in any scope.
+      def unset_locals
+        @scopes.flat_map do |scope|
+          scope.filter_map { |name, slot| UnsetLocal.new(scope, name, slot) if slot.value.is_a?(Unset) }
+        end
+      end
+
+      # The locals of +unset+ that a played side or loop just walked set, each unset again: a
+      # path that does not take the side leaves it as it was, nil to Ruby. A write sets the
+      # local's own variable (Kinds::Variable#write gives itself), so the slot as it was holds
+      # the variable the side wrote.
+      def unset_again(unset)
+        set = unset.reject { |local| local.scope[local.name].value.is_a?(Unset) }
+        set.each { |local| local.scope[local.name] = local.slot }
+      end
+
+      # The locals unset before a played branch that both its sides set (+set_met+ and
+      # +set_other+, each from #unset_again): set from here, on every path.
+      def set_on_both(set_met, set_other)
+        set_met.each do |local|
+          next unless set_other.any? { |other| other.equal?(local) }
+
+          local.scope[local.name] = Walk::Slot.new(value: local.slot.value.variable, depth: local.slot.depth)
+        end
       end
 
       # Runs one side of a played branch, open since the caller opened it, and closes it. Gives the
