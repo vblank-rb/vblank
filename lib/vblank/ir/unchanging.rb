@@ -59,12 +59,13 @@ module VBlank
       Reads = Data.define(:variables, :lists)
 
       # The Reads of +node+, or nil where it reads anything but variables and the lists the block
-      # answers true for, by name: those never read past their end, which would stop the game.
+      # answers true for, by name, their items or their lengths: those never read past their end,
+      # which would stop the game.
       def self.reads(node)
         variables = []
         lists = []
         node.walk do |each_node|
-          if each_node.kind == :list_get && yield(each_node.name)
+          if %i[list_get list_len].include?(each_node.kind) && yield(each_node.name)
             lists << each_node.name
             next
           end

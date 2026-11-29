@@ -6,6 +6,8 @@ require_relative "ruby_compiler/source"           # A block's tree, found from w
 require_relative "ruby_compiler/constants"        # The rule for a constant named in per-frame code
 require_relative "ruby_compiler/core_effects"     # Which core methods are pure
 require_relative "ruby_compiler/kinds"            # The kinds of value a played place holds
+require_relative "ruby_compiler/array_settings"   # What `Array.new` takes in setup for an Array the game keeps
+require_relative "ruby_compiler/array_room"       # What an Array per-frame code changes is on the console
 require_relative "ruby_compiler/places"           # The places per-frame code writes
 require_relative "ruby_compiler/arithmetic"       # Ruby's division, and what a played number answers
 # Must load before calls: its verbs are among the builder's.
@@ -21,7 +23,8 @@ require_relative "ruby_compiler/exits"            # Leaving a method or block pa
 require_relative "ruby_compiler/making"           # Objects made in per-frame code
 require_relative "ruby_compiler/object_room"      # The room of many slots a class's objects live in
 require_relative "ruby_compiler/room_search"      # What a room does when every slot is held
-# Must load after branches, loops, methods, once, order, exits and making: the walk includes them.
+require_relative "ruby_compiler/array_calls"      # What per-frame code asks of an Array
+# Must load after branches, loops, methods, once, order, exits, making and array_calls: the walk includes them.
 require_relative "ruby_compiler/walk"             # Per-frame code compiled from its tree
 
 module VBlank
@@ -77,7 +80,7 @@ module VBlank
         block = new do
           extend(PerFrameVerbs)
           start_compiling(settings, known, played_onces, changing_sites, room_classes)
-          instance_exec(&setup)
+          keeping_array_settings { instance_exec(&setup) }
         end
         block.keep(setup, settings, known, played_onces, changing_sites, room_classes)
       end
@@ -123,7 +126,7 @@ module VBlank
       builder.refuse_parts_with_rooms!
       builder.refuse_rooms_between_lines!
       written = builder.compiled_places.written
-      return nil if written.subset?(block.known)
+      return builder.refuse_unchanged_array_reads! if written.subset?(block.known)
 
       block.rebuilt_with(known: (block.known | written).freeze)
     end

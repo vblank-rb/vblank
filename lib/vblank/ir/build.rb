@@ -612,9 +612,10 @@ module VBlank
         Nodes.build(:stop_full, name: name, capacity: capacity, in_walk: in_walk)
       end
 
-      # The game stops with +message+ (Nodes::Stop).
-      def stop(message)
-        Nodes.build(:stop, message: message)
+      # The game stops with +message+ (Nodes::Stop). +checked+ where it is a check of a number the game
+      # works out.
+      def stop(message, checked: false)
+        checked ? Nodes.build(:stop, message: message, checked: true) : Nodes.build(:stop, message: message)
       end
 
       def hide_sprites
@@ -1181,7 +1182,7 @@ module VBlank
 
       # `full_of` is a whole number the list starts holding `capacity` of, rather than starting
       # empty; nil for empty.
-      def list_new(name, capacity, width: :word, fast: nil, full_of: nil)
+      def list_new(name, capacity, width: :word, fast: nil, full_of: nil, empties: false)
         unless DSL::Whole.positive?(capacity)
           raise ArgumentError,
                 "a list's capacity must be a positive whole number, got #{capacity.inspect}"
@@ -1197,6 +1198,7 @@ module VBlank
         # is arranged is the backend's business now, and it is arranged around this number.
         attrs = { name: name, capacity: capacity, width: width }
         attrs[:fast] = fast unless fast.nil?
+        attrs[:empties] = true if empties
         unless full_of.nil?
           raise ArgumentError, "a list's full_of must be a whole number, got #{full_of.inspect}" unless full_of.is_a?(Integer)
 

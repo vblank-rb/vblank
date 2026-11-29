@@ -31,7 +31,9 @@ module VBlank
                             recorded_after record_stop stop_here! compiler_settings changing_site? note_routine_call
                             refuse_recursive_calls! room_class? object_room_for object_room_holding object_rooms
                             room_pass_number record_at_boot guessed_object_rooms
-                            refuse_parts_with_rooms! note_part_reset parameter_copy_variable].freeze
+                            refuse_parts_with_rooms! note_part_reset parameter_copy_variable
+                            keeping_array_settings compiled_array_settings compiled_array_name guessed_array_rooms compiled_list? refuse_unchanged_array_reads!
+                            note_nil_answer carry_nil_answer refuse_nil_test! counting_below place_below].freeze
 
       module_function
 

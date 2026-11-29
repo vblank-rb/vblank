@@ -223,9 +223,11 @@ module VBlank
           rounds = 0
           loop do
             undo = @builder.undo_mark
+            saved = @scopes.map(&:dup)
             test = truth(value(node.predicate))
             if test.is_a?(DSL::Condition)
               @builder.undo_to(undo)
+              @scopes.each_with_index { |scope, at| scope.replace(saved[at]) }
               return played_while(node, stops_when)
             end
             break unless stops_when ? !test : test
@@ -324,6 +326,10 @@ module VBlank
 
         arguments, = arguments(node)
         receiver = settled(receiver, node)
+        if receiver.is_a?(ArrayRoom)
+          refuse_array_call!(node, node.name) unless COUNTED.fetch(Array).include?(node.name) && arguments.empty?
+          return walk_array(node, receiver, node.name, block)
+        end
         walked = counted_walk(node, node.name, receiver, arguments)
         refuse_not_built!(node, "A block given to `#{node.name}`") unless walked
 
@@ -394,17 +400,10 @@ module VBlank
         in [:Integer, :step] then span(node, receiver, arguments[0], arguments[1] || 1)
         in [:Range, :step] then range_span(node, receiver, arguments.first)
         in [:Range, _] then range_span(node, receiver, 1, with_index: name == :each_with_index)
-        in [:Array, :each] then Rounds.new(count: receiver.size, values: ->(at) { [receiver.fetch(known_index(node, at))] })
+        in [:Array, :each] then Rounds.new(count: receiver.size, values: ->(at) { [walked_item(node, receiver, at)] })
         in [:Array, :each_with_index]
-          Rounds.new(count: receiver.size, values: ->(at) { [receiver.fetch(known_index(node, at)), at] })
+          Rounds.new(count: receiver.size, values: ->(at) { [walked_item(node, receiver, at), at] })
         end
-      end
-
-      # An index into a known Array the game works out cannot read it yet (an Array as a table is
-      # the collections' work), so such a walk is written out.
-      def known_index(node, at)
-        refuse_not_built!(node, "A walk of an Array the game goes round as it plays") if played?(at)
-        at
       end
 
       # From +from+ to +to+ by +by+: the count Ruby's `step` goes round, and each round's value.
@@ -414,7 +413,9 @@ module VBlank
         refuse_not_built!(node, "A step of a fraction") unless by.is_a?(Integer) && !(from.is_a?(Float) || to.is_a?(Float))
         unless played?(from) || played?(to)
           count = by.positive? ? ((to - from).div(by) + 1) : ((from - to).div(-by) + 1)
-          return Rounds.new(count: [count, 0].max, values: ->(at) { [from + (at * by)] })
+          # A walk from 0 by 1 is the loop's own number, which a read of an Array at it needs no check of.
+          values = from.zero? && by == 1 ? ->(at) { [at] } : ->(at) { [from + (at * by)] }
+          return Rounds.new(count: [count, 0].max, values: values)
         end
 
         span_played(node, from, to, by)
@@ -471,16 +472,24 @@ module VBlank
       # and above nought?
       def known_rounds?(rounds) = !played?(rounds.count) && rounds.count.positive?
 
-      # A loop the game runs, each round's values made from its number.
+      # A loop the game runs, each round's values made from its number. The block, where there is one,
+      # is called as the loop opens.
       def counted_loop(node, block, rounds)
         promote_written!(node, block)
         @builder.repeat(rounds.count) do |at|
-          in_played_loop(runs_once: known_rounds?(rounds)) do
-            in_scope(block_locals(block, round_values(block, rounds, at))) { block.body && statement(block.body) }
+          yield if block_given?
+          below_rounds(rounds, at) do
+            in_played_loop(runs_once: known_rounds?(rounds)) do
+              in_scope(block_locals(block, round_values(block, rounds, at))) { block.body && statement(block.body) }
+            end
           end
         end
         nil
       end
+
+      # Runs the block, a round of a loop the game runs numbered +at+, knowing the number is below the
+      # count where the build knows the count.
+      def below_rounds(rounds, at, &) = played?(rounds.count) ? yield : @builder.counting_below(at.name, rounds.count, &)
 
       # `for i in collection`: a counted walk whose value goes into a local of the scope it is in.
       # Where the game's loop goes round no times, a local it made, its index too, is Ruby's nil
@@ -492,7 +501,7 @@ module VBlank
         refuse_not_built!(node, "`for` over more than one name") unless target.is_a?(Prism::LocalVariableTargetNode)
         collection = value(node.collection)
         rounds = counted_walk(node, :each, collection, [])
-        refuse_not_built!(node, "`for` over #{collection.class}") unless rounds
+        refuse_not_built!(node, "`for` over #{Kinds::Variable.class_words(collection)}") unless rounds
 
         body = lambda do |at|
           write_local(node, target.name, target.depth, rounds.values.call(at).first)

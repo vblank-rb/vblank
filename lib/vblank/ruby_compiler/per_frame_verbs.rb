@@ -88,6 +88,75 @@ module VBlank
         @ruby_compiler_pass = nil
         @ruby_compiler_part_resets = []
         @ruby_compiler_object_steps = {}
+        @ruby_compiler_array_settings = {}.compare_by_identity
+        @ruby_compiler_nil_answers = {}.compare_by_identity
+        @ruby_compiler_places_below = {}
+      end
+
+      # Runs the block, setup code of the game's, where `Array.new` takes an Array's settings.
+      def keeping_array_settings(&) = ArraySettings.keeping(@ruby_compiler_array_settings, &)
+
+      # What +array+'s `Array.new` was given (ArraySettings::Given).
+      def compiled_array_settings(array) = @ruby_compiler_array_settings.fetch(array, ArraySettings::NONE)
+
+      # A name on the console for +array+'s list, +label+ or a free one like it.
+      def compiled_array_name(label, array, place)
+        plain_array_list_name(label, Builder::ListOwner.new(owner: [:object, array.__id__], at: place)).tap do |name|
+          record_collection_from_array(name, label)
+        end
+      end
+
+      # Refuses a read of an Array that no per-frame code changes at a place the game works out: the
+      # Array as a table in the cartridge, which is not built yet. Asked once the build is settled, since
+      # a line met later may change the Array.
+      def refuse_unchanged_array_reads!
+        room = @ruby_compiler_places.unchanged_array_room or return nil
+
+        raise Refused.not_built_yet(room.place, "A read at a place the game works out, of an Array that the game never changes,")
+      end
+
+      # Each Array whose room the game did not set and that it adds to, which the build warns of
+      # (IR::Guardrails::Checks::ArrayRoomGuessed).
+      def guessed_array_rooms = @ruby_compiler_places.array_rooms.select(&:guessed?)
+
+      # +value+ is what the call at +place+ named +name+ gives where Ruby may give nil: the game stops
+      # where it would, so +value+ is a number wherever the game goes on.
+      def note_nil_answer(value, name, place) = @ruby_compiler_nil_answers[value] = [name, place]
+
+      # +held+, a variable's handle, was given +value+.
+      def carry_nil_answer(value, held)
+        noted = @ruby_compiler_nil_answers[value]
+        @ruby_compiler_nil_answers[held] = noted if noted
+      end
+
+      # Refuses a test of whether +value+ is nil, where Ruby may have nil there: what the game would
+      # do on that side is not built yet.
+      def refuse_nil_test!(value)
+        name, place = @ruby_compiler_nil_answers[value]
+        raise Refused.not_built_yet(place, "`#{name}`, which can give nil, tested for nil") if name
+      end
+
+      # The number the game's loop named +name+ counts with is 0 or more and below +count+ while the
+      # block runs.
+      def counting_below(name, count)
+        outside = @ruby_compiler_places_below[name]
+        @ruby_compiler_places_below[name] = count
+        yield
+      ensure
+        @ruby_compiler_places_below[name] = outside
+      end
+
+      # The number +value+, a played whole number, is always below, and 0 or more, as its tree proves:
+      # a loop's number, a mask, a remainder of a known number. Nil where it proves nothing.
+      def place_below(value)
+        node = value.node
+        return @ruby_compiler_places_below[node.name] if node.kind == :var_ref
+        return nil unless node.kind == :binop && node.rhs.kind == :int && node.rhs.value >= 0
+
+        case node.op
+        when :& then node.rhs.value + 1
+        when :% then node.rhs.value.positive? ? node.rhs.value : nil
+        end
       end
 
       # Do the objects made at +site+ (Making::Site) change after they are made, in this build?
@@ -119,6 +188,9 @@ module VBlank
       # Is +name+ a list of a room's, whose slots are never read past its end?
       def object_room_list?(name) = @ruby_compiler_rooms.each_value.any? { |room| room.list?(name) }
 
+      # Is +name+ a list of a room's, or an Array's, read only where it is known to hold the place?
+      def compiled_list?(name) = object_room_list?(name) || @ruby_compiler_places.array_rooms.any? { |room| room.list_name == name }
+
       # A variable for a number one step of a room's keeps and reads back before it ends (the slot a
       # field held, as another is written there), one for each +role+ in the whole game: no step of a
       # room's holds another, and nothing that could stop one part way uses a room
@@ -143,7 +215,13 @@ module VBlank
       # (ObjectRoom). Putting a part back as it was declared would have to put back each slot's
       # fields and holders with the places that hold them, which the room does not do yet.
       def refuse_parts_with_rooms!
-        return if @ruby_compiler_rooms.empty? || @ruby_compiler_part_resets.empty?
+        return if @ruby_compiler_part_resets.empty?
+
+        if (array = @ruby_compiler_places.array_rooms.first)
+          raise Refused.not_built_yet(@ruby_compiler_part_resets.compact.first || array.place,
+                                      "`start_over` or `keep part:` in a game that changes an Array (`#{array.written}`),")
+        end
+        return if @ruby_compiler_rooms.empty?
 
         raise Refused.not_built_yet(@ruby_compiler_part_resets.compact.first || object_rooms.first.made_at,
                                     "`start_over` or `keep part:` in a game whose objects live in a room (#{object_rooms.first.kind.name} objects " \
@@ -157,10 +235,14 @@ module VBlank
       # an object of a room. It could run in the middle of a line that takes a slot or writes a field,
       # whose steps keep a number between them (#object_step_variable).
       def refuse_rooms_between_lines!
-        return if @ruby_compiler_rooms.empty?
+        return if @ruby_compiler_rooms.empty? && @ruby_compiler_places.array_rooms.empty?
 
         @program.walk do |block|
           words = BLOCKS_BETWEEN_LINES[block.kind] or next
+          names = lists_used_in(block)
+          if (array = @ruby_compiler_places.array_rooms.find { |room| names.include?(room.list_name) })
+            raise Refused.not_built_yet(array.place, "#{words} that uses the Array `#{array.written}`, which the game changes,")
+          end
           used = room_used_in(block) or next
 
           raise Refused.not_built_yet(used.made_at, "#{words} that uses the #{used.kind.name} objects the game keeps in a room,")
@@ -266,7 +348,8 @@ module VBlank
       end
 
       # The game stops here with +message+ (IR::Nodes::Stop): an error Ruby raises as the line runs.
-      def record_stop(message) = record(IR::Build.stop(message))
+      # +checked+ where it is a check of a number the game works out.
+      def record_stop(message, checked: false) = record(IR::Build.stop(message, checked: checked))
 
       # The game stops here with +message+, on every pass this path runs: recorded, and the walk
       # leaves the path (Stopped), since nothing after it runs.
@@ -277,11 +360,19 @@ module VBlank
 
       private
 
-      # The room whose lists +block+, or a routine it calls, reads or writes, or nil.
-      def room_used_in(block)
+      # The kinds of node that read or change a list.
+      LIST_USES = %i[list_get list_set list_len list_push list_drop list_new].freeze
+
+      # The names of the lists +block+, or a routine it calls, reads or changes.
+      def lists_used_in(block)
         routines = IR::Reach.routines_called_from(@program, [block])
         bodies = [block, *@program.walk.select { |node| node.kind == :func && routines.include?(node.name) }]
-        names = bodies.flat_map { |body| body.walk.select { |node| %i[list_get list_set].include?(node.kind) }.map(&:name) }
+        bodies.flat_map { |body| body.walk.select { |node| LIST_USES.include?(node.kind) }.map(&:name) }
+      end
+
+      # The room whose lists +block+, or a routine it calls, reads or writes, or nil.
+      def room_used_in(block)
+        names = lists_used_in(block)
         object_rooms.find { |room| names.any? { |name| room.list?(name) } }
       end
 

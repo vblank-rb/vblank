@@ -17,6 +17,9 @@ module VBlank
         # > The game can stop as it plays: game.rb:7: too far (RuntimeError). Ruby raises this
         # > error when the line runs. Make sure that the line cannot run, or the game stops there.
         #
+        # A check of a number the game works out, such as a place in an Array (Nodes::Stop +checked+), is
+        # at most lines of its kind and fails at few, so it is not said.
+        #
         #--
         # Every path from power-on: the program's own statements, and those of the game loop
         # written there, in order. A statement is passed only where it is proven to hand on to
@@ -38,10 +41,10 @@ module VBlank
 
           def detect(program)
             certain = certain_stops(program)
-            program.walk.select { |node| node.kind == :stop }.map do |stop|
+            program.walk.select { |node| node.kind == :stop }.filter_map do |stop|
               if certain.any? { |each| each.equal?(stop) }
                 Finding.new(check: NAME, severity: :error, message: every_time_message(stop.message), node: stop)
-              else
+              elsif !stop.checked
                 Finding.new(check: NAME, severity: :warning, message: can_stop_message(stop.message), node: stop)
               end
             end

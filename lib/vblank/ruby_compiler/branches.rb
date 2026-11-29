@@ -34,7 +34,13 @@ module VBlank
       def truth(given)
         case given
         when DSL::Condition then given
-        when DSL::Value then given.boolean? ? Kinds::Variable.new(@builder, given, :flag).read : true
+        when DSL::Value
+          return Kinds::Variable.new(@builder, given, :flag).read if given.boolean?
+
+          # A number is true whatever it is, so nothing works it out.
+          @builder.refuse_nil_test!(given)
+          unused_until_asked(given)
+          true
         when Kinds::State then true
         else given
         end
@@ -181,7 +187,9 @@ module VBlank
         return side(otherwise, wanted) if clauses.empty?
 
         clause, *rest = clauses
-        test = clause.conditions.map { |condition| when_test(condition, subject) }.reduce { |one, other| either_test(one, other) }
+        test = clause.conditions.reduce(false) do |so_far, condition|
+          joined_test(clause, so_far, condition, either: true) { when_test(condition, subject) }
+        end
         unless test.is_a?(DSL::Condition)
           return test ? side(clause.statements, wanted) : case_clauses(node, rest, subject, otherwise, wanted)
         end
@@ -197,6 +205,11 @@ module VBlank
         return truth(given) if subject.equal?(NO_SUBJECT)
 
         subject = settled(subject, condition)
+        refuse_not_built!(condition, "A lambda in a `when`") if [Proc, Method].any? { |kind| given.is_a?(kind) }
+        return class_question(condition, given, subject) if class_question?(given, :===, [subject])
+        return truth(apply(condition, given, :===, [subject], {})) if given.is_a?(Module)
+        return array_when_test(condition, subject, given) if subject.is_a?(ArrayRoom) || given.is_a?(ArrayRoom)
+        refuse_changed_contents!(condition, subject, given)
         return made_when_test(condition, subject, given) if holds_made?(subject) || holds_made?(given)
         return truth(apply(condition, given, :===, [subject], {})) if object_with_own_test?(given)
         return given === subject unless played?(subject) || played?(given) # rubocop:disable Style/CaseEquality -- Ruby's own test of a `when`
@@ -206,9 +219,61 @@ module VBlank
         when Walk::PlayedRange
           given = settled_range(given, condition)
           range_test(condition, subject, given.low, given.high, given.exclusive)
-        when Module then class_test(condition, subject, given)
         else truth(apply(condition, subject, :==, [given], {}))
         end
+      end
+
+      # Refuses `when given` on +subject+, collections Ruby holds, where Ruby's own test would read what
+      # setup left in one: an Array the game changes, or an object, whose fields it may change and whose
+      # `==` may be the game's.
+      def refuse_changed_contents!(node, subject, given)
+        return unless [Array, Hash, Set].any? { |kind| given.is_a?(kind) }
+        return if played?(subject) || [Numeric, Symbol, String, Range, nil, true, false].any? { |kind| kind === subject } # rubocop:disable Style/CaseEquality -- any of them
+        return unless given.is_a?(Set) || [Array, Hash, Set].any? { |kind| subject.is_a?(kind) }
+        return if given.is_a?(Set) && given.none? { |item| item.is_a?(Struct) || item.is_a?(Data) } && plain_contents?(given) && no_item_of?(subject)
+        return if same_items?(subject, given) || (plain_contents?(subject) && plain_contents?(given))
+
+        refuse_not_built!(node, "A `when` on an Array, a Hash or a Set that holds an Array or an object of the game's")
+      end
+
+      # Is +subject+ an object that is in no collection of plain values, as Ruby's own `eql?` has it?
+      def no_item_of?(subject) = Kinds::MadeVariable.keepable?(subject) && compared_by_members?(subject)
+
+      # Do two Arrays hold the same objects, item for item?
+      def same_items?(one, other)
+        [one, other].all?(Array) && one.size == other.size && one.each_index.all? { |at| one[at].equal?(other[at]) }
+      end
+
+      # Is +value+ one the game cannot change: a number, a name, a String, nil, true, false, a Range, a
+      # frozen Struct or Data that Ruby compares by its members, or a collection the game does not change,
+      # of such alone?
+      def plain_contents?(value, seen = {}.compare_by_identity)
+        case value
+        when Numeric, Symbol, String, nil, true, false, Range then true
+        when Array, Hash, Set
+          return false if seen.key?(value) || holds_array_room?(value)
+
+          seen[value] = true
+          value.to_a.all? { |item| plain_contents?(item, seen) }
+        when Struct, Data
+          return false if seen.key?(value) || !value.frozen? || !compared_by_members?(value)
+
+          seen[value] = true
+          Kinds::MadeVariable.fields_of(value).each_value.all? { |held| plain_contents?(held, seen) }
+        else false
+        end
+      end
+
+      # Does Ruby compare +value+ with another object by its own `==`, `eql?` and `hash`?
+      def compared_by_members?(value)
+        %i[== eql? hash].all? { |name| Making::RUBY_EQUALITY_OWNERS.include?(method_of(value, name)&.owner) }
+      end
+
+      # `when given` with an Array the game changes on either side: no other value but an Array is equal
+      # to one.
+      def array_when_test(node, subject, given)
+        refuse_not_built!(node, "A `when` on an Array that the game changes") if given.is_a?(Array) || subject.is_a?(Array) || given.equal?(subject)
+        truth(apply(node, given, :==, [subject], {}))
       end
 
       # Is +given+, in a `when`, an object setup made, whose `===` is Ruby's or the game's own?
@@ -224,7 +289,6 @@ module VBlank
       # true and false match only themselves; anything else is asked as a call.
       def made_when_test(node, subject, given)
         case given
-        when Module then class_test(node, subject, given)
         when Symbol, nil, true, false then false
         when Range, Walk::PlayedRange then refuse_not_built!(node, "A Range in a `when` on an object made as the game plays")
         else truth(apply(node, given, :===, [subject], {}))
@@ -244,14 +308,39 @@ module VBlank
         both_tests(above, below)
       end
 
-      # A played value's kind is known, so a class in a `when` is decided while building.
-      def class_test(node, subject, kind)
-        return kind === :state if subject.is_a?(Kinds::State) # rubocop:disable Style/CaseEquality -- Ruby's own test of a `when`
-        return (subject.kind <= kind) || false if subject.is_a?(Kinds::Made)
+      # Is `name` on +receiver+ given +arguments+ a class asked, by Ruby's own `===`, whether a value is one
+      # of it?
+      def class_question?(receiver, name, arguments)
+        name == :=== && receiver.is_a?(Module) && arguments.size == 1 && core_method?(receiver, :===, Module)
+      end
 
-        refuse_not_built!(node, "`when #{kind}` on a test") unless subject.is_a?(DSL::Value)
-        made = subject.fraction? ? 0.5 : 1
-        kind === made # rubocop:disable Style/CaseEquality -- Ruby's own test of a `when`
+      # `kind === value`: the kind of every value is known while building.
+      def class_question(node, kind, value)
+        made_of =
+          case value
+          when ArrayRoom, Walk::PlayedArray then Array
+          when Walk::PlayedRange then Range
+          when Kinds::State then Symbol
+          when Kinds::Made then value.kind
+          when DSL::Condition then return test_class_question(node, kind, value)
+          when DSL::Value
+            return test_class_question(node, kind, value) if value.boolean?
+
+            unused_until_asked(value)
+            value.fraction? ? Float : Integer
+          else return kind === value # rubocop:disable Style/CaseEquality -- Ruby's own test of a class
+          end
+        made_of <= kind || false
+      end
+
+      # `kind === test`, +test+ being true or false as the game plays: known for a class both are of, or
+      # neither is.
+      def test_class_question(node, kind, test)
+        both = [TrueClass, FalseClass].map { |each_kind| each_kind <= kind || false }.uniq
+        refuse_not_built!(node, "`#{kind} ===` given true or false, which the game works out,") unless both.one?
+
+        unused_until_asked(test)
+        both.first
       end
 
       # --- && and || ---
@@ -270,13 +359,12 @@ module VBlank
         other ? (@builder.consume_condition(one) && other) : one
       end
 
-      # `a && b` at +node+. A played left side with a right side that does something (changes a
-      # place, calls a routine) would need a branch, which is not built yet.
+      # `a && b` at +node+.
       def both(node)
         left = truth(value(node.left))
         return left ? value(node.right) : left unless left.is_a?(DSL::Condition)
 
-        both_tests(left, played_side(node))
+        joined_test(node, left, node.right, either: false) { played_side(node) }
       end
 
       # `a || b` at +node+. A left side Ruby takes as true is the answer as it is: a number or a
@@ -286,15 +374,33 @@ module VBlank
         left = truth(given)
         return (left ? given : value(node.right)) unless left.is_a?(DSL::Condition)
 
-        either_test(left, played_side(node))
+        joined_test(node, left, node.right, either: true) { played_side(node) }
       end
 
-      # The right side of a join on a played test, worked out only where it does nothing but
-      # answer, since the game asks both sides.
+      # +left+ and the test the block gives, walked from +written+, joined by `&&`, or by `||` where
+      # +either+. Ruby works the right side out only where the left has not decided. A right side that
+      # does nothing but answer is asked on every pass, which nothing can tell; one that does something
+      # (checks a place in an Array, changes a number, stops the game) is taken back and walked again on
+      # its side of a branch the game takes, and the answer is kept.
+      def joined_test(node, left, written, either:)
+        return (left ? either || truth(yield) : either && truth(yield)) unless left.is_a?(DSL::Condition)
+
+        mark = @builder.undo_mark
+        saved = @scopes.map(&:dup)
+        begin
+          right = yield
+          return either ? either_test(left, right) : both_tests(left, right) unless @builder.recorded_since?(mark.statements)
+        rescue Stopped
+          nil # it stops the game, where the left side has not decided
+        end
+        @builder.undo_to(mark)
+        @scopes.each_with_index { |scope, at| scope.replace(saved[at]) }
+        truth(played_branch(node, left, [written], wanted: true) { |holds| holds == either ? either : yield })
+      end
+
+      # The right side of `&&` or `||` at +node+, on a played left side: a test, true, false or nil.
       def played_side(node)
-        mark = @builder.statement_mark
         right = truth(value(node.right))
-        refuse_not_built!(node, "`#{node.operator}` whose right side changes something") if @builder.recorded_since?(mark)
         refuse_not_built!(node, "`#{node.operator}` with a #{right.class} on its right") unless right.is_a?(DSL::Condition) || [true, false, nil].include?(right)
 
         right

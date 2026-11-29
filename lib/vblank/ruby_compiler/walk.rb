@@ -32,6 +32,7 @@ module VBlank
       include Order
       include Exits
       include Making
+      include ArrayCalls
 
       # Calls with no receiver that per-frame code cannot make, each with why and the fix.
       READS_TEXT_AS_CODE = ["The game runs on the console, and the console has no Ruby to read text as code.",
@@ -147,6 +148,7 @@ module VBlank
         given = node_value(node)
         # An object setup made whose class lives in a room is its slot, by whatever name.
         given = slot_of_setup_object(given, node) if room_object?(given)
+        given = changing_array_room(given, node) || given
         given.is_a?(Kinds::Made) ? taken(given) : given
       end
 
@@ -171,6 +173,7 @@ module VBlank
         when Prism::InstanceVariableOrWriteNode then make_once(node)
         when Prism::InstanceVariableAndWriteNode then logical_write_instance_variable(node)
         when Prism::CallOperatorWriteNode then change_by_call(node)
+        when Prism::IndexOperatorWriteNode then change_array_item(node)
         when Prism::CallOrWriteNode, Prism::CallAndWriteNode then logical_write_by_call(node)
         when Prism::ReturnNode then return_from(node)
         when Prism::RangeNode then range(node)
@@ -254,6 +257,10 @@ module VBlank
       # block given one Array and taking two or more names takes the Array's items, as Ruby does.
       def block_locals(node, given)
         names = parameter_names(node)
+        given = given.map { |each_value| changing_array_room(each_value, node) || each_value }
+        if names.size > 1 && given.size == 1 && given.first.is_a?(ArrayRoom)
+          refuse_not_built!(node, "An Array that the game changes, taken apart into a block's names,")
+        end
         given = given.first if names.size > 1 && given.size == 1 && given.first.is_a?(Array)
         changed = node.body ? local_writes(node.body).filter_map { |depth, name| name if depth.zero? } : []
         names.each_with_index.to_h { |name, at| [name, as_local(given[at], node, changed: changed.include?(name))] }
@@ -520,6 +527,7 @@ module VBlank
         receiver = taken(value(node.receiver))
         return nil if receiver.nil?
 
+        @builder.refuse_nil_test!(receiver.value) if receiver.is_a?(Taken)
         arguments, keywords = arguments(node)
         apply(node, settled(receiver, node), node.name, arguments, keywords)
       end
@@ -528,7 +536,14 @@ module VBlank
       # method on known inputs, or a core operator with a played side. Nothing else runs while
       # building.
       def apply(node, receiver, name, arguments, keywords)
+        refuse_nil_test!(receiver, name, arguments)
+        if receiver.is_a?(ArrayRoom) || receiver.instance_of?(Array)
+          answer = array_call(node, receiver, name, arguments, keywords)
+          return answer unless answer.equal?(NOT_ANSWERED)
+        end
         return state_call(node, receiver, name, arguments) if receiver.is_a?(Kinds::State)
+        return class_question(node, receiver, arguments.first) if class_question?(receiver, name, arguments) && keywords.empty?
+        return array_argument_call(node, receiver, name, arguments, keywords) if array_handed?(receiver, name, arguments, keywords)
         return played_array_call(node, receiver, name, arguments) if receiver.is_a?(PlayedArray)
         if receiver.is_a?(Symbol) && arguments.first.is_a?(Kinds::State) && STATE_COMPARES.include?(name)
           return state_call(node, arguments.first, name, [receiver])
@@ -548,6 +563,8 @@ module VBlank
         if [receiver, *arguments].any? { |given| played?(given) } || Arithmetic.rounds_toward_zero?(@settings, name)
           opened = arguments.map { |given| given.is_a?(PlayedRange) ? settled_range(given, node) : given }
           answer = Arithmetic.answer(@builder, @settings, receiver, name, opened, place(node))
+          # An answer known whatever the numbers are: nothing works them out.
+          [receiver, *opened].each { |given| unused_until_asked(given) } if [true, false].include?(answer)
           return answer unless answer.equal?(Arithmetic::NONE)
         end
         if Calls.verb?(receiver, name)
@@ -566,6 +583,20 @@ module VBlank
         return no_method_stop(node, name) if receiver.nil? && !nil.respond_to?(name)
 
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
+      end
+
+      # Is an Array the game changes handed to +name+ on +receiver+, other than to make an object or to
+      # a method of one made here?
+      def array_handed?(receiver, name, arguments, keywords)
+        return false unless [*arguments, *keywords.values].any? { |given| holds_array_room?(given) }
+
+        !made?(receiver) && !(name == :new && game_class?(receiver))
+      end
+
+      # Refuses `name` on +receiver+ where it tests a value that Ruby may have as nil for nil.
+      def refuse_nil_test!(receiver, name, arguments)
+        @builder.refuse_nil_test!(receiver) if name == :nil? || (VALUE_COMPARES.include?(name) && arguments.size == 1 && arguments.first.nil?)
+        @builder.refuse_nil_test!(arguments.first) if receiver.nil? && VALUE_COMPARES.include?(name)
       end
 
       # Is +name+ `true == flag` or its relatives: true or false compared with a flag the game works
