@@ -1329,7 +1329,6 @@ module VBlank
             # not; and an effect's note is played at its own volume, never the music's.
             def emit_part(spc, rows_at, levels, steps, fades, drum_swells: false)
               compact = CompactSongs
-              dsp = DSPWrites
               spc.instance_eval do
                 label "player_part"
                 mov :a, direct_x(STOPPED_PART)
