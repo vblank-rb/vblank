@@ -87,18 +87,13 @@ class TestMadeObjectsCost < Minitest::Test
     assert_operator made, :<=, by_hand, "v = CostVec.new(k, 2) emits more than its two numbers by hand"
   end
 
-  # The bytes a slot of a room costs past the same game by hand, each measured on this file's
-  # games, and each a gap to mend rather than the console's limit.
+  # The bytes a slot of a room costs past the same game by hand, measured on this file's games: a
+  # gap to mend rather than the console's limit.
   #
   # A field made from a number written in the game is set where the object is made, three
   # instructions, where a number by hand stays known to the build until it is first written.
   # Mending it means keeping a slot's known fields known, as the walk keeps a local of the pass.
   KNOWN_FIELD_SET = 12
-
-  # A game's `initialize` is walked with its parameter copied into a variable of the method's own,
-  # and the slot's field copies that again: two instructions more than the number by hand.
-  # Mending it means the field taking the parameter's variable over when `initialize` returns.
-  PARAMETER_COPY = 8
 
   # An object changed after it is made is a slot of its site's room: a variable for each field,
   # which the change writes, as a number of the game's own is.
@@ -180,7 +175,9 @@ class TestMadeObjectsCost < Minitest::Test
       end
     end
 
-    assert_operator made, :<=, by_hand + PARAMETER_COPY, "counter.bump on a CostCounter made this pass emits more than its parameter's copy past count += 1 by hand"
+    # The parameter's copy is left out where `initialize` reads it before what it was given from
+    # can change (IR::UnneededCopies), so the field takes the number as a number by hand does.
+    assert_operator made, :<=, by_hand, "counter.bump on a CostCounter made this pass emits more than count += 1 by hand"
   end
 
   # A ball kept past the pass lives in its class's room (RubyCompiler::ObjectRoom): its field is a
@@ -197,13 +194,14 @@ class TestMadeObjectsCost < Minitest::Test
 
   # What the room costs past a list by hand, in a game with one place that keeps a ball and one line
   # that makes a new one, measured on these games: the search for a free slot where the ball is
-  # made (a loop over the slots, two list reads a slot), the stop with its words where none is
-  # free, the holder counts the place keeps as it is given the new ball, and the room's lists and
+  # made (a loop over the slots, two list reads a slot), the stop where none is free
+  # (its words are not in these bytes), the holder counts the place keeps as it is given the new ball
+  # (the first set to one, since a free slot holds nothing), and the room's lists and
   # the starting ball's slot set before the game starts. A list by hand takes the next item, and
   # never knows whether something still holds it. Ruby frees an object nothing holds, and a game
   # whose room is a ring would give a ball a slot another name still reads, so this is the cost of
   # Ruby's answer, paid where a ball is made. Each pass costs one addition more, the pass number.
-  KEPT_OBJECT_ROOM = 696
+  KEPT_OBJECT_ROOM = 664
 
   def test_a_kept_object_made_again_costs_its_room_past_a_list_by_hand
     made = kept_ball_size(moves: 1)

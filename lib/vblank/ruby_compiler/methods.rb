@@ -203,8 +203,12 @@ module VBlank
       def parameter(name, given, node)
         return taken(given).tap(&:escape!) if given.is_a?(Kinds::Made)
         return given unless played?(given)
+        return Kinds::Variable.made(@builder, name, given, place(node)) unless given.is_a?(DSL::Value)
 
-        Kinds::Variable.made(@builder, name, given, place(node))
+        # A copy the build leaves out once it proves the method reads it before the number it was
+        # given from can change (IR::UnneededCopies).
+        copy = @builder.parameter_copy_variable(like: given)
+        Kinds::Variable.new(@builder, copy, Kinds.of(given)).write(given, place(node))
       end
 
       def refuse_arity!(node, definition, arguments)
@@ -229,7 +233,7 @@ module VBlank
       # What +object+'s field +name+ (`:@lit`, or a member `:x`) holds: its variable where per-frame
       # code writes it, and otherwise what setup left in it.
       def field(node, object, name)
-        object = pinned_as_made(object, node) if room_object?(object)
+        object = slot_of_setup_object(object, node) if room_object?(object)
         return made_field(node, object, name) if object.is_a?(Kinds::Made)
 
         @places.note_field_read(object, name, place(node))
@@ -238,7 +242,7 @@ module VBlank
       end
 
       def write_field(node, object, name, given)
-        object = pinned_as_made(object, node) if room_object?(object)
+        object = slot_of_setup_object(object, node) if room_object?(object)
         return write_made_field(node, object, name, given) if object.is_a?(Kinds::Made)
 
         refuse_not_built!(node, "A change to a field of a frozen #{object.class}") if object.frozen? && !object.equal?(@builder)
