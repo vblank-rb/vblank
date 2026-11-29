@@ -85,7 +85,8 @@ module VBlank
               new(board: board, painted: Lowering::Paint.painted?(program), collides: Lowering::Collision.pixels_overlap_named?(program),
                   saves: (SaveLayout.memory_of(program).size if SaveLayout.named_by?(program)),
                   sound: Lowering::Sound.sounds?(program), songs: songs, follows_level: (songs || sound_program) && SNES::Music.follows_level?(program),
-                  effects: IR::Tunes.effects(program).uniq.size, samples: Lowering::Sound.samples?(program),
+                  # A game on the sound program plays its recordings there, as its songs' parts alone.
+                  effects: IR::Tunes.effects(program).uniq.size, samples: !sound_program && Lowering::Sound.samples?(program),
                   recording_voices: SNES::Music.recording_voices(program), holds_music: Lowering::Sound.holds_music?(program),
                   wobbles: SNES::Music.wobbles?(program), steps_shapes: SNES::Music.steps_shapes?(program),
                   swells: SNES::Music.swells_under_level?(program), slides: SNES::Music.slides?(program),

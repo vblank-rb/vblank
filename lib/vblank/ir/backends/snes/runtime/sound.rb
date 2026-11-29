@@ -300,7 +300,8 @@ module VBlank
               program = made.call(songs && SongsAt.new(rows: 0, levels: songs.follows_level?, effects: songs.effects, scripts: songs.scripts_at(0), first_voices: songs.first_voices, started: songs.started_at(0),
                                                             wobbles: (0 if songs.wobbles?), shapes: (0 if songs.shapes?), openings: songs.openings_at(0),
                                                             fades: songs.fades?, slides: (0 if songs.slides?), alone: songs.changes_alone?,
-                                                            swells: (0 if songs.swells?), drum_swells: songs.drum_swells?))
+                                                            swells: (0 if songs.swells?), drum_swells: songs.drum_swells?,
+                                                            lanes: SoundProgram.lanes_at(songs, 0)))
               table_at = [TABLE_AT, (DRIVER_AT + program.size + 0xFF) & ~0xFF].max
               padding = Array.new(table_at - DRIVER_AT - program.size, 0)
               unless scenes
@@ -309,14 +310,16 @@ module VBlank
                 return Image.new(bytes: program + padding + table, table_at: table_at, scene_area: nil, scene_bytes: []) unless songs
 
                 songs_at = table_at + table.size
-                refuse_songs_too_big!(table_at - DRIVER_AT, table.size, songs.size) if songs_at + songs.size > SoundProgram::LOG_AT
+                if songs_at + songs.size > SoundProgram.songs_end(songs.lanes?)
+                  refuse_songs_too_big!(table_at - DRIVER_AT, table.size, songs.size, songs_end: SoundProgram.songs_end(songs.lanes?))
+                end
                 placed = made.call(SongsAt.new(rows: songs.rows_at(songs_at), levels: songs.follows_level?,
                                               effects: songs.effects, scripts: songs.scripts_at(songs_at), first_voices: songs.first_voices, started: songs.started_at(songs_at),
                                               wobbles: (songs.wobbles_at(songs_at) if songs.wobbles?),
                                               shapes: (songs.shapes_at(songs_at) if songs.shapes?), openings: songs.openings_at(songs_at),
                                               fades: songs.fades?, slides: (songs.slides_at(songs_at) if songs.slides?),
                                               alone: songs.changes_alone?, swells: (songs.swells_at(songs_at) if songs.swells?),
-                                              drum_swells: songs.drum_swells?))
+                                              drum_swells: songs.drum_swells?, lanes: SoundProgram.lanes_at(songs, songs_at)))
                 raise ArgumentError, "the sound program changed its length" unless placed.size == program.size
 
                 return Image.new(bytes: placed + padding + table + songs.bytes_at(songs_at), table_at: table_at, scene_area: nil,
@@ -349,12 +352,13 @@ module VBlank
 
             # A game whose songs go into the sound memory beside its program and its recordings
             # (#image's +songs+), and do not fit there: each part's size, +program+ bytes counted from
-            # DRIVER_AT to the page the recordings start on.
-            def refuse_songs_too_big!(program, recordings, songs)
+            # DRIVER_AT to the page the recordings start on, and the songs to end by +songs_end+
+            # (SoundProgram.songs_end).
+            def refuse_songs_too_big!(program, recordings, songs, songs_end: SoundProgram::LOG_AT)
               raise TooBig, "This game's sound does not fit in the Super Nintendo's sound memory. The sound program " \
                             "uses #{program} bytes. The recordings use #{recordings} bytes. The songs " \
                             "use #{songs} bytes. The total is #{program + recordings + songs} bytes, but the sound memory has " \
-                            "room for #{SoundProgram::LOG_AT - DRIVER_AT} bytes. To fix this, make the songs shorter or use fewer songs. " \
+                            "room for #{songs_end - DRIVER_AT} bytes. To fix this, make the songs shorter or use fewer songs. " \
                             "You can also use shorter recordings."
             end
 
@@ -398,10 +402,11 @@ module VBlank
             # first step leaves (+started+, CompactSongs#started_at); and how each song's parts stand
             # as it starts (+openings+, CompactSongs#openings_at). +alone+, +swells+ and +drum_swells+
             # are CompactSongs#changes_alone?, where the swell table is (#swells_at) and #drum_swells?.
+            # +lanes+ is the songs' recorded parts (SoundProgram::LanesAt), nil in a game with none.
             SongsAt = Data.define(:rows, :levels, :effects, :scripts, :first_voices, :started, :wobbles, :shapes, :openings, :fades, :slides,
-                                  :alone, :swells, :drum_swells) do
+                                  :alone, :swells, :drum_swells, :lanes) do
               def initialize(rows:, levels:, effects:, scripts:, first_voices:, started:, wobbles:, shapes:, openings:, fades: false,
-                             slides: nil, alone: false, swells: nil, drum_swells: false) = super
+                             slides: nil, alone: false, swells: nil, drum_swells: false, lanes: nil) = super
             end
 
             # A note told whole. The two chips talk a byte at a time, and a note is nine registers, so
@@ -439,6 +444,7 @@ module VBlank
                 mov direct(LAST_ANSWERED), :a
               end
               SoundProgram.emit_log_start(spc) if player
+              SoundProgram.emit_places_start(spc) if player&.lanes
               Strikes.emit_timer_start(spc) if strikes
               spc.instance_eval do
                 label "wait"
@@ -516,7 +522,7 @@ module VBlank
               SoundProgram.emit_player(spc, rows_at: player.rows, levels: player.levels, plan: player.effects,
                                              scripts: player.scripts, first_voices: player.first_voices, started: player.started, wobbles_at: player.wobbles, shapes_at: player.shapes, openings: player.openings,
                                              fades: player.fades, slides_at: player.slides, alone: player.alone, swells_at: player.swells,
-                                             drum_swells: player.drum_swells) if player
+                                             drum_swells: player.drum_swells, lanes: player.lanes) if player
               emit_scene_load_commands(spc, scene_sources_from, returns: strikes, told: told) if scene_sources_from
               Strikes.emit_routines(spc) if strikes
               spc

@@ -63,6 +63,11 @@ module VBlank
             # end of the pass, each in one list, as many as the program has room for
             # (EffectPlan#fits?). Not on a board with a Super FX (+chip+), whose copy of the blank's
             # interrupt in work RAM sends no mark.
+            #
+            # And songs' recorded parts (#plain_recorded_part?), in a game with no sound effects and no
+            # music volume, whose recordings are played by its songs alone: a song's recorded parts,
+            # at most one for each voice recordings play on (SNES::Music.recording_voices), each take
+            # a voice by the interpreter's rule (CompactSongs, "Recorded parts").
             def self.sound_program?(program, chip: false)
               return false if chip
 
@@ -70,15 +75,66 @@ module VBlank
               return false unless nodes.any? { |node| %i[play_song play_sound_effect].include?(node.kind) }
               return false unless effects_fit?(program)
               return false if IR::Tunes.keeps_last_request?(program) || IR::SoundTimeline.of(program, program.described_console).timer?
+              return false unless recorded_parts_played?(program)
 
               nodes.all? do |node|
                 case node.kind
                 when :enable_sound, :stop_music, :hold_music, :sound_effect_list then true
                 when :play_song, :play_sound_effect then !node.sent_after_rows && !node.this_frame
                 when :song then plain_song?(node)
-                when :sample, :define_sound then false
+                when :sample then plain_recording?(node)
+                when :define_sound then false
                 else !STATEMENT_KINDS.include?(node.kind)
                 end
+              end
+            end
+
+            # Whether +program+'s recorded parts are ones the sound program plays (#sound_program?): none,
+            # or each a #plain_recorded_part? in a game with no sound effects and no music volume, at
+            # most as many in a song as there are voices recordings play on.
+            def self.recorded_parts_played?(program)
+              songs = IR::Tunes.declared_songs(program)
+              lanes = songs.map { |song| IR::Tunes.recorded_parts(song) }.max || 0
+              return true if lanes.zero?
+              return false if lanes > SNES::Music.recording_voices(program).size
+              return false if SNES::Music.follows_level?(program) || !IR::Tunes.effects(program).empty?
+
+              recordings = program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
+              songs.all? do |song|
+                recorded = song.voices.select { |part| IR::Tunes.part_kind(part) == :recorded }
+                next true if recorded.empty?
+
+                # A part's events a frame apart at least: the interpreter plays one a frame, and a song
+                # of no frames one each frame as it comes round.
+                song.total_frames.positive? &&
+                  recorded.all? { |part| plain_recorded_part?(part, recordings) && part.events.each_cons(2).all? { |one, other| other.first > one.first } }
+              end
+            end
+
+            # A recording the sound program plays as a song's instrument: one whose voice is told no
+            # envelope bytes of the chip's own.
+            def self.plain_recording?(node) = node.chip_envelope.nil?
+
+            # A recorded part of #recorded_parts_played?'s: its own instrument (+recordings+ the game's,
+            # by name) on every note, sounding flat out from its first sample to its last (no shape, no
+            # pan, no glide, no envelope of the chip's own), each note at the part's volume, loud
+            # enough to hear, and ending by itself on a frame its start can count to
+            # (Runtime::Recordings.frames_left).
+            def self.plain_recorded_part?(part, recordings)
+              return false unless [part.pan, part.chip_envelope, part.from_file, part.slide, part.fade, part.duties, part.vibrato].all?(&:nil?)
+              return false unless part.envelope.nil? || part.envelope.plain?
+
+              recording = recordings[part.instrument] or return false
+              info = Assets::Sample.of(recording)
+              return false unless info.envelope.nil? || info.envelope.plain?
+              return false unless IR::Tunes.mix_loudness(part.volume).positive?
+
+              clock = Console::SUPER_NINTENDO.sample_clock(recording.rate)
+              part.events.all? do |event|
+                next false unless event.drop(2).all? { |said| said.nil? || said == false }
+                next true unless event[1].positive?
+
+                recorded_frames(info, IR::Mixing.step(info, event[1], clock.rate), clock) != Runtime::Recordings::COUNTS_SAMPLES
               end
             end
 
@@ -105,15 +161,16 @@ module VBlank
             # A song of #sound_program?'s kind: square, wave and noise parts, plain notes, nothing set but
             # its frames. A setting left nil or false is one not set. A wave or noise note keeps the
             # part's volume, which its voice's own entry logs (Reference::Player#log_wave_or_noise), and a
-            # wave part's volume is one the voice can be heard at.
+            # wave part's volume is one the voice can be heard at. Its recorded parts are
+            # #recorded_parts_played?'s to judge.
             def self.plain_song?(song)
               set = song.attrs.reject { |_, value| value.nil? || value == false }.keys
               return false unless (set - PLAIN_SONG_SETTINGS).empty?
 
               kinds = song.voices.map { |part| IR::Tunes.part_kind(part) }
-              return false unless kinds.tally.all? { |kind, count| count <= PLAIN_SONG_PARTS.fetch(kind, 0) }
+              return false unless kinds.tally.all? { |kind, count| kind == :recorded || count <= PLAIN_SONG_PARTS.fetch(kind, 0) }
 
-              song.voices.zip(kinds).all? { |part, kind| plain_part?(part, kind) }
+              song.voices.zip(kinds).all? { |part, kind| kind == :recorded || plain_part?(part, kind) }
             end
 
             # A part of #plain_song?'s, of kind +kind+: no pan, chip envelope or file of its own, no slide
@@ -271,8 +328,42 @@ module VBlank
             def sound_waves = @sound_waves.dup
 
             # The game's songs as the sound unit's own program reads them (CompactSongs), for a game whose
-            # songs play there (Sound.sound_program?); nil for any other.
-            def compact_songs = (CompactSongs.of(@program, waves: @sound_waves) if sound_program?)
+            # songs play there (Sound.sound_program?); nil for any other. Worked out once: a recorded
+            # part's notes keep their recordings for the sound unit as they are worked out
+            # (#program_recorded_sound), so it is asked before #sound_recordings is.
+            def compact_songs
+              return unless sound_program?
+
+              @compact_songs ||= CompactSongs.of(@program, waves: @sound_waves, recorded: ->(part, event) { program_recorded_sound(part, event) })
+            end
+
+            # A recorded part's note or rest as the sound program plays it (CompactSongs, "Recorded
+            # parts"), as Reference::Player#play_recorded_note and Reference::Mixer#start_music_note
+            # play it: the recording the note names, or its part's, read at its pitch from its start,
+            # back to where it holds from at its end; the voice's volume registers at its written
+            # volume as a mixer voice's loudness; and the frames it sounds before its recording runs
+            # out (Runtime::Recordings.frames_left). A rest keeps the part's level.
+            def program_recorded_sound(part, event)
+              frequency = event[1]
+              loudness = IR::Tunes.mix_loudness(event[3] || part.volume)
+              level = (loudness * DSPWrites::VOICE_VOLUME_LOUDEST / IR::Tunes::MIX_FULL.to_f).round
+              return CompactSongs::EventSound.new(pitch: nil, source: nil, level: level) unless frequency.positive?
+
+              name = event[2] || part.instrument
+              declared = declared_sample(name)
+              info = Assets::Sample.of(declared)
+              clock = Console::SUPER_NINTENDO.sample_clock(declared.rate)
+              back = info.loop_length
+              step = IR::Mixing.step(info, frequency, clock.rate)
+              refuse_unreadable_play!(name, step, back)
+              CompactSongs::EventSound.new(pitch: [step / RECORDING_STEP_TO_PITCH, 1].max, source: source_of_recording(declared, back),
+                                           level: level, frequency: frequency, recording: @samples.keys.index(name) + 1,
+                                           frames: Sound.recorded_frames(info, step, clock))
+            end
+
+            # The frames a note reading a recording of +info+ by +step+ on +clock+ sounds before it runs
+            # out (Runtime::Recordings.frames_left), as the interpreter's mix reads it.
+            def self.recorded_frames(info, step, clock) = Runtime::Recordings.frames_left(info.length, info.loop_length, step * clock.samples_a_frame)
 
             # What the DSP writes for this game's sound-log entries are worked out with.
             def sound_voicing = DSPWrites::Voicing.new(waves: @sound_waves, parts: @music.parts, effects: @music.effect_names)
