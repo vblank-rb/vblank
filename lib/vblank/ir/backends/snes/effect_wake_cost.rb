@@ -180,10 +180,11 @@ module VBlank
           LANE_SHARED = 5            # Each of the song's lanes there, its number kept for the log (one instruction, counted)
           EVENT_SHARED = 4           # Each event of an effect's step there, looked at for a recorded part's (one instruction, counted)
           LANE_PLACE_BELOW = 34      # A recorded note there, where the lanes are more than the places, each place looked through for a rank below
+          LANE_BELOW_TAKEN = 7       # ...and the lowest of them taken
           LANE_EFFECT = 118          # Each effect with a recorded part, its turn taken and nothing to do
           LANE_EFFECT_STEP = 43      # ...its step found
           LANE_EVENT_PASSED = 37     # ...each voice's event of it passed over
-          LANE_EVENT = 450           # ...each recorded event, a note keyed, its places aside
+          LANE_EVENT = 443           # ...each recorded event, a note keyed, its places aside
           LANE_EVENT_LOGGED = 112    # ...of which its turn after the key-on, its log entry kept, at its least
           LANE_EFFECT_RELEASE = 74   # ...the places it holds given back, at its end or cut off, begun and ended
           LANE_EFFECT_PLACE = 36     # ...each place looked through for one
@@ -375,7 +376,7 @@ module VBlank
           def lane_places_cycles
             (@places * (LANE_PLACE + (@contended ? LANE_PLACE_BELOW : 0) + (@shaped ? LANE_PLACE_SHAPED : 0))) +
               (@enveloped ? LANE_ENVELOPE : 0) + (@walked ? LANE_WALKED : 0) + (@glides ? LANE_GLIDES : 0) + (@cuts ? LANE_CUTS : 0) +
-              (@chip ? LANE_CHIP : 0) + (@voiceless ? LANE_VOICELESS : 0)
+              (@contended ? LANE_BELOW_TAKEN : 0) + (@chip ? LANE_CHIP : 0) + (@voiceless ? LANE_VOICELESS : 0)
           end
 
           # An effect's recorded event, a note looking through the places.

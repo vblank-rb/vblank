@@ -1075,6 +1075,23 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
+  # Each recorded event of an effect more, with every place held by a lower rank, takes the lowest of
+  # them: no more than its terms, which are tight.
+  def test_a_recorded_note_more_taking_the_lowest_place_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    one, two = [1, 2].map { |count| effect_lane_turns(lane_wakes(full_places_game(count, nil), frames: 130)).max }
+    event = cost::LANE_EVENT + (8 * (cost::LANE_PLACE + cost::LANE_PLACE_BELOW))
+    assert_operator two - one, :<=, event + cost::LANE_BELOW_TAKEN, "a note more, in cycles, against its terms"
+    assert_operator two - one, :>, event + (cost::LANE_BELOW_TAKEN * 9 / 10), "its terms are no more than it costs"
+  end
+
+  # What sound effects with recorded parts add to a song's lane, its number kept for the log.
+  def test_a_songs_lane_beside_effects_with_recorded_parts_comes_within_its_term
+    falling = { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.3 }
+    keyed = [{}, { m: organs(1, length: 3) }].map { |effects| lane_entries(lane_wakes(lone_lane_game(falling, effects: effects), frames: 200)).filter_map(&:last).max }
+    assert_term keyed.last - keyed.first, SNES::EffectWakeCost::LANE_SHARED, "a song's lane, its number kept"
+  end
+
   # An effect's end looks at each place holding a note of its own that is falling away already: the end
   # of one with six such notes against one with two.
   def test_an_effects_end_past_its_notes_falling_away_comes_within_its_terms
@@ -1160,9 +1177,10 @@ class TestSNESSoundProgramCost < Minitest::Test
     plain = { m: Score.new(tempo: 150, priority: 5, parts: note.call(3)) }
     lanes = { lane: organs(1, length: 3) }
     asked = { over: [34, 60], m: [35, 60] }
-    plain_end, plain_end_beside = [{ lane: Score.new(tempo: 150, parts: note.call(3)) }, lanes].map do |last|
-      end_walk(effect_lanes_game({ **over, **plain, **last }, asked), effect: 1, lasting: 3)
-    end
+    games = [{ lane: Score.new(tempo: 150, parts: note.call(3)) }, lanes].map { |last| effect_lanes_game({ **over, **plain, **last }, asked) }
+    plain_end, plain_end_beside = games.map { |game| end_walk(game, effect: 1, lasting: 3) }
+    starts = games.map { |game| effect_walks(game, 0).max } # a step's one event, the voices' work having looked at it
+    assert_term starts.last - starts.first, cost::EVENT_SHARED, "an event looked at for a recorded part's"
     lane_end = end_walk(effect_lanes_game({ m: organs(1, length: 3) }, { m: [35, 60] }), effect: 0, lasting: 3)
     looked = plain_end_beside - plain_end
     assert_operator looked, :>, 0, "an end with no recorded part beside one that has some"
@@ -1509,11 +1527,16 @@ class TestSNESSoundProgramCost < Minitest::Test
   # The walk of the effect in rank place +effect+ of +game+ at the wake it ends, in cycles, +lasting+ frames
   # after its start, the dearest of its walks.
   def end_walk(game, effect:, lasting:)
-    walks = lane_wakes(game, frames: 130).map do |wake|
+    walks = effect_walks(game, effect)
+    walks.fetch(walks.index(walks.max) + lasting)
+  end
+
+  # The walk of the effect in rank place +effect+ of +game+ at each wake, in cycles.
+  def effect_walks(game, effect)
+    lane_wakes(game, frames: 130).map do |wake|
       spans = wake[:marks].each_cons(2).filter_map { |(phase, from), (_, to)| (to - from - MARK_CYCLES).round if phase == :effect_walking }
       spans.fetch(effect, 0)
     end
-    walks.fetch(walks.index(walks.max) + lasting)
   end
 
   # A Score of +count+ recorded parts of +plays+, each a held organ's note of +length+ frames at its start, after a
@@ -1545,10 +1568,11 @@ class TestSNESSoundProgramCost < Minitest::Test
   # A song of one lane of an organ shaped by +envelope+ and a frame long, so every frame it reads its way
   # back, its volume and a row past CompactSongs::ROW_LIMIT, and every other place holds a note of it
   # falling away. With +chip+, a recording the sound chip shapes by those bytes plays in the other song,
-  # and with +beside+ a part on each voice of the console's, which leaves recordings four.
-  def lone_lane_game(envelope, chip: nil, beside: false)
+  # and with +beside+ a part on each voice of the console's, which leaves recordings four; +effects+ (a Score each, by name) are never asked.
+  def lone_lane_game(envelope, chip: nil, beside: false, effects: {})
     VBlank.game("LONE LANE", consoles: %i[gba snes]) do
       enable_sound
+      sound_effects :sfx, effects unless effects.empty?
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
       instrument :chip, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: chip if chip
       song :fill do
