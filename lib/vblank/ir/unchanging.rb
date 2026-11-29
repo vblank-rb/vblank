@@ -27,9 +27,10 @@ module VBlank
       # else: no button, no list, no clock, which change without a statement naming them.
       READ_ONLY_VARIABLES = %i[int var_ref binop neg bit_not absolute shift_right clamped table_get mul_fix div_fix].freeze
 
-      # The statements that change one variable, and the operand naming it.
+      # The statements that change one variable, and the operand naming it. A `repeat` changes its
+      # own index, and its lines are proven one by one as the walk reaches them.
       VARIABLE_WRITERS = Ractor.make_shareable({ set: :var, add: :var, sub: :var, negate: :var, abs: :var,
-                                                 negate_abs: :var, clamp: :var, copy: :dest })
+                                                 negate_abs: :var, clamp: :var, copy: :dest, repeat: :index })
 
       # The statements that only draw, changing no variable, list or anything a working-out reads.
       ONLY_DRAWING = %i[pixel fill_rect draw_rect_at blit blit_pose draw_text draw_digit clear_screen

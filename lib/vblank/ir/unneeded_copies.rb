@@ -17,6 +17,10 @@ module VBlank
       # The statements whose bodies run outside the main flow, when the console says so.
       HANDLER_KINDS = %i[on_timer scroll_rows].freeze
 
+      # The statements that change a variable before they work out all they read: a loop sets its
+      # index, then asks its stop test.
+      WRITES_BEFORE_READING = %i[repeat].freeze
+
       module_function
 
       # Every name the statements outside the main flow mention (HANDLER_KINDS, and the routines
@@ -121,7 +125,9 @@ module VBlank
 
       # Where +name+ is read in the lines after +set+ in +container+, each a Slot, or nil where it is
       # read after a line that may change a variable in +read+. A line that changes one and reads
-      # +name+ too works the number out first only where it holds no lines of its own.
+      # +name+ too works the number out first only where it holds no lines of its own, and is no
+      # loop: a `repeat` sets its index before it asks its stop test (Reference#exec_repeat), so
+      # a stop test reads after the write.
       def slots_before_change(container, set, name, read)
         after = container.children.drop_while { |child| !child.equal?(set) }.drop(1)
         slots = []
@@ -132,7 +138,7 @@ module VBlank
 
           slots.concat(found)
           next if Unchanging.left_alone_by?(statement, read)
-          return nil if !found.empty? && !statement.leaf?
+          return nil if !found.empty? && (!statement.leaf? || WRITES_BEFORE_READING.include?(statement.kind))
 
           open = false
         end
