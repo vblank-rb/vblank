@@ -69,7 +69,8 @@ module VBlank
       # An object of a class whose objects outlive the pass, or are made in a loop the game runs, is
       # a slot of its class's ObjectRoom (#in_room?): +room+, and +index+, the number of its slot,
       # which the game works out as it plays. Its fields are the room's lists at that number
-      # (RoomField). Two names for it are one object where they hold one number.
+      # (RoomField), and one that holds another object holds the number of its slot. Two names for it
+      # are one object where they hold one number.
       class Made
         attr_reader :kind, :fields, :origin, :room, :index
         # +settle+ reads a field's value for the walk holding the object; +built_in+ is where the
@@ -220,14 +221,15 @@ module VBlank
         end
 
         # The variable a place of setup holding +start+ is, starting from +start+ at power-on: the
-        # variable itself where +start+ is a `var` handle.
-        def self.started(builder, name, start, place)
+        # variable itself where +start+ is a `var` handle. +within+ are the objects kept by value
+        # that +start+ is in a field of.
+        def self.started(builder, name, start, place, within: [])
           return new(builder, start, Kinds.of(start)) if start.is_a?(DSL::Value) && start.handle?
           if MadeVariable.keepable?(start)
             room = builder.object_room_holding(start, place)
             return ObjectReference.started(builder, name, start, room, place) if room
 
-            return MadeVariable.started(builder, name, start, place)
+            return MadeVariable.started(builder, name, start, place, within: within)
           end
 
           kind = Kinds.of(start) or refuse_unknown_kind!(start, place)
@@ -369,6 +371,8 @@ module VBlank
 
           slot = value.slot_number
           if @counted
+            # Read more than once: a number worked out (a field of another object) is kept first.
+            slot = @room.stepped(:number, slot)
             @room.hold!(slot)
             @room.let_go!(@handle)
           end
@@ -434,14 +438,17 @@ module VBlank
         end
 
         # The place setup left holding +start+, an object setup made (#keepable?), each field
-        # starting from what setup left in it.
-        def self.started(builder, name, start, place)
+        # starting from what setup left in it: an object setup left in one is a place of its own
+        # there. One that holds itself, at any depth, has no end to keep by value, so it needs a room.
+        def self.started(builder, name, start, place, within: [])
+          raise Making::NeedsRoom.new(start.class, builder) if within.any? { |outer| outer.equal?(start) }
+
           fields = fields_of(start).to_h do |field, value|
-            if value.is_a?(DSL::Value) || keepable?(value)
+            if value.is_a?(DSL::Value)
               raise Refused.not_built_yet(place, "A place the game changes that starts as #{Variable.kind_words(start.class)} holding #{Variable.class_words(value)}")
             end
 
-            [field, Variable.started(builder, field_label(name, field), value, place)]
+            [field, Variable.started(builder, field_label(name, field), value, place, within: [*within, start])]
           end
           new(builder, start.class, fields)
         end

@@ -53,14 +53,34 @@ module VBlank
       def self.left_alone_by?(statement, read) = statement.walk.all? { |node| leaves_variables?(node, read) }
 
       # The variables +node+ reads, or nil where it reads anything else.
-      def self.variables_read(node)
-        names = []
+      def self.variables_read(node) = reads(node) { false }&.variables
+
+      # What a working-out reads: the variables, and the lists, by name.
+      Reads = Data.define(:variables, :lists)
+
+      # The Reads of +node+, or nil where it reads anything but variables and the lists the block
+      # answers true for, by name: those never read past their end, which would stop the game.
+      def self.reads(node)
+        variables = []
+        lists = []
         node.walk do |each_node|
+          if each_node.kind == :list_get && yield(each_node.name)
+            lists << each_node.name
+            next
+          end
           return nil unless READ_ONLY_VARIABLES.include?(each_node.kind)
 
-          names << each_node.name if each_node.kind == :var_ref
+          variables << each_node.name if each_node.kind == :var_ref
         end
-        names
+        Reads.new(variables: variables, lists: lists)
+      end
+
+      # Does +statement+, and everything it holds, leave what +reads+ (Reads) names alone? Yes only
+      # with a proof, as in .left_alone_by?: a list is left alone by a change to an item of another.
+      def self.reads_left_alone_by?(statement, reads)
+        statement.walk.all? do |node|
+          leaves_variables?(node, reads.variables) && !(LIST_ITEM_WRITES.include?(node.kind) && reads.lists.include?(node.name))
+        end
       end
 
       # Does +node+, met inside a statement, leave every variable in +read+ alone?

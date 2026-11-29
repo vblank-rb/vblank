@@ -148,7 +148,9 @@ module VBlank
         when Prism::InstanceVariableWriteNode then write_instance_variable(node)
         when Prism::InstanceVariableOperatorWriteNode then change_instance_variable(node)
         when Prism::InstanceVariableOrWriteNode then make_once(node)
+        when Prism::InstanceVariableAndWriteNode then logical_write_instance_variable(node)
         when Prism::CallOperatorWriteNode then change_by_call(node)
+        when Prism::CallOrWriteNode, Prism::CallAndWriteNode then logical_write_by_call(node)
         when Prism::ReturnNode then return_from(node)
         when Prism::RangeNode then range(node)
         when Prism::ArrayNode then known_array(node)
@@ -372,9 +374,19 @@ module VBlank
       # `x ||= y` and `x &&= y`: Ruby's test of the local's truth, then a write where it decides.
       def logical_write_local(node)
         now = local(node)
-        refuse_not_built!(node, "`#{node.slice}` on a value the game works out") if played?(now)
-        writes = node.is_a?(Prism::LocalVariableOrWriteNode) ? !now : now
-        writes ? write_local(node, node.name, node.depth, value(node.value)) : now
+        return now unless logical_write?(node, now, and_write: node.is_a?(Prism::LocalVariableAndWriteNode))
+
+        write_local(node, node.name, node.depth, value(node.value))
+      end
+
+      # Does `||=` at +node+, or an +and_write+ `&&=`, write, where the place holds +now+? A number, a
+      # state or an object the game works out is never nil or false. True or false is the game's
+      # test, which is not built yet.
+      def logical_write?(node, now, and_write:)
+        test = truth(now)
+        refuse_not_built!(node, "`#{node.slice}` on true or false, which the game works out,") if test.is_a?(DSL::Condition)
+        unused_until_asked(now.is_a?(Kinds::State) ? now.handle : now)
+        and_write ? test : !test
       end
 
       # The variable a local is, where it is one, or nil.
@@ -504,6 +516,7 @@ module VBlank
         return made_call(node, receiver, name, arguments, keywords) if made?(receiver)
 
         return setup_object_identity(node, receiver, arguments.first) if setup_object_identity?(receiver, name, arguments, keywords)
+        return setup_object_call(node, receiver, name, arguments) if setup_object_call?(receiver, name, arguments, keywords)
 
         # A made object may be a field of another one made here, so a making site goes first.
         made = making_call(node, receiver, name, arguments, keywords)

@@ -20,6 +20,7 @@ require_relative "ruby_compiler/order"            # Ruby's order of evaluation, 
 require_relative "ruby_compiler/exits"            # Leaving a method or block part way
 require_relative "ruby_compiler/making"           # Objects made in per-frame code
 require_relative "ruby_compiler/object_room"      # The room of many slots a class's objects live in
+require_relative "ruby_compiler/room_search"      # What a room does when every slot is held
 # Must load after branches, loops, methods, once, order, exits and making: the walk includes them.
 require_relative "ruby_compiler/walk"             # Per-frame code compiled from its tree
 
@@ -120,6 +121,7 @@ module VBlank
       # Every routine is recorded by now, so every call that can come back is known.
       builder.refuse_recursive_calls!
       builder.refuse_parts_with_rooms!
+      builder.refuse_rooms_between_lines!
       written = builder.compiled_places.written
       return nil if written.subset?(block.known)
 

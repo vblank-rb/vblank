@@ -210,9 +210,12 @@ module VBlank
       # +variable+, the place setup left holding +start+, noted where it keeps +start+ by value
       # (Kinds::MadeVariable): the place holds a copy of +start+'s fields from power-on, so a change
       # to +start+'s own fields through another name, which Ruby would show through this place
-      # too, is refused, whichever the walk meets first.
+      # too, is refused, whichever the walk meets first. So is one to an object +start+ holds that
+      # the place keeps by value inside it.
       def kept_start(variable, start, place)
         return variable unless variable.is_a?(Kinds::MadeVariable)
+
+        variable.fields.each { |name, field| kept_start(field, Places.field_start(start, name), place) }
 
         path = path_of(start)
         written = path && [*@known, *@variables.keys].grep(FieldKey).any? { |key| key.path == path }

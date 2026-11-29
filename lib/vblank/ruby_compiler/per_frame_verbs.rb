@@ -87,6 +87,7 @@ module VBlank
         @ruby_compiler_pass_starts = []
         @ruby_compiler_pass = nil
         @ruby_compiler_part_resets = []
+        @ruby_compiler_object_steps = {}
       end
 
       # Do the objects made at +site+ (Making::Site) change after they are made, in this build?
@@ -112,6 +113,29 @@ module VBlank
         object_room_for(start.class, Kinds::MadeVariable.fields_of(start), place)
       end
 
+      # The room of +kind+, made already.
+      def object_room_of(kind) = @ruby_compiler_rooms.fetch(kind)
+
+      # Is +name+ a list of a room's, whose slots are never read past its end?
+      def object_room_list?(name) = @ruby_compiler_rooms.each_value.any? { |room| room.list?(name) }
+
+      # A variable for a number one step of a room's keeps and reads back before it ends (the slot a
+      # field held, as another is written there), one for each +role+ in the whole game: no step of a
+      # room's holds another, and nothing that could stop one part way uses a room
+      # (#refuse_rooms_between_lines!).
+      def object_step_variable(role) = @ruby_compiler_object_steps[role] ||= hidden_variable(:copy)
+
+      # Declares +name+, a routine of a full room's (RoomSearch), with the body the block records, once.
+      def declare_room_routine(name, &) = @functions.key?(name) || declare_func(name, &)
+
+      # Records what the block records in +body+, a branch recorded before, in place of what it holds.
+      def record_in_place_of(body)
+        body.children.clear
+        open_container(body, @shown_while.last)
+        yield
+        close_branch
+      end
+
       # A `start_over` per-frame code makes, at +place+ (Walk#apply).
       def note_part_reset(place) = @ruby_compiler_part_resets << place
 
@@ -124,6 +148,23 @@ module VBlank
         raise Refused.not_built_yet(@ruby_compiler_part_resets.compact.first || object_rooms.first.made_at,
                                     "`start_over` or `keep part:` in a game whose objects live in a room (#{object_rooms.first.kind.name} objects " \
                                     "kept after the pass),")
+      end
+
+      # The words a refusal names each block by that runs between any two lines of the game.
+      BLOCKS_BETWEEN_LINES = { on_timer: "A timer's `on_tick` block", scroll_rows: "A block that bends a background's rows" }.freeze
+
+      # Refuses a block that runs between any two lines of the game, or a routine it calls, that uses
+      # an object of a room. It could run in the middle of a line that takes a slot or writes a field,
+      # whose steps keep a number between them (#object_step_variable).
+      def refuse_rooms_between_lines!
+        return if @ruby_compiler_rooms.empty?
+
+        @program.walk do |block|
+          words = BLOCKS_BETWEEN_LINES[block.kind] or next
+          used = room_used_in(block) or next
+
+          raise Refused.not_built_yet(used.made_at, "#{words} that uses the #{used.kind.name} objects the game keeps in a room,")
+        end
       end
 
       # Each room of many slots this build made (ObjectRoom).
@@ -235,6 +276,21 @@ module VBlank
       end
 
       private
+
+      # The room whose lists +block+, or a routine it calls, reads or writes, or nil.
+      def room_used_in(block)
+        routines = IR::Reach.routines_called_from(@program, [block])
+        bodies = [block, *@program.walk.select { |node| node.kind == :func && routines.include?(node.name) }]
+        names = bodies.flat_map { |body| body.walk.select { |node| %i[list_get list_set].include?(node.kind) }.map(&:name) }
+        object_rooms.find { |room| names.any? { |name| room.list?(name) } }
+      end
+
+      # Builds every routine, and then what a full room does, which reads every room the game's lines
+      # made (RoomSearch): its routines are built by the second call.
+      def emit_bodies(...)
+        super
+        super if RoomSearch.emit_full_room_code!(self, object_rooms)
+      end
 
       # Where a pass of the game loop starts: the rooms' pass number goes up there.
       def mark_pass_start

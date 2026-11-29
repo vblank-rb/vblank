@@ -17,12 +17,13 @@ module VBlank
     # ### How the walk knows nothing wrote it
     #
     # From what it recorded, never from how the line is spelled: the value's tree names the
-    # variables it reads (IR::Unchanging.variables_read), and each statement recorded since the
-    # mark is proven to leave them alone, or the copy is made (IR::Unchanging.left_alone_by?). A
-    # call of a routine, a wait, or a value that reads anything but variables (a button, a list)
-    # has no proof, so it keeps a copy. A use inside a loop the game runs, opened after the value
-    # was taken, keeps a copy too: the rounds after the first run statements the walk has not
-    # recorded yet. A copy made once is the value's from then on.
+    # variables it reads, and the lists of rooms of objects (IR::Unchanging.reads), and each
+    # statement recorded since the mark is proven to leave them alone, or the copy is made
+    # (IR::Unchanging.reads_left_alone_by?). A call of a routine, a wait, or a value that reads
+    # anything else (a button, a list of the game's own) has no proof, so it keeps a copy. A use
+    # inside a loop the game runs, opened after the value was taken, keeps a copy too: the rounds
+    # after the first run statements the walk has not recorded yet. A copy made once is the value's
+    # from then on.
     module Order
       # A played value as Ruby took it, waiting for its use. +mark+ is where the build stood
       # (Builder#statement_mark), +loops+ the loops open then (Loops::Frame).
@@ -98,8 +99,8 @@ module VBlank
         return true if since.nil?
         return false if since.empty?
 
-        read = IR::Unchanging.variables_read(played_node(taken.value))
-        read.nil? || since.any? { |statement| !IR::Unchanging.left_alone_by?(statement, read) }
+        reads = IR::Unchanging.reads(played_node(taken.value)) { |list| @builder.object_room_list?(list) }
+        reads.nil? || since.any? { |statement| !IR::Unchanging.reads_left_alone_by?(statement, reads) }
       end
 
       # The IR tree a played value is worked out by.

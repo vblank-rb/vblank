@@ -55,6 +55,9 @@ module VBlank
     # with the places that last past the pass counted as its holders (#place_in_room!). An object
     # setup made of the class has a slot of its own from power-on, which every name for it reaches
     # (#slot_of_setup_object).
+    #
+    # A field of such an object may hold another, whose class then has a room too: the field holds the
+    # number of its slot, and is one of its holders (ObjectRoom#write).
     module Making
       # A making site: the file, and where the call that makes the object starts in it. The same
       # from one build of the game to the next.
@@ -100,6 +103,9 @@ module VBlank
 
       # The questions that tell an object from an equal copy of it.
       IDENTITY_METHODS = %i[equal? object_id __id__ hash].freeze
+
+      # The classes whose `==` and `eql?` are Ruby's own: of members, or of the object itself.
+      RUBY_EQUALITY_OWNERS = [Struct, Data, Kernel, BasicObject].freeze
 
       # What a call gives where it is no making site.
       NOT_MADE = Object.new.freeze
@@ -191,7 +197,7 @@ module VBlank
         room = @builder.object_room_for(made.kind, fields, place(node))
         room.refuse_other_fields!(place(node)) unless room.fits?(fields)
         slot = room.take_slot!(place(node))
-        fields.each { |name, value| room.write(name, slot, value, place(node)) }
+        fields.each { |name, value| room.write(name, slot, value, place(node), new: true) }
         made.put_in_room!(room, slot)
         made
       end
@@ -297,10 +303,13 @@ module VBlank
 
       def made_kind(receiver) = made?(receiver) ? receiver.kind : receiver.class
 
-      # What each field of +object+, made or setup's, holds now.
+      # What each field of +object+, made or setup's, holds now: an object of a room is its slot.
       def read_fields(node, object)
         names = made?(object) ? object.fields.keys : Kinds::MadeVariable.fields_of(object).keys
-        names.to_h { |name| [name, field(node, object, name)] }
+        names.to_h do |name|
+          held = field(node, object, name)
+          [name, room_object?(held) ? slot_of_setup_object(held, node) : held]
+        end
       end
 
       # --- calls on a made object ---
@@ -336,8 +345,13 @@ module VBlank
         when :!=
           # Ruby's own `!=` asks the object's `==`, which may be the game's.
           !truth(apply(node, made, :==, arguments, {}))
-        when :=== then apply(node, made, :==, arguments, {})
+        when :===
+          refuse_argument_count!(node, name, arguments, 1)
+          member_test(node, made, arguments.first, :==)
         when :equal? then same_object_or_refuse!(node, made, name, arguments.first)
+        when :eql?
+          refuse_argument_count!(node, name, arguments, 1)
+          made.members? ? compare_members(node, made, arguments.first, :eql?) : same_object_or_refuse!(node, made, name, arguments.first)
         when :nil?, :! then false
         when :class then made.kind
         when :itself then made
@@ -368,8 +382,12 @@ module VBlank
       end
 
       # Are +made+ and +other+, one of them in a room of many slots, one object: the same room's,
-      # in one slot? A test the game makes.
+      # in one slot? A test the game makes. An object kept by value that started as one setup made may
+      # be that one, so the class needs a room to say.
       def same_slot?(node, made, other)
+        if made?(made) && made.value? && Kinds::MadeVariable.keepable?(other) && made.kind.equal?(other.class) && !room_object?(other)
+          raise NeedsRoom.new(made.kind, @builder)
+        end
         made = slot_of_setup_object(made, node) if room_object?(made)
         other = slot_of_setup_object(other, node) if room_object?(other)
         return false unless made?(made) && made?(other) && made.in_room? && other.in_room? && made.room.equal?(other.room)
@@ -399,6 +417,35 @@ module VBlank
         object.equal?(other)
       end
 
+      # Is +name+ asked of +receiver+, a part setup made, one of the questions Ruby's own methods answer
+      # of any object from its class or its members (#setup_object_call)?
+      def setup_object_call?(receiver, name, arguments, keywords)
+        return false unless keywords.empty? && Kinds::MadeVariable.keepable?(receiver)
+
+        owner = method_of(receiver, name)&.owner
+        case name
+        when :nil? then arguments.empty? && owner.equal?(Kernel)
+        when :==, :eql? then arguments.size == 1 && RUBY_EQUALITY_OWNERS.include?(owner)
+        when :=== then arguments.size == 1 && owner.equal?(Kernel)
+        when :!= then arguments.size == 1 && owner.equal?(BasicObject)
+        else false
+        end
+      end
+
+      # The answer to +name+ asked of +object+, a part setup made (#setup_object_call?).
+      def setup_object_call(node, object, name, arguments)
+        case name
+        when :nil? then false
+        when :!= then !truth(apply(node, object, :==, arguments, {}))
+        when :=== then member_test(node, object, arguments.first, :==)
+        else
+          return false if played?(arguments.first)
+          return setup_object_identity(node, object, arguments.first) unless object.is_a?(Struct) || object.is_a?(Data)
+
+          compare_members(node, object, arguments.first, name)
+        end
+      end
+
       # Is `name` on +receiver+ given +arguments+ Ruby's own `equal?` of a part setup made?
       def setup_object_identity?(receiver, name, arguments, keywords)
         name == :equal? && arguments.size == 1 && keywords.empty? && Kinds::MadeVariable.keepable?(receiver) &&
@@ -409,14 +456,105 @@ module VBlank
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.kind_words(made.kind)} made as the game plays, which can be one of several equal copies,")
       end
 
-      # `==` of a Struct or Data: the same class, and each member `==` the other's.
-      def compare_members(node, made, other)
-        return false unless made_kind(other).equal?(made.kind) && (made?(other) || other.is_a?(Struct) || other.is_a?(Data))
+      # `==` of a Struct or Data, or +relation+ `eql?`: the same class, and each member so to the
+      # other's.
+      def compare_members(node, made, other, relation = :==)
+        kind = made_kind(made)
+        return false unless made_kind(other).equal?(kind) && (made?(other) || other.is_a?(Struct) || other.is_a?(Data))
+        return true if made.equal?(other)
 
-        tests = made.kind.members.map do |member|
-          truth(apply(node, field(node, made, member), :==, [field(node, other, member)], {}))
+        outside = @comparing || 0
+        if compares_itself?(node, made) || compares_itself?(node, other) || outside >= Methods::MOST_CALLS_DEEP
+          refuse_not_built!(node, "`#{relation}` of two #{kind} objects that can hold others of their own class")
         end
-        tests.reduce(true) { |all, test| both_tests(all, test) }
+        begin
+          @comparing = outside + 1
+          members_test(node, kind.members, true) do |member|
+            member_test(node, field(node, made, member), field(node, other, member), relation)
+          end
+        ensure
+          @comparing = outside
+        end
+      end
+
+      # Do all of +members+ hold the test the block gives for each, and +so_far+ the ones before them?
+      # Ruby asks each only where those before it held.
+      def members_test(node, members, so_far, &block)
+        member, *rest = members
+        return so_far if member.nil? || so_far.equal?(false)
+
+        answered = nil
+        all = test_where(node, so_far, false) do |in_branch|
+          answered = in_branch
+          in_branch ? members_test(node, members, true, &block) : yield(member)
+        end
+        answered ? all : members_test(node, rest, all, &block)
+      end
+
+      # What the block gives where +test+ holds, and +otherwise+, true or false, where it does not. The
+      # block is asked on every path where it records nothing, which nothing can tell, and
+      # otherwise again, handed true, on the side of a branch the game takes.
+      def test_where(node, test, otherwise)
+        return test ? truth(yield(false)) : otherwise unless test.is_a?(DSL::Condition)
+
+        mark = @builder.undo_mark
+        begin
+          answer = truth(yield(false))
+          unless @builder.recorded_since?(mark.statements)
+            return otherwise ? either_test(!test, answer) : both_tests(test, answer)
+          end
+        rescue Stopped
+          nil # it stops the game, where the test holds alone
+        end
+        @builder.undo_to(mark)
+        truth(played_branch(node, test, [], wanted: true) { |holds| holds ? truth(yield(true)) : otherwise })
+      end
+
+      # Is +one+, a member of a Struct or Data, `==` (or +relation+ `eql?`) to +other+, the other's, as
+      # Ruby's Struct asks: the one object, or equal by the member's own method? Ruby's own `===` asks
+      # the same of the object it is called on.
+      def member_test(node, one, other, relation)
+        unless made?(one) || Kinds::MadeVariable.keepable?(one)
+          # A whole number is never `eql?` to a fraction, and any two others are as they are `==`.
+          return false if relation == :eql? && Kinds.of(one) != Kinds.of(other)
+
+          return truth(apply(node, one, :==, [other], {}))
+        end
+        return truth(apply(node, one, relation, [other], {})) unless own_equality?(one, relation)
+
+        same = one.equal?(other) || (made_kind(one).equal?(made_kind(other)) && same_object(node, one, other))
+        test_where(node, !same, true) { apply(node, one, relation, [other], {}) }
+      end
+
+      # Is +object+, made or setup's, of a class whose +relation+, `==` or `eql?`, the game wrote?
+      def own_equality?(object, relation) = !RUBY_EQUALITY_OWNERS.include?(method_of(object, relation).owner)
+
+      # Are +one+ and +other+, objects of one class, made or setup's, one object? Two of which one is
+      # kept by value need a room to say.
+      def same_object(node, one, other)
+        return setup_object_identity(node, one, other) unless made?(one)
+
+        same_object_or_refuse!(node, one, :equal?, other)
+      end
+
+      # Can +made+, a Struct or Data in a room, hold another of its class, in a member or in what a
+      # member holds? Ruby compares such objects to any depth, which the walk, written out, has not.
+      def compares_itself?(node, made)
+        made = slot_of_setup_object(made, node) if room_object?(made)
+        return false unless made?(made) && made.in_room?
+
+        found = []
+        queue = [made.room]
+        until queue.empty?
+          room = queue.shift
+          room.held_kinds.each_key do |name|
+            held = room.held_room(name)
+            return true if held.equal?(made.room)
+
+            queue << held unless found.include?(held) || !found.push(held)
+          end
+        end
+        false
       end
 
       # +name+ on +receiver+, given a made object among +arguments+ or +keywords+: a method of the
@@ -433,7 +571,7 @@ module VBlank
           if arguments.size == 1 && keywords.empty?
             # BasicObject's `!=` and Kernel's `===` are the receiver's `==`, which may be the game's.
             return !truth(apply(node, receiver, :==, arguments, {})) if name == :!= && owner.equal?(BasicObject)
-            return apply(node, receiver, :==, arguments, {}) if name == :=== && owner.equal?(Kernel)
+            return member_test(node, receiver, arguments.first, :==) if name == :=== && owner.equal?(Kernel)
             return compare_members(node, given, receiver) if name == :== && made?(given) && given.members? && [Struct, Data].include?(owner)
           end
         end
