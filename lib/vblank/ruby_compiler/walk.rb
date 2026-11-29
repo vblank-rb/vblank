@@ -72,8 +72,9 @@ module VBlank
       # +builder+ records the game; +found+ is the block's tree (Source::Found); +binding+ is the
       # block's, through which setup's locals are read; +places+ the played places of this build.
       # +self_object+ is `self` where the walk is of a game object's method, and +calls_deep+ how
-      # many of the game's methods are being walked around it.
-      def initialize(builder, found, binding, places, settings, self_object: builder, calls_deep: 0)
+      # many of the game's methods are being walked around it. +repeating+ is how many loops the
+      # game runs, and verbs' blocks run on some rounds, are open in the walks around it.
+      def initialize(builder, found, binding, places, settings, self_object: builder, calls_deep: 0, repeating: 0)
         @builder = builder
         @found = found
         @binding = binding
@@ -84,6 +85,7 @@ module VBlank
         @loops = []
         @self = self_object
         @calls_deep = calls_deep
+        @repeating = repeating
         @return = nil
         @exit = nil
       end
@@ -173,6 +175,12 @@ module VBlank
 
       # Is +object+ a value that lives on the console?
       def played?(object) = Kinds.played?(object)
+
+      # How many loops the game runs, and verbs' blocks run on some rounds, are open here, in this
+      # walk and the walks around it.
+      def repeating_depth = @repeating + @loops.count(&:played)
+
+      def repeating? = repeating_depth.positive?
 
       # --- scopes of the pass ---
 

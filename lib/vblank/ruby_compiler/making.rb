@@ -30,11 +30,45 @@ module VBlank
     # `once { Counter.new(level) }` made as the game plays gives one object, made on the pass the
     # once runs, which the game may change after: its fields are put in variables of their own
     # (#placed_once_answer), and every name for it is that one object.
-    #--
-    # Objects made every pass that change after they are made, which need a room of slots and a
-    # count of the places holding each, are not built yet.
-    #++
+    #
+    # ### Objects that change after they are made: a room the build can see
+    #
+    # A site whose objects have a field written after they are made (`v.x = 3`, a `bump` that
+    # changes `@count`) cannot keep them by value, since Ruby shows the change through every name
+    # for the object. Such a site is found as the walk goes: the first write after making stops the
+    # build (ChangedAfterMade), which starts again with the site marked, as a once made as the game
+    # plays does. In the build after, every object the site makes is a slot of the site's room: a
+    # variable for each field, set where the object is made, and every name for it the one object
+    # (Kinds::Made#roomed?, Kinds::HeldObject). Each time the walk meets the site is a slot of its
+    # own, so `3.times { KeptCounter.new(i) }` gone round while building is three.
+    #
+    # That is exact while no slot can hold two objects at once. An object no place outlives the
+    # pass with is gone when the pass ends, and the next pass makes it again in the same slot. So
+    # for now the walk refuses what would put two of a site's objects in one slot: a place that
+    # lasts past the pass (a local or field of setup's), a `once` keeping an object that holds
+    # one, and making one in a loop the game runs or a verb's block, where every round is the same
+    # slot. Those need the room of many slots, each found as the game plays with a count of what
+    # holds it.
     module Making
+      # A making site: the file, and where the call that makes the object starts in it. The same
+      # from one build of the game to the next.
+      Site = Data.define(:file, :offset)
+
+      # An object made at one of +sites+ (the sites the place holding it may have it from) has a
+      # field written after it is made, which +builder+ found while it built the game: the build
+      # ends here and starts again with those sites' objects kept in variables
+      # (RubyCompiler.build_onces_known). An Exception outside StandardError, so no `rescue` in the
+      # game's setup code catches it.
+      class ChangedAfterMade < Exception # rubocop:disable Lint/InheritException -- a signal of the compiler's own
+        attr_reader :sites, :builder
+
+        def initialize(sites, builder)
+          @sites = sites
+          @builder = builder
+          super("an object made as the game plays is changed after it is made")
+        end
+      end
+
       # The core methods that copy an object, given no arguments.
       COPY_METHODS = %i[dup clone].freeze
 
@@ -92,17 +126,48 @@ module VBlank
           if kind <= Data then data_fields(node, kind, initializer, arguments, keywords)
           elsif kind <= Struct then struct_fields(node, kind, initializer, arguments, keywords)
           end
-        return make_object(kind, fields) if fields
+        return make_object(node, kind, fields) if fields
 
         make_by_initialize(node, kind, initializer, arguments, keywords)
       end
 
-      # A new object of +kind+ holding +fields+, held by this walk. Ruby works out every field
-      # whether or not anything reads it after, so a field nothing reads is no number thrown away
-      # (Walk#unused_until_asked).
-      def make_object(kind, fields)
+      # A new object of +kind+ holding +fields+, made by the call at +node+ and held by this walk:
+      # kept by value, or a slot of the site's room where its objects change after they are made.
+      # Ruby works out every field whether or not anything reads it after, so a field nothing reads
+      # is no number thrown away (Walk#unused_until_asked).
+      def make_object(node, kind, fields)
+        site = making_site(node)
+        made = Kinds::Made.new(kind, fields, made_here: true, sites: [site].freeze)
+        return room_slot!(node, made) if @builder.changing_site?(site)
+
         fields.each_value { |held| unused_until_asked(held) }
-        taken(Kinds::Made.new(kind, fields, made_here: true))
+        taken(made)
+      end
+
+      # The making site of the call at +node+.
+      def making_site(node) = Site.new(file: @found.file, offset: node.location.start_offset)
+
+      # +made+, an object of a site whose objects change after they are made, given a slot of the
+      # site's room: a variable for each field, holding what it was made with. Refused where the
+      # slot would be one for every round of a loop the game runs.
+      def room_slot!(node, made)
+        if repeating?
+          refuse_not_built!(node, "#{Kinds::Variable.kind_words(made.kind).sub(/\Aa/, 'A')} changed after it is made, " \
+                                  "made in a loop the game runs,")
+        end
+
+        variables = made.fields.to_h do |name, held|
+          [name, Kinds::Variable.made(@builder, Kinds::MadeVariable.field_label(:made, name), settled(held, node), place(node))]
+        end
+        made.place_in!(variables)
+        made
+      end
+
+      # +made+, its `initialize` walked, kept in variables where its site's objects change after
+      # they are made.
+      def finish_made_object(node, made)
+        made.built!
+        @builder.changing_site?(made.sites.first) ? room_slot!(node, made) : taken(made)
       end
 
       def data_fields(node, kind, initializer, arguments, keywords)
@@ -135,7 +200,7 @@ module VBlank
       # A game class's object, its `initialize` walked with the object being made as `self`: the
       # instance variables it sets are the object's fields.
       def make_by_initialize(node, kind, initializer, arguments, keywords)
-        made = Kinds::Made.new(kind, {}, building: true, made_here: true)
+        made = Kinds::Made.new(kind, {}, building: true, made_here: true, sites: [making_site(node)].freeze)
         made.built_in = @builder.statement_mark.container
         if initializer.owner.equal?(BasicObject)
           refuse_not_built!(node, "`#{kind}.new` given arguments its `initialize` does not take") unless arguments.empty? && keywords.empty?
@@ -144,8 +209,7 @@ module VBlank
           refuse_not_built!(node, "Keywords given to `#{kind}.new`") unless keywords.empty?
           walk_method(node, made, initializer, arguments)
         end
-        made.built!
-        taken(made)
+        finish_made_object(node, made)
       end
 
       # A made object's field values, never a made object itself: an Array or Range the walk keeps
@@ -173,7 +237,7 @@ module VBlank
           refuse_not_built!(node, "`#{name}` of #{Kinds::Variable.kind_words(kind)}, which copies itself its own way,")
         end
 
-        make_object(made_kind(receiver), read_fields(node, receiver))
+        make_object(node, made_kind(receiver), read_fields(node, receiver))
       end
 
       # Is +receiver+ a Data whose `with` is Data's own?
@@ -193,7 +257,7 @@ module VBlank
         refuse_not_built!(node, "`with` on #{kind}, which has an `initialize` of its own,") unless kind.instance_method(:initialize).owner.equal?(Data)
         return receiver if keywords.empty?
 
-        make_object(kind, read_fields(node, receiver).merge(keywords))
+        make_object(node, kind, read_fields(node, receiver).merge(keywords))
       end
 
       def made_kind(receiver) = made?(receiver) ? receiver.kind : receiver.class
@@ -255,10 +319,12 @@ module VBlank
         end
       end
 
-      # Is +made+ the same object as +other+? Known for an object a once keeps, which is one object
-      # wherever it is held; any other made object may be one copy of several.
+      # Is +made+ the same object as +other+? Known for an object kept in variables, a once's or a
+      # slot of a room, which is one object wherever it is held, and never one kept by value; two
+      # objects kept by value may be copies of one.
       def same_object_or_refuse!(node, made, name, other)
         return made.equal?(other) if made.placed? && (!made?(other) || other.placed?)
+        return false if made?(other) && (made.placed? || other.placed?)
 
         refuse_identity!(node, made, name)
       end
@@ -299,6 +365,15 @@ module VBlank
         refuse_not_built!(node, "#{Kinds::Variable.kind_words(made_in(given).kind).sub(/\Aa/, "A")} made as the game plays, handed to `#{name}`,")
       end
 
+      # The slot of a room (Kinds::Made#roomed?) +value+ is or holds in a field at any depth, or nil.
+      def roomed_in(value)
+        return nil unless made?(value)
+        return value if value.roomed?
+        return nil if value.placed?
+
+        value.fields.each_key.lazy.filter_map { |name| roomed_in(value.value_of(name)) }.first
+      end
+
       # The made object +value+ holds (#holds_made?).
       def made_in(value)
         case value
@@ -325,6 +400,10 @@ module VBlank
           return assigned(variable.write(given, place(node)), given)
         end
         unless made.building?
+          # Every site the object may be from: which one it is, only the game knows.
+          unchanged = made.sites.reject { |site| @builder.changing_site?(site) }
+          raise ChangedAfterMade.new(unchanged, @builder) unless unchanged.empty?
+
           refuse_not_built!(node, "A change to a field of #{Kinds::Variable.kind_words(made.kind)} made as the game plays, after it is made,")
         end
 
@@ -366,13 +445,20 @@ module VBlank
         unless given.fresh?
           refuse_not_built!(node, "A `once` made as the game plays that gives #{Kinds::Variable.kind_words(given.kind)} a local or a field holds too")
         end
+        # A slot of a room held in a field is made again where its site is met on a later pass,
+        # and the once's object would show the new one.
+        roomed = given.fields.keys.lazy.filter_map { |name| roomed_in(made_field(node, given, name)) }.first
+        if roomed
+          refuse_not_built!(node, "A `once` made as the game plays that gives #{Kinds::Variable.kind_words(given.kind)} " \
+                                  "holding #{Kinds::Variable.kind_words(roomed.kind)} changed after it is made")
+        end
         if made?(kept) && kept.placed? && kept.kind.equal?(given.kind) && kept.fields.keys == given.fields.keys
-          kept.fields.each { |name, variable| variable.write(given.value_of(name), place(node)) }
+          kept.fields.each { |name, variable| variable.write(made_field(node, given, name), place(node)) }
           return kept
         end
 
         fields = given.fields.keys.to_h do |name|
-          [name, Kinds::Variable.made(@builder, Kinds::MadeVariable.field_label(:once, name), given.value_of(name), place(node))]
+          [name, Kinds::Variable.made(@builder, Kinds::MadeVariable.field_label(:once, name), made_field(node, given, name), place(node))]
         end
         Kinds::Made.new(given.kind, fields, placed: true)
       end

@@ -26,14 +26,19 @@ module VBlank
 
       # Starts this builder on the compiler, with the game's +settings+ (Settings), the places
       # +known+ to be played from the start (Places::Key), and the onces made as the game plays,
-      # +played_onces+ (a Once::Note by its Once::Site).
-      def start_compiling(settings, known, played_onces)
+      # +played_onces+ (a Once::Note by its Once::Site), and the making sites whose objects change
+      # after they are made, +changing_sites+ (Making::Site).
+      def start_compiling(settings, known, played_onces, changing_sites)
         @ruby_compiler_settings = settings
         @ruby_compiler_places = Places.new(self, known)
         @ruby_compiler_states = {}
         @ruby_compiler_played_onces = played_onces
+        @ruby_compiler_changing_sites = changing_sites
         @ruby_compiler_once = {}
       end
+
+      # Do the objects made at +site+ (Making::Site) change after they are made, in this build?
+      def changing_site?(site) = @ruby_compiler_changing_sites.include?(site)
 
       # Makes a part once, in per-frame code: the block runs as setup code the first time the build
       # reaches the line, and every pass gets its answer back (Once). In setup, which runs once,

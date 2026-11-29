@@ -318,13 +318,178 @@ class TestMadeObjects < Minitest::Test
     end
   end
 
-  def test_a_field_of_a_made_object_changed_is_refused_for_now
-    refused("v.x = 3", /change to a field of a KeptVec made as the game plays/, on: :compiled) do
+  def test_a_field_of_a_struct_made_each_pass_changed_after
+    agrees("v = KeptVec.new(k, 1); v.x = 3; v.y += k", reads: %i[k m], passes: 4, on: COMPILER) do
       k = 0
+      m = 0
       game_loop do
         v = KeptVec.new(k, 1)
         v.x = 3
-        k = v.x
+        v.y += k
+        k = v.x + v.y
+        m += v.sum
+      end
+    end
+  end
+
+  def test_a_change_through_one_name_shows_through_the_other
+    agrees("w = v; w.x += 5; v.x", reads: %i[m n e], passes: 3, on: COMPILER) do
+      k = 0
+      m = n = e = 0
+      game_loop do
+        k += 1
+        v = KeptVec.new(k, 0)
+        w = v
+        w.x += 5
+        v.y = 7
+        m = v.x
+        n = w.y
+        e = (v.equal?(w) ? 1 : 0) + (v.equal?(KeptVec.new(k + 5, 7)) ? 10 : 0) + (v == KeptVec.new(k + 5, 7) ? 100 : 0)
+      end
+    end
+  end
+
+  def test_a_made_object_changed_under_a_test_the_game_makes
+    agrees("v.x += 10 if k.odd?", reads: %i[m], passes: 5, on: COMPILER) do
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        v = KeptVec.new(k, 0)
+        v.x += 10 if k.odd?
+        counter = KeptCounter.new(k)
+        counter.bump if k > 2
+        m += v.x + counter.count
+      end
+    end
+  end
+
+  def test_a_copy_of_a_changing_object_keeps_what_it_held_then
+    agrees("copy = v.dup; v.x += 1; copy.x", reads: %i[m n], passes: 3, on: COMPILER) do
+      k = 0
+      m = n = 0
+      game_loop do
+        k += 1
+        v = KeptVec.new(k, 2)
+        copy = v.dup
+        v.x += 1
+        copy.y += 100
+        m = copy.x + copy.y
+        n = v.x + v.y
+      end
+    end
+  end
+
+  def test_a_changing_object_held_in_a_field_of_one_kept_by_value
+    agrees("held = KeptHolder.new(KeptCounter.new(k)); c = held.inner; c.bump", reads: %i[m], passes: 3, on: COMPILER) do
+      k = 0
+      m = 0
+      game_loop do
+        k += 2
+        held = KeptHolder.new(KeptCounter.new(k))
+        c = held.inner
+        c.bump
+        held.inner.bump
+        m = held.inner.count + c.count
+      end
+    end
+  end
+
+  def test_objects_made_at_one_line_in_a_loop_gone_round_while_building_are_each_their_own
+    agrees("3.times { |i| c = KeptCounter.new(k + i); c.bump; ... }", reads: %i[m], passes: 3, on: COMPILER) do
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        first = nil
+        3.times do |i|
+          c = KeptCounter.new(k + i)
+          c.bump
+          first ||= c
+          first.bump
+          m += c.count
+        end
+        m += first.count
+      end
+    end
+  end
+
+  def test_a_changing_object_kept_in_a_place_that_lasts_past_the_pass_is_refused_for_now
+    refused("@ball = KeptCounter.new(k); @ball.bump", /changed after it is made, kept in a place that lasts past the pass/, on: :compiled) do
+      @ball = KeptCounter.new(0)
+      k = 0
+      game_loop do
+        k += 1
+        ball = KeptCounter.new(k)
+        ball.bump
+        @ball = ball
+      end
+    end
+  end
+
+  def test_a_changing_object_made_in_a_loop_the_game_runs_is_refused_for_now
+    refused("while i < k; c = KeptCounter.new(i); c.bump", /in a loop the game runs/, on: :compiled) do
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        i = 0
+        while i < k
+          c = KeptCounter.new(i)
+          c.bump
+          m += c.count
+          i += 1
+        end
+      end
+    end
+  end
+
+  # Ruby's once keeps the first pass's counter, which the line above it makes again on every pass.
+  def test_a_once_keeping_an_object_that_holds_a_changing_one_is_refused_for_now
+    refused("c = KeptCounter.new(k); c.bump; once { KeptHolder.new(c) }", /holding a KeptCounter changed after it is made/, on: :compiled) do
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        c = KeptCounter.new(k)
+        c.bump
+        holder = once { KeptHolder.new(c) }
+        m = holder.inner.count
+      end
+    end
+  end
+
+  # The change is to the object the local holds now, made by the last line: the lines that gave it
+  # objects before are no reason to keep theirs in variables, and `pos = pos + vel` stays by value.
+  def test_a_change_marks_the_line_that_made_what_the_place_holds_now
+    refused("u = pos + vel; u = KeptVec.new(k, 1) if k.odd?; u = KeptVec.new(k, 2); u.x += 1",
+            /KeptVec made as the game plays and changed after it is made, kept in a place that lasts past the pass/, on: :compiled) do
+      pos = KeptVec.new(0, 0)
+      vel = KeptVec.new(1, 1)
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        u = pos + vel
+        u = KeptVec.new(k, 1) if k.odd?
+        u = KeptVec.new(k, 2)
+        u.x += 1
+        pos = pos + vel
+        m = u.x + pos.x
+      end
+    end
+  end
+
+  def test_a_local_given_one_changing_object_then_another_is_refused_for_now
+    refused("c = KeptCounter.new(0); c = KeptCounter.new(k) if k.odd?", /then is given a KeptCounter as well/, on: :compiled) do
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        c = KeptCounter.new(0)
+        c = KeptCounter.new(k) if k.odd?
+        c.bump
+        m = c.count
       end
     end
   end
@@ -362,13 +527,16 @@ class TestMadeObjects < Minitest::Test
     end
   end
 
-  def test_a_class_that_changes_its_fields_made_each_pass_is_refused_for_now
-    refused("KeptCounter.new(k).bump each pass", /change to a field of a KeptCounter made as the game plays/, on: :compiled) do
+  def test_a_class_that_changes_its_fields_made_each_pass
+    agrees("counter = KeptCounter.new(k); counter.bump", reads: %i[k m], passes: 4, on: COMPILER) do
       k = 0
+      m = 0
       game_loop do
         k += 1
         counter = KeptCounter.new(k)
         counter.bump
+        counter.bump
+        m += counter.count
       end
     end
   end

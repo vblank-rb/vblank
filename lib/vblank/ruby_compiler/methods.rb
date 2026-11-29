@@ -163,7 +163,8 @@ module VBlank
         refuse_not_built!(node, "A #{being_made.kind} handed to `#{method.name}` while its `initialize` runs") if being_made
         building = receiver.is_a?(Kinds::Made) && receiver.building?
         read_made_fields!(receiver, node) if building
-        walk = Walk.new(@builder, found, nil, @places, @settings, self_object: carried(receiver), calls_deep: @calls_deep + 1)
+        walk = Walk.new(@builder, found, nil, @places, @settings,
+                        self_object: carried(receiver), calls_deep: @calls_deep + 1, repeating: repeating_depth)
         # An object kept by value goes to the method with its fields read now, and its answer comes
         # back to be taken here (Order#carried).
         answer = walk.call_method(arguments.map { |given| carried(given) }, node)

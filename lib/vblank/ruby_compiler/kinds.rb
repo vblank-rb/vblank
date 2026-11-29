@@ -54,11 +54,15 @@ module VBlank
       # +settle+ the walk's own way to read it, so the object holds what its fields were when it
       # was made, however late the game reads them.
       #
-      # ### Made once
+      # ### Kept in variables
       #
       # A `once` made as the game plays that gives a new object keeps that one object, which the
       # game may change after (+placed+): its fields are variables, one set for the game, and a
       # change goes into them. Two names for it are one object, as in Ruby.
+      #
+      # An object of a making site whose objects change after they are made (Making) is kept the
+      # same way, a set of variables for each time the walk meets the site: a slot of that site's
+      # room, which the build can see.
       class Made
         attr_reader :kind, :fields, :origin
         # +settle+ reads a field's value for the walk holding the object; +built_in+ is where the
@@ -67,11 +71,15 @@ module VBlank
 
         # +kind+ is the object's class, +fields+ each field's value by name (a Struct's or Data's
         # member, `:x`, or an instance variable, `:@x`). +origin+ is the object this one is a copy
-        # of, as the walk carries it.
-        def initialize(kind, fields, origin: nil, building: false, placed: false, made_here: false)
+        # of, as the walk carries it. +sites+ are the making sites (Making::Site) that may have made
+        # it: the one that did, or each that made an object a place holding this one was given.
+        # None for a copy the walk carries, which asks its origin, and for the one object of a
+        # `once`.
+        def initialize(kind, fields, origin: nil, building: false, placed: false, made_here: false, sites: [].freeze)
           @kind = kind
           @fields = fields
           @origin = origin
+          @sites = sites
           @building = building
           @placed = placed
           @made_here = made_here
@@ -110,6 +118,19 @@ module VBlank
 
         def made_here? = @made_here
 
+        # The making sites the object, or the one it was copied from, may have been made at.
+        def sites = @origin ? @origin.sites : @sites
+
+        # Is the object a slot of a making site's room: kept in variables, for one time the walk
+        # met the site, rather than the one object of a `once`?
+        def roomed? = @placed && !sites.empty?
+
+        # The object kept in +variables+ (field name to Variable) from here on.
+        def place_in!(variables)
+          @fields = variables
+          @placed = true
+        end
+
         # The same object held again, with +fields+ in place of its own: a copy the walk carries.
         def copied(fields) = Made.new(@kind, fields, origin: self)
 
@@ -145,6 +166,7 @@ module VBlank
         # A new variable named +name+ (or a free name like it), holding values of +value+'s kind,
         # set to +value+ where it is written.
         def self.made(builder, name, value, place)
+          return HeldObject.new(builder, value) if value.is_a?(Made) && value.roomed?
           return MadeVariable.made(builder, name, value, place) if value.is_a?(Made)
 
           kind = Kinds.of(value) or refuse_unknown_kind!(value, place)
@@ -187,6 +209,7 @@ module VBlank
 
         # +value+ written into the place, refused where it is of another kind.
         def write(value, place)
+          MadeVariable.refuse_placed!(value, place) if value.is_a?(Made) && value.placed?
           refuse_other_kind!(value, place) unless Kinds.of(value) == @kind
           case value
           when DSL::Condition
@@ -241,6 +264,30 @@ module VBlank
         end
       end
 
+      # A local of the pass, or a test's answer, that holds one slot of a making site's room
+      # (Made#roomed?): a name for that one object. Given another object, it would be a choice
+      # between two, which is not built yet.
+      class HeldObject < Variable
+        attr_reader :object
+
+        def initialize(builder, object)
+          super(builder, nil, :object)
+          @object = object
+        end
+
+        def read = @object
+
+        def write(value, place)
+          return self if value.equal?(@object)
+
+          raise Refused.not_built_yet(place, "A place that holds #{Variable.kind_words(@object.kind)} made as the game plays, " \
+                                             "then is given #{Variable.class_words(value)} as well,")
+        end
+
+        def increase!(_amount) = raise(IR::InvariantError, "an object has no number to increase")
+        def decrease!(_amount) = raise(IR::InvariantError, "an object has no number to decrease")
+      end
+
       # A place that holds an object kept by value (Made): a variable for each of its fields.
       class MadeVariable < Variable
         # The kinds of value no object kept by value is: Ruby's own, and what VBlank hands a game.
@@ -249,10 +296,13 @@ module VBlank
 
         attr_reader :made_kind, :fields
 
-        def initialize(builder, made_kind, fields)
+        # +sites+ are the making sites of the objects the place may hold now (Made#sites).
+        def initialize(builder, made_kind, fields, sites = [])
           super(builder, nil, :object)
           @made_kind = made_kind
           @fields = fields
+          @sites = sites.dup
+          @made_in = builder.statement_mark.container
         end
 
         # A new place holding +made+, each field a variable of its own named after +name+.
@@ -263,7 +313,7 @@ module VBlank
           fields = made.fields.keys.to_h do |field|
             [field, Variable.made(builder, field_label(name, field), made.value_of(field), place)]
           end
-          new(builder, made.kind, fields)
+          new(builder, made.kind, fields, made.sites)
         end
 
         # The place setup left holding +start+, an object setup made (#keepable?), each field
@@ -300,11 +350,17 @@ module VBlank
         def self.field_label(name, field) = :"#{name}_#{field.to_s.delete('@')}"
 
         def self.refuse_placed!(made, place)
-          raise Refused.not_built_yet(place, "#{Variable.kind_words(made.kind).sub(/\Aa/, "A")} that a `once` makes as the game plays, kept in a second place,")
+          kind = Variable.kind_words(made.kind).sub(/\Aa/, "A")
+          if made.roomed?
+            raise Refused.not_built_yet(place, "#{kind} made as the game plays and changed after it is made, " \
+                                               "kept in a place that lasts past the pass, a local set under a test, or an object kept by value,")
+          end
+
+          raise Refused.not_built_yet(place, "#{kind} that a `once` makes as the game plays, kept in a second place,")
         end
 
         # What a read of the place gives: the object, its fields read from their variables.
-        def read = Made.new(@made_kind, @fields.transform_values(&:read))
+        def read = Made.new(@made_kind, @fields.transform_values(&:read), sites: @sites.dup.freeze)
 
         # +value+, an object kept by value of the place's class, written field by field.
         def write(value, place)
@@ -315,6 +371,7 @@ module VBlank
           MadeVariable.refuse_building!(value, place) if value.building?
 
           value.escape!
+          note_sites(value.sites)
           @fields.each { |field, variable| variable.write(value.value_of(field), place) }
           self
         end
@@ -323,6 +380,14 @@ module VBlank
         def decrease!(_amount) = raise(IR::InvariantError, "an object has no number to decrease")
 
         private
+
+        # +sites+, those of an object written into the place now. A write where the place was
+        # made, outside any test or loop the game makes since, runs on every path that reaches the
+        # place, so the place holds that object alone after it; a write under one may be skipped,
+        # so the place may hold what it held before too.
+        def note_sites(sites)
+          @sites = @builder.statement_mark.container.equal?(@made_in) ? sites.dup : @sites | sites
+        end
 
         def written(value)
           return "#{Variable.class_words(value)} with other fields" if value.is_a?(Made) && value.kind.equal?(@made_kind)
