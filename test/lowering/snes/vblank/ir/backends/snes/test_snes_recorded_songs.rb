@@ -25,12 +25,13 @@ class TestSNESRecordedSongs < Minitest::Test
   # With +effects+ (a Score each, by name), the effect +:high+ is asked every seventh pass from the
   # second, so it is cut off and asked again, +:low+ every fifth from the first, and any other every
   # eleventh and more; and the first song has its pad where +pad+.
-  private def recorded_band(effects: nil, pad: true)
+  # +shapes+ gives an instrument its envelope.
+  private def recorded_band(effects: nil, pad: true, shapes: {})
     VBlank.game("RECORDED", consoles: %i[gba snes]) do
       enable_sound
       sfx = sound_effects :sfx, effects if effects
-      instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
-      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+      instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4, envelope: shapes[:pluck]
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: shapes[:organ]
       song :tune do
         tempo 450 # an eighth of four frames
         voice(:bells, plays: :pluck) do
@@ -178,6 +179,36 @@ class TestSNESRecordedSongs < Minitest::Test
     assert_equal interpreter.sound_owners, run.sound_owners
   end
 
+  # The band and its effects with notes shaped: the pluck fading after its key is let go, the organ
+  # climbing, falling to its sustain and fading, and a part's own shape over the pluck's; a note's end
+  # leaves it falling away on its place, so the next takes another. The recordings sounding, each with
+  # its level, are the interpreter's at every pass, whether or not the effects cut their own notes.
+  def test_recorded_notes_with_shapes_agree_with_the_interpreter
+    shapes = { pluck: { release: 0.3 }, organ: { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.2 } }
+    [false, true].each do |cuts|
+      program = recorded_band(effects: recorded_effects(cuts: cuts, envelope: { release: 0.5 }), shapes: shapes).program(console: :snes)
+      run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 200) }
+
+      assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+      levels = run.moments.flat_map { |moment| moment.sounding.map(&:last) }.uniq
+      assert_operator levels.size, :>, 20, "levels between nothing and full"
+    end
+  end
+
+  # The same with the chip's own bytes on the pluck, which the chip shapes itself, its notes fading out
+  # by GAIN where the effects say so: the program counts each note's level as the interpreter does,
+  # and the pluck's voice is told its bytes.
+  def test_recorded_notes_with_the_chips_own_envelope_agree_with_the_interpreter
+    chip = VBlank::Audio::SNESEnvelope.new(adsr1: 0x8F, adsr2: 0xE0, gain: 0x7F)
+    program = recorded_band(effects: recorded_effects(note_fade_out: 0.01), shapes: { pluck: chip }).program(console: :snes)
+    run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 200) }
+    assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+
+    dsp = SNES::EffectWakeCost.passing_over { SNES::HeadlessRun.new.run(program, frames: 7) }.dsp_registers
+    plucked = (0...8).find { |voice| dsp.getbyte((voice << 4) + 2) | (dsp.getbyte((voice << 4) + 3) << 8) == PLUCK_PITCH }
+    assert_equal [0x8F, 0xE0, 0x7F], (5..7).map { |register| dsp.getbyte((plucked << 4) + register) }
+  end
+
   # A song of more recorded parts than voices recordings play on, as its squares, wave and noise keep
   # four: the fifth's notes hold a place no voice plays, counted as sounding as the interpreter counts
   # them, and the four voices' notes agree as ever.
@@ -210,16 +241,17 @@ class TestSNESRecordedSongs < Minitest::Test
   end
 
   # Sound effects that play recordings (#test_sound_effects_with_recorded_parts_agree_with_the_interpreter).
-  # With +cuts+, every one's parts cut their own notes, which with no shape is the same.
-  private def recorded_effects(cuts: false)
+  # With +cuts+, every one's parts cut their own notes, which with no shape is the same; +envelope+ is
+  # the lowest's recorded part's own, and +note_fade_out+ every one's.
+  private def recorded_effects(cuts: false, envelope: nil, note_fade_out: nil)
     score = VBlank::Audio::Score
     note = ->(key, at, length) { score::Note.new(at: at, key: key, length: length) }
     plays = ->(kind, *notes) { score::Part.new(plays: kind, notes: notes.map { |given| note.call(*given) }) }
-    { high: score.new(tempo: 150, priority: 10, group: :over, cuts_own_notes: cuts,
+    { high: score.new(tempo: 150, priority: 10, group: :over, cuts_own_notes: cuts, note_fade_out: note_fade_out,
                       parts: [score::Part.new(notes: [note.call(:E5, 0, 6)]), plays.call(:pluck, [:E4, 0, 2], [:G4, 4, 3]), plays.call(:organ, [:C4, 1, 8])]),
-      other: score.new(tempo: 150, priority: 10, group: :over, cuts_own_notes: cuts, parts: [plays.call(:organ, [:G3, 0, 9])]),
-      low: score.new(tempo: 150, cuts_own_notes: cuts, parts: [plays.call(:noise, [:C4, 0, 12]), plays.call(:pluck, [:C5, 0, 3], [:D5, 6, 3])]),
-      alone: score.new(tempo: 150, priority: 5, cuts_own_notes: cuts, parts: [plays.call(:pluck, [:A4, 2, 2], [:B4, 4, 6])]) }
+      other: score.new(tempo: 150, priority: 10, group: :over, cuts_own_notes: cuts, note_fade_out: note_fade_out, parts: [plays.call(:organ, [:G3, 0, 9])]),
+      low: score.new(tempo: 150, cuts_own_notes: cuts, note_fade_out: note_fade_out, parts: [plays.call(:noise, [:C4, 0, 12]), plays.call(:pluck, [:C5, 0, 3], [:D5, 6, 3]).with(envelope: envelope)]),
+      alone: score.new(tempo: 150, priority: 5, cuts_own_notes: cuts, note_fade_out: note_fade_out, parts: [plays.call(:pluck, [:A4, 2, 2], [:B4, 4, 6])]) }
   end
 
   # A song of four held organs beside effects of three each, ranked over the tune and under it: more

@@ -559,7 +559,11 @@ module VBlank
             at = wake ? program::PLACES_KEPT_AT + ((wake % program::PLACES_KEPT) * program::MOST_PLACES) : program::PLACES_HELD
             ram = @core.apu_ram
             held = (0...places).map { |place| ram.getbyte(at + place) }
-            held.reject(&:zero?).map { |number| [@places.recording_names.fetch(number - 1), VBlank::Audio::Envelope::FULL] }
+            levels = wake ? program::LEVELS_KEPT_AT + ((wake % program::PLACES_KEPT) * program::MOST_PLACES) : nil
+            held.each_with_index.reject { |number, _| number.zero? }.map do |number, place|
+              level = levels && compact_songs_played.shaped? ? ram.getbyte(levels + place) : VBlank::Audio::Envelope::FULL
+              [@places.recording_names.fetch(number - 1), level]
+            end
           end
 
           # Whose each held place is now, in the interpreter's words (#sound_owners), from each place's

@@ -109,7 +109,9 @@ module VBlank
         # it: [frames low][frames high][recording], the frames the note sounds before its recording
         # runs out (Runtime::Recordings.frames_left, NEVER_ENDS for one that holds) and which
         # recording it is, its number among the game's recordings and one (nought for a row that is
-        # not recorded). A reader names what sounds by that number.
+        # not recorded). A reader names what sounds by that number. In a game where a recorded note
+        # has a shape or the chip's own envelope bytes (RecordedEnvelope) a row has a fourth byte, its
+        # envelope's number (#recording_envelopes), nought for a note that sounds flat out.
         #
         # Such a part is a lane, numbered among its song's recorded parts, and a sound effect's past
         # the most a song has and the effects before it in rank order (#effect_lanes). Its stream is placed with
@@ -170,18 +172,19 @@ module VBlank
           # [raised, lowered] where it moves, +duty+ a square note's shape as said, and +fade+ its fade
           # as said (### Fades, below), +slide+ its slide as said and +steps+ the frames the slide
           # moves it on, where it moves (### Slides, below). The row carries what it said of them.
-          # A recorded note's +recording+ and +frames+ are its row of the recorded table (### Recorded
+          # A recorded note's +recording+ and +frames+ are its row of the recorded table, and
+          # +envelope_kept+ its RecordedEnvelope, nil for a note that sounds flat out (### Recorded
           # parts, above).
           # What a pitch table row holds, in order (EventSound#row); CompactSongs.row_field reads one.
-          ROW_FIELDS = %i[pitch source frequency vibrato wobble duty fade slide steps recording frames].freeze
+          ROW_FIELDS = %i[pitch source frequency vibrato wobble duty fade slide steps recording frames envelope_kept].freeze
 
           # The field +name+ (one of ROW_FIELDS) of a pitch table +row+, nil where the row stops short.
           def self.row_field(row, name) = row[ROW_FIELDS.index(name)]
 
           EventSound = Data.define(:pitch, :source, :level, :sides, :frequency, :envelope, :vibrato, :wobble, :duty, :fade, :slide,
-                                   :steps, :recording, :frames) do
+                                   :steps, :recording, :frames, :envelope_kept) do
             def initialize(pitch:, source:, level:, sides: nil, frequency: nil, envelope: nil, vibrato: nil, wobble: nil, duty: nil,
-                           fade: nil, slide: nil, steps: nil, recording: nil, frames: nil) = super
+                           fade: nil, slide: nil, steps: nil, recording: nil, frames: nil, envelope_kept: nil) = super
 
             def row
               said = to_h.values_at(*ROW_FIELDS)
@@ -229,8 +232,43 @@ module VBlank
             def initialize(channel:, stream:, loop_at:, own_volume: nil, table: nil, lane: nil) = super
           end
 
-          # A recorded table row's bytes (### Recorded parts).
+          # What a recorded note does with its loudness (### Recorded parts): its +shape+ (an
+          # Audio::Envelope, nil for one that sounds flat out) and, where the chip shapes it, the
+          # three bytes its voice is told (+chip+, an Audio::SNESEnvelope) with the GAIN its end fades
+          # by (+fade+, Runtime::Recordings.fade_gain, nil where it is keyed off).
+          RecordedEnvelope = Data.define(:shape, :chip, :fade) do
+            # +part+'s note +event+ of +recording+ (an Assets::Sample, whose node is +declared+) in a
+            # song or effect that fades its notes out by +fade_out+ seconds, or nil where it sounds
+            # flat out with no bytes of the chip's own (Lowering::Sound#recorded_note_row).
+            def self.of(part, event, recording, declared, fade_out)
+              given = event[4] || part.envelope
+              shape = given || recording.envelope
+              shape = nil if shape&.plain?
+              chip = given ? IR::Tunes.said_chip_envelope(part, event) : declared.chip_envelope
+              return unless shape || chip
+
+              new(shape: shape, chip: chip, fade: (Runtime::Recordings.fade_gain(fade_out) if chip && fade_out))
+            end
+          end
+
+          # The different RecordedEnvelopes of +program+'s recorded notes, its songs' and its sound
+          # effects'.
+          def self.recorded_envelopes(program)
+            nodes = program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
+            IR::Tunes.declared_songs(program).flat_map do |song|
+              song.voices.select { |part| IR::Tunes.part_kind(part) == :recorded }.flat_map do |part|
+                part.events.select { |event| event[1].positive? }.filter_map do |event|
+                  node = nodes[event[2] || part.instrument]
+                  RecordedEnvelope.of(part, event, Assets::Sample.of(node), node, song.note_fade_out) if node
+                end
+              end
+            end.uniq
+          end
+
+          # A recorded table row's bytes (### Recorded parts), with its envelope's number in a game
+          # where a recorded note has one.
           RECORDED_BYTES = 3
+          RECORDED_ENVELOPE_BYTES = 4
 
           # In a script's event's voice (### Scripts), set for a recorded part's, which has a lane's number
           # in place of a voice's.
@@ -258,7 +296,8 @@ module VBlank
           # +follows_level+ for a game that sets the music volume, whose parts' rows carry their
           # loudness tables.
           # +effect_lists+ are the game's sound_effect_list nodes, which #effects lays out.
-          # +recorded+ is handed a recorded part and an event of it, and gives the event's EventSound
+          # +recorded+ is handed a recorded part, an event of it and the seconds its song fades its notes
+          # out by (Audio::Score's +note_fade_out+, nil for none), and gives the event's EventSound
           # (### Recorded parts), as the build keeps its recordings; +recording_voices+ are the voices
           # recordings play on, the first lane's place's first (SNES::Music.recording_voices).
           def initialize(songs, waves: [], follows_level: false, effect_lists: [], recorded: nil, recording_voices: DSPWrites::RECORDING_VOICES,
@@ -271,12 +310,13 @@ module VBlank
               next CompactSongs.part_sound(part, event, waves, follows_level: follows_level) unless IR::Tunes.part_kind(part) == :recorded
               raise ArgumentError, "a recorded part's notes are worked out by the build" unless recorded
 
-              recorded.call(part, event)
+              recorded.call(part, event, @fade_outs[part])
             end
             @rows = {}
             @tables = {}
             effect_names = effect_lists.flat_map(&:effects)
             @tunes = songs.map { |song| !effect_names.include?(song.name) }
+            @fade_outs = songs.flat_map { |song| song.voices.map { |part| [part, song.note_fade_out] } }.to_h.compare_by_identity
             @parts = songs.map { |song| encode_song(song, effect: effect_names.include?(song.name)) }
             @effects = EffectPlan.new(songs, effect_lists, channels_of: ->(number) { @parts.fetch(number - 1).map(&:channel) })
             @scripts = @effects.effects.each_with_index.map { |effect, number| effect_script(effect.song_number, effect_lanes.fetch(number).first) }
@@ -306,11 +346,13 @@ module VBlank
           # frequency, and so is each of these, so the two number their rows alike.
           def self.recorded_sounds_as_logged(program)
             names = program.walk.select { |node| node.kind == :sample }.map(&:name).uniq
-            lambda do |part, event|
+            nodes = program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
+            lambda do |part, event, fade_out|
               next EventSound.new(pitch: nil, source: nil, level: 0) unless event[1].positive?
 
-              EventSound.new(pitch: 0, source: 0, level: 0, frequency: event[1], recording: names.index(event[2] || part.instrument) + 1,
-                             frames: 0)
+              node = nodes.fetch(event[2] || part.instrument)
+              EventSound.new(pitch: 0, source: 0, level: 0, frequency: event[1], recording: names.index(node.name) + 1, frames: 0,
+                             envelope_kept: RecordedEnvelope.of(part, event, Assets::Sample.of(node), node, fade_out))
             end
           end
 
@@ -413,12 +455,21 @@ module VBlank
           # Every lane the game can sound at once: the most a song has and every sound effect's.
           def all_lanes = most_lanes + effect_lanes.sum(&:last)
 
+          # Whether the sound effects' parts cut their own notes (IR::Tunes.effects_cut_notes?).
+          def effects_cut? = @songs.any?(&:cuts_own_notes)
+
           # The places the program keeps for the lanes: one for each lane, as far as the interpreter's
           # mixer goes (Console::Description#recordings_at_once).
-          def places = CompactSongs.places_for(all_lanes)
+          def places = CompactSongs.places_for(all_lanes, shaped: shaped?)
 
-          # The places a game of +lanes+ lanes keeps (#places).
-          def self.places_for(lanes) = [lanes, Runtime::SoundProgram::MOST_PLACES].min
+          # The places a game of +lanes+ lanes keeps (#places), every one where a note is +shaped+.
+          def self.places_for(lanes, shaped: false)
+            most = Runtime::SoundProgram::MOST_PLACES
+            shaped ? most : [lanes, most].min
+          end
+
+          # Whether a note can find every place held: more lanes than places, or notes falling away.
+          def contended? = all_lanes > places || shaped?
 
           # Each song's walk order, in the order the player numbers the songs, as far as #openings_at
           # goes: an entry for each of its parts in the song's order, a voice part's place among its
@@ -693,9 +744,21 @@ module VBlank
             @rows.keys.flat_map do |row|
               recording = CompactSongs.row_field(row, :recording)
               frames = CompactSongs.row_field(row, :frames) || 0
-              recording ? [frames & 0xFF, frames >> 8, recording] : Array.new(RECORDED_BYTES, 0)
+              bytes = recording ? [frames & 0xFF, frames >> 8, recording] : Array.new(RECORDED_BYTES, 0)
+              next bytes unless enveloped?
+
+              bytes << (recording_envelopes.index(CompactSongs.row_field(row, :envelope_kept)) || 0)
             end
           end
+
+          # The different envelopes recorded notes have, nil (none, the note sounding flat out) first: a
+          # note's number in the recorded table is its place here.
+          def recording_envelopes = [nil] + @rows.keys.filter_map { |row| CompactSongs.row_field(row, :envelope_kept) }.uniq
+
+          # Whether a recorded note has an envelope, and whether one has a shape, so the program steps
+          # its level every frame and keeps every place the mixer has, as a note falling away holds one.
+          def enveloped? = @rows.keys.any? { |row| CompactSongs.row_field(row, :envelope_kept) }
+          def shaped? = recording_envelopes.any? { |envelope| envelope&.shape }
 
           # Where the recorded table is, laid out from +origin+.
           def recorded_at(origin) = layout(origin).recorded_at

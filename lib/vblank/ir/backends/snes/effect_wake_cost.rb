@@ -191,6 +191,17 @@ module VBlank
           LANE_FINISH = 12           # Its end in the walk, its lanes looked through
           LANE_RELEASED = 148        # ...each lane whose place was given back, logged
 
+          # In a game whose recorded notes have envelopes (CompactSongs::RecordedEnvelope), and in one
+          # where one has a shape, so a note falling away holds its place, every place the mixer has is
+          # kept, and each place's shape is stepped at the wake's end (SoundProgram's step_places).
+          LANE_ENVELOPE = 104        # Each recorded note's envelope found, its shape begun and its first volume worked out
+          LANE_PLACE_SHAPED = 19     # ...and each place looked through for a note falling away, the quietest
+          LANE_EFFECT_SHAPED = 22    # Each place an effect's end gives back, its note's phase looked at
+          RELEASE_PLACE_SHAPED = 13  # Each place a switch lets go of, the same
+          STEP_PLACES = 12           # The places' shapes stepped, begun and ended
+          STEP_PLACE = 204           # ...each place, its level moved on and its voice told
+          KEEP_LEVEL = 13            # Each place's level kept for a reader
+
           # The bound passed over (::passing_over); fiber-local (Thread.current[]), as tests run side by side
           PASSED_OVER = :vblank_snes_effect_bound_passed_over
 
@@ -213,11 +224,16 @@ module VBlank
           def self.from_program(program)
             songs = IR::Tunes.declared_songs(program)
             lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
-            new(songs, lists, levels: Music.follows_level?(program))
+            envelopes = CompactSongs.recorded_envelopes(program)
+            new(songs, lists, levels: Music.follows_level?(program), enveloped: !envelopes.empty?, shaped: envelopes.any?(&:shape))
           end
 
-          # +levels+ for a game that sets the music volume (Music.follows_level?).
-          def initialize(songs, lists, levels: false)
+          # +levels+ for a game that sets the music volume (Music.follows_level?), +enveloped+ for one
+          # whose recorded notes have envelopes and +shaped+ for one where one has a shape (CompactSongs,
+          # "Recorded parts").
+          def initialize(songs, lists, levels: false, enveloped: false, shaped: false)
+            @enveloped = enveloped
+            @shaped = shaped
             plan = EffectPlan.new(songs, lists)
             effect_names = lists.flat_map(&:effects)
             effect_songs = plan.effects.map { |effect| songs.fetch(effect.song_number - 1) }
@@ -259,8 +275,8 @@ module VBlank
             @lanes = tunes.map { |song| IR::Tunes.recorded_parts(song) }.max || 0
             lane_effects = plan.effects.zip(effect_songs).select { |_, song| IR::Tunes.recorded_parts(song).positive? }
             every_lane = @lanes + lane_effects.sum { |_, song| IR::Tunes.recorded_parts(song) }
-            @places = CompactSongs.places_for(every_lane)
-            @contended = every_lane > @places
+            @places = CompactSongs.places_for(every_lane, shaped: shaped)
+            @contended = every_lane > @places || shaped
             @key_on_parts[2] += lane_switch_cycles if @lanes.positive?
             voices_keyed = @key_on_parts.sum
             heard = voices + resting(effect_songs).size # every note heard, a song's or an effect's
@@ -284,14 +300,15 @@ module VBlank
             walk = walk_cycles(plan.effects.zip(effect_songs), effect_voices, free_decides, steps: steps) + song_frame + (heard * each_heard)
             stepped = (steps ? STEPS : 0) + (slides ? SLIDE_STEP : 0) + (swelling.positive? ? SWELL_STEP + (swelling * SWELL_STEP_VOICE) : 0)
             read_ahead = READ_AHEAD + (song_parts * READ_AHEAD_PART) + (fades || alone ? square_parts(tunes) * READ_AHEAD_FADE : 0)
-            read_ahead += KEEP_RECORDINGS + (@places * KEEP_RECORDING) if @places.positive?
+            read_ahead += KEEP_RECORDINGS + (@places * (KEEP_RECORDING + (shaped ? KEEP_LEVEL : 0))) if @places.positive?
+            stepped += STEP_PLACES + (@places * STEP_PLACE) if shaped
             @wake_parts = [voices_keyed - free_decides.values.sum, song_parts.zero? ? 0 : SWITCH_LOGGED, walk, stepped, read_ahead]
           end
 
           # What a switch to a song adds in a game whose songs have recorded parts (### Recorded parts):
           # every place let go of, and as many lanes copied in as the most a song has.
           def lane_switch_cycles
-            RELEASE_PLACES + OPEN_LANES + (@places * RELEASE_PLACE) + (@lanes * OPEN_LANE)
+            RELEASE_PLACES + OPEN_LANES + (@places * (RELEASE_PLACE + (@shaped ? RELEASE_PLACE_SHAPED : 0))) + (@lanes * OPEN_LANE)
           end
 
           # The song's frame in the walk of a game whose songs have recorded parts (### Recorded parts),
@@ -314,9 +331,9 @@ module VBlank
             counted + (@lanes * lane_places_cycles) + ((@lanes - 1) * lane) + keyed
           end
 
-          # What a recorded note's look through the places costs.
+          # What a recorded note's look through the places costs, with its envelope where it has one.
           def lane_places_cycles
-            @places * (LANE_PLACE + (@contended ? LANE_PLACE_BELOW : 0))
+            (@places * (LANE_PLACE + (@contended ? LANE_PLACE_BELOW : 0) + (@shaped ? LANE_PLACE_SHAPED : 0))) + (@enveloped ? LANE_ENVELOPE : 0)
           end
 
           # The sound effects' turns in the lanes' frame (### Recorded parts), +lane_effects+ the
@@ -325,7 +342,8 @@ module VBlank
           def effect_lanes_cycles(lane_effects)
             return 0 if lane_effects.empty?
 
-            release = ->(song) { LANE_EFFECT_RELEASE + (@places * LANE_EFFECT_PLACE) + ([IR::Tunes.recorded_parts(song), @places].min * LANE_EFFECT_GIVEN) }
+            given = LANE_EFFECT_GIVEN + (@shaped ? LANE_EFFECT_SHAPED : 0)
+            release = ->(song) { LANE_EFFECT_RELEASE + (@places * LANE_EFFECT_PLACE) + ([IR::Tunes.recorded_parts(song), @places].min * given) }
             step = ->(song) { steps_of(song).map { |found| lane_step_cycles(found) }.max }
             free, grouped = lane_effects.partition { |effect, _| effect.group.zero? }
             turns = free.sum { |_, song| [step.call(song), release.call(song)].max } +
