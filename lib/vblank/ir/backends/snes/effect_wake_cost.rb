@@ -182,7 +182,7 @@ module VBlank
           LANE_EFFECT = 118          # Each effect with a recorded part, its turn taken and nothing to do
           LANE_EFFECT_STEP = 43      # ...its step found
           LANE_EVENT_PASSED = 37     # ...each voice's event of it passed over
-          LANE_EVENT = 443           # ...each recorded event, a note keyed, its places aside
+          LANE_EVENT = 450           # ...each recorded event, a note keyed, its places aside
           LANE_EFFECT_RELEASE = 74   # ...the places it holds given back, at its end or cut off, begun and ended
           LANE_EFFECT_PLACE = 36     # ...each place looked through for one
           LANE_EFFECT_GIVEN = 40     # ...and each place given back
@@ -196,12 +196,17 @@ module VBlank
           # kept, and each place's shape is stepped at the wake's end (SoundProgram's step_places).
           LANE_ENVELOPE = 104        # Each recorded note's envelope found, its shape begun and its first volume worked out
           LANE_PLACE_SHAPED = 19     # ...and each place looked through for a note falling away, the quietest
+          LANE_CHIP = 20             # ...and in a game where the chip shapes a note itself, its three bytes read
+          LANE_VOICELESS = 4         # Each recorded note in a game with a place no voice plays, whether its place is one
+          LANE_EVENT_SHAPED = 41     # Each recorded event of an effect, past what the look through the places and the envelope add to a flat one
           LANE_CUTS = 10             # Each recorded note, where the effects' parts cut their own notes (Audio::Score's +cuts_own_notes+), whose it is looked at
           LANE_PLACE_OWNED = 26      # ...and an effect's, each place looked through for one of its part's, falling away or not
+          LANE_EFFECT_PLACE_SHAPED = 11 # Each place an effect's end looks through, its note falling away already
           LANE_EFFECT_SHAPED = 22    # Each place an effect's end gives back, its note's phase looked at
           RELEASE_PLACE_SHAPED = 13  # Each place a switch lets go of, the same
           STEP_PLACES = 12           # The places' shapes stepped, begun and ended
           STEP_PLACE = 204           # ...each place, its level moved on and its voice told
+          STEP_PLACE_CHIP = 9        # ...and in a game where the chip shapes a note itself, whether the place's is one
           KEEP_LEVEL = 13            # Each place's level kept for a reader
           # ...and in one whose recorded notes glide, or are walked to their ends (RecordedEnvelope).
           LANE_GLIDES = 20           # Each recorded note, looked at for a glide
@@ -232,16 +237,20 @@ module VBlank
             lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
             envelopes = CompactSongs.recorded_envelopes(program)
             new(songs, lists, levels: Music.follows_level?(program), enveloped: !envelopes.empty?, shaped: envelopes.any?(&:shape),
-                              walked: envelopes.any?(&:walk))
+                              walked: envelopes.any?(&:walk), chip: envelopes.any?(&:chip),
+                              recording_voices: Music.recording_voices(program).size)
           end
 
           # +levels+ for a game that sets the music volume (Music.follows_level?), +enveloped+ for one
           # whose recorded notes have envelopes, +shaped+ for one where one has a shape and +walked+ for
-          # one where one's end is walked to (CompactSongs, "Recorded parts").
-          def initialize(songs, lists, levels: false, enveloped: false, shaped: false, walked: false)
+          # one where one's end is walked to (CompactSongs, "Recorded parts"), +chip+ for one where the
+          # chip shapes a note itself, and +recording_voices+ how many voices recordings play on.
+          def initialize(songs, lists, levels: false, enveloped: false, shaped: false, walked: false, chip: false,
+                         recording_voices: DSPWrites::RECORDING_VOICES.size)
             @enveloped = enveloped
             @shaped = shaped
             @walked = walked
+            @chip = shaped && chip
             @cuts = shaped && songs.any?(&:cuts_own_notes)
             @glides = CompactSongs.recorded_parts_glide?(songs)
             plan = EffectPlan.new(songs, lists)
@@ -287,6 +296,7 @@ module VBlank
             every_lane = @lanes + lane_effects.sum { |_, song| IR::Tunes.recorded_parts(song) }
             @places = CompactSongs.places_for(every_lane, shaped: shaped)
             @contended = every_lane > @places || shaped
+            @voiceless = @places > recording_voices
             @key_on_parts[2] += lane_switch_cycles if @lanes.positive?
             voices_keyed = @key_on_parts.sum
             heard = voices + resting(effect_songs).size # every note heard, a song's or an effect's
@@ -311,7 +321,7 @@ module VBlank
             stepped = (steps ? STEPS : 0) + (slides ? SLIDE_STEP : 0) + (swelling.positive? ? SWELL_STEP + (swelling * SWELL_STEP_VOICE) : 0)
             read_ahead = READ_AHEAD + (song_parts * READ_AHEAD_PART) + (fades || alone ? square_parts(tunes) * READ_AHEAD_FADE : 0)
             read_ahead += KEEP_RECORDINGS + (@places * (KEEP_RECORDING + (shaped ? KEEP_LEVEL : 0))) if @places.positive?
-            stepped += STEP_PLACES + (@places * STEP_PLACE) if shaped
+            stepped += STEP_PLACES + (@places * (STEP_PLACE + (@chip ? STEP_PLACE_CHIP : 0))) if shaped
             @wake_parts = [voices_keyed - free_decides.values.sum, song_parts.zero? ? 0 : SWITCH_LOGGED, walk, stepped, read_ahead]
           end
 
@@ -345,11 +355,14 @@ module VBlank
           # walk begun and its glide looked for.
           def lane_places_cycles
             (@places * (LANE_PLACE + (@contended ? LANE_PLACE_BELOW : 0) + (@shaped ? LANE_PLACE_SHAPED : 0))) +
-              (@enveloped ? LANE_ENVELOPE : 0) + (@walked ? LANE_WALKED : 0) + (@glides ? LANE_GLIDES : 0) + (@cuts ? LANE_CUTS : 0)
+              (@enveloped ? LANE_ENVELOPE : 0) + (@walked ? LANE_WALKED : 0) + (@glides ? LANE_GLIDES : 0) + (@cuts ? LANE_CUTS : 0) +
+              (@chip ? LANE_CHIP : 0) + (@voiceless ? LANE_VOICELESS : 0)
           end
 
           # An effect's recorded event, a note looking through the places.
-          def lane_event_cycles = LANE_EVENT + lane_places_cycles + (@cuts ? @places * LANE_PLACE_OWNED : 0)
+          def lane_event_cycles
+            LANE_EVENT + lane_places_cycles + (@shaped ? LANE_EVENT_SHAPED : 0) + (@cuts ? @places * LANE_PLACE_OWNED : 0)
+          end
 
           # The sound effects' turns in the lanes' frame (### Recorded parts), +lane_effects+ the
           # [EffectPlan::Effect, its song] pairs with a recorded part: each at its dearest step, or the
@@ -358,7 +371,8 @@ module VBlank
             return 0 if lane_effects.empty?
 
             given = LANE_EFFECT_GIVEN + (@shaped ? LANE_EFFECT_SHAPED : 0)
-            release = ->(song) { LANE_EFFECT_RELEASE + (@places * LANE_EFFECT_PLACE) + ([IR::Tunes.recorded_parts(song), @places].min * given) }
+            looked = LANE_EFFECT_PLACE + (@shaped ? LANE_EFFECT_PLACE_SHAPED : 0)
+            release = ->(song) { LANE_EFFECT_RELEASE + (@places * looked) + ([IR::Tunes.recorded_parts(song), @places].min * given) }
             step = ->(song) { steps_of(song).map { |found| lane_step_cycles(found) }.max }
             free, grouped = lane_effects.partition { |effect, _| effect.group.zero? }
             turns = free.sum { |_, song| [step.call(song), release.call(song)].max } +
