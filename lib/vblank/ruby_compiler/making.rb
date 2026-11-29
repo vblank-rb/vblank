@@ -373,6 +373,7 @@ module VBlank
       # objects kept by value may be copies of one.
       def same_object_or_refuse!(node, made, name, other)
         return same_slot?(node, made, other) if made.in_room? || (made?(other) && other.in_room?)
+        return false unless made?(other) || Kinds::MadeVariable.keepable?(other)
         return made.equal?(other) if made.placed? && (!made?(other) || other.placed?)
         return false if made?(other) && (made.placed? || other.placed?)
         # Objects in a room are one object under every name, so the question has Ruby's answer there.
