@@ -103,8 +103,8 @@ module VBlank
                 recorded = song.voices.select { |part| IR::Tunes.part_kind(part) == :recorded }
                 next true if recorded.empty?
 
-                # A part's events a frame apart at least: the interpreter plays one a frame, and a song
-                # of no frames one each frame as it comes round.
+                # A part's events a frame apart at least, and a song of a frame or more: any other has a
+                # note that never plays, which a build refuses (Guardrails::Checks::NoteNeverPlays).
                 song.total_frames.positive? &&
                   recorded.all? { |part| plain_recorded_part?(part, recordings) && part.events.each_cons(2).all? { |one, other| other.first > one.first } }
               end
@@ -112,25 +112,21 @@ module VBlank
 
             # A recorded part of #recorded_parts_played?'s: its own instrument (+recordings+ the game's,
             # by name) on every note, flat out or shaped by an envelope, its own or the chip's own bytes
-            # (CompactSongs::RecordedEnvelope), with no pan and no glide, each note at the part's volume,
-            # loud enough to hear, and ending by itself on a frame its start can count to
-            # (Runtime::Recordings.frames_left).
+            # (CompactSongs::RecordedEnvelope), with no pan, each note at the part's volume, loud enough to
+            # hear, or gliding from the note before, at its own volume where it names one.
             def self.plain_recorded_part?(part, recordings)
               return false unless [part.pan, part.from_file, part.slide, part.fade, part.duties, part.vibrato].all?(&:nil?)
 
-              recording = recordings[part.instrument] or return false
-              info = Assets::Sample.of(recording)
+              return false unless recordings[part.instrument]
               return false unless IR::Tunes.mix_loudness(part.volume).positive?
 
-              clock = Console::SUPER_NINTENDO.sample_clock(recording.rate)
               part.events.all? do |event|
                 said = event.drop(2)
                 said[2] = nil # the note's own envelope, and its bytes
                 said[VBlank::Audio::Music::Part::CHIP_ENVELOPE_SLOT - 2] = nil
-                next false unless said.all? { |given| given.nil? || given == false }
-                next true unless event[1].positive?
-
-                recorded_frames(info, IR::Mixing.step(info, event[1], clock.rate), clock) != Runtime::Recordings::COUNTS_SAMPLES
+                said[VBlank::Audio::Music::Part::GLIDE_SLOT - 2] = nil
+                said[1] = nil if IR::Tunes.glides?(event) && IR::Tunes.mix_loudness(event[3] || 1).positive? # a glide's own volume
+                said.all? { |given| given.nil? || given == false }
               end
             end
 
@@ -347,17 +343,19 @@ module VBlank
               level = (loudness * DSPWrites::VOICE_VOLUME_LOUDEST / IR::Tunes::MIX_FULL.to_f).round
               return CompactSongs::EventSound.new(pitch: nil, source: nil, level: level) unless frequency.positive?
 
-              name = event[2] || part.instrument
+              name = CompactSongs.struck_instrument(part, event)
               declared = declared_sample(name)
               info = Assets::Sample.of(declared)
               clock = Console::SUPER_NINTENDO.sample_clock(declared.rate)
               back = info.loop_length
               step = IR::Mixing.step(info, frequency, clock.rate)
               refuse_unreadable_play!(name, step, back)
+              envelope = CompactSongs::RecordedEnvelope.of(part, event, info, declared, fade_out)
+              glide = CompactSongs.glide_of(event)
               CompactSongs::EventSound.new(pitch: [step / RECORDING_STEP_TO_PITCH, 1].max, source: source_of_recording(declared, back),
-                                           level: level, frequency: frequency, recording: @samples.keys.index(name) + 1,
-                                           frames: Sound.recorded_frames(info, step, clock),
-                                           envelope_kept: CompactSongs::RecordedEnvelope.of(part, event, info, declared, fade_out))
+                                           level: (level unless glide == CompactSongs::GLIDE), frequency: frequency,
+                                           recording: @samples.keys.index(name) + 1, glide: glide, envelope_kept: envelope,
+                                           frames: envelope&.walk ? CompactSongs::WALKED : Sound.recorded_frames(info, step, clock))
             end
 
             # The frames a note reading a recording of +info+ by +step+ on +clock+ sounds before it runs

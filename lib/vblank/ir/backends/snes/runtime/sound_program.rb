@@ -404,6 +404,12 @@ module VBlank
             # another, the first free or else the quietest falling away (quietest_releasing_slot). So
             # the program then keeps every place the mixer has.
             #
+            # A note that glides (CompactSongs::GLIDE) strikes nothing: the place sounding its part's note
+            # reads on at the new pitch (lane_glide), and where there is none nothing is heard. A
+            # recording that plays once then ends on a frame its start cannot count to, so its place
+            # keeps the samples it has left and how far it reads a frame, and walks them
+            # (count_places_off; CompactSongs::RecordedEnvelope's +walk+).
+            #
             # A reader holds which recordings sound at each moment to the interpreter's mix, so at the end
             # of every wake the places' PLACES_HELD are copied into a ring, PLACES_KEPT wakes of
             # MOST_PLACES bytes (PLACES_KEPT_AT), by the wake's count. All three sit below the log, at
@@ -1149,12 +1155,15 @@ module VBlank
             # places, so a note can find none free (+contended+).
             # +envelopes+ are the recorded notes' (CompactSongs#recording_envelopes, nil first), and
             # +cuts+ whether the effects' parts cut their own notes (Audio::Score's +cuts_own_notes+).
-            LanesAt = Data.define(:openings, :orders, :recorded_at, :voices, :most, :effects, :contended, :envelopes, :cuts) do
+            LanesAt = Data.define(:openings, :orders, :recorded_at, :voices, :most, :effects, :contended, :envelopes, :cuts, :glides) do
               # Whether a recorded note has an envelope, whether one has a shape, and whether one has
               # the chip's own bytes.
               def enveloped? = envelopes.size > 1
               def shaped? = envelopes.any? { |envelope| envelope&.shape }
               def chip? = envelopes.any? { |envelope| envelope&.chip }
+
+              # Whether a recorded note is walked (CompactSongs::RecordedEnvelope).
+              def walks? = envelopes.any? { |envelope| envelope&.walk }
               # Whether a sound effect has a recorded part.
               def effects? = effects.any? { |_, count| count.positive? }
 
@@ -1173,9 +1182,26 @@ module VBlank
             def self.lanes_at(songs, origin)
               return unless songs.lanes?
 
+              refuse_too_many_lanes!(songs)
               LanesAt.new(openings: songs.lane_openings_at(origin), orders: songs.walk_orders, recorded_at: songs.recorded_at(origin),
                           voices: Array.new(songs.places) { |place| songs.recording_voices[place] }, most: songs.most_lanes,
-                          effects: songs.effect_lanes, contended: songs.contended?, envelopes: songs.recording_envelopes, cuts: songs.effects_cut?)
+                          effects: songs.effect_lanes, contended: songs.contended?, envelopes: songs.recording_envelopes, cuts: songs.effects_cut?,
+                          glides: songs.glides?)
+            end
+
+            # A game of more lanes than a script's event names, or of more envelopes than a byte numbers, is
+            # built again on the console's own player (SNES#settings_after).
+            def self.refuse_too_many_lanes!(songs)
+              if songs.all_lanes > CompactSongs::EVENT_LANE
+                raise Sound::TooBig, "This game's sound effects do not fit in the Super Nintendo's sound program. The program has room " \
+                                     "for #{CompactSongs::EVENT_LANE} parts that play a recording, in one song and in all the sound " \
+                                     "effects. This game has #{songs.all_lanes}. To fix this, use fewer of these parts."
+              end
+              return if songs.recording_envelopes.size <= 0x100
+
+              raise Sound::TooBig, "This game's songs do not fit in the Super Nintendo's sound program. The program has room for 255 " \
+                                   "different envelopes and gliding notes of recordings. This game has " \
+                                   "#{songs.recording_envelopes.size - 1}. To fix this, use fewer of them."
             end
 
             # The places free as the program starts (### Recorded parts): PLACES_HELD and PLACES_OWNER
@@ -1221,6 +1247,27 @@ module VBlank
                 label "count_places_off_place"
                 mov :a, abs_x(PLACES_HELD)
                 beq "count_places_off_next"
+                if lanes.walks?
+                  mov :a, abs_x("place_frames_high")
+                  cmp :a, imm(CompactSongs::WALKED >> 8)
+                  bne "count_places_off_counted"
+                  mov :a, abs_x("place_frames_low")
+                  cmp :a, imm(CompactSongs::WALKED & 0xFF)
+                  bne "count_places_off_next" # one that holds
+                  setc # walked: the samples left less those it reads a frame
+                  4.times do |byte|
+                    mov :a, abs_x("place_left_#{byte}")
+                    sbc :a, abs_x("place_advance_#{byte}")
+                    mov abs_x("place_left_#{byte}"), :a
+                  end
+                  bcc "count_places_off_out"
+                  4.times { |byte| byte.zero? ? mov(:a, abs_x("place_left_0")) : or_(:a, abs_x("place_left_#{byte}")) }
+                  bne "count_places_off_next"
+                  label "count_places_off_out"
+                  mov :a, imm(0)
+                  bra "count_places_off_freed"
+                  label "count_places_off_counted"
+                end
                 mov :a, abs_x("place_frames_low")
                 and_ :a, abs_x("place_frames_high")
                 cmp :a, imm(0xFF) # a recording that holds never runs out (Runtime::Recordings::NEVER_ENDS)
@@ -1234,6 +1281,7 @@ module VBlank
                 mov abs_x("place_frames_high"), :a
                 or_ :a, abs_x("place_frames_low")
                 bne "count_places_off_next"
+                label "count_places_off_freed"
                 mov abs_x(PLACES_HELD), :a # run out: A is nought
                 mov abs_x(PLACES_OWNER), :a
                 label "count_places_off_next"
@@ -1493,6 +1541,17 @@ module VBlank
                   mov abs_y("place_envelope"), :a
                   mov direct(READ_AT), :a # kept for the envelope's bytes below
                 end
+                if lanes.walks?
+                  mov :x, :a
+                  4.times do |byte|
+                    mov :a, abs_x("envelope_length_#{byte}")
+                    mov abs_y("place_left_#{byte}"), :a
+                    mov :a, abs_x("envelope_advance_#{byte}")
+                    mov abs_y("place_advance_#{byte}"), :a
+                  end
+                  mov :a, :x
+                  mov :x, imm(work)
+                end
                 if lanes.shaped?
                   mov :x, :a
                   mov :a, direct(work + LEVEL)
@@ -1573,8 +1632,105 @@ module VBlank
               end
               emit_effect_lanes(spc, lanes) if lanes.effects?
               emit_place_shapes(spc, lanes) if lanes.shaped?
+              emit_lane_glide(spc, rows_at, lanes) if lanes.glides
               raise ArgumentError, "more places than the program keeps" if places > MOST_PLACES
               raise ArgumentError, "no song" if lanes.songs? && lanes.openings.empty?
+            end
+
+            # lane_glide, a lane's note that glides (Reference::Mixer#glide_music_note), ROW its row, X its place
+            # in EFFECT_WORK and lane_glides GLIDE, or GLIDE_LOUD where it names a volume (the part's LEVEL):
+            # the place sounding the lane's note reads on at the row's pitch, and at that loudness; where
+            # it has none, nothing is heard or logged. lane_glides is cleared.
+            def emit_lane_glide(spc, rows_at, lanes)
+              log_number = lanes.effects? ? "lane_log_number" : "lane_now"
+              spc.instance_eval do
+                label "lane_glide"
+                call "lane_own_place"
+                bcc "lane_glide_heard"
+                mov :a, imm(0)
+                mov abs("lane_glides"), :a
+                ret
+                label "lane_glide_heard"
+                mov abs("place_now"), :y
+                movw :ya, direct(ROW) # the row's place in the pitch table, and in the recorded table
+                addw :ya, direct(ROW)
+                addw :ya, direct(ROW)
+                movw direct(READ_AT), :ya
+                mov direct(WORK), imm(rows_at & 0xFF)
+                mov direct(WORK + 1), imm(rows_at >> 8)
+                addw :ya, direct(WORK)
+                movw direct(WORK), :ya
+                if lanes.walks? # how far it reads a frame from here
+                  movw :ya, direct(READ_AT)
+                  addw :ya, direct(ROW)
+                  mov direct(READ_AT), imm(lanes.recorded_at & 0xFF)
+                  mov direct(READ_AT + 1), imm(lanes.recorded_at >> 8)
+                  addw :ya, direct(READ_AT)
+                  movw direct(READ_AT), :ya
+                  mov :y, imm(3)
+                  mov :a, direct_ind_y(READ_AT)
+                  mov :x, :a
+                  mov :y, abs("place_now")
+                  4.times do |byte|
+                    mov :a, abs_x("envelope_advance_#{byte}")
+                    mov abs_y("place_advance_#{byte}"), :a
+                  end
+                  mov :x, imm(EFFECT_WORK)
+                end
+                mov :y, abs("place_now")
+                mov :a, abs("lane_glides")
+                cmp :a, imm(CompactSongs::GLIDE_LOUD)
+                bne "lane_glide_pitch"
+                mov :a, direct_x(LEVEL)
+                if lanes.shaped? # at its shape's level, but where the chip shapes it
+                  mov abs_y("place_loudness"), :a
+                  if lanes.chip?
+                    mov :a, abs_y("place_envelope")
+                    mov :x, :a
+                    mov :a, abs_x("envelope_chip")
+                    mov :x, imm(EFFECT_WORK)
+                    cmp :a, imm(0)
+                    beq "lane_glide_scaled"
+                    mov :a, imm(0xFF)
+                    bra "lane_glide_volume"
+                    label "lane_glide_scaled"
+                  end
+                  mov :a, abs_y("place_level")
+                  label "lane_glide_volume"
+                  call "place_volume_at"
+                end
+                mov direct(BITS), :a
+                mov :a, abs_y("place_voice_registers")
+                bmi "lane_glide_pitch"
+                mov direct(Sound::DSP_ADDRESS), :a
+                mov direct(Sound::DSP_DATA), direct(BITS)
+                inc direct(Sound::DSP_ADDRESS)
+                mov direct(Sound::DSP_DATA), direct(BITS)
+                label "lane_glide_pitch"
+                mov :a, abs_y("place_voice_registers")
+                bmi "lane_glide_written" # a place with no voice
+                or_ :a, imm(DSPWrites::PITCH_LOW)
+                mov direct(Sound::DSP_ADDRESS), :a
+                mov :y, imm(0)
+                mov :a, direct_ind_y(WORK)
+                mov direct(Sound::DSP_DATA), :a
+                inc direct(Sound::DSP_ADDRESS)
+                inc :y
+                mov :a, direct_ind_y(WORK)
+                mov direct(Sound::DSP_DATA), :a
+                label "lane_glide_written"
+                mov :a, imm(0)
+                mov abs("lane_glides"), :a
+                mov direct(LOG_LEVEL), :a
+                mov :a, direct(ROW + 1)
+                beq "lane_glide_logged_low"
+                mov :a, imm(NOTE_HIGH_ROW)
+                label "lane_glide_logged_low"
+                or_ :a, imm(LANE_LOGGED)
+                or_ :a, abs(log_number)
+                mov :y, direct(ROW)
+                jmp "keep_lane_log" # it returns from there
+              end
             end
 
             # A shaped note's phase (Reference::Mixer::Voice, Audio::Envelope), nought for a note with none,
@@ -1869,6 +2025,16 @@ module VBlank
                 mov direct_x(STREAM), :a
                 bra "lane_read"
                 label "lane_not_loop"
+                if lanes.glides
+                  cmp :a, imm(compact::GLIDE)
+                  beq "lane_glide_read"
+                  cmp :a, imm(compact::GLIDE_LOUD)
+                  bne "lane_not_glide"
+                  label "lane_glide_read" # the note's row follows
+                  mov abs("lane_glides"), :a
+                  bra "lane_read"
+                  label "lane_not_glide"
+                end
                 cmp :a, imm(compact::STOP)
                 beq "lane_stopped_here"
                 cmp :a, imm(compact::REST)
@@ -1888,7 +2054,16 @@ module VBlank
                 adc :a, imm(0)
                 mov direct(ROW + 1), :a
                 label "lane_row"
-                call "lane_note"
+                if lanes.glides
+                  mov :a, abs("lane_glides")
+                  bne "lane_row_glides"
+                  call "lane_note"
+                  bra "lane_wait"
+                  label "lane_row_glides"
+                  call "lane_glide"
+                else
+                  call "lane_note"
+                end
                 label "lane_wait"
                 call "player_read_wait"
                 # A lane whose next byte is its stop has nothing more to play (player_part's wait).
@@ -2046,8 +2221,20 @@ module VBlank
                   mov :a, direct_ind_y(SCRIPT_AT)
                   mov direct(field), :a
                 end
+                if lanes.glides # the glide its event's last byte names
+                  inc :y
+                  mov :a, direct_ind_y(SCRIPT_AT)
+                  mov abs("lane_glides"), :a
+                end
                 mov :x, imm(work)
                 bbc direct_bit(SOUNDS, 0), "effect_lanes_rest"
+                if lanes.glides
+                  mov :a, abs("lane_glides")
+                  beq "effect_lanes_note"
+                  call "lane_glide"
+                  bra "effect_lanes_next"
+                  label "effect_lanes_note"
+                end
                 call "lane_note"
                 bra "effect_lanes_next"
                 label "effect_lanes_rest" # heard only where the part has a place to give back
@@ -2182,6 +2369,12 @@ module VBlank
                 tables["envelope_chip"] = chips.map { |chip| chip ? 1 : 0 }
                 tables["envelope_fade"] = lanes.envelopes.map { |envelope| envelope&.fade || 0 }
               end
+              if lanes.walks?
+                4.times do |byte|
+                  tables["envelope_length_#{byte}"] = lanes.envelopes.map { |envelope| (((envelope&.walk&.first || 0) << 16) >> (8 * byte)) & 0xFF }
+                  tables["envelope_advance_#{byte}"] = lanes.envelopes.map { |envelope| ((envelope&.walk&.last || 0) >> (8 * byte)) & 0xFF }
+                end
+              end
               tables
             end
 
@@ -2201,6 +2394,8 @@ module VBlank
               columns["place_envelope"] = [0] * places if lanes.enveloped?
               %w[place_phase place_level place_loudness].each { |table| columns[table] = [0] * places } if lanes.shaped?
               columns["lane_volume"] = [0] if lanes.shaped?
+              columns["lane_glides"] = [0] if lanes.glides
+              4.times { |byte| %w[left advance].each { |table| columns["place_#{table}_#{byte}"] = [0] * places } } if lanes.walks?
               columns.merge!(envelope_tables(lanes)) if lanes.enveloped?
               columns.merge!("walk_from" => [0], "walk_at" => [0]) if lanes.songs?
               columns.merge!("lane_now" => [0], "lane_owner" => [0], "place_now" => [0])

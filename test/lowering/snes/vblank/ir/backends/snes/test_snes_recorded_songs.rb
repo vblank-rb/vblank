@@ -209,6 +209,48 @@ class TestSNESRecordedSongs < Minitest::Test
     assert_equal [0x8F, 0xE0, 0x7F], (5..7).map { |register| dsp.getbyte((plucked << 4) + register) }
   end
 
+  # Notes that glide (IR::Tunes.glides?) in a song and in an effect, on a recording that holds and on one
+  # that plays once, whose end moves as its pitch does: each carries the sounding note on at its new
+  # pitch, and at its own volume where it names one, and one with no note to carry on is not heard.
+  def test_gliding_recorded_notes_agree_with_the_interpreter
+    [{}, { pluck: { release: 0.3 }, organ: { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.2 } }].each do |shapes|
+      program = gliding_game(shapes).program(console: :snes)
+      run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 160) }
+
+      assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+      heard = run.audio.select { |entry| entry.first == :note && entry[1] == :"tune.bend" }.map(&:last)
+      assert_operator heard.uniq.size, :>=, 5
+      assert_equal Reference.new.run(program, frames: 160).audio.count { |entry| entry.first == :note }, run.audio.count { |entry| entry.first == :note }
+    end
+  end
+
+  # Songs and an effect whose notes glide (#test_gliding_recorded_notes_agree_with_the_interpreter).
+  private def gliding_game(shapes)
+    score = VBlank::Audio::Score
+    note = ->(key, at, length, **settings) { score::Note.new(at: at, key: key, length: length, **settings) }
+    bends = [note.call(:C4, 0, 3), note.call(:E4, 3, 3, glides: true), note.call(:G4, 6, 3, glides: true, volume: 6),
+             note.call(:C4, 12, 4), note.call(:A3, 16, 4, glides: true)]
+    unheard = [note.call(:C5, 0, 2), note.call(:E5, 16, 3, glides: true), note.call(:G4, 20, 5)]
+    tune = score.new(tempo: 150, length: 30, loop_from: 0,
+                     parts: [score::Part.new(plays: :pluck, notes: bends), score::Part.new(plays: :organ, notes: bends),
+                             score::Part.new(plays: :pluck, notes: unheard)])
+    swoop = score.new(tempo: 150, priority: 5, parts: [score::Part.new(plays: :pluck, notes: bends.first(3)),
+                                                       score::Part.new(plays: :organ, notes: bends.last(2))])
+    VBlank.game("GLIDING", consoles: %i[gba snes]) do
+      enable_sound
+      sfx = sound_effects :sfx, { swoop: swoop }
+      instrument :pluck, pcm: [50, -50] * 700, rate: 8000, note: :C4, envelope: shapes[:pluck]
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: shapes[:organ]
+      songs(:tune, { bend: tune })
+      n = 0
+      game_loop do
+        n += 1
+        play_song :"tune.bend"
+        sfx.play :swoop if n % 40 == 5
+      end
+    end
+  end
+
   # A song of more recorded parts than voices recordings play on, as its squares, wave and noise keep
   # four: the fifth's notes hold a place no voice plays, counted as sounding as the interpreter counts
   # them, and the four voices' notes agree as ever.
@@ -305,6 +347,33 @@ class TestSNESRecordedSongs < Minitest::Test
 
     assert runtime.key?(SNES::Runtime::Music::PLAYING)
     refute runtime.key?(SNES::Runtime::SoundProgram::MARKS)
+  end
+
+  # A game of more recorded parts than a script's event can name, and one of more gliding notes than a
+  # byte numbers, are built on the console's own player too.
+  def test_more_recorded_parts_or_gliding_notes_than_the_program_numbers_build_on_the_console_player
+    score = VBlank::Audio::Score
+    plucked = Array.new(3) { score::Part.new(plays: :pluck, notes: [score::Note.new(at: 0, key: :C4, length: 4)]) }
+    plucks = (0...50).to_h { |n| [:"e#{n}", score.new(tempo: 150, parts: plucked)] }
+    many_parts = VBlank.game("MANY PARTS", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
+      sfx = sound_effects :sfx, plucks
+      game_loop { sfx.play :e0 }
+    end
+    bends = score.new(tempo: 150, length: 600, loop_from: 0,
+                      parts: [score::Part.new(plays: :pluck, notes: (0...280).map { |n| score::Note.new(at: n * 2, hz: 200 + n, length: 2, **(n.zero? ? {} : { glides: true })) })])
+    many_bends = VBlank.game("MANY BENDS", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
+      songs(:tune, { bend: bends })
+      game_loop { play_song :"tune.bend" }
+    end
+    [many_parts, many_bends].each do |game|
+      runtime = SNES::EffectWakeCost.passing_over { SNES.new.build(game.program(console: :snes)).built.runtime }
+
+      refute runtime.key?(SNES::Runtime::SoundProgram::MARKS)
+    end
   end
 
   # Every DSP write the console sends the sound program is answered, power-on's too: the program

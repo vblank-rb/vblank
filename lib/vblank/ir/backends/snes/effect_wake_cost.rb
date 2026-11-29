@@ -201,6 +201,10 @@ module VBlank
           STEP_PLACES = 12           # The places' shapes stepped, begun and ended
           STEP_PLACE = 204           # ...each place, its level moved on and its voice told
           KEEP_LEVEL = 13            # Each place's level kept for a reader
+          # ...and in one whose recorded notes glide, or are walked to their ends (RecordedEnvelope).
+          LANE_GLIDES = 20           # Each recorded note, looked at for a glide
+          LANE_WALKED = 94           # ...and its walk begun
+          LANE_COUNT_WALKED = 49     # Each place's samples walked a frame in place of its frames counted off
 
           # The bound passed over (::passing_over); fiber-local (Thread.current[]), as tests run side by side
           PASSED_OVER = :vblank_snes_effect_bound_passed_over
@@ -225,15 +229,18 @@ module VBlank
             songs = IR::Tunes.declared_songs(program)
             lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
             envelopes = CompactSongs.recorded_envelopes(program)
-            new(songs, lists, levels: Music.follows_level?(program), enveloped: !envelopes.empty?, shaped: envelopes.any?(&:shape))
+            new(songs, lists, levels: Music.follows_level?(program), enveloped: !envelopes.empty?, shaped: envelopes.any?(&:shape),
+                              walked: envelopes.any?(&:walk))
           end
 
           # +levels+ for a game that sets the music volume (Music.follows_level?), +enveloped+ for one
-          # whose recorded notes have envelopes and +shaped+ for one where one has a shape (CompactSongs,
-          # "Recorded parts").
-          def initialize(songs, lists, levels: false, enveloped: false, shaped: false)
+          # whose recorded notes have envelopes, +shaped+ for one where one has a shape and +walked+ for
+          # one where one's end is walked to (CompactSongs, "Recorded parts").
+          def initialize(songs, lists, levels: false, enveloped: false, shaped: false, walked: false)
             @enveloped = enveloped
             @shaped = shaped
+            @walked = walked
+            @glides = CompactSongs.recorded_parts_glide?(songs)
             plan = EffectPlan.new(songs, lists)
             effect_names = lists.flat_map(&:effects)
             effect_songs = plan.effects.map { |effect| songs.fetch(effect.song_number - 1) }
@@ -325,15 +332,17 @@ module VBlank
           # off, each lane of the most a song has before the last whole (a lane at +lane+), and the last
           # to its note's key-on (+keyed+), each looking through the places.
           def lanes_key_on_cycles(lane, keyed)
-            counted = LANES_FRAME + LANES_COUNT + (@places * LANE_COUNT)
+            counted = LANES_FRAME + LANES_COUNT + (@places * (LANE_COUNT + (@walked ? LANE_COUNT_WALKED : 0)))
             return counted if @lanes.zero?
 
             counted + (@lanes * lane_places_cycles) + ((@lanes - 1) * lane) + keyed
           end
 
-          # What a recorded note's look through the places costs, with its envelope where it has one.
+          # What a recorded note's look through the places costs, with its envelope where it has one, its
+          # walk begun and its glide looked for.
           def lane_places_cycles
-            (@places * (LANE_PLACE + (@contended ? LANE_PLACE_BELOW : 0) + (@shaped ? LANE_PLACE_SHAPED : 0))) + (@enveloped ? LANE_ENVELOPE : 0)
+            (@places * (LANE_PLACE + (@contended ? LANE_PLACE_BELOW : 0) + (@shaped ? LANE_PLACE_SHAPED : 0))) +
+              (@enveloped ? LANE_ENVELOPE : 0) + (@walked ? LANE_WALKED : 0) + (@glides ? LANE_GLIDES : 0)
           end
 
           # The sound effects' turns in the lanes' frame (### Recorded parts), +lane_effects+ the
