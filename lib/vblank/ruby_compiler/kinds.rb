@@ -210,6 +210,7 @@ module VBlank
             raise Making::NeedsRoom.new(value.class, builder)
           end
           kind = Kinds.of(value) or refuse_unknown_kind!(value, place)
+          name = builder.compiled_places.name_beside_setup(name)
           handle =
             case value
             when DSL::Value then builder.hidden_variable(:copy, like: value)
