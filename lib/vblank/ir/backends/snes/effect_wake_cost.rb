@@ -183,6 +183,7 @@ module VBlank
           LANE_EFFECT_STEP = 43      # ...its step found
           LANE_EVENT_PASSED = 37     # ...each voice's event of it passed over
           LANE_EVENT = 450           # ...each recorded event, a note keyed, its places aside
+          LANE_EVENT_LOGGED = 112    # ...of which its turn after the key-on, its log entry kept, at its least
           LANE_EFFECT_RELEASE = 74   # ...the places it holds given back, at its end or cut off, begun and ended
           LANE_EFFECT_PLACE = 36     # ...each place looked through for one
           LANE_EFFECT_GIVEN = 40     # ...and each place given back
@@ -311,11 +312,10 @@ module VBlank
             free_decides = free_word_decide_cycles(numbered, effect_songs)
             if @places.positive?
               # The latest lane's key-on, at a wake that switches songs (its log entries first, each
-              # lane at its opening) or at any other (no switch, each lane at its dearest), the
-              # effects' lanes each at their dearest before it.
-              switched = voices_keyed + SWITCH_LOGGED + lanes_key_on_cycles(LANE_OPENING, LANE_OPENING_KEYED)
-              walked = voices_keyed - @key_on_parts[2] + lanes_key_on_cycles(LANE_PART, LANE_KEYED)
-              @key_on_parts << [switched, walked].max + effect_lanes - voices_keyed
+              # lane at its opening) or at any other (no switch, each lane at its dearest).
+              @lanes_to_key_on = { switching: lanes_to_key_on_cycles(LANE_OPENING, LANE_OPENING_KEYED, effect_lanes),
+                                   walking: lanes_to_key_on_cycles(LANE_PART, LANE_KEYED, effect_lanes) }
+              @key_on_parts << [SWITCH_LOGGED + @lanes_to_key_on[:switching], @lanes_to_key_on[:walking] - @key_on_parts[2]].max
             end
             walk = walk_cycles(plan.effects.zip(effect_songs), effect_voices, free_decides, steps: steps) + song_frame + (heard * each_heard)
             stepped = (steps ? STEPS : 0) + (slides ? SLIDE_STEP : 0) + (swelling.positive? ? SWELL_STEP + (swelling * SWELL_STEP_VOICE) : 0)
@@ -350,6 +350,22 @@ module VBlank
 
             counted + (@lanes * lane_places_cycles) + ((@lanes - 1) * lane) + keyed
           end
+
+          # The lanes' frame to its latest key-on, the songs' lanes each at +lane+ and the last to its
+          # key-on at +keyed+, and the effects' turns at +effect_lanes+ in all. The last note keyed is
+          # the song's last lane's, with every effect's turn before it, or the last effect's event's, with
+          # every lane before it: the later of the two.
+          def lanes_to_key_on_cycles(lane, keyed, effect_lanes)
+            lane_last = lanes_key_on_cycles(lane, keyed) + effect_lanes
+            return lane_last if effect_lanes.zero?
+
+            effect_last = lanes_key_on_cycles(lane, lane) + effect_lanes - LANE_EVENT_LOGGED
+            @lanes.zero? ? effect_last : [lane_last, effect_last].max
+          end
+
+          # The latest lane's key-on's cycles from the voices written, in a game with a lane: in a wake
+          # that switches songs, its log entries aside, under :switching, and in any other under :walking.
+          attr_reader :lanes_to_key_on
 
           # What a recorded note's look through the places costs, with its envelope where it has one, its
           # walk begun and its glide looked for.
