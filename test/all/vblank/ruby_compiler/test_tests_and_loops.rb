@@ -91,6 +91,55 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
+  # `x || y` on a value Ruby takes as true gives that value, not true.
+  def test_or_on_a_true_number_or_state_gives_it
+    agrees("y = x || 5, compared with true", reads: %i[m], passes: 3, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        x = n
+        y = x || 5
+        m += 1 if y == true
+        m += 10 if y == n
+      end
+    end
+    agrees("s = st || :run", reads: %i[m], passes: 3, on: COMPILER) do
+      st = :idle
+      m = 0
+      game_loop do
+        st = st == :idle ? :jump : :idle
+        s = st || :run
+        m += 1 if s == :jump
+        m += 10 if s == true
+      end
+    end
+    agrees("m += (x || 100), x or 7", reads: %i[m], passes: 3, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        x = n * 2
+        m += (x || 100)
+        m += (x or 7)
+      end
+    end
+  end
+
+  # `x && y` gives y where x is true to Ruby, and a false or nil x itself.
+  def test_and_on_a_true_number_gives_the_right_side
+    agrees("m += (x && 3)", reads: %i[m], passes: 3, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        x = n
+        m += (x && 3)
+        m += 10 unless x
+      end
+    end
+  end
+
   def test_a_flag_kept_and_tested
     agrees("ready = n > 2, then if ready", reads: %i[m], passes: 5, on: COMPILER) do
       n = 0

@@ -38,6 +38,7 @@ module VBlank
 
         case name
         when :nil? then Kinds.played?(receiver) && arguments.empty? ? false : NONE
+        when :==, :!= then arguments.size == 1 && number_and_other?(receiver, arguments.first) ? name == :!= : NONE
         when :/ then whole?(receiver, arguments) ? divide(builder, settings.division, receiver, arguments.first, place) : NONE
         when :div then whole?(receiver, arguments) ? divide(builder, :floor, receiver, arguments.first, place) : NONE
         when :%
@@ -169,6 +170,14 @@ module VBlank
         sides = [receiver, arguments.first]
         sides.any? { |given| given.is_a?(DSL::Value) && !given.fraction? && !given.boolean? } &&
           sides.any? { |given| given.is_a?(Float) || (given.is_a?(DSL::Value) && given.fraction?) }
+      end
+
+      # Is one of +one+ and +other+ a number the game works out and the other a known value that is
+      # no number (true, false, nil, a Symbol, a String)? Ruby's `==` of the two is always false.
+      def number_and_other?(one, other)
+        [[one, other], [other, one]].any? do |number, known|
+          number.is_a?(DSL::Value) && !number.boolean? && ([true, false, nil].include?(known) || known.is_a?(Symbol) || known.is_a?(String))
+        end
       end
 
       # Are +receiver+ and its one argument whole numbers?
