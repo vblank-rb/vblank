@@ -1047,6 +1047,71 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
+  # What a shape adds to an effect's recorded note where every place holds another's, over one that
+  # sounds flat out; each effect's whole turn comes within its sum, whether the effect's last notes are
+  # others', its own falling away, or its own cut off and asked again in its group.
+  def test_a_shaped_recorded_note_of_an_effect_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    falling = { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.6 }
+    shaped = cost::LANE_ENVELOPE + cost::LANE_EVENT_SHAPED + (8 * cost::LANE_PLACE_SHAPED)
+    [1, 3].each do |count|
+      games = [nil, falling].map { |envelope| full_places_game(count, envelope) }
+      turns = games.map { |game| effect_lane_turns(lane_wakes(game, frames: 130)).max }
+      added = (turns.last - turns.first) / count
+      assert_operator added, :<=, shaped, "#{count} notes: a shape, in cycles, against its terms"
+      assert_operator added, :>, shaped - (cost::LANE_EVENT_SHAPED / 10), "#{count} notes: its terms are no more than it costs"
+      games.zip(turns).each do |game, turn|
+        sums = cost.from_program(game.program(console: :snes))
+        assert_operator turn, :<=, cost::LANE_EFFECT + cost::LANE_EFFECT_STEP + (count * sums.lane_event_cycles), "#{count} notes"
+      end
+    end
+
+    { nil => 0, :g => cost::LANE_EFFECT_RELEASE + (8 * (cost::LANE_EFFECT_PLACE + cost::LANE_EFFECT_PLACE_SHAPED)) + cost::LANE_EFFECT_GIVEN +
+      cost::LANE_EFFECT_SHAPED }.each do |group, released|
+      game = effect_lanes_game({ m: organs(1, length: 9, **(group ? { group: group } : {})) }, { m: [0, 3] }, envelope: falling)
+      sums = cost.from_program(game.program(console: :snes))
+      turn = effect_lane_turns(lane_wakes(game, frames: 130)).max
+      assert_operator turn, :<=, cost::LANE_EFFECT + cost::LANE_EFFECT_STEP + released + sums.lane_event_cycles, "asked again, group #{group.inspect}"
+    end
+  end
+
+  # An effect's end looks at each place holding a note of its own that is falling away already: the end
+  # of one with six such notes against one with two.
+  def test_an_effects_end_past_its_notes_falling_away_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    ends = [3, 7].map do |count|
+      notes = Array.new(count) { |at| Score::Note.new(at: at, key: :C4, length: 1) }
+      effect = Score.new(tempo: 150, parts: [Score::Part.new(plays: :organ, notes: notes)])
+      wakes = lane_wakes(effect_lanes_game({ m: effect }, { m: [35, 60] }, envelope: { release: 0.9 }), frames: 130)
+      effect_lane_turns(wakes).select { |spent| spent > cost::LANE_EFFECT && spent < 700 }.max
+    end
+    assert_term ends.last - ends.first, 4 * cost::LANE_EFFECT_PLACE_SHAPED, "four more falling away"
+    assert_operator ends.last, :<=, cost::LANE_EFFECT + cost::LANE_EFFECT_RELEASE + (8 * (cost::LANE_EFFECT_PLACE + cost::LANE_EFFECT_PLACE_SHAPED)) +
+                                    cost::LANE_EFFECT_GIVEN + cost::LANE_EFFECT_SHAPED
+  end
+
+  # What a recorded note the chip shapes itself, anywhere in a game, adds to every shaped note and to
+  # every place's step, and what a place no voice plays adds to every note: a lone lane's frame with
+  # neither, and with each.
+  def test_the_chips_own_envelope_and_a_place_with_no_voice_come_within_their_terms
+    cost = SNES::EffectWakeCost
+    falling = { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.3 }
+    chip = VBlank::Audio::SNESEnvelope.new(adsr1: 0xAF, adsr2: 0x92, gain: 0x7F)
+    timed = { neither: {}, chip: { chip: chip }, voiceless: { beside: true }, both: { chip: chip, beside: true } }.transform_values do |settings|
+      game = lone_lane_game(falling, **settings)
+      wakes = lane_wakes(game, frames: 200)
+      sums = cost.from_program(game.program(console: :snes))
+      keyed = lane_entries(wakes).filter_map(&:last).max
+      stepped = lane_spans(wakes, :places_stepping, :lanes_keeping).max
+      assert_operator keyed, :<=, cost::LANE_KEYED + sums.lane_places_cycles, "#{settings.keys}: to its key-on"
+      assert_operator stepped, :<=, sums.wake_parts[3], "#{settings.keys}: the places stepped"
+      { keyed: keyed, stepped: stepped }
+    end
+    assert_term timed[:chip][:keyed] - timed[:neither][:keyed], cost::LANE_CHIP, "the chip's own bytes"
+    assert_term timed[:voiceless][:keyed] - timed[:neither][:keyed], cost::LANE_VOICELESS, "a place with no voice"
+    assert_term timed[:chip][:stepped] - timed[:neither][:stepped], 8 * cost::STEP_PLACE_CHIP, "the chip's own looked for"
+  end
+
   # What an effect whose parts cut their own notes adds to its recorded notes with a shape, where every
   # place holds another's: a look for one of its part's among them all, falling away or not, which
   # finds none. Its terms are what it costs.
@@ -1340,14 +1405,18 @@ class TestSNESSoundProgramCost < Minitest::Test
 
   # A song of one lane of an organ shaped by +envelope+ and a frame long, so every frame it reads its way
   # back, its volume and a row past CompactSongs::ROW_LIMIT, and every other place holds a note of it
-  # falling away.
-  def lone_lane_game(envelope)
+  # falling away. With +chip+, a recording the sound chip shapes by those bytes plays in the other song,
+  # and with +beside+ a part on each voice of the console's, which leaves recordings four.
+  def lone_lane_game(envelope, chip: nil, beside: false)
     VBlank.game("LONE LANE", consoles: %i[gba snes]) do
       enable_sound
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
+      instrument :chip, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: chip if chip
       song :fill do
         tempo 900
         voice(:run, plays: :organ) { 230.times { |i| note 300 + i, :sixteenth } }
+        EVERY_VOICE.each_with_index { |kind, at| voice(:"v#{at}", **(kind ? { plays: kind } : {})) { note :C4, :sixteenth } } if beside
+        voice(:chip, plays: :chip) { note :C4, :sixteenth } if chip
       end
       song :walk do
         tempo 900
