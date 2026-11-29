@@ -494,7 +494,7 @@ class TestSNESSoundProgram < Minitest::Test
   # Many asks in one pass, as the interpreter decides them (Reference::Player#request_effect): twelve
   # pings and a pong, fifteen pings, twenty asks of two effects with a third after the sixteenth, and
   # a group asked over and over, low and high, while one of it sounds and after. Every pass takes one
-  # frame: the asks go to the sound unit in a command for each eight effects, so the blank is left
+  # frame: the asks go to the sound unit in a command for each sixteen effects, so the blank is left
   # for the picture.
   def test_many_asks_in_a_pass_agree_with_the_interpreter
     run = SNES::CheckedRun.new.run(many_asks.program(console: :snes), frames: 60)

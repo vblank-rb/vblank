@@ -364,11 +364,11 @@ class TestSNESCheckedRun < Minitest::Test
     assert_equal [*1..60, :end], run.moments.map(&:frame)
   end
 
-  # Sixty-four sound effects asked in one pass, a wake far over its frame: the checked run fails
+  # Eighty sound effects asked in one pass, a wake far over its frame: the checked run fails
   # naming that wake, rather than stopping as if the game were stuck. Built over the bound
   # (EffectWakeCost.passing_over), since a game that fits never overruns.
   def test_a_wake_on_the_sound_program_over_its_frame_fails_the_checked_run_naming_it
-    effects = (0...64).to_h { |n| [:"e#{n}", VBlank::Audio::Score.new(tempo: 150, parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C5)])])] }
+    effects = (0...80).to_h { |n| [:"e#{n}", VBlank::Audio::Score.new(tempo: 150, parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C5)])])] }
     program = VBlank.game("LATE WAKE", consoles: %i[gba snes]) do
       enable_sound
       sfx = sound_effects :sfx, effects
@@ -385,11 +385,11 @@ class TestSNESCheckedRun < Minitest::Test
     assert_match(/wake at the blank after pass \d+ took more than its frame/, error.message)
   end
 
-  # Fifty one-note effects asked in one pass, a wake a little over its frame (forty-eight end in
+  # Fifty-two one-note effects asked in one pass, a wake a little over its frame (fifty-one end in
   # theirs): the next pass is still shown in time, but that blank's wake starts late, so the checked
   # run fails saying the wake ended after the next blank had begun. Built over the bound, as above.
   def test_a_wake_a_little_over_its_frame_fails_the_checked_run
-    effects = (0...50).to_h { |n| [:"e#{n}", VBlank::Audio::Score.new(tempo: 150, parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C5)])])] }
+    effects = (0...52).to_h { |n| [:"e#{n}", VBlank::Audio::Score.new(tempo: 150, parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C5)])])] }
     program = VBlank.game("LATE END", consoles: %i[gba snes]) do
       enable_sound
       sfx = sound_effects :sfx, effects

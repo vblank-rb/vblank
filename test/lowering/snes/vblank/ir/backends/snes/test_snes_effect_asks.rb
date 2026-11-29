@@ -21,8 +21,8 @@ class TestSNESEffectAsks < Minitest::Test
     assert_asks_agree(effects, every: 4, asked: effects.keys)
   end
 
-  # Sixteen of no group, asked at once: two words of asks, each a turn of the mailboxes, sent last
-  # to first and merged into what the sound unit takes in at the mark.
+  # Sixteen of no group, asked at once: two words of asks, sent together in one turn of the
+  # mailboxes and merged into what the sound unit takes in at the mark.
   def test_two_words_of_effects_of_no_group_asked_at_once_agree_with_the_interpreter
     effects = (0...16).to_h { |n| [:"e#{n}", one(:C5)] }
     assert_asks_agree(effects, every: 5, asked: effects.keys)
@@ -62,14 +62,14 @@ class TestSNESEffectAsks < Minitest::Test
   end
 
   # Forty effects, twenty of no group and twenty in five groups of four priorities, every one asked
-  # in one pass, the groups low to high and then high to low, so some are cut off and some refused.
-  # Over the bound: deciding five words of asks and five groups' cuts at one mark takes the
-  # key-on's sum past its budget (test_snes_sound_program_cost.rb), though bsnes keys within it.
+  # in one pass, the groups low to high and then high to low, so some are cut off and some refused:
+  # five words of asks in three turns and five groups' cuts at one mark keep the key-on within its
+  # budget (test_snes_sound_program_cost.rb), and the game is on the program.
   def test_every_effect_of_a_game_of_forty_asked_at_once_agrees_with_the_interpreter
     effects = forty_effects
     grouped = effects.keys.grep(/\Ag/)
     asked = effects.keys.grep(/\Ae/) + grouped + grouped.reverse
-    assert_asks_agree_over_the_bound(effects, every: 6, asked: asked)
+    assert_asks_agree(effects, every: 6, asked: asked)
   end
 
   # Two asks of one group, on two passes after a wake that overran its frame: the first pass's asks
@@ -129,16 +129,6 @@ class TestSNESEffectAsks < Minitest::Test
         asked.each { |name| sfx.play name } if pass % every == 0
       end
     end
-  end
-
-  # A game over the bound, played on the sound program whatever its effects cost: the checked run
-  # agrees with the interpreter, a wake ending late included (CheckedRun#late_moments_difference).
-  def assert_asks_agree_over_the_bound(effects, every:, asked:, frames: 40)
-    program = game(effects, every, asked).program(console: :snes)
-    refute_predicate SNES::EffectWakeCost.from_program(program), :fits?, "the bound refuses it"
-    run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: frames) }
-    started = run.audio.select { |entry| entry.first == :sound_effect }.map(&:last).uniq
-    assert_operator started.size, :>=, [asked.uniq.size, 4].min, "the effects asked start"
   end
 
   # A game the bound admits, played as it is built.

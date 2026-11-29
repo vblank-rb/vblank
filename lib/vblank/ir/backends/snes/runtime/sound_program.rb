@@ -55,21 +55,24 @@ module VBlank
           # The interpreter decides each effect as it is asked for, against the state the last wake
           # left (Reference::Player#request_effect): an effect of no group is asked, however often, and
           # one of a group is refused below its group's pending one's priority and otherwise cuts that
-          # one off and is pending in its place. The console keeps what decides that in two bits an
-          # effect (PASS_BITS): asked, and chained, an effect of a group asked and then followed in
-          # the pass by another of the group at least as high. So a group's asks in a pass are a
-          # chain, each at least as high as the one before, ending in the one asked. That holds a
-          # pass of any number of asks in two bits an effect, and the console needs nothing of what
-          # is sounding to keep it.
+          # one off and is pending in its place. The console keeps what decides that in a bit an
+          # effect (PASS_BITS): asked. An effect of a group asked and then followed in the pass by
+          # another of the group at least as high is chained, its bit cleared. So a group's asks in a
+          # pass are a chain, each at least as high as the one before, ending in the one asked, whose
+          # bit alone is sent: those before it never sounded, and nothing on the sound unit needs
+          # them. That holds a pass of any number of asks in a bit an effect, and the console needs
+          # nothing of what is sounding to keep it.
           #
           # The pass's end publishes the bits beside the word (PASS_PUBLISHED). The blank's interrupt
-          # sends each word of them that holds any, its asked and its chained byte together, in one
-          # turn of the mailboxes (EFFECT_BITS) before the mark, and clears it, so the marks sent at
-          # the blanks inside a long pass send none. The program takes each turn in and answers it at
-          # once, as the console's own drivers did (fullsnes, "SNES APU Main CPU Communication Port":
-          # the main processor writes its bytes and then a count, which the sound processor echoes
-          # once it has read them), so the console waits only for that read and never for the
-          # deciding: a turn for each eight effects asked, and the blank stays the picture's. At the
+          # sends each word of them that holds any, sixteen effects' bits, in one turn of the
+          # mailboxes (EFFECT_BITS) before the mark, and clears it, so the marks sent at the blanks
+          # inside a long pass send none. The program takes each turn in and answers it at once, as
+          # the console's own drivers did (fullsnes, "SNES APU Main CPU Communication Port": the main
+          # processor writes its bytes and then a count, which the sound processor echoes once it has
+          # read them), so the console waits only for that read and never for the deciding: a turn
+          # for each sixteen effects asked, and the blank stays the picture's. A turn costs the sound
+          # unit its read as well as the console its writes, and the key-on waits on every turn, so
+          # each carries all the mailboxes hold: two bytes of asks beside the command. At the
           # mark the program decides what it took in (effects_decide), before anything else of the
           # wake: the pending one, if any, is the start of the chain the interpreter walked, so the
           # asks below its priority are the ones the interpreter refused.
@@ -145,9 +148,9 @@ module VBlank
             OWED = "rt spc owed"                       # Blanks that came while BUSY, their marks not sent yet
             LOG_MARKS = "rt spc log marks"             # Marks sent as each sound log entry was written
             MARKS_BY_PASS = "rt spc marks by pass"     # Marks sent as each pass's wait ended
-            # In a game with sound effects ("Sound effects", above): the pass's asks as two bits an
-            # effect, by its number in rank order, a word for each eight effects (asked in the low
-            # byte, chained in the high); the same as the pass's end published them, for the next mark;
+            # In a game with sound effects ("Sound effects", above): the pass's asks as a bit an
+            # effect, by its number in rank order, a word for each sixteen effects (the first eight in
+            # the low byte); the same as the pass's end published them, for the next mark;
             # and each group's last effect asked and not refused this pass, by its number in the order
             # declared, doubled and two more (nought for none), a word each.
             PASS_BITS = "rt spc pass bits"
@@ -168,12 +171,13 @@ module VBlank
             MARKS_LATE = "rt spc marks late"
 
             # The command a word of PASS_PUBLISHED is sent as, in one turn of the mailboxes: the word's
-            # place among them in its low five bits, its asked byte in mailbox 2 and its chained byte in
+            # place among them in its low five bits, its low byte in mailbox 2 and its high byte in
             # mailbox 3. Its bit 5 is set in no other command (Sound's are below 16, and LEVEL_MARK
             # holds the level in its low five bits), so the program finds it with one test.
             EFFECT_BITS = 0x20
             EFFECT_BITS_BIT = 5
             EFFECT_BITS_PLACE = 0x1F
+            FREE_VOICES_MIXED = 0x80 # In player_word_free_voices, a word whose effects of no group play first on different voices
 
             # The command the blank's mark is, beside Sound's; in a game that sets the music volume,
             # LEVEL_MARK with the level in its low five bits.
@@ -386,8 +390,12 @@ module VBlank
               memory.reserve_table(MARKS_BY_PASS, Frame::STEPS_KEPT * 2)
             end
 
-            # The bytes of PASS_BITS for +effects+ sound effects: a word for each eight.
-            def pass_bytes(effects) = ((effects + 7) / 8) * 2
+            # The bytes of PASS_BITS for +effects+ sound effects: a word for each sixteen.
+            def pass_bytes(effects) = ((effects + 15) / 16) * 2
+
+            # The sound program's words of asks for +effects+ sound effects: a byte for each eight,
+            # two of them in each word of PASS_BITS.
+            def effect_words(effects) = (effects + 7) / 8
 
             # The console's side: rt_spc_play (song R0 asked for), rt_spc_stop, rt_spc_publish (the
             # pass's requests made the next mark's, as the pass ends), and rt_spc_frame_mark, the blank's
@@ -596,15 +604,13 @@ module VBlank
               asm.lda(asm.long_x("rt_spc_effect_priorities"))
               asm.cmp(asm.direct(last + 2))
               asm.bcc("rt_spc_effect_out") # below the last one's priority: refused
-              asm.ldx(asm.direct(last)) # the last one chained, and no longer asked; its word is listed
+              asm.ldx(asm.direct(last)) # the last one chained: no longer asked (its word is listed)
               asm.lda(asm.long_x("rt_spc_effect_asked_bits"))
               asm.eor(0xFFFF)
               asm.sta(asm.direct(last + 2))
               asm.lda(asm.long_x("rt_spc_effect_places"))
-              asm.pha
-              asm.lda(asm.long_x("rt_spc_effect_chained_bits"))
-              asm.plx
-              asm.ora(memory.indexed(asm, PASS_BITS))
+              asm.tax
+              asm.lda(memory.indexed(asm, PASS_BITS))
               asm.and_a(asm.direct(last + 2))
               asm.sta(memory.indexed(asm, PASS_BITS))
               asm.bra("rt_spc_effect_last")
@@ -646,16 +652,14 @@ module VBlank
             end
 
             # rt_spc_effect's tables, a word for each effect in the order declared: its group doubled
-            # (nought for none), its priority's place, where its bits are in PASS_BITS, and its asked
-            # and chained bits there.
+            # (nought for none), its priority's place, where its bit is in PASS_BITS, and that bit.
             def emit_effect_ask_tables(asm, plan)
               declared = plan.effects.sort_by(&:declared)
               rank = ->(effect) { plan.effects.index(effect) }
               { "rt_spc_effect_groups" => declared.map { |effect| effect.group * 2 },
                 "rt_spc_effect_priorities" => declared.map(&:priority),
-                "rt_spc_effect_places" => declared.map { |effect| (rank.call(effect) >> 3) * 2 },
-                "rt_spc_effect_asked_bits" => declared.map { |effect| 1 << (rank.call(effect) & 7) },
-                "rt_spc_effect_chained_bits" => declared.map { |effect| 1 << ((rank.call(effect) & 7) + 8) } }.each do |label, words|
+                "rt_spc_effect_places" => declared.map { |effect| (rank.call(effect) >> 4) * 2 },
+                "rt_spc_effect_asked_bits" => declared.map { |effect| 1 << (rank.call(effect) & 15) } }.each do |label, words|
                 asm.label(label)
                 asm.data_words(words)
               end
@@ -677,6 +681,8 @@ module VBlank
               asm.phx
               asm.lda(memory.indexed(asm, TOUCHED))
               asm.tax
+              asm.lda(memory.indexed(asm, PASS_BITS)) # a word whose asks were all chained after has nothing to send
+              asm.beq("rt_spc_publish_asks_next")
               asm.lda(memory.indexed(asm, PASS_PUBLISHED))
               asm.bne("rt_spc_publish_asks_merged")
               asm.txa # the word's first asks to send: its place listed
@@ -692,6 +698,7 @@ module VBlank
               asm.sta(memory.indexed(asm, PASS_PUBLISHED))
               asm.lda(0)
               asm.sta(memory.indexed(asm, PASS_BITS))
+              asm.label("rt_spc_publish_asks_next")
               asm.plx
               asm.inx
               asm.inx
@@ -717,7 +724,7 @@ module VBlank
 
             # rt_spc_asks_sent, before every mark (a subroutine, A 16 bits wide before and after, X and Y
             # lost): the asks rt_spc_publish published sent, a turn of the mailboxes for each word the
-            # pass asked in (EFFECT_BITS, its asked and its chained byte together), from the last
+            # pass asked in (EFFECT_BITS, its sixteen effects' bits together), from the last
             # listed back, each word cleared and its listing dropped as it goes, so the marks of a long
             # pass's blanks, which come before its end, send none. The carry is clear when all are sent.
             #
@@ -755,7 +762,7 @@ module VBlank
               asm.label("rt_spc_asks_sent_send")
               asm.rep(0x20)
               asm.lda(memory.indexed(asm, PASS_PUBLISHED))
-              asm.sta(asm.abs(h::APUIO2)) # the asked byte in mailbox 2, the chained in mailbox 3
+              asm.sta(asm.abs(h::APUIO2)) # the first eight effects' bits in mailbox 2, the next eight's in mailbox 3
               asm.lda(0)
               asm.sta(memory.indexed(asm, PASS_PUBLISHED))
               asm.txa
@@ -838,8 +845,8 @@ module VBlank
               emit_level_routines(spc) if levels
               emit_voice_steps(spc, wobbles_at, shapes_at, slides_at, swells_at) if steps
               if effected
-                emit_effect_bits_taken(spc, ports, plan)
-                emit_effect_bits_decided(spc)
+                emit_effect_bits_taken(spc, ports, plan, first_voices)
+                emit_effect_bits_decided(spc, plan, first_voices)
                 emit_effect_frame(spc, steps)
               end
               emit_voice_writes_planned(spc, plan, levels)
@@ -1934,49 +1941,74 @@ module VBlank
               end
             end
 
+            # By word of +plan+'s effects (an EffectPlan) in rank order, the voices the first steps of
+            # its effects of no group play on (+first_voices+, a bit each, by effect), where every one
+            # of them plays on the same voices; FREE_VOICES_MIXED where they differ, which
+            # effects_decide then finds a voice at a time (nought for a word with none).
+            def free_voices_by_word(plan, first_voices)
+              plan.effects.each_index.group_by { |number| number / 8 }.sort.map do |_, numbers|
+                voices = numbers.reject { |number| plan.effects[number].group.positive? }.map { |number| first_voices.fetch(number) }.uniq
+                voices.size > 1 ? FREE_VOICES_MIXED : voices.first.to_i
+              end
+            end
+
+            # Whether every effect of a group of +plan+'s plays its first step on all the voices it
+            # plays on (+first_voices+, by effect), and on the same ones as every other effect of a
+            # group in its word of eight: then the voices whichever of a word's were asked or cut off
+            # can change are known when the game is built (player_word_grouped_voices).
+            def grouped_voices_alike?(plan, first_voices)
+              plan.effects.each_with_index.select { |effect, _| effect.group.positive? }.group_by { |_, number| number / 8 }.values.all? do |members|
+                own = members.map { |effect, number| [first_voices.fetch(number), effect.channels.compact.uniq.sum { |channel| 1 << (channel - 1) }] }
+                own.all? { |first, voices| first == voices } && own.map(&:first).uniq.one?
+              end
+            end
+
             # Whether the program made with +player+ (a Sound::SongsAt) takes effect asks: a game with
             # sound effects.
             def takes_effect_bits?(player) = !(player.nil? || player.effects.nil? || player.effects.effects.empty?)
 
             # effect_bits, reached from the program's wait (Sound#driver) on a command with bit
-            # EFFECT_BITS_BIT set: a word of the pass's asks taken in, and answered at once, so the
-            # console never waits on the deciding. The word's two bytes are merged into what this
-            # blank has taken in (asks_in_asked, asks_in_chained), and its place listed the first time
-            # (asks_in_places), so a word sent again after a late mark is decided once. The console's
-            # side of the turn is #emit_asks_sent's.
+            # EFFECT_BITS_BIT set: two words of eight of the pass's asks taken in, and answered at
+            # once, so the console never waits on the deciding. Each word's byte that asks anything is
+            # merged into what this blank has taken in (asks_in_asked), and its place listed the first
+            # time (asks_in_places), so a word sent again after a late mark is decided once. The
+            # console's side of the turn is #emit_asks_sent's.
             #
             # effects_decide, at the mark (#emit_wake, before anything else of the wake): every word
-            # taken in decided by its asked byte (#emit_effect_bits_decided), and forgotten. Its
-            # chained byte decides nothing here: the console has already weighed each ask of a group
-            # against the one before it in the pass, so a group's asks reach the program as one,
-            # the end of its chain, and the work is a few instructions a group asked, never a word
-            # of chains walked a bit at a time.
-            def emit_effect_bits_taken(spc, ports, plan)
-              words = pass_bytes(plan.effects.size) / 2
+            # taken in decided by its asked byte (#emit_effect_bits_decided), and forgotten. The
+            # console has already weighed each ask of a group against the one before it in the pass,
+            # so a group's asks reach the program as one, the end of its chain, and the work is a few
+            # instructions a group asked, never a word of chains walked a bit at a time.
+            def emit_effect_bits_taken(spc, ports, plan, first_voices)
+              words = effect_words(plan.effects.size)
+              mixed_free = SoundProgram.free_voices_by_word(plan, first_voices).include?(FREE_VOICES_MIXED)
               spc.instance_eval do
                 label "effect_bits"
                 mov :x, direct(ports[1])
-                mov direct(ASK_GROUP), direct(ports[2]) # the asked byte, kept a moment
-                mov direct(ASK_PRIORITY), direct(ports[3]) # the chained byte
+                mov direct(ASK_GROUP), direct(ports[2]) # the two words' asks, kept a moment
+                mov direct(ASK_PRIORITY), direct(ports[3])
                 mov :a, direct(Sound::LAST_ANSWERED) # answered: the console sets out its next
                 mov direct(ports[0]), :a
-                mov :a, :x
+                mov :a, :x # the first word's place: two words a turn
                 and_ :a, imm(EFFECT_BITS_PLACE)
+                asl :a
                 mov :x, :a
-                mov :a, abs_x("asks_in_asked")
-                or_ :a, abs_x("asks_in_chained")
-                bne "effect_bits_listed"
-                mov :a, :x
-                mov :y, abs("asks_in_count")
-                mov abs_y("asks_in_places"), :a
-                inc abs("asks_in_count")
-                label "effect_bits_listed"
-                mov :a, abs_x("asks_in_asked")
-                or_ :a, direct(ASK_GROUP)
-                mov abs_x("asks_in_asked"), :a
-                mov :a, abs_x("asks_in_chained")
-                or_ :a, direct(ASK_PRIORITY)
-                mov abs_x("asks_in_chained"), :a
+                [ASK_GROUP, ASK_PRIORITY].each_with_index do |asked, second|
+                  inc :x if second == 1
+                  mov :a, direct(asked)
+                  beq "effect_bits_none_#{second}" # nothing asked in it
+                  mov :a, abs_x("asks_in_asked")
+                  bne "effect_bits_listed_#{second}"
+                  mov :y, abs("asks_in_count")
+                  mov :a, :x
+                  mov abs_y("asks_in_places"), :a
+                  inc abs("asks_in_count")
+                  mov :a, imm(0)
+                  label "effect_bits_listed_#{second}"
+                  or_ :a, direct(asked)
+                  mov abs_x("asks_in_asked"), :a
+                  label "effect_bits_none_#{second}"
+                end
                 jmp "wait"
 
                 label "effects_decide"
@@ -1992,38 +2024,47 @@ module VBlank
                 mov :a, abs_y("asks_in_places")
                 mov :x, :a
                 mov direct(ASK_WORD), :x
-                mov :a, abs_x("player_word_bytes") # its bit set in effect_marked_words
-                mov :y, :a
-                mov :a, abs_x("player_word_bits")
-                or_ :a, abs_y("effect_marked_words")
-                mov abs_y("effect_marked_words"), :a
+                if words > 8 # its bit set in effect_marked_words, whose one byte holds eight words' bits
+                  mov :a, abs_x("player_word_bytes")
+                  mov :y, :a
+                  mov :a, abs_x("player_word_bits")
+                  or_ :a, abs_y("effect_marked_words")
+                  mov abs_y("effect_marked_words"), :a
+                else
+                  mov :a, abs_x("player_word_bits")
+                  or_ :a, abs("effect_marked_words")
+                  mov abs("effect_marked_words"), :a
+                end
                 mov :a, abs_x("asks_in_asked")
                 mov direct(ASK_PRIORITY), :a # the bits left to take
                 mov :a, imm(0) # forgotten
                 mov abs_x("asks_in_asked"), :a
-                mov abs_x("asks_in_chained"), :a
-                mov :a, :x
-                asl :a
-                asl :a
-                asl :a
-                mov direct(ASK_GROUP), :a # the first effect told of
                 mov :a, direct(ASK_PRIORITY) # those of no group kept as they are, for the walk
                 and_ :a, abs_x("effect_free_bits")
                 beq "effects_decide_free_done"
                 or_ :a, abs_x("asks_free")
                 mov abs_x("asks_free"), :a
                 mov direct(FREE_ASKS), imm(1)
-                # The voices they can change: each where an effect asked plays its first step
-                # (effect_free_on_0 and on), opened with the word's.
-                mov direct(BITS), imm(0)
-                DSPWrites::CHANNEL_VOICES.size.times do |voice|
-                  mov :a, abs_x("asks_free")
-                  and_ :a, abs_x("effect_free_on_#{voice}")
-                  beq "effects_decide_free_off_#{voice}"
-                  set1 direct_bit(BITS, voice)
-                  label "effects_decide_free_off_#{voice}"
+                # The voices they can change, opened with the word's. In a word whose effects of no
+                # group all play their first steps on the same voices, as most words' do, those are
+                # the voices whichever were asked (player_word_free_voices), one table read; in any
+                # other (FREE_VOICES_MIXED there), each voice where an effect asked plays its first step
+                # (effect_free_on_0 and on), a test a voice.
+                mov :a, abs_x("player_word_free_voices")
+                if mixed_free
+                  bpl "effects_decide_free_alike"
+                  mov direct(BITS), imm(0)
+                  DSPWrites::CHANNEL_VOICES.size.times do |voice|
+                    mov :a, abs_x("asks_free")
+                    and_ :a, abs_x("effect_free_on_#{voice}")
+                    beq "effects_decide_free_off_#{voice}"
+                    set1 direct_bit(BITS, voice)
+                    label "effects_decide_free_off_#{voice}"
+                  end
+                  mov :a, direct(BITS)
+                  label "effects_decide_free_alike"
                 end
-                mov :a, direct(BITS)
+                mov direct(BITS), :a
                 or_ :a, abs_x("effect_open_words")
                 mov abs_x("effect_open_words"), :a
                 or_ direct(VOICES_OPEN), direct(BITS)
@@ -2033,20 +2074,33 @@ module VBlank
                 beq "effects_decide_none_asked"
                 mov direct(ASK_PRIORITY), :a
                 mov direct(ASKED_NOW), :a # each asked unless refused (effect_asked_refused)
-                mov direct(ASKED_VOICES), imm(0)
+                mov :a, :x
+                asl :a
+                asl :a
+                asl :a
+                mov direct(ASK_GROUP), :a # the first effect told of
+                mov direct(ASKED_VOICES), imm(0) unless SoundProgram.grouped_voices_alike?(plan, first_voices)
                 call "effect_asked_next"
                 mov :a, direct(ASKED_NOW) # those asked marked, and the voices their first steps play on opened
                 beq "effects_decide_none_asked"
-                mov :y, abs("asks_deciding")
-                mov :a, abs_y("asks_in_places")
-                mov :x, :a
-                mov :a, direct(ASKED_NOW)
-                or_ :a, abs_x("effect_asked_bits")
-                mov abs_x("effect_asked_bits"), :a
-                mov :a, direct(ASKED_VOICES)
+                mov :x, direct(ASK_WORD)
+                or_ :a, abs_x("effect_marked_bits")
+                mov abs_x("effect_marked_bits"), :a
+                # The voices any of them can change, opened with the word's. In a game whose every
+                # effect of a group plays its first step on all the voices it plays on, and on the
+                # same ones as every other effect of a group in its word (::grouped_voices_alike?),
+                # those voices are the ones whichever were asked or cut off (player_word_grouped_voices,
+                # one table read); in any other, those gathered as each was decided (ASKED_VOICES).
+                if SoundProgram.grouped_voices_alike?(plan, first_voices)
+                  mov :a, abs_x("player_word_grouped_voices")
+                  mov direct(BITS), :a
+                else
+                  mov direct(BITS), direct(ASKED_VOICES)
+                  mov :a, direct(BITS)
+                end
                 or_ :a, abs_x("effect_open_words")
                 mov abs_x("effect_open_words"), :a
-                or_ direct(VOICES_OPEN), direct(ASKED_VOICES)
+                or_ direct(VOICES_OPEN), direct(BITS)
                 label "effects_decide_none_asked"
                 inc abs("asks_deciding")
                 mov :a, abs("asks_deciding")
@@ -2071,9 +2125,7 @@ module VBlank
                 ret
 
                 label "asks_in_asked"
-                data_bytes([0] * words)
-                label "asks_in_chained"
-                data_bytes([0] * words)
+                data_bytes([0] * (words + 1)) # a byte past the last word, which a turn's second byte names
                 label "asks_in_places"
                 data_bytes([0] * words)
                 label "asks_free"
@@ -2104,8 +2156,10 @@ module VBlank
             # An ask weighed against a pending one asked at this same mark (two passes' asks sent
             # together, after a mark the sound unit was late for) takes its place, or is refused, as
             # against a sounding one: a group never starts two.
-            def emit_effect_bits_decided(spc)
+            def emit_effect_bits_decided(spc, plan, first_voices)
+              alike = SoundProgram.grouped_voices_alike?(plan, first_voices)
               voices = DSPWrites::CHANNEL_VOICES.size
+              words = effect_words(plan.effects.size)
               spc.instance_eval do
                 # effect_asked_refused, Y an effect refused: its bit taken out of ASKED_NOW. Then on.
                 label "effect_asked_refused"
@@ -2137,14 +2191,18 @@ module VBlank
                 inc :a
                 mov :y, direct_x(GROUP_LAST - 1)
                 mov direct_x(GROUP_LAST - 1), :a
-                beq "effect_asked_free" # none pending
+                bne "effect_asked_pending"
+                jmp "effect_asked_free" # none pending
+                label "effect_asked_pending"
                 dec :y
                 # The pending one no longer asked, and where it sounds, cut off at the next wake
-                # (effect_cut_bits). Only the voices it holds can change, and it holds none but its
-                # own (player_effect_own_voices), so those are opened, and nothing else of its marks:
-                # a voice opened that it does not hold is weighed and let go of nothing, as the
-                # voices' work finds its holder. One asked at this mark and refused in favour of
-                # another holds none, and opens none.
+                # (effect_marked_bits). Only the voices it holds can change, so those are opened (found
+                # on HOLDERS, as the last wake left them), and nothing else of its marks. One that
+                # sounds but holds no voice, as one higher took it, lets go of nothing: it opens
+                # none and is not marked, so the voices' work never looks at it, and the walk alone
+                # ends it. Looked at, it would be weighed and looked at for nothing, and keep its
+                # voice unsettled for the next, once for each group cut off. One asked at this mark
+                # and refused in favour of another holds none, and opens none.
                 mov :a, abs_y("effect_states")
                 and_ :a, imm(0xFF ^ STATE_ASKED)
                 mov abs_y("effect_states"), :a
@@ -2152,6 +2210,32 @@ module VBlank
                 beq "effect_cut_opened"
                 or_ :a, imm(STATE_STOPPING) # A holds STATE_RUNNING, and the state's other bits are clear
                 mov abs_y("effect_states"), :a
+                # An effect that plays on one voice (player_effect_lone_voices) has that one to look
+                # at; one of more parts looks at every voice.
+                mov :a, abs_y("player_effect_lone_voices")
+                bmi "effect_cut_parts"
+                mov :x, :a
+                mov :a, abs_y("player_effect_places")
+                cmp :a, direct_x(HOLDERS)
+                beq "effect_cut_lone_held"
+                mov :a, imm(0)
+                bra "effect_cut_opened"
+                label "effect_cut_lone_held"
+                mov :a, abs_x("player_voice_bits")
+                mov direct(BITS), :a
+                bra "effect_cut_held"
+                label "effect_cut_parts"
+                mov direct(BITS), imm(0)
+                mov :a, abs_y("player_effect_places")
+                voices.times do |voice|
+                  cmp :a, direct(HOLDERS + voice)
+                  bne "effect_cut_held_#{voice}"
+                  set1 direct_bit(BITS, voice)
+                  label "effect_cut_held_#{voice}"
+                end
+                mov :a, direct(BITS)
+                beq "effect_cut_opened"
+                label "effect_cut_held"
                 # In the word being decided (a group whose effects are all in one word, as most are),
                 # it is gathered with the word's asks, whose word is marked and whose voices are
                 # opened as the word ends: voice_writes_planned looks at an effect asked or cut off
@@ -2162,28 +2246,12 @@ module VBlank
                 mov :a, abs_y("player_effect_bits")
                 or_ :a, direct(ASKED_NOW)
                 mov direct(ASKED_NOW), :a
-                mov :a, abs_y("player_effect_own_voices")
-                mov abs_y("effect_open_voices"), :a
-                or_ :a, direct(ASKED_VOICES)
-                mov direct(ASKED_VOICES), :a
-                bra "effect_asked_free"
-                label "effect_cut_elsewhere"
-                mov :a, abs_y("player_effect_marked_bytes") # its word's bit set in effect_marked_words
-                mov :x, :a
-                mov :a, abs_y("player_effect_marked_bits")
-                or_ :a, abs_x("effect_marked_words")
-                mov abs_x("effect_marked_words"), :a
-                mov :a, abs_y("player_effect_words")
-                mov :x, :a
-                mov :a, abs_y("player_effect_bits")
-                or_ :a, abs_x("effect_cut_bits")
-                mov abs_x("effect_cut_bits"), :a
-                mov :a, abs_y("player_effect_own_voices")
-                mov direct(BITS), :a
-                or_ :a, abs_x("effect_open_words")
-                mov abs_x("effect_open_words"), :a
-                or_ direct(VOICES_OPEN), direct(BITS)
                 mov :a, direct(BITS)
+                unless alike
+                  or_ :a, direct(ASKED_VOICES)
+                  mov direct(ASKED_VOICES), :a
+                  mov :a, direct(BITS)
+                end
                 label "effect_cut_opened" # A the voices opened
                 mov abs_y("effect_open_voices"), :a
                 label "effect_asked_free"
@@ -2191,15 +2259,44 @@ module VBlank
                 mov :a, abs_y("effect_states")
                 or_ :a, imm(STATE_ASKED)
                 mov abs_y("effect_states"), :a
-                # The voices its first step plays on opened, the word's once its asks are decided
-                # (effects_decide), as its bit in ASKED_NOW is gathered for effect_asked_bits.
-                mov :a, abs_y("player_effect_first_voices")
-                or_ :a, direct(ASKED_VOICES)
-                mov direct(ASKED_VOICES), :a
+                # The voices its first step plays on opened; the word's are opened once its asks are
+                # decided (effects_decide), as its bit in ASKED_NOW is gathered for effect_marked_bits.
+                unless alike
+                  mov :a, abs_y("player_effect_first_voices")
+                  or_ :a, direct(ASKED_VOICES)
+                  mov direct(ASKED_VOICES), :a
+                end
                 mov :a, abs_y("player_effect_first_voices")
                 or_ :a, abs_y("effect_open_voices")
                 mov abs_y("effect_open_voices"), :a
                 jmp "effect_asked_next"
+
+                # effect_cut_elsewhere, from effect_asked_one: Y a pending one cut off in another word
+                # than the one being decided, and BITS the voices it holds. Its word is marked, and its
+                # voices opened, there.
+                label "effect_cut_elsewhere"
+                if words > 8 # its word's bit set in effect_marked_words
+                  mov :a, abs_y("player_effect_marked_bytes")
+                  mov :x, :a
+                  mov :a, abs_y("player_effect_marked_bits")
+                  or_ :a, abs_x("effect_marked_words")
+                  mov abs_x("effect_marked_words"), :a
+                else
+                  mov :a, abs_y("player_effect_marked_bits")
+                  or_ :a, abs("effect_marked_words")
+                  mov abs("effect_marked_words"), :a
+                end
+                mov :a, abs_y("player_effect_words")
+                mov :x, :a
+                mov :a, abs_y("player_effect_bits")
+                or_ :a, abs_x("effect_marked_bits")
+                mov abs_x("effect_marked_bits"), :a
+                mov :a, direct(BITS)
+                or_ :a, abs_x("effect_open_words")
+                mov abs_x("effect_open_words"), :a
+                or_ direct(VOICES_OPEN), direct(BITS)
+                mov :a, direct(BITS)
+                jmp "effect_cut_opened"
 
                 # effect_held, Y an effect: the voices it holds, a bit each, in A and BITS. Y is kept.
                 label "effect_held"
@@ -2215,7 +2312,7 @@ module VBlank
                 ret
 
                 # effect_due, A an effect: its next step, or its end, due at the next wake. Its bit is
-                # set in effect_due_bits, and the voices that can change are opened for the next wake
+                # set in effect_marked_bits, and the voices that can change are opened for the next wake
                 # (VOICES_DUE): the step's (its voices byte, CompactSongs "Scripts"), or at its end
                 # those it holds. Holding none at its end, it is not marked, and the walk alone ends
                 # it. X and Y are lost.
@@ -2245,8 +2342,8 @@ module VBlank
                 mov :a, abs_y("player_effect_words")
                 mov :x, :a
                 mov :a, abs_y("player_effect_bits")
-                or_ :a, abs_x("effect_due_bits")
-                mov abs_x("effect_due_bits"), :a
+                or_ :a, abs_x("effect_marked_bits")
+                mov abs_x("effect_marked_bits"), :a
                 call "effect_word_marked"
                 mov :a, direct(BITS)
                 or_ :a, abs_x("effect_open_words")
@@ -2521,8 +2618,8 @@ module VBlank
             # this wake worked out and written to the chip, before anything else of the wake.
             #
             # It looks only at the effects with something to do: those asked (asks_free, and those a
-            # decision asked or cut off, effect_asked_bits and effect_cut_bits) and those whose next
-            # step or end is due (effect_due_bits, marked by the wake before). Each is taken as the
+            # decision asked or cut off, effect_marked_bits) and those whose next
+            # step or end is due (effect_marked_bits too, marked by the wake before). Each is taken as the
             # walk will take it, highest rank first with the song's parts in their place: cut off,
             # it lets go of the voices it holds; asked, its script's first step; otherwise its next
             # step, or its end. Each event takes its voice where the walk's player_claim would
@@ -2541,7 +2638,7 @@ module VBlank
             # song stream, as a driver's tick reads each track's next event and writes the voices
             # after (the SNESdev wiki, "Audio drivers").
             def emit_voice_writes_planned(spc, plan, levels)
-              word_bytes = ((pass_bytes(plan.effects.size) / 2) + 7) / 8
+              word_bytes = (effect_words(plan.effects.size) + 7) / 8
               voices = DSPWrites::CHANNEL_VOICES.size
               compact = CompactSongs
               full = IR::Tunes::FULL_LEVEL
@@ -2584,14 +2681,15 @@ module VBlank
                   # Only the words a mark or an ask touched are looked through (effect_marked_words, a
                   # bit a word), lowest first, so the work does not grow with the effects a game
                   # declares.
-                  mov direct(WORD_BYTE), imm(0)
+                  # A game of eight words or fewer keeps their bits in one byte.
+                  mov direct(WORD_BYTE), imm(0) if word_bytes > 1
                   label "voices_word_byte"
-                  mov :x, direct(WORD_BYTE)
-                  mov :a, abs_x("effect_marked_words")
+                  mov :x, direct(WORD_BYTE) if word_bytes > 1
+                  mov :a, (word_bytes > 1 ? abs_x("effect_marked_words") : abs("effect_marked_words"))
                   beq "voices_word_byte_done"
                   mov direct(WORD_MARKS), :a
                   mov :a, imm(0)
-                  mov abs_x("effect_marked_words"), :a
+                  mov((word_bytes > 1 ? abs_x("effect_marked_words") : abs("effect_marked_words")), :a)
                   label "voices_word_next"
                   mov :a, direct(WORD_MARKS)
                   beq "voices_word_byte_done"
@@ -2599,19 +2697,24 @@ module VBlank
                   dec :a
                   and_ :a, direct(WORD_MARKS)
                   mov direct(WORD_MARKS), :a
-                  mov :a, direct(WORD_BYTE)
-                  asl :a
-                  asl :a
-                  asl :a
-                  or_ :a, abs_y("player_low_bits")
+                  if word_bytes > 1
+                    mov :a, direct(WORD_BYTE)
+                    asl :a
+                    asl :a
+                    asl :a
+                    or_ :a, abs_y("player_low_bits")
+                  else
+                    mov :a, abs_y("player_low_bits")
+                  end
                   mov :x, :a
-                  call "voices_word"
-                  bra "voices_word_next"
+                  jmp "voices_word"
                   label "voices_word_byte_done"
-                  inc direct(WORD_BYTE)
-                  mov :a, direct(WORD_BYTE)
-                  cmp :a, imm(word_bytes)
-                  bne "voices_word_byte"
+                  if word_bytes > 1
+                    inc direct(WORD_BYTE)
+                    mov :a, direct(WORD_BYTE)
+                    cmp :a, imm(word_bytes)
+                    bne "voices_word_byte"
+                  end
                   mov :a, direct(SONG_DONE)
                   bne "voices_song_taken"
                   mov :a, direct(VOICES_UNSETTLED) # every voice held above the song: it takes none
@@ -2622,26 +2725,22 @@ module VBlank
                   jmp "voices_written"
 
                   # voices_word, X a word of effects: its marks read and cleared for the walk to mark
-                  # again, and its effects looked at.
+                  # again, and its effects looked at; then on to the next word marked. It is the
+                  # loop's body, written out of line to keep the loop's branches short.
                   label "voices_word"
                   mov direct(WORD_AT), :x
                   mov :a, abs_x("asks_free")
-                  or_ :a, abs_x("effect_asked_bits")
-                  or_ :a, abs_x("effect_cut_bits")
-                  or_ :a, abs_x("effect_due_bits")
+                  or_ :a, abs_x("effect_marked_bits")
                   mov direct(WORD_BITS), :a
-                  mov :a, imm(0) # read, and cleared for the walk to mark again
-                  mov abs_x("effect_asked_bits"), :a
-                  mov abs_x("effect_cut_bits"), :a
-                  mov abs_x("effect_due_bits"), :a
                   # A word none of whose effects can change a voice not yet held above them is passed
                   # over whole: the voices its marks and its asks of no group opened.
                   mov :a, abs_x("effect_open_words")
+                  and_ :a, direct(VOICES_UNSETTLED)
                   mov direct(EFFECT_OPEN), :a
-                  mov :a, imm(0)
+                  mov :a, imm(0) # read, and cleared for the walk to mark again
+                  mov abs_x("effect_marked_bits"), :a
                   mov abs_x("effect_open_words"), :a
                   mov :a, direct(EFFECT_OPEN)
-                  and_ :a, direct(VOICES_UNSETTLED)
                   beq "voices_word_done"
                   mov :a, :x
                   asl :a
@@ -2698,7 +2797,7 @@ module VBlank
                   mov :a, direct(VOICES_UNSETTLED)
                   bne "voices_free_bit"
                   label "voices_word_done"
-                  ret
+                  jmp "voices_word_next"
                 end
 
                 label "voices_written"
@@ -3248,7 +3347,7 @@ module VBlank
             # nought for none (#emit_effect_bits_decided).
             def emit_effect_tables(spc, plan, scripts, first_voices, started)
               effects = plan.effects
-              words = pass_bytes(effects.size) / 2
+              words = effect_words(effects.size)
               free = (0...words).map { |word| (0...8).sum { |bit| effects[(word * 8) + bit]&.group&.zero? ? 1 << bit : 0 } }
               columns = {
                 "player_effect_places" => effects.map(&:place), "player_effect_songs" => effects.map(&:song_number),
@@ -3262,23 +3361,25 @@ module VBlank
                 "player_effect_started_left_high" => started.map { |left, _| left >> 8 },
                 "effect_free_bits" => free, "effect_grouped_bits" => free.map { |bits| bits ^ 0xFF },
                 "effect_states" => [0] * effects.size, "effect_left_low" => [0] * effects.size, "effect_left_high" => [0] * effects.size,
-                "effect_next_low" => [0] * effects.size, "effect_next_high" => [0] * effects.size,
-                "effect_asked_bits" => [0] * words, "effect_cut_bits" => [0] * words
+                "effect_next_low" => [0] * effects.size, "effect_next_high" => [0] * effects.size
               }
-              # The voices each effect's first step plays on, a bit each; for each voice, by word, the
-              # word's effects of no group whose first step plays on it; by word, the effects marked
+              # The voices each effect's first step plays on, a bit each; by word, the voices the first
+              # steps of its effects of no group play on, every one of them; by word, the effects marked
               # due (effect_due); and the voices each effect's marks (effect_asked_next, effect_due)
               # let it change at the next wake, by effect and by word.
               columns["player_effect_first_voices"] = first_voices
-              DSPWrites::CHANNEL_VOICES.size.times do |voice|
-                columns["effect_free_on_#{voice}"] = (0...words).map do |word|
-                  (0...8).sum do |bit|
-                    number = (word * 8) + bit
-                    effects[number]&.group&.zero? && first_voices.fetch(number)[voice] == 1 ? 1 << bit : 0
+              columns["player_word_free_voices"] = SoundProgram.free_voices_by_word(plan, first_voices)
+              if columns["player_word_free_voices"].include?(FREE_VOICES_MIXED)
+                DSPWrites::CHANNEL_VOICES.size.times do |voice|
+                  columns["effect_free_on_#{voice}"] = (0...words).map do |word|
+                    (0...8).sum do |bit|
+                      number = (word * 8) + bit
+                      effects[number]&.group&.zero? && first_voices.fetch(number)[voice] == 1 ? 1 << bit : 0
+                    end
                   end
                 end
               end
-              columns["effect_due_bits"] = [0] * words
+              columns["effect_marked_bits"] = [0] * words # the effects asked of a group, cut off or due, by word
               columns["effect_open_voices"] = [0] * effects.size
               columns["effect_keyed"] = [0] * effects.size # 1 where voice_writes_planned looked at its step
               columns["effect_open_words"] = [0] * words
@@ -3287,11 +3388,17 @@ module VBlank
               columns["player_word_bits"] = (0...words).map { |word| 1 << (word % 8) }
               columns["group_priorities"] = [0] * (plan.effects.map(&:group).max + 1)
               columns["player_effect_words"] = (0...effects.size).map { |number| number / 8 }
-              # ...and by effect, its word's byte and bit in effect_marked_words, and the voices its
-              # parts play on, a bit each
+              # ...and by effect, its word's byte and bit in effect_marked_words
               columns["player_effect_marked_bytes"] = (0...effects.size).map { |number| number / 64 }
               columns["player_effect_marked_bits"] = (0...effects.size).map { |number| 1 << ((number / 8) % 8) }
-              columns["player_effect_own_voices"] = effects.map { |effect| effect.channels.compact.uniq.sum { |channel| 1 << (channel - 1) } }
+              # ...and by word, the voices its effects of a group play on, their first steps' and their own
+              if SoundProgram.grouped_voices_alike?(plan, first_voices)
+                columns["player_word_grouped_voices"] = (0...words).map do |word|
+                  (0...8).map { |bit| (word * 8) + bit }.select { |number| effects[number]&.group&.positive? }.map { |number| first_voices.fetch(number) }.first || 0
+                end
+              end
+              # ...and the one voice of an effect that plays on one, by number ($FF for any other)
+              columns["player_effect_lone_voices"] = effects.map { |effect| (own = effect.channels.compact.uniq).one? ? own.first - 1 : 0xFF }
               columns["player_effect_bits"] = (0...effects.size).map { |number| 1 << (number % 8) }
               columns["player_low_bits"] = (0..0xFF).map { |byte| byte.zero? ? 0 : (byte & -byte).bit_length - 1 }
               columns.each do |label, bytes|
