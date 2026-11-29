@@ -110,18 +110,23 @@ module VBlank
           # A game on the sound program plays each recorded note on the voice of its place
           # (Runtime::SoundProgram, "Recorded parts"), which the sound log does not name. So each such
           # voice's registers as the program left them are held to the interpreter's voice in that place,
-          # after every pass whose wake's registers were read (HeadlessRun#dsp_registers_after_pass): a
-          # note told the wrong volume, pitch, envelope bytes or fade agrees in the log and in what
-          # sounds.
+          # after every pass read (HeadlessRun#dsp_registers_after_pass): a note told the wrong volume, pitch,
+          # envelope bytes or fade, or never keyed off, agrees in the log and in what sounds.
           def recorded_voices_difference
             return unless sound_program? && compact_songs_played.lanes?
 
             voices = compact_songs_played.recording_voices
             @interpreter_places.each do |frame, places|
               registers = dsp_registers_after_pass(frame) or next
-              places.zip(voices).each do |note, voice|
-                next unless note && voice
+              places.zip(voices).each do |place, voice|
+                next unless voice
 
+                note = place.voice
+                if note.nil?
+                  next unless place.ended == Reference::Mixer::STOPPED && registers.getbyte(DSPWrites::KEY_OFF)[voice].zero?
+
+                  return "the wake ending pass #{frame}: the last note on voice #{voice} was not keyed off"
+                end
                 wrong = recorded_voice_registers(note).filter_map do |register, expected|
                   got = registers.getbyte((voice << 4) | register)
                   format("$%<register>02X holds $%<got>02X, not $%<expected>02X", register: (voice << 4) | register, got: got, expected: expected) if got != expected

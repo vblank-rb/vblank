@@ -246,6 +246,48 @@ class TestSNESRecordedSongs < Minitest::Test
     end
   end
 
+  # A recorded note that ends is keyed off, whether its song's part rests, its effect ends or its shape has
+  # fallen to nothing: a run whose voices were never keyed off fails, though the place is free by then
+  # and the log and the recordings sounding agree. A recording that plays once and runs out is stopped
+  # by its last block, so no key-off is asked of it.
+  def test_a_recorded_note_that_ended_and_was_not_keyed_off_fails_the_checked_run
+    never_off = Class.new(SNES::CheckedRun) do
+      define_method(:dsp_registers_after_pass) { |pass| super(pass)&.dup&.tap { |read| read.setbyte(SNES::DSPWrites::KEY_OFF, 0) } }
+    end
+    { rest: {}, effect: { effect: true }, shape: { envelope: { attack: 1.0, decay: 0.0, sustain: 1.0, release: 0.1 } } }.each do |named, settings|
+      program = ending_notes_game(**settings).program(console: :snes)
+      error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement, named.to_s) do
+        SNES::EffectWakeCost.passing_over { never_off.new.run(program, frames: 60) }
+      end
+      assert_match(/the wake ending pass \d+: the last note on voice \d was not keyed off/, error.message)
+    end
+
+    SNES::EffectWakeCost.passing_over { never_off.new.run(ending_notes_game(holds: false).program(console: :snes), frames: 60) }
+  end
+
+  # An organ's note that rests in a song, or that ends with its effect where +effect+; its recording goes
+  # round where it +holds+, or plays once and runs out before its next note, with no rest between.
+  private def ending_notes_game(effect: false, envelope: nil, holds: true)
+    score = VBlank::Audio::Score
+    struck = score.new(tempo: 150, length: 24, **(effect ? {} : { loop_from: 0 }),
+                       parts: [score::Part.new(plays: :organ, notes: [score::Note.new(at: 0, key: :C4, length: holds ? 6 : 24)])])
+    VBlank.game("ENDING", consoles: %i[gba snes]) do
+      enable_sound
+      sfx = sound_effects :sfx, { struck: struck } if effect
+      songs(:tune, { struck: struck }) unless effect
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, envelope: envelope, **(holds ? { holds_from: 0 } : {})
+      n = 0
+      game_loop do
+        n += 1
+        if effect
+          sfx.play :struck if n == 5
+        else
+          play_song :"tune.struck"
+        end
+      end
+    end
+  end
+
   # What GAIN the voice of each of #same_part_twice's effects holds, in the frames its note falls away.
   private def fading_gains(program)
     gains = [[], []]
