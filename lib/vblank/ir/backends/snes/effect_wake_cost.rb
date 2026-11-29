@@ -92,14 +92,17 @@ module VBlank
           # The key-on's sum, in the order the wake does them: from the blank's first word to the
           # asks decided, the voices worked out, and every voice written.
           KEY_MARK = 100             # From the blank's first word to the wake
-          KEY_TURN = 110             # ...each word of asks taken in before the mark
+          KEY_TURN = 115             # ...each turn of asks taken in before the mark, two words of eight effects
           KEY_DECIDE = 35            # Deciding the asks taken in begun and ended, with nothing in them
-          KEY_DECIDE_WORD = 150      # ...each word taken in, marked for the voices' work and forgotten
-          KEY_FREE_WORD = 68         # ...and each holding effects of no group, the voices their first steps play on
-          KEY_GROUP_WORD = 75        # ...and each holding effects of a group, those asked gathered
-          KEY_DECIDE_GROUP = 125     # ...each group asked, weighed against its pending one and asked
-          KEY_CUT = 125              # ...and that pending one cut off, its word marked
-          KEY_CUT_IN_WORD = 72       # ...or, in a group whose effects are all in one word, gathered with the word's asks
+          KEY_DECIDE_WORD = 80       # ...each word taken in, marked for the voices' work and forgotten
+          KEY_FREE_WORD = 50         # ...and each holding effects of no group, the voices their first steps play on
+          KEY_FREE_WORD_MIXED = 75   # ...and where those first steps play on different voices, the voices found one by one
+          KEY_GROUP_WORD = 95        # ...and each holding effects of a group, those asked gathered
+          KEY_DECIDE_GROUP = 120     # ...each group asked, weighed against its pending one and asked
+          KEY_GROUP_VOICES = 22      # ...and in a game whose effects of a group differ in the voices they play first on, those voices gathered
+          KEY_CUT = 120              # ...and that pending one cut off, the voices it holds found and its word marked
+          KEY_CUT_IN_WORD = 85       # ...or, in a group whose effects are all in one word, gathered with the word's asks
+          KEY_CUT_PARTS = 25         # ...and in a group with an effect of several voices, the voices that one holds found one by one
           KEY_SWITCH = 220           # A song switched to: the one before let go, its opening's bytes but its parts' copied
           SWITCH_LOGGED = 290        # ...and the songs stopped and started logged, after the voices are written (frame_switch_logged), at most 127 cycles an entry
           KEY_SWITCH_PART = 72       # ...each part's eight bytes of the opening, at most nine cycles a byte
@@ -108,8 +111,8 @@ module VBlank
           KEY_SWITCH_SLIDE = 29      # ...and in a game whose notes slide, each stop looking for the slide's voice
           KEY_SWITCH_SWELL = 26      # ...and in a game that holds swelling notes under the music volume, each stop letting its swell go
           KEY_VOICES = 140           # The voices' work begun, the song held or not
-          KEY_LOOKS = 120            # The effects' looking begun and ended, the song's hold looked at
-          KEY_SCAN_WORD = 165        # Each word of effects marked, looked through, and left
+          KEY_LOOKS = 100            # The effects' looking begun and ended, the song's hold looked at
+          KEY_SCAN_WORD = 120        # Each word of effects marked, looked through, and left
           KEY_PASS = 52              # ...each effect marked in a word looked through, its voices against those unsettled
           KEY_WEIGH = 72             # An effect some voice of which is unsettled: its voices weighed against their holders
           KEY_WEIGH_VOICE = 11       # ...each voice it plays on, as one found held above it
@@ -160,10 +163,19 @@ module VBlank
             effect_names = lists.flat_map(&:effects)
             effect_songs = plan.effects.map { |effect| songs.fetch(effect.song_number - 1) }
             words = (plan.effects.size + 7) / 8
+            turns = (plan.effects.size + 15) / 16 # two words a turn of the mailboxes (Runtime::SoundProgram#emit_asks_sent)
             numbered = plan.effects.each_with_index
             group_words = numbered.select { |effect, _| effect.group.positive? }.map { |_, number| number / 8 }.uniq.size
+            # One ask a group at a mark: the console sends a pass's chain as its last ask, and two
+            # passes' asks reach one mark only where a mark went unsent because the sound unit was
+            # still in a wake past its frame (SoundProgram#emit_asks_published), which a game this
+            # sum admits never has.
+            each_group = KEY_DECIDE_GROUP + (grouped_voices_alike?(numbered, effect_songs) ? 0 : KEY_GROUP_VOICES)
             groups = numbered.select { |effect, _| effect.group.positive? }.group_by { |effect, _| effect.group }.values
-                             .sum { |members| KEY_DECIDE_GROUP + (members.map { |_, number| number / 8 }.uniq.one? ? KEY_CUT_IN_WORD : KEY_CUT) }
+                             .sum do |members|
+                               cut = members.map { |_, number| number / 8 }.uniq.one? ? KEY_CUT_IN_WORD : KEY_CUT
+                               each_group + cut + (members.any? { |_, number| several_voices?(effect_songs[number]) } ? KEY_CUT_PARTS : 0)
+                             end
             tunes = songs.reject { |song| effect_names.include?(song.name) }
             slides = CompactSongs.first_squares_slide?(songs)
             fades = CompactSongs.squares_fade?(songs)
@@ -172,12 +184,14 @@ module VBlank
             song_parts = tunes.map { |song| song.voices.size }.max || 0
             voices = voices_played(songs)
             effect_voices = voices_played(effect_songs)
-            free_words = plan.effects.each_with_index.select { |effect, _| effect.group.zero? }.map { |_, number| number / 8 }.uniq.size
+            free = numbered.select { |effect, _| effect.group.zero? }.group_by { |_, number| number / 8 }.values
+            free_words = free.size
+            mixed_words = free.count { |members| first_voices_differ?(members.map { |_, number| effect_songs[number] }) }
             tune_places = songs.each_index.reject { |number| effect_names.include?(songs[number].name) }
                                .map { |number| plan.song_places[number] }
             swelling = levels ? CompactSongs.swelling_voices(tunes).size : 0
             alone = levels && CompactSongs.squares_change_alone?(tunes)
-            @key_on_parts = key_on_parts_for(plan.effects.zip(effect_songs), tunes.zip(tune_places), [words, free_words, group_words], groups,
+            @key_on_parts = key_on_parts_for(plan.effects.zip(effect_songs), tunes.zip(tune_places), [words, free_words, mixed_words, group_words, turns], groups,
                                              [song_parts, levels, steps || swelling.positive?, slides, swelling.positive?], voices, effect_voices)
             @key_on_parts[-1] += fade_write_cycles(songs) if fades
             @key_on_parts[-1] += KEY_WRITE_DRUM_SWELL if drums_swell
@@ -233,7 +247,7 @@ module VBlank
           # +effects+ are [EffectPlan::Effect, its song] pairs in rank order, +tunes+ [a song, its
           # rank place] for each song the game can play, +voices+ those the game plays on, and
           # +effect_voices+ those its effects play on.
-          def key_on_parts_for(effects, tunes, (words, free_words, group_words), groups, (song_parts, levels, steps, slides, swells), voices, effect_voices)
+          def key_on_parts_for(effects, tunes, (words, free_words, mixed_words, group_words, turns), groups, (song_parts, levels, steps, slides, swells), voices, effect_voices)
             effect_songs = effects.map(&:last)
             song_write = KEY_WRITE_SONG + (levels ? KEY_WRITE_LEVEL : 0)
             # A word looked through one by one weighs an effect of it, and an effect is weighed only
@@ -243,8 +257,9 @@ module VBlank
             passable = effect_songs.count { |song| !opens_every_voice?(song, played) }
             passed = [passable, 8 * [words, effect_voices + looks_at_most(effect_songs, effect_voices)].min].min
             looked = (tunes.empty? ? [[nil, 0]] : tunes).map { |song, place| walk_looks(effects, song, place) }.max
-            [KEY_MARK + (words * KEY_TURN),
-             KEY_DECIDE + (words * KEY_DECIDE_WORD) + (free_words * KEY_FREE_WORD) + (group_words * KEY_GROUP_WORD) + groups,
+            [KEY_MARK + (turns * KEY_TURN),
+             KEY_DECIDE + (words * KEY_DECIDE_WORD) + (free_words * KEY_FREE_WORD) + (mixed_words * KEY_FREE_WORD_MIXED) +
+               (group_words * KEY_GROUP_WORD) + groups,
              switch_cycles(song_parts, levels, steps, slides, swells),
              KEY_VOICES,
              KEY_LOOKS + (words * KEY_SCAN_WORD) + (passed * KEY_PASS) + looked,
@@ -307,6 +322,34 @@ module VBlank
               end
             end
             after
+          end
+
+          # Whether an effect of +song+ plays on more than one voice, so the program finds the voices
+          # it holds at a cut one by one (Runtime::SoundProgram's player_effect_lone_voices): a square
+          # past the second counts, as the program names it by its part.
+          def several_voices?(song) = own_voices(song).size > 1 || IR::Tunes.parts_on(song, :square) > 2
+
+          # The voices the first step of an effect of +song+ plays on, a bit each.
+          def first_step_voices(song) = steps_of(song).find(&:first).voices
+
+          # Whether the first steps of effects of +songs+ play on different voices, as the program
+          # finds them (Runtime::SoundProgram.free_voices_by_word): it names a square past the second
+          # by its part, which this sum leaves out (#voice_of), so an effect with one counts as
+          # differing.
+          def first_voices_differ?(songs)
+            songs.map { |song| first_step_voices(song) }.uniq.size > 1 || songs.any? { |song| IR::Tunes.parts_on(song, :square) > 2 }
+          end
+
+          # Whether every effect of a group (+numbered+, [EffectPlan::Effect, its number in rank
+          # order] pairs, +effect_songs+ their songs by number) plays its first step on all the voices
+          # it plays on, and on the same ones as every other of a group in its word of eight, so the
+          # program reads those voices from a table rather than gathering them as it decides
+          # (Runtime::SoundProgram.grouped_voices_alike?).
+          def grouped_voices_alike?(numbered, effect_songs)
+            numbered.select { |effect, _| effect.group.positive? }.group_by { |_, number| number / 8 }.values.all? do |members|
+              songs = members.map { |_, number| effect_songs[number] }
+              !first_voices_differ?(songs) && songs.all? { |song| first_step_voices(song) == voice_bits([song]) }
+            end
           end
 
           def each_bit(bits) = (0...4).each { |voice| yield 1 << voice if bits[voice] == 1 }

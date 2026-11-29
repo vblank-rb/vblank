@@ -9,7 +9,7 @@ require "stringio"
 # main processor's share of the sound is a write of a few bytes to them for what the pass asked
 # (fullsnes, "SNES APU Main CPU Communication Port"). The budget is the design's (sound on the sound
 # program's own clock, section 4.3): at most one line a frame with nothing asked (the frame mark),
-# and one more mailbox turn for each turn the pass's asks take. The asks of eight effects take one
+# and one more mailbox turn for each turn the pass's asks take. The asks of sixteen effects take one
 # turn.
 #
 # On the sound unit, a note's key-on is written within 149 samples of its blank's first word, the
@@ -51,10 +51,11 @@ class TestSNESSoundProgramCost < Minitest::Test
   end
 
   # Asked every pass, [of no group, in groups of two priorities] => the mailbox turns they take: one
-  # effect, eight of no group, eight in four groups, and four of each.
-  ASKED = { [1, 0] => 1, [8, 0] => 1, [0, 8] => 1, [4, 4] => 1 }.freeze
+  # effect, eight of no group, eight in four groups, four of each, sixteen of no group, and eight of
+  # each, two words sent in one turn.
+  ASKED = { [1, 0] => 1, [8, 0] => 1, [0, 8] => 1, [4, 4] => 1, [16, 0] => 1, [8, 8] => 1 }.freeze
 
-  def test_the_asks_cost_a_mailbox_turn_for_each_eight_effects
+  def test_the_asks_cost_a_mailbox_turn_for_each_sixteen_effects
     ASKED.each do |(plain, grouped), turns|
       cost = sound_clocks(plain, grouped)
       assert_operator cost, :<=, MARK_BUDGET + (turns * TURN_BUDGET),
@@ -152,16 +153,22 @@ class TestSNESSoundProgramCost < Minitest::Test
   end
 
   # Thirty-two effects of no group (test_snes_effect_asks.rb, which holds them to the
-  # interpreter), every one asked in one pass, and eight effects each of a group of its own over a
-  # song of two squares, cut off and asked again while they sound: the bound admits each, and
-  # played as built every key-on is within its budget and every wake ends in its frame, as the
-  # program's work before a key-on does not grow with the effects it passes over and a start in
-  # the walk is a few instructions and a log entry.
+  # interpreter), every one asked in one pass; eight effects each of a group of its own over a
+  # song of two squares, cut off and asked again while they sound; and forty, twenty of no group
+  # and twenty in five groups (test_snes_effect_asks.rb), every one asked in one pass and each
+  # group's pending one cut off: the bound admits each, and played as built every key-on is within
+  # its budget and every wake ends in its frame, as the program's work before a key-on does not
+  # grow with the effects it passes over, a turn of the mailboxes takes two words of asks, a word
+  # of asks is decided in a few table reads, and a start in the walk is a few instructions and a
+  # log entry.
   def test_a_big_game_asking_every_effect_at_once_fits_and_keys_within_the_budget
     plain = (0...32).to_h { |n| [:"e#{n}", one(:C5)] }
     own = (0...8).to_h { |n| [:"g#{n}", one(:E5, group: :"grp#{n}", priority: 1, length: 30)] }
+    grouped = (0...20).to_h { |n| [:"g#{n}", one(:E5, group: :"grp#{n % 5}", priority: 1 + (n / 5), length: 12)] }
+    forty = (0...20).to_h { |n| [:"e#{n}", one(:C5)] }.merge(grouped)
     { "thirty-two of no group" => asking(plain, plain.keys, every: 6),
-      "eight of groups of their own, cut off" => game_over_two_squares(own, every: 12) }.each do |named, game|
+      "eight of groups of their own, cut off" => game_over_two_squares(own, every: 12),
+      "forty, twenty in five groups, cut off" => asking(forty, forty.keys.grep(/\Ae/) + grouped.keys + grouped.keys.reverse, every: 6) }.each do |named, game|
       program = game.program(console: :snes)
       assert_predicate SNES::EffectWakeCost.from_program(program), :fits?, named
       wakes = wake_key_ons(game, frames: 60)
@@ -174,11 +181,14 @@ class TestSNESSoundProgramCost < Minitest::Test
   end
 
   # Each word and each group of asks decided at a mark, timed in bsnes by the program's phase marks
-  # (SoundProgram::PHASES), comes within its terms of the key-on's sum (EffectWakeCost): a word of
-  # asks of no group (KEY_DECIDE_WORD and KEY_FREE_WORD), a group asked and its pending one cut off
-  # in its word (KEY_DECIDE_GROUP and KEY_CUT_IN_WORD) or in another (KEY_CUT), and every ask of the
-  # mark (KEY_DECIDE, and KEY_GROUP_WORD for a word of asks of a group). Played on the program
-  # whatever the bound says.
+  # (SoundProgram::PHASES), comes within its terms of the key-on's sum (EffectWakeCost): the two
+  # turns of the mailboxes four words of asks take before the mark (KEY_MARK and KEY_TURN), a word
+  # of asks of no group (KEY_DECIDE_WORD and KEY_FREE_WORD), and one whose effects play first on
+  # different voices (KEY_FREE_WORD_MIXED), a group asked and its pending one cut off in its word
+  # (KEY_DECIDE_GROUP and KEY_CUT_IN_WORD) or in another (KEY_CUT), and in a game whose effects of
+  # a group play first on different voices (KEY_GROUP_VOICES) or whose pending one plays on
+  # several (KEY_CUT_PARTS), and every ask of the mark (KEY_DECIDE, and KEY_GROUP_WORD for a word
+  # of asks of a group). Played on the program whatever the bound says.
   def test_each_word_and_group_of_asks_is_decided_within_its_terms
     cost = SNES::EffectWakeCost
     plain = (0...32).to_h { |n| [:"e#{n}", one(:C5)] }
@@ -188,10 +198,21 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_equal 3, words.size, "four words of asks"
     words.each { |took| assert_operator took, :<=, free_word, "a word of asks of no group, in cycles" }
     assert_operator decide_cycles(wake), :<=, cost::KEY_DECIDE + (4 * free_word), "the asks decided, in cycles"
+    assert_operator (wake[:deciding] * cost::CYCLES_A_SAMPLE) - MARK_CYCLES, :<=, cost::KEY_MARK + (2 * cost::KEY_TURN),
+                    "from the blank's first word to the mark, the four words of asks in two turns, in cycles"
     # The deciding begun and ended, each word aside: the last word as dear as the others, as its
     # span runs on to the deciding's end.
     every_word = words.sum + words.max
     assert_operator decide_cycles(wake) - every_word, :<=, cost::KEY_DECIDE, "the deciding begun and ended, every word aside, in cycles"
+
+    # Each word's effects of no group play first on the two squares, the wave and the noise by turns.
+    kinds = [nil, :sine, :noise, nil]
+    voiced = ->(n, **settings) { Score.new(tempo: 150, **settings, parts: [Score::Part.new(plays: kinds[n % 4], notes: [Score::Note.new(at: 0, key: :C4)])]) }
+    mixed = (0...32).to_h { |n| [:"e#{n}", voiced.call(n)] }
+    wake = decide_wake(asking(mixed, mixed.keys, every: 6))
+    spans(wake, :word_deciding, %i[word_deciding]).each do |took|
+      assert_operator took, :<=, free_word + cost::KEY_FREE_WORD_MIXED, "a word of asks of no group playing first on different voices, in cycles"
+    end
 
     own = (0...8).to_h { |n| [:"g#{n}", one(:E5, group: :"grp#{n}", priority: 1, length: 30)] }
     in_word = cost::KEY_DECIDE_GROUP + cost::KEY_CUT_IN_WORD
@@ -201,6 +222,12 @@ class TestSNESSoundProgramCost < Minitest::Test
     groups.each { |took| assert_operator took, :<=, in_word, "a group asked and its pending one cut off in its word, in cycles" }
     assert_operator decide_cycles(wake), :<=, cost::KEY_DECIDE + cost::KEY_DECIDE_WORD + cost::KEY_GROUP_WORD + (8 * in_word),
                     "the asks decided, in cycles"
+
+    # The same, the groups' effects playing on different voices by turns.
+    differing = (0...8).to_h { |n| [:"g#{n}", voiced.call(n, group: :"grp#{n}", priority: 1, length: 30)] }
+    spans(decide_wake(game_over_two_squares(differing, every: 12)), :group_deciding, %i[group_deciding]).each do |took|
+      assert_operator took, :<=, in_word + cost::KEY_GROUP_VOICES, "a group of differing voices asked and its pending one cut off in its word, in cycles"
+    end
 
     # A group whose effects are ranked either side of eight of no group, so a word apart: the
     # higher asked while the lower sounds cuts it off in the other word.
@@ -212,6 +239,25 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_equal 1, cut.size, "the higher asked"
     assert_operator cut.first, :<=, cost::KEY_DECIDE_GROUP + cost::KEY_CUT + cost::KEY_GROUP_WORD,
                     "a group asked and its pending one cut off in another word, with its word's end, in cycles"
+
+    # The same two ways, each effect of a group playing on two squares, and on every voice.
+    SEVERAL_PARTS.each do |named, kinds|
+      spans(decide_wake(several_parts_cut_game(kinds)), :group_deciding, %i[group_deciding]).each do |took|
+        assert_operator took, :<=, in_word + cost::KEY_CUT_PARTS, "a group of #{named} asked and its pending one cut off in its word, in cycles"
+      end
+      cut = spans(decide_wake(several_parts_cut_game(kinds, apart: true), :high), :group_deciding, %i[decided])
+      assert_operator cut.first, :<=, cost::KEY_DECIDE_GROUP + cost::KEY_CUT + cost::KEY_CUT_PARTS + cost::KEY_GROUP_WORD,
+                      "a group of #{named} asked and its pending one cut off in another word, with its word's end, in cycles"
+    end
+  end
+
+  # Effects of groups cut off, played as built against the interpreter (SNES::CheckedRun): six
+  # sounding but holding no voice (#cut_holding_nothing_game), and effects of several voices cut off
+  # in their word and in another (#several_parts_cut_game). Played on the program whatever the
+  # bound says.
+  def test_effects_cut_off_agree_with_the_interpreter
+    games = [cut_holding_nothing_game(6)] + SEVERAL_PARTS.values.flat_map { |kinds| [several_parts_cut_game(kinds), several_parts_cut_game(kinds, apart: true)] }
+    games.each { |game| SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(game.program(console: :snes), frames: 100) } }
   end
 
   # Each effect walked by in the wake after its voices are written, timed in bsnes from one
@@ -248,15 +294,15 @@ class TestSNESSoundProgramCost < Minitest::Test
   end
 
   # The whole wake at the bound's edge, for one-note effects asked at once: of a long note, under a
-  # song switched on the same wake, thirty-four fit a frame and thirty-five do not; of a note one
+  # song switched on the same wake, thirty-seven fit a frame and thirty-eight do not; of a note one
   # frame long, with no song, whose starts each mark the effect due for the next wake (START_DUE),
-  # twenty-seven fit and twenty-eight do not, and thirty-six and forty, whose wakes bsnes ends late,
+  # twenty-nine fit and thirty do not, and thirty-six and forty, whose wakes bsnes ends late,
   # are refused. Each edge, played as built, keeps every wake inside its frame (a checked run fails
   # on one that is not, CheckedRun#late_moments_difference) and every key-on within its budget.
   def test_the_effects_bound_refuses_one_effect_past_its_edge
     long = ->(count) { game_over_two_squares(staggered(count, [nil], again: false), every: 80, second: false) }
     short = ->(count) { quiet_game((0...count).to_h { |n| [:"e#{n}", one(:C5, length: 1)] }, every: 80) }
-    { long => [34, []], short => [27, [36, 40]] }.each do |game, (edge, refused)|
+    { long => [37, []], short => [29, [36, 40]] }.each do |game, (edge, refused)|
       fits = ->(count) { SNES::EffectWakeCost.from_program(game.call(count).program(console: :snes)).fits? }
 
       assert fits.call(edge), "#{edge} fit"
@@ -441,6 +487,20 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_operator held.max, :<=, cost::KEY_WEIGH + (4 * cost::KEY_WEIGH_VOICE), "a weigh with every voice held above, in cycles"
   end
 
+  # An effect of a group cut off while it sounds but holds no voice, ranked above the voice's
+  # holder, lets go of nothing, so the voices' work does not look at it: six of them cut off at one
+  # mark (#cut_holding_nothing_game) look no longer than the key-on's sum allows its looks, and
+  # every key-on of the game comes within the sum. Played on the program whatever the bound says.
+  def test_effects_cut_off_holding_no_voice_are_not_looked_at
+    game = cut_holding_nothing_game(6)
+    cost = SNES::EffectWakeCost.from_program(game.program(console: :snes))
+    cut = wake_phases(game, frames: 120).max_by { |wake| looks_column(wake) }
+
+    assert_operator looks_column(cut), :<=, cost.key_on_parts[4], "the looks and the song's claims at the cut, in cycles"
+    latest = SNES::EffectWakeCost.passing_over { wake_key_ons(game, frames: 120) }.map { |keyed| keyed.map(&:first).max }.max
+    assert_operator latest, :<=, cost.key_on / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f, "bsnes's latest key-on against the sum's"
+  end
+
   # Each word of effects looked through one by one costs at most KEY_SCAN_WORD, beside its effects'
   # weighs and looks: one-note effects on the first square, the wave and the noise, eight words
   # apart in rank, asked at once against the first alone, under a song of one square. Played on the
@@ -484,6 +544,8 @@ class TestSNESSoundProgramCost < Minitest::Test
   # The effects asked as a song switches, each its parts' kinds.
   SWITCH_EFFECTS = { "a one-note effect" => [nil], "a four-part effect" => [nil, nil, :sine, :noise] }.freeze
   MUSIC_VOLUME_SET = [false, true].freeze # Whether a game sets the music volume, each way
+  WITHOUT_AND_WITH = [false, true].freeze # A setting left off, then given
+  SEVERAL_PARTS = { "two squares" => [nil, nil], "every voice" => EVERY_VOICE }.freeze # The parts' kinds of effects of several voices
 
   # A wake that switches songs (play_song naming a new one, the game's first included) sets the new
   # song's parts up before the voices' work, and a game that sets the music volume writes each
@@ -587,7 +649,7 @@ class TestSNESSoundProgramCost < Minitest::Test
   def test_a_swell_held_under_the_music_volume_costs_at_most_its_terms
     cost = SNES::EffectWakeCost
     { [1, false] => 1, [2, false] => 2, [2, true] => 3 }.each do |(squares, drum), swelling|
-      plain, swells = [false, true].map { |swell| swell_spans(swelling_game(squares, drum, swell)) }
+      plain, swells = WITHOUT_AND_WITH.map { |swell| swell_spans(swelling_game(squares, drum, swell)) }
       more = swells.zip(plain).to_h { |(name, took), (_, held)| [name, (took - held) * cost::CYCLES_A_SAMPLE] }
       shape = "#{squares} squares#{' and the drum' if drum}"
       assert_operator (swells[:stepped] - MARK_SAMPLES) * cost::CYCLES_A_SAMPLE, :<=, cost::SWELL_STEP + (swelling * cost::SWELL_STEP_VOICE),
@@ -608,7 +670,7 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_operator (drum_only[1][:written] - drum_only[0][:written]) * cost::CYCLES_A_SAMPLE, :<=, cost::KEY_WRITE_DRUM_SWELL,
                     "the drum hit swelling in, in cycles, against its term"
     { nil => cost::KEY_WRITE_FADE, noise: cost::KEY_WRITE_DRUM_SWELL }.each do |plays, written|
-      plain, rising = [false, true].map { |swells| swell_spans(rising_game(plays, swells)) }
+      plain, rising = WITHOUT_AND_WITH.map { |swells| swell_spans(rising_game(plays, swells)) }
       assert_operator (rising[:walk] - plain[:walk]) * cost::CYCLES_A_SAMPLE, :<=, cost::SWELL_RISE, "#{plays || :square}: the gain set rising, in cycles"
       assert_operator (rising[:written] - plain[:written]) * cost::CYCLES_A_SAMPLE, :<=, written, "#{plays || :square}: the note written swelling, in cycles"
     end
@@ -693,26 +755,12 @@ class TestSNESSoundProgramCost < Minitest::Test
   end
 
   # A game over the bound stays on the console's own player: thirty-two effects of two notes over a
-  # song of two squares, so the voices' work could pass over most of them as it looks for the
-  # other square's holder, which takes the key-on's sum past its budget.
+  # song of two squares. Their key-ons fit the budget, but every one of them can be at its later
+  # note in one wake, which with the dearest asks takes the wake's sum past its frame.
   def test_a_game_over_the_effects_bound_stays_on_the_console_player
     program = game_over_two_squares(staggered(32, [nil]), every: 40).program(console: :snes)
 
     refute SNES::EffectWakeCost.from_program(program).fits?
-    refute SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the console's player"
-  end
-
-  # Forty effects, twenty of no group and twenty in five groups (test_snes_effect_asks.rb), every one
-  # asked in one pass and each group's pending one cut off: deciding five words of asks and five
-  # cuts at one mark takes the key-on's sum past its budget, so the game stays on the console's
-  # player. Played over the bound it keys every note within the budget all the same
-  # (test_snes_effect_asks.rb plays it), but the sum must hold whatever is asked.
-  def test_a_game_whose_asks_take_the_key_on_past_its_budget_stays_on_the_console_player
-    grouped = (0...20).to_h { |n| [:"g#{n}", one(:E5, group: :"grp#{n % 5}", priority: 1 + (n / 5), length: 12)] }
-    forty = (0...20).to_h { |n| [:"e#{n}", one(:C5)] }.merge(grouped)
-    program = asking(forty, forty.keys.grep(/\Ae/) + grouped.keys + grouped.keys.reverse, every: 6).program(console: :snes)
-
-    assert_operator SNES::EffectWakeCost.from_program(program).key_on, :>, SNES::EffectWakeCost::KEY_ON_CYCLES
     refute SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the console's player"
   end
 
@@ -999,6 +1047,34 @@ class TestSNESSoundProgramCost < Minitest::Test
         sfx.play :short if pass > 22 && pass % 3 == 0
       end
     end
+  end
+
+  # +cuts+ effects each of a group of its own (b0 and on) sounding on the first square from pass
+  # 10, a higher one (a) taking the voice at 15 and ending, a lower one (c) taking it at 25, and at
+  # 30 another of each b's group (r0 and on, ranked below every b and above c) cutting each b off:
+  # each b is cut off sounding, holding no voice, above the voice's holder.
+  def cut_holding_nothing_game(cuts)
+    effects = { a: one(:G5, group: :ga, priority: 3, length: 4) }
+    cuts.times { |n| effects[:"b#{n}"] = one(:C5, group: :"gb#{n}", priority: 2, length: 60) }
+    cuts.times { |n| effects[:"r#{n}"] = one(:D5, group: :"gb#{n}", priority: 2, length: 60) }
+    effects[:c] = one(:E5, group: :gc, priority: 1, length: 60)
+    asked_at = { a: 15, c: 25 }
+    cuts.times { |n| asked_at.merge!(:"b#{n}" => 10, :"r#{n}" => 30) }
+    game_over_two_squares(effects, every: 80, second: false, asked_at: asked_at)
+  end
+
+  # Eight effects each of a group of its own, each a note on parts of +kinds+ (nil for a square),
+  # asked again while they sound, so each ask cuts its group's pending one off in its word; or, where
+  # +apart+, a group of two such effects ranked either side of eight one-note effects of no group,
+  # the higher asked while the lower sounds, cutting it off in the other word.
+  def several_parts_cut_game(kinds, apart: false)
+    parted = ->(key, **settings) { Score.new(tempo: 150, **settings, parts: kinds.map { |kind| Score::Part.new(plays: kind, notes: [Score::Note.new(at: 0, key: key)]) }) }
+    return game_over_two_squares((0...8).to_h { |n| [:"g#{n}", parted.call(:E5, group: :"grp#{n}", priority: 1, length: 30)] }, every: 12) unless apart
+
+    effects = { high: parted.call(:E5, group: :pair, priority: 2, length: 6) }
+    8.times { |n| effects[:"e#{n}"] = one(:C5, priority: 1) }
+    effects[:low] = parted.call(:G5, group: :pair, priority: 0, length: 30)
+    game_over_two_squares(effects, every: 12, asked_at: { low: 3, high: 6 }.merge((0...8).to_h { |n| [:"e#{n}", 9] }))
   end
 
   # How many of +wake+'s marks come after +from+'s and before +to+'s.
