@@ -1461,7 +1461,13 @@ module VBlank
                 end
               end
               starts = lanes.orders.each_with_object([0]) { |order, at| at << (at.last + order.size) }
-              raise ArgumentError, "the songs' walk orders take more than a page" if starts.last > 0x100
+              # The walk reads its orders by a byte's index, so they must fit one page. A game of more
+              # songs than that is built again on the console's own player (SNES#settings_after).
+              if starts.last > 0x100
+                raise Sound::TooBig, "This game's songs do not fit in the Super Nintendo's sound program. " \
+                                     "It has room for 256 parts in all its songs, and the songs have #{starts.last - lanes.orders.size}. " \
+                                     "To fix this, use fewer songs."
+              end
 
               columns["player_walk_orders"] = lanes.orders.flatten
               columns["player_walk_starts"] = starts.first(lanes.orders.size)
