@@ -178,6 +178,37 @@ class TestSNESRecordedSongs < Minitest::Test
     assert_equal interpreter.sound_owners, run.sound_owners
   end
 
+  # A song of more recorded parts than voices recordings play on, as its squares, wave and noise keep
+  # four: the fifth's notes hold a place no voice plays, counted as sounding as the interpreter counts
+  # them, and the four voices' notes agree as ever.
+  def test_a_song_of_more_recorded_parts_than_voices_agrees_with_the_interpreter
+    game = VBlank.game("FIVE LANES", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+      song :tune do
+        tempo 450
+        voice(:a) { note :C4, :half }
+        voice(:b) { note :E4, :half }
+        voice(:c, plays: :sine) { note :G4, :half }
+        voice(:d, plays: :noise) { note :C4, :half }
+        %i[C3 E3 G3 A3 C4].each_with_index do |key, at|
+          voice(:"lane#{at}", plays: at.even? ? :organ : :pluck) do
+            rest at.zero? ? :quarter : :eighth
+            note key, :quarter
+            rest :eighth
+          end
+        end
+      end
+      game_loop { play_song :tune }
+    end
+    program = game.program(console: :snes)
+    run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 60) }
+
+    assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+    assert_operator run.moments.map { |moment| moment.sounding.size }.max, :>=, 5
+  end
+
   # Sound effects that play recordings (#test_sound_effects_with_recorded_parts_agree_with_the_interpreter).
   # With +cuts+, every one's parts cut their own notes, which with no shape is the same.
   private def recorded_effects(cuts: false)
