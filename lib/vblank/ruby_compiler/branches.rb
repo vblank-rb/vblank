@@ -270,9 +270,12 @@ module VBlank
         both_tests(left, played_side(node))
       end
 
+      # `a || b` at +node+. A left side Ruby takes as true is the answer as it is: a number or a
+      # name the game works out, not the true its truth is.
       def either(node)
-        left = truth(value(node.left))
-        return left || value(node.right) unless left.is_a?(DSL::Condition)
+        given = value(node.left)
+        left = truth(given)
+        return (left ? given : value(node.right)) unless left.is_a?(DSL::Condition)
 
         either_test(left, played_side(node))
       end
