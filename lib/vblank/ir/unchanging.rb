@@ -35,6 +35,10 @@ module VBlank
       ONLY_DRAWING = %i[pixel fill_rect draw_rect_at blit blit_pose draw_text draw_digit clear_screen
                         draw_column_at fill_face].freeze
 
+      # The statements that change one item of a list, and no variable: a list is no variable, and
+      # an item past its end stops the game.
+      LIST_ITEM_WRITES = %i[list_set].freeze
+
       # A test changes what its sides change, and nothing more.
       TESTS = %i[if else].freeze
 
@@ -60,7 +64,8 @@ module VBlank
 
       # Does +node+, met inside a statement, leave every variable in +read+ alone?
       def self.leaves_variables?(node, read)
-        return true if node.value? || ONLY_DRAWING.include?(node.kind) || TESTS.include?(node.kind) || ENDS_THE_GAME.include?(node.kind)
+        return true if node.value? || ONLY_DRAWING.include?(node.kind) || TESTS.include?(node.kind) || ENDS_THE_GAME.include?(node.kind) ||
+                       LIST_ITEM_WRITES.include?(node.kind)
 
         operand = VARIABLE_WRITERS[node.kind]
         !operand.nil? && !read.include?(node.operand_named(operand))
