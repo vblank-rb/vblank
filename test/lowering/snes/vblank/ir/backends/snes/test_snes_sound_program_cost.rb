@@ -363,7 +363,7 @@ class TestSNESSoundProgramCost < Minitest::Test
   end
 
   # The whole wake at the bound's edge, for one-note effects asked at once: of a long note, under a
-  # song switched on the same wake, forty-two fit a frame and forty-three do not; of a note one
+  # song switched on the same wake, forty-one fit a frame and forty-two do not; of a note one
   # frame long, with no song, whose starts each mark the effect due for the next wake (DUE),
   # thirty-two fit and thirty-three do not, and forty-four and forty-eight, whose wakes bsnes
   # ends late, are refused. Each edge, played as built, keeps every wake inside its frame (a
@@ -372,7 +372,7 @@ class TestSNESSoundProgramCost < Minitest::Test
   def test_the_effects_bound_refuses_one_effect_past_its_edge
     long = ->(count) { game_over_two_squares(staggered(count, [nil], again: false), every: 80, second: false) }
     short = ->(count) { quiet_game((0...count).to_h { |n| [:"e#{n}", one(:C5, length: 1)] }, every: 80) }
-    { long => [42, []], short => [32, [44, 48]] }.each do |game, (edge, refused)|
+    { long => [41, []], short => [32, [44, 48]] }.each do |game, (edge, refused)|
       fits = ->(count) { SNES::EffectWakeCost.from_program(game.call(count).program(console: :snes)).fits? }
 
       assert fits.call(edge), "#{edge} fit"
@@ -912,7 +912,70 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
+  # Every voice part of a song at its dearest, each note at its way back read after its volume, on a
+  # row past CompactSongs::ROW_LIMIT, with a long wait after it (#four_voices_walking_game): the
+  # song's frame in the walk of a game with no recorded part comes within its parts at SONG_PART, and
+  # in one with a lane after them, every voice part's entries in the walk order within as many at
+  # LANE_VOICE_PART. A part's cost grows with its place, so each is held to the parts together.
+  def test_each_part_of_a_song_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    plain = lane_wakes(four_voices_walking_game(lane: false), frames: 700).filter_map do |wake|
+      marks = wake[:marks]
+      from = marks.index { |phase, _| phase == :voices_written } or next
+      to = marks.index { |phase, _| phase == :walked } or next
+      (marks[to].last - marks[from].last - (MARK_CYCLES * (to - from))).round
+    end
+    refute_empty plain, "the walk timed"
+    assert_operator plain.max, :<=, cost::SONG + (4 * cost::SONG_PART), "the song's frame of four parts, in cycles, against its terms"
+
+    entries = lane_wakes(four_voices_walking_game(lane: true), frames: 700).filter_map do |wake|
+      marks = wake[:marks]
+      voices = marks.each_index.select { |at| marks[at].first == :walk_entry && marks[at + 1]&.first == :walk_entry }
+      voices.sum { |at| (marks[at + 1].last - marks[at].last - MARK_CYCLES).round } if voices.size == 4
+    end
+    refute_empty entries, "the voice parts' entries timed"
+    assert_operator entries.max, :<=, 4 * cost::LANE_VOICE_PART, "four voice parts' entries in the walk order, in cycles, against their terms"
+  end
+
+  # The key-on's sum and the wake's are never sooner than bsnes for a song of every voice at its
+  # dearest ahead of a lane (#four_voices_walking_game).
+  def test_the_sums_are_never_sooner_than_bsnes_for_voice_parts_ahead_of_a_lane
+    sample = SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f
+    game = four_voices_walking_game(lane: true)
+    cost = SNES::EffectWakeCost.from_program(game.program(console: :snes))
+    wakes = lane_wakes(game, frames: 700)
+    latest = wakes.filter_map { |wake| wake[:keys].max }.max
+    ended = wakes.filter_map { |wake| wake[:marks].find { |phase, _| phase == :wake_ended }&.last }.max / sample
+
+    assert_operator latest, :<=, cost.key_on / sample, "the latest key-on, in samples"
+    assert_operator ended, :<=, cost.wake / sample, "the wake's end, in samples"
+  end
+
   private
+
+  # Two squares, the wave and the noise, each a note of 300 frames on a row past
+  # CompactSongs::ROW_LIMIT (a song before it takes the first 230 pitches), the squares' at a volume
+  # of their own, so at each way back every part reads its way back, its volume, a long row and a long
+  # wait; and where +lane+, a recorded part after them.
+  def four_voices_walking_game(lane:)
+    VBlank.game("VOICES WALKING", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :short, pcm: [40, -40] * 200, rate: 8000, note: :C4
+      song :fill do
+        tempo 900
+        voice(:run) { 230.times { |i| note 300 + i, :sixteenth } }
+      end
+      song :walk do
+        tempo 48 # a whole of 300 frames
+        voice(:a) { note 700, :whole, volume: 9 }
+        voice(:b) { note 710, :whole, volume: 9 }
+        voice(:c, plays: :sine) { note 720, :whole }
+        voice(:d, plays: :noise) { note 730, :whole }
+        voice(:r, plays: :short) { note :C4, :whole } if lane
+      end
+      game_loop { play_song :walk }
+    end
+  end
 
   # A square of 230 pitches, a note a frame, so every lane's row is past CompactSongs::ROW_LIMIT; and
   # +lanes+ lanes each a note of 300 frames of a recording that runs out in a few, on one pitch, so at

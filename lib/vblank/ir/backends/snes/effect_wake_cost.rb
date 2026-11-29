@@ -83,7 +83,7 @@ module VBlank
           RELEASE = 335          # A voice let go of and logged, once a voice effects play on, found among the four the walk has taken
           RELEASE_STEPS = 28     # ...and in a game whose notes wobble, step their shapes or slide, its steps stopped
           SONG = 55              # The song's frame, its parts aside
-          SONG_PART = 600        # Each part of the song, its event read and heard: its voice taken, its row and loudness, and its log entry
+          SONG_PART = 755        # Each part of the song, its event read and heard: its voice taken, its row and loudness, and its log entry, at its dearest its way back, volume, a row past ROW_LIMIT and a long wait
           SONG_PART_LEVEL = 253  # ...and in a game that sets the music volume, its note at its level
           STEPS = 1_600          # The voices' wobbles and shapes stepped at the end of a wake, both squares and the wave turning
           SLIDE_STEP = 145       # ...and in a game whose notes slide, the slide's step: a pitch and a source written
@@ -155,6 +155,7 @@ module VBlank
           # past CompactSongs::ROW_LIMIT, with a long wait after it, finding the last place free.
           LANES_COUNT = 13           # The places' frames counted off, begun and ended
           LANE_COUNT = 76            # ...each place, its frames counted off, and given back where its recording has run out
+          LANE_VOICE_PART = 770      # Each voice part of such a song, from its entry in the walk order to the next, as SONG_PART at its dearest
           LANE_PART = 1_208          # Each lane's frame at its dearest, from its entry in the walk order to the next, each place aside
           LANE_PLACE = 44            # ...each place looked through for the part's own and for a free one
           LANE_OPENING = 934         # ...or at a switch, its event as the song starts (its way back and volume read already)
@@ -235,7 +236,7 @@ module VBlank
             heard = voices + resting(effect_songs).size # every note heard, a song's or an effect's
             each_heard = (swelling.positive? ? SWELL_START : 0) + (fades || drums_swell ? SWELL_RISE : 0) + (slides ? SLIDE_START : 0) +
                          (alone ? CLAIM_ALONE : 0) + (steps ? HEARD_STEPS : 0)
-            song_part = SONG_PART + (levels ? SONG_PART_LEVEL : 0)
+            song_part = (places.positive? ? LANE_VOICE_PART : SONG_PART) + (levels ? SONG_PART_LEVEL : 0)
             song_frame = if places.positive?
                            lanes_frame_cycles(tunes, song_part, places, LANE_PART)
                          else
