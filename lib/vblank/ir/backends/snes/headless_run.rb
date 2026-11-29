@@ -428,12 +428,13 @@ module VBlank
           # How many passes ended with the sound program part way through a wake (#read_sounds_of_program).
           attr_reader :unfinished_wakes
 
-          # How many DSP writes the sound unit never answered as the run ended (Runtime::Sound::DROPPED).
+          # How many DSP writes sent at once the sound unit had not answered in time for, as the run ended
+          # (Runtime::Sound::DROPPED).
           public def writes_dropped = @writes_dropped || 0
 
           # How many writes the console dropped from its full sound queue to make room as the run
-          # ended (Runtime::Sound::QUEUE_DROPPED): the sound unit answered, and the game asked for more
-          # than the queue holds before it waited for the screen.
+          # ended (Runtime::Sound::QUEUE_DROPPED): the game asked for more than the queue holds before it
+          # waited for the screen, and the sound unit did not answer soon enough to make the room.
           public def queue_drops = @queue_drops || 0
 
           # The passes whose blank's wake on the sound program was still going as the next pass was

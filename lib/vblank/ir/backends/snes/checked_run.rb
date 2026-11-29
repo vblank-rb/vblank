@@ -123,15 +123,17 @@ module VBlank
             "the sound unit's wakes: #{wakes_ended_late} ended after the next blank's words had begun, so each took more than its frame"
           end
 
-          # A DSP write the sound unit never answered (Runtime::Sound::DROPPED) is lost, and the sound
-          # with it. One the log names would show in the registers (#dsp_difference), but power-on's
-          # writes (the recordings' table among them, which every voice reads) are no entry of the log,
-          # so a drop of any is found here. A write dropped from a full queue (HeadlessRun#queue_drops)
-          # is not one: the sound unit answered, and a game that never waits for the screen fills its
-          # queue by design.
+          # A DSP write the console gave up on is lost, and the sound with it: one sent at once, whose
+          # turn never came (Runtime::Sound::DROPPED), or one dropped from a full queue that made no
+          # room (HeadlessRun#queue_drops). One the log names would show in the registers
+          # (#dsp_difference), but power-on's writes (the recordings' table among them, which every
+          # voice reads) are no entry of the log, so a drop of any is found here. Both come only after
+          # PATIENCE looks at a sound unit that had not answered, so a game that never waits for the
+          # screen fills its queue and still drops none while the sound unit keeps up; one that answers
+          # too slowly and one that never answers are both found.
           def dropped_writes_difference
-            dropped = writes_dropped
-            "the sound unit did not answer #{dropped} of the DSP writes the console sent it, so they were lost" if dropped.positive?
+            dropped = writes_dropped + queue_drops
+            "the sound unit did not answer in time for #{dropped} of the DSP writes the console sent it, so they were lost" if dropped.positive?
           end
 
           # A blank whose mark the sound unit was not ready for (Runtime::SoundProgram::MARKS_LATE) woke

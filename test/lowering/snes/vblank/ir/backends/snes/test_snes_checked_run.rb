@@ -409,6 +409,21 @@ class TestSNESCheckedRun < Minitest::Test
     assert_match(/wakes: 1 ended after the next blank's words had begun/, error.message)
   end
 
+  # A checked run whose cartridge counts writes dropped from its full queue, or sent and never
+  # answered, fails: either way the sound unit missed them. The counts are the test's own, as no
+  # game drops any while the emulator's sound unit answers (test_snes_sound.rb has the cartridge's
+  # counting).
+  def test_writes_dropped_from_a_full_queue_or_never_answered_fail_the_checked_run
+    program = program_of { game_loop { enable_sound } }
+    from_queue = Class.new(SNES::CheckedRun) { def queue_drops = 2 }
+    never_answered = Class.new(SNES::CheckedRun) { def writes_dropped = 2 }
+
+    [from_queue, never_answered].each do |checked|
+      error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) { checked.new.run(program, frames: 3) }
+      assert_match(/did not answer in time for 2 of the DSP writes/, error.message)
+    end
+  end
+
   def test_the_headless_run_names_each_pass_by_the_cartridges_count_and_the_passes_it_missed
     run = SNES::HeadlessRun.new.run(passes_ending_in_the_blank, frames: 60)
 
