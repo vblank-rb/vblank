@@ -32,6 +32,7 @@ module VBlank
             difference = self.class.sounds_difference(@interpreter_sounds, audio_played)
             difference ||= unfinished_wakes_difference
             difference ||= late_marks_difference
+            difference ||= dropped_writes_difference
             difference ||= dsp_difference(strikes: !IR::Tunes.effect_clock_step(program, program.described_console).nil?)
             difference || (self.class.save_difference(before, @save) if SaveLayout.named_by?(program))
           end
@@ -120,6 +121,15 @@ module VBlank
             return if wakes_ended_late.zero?
 
             "the sound unit's wakes: #{wakes_ended_late} ended after the next blank's words had begun, so each took more than its frame"
+          end
+
+          # A DSP write the sound unit never answered (Runtime::Sound::DROPPED) is lost, and the sound
+          # with it. One the log names would show in the registers (#dsp_difference), but power-on's
+          # writes (the recordings' table among them, which every voice reads) are no entry of the log,
+          # so a drop of any is found here.
+          def dropped_writes_difference
+            dropped = writes_dropped
+            "the sound unit did not answer #{dropped} of the DSP writes the console sent it, so they were lost" if dropped.positive?
           end
 
           # A blank whose mark the sound unit was not ready for (Runtime::SoundProgram::MARKS_LATE) woke

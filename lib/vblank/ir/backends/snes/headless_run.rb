@@ -225,6 +225,7 @@ module VBlank
             @spc_read = 0
             @wakes_done = 0
             @unfinished_wakes = 0
+            @writes_dropped = nil
             @late_wakes = []
             @spc_song = nil
             @compact_songs_played = nil
@@ -361,6 +362,7 @@ module VBlank
               read_sound_entries(@sounds) if sound? && !sound_program?
             end
             @apu_ram = @core.apu_ram if frame == :end && sound?
+            @writes_dropped = half(runtime_place(Runtime::Sound::DROPPED)) if frame == :end && @places.runtime.key?(Runtime::Sound::DROPPED)
             @sounding = recordings_at(frame)
             @drops = drops_now
             @owners = owners_now if frame == :end
@@ -423,6 +425,9 @@ module VBlank
 
           # How many passes ended with the sound program part way through a wake (#read_sounds_of_program).
           attr_reader :unfinished_wakes
+
+          # How many DSP writes the sound unit never answered as the run ended (Runtime::Sound::DROPPED).
+          public def writes_dropped = @writes_dropped || 0
 
           # The passes whose blank's wake on the sound program was still going as the next pass was
           # shown, so it took more than its frame: none in a game that keeps up.
@@ -494,6 +499,7 @@ module VBlank
           # (SNES::Music.recording_voices). Empty for a game that plays no recording.
           def recording_places_at(frame)
             recordings = Runtime::Recordings
+            return lane_recordings_at(frame) if sound_program?
             return [] unless @places.runtime.key?(recordings::PLACES_STATE)
 
             if frame == :end
@@ -510,11 +516,42 @@ module VBlank
             end
           end
 
+          # #owners_now in a game on the sound program: each held place's lane, [:song, lane]
+          # (Runtime::SoundProgram::PLACES_OWNER, the lane one up).
+          def lane_owners_now
+            program = Runtime::SoundProgram
+            ram = @core.apu_ram
+            (0...compact_songs_played.most_lanes).reject { |place| ram.getbyte(program::PLACES_HELD + place).zero? }
+                                                 .map { |place| [:song, ram.getbyte(program::PLACES_OWNER + place) - 1] }
+          end
+
+          # #recordings_at in a game on the sound program: the recordings its places held as the wake
+          # at the blank ending pass +frame+ ended (Runtime::SoundProgram, "Recorded parts"), by that
+          # wake's count. The moment the run ended on is read at the end of the pass after the last
+          # one read, whose blanks the interpreter never plays (#sounds_at_end), so it is that last
+          # pass's; or, where none was read, the places as they are now. Each sounds flat out, at
+          # Audio::Envelope::FULL. None in a game whose songs have no recorded part.
+          def lane_recordings_at(frame)
+            program = Runtime::SoundProgram
+            places = compact_songs_played.most_lanes
+            return [] if places.zero?
+
+            pass = frame == :end ? @last_pass_read : frame
+            wake = (marks_total(marks_by_pass(pass)) if pass)
+            return [] if wake&.zero? # no wake yet, so no row of the ring written
+
+            at = wake ? program::PLACES_KEPT_AT + ((wake % program::PLACES_KEPT) * program::MOST_PLACES) : program::PLACES_HELD
+            ram = @core.apu_ram
+            held = (0...places).map { |place| ram.getbyte(at + place) }
+            held.reject(&:zero?).map { |number| [@places.recording_names.fetch(number - 1), VBlank::Audio::Envelope::FULL] }
+          end
+
           # Whose each held place is now, in the interpreter's words (#sound_owners), from each place's
           # OWNER (Runtime::Recordings: nought, a song's part one up, or a sound effect's number one up
           # in the high byte over its part one up).
           def owners_now
             recordings = Runtime::Recordings
+            return lane_owners_now if sound_program?
             return [] unless @places.runtime.key?(recordings::PLACES_STATE)
 
             state = runtime_place(recordings::PLACES_STATE)
@@ -623,6 +660,7 @@ module VBlank
             when program::STARTED
               @spc_song = songs.fetch(row - 1)
               @spc_channels = compact_songs_played.channels(row)
+              @spc_voice_parts = compact_songs_played.voice_part_indices(row)
               []
             when program::STOPPED then [[:stop_music, songs.fetch(row - 1).name]]
             when program::WOBBLED then [[:wobble, row + 1, level >= 0x80 ? level - 0x100 : level]]
@@ -633,11 +671,14 @@ module VBlank
               [[:loudness, channel, level & 0x0F, *(VBlank::Audio::NoteFade.swelling(step) if step.positive?)]]
             else
               number = what & 0x1F
+              # A recorded part's note or rest (Reference::Player#play_recorded_note), its lane's number logged.
+              return [[:note, @spc_song.name, logged_frequency(what, row)]] if number >= program::LANE_LOGGED
+
               channel = @spc_channels.fetch(number)
               return [[:loudness, channel, level]] if what.anybits?(program::RELEVELED)
 
               frequency = logged_frequency(what, row)
-              part = @spc_song.voices.fetch(number)
+              part = @spc_song.voices.fetch(@spc_voice_parts.fetch(number))
               kind = IR::Tunes.part_kind(part)
               levels = compact_songs_played.follows_level?
               written = levels ? level >> 4 : level / DSPWrites::VOLUME_STEP
@@ -701,7 +742,9 @@ module VBlank
 
           # The songs as the build laid them out for the sound program, read once a run.
           def compact_songs_played
-            @compact_songs_played ||= CompactSongs.of(@rom.built.source_program, waves: @rom.built.sound_voicing.waves)
+            program = @rom.built.source_program
+            @compact_songs_played ||= CompactSongs.of(program, waves: @rom.built.sound_voicing.waves,
+                                                               recorded: CompactSongs.recorded_read_back(program))
           end
 
           # The wave or noise voice's own entry for a note of +part+ (Reference::Player#log_wave_or_noise).

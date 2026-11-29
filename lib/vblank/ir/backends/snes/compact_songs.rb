@@ -21,6 +21,7 @@ module VBlank
         #   in a game whose notes step their shapes, the shape table: SHAPE_BYTES a row
         #   in a game whose notes slide, the slide table, SLIDE_BYTES a row, then each slide's steps
         #   in a game that holds a swelling note under the music volume, the swell table: a byte a row
+        #   in a game with a recorded part, the recorded table: RECORDED_BYTES a row (### Recorded parts)
         #   in a game with sound effects, each effect's script (### Scripts, below), in rank order
         #
         # Nothing names a song's parts there: a switch copies the song's opening in, where each part
@@ -98,6 +99,23 @@ module VBlank
         # (nought for a row that does not slide), and the steps follow it, each slide's once. The row
         # carries the slide as said, for the log, which names a slide but not its moving.
         #
+        # ### Recorded parts
+        #
+        # A part that plays a recording (IR::Tunes.part_kind :recorded) has no voice of its own: each
+        # note takes one of the voices recordings play on, as the interpreter's mixer gives it one
+        # (Reference::Mixer#start_music_note). Its stream is a square part's, and its rows are the
+        # pitch table's: the voice's pitch registers and the recording's source number, with the
+        # volume registers' level set by VOLUME. The recorded table says the rest of a row, beside
+        # it: [frames low][frames high][recording], the frames the note sounds before its recording
+        # runs out (Runtime::Recordings.frames_left, NEVER_ENDS for one that holds) and which
+        # recording it is, its number among the game's recordings and one (nought for a row that is
+        # not recorded). A reader names what sounds by that number.
+        #
+        # Such a part is a lane, numbered among its song's recorded parts. Its stream is placed with
+        # the rest, and its opening is copied in as a song starts (#lane_openings_at); each song's
+        # walk order (#walk_orders) says which of its parts is a lane, so the program walks them all
+        # in the order the song wrote them, as the interpreter does.
+        #
         # ### Scripts
         #
         # A sound effect plays once from its first frame, the same every time, so every frame it plays
@@ -150,16 +168,18 @@ module VBlank
           # [raised, lowered] where it moves, +duty+ a square note's shape as said, and +fade+ its fade
           # as said (### Fades, below), +slide+ its slide as said and +steps+ the frames the slide
           # moves it on, where it moves (### Slides, below). The row carries what it said of them.
+          # A recorded note's +recording+ and +frames+ are its row of the recorded table (### Recorded
+          # parts, above).
           # What a pitch table row holds, in order (EventSound#row); CompactSongs.row_field reads one.
-          ROW_FIELDS = %i[pitch source frequency vibrato wobble duty fade slide steps].freeze
+          ROW_FIELDS = %i[pitch source frequency vibrato wobble duty fade slide steps recording frames].freeze
 
           # The field +name+ (one of ROW_FIELDS) of a pitch table +row+, nil where the row stops short.
           def self.row_field(row, name) = row[ROW_FIELDS.index(name)]
 
           EventSound = Data.define(:pitch, :source, :level, :sides, :frequency, :envelope, :vibrato, :wobble, :duty, :fade, :slide,
-                                   :steps) do
+                                   :steps, :recording, :frames) do
             def initialize(pitch:, source:, level:, sides: nil, frequency: nil, envelope: nil, vibrato: nil, wobble: nil, duty: nil,
-                           fade: nil, slide: nil, steps: nil) = super
+                           fade: nil, slide: nil, steps: nil, recording: nil, frames: nil) = super
 
             def row
               said = to_h.values_at(*ROW_FIELDS)
@@ -201,10 +221,19 @@ module VBlank
 
           # One part's stream, the song's +channel+ (Reference::Player#console_channel) for it, and in a
           # game that sets the music volume the volume its wave or noise notes are written at and its
-          # loudness table's number (+own_volume+, +table+).
-          Part = Data.define(:channel, :stream, :loop_at, :own_volume, :table) do
-            def initialize(channel:, stream:, loop_at:, own_volume: nil, table: nil) = super
+          # loudness table's number (+own_volume+, +table+). A recorded part has no channel, and its
+          # +lane+ is its number among its song's recorded parts (### Recorded parts); nil for any other.
+          Part = Data.define(:channel, :stream, :loop_at, :own_volume, :table, :lane) do
+            def initialize(channel:, stream:, loop_at:, own_volume: nil, table: nil, lane: nil) = super
           end
+
+          # A recorded table row's bytes (### Recorded parts).
+          RECORDED_BYTES = 3
+
+          # In a song's walk order (#walk_orders), a lane's entry, its number in the low bits; any
+          # other entry is a part's place among its song's voice parts. WALK_END ends a song's order.
+          WALK_LANE = 0x80
+          WALK_END = 0xFF
 
           # A sound effect's part as #encode_part reads a song's (IR::Tunes.loop_passes): its events
           # once, and nothing every time round.
@@ -223,11 +252,21 @@ module VBlank
           # +follows_level+ for a game that sets the music volume, whose parts' rows carry their
           # loudness tables.
           # +effect_lists+ are the game's sound_effect_list nodes, which #effects lays out.
-          def initialize(songs, waves: [], follows_level: false, effect_lists: [], &sound_of)
+          # +recorded+ is handed a recorded part and an event of it, and gives the event's EventSound
+          # (### Recorded parts), as the build keeps its recordings; +recording_voices+ are the voices
+          # recordings play on, the first lane's place's first (SNES::Music.recording_voices).
+          def initialize(songs, waves: [], follows_level: false, effect_lists: [], recorded: nil, recording_voices: DSPWrites::RECORDING_VOICES,
+                         &sound_of)
             @songs = songs
             @waves = waves
             @follows_level = follows_level
-            @sound_of = sound_of || ->(part, event) { CompactSongs.part_sound(part, event, waves, follows_level: follows_level) }
+            @recording_voices = recording_voices
+            @sound_of = sound_of || lambda do |part, event|
+              next CompactSongs.part_sound(part, event, waves, follows_level: follows_level) unless IR::Tunes.part_kind(part) == :recorded
+              raise ArgumentError, "a recorded part's notes are worked out by the build" unless recorded
+
+              recorded.call(part, event)
+            end
             @rows = {}
             @tables = {}
             effect_names = effect_lists.flat_map(&:effects)
@@ -244,10 +283,28 @@ module VBlank
           attr_reader :effects
 
           # The songs of +program+, in the order IR::Tunes.declared_songs numbers them.
-          def self.of(program, waves: [], &)
+          def self.of(program, waves: [], recorded: nil, &)
             lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
             new(IR::Tunes.declared_songs(program), waves: waves, follows_level: SNES::Music.follows_level?(program),
-                                                   effect_lists: lists, &)
+                                                   effect_lists: lists, recorded: recorded,
+                                                   recording_voices: SNES::Music.recording_voices(program), &)
+          end
+
+          # The voices recordings play on, the first lane's place's first.
+          attr_reader :recording_voices
+
+          # A recorded note's EventSound as far as a reader of the sound program's log reads its row,
+          # for +program+ (CompactSongs.of's +recorded+): its frequency and which recording it is.
+          # Every row the build makes for a recorded note is the one of its recording at its
+          # frequency, and so is each of these, so the two number their rows alike.
+          def self.recorded_read_back(program)
+            names = program.walk.select { |node| node.kind == :sample }.map(&:name).uniq
+            lambda do |part, event|
+              next EventSound.new(pitch: nil, source: nil, level: 0) unless event[1].positive?
+
+              EventSound.new(pitch: 0, source: 0, level: 0, frequency: event[1], recording: names.index(event[2] || part.instrument) + 1,
+                             frames: 0)
+            end
           end
 
           # What a note of +part+ (of +kind+) at each volume from 0 to 15 writes, as the music volume
@@ -319,8 +376,40 @@ module VBlank
                            level: level, frequency: frequency, envelope: envelope, fade: fade)
           end
 
-          # The channel each part of song +number+ (from 1) plays on, in the song's order.
-          def channels(number) = @parts.fetch(number - 1).map(&:channel)
+          # The channel each voice part of song +number+ (from 1) plays on, in the song's order: its
+          # recorded parts, which have none, left out.
+          def channels(number) = @parts.fetch(number - 1).reject(&:lane).map(&:channel)
+
+          # Where in song +number+'s parts (Audio::Music::Part, in the song's order) each of its voice
+          # parts is, by its place among them: its recorded parts (### Recorded parts) left out.
+          def voice_part_indices(number) = @parts.fetch(number - 1).each_index.reject { |at| @parts.fetch(number - 1)[at].lane }
+
+          # Whether a song has a recorded part, which the program then plays (### Recorded parts).
+          def lanes? = most_lanes.positive?
+
+          # The most recorded parts a song has: the places the program keeps for them.
+          def most_lanes = @parts.map { |parts| parts.count(&:lane) }.max || 0
+
+          # Each song's walk order, in the order the player numbers the songs, as far as #openings_at
+          # goes: an entry for each of its parts in the song's order, a voice part's place among its
+          # voice parts or WALK_LANE and a lane's number, then WALK_END.
+          def walk_orders
+            switched_parts.map do |parts|
+              voice = -1
+              parts.map { |part| part.lane ? WALK_LANE | part.lane : (voice += 1) } + [WALK_END]
+            end
+          end
+
+          # How each song's lanes stand as it starts, laid out from +origin+ (PartOpening, as #openings_at
+          # works one out): in the order the player numbers the songs, as far as #openings_at goes, a
+          # song's lanes in their order.
+          def lane_openings_at(origin)
+            layout(origin).parts.first(switched_parts.size).each_with_index.map do |parts, number|
+              next [] unless @tunes[number]
+
+              parts.select { |placed| placed.part.lane }.map { |placed| opening(placed_stream(placed.part, placed.at), placed) }
+            end
+          end
 
           # A square note as the voice plays it (DSPWrites.song_note): the recording of the part's width
           # on the wave length the pitch needs, and eight steps of the volume register a step of the
@@ -532,7 +621,7 @@ module VBlank
             rows = @rows.keys.flat_map { |pitch, source, _| [pitch & 0xFF, pitch >> 8, source] }
             streams = layout(origin).parts.flatten.flat_map { |placed| placed_stream(placed.part, placed.at) }
             [*rows, *streams, *@tables.keys.flatten, *wobble_bytes, *shape_bytes, *slide_bytes(layout(origin).slides_at),
-             *swell_bytes, *@scripts.flatten].tap do |laid|
+             *swell_bytes, *recorded_bytes, *@scripts.flatten].tap do |laid|
               next if origin + laid.size <= 0x10000
 
               raise ArgumentError, "the songs run past the end of the sound unit's memory"
@@ -541,8 +630,8 @@ module VBlank
 
           # Where each piece of the songs is, laid out from an origin (### The layout, above): the
           # pitch table, each song's parts (PlacedParts), the loudness tables, the wobble table, the
-          # shape table, the slide table, the swell table and the effects' scripts.
-          Layout = Data.define(:rows_at, :parts, :tables_at, :wobbles_at, :shapes_at, :slides_at, :swells_at, :scripts_at)
+          # shape table, the slide table, the swell table, the recorded table and the effects' scripts.
+          Layout = Data.define(:rows_at, :parts, :tables_at, :wobbles_at, :shapes_at, :slides_at, :swells_at, :recorded_at, :scripts_at)
 
           # A song's +part+ placed: where its stream is (+at+), and in a game that sets the music
           # volume where its loudness table is (+loudness_at+, nil in any other).
@@ -562,9 +651,24 @@ module VBlank
             shapes_at = wobbles_at + wobble_bytes.size
             slides_at = shapes_at + shape_bytes.size
             swells_at = slides_at + slide_bytes(0).size
+            recorded_at = swells_at + swell_bytes.size
             Layout.new(rows_at: origin, parts: parts, tables_at: tables_at, wobbles_at: wobbles_at, shapes_at: shapes_at,
-                       slides_at: slides_at, swells_at: swells_at, scripts_at: swells_at + swell_bytes.size)
+                       slides_at: slides_at, swells_at: swells_at, recorded_at: recorded_at, scripts_at: recorded_at + recorded_bytes.size)
           end
+
+          # The recorded table's bytes (### Recorded parts), in a game with a recorded part.
+          def recorded_bytes
+            return [] unless lanes?
+
+            @rows.keys.flat_map do |row|
+              recording = CompactSongs.row_field(row, :recording)
+              frames = CompactSongs.row_field(row, :frames) || 0
+              recording ? [frames & 0xFF, frames >> 8, recording] : Array.new(RECORDED_BYTES, 0)
+            end
+          end
+
+          # Where the recorded table is, laid out from +origin+.
+          def recorded_at(origin) = layout(origin).recorded_at
 
           # Whether a note is held swelling under the music volume, so the swell table is laid out
           # (### Fades, above).
@@ -643,12 +747,18 @@ module VBlank
           # as far as the last song that is not a sound effect: no effect is ever switched to, and one
           # before that last song has none.
           def openings_at(origin)
-            switched = (@tunes.rindex(true) || -1) + 1
-            layout(origin).parts.first(switched).each_with_index.map do |parts, number|
+            layout(origin).parts.first(switched_parts.size).each_with_index.map do |parts, number|
               next [] unless @tunes[number]
 
-              parts.map { |placed| opening(placed_stream(placed.part, placed.at), placed) }
+              parts.reject { |placed| placed.part.lane }.map { |placed| opening(placed_stream(placed.part, placed.at), placed) }
             end
+          end
+
+          # Each song's parts, in the order the player numbers the songs, as far as the last song that
+          # is not a sound effect (#openings_at); a sound effect's none.
+          def switched_parts
+            switched = (@tunes.rindex(true) || -1) + 1
+            @parts.first(switched).each_with_index.map { |parts, number| @tunes[number] ? parts : [] }
           end
 
           # Where the pitch table is, laid out from +origin+.
@@ -740,15 +850,16 @@ module VBlank
           # frame (Reference::Player#play_effect_frame), with no time round.
           def encode_song(song, effect: false)
             squares = 0
+            lanes = 0
             passes = effect ? song.voices.map { |part| EffectPass.new(first: part.events, again: []) } : IR::Tunes.loop_passes(song)
             song.voices.zip(passes).map do |part, pass|
               channel = case IR::Tunes.part_kind(part)
                         when :square then squares += 1
                         when :wave then Reference::Player::WAVE_CHANNEL
                         when :noise then Reference::Player::NOISE_CHANNEL
-                        else 0
                         end
-              encode_part(part, pass, song, channel)
+              encoded = encode_part(part, pass, song, channel || 0)
+              channel ? encoded : encoded.with(channel: nil, lane: (lanes += 1) - 1)
             end
           end
 

@@ -142,6 +142,30 @@ module VBlank
           KEY_WRITE_FADE = 64        # ...and in a game whose square notes fade or swell, each square voice's note swelling in, its gain fixed at its loudness
           KEY_WRITE_FADE_LOOKED = 12 # ...and the wave voice's note, its envelope looked at
           KEY_WRITE_DRUM_SWELL = 86  # ...and in a game whose drum hits swell, the noise voice's hit swelling in, its gain worked out from its level
+
+          # ### Recorded parts
+          #
+          # A song's recorded part (SoundProgram, "Recorded parts") keys its note in the song's frame,
+          # in the walk, so its key-on waits on the switch's log entries and on the song's frame up to
+          # it: the places counted off, and every part before it. The key-on's sum takes that as a part
+          # of its own after the voices written, with the switch's log entries, each part at the dearer
+          # of a part's frame and a lane's. The wake's sum counts the same in the walk, the places let
+          # go of and each lane's opening copied at a switch, and the places kept for a reader at its
+          # end. A lane's frame is at its dearest a note after its way back and its volume, on a row
+          # past CompactSongs::ROW_LIMIT, with a long wait after it, finding the last place free.
+          LANES_COUNT = 13           # The places' frames counted off, begun and ended
+          LANE_COUNT = 76            # ...each place, its frames counted off, and given back where its recording has run out
+          LANE_PART = 1_208          # Each lane's frame at its dearest, from its entry in the walk order to the next, each place aside
+          LANE_PLACE = 44            # ...each place looked through for the part's own and for a free one
+          LANE_OPENING = 934         # ...or at a switch, its event as the song starts (its way back and volume read already)
+          LANE_KEYED = 788           # ...and from its entry to its note's key-on, at its dearest
+          LANE_OPENING_KEYED = 513   # ...or at a switch
+          LANES_LET_GO = 33          # A song switched to: the places let go of, begun and ended
+          LANE_LET_GO = 41           # ...each place, held, let go of and keyed off
+          LANES_OPENED = 23          # ...and the song's lanes copied in and its walk order found
+          LANE_OPENED = 68           # ...each lane's opening, six bytes
+          LANES_KEPT = 26            # The places' recordings kept for a reader at the wake's end
+          LANE_KEPT = 10             # ...each place's
           # The bound passed over (::passing_over); fiber-local (Thread.current[]), as tests run side by side
           PASSED_OVER = :vblank_snes_effect_bound_passed_over
 
@@ -205,17 +229,63 @@ module VBlank
                                              [song_parts, levels, steps || swelling.positive?, slides, swelling.positive?], voices, effect_voices)
             @key_on_parts[-1] += fade_write_cycles(songs) if fades
             @key_on_parts[-1] += KEY_WRITE_DRUM_SWELL if drums_swell
+            places = tunes.map { |song| IR::Tunes.recorded_parts(song) }.max || 0
+            @key_on_parts[2] += lane_switch_cycles(places) if places.positive?
+            voices_keyed = @key_on_parts.sum
             heard = voices + resting(effect_songs).size # every note heard, a song's or an effect's
             each_heard = (swelling.positive? ? SWELL_START : 0) + (fades || drums_swell ? SWELL_RISE : 0) + (slides ? SLIDE_START : 0) +
                          (alone ? CLAIM_ALONE : 0) + (steps ? HEARD_STEPS : 0)
-            song_frame = SONG + (song_parts * (SONG_PART + (levels ? SONG_PART_LEVEL : 0)))
+            song_part = SONG_PART + (levels ? SONG_PART_LEVEL : 0)
+            song_frame = if places.positive?
+                           lanes_frame_cycles(tunes, song_part, places, LANE_PART)
+                         else
+                           SONG + (song_parts * song_part)
+                         end
+            if places.positive?
+              # The latest lane's key-on, at a wake that switches songs (its log entries first, each
+              # lane at its opening) or at any other (no switch, each lane at its dearest).
+              switched = voices_keyed + SWITCH_LOGGED + lanes_key_on_cycles(tunes, song_part, places, LANE_OPENING, LANE_OPENING_KEYED)
+              walked = voices_keyed - @key_on_parts[2] + lanes_key_on_cycles(tunes, song_part, places, LANE_PART, LANE_KEYED)
+              @key_on_parts << [switched, walked].max - voices_keyed
+            end
             # The words of asks of no group decided at the mark, which the walk's sum takes up where
             # it counts their starts ("The asks and the walk together").
             free_decides = free_word_decide_cycles(numbered, effect_songs)
             walk = walk_cycles(plan.effects.zip(effect_songs), effect_voices, free_decides, steps: steps) + song_frame + (heard * each_heard)
             stepped = (steps ? STEPS : 0) + (slides ? SLIDE_STEP : 0) + (swelling.positive? ? SWELL_STEP + (swelling * SWELL_STEP_VOICE) : 0)
             read_ahead = READ_AHEAD + (song_parts * READ_AHEAD_PART) + (fades || alone ? square_parts(tunes) * READ_AHEAD_FADE : 0)
-            @wake_parts = [key_on - free_decides.values.sum, song_parts.zero? ? 0 : SWITCH_LOGGED, walk, stepped, read_ahead]
+            read_ahead += LANES_KEPT + (places * LANE_KEPT) if places.positive?
+            @wake_parts = [voices_keyed - free_decides.values.sum, song_parts.zero? ? 0 : SWITCH_LOGGED, walk, stepped, read_ahead]
+          end
+
+          # What a switch to a song adds in a game with recorded parts (### Recorded parts): every one
+          # of +places+ let go of, and as many lanes copied in, the most a song has.
+          def lane_switch_cycles(places)
+            LANES_LET_GO + LANES_OPENED + (places * (LANE_LET_GO + LANE_OPENED))
+          end
+
+          # The song's frame in a game with recorded parts (### Recorded parts), of the dearest of
+          # +tunes+: the places counted off, each voice part at +song_part+, and each lane at +lane+
+          # (LANE_PART, or LANE_OPENING at a switch) and its look through the +places+.
+          def lanes_frame_cycles(tunes, song_part, places, lane)
+            parts = tunes.map do |song|
+              lanes = IR::Tunes.recorded_parts(song)
+              ((song.voices.size - lanes) * song_part) + (lanes * (lane + (places * LANE_PLACE)))
+            end
+            SONG + LANES_COUNT + (places * LANE_COUNT) + parts.max
+          end
+
+          # The song's frame of the dearest of +tunes+ to its last lane's key-on: the places counted off,
+          # each part before that lane whole (#lanes_frame_cycles, a lane at +lane+), and the lane to its
+          # note's key-on (+keyed+); the parts after it key no recording.
+          def lanes_key_on_cycles(tunes, song_part, places, lane, keyed)
+            parts = tunes.map do |song|
+              kinds = song.voices.map { |part| IR::Tunes.part_kind(part) }
+              last = kinds.rindex(:recorded) or next 0
+              lanes = kinds.first(last).count(:recorded)
+              ((last - lanes) * song_part) + (lanes * (lane + (places * LANE_PLACE))) + keyed + (places * LANE_PLACE)
+            end
+            SONG + LANES_COUNT + (places * LANE_COUNT) + parts.max
           end
 
           # The dearest wake's cycles, in the order the wake comes to them: the key-on's (to every
@@ -406,7 +476,8 @@ module VBlank
 
           # The voice +part+ of +song+ plays on (Reference::Player#console_channel): its squares the
           # first two, the wave voice and the noise voice; nil for a square past the second, or a
-          # part that plays a recording, which the sound program does not play.
+          # part that plays a recording, which takes a place rather than a voice of its own
+          # ("Recorded parts", above).
           def voice_of(song, part)
             case IR::Tunes.part_kind(part)
             when :wave then 2

@@ -210,8 +210,9 @@ module VBlank
           def lowered_facts(carries, lowering)
             { waves: lowering.sound_waves, music: (lowering.songs_laid_out if carries.songs),
               level_at: (lowering.variables.fetch(IR::Tunes::LEVEL) if carries.follows_level),
-              recordings: lowering.sound_recordings, scene_recordings: lowering.scene_recording_loads,
+              # Must come before the recordings: its recorded parts' notes keep theirs as they are worked out.
               compact_songs: lowering.compact_songs,
+              recordings: lowering.sound_recordings, scene_recordings: lowering.scene_recording_loads,
               opening_recordings: lowering.opening_scene_recordings_label,
               plays: (lowering.recordings_section if carries.samples),
               bent: lowering.bent_layers, banded: lowering.bends_by_bands?, see_through: lowering.see_through_layers,

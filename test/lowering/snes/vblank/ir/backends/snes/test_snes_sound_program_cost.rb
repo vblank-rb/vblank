@@ -863,7 +863,159 @@ class TestSNESSoundProgramCost < Minitest::Test
     refute SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the console's player"
   end
 
+  # Each piece of a song's recorded parts (SoundProgram, "Recorded parts"), timed in bsnes by the
+  # program's phase marks, comes within its terms of EffectWakeCost ("Recorded parts"), for songs of
+  # one lane and of four, each at its dearest: a lane's frame from its entry in the walk order to the
+  # next, and to its note's key-on, at a wake past its way back (#lanes_walking_game) and at a switch
+  # (#lanes_switching_game); every place counted off as each runs out at once; a switch letting every
+  # place go, each held, and copying the lanes in; and the places kept for a reader.
+  def test_each_piece_of_the_recorded_parts_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    [1, 4].each do |places|
+      walking = lane_wakes(lanes_walking_game(places), frames: 680)
+      switching = lane_wakes(lanes_switching_game(places), frames: 140)
+      switches = switching.select { |wake| wake[:marks].any? { |phase, _| phase == :lanes_opening } }
+      refute_empty switches, "#{places} lanes: a wake switches songs"
+      each_place = places * cost::LANE_PLACE
+      {
+        "a lane's frame" => [lane_entries(walking).map(&:first), cost::LANE_PART + each_place],
+        "a lane's frame to its key-on" => [lane_entries(walking).filter_map(&:last), cost::LANE_KEYED + each_place],
+        "a lane's frame at a switch" => [lane_entries(switches).map(&:first), cost::LANE_OPENING + each_place],
+        "a lane's frame at a switch to its key-on" => [lane_entries(switches).filter_map(&:last), cost::LANE_OPENING_KEYED + each_place],
+        "the places counted off" => [lane_spans(walking, :lanes_counting, :lanes_counted), cost::LANES_COUNT + (places * cost::LANE_COUNT)],
+        "the places let go of" => [lane_spans(switches, :lanes_releasing, :lanes_released), cost::LANES_LET_GO + (places * cost::LANE_LET_GO)],
+        "the lanes copied in" => [lane_spans(switches, :lanes_opening, :lanes_opened), cost::LANES_OPENED + (places * cost::LANE_OPENED)],
+        "the places kept" => [lane_spans(walking, :lanes_keeping, :wake_ended), cost::LANES_KEPT + (places * cost::LANE_KEPT)]
+      }.each do |piece, (cycles, term)|
+        refute_empty cycles, "#{places} lanes: #{piece} timed"
+        assert_operator cycles.max, :<=, term, "#{places} lanes: #{piece}, in cycles, against its terms"
+      end
+    end
+  end
+
+  # The key-on's sum and the wake's are never sooner than bsnes keys the latest note and ends the
+  # wake, for songs of one, two and four recorded parts beside a square at their dearest; and a game
+  # the bound admits keys every note within the budget.
+  def test_the_sums_are_never_sooner_than_bsnes_for_recorded_parts
+    sample = SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f
+    [1, 2, 4].each do |places|
+      { "walking" => [lanes_walking_game(places), 680], "switching" => [lanes_switching_game(places), 140] }.each do |shape, (game, frames)|
+        cost = SNES::EffectWakeCost.from_program(game.program(console: :snes))
+        wakes = lane_wakes(game, frames: frames)
+        latest = wakes.filter_map { |wake| wake[:keys].max }.max
+        ended = wakes.filter_map { |wake| wake[:marks].find { |phase, _| phase == :wake_ended }&.last }.max / sample
+        named = "#{shape}, #{places} lanes"
+        assert_operator latest, :<=, cost.key_on / sample, "#{named}: the latest key-on, in samples"
+        assert_operator ended, :<=, cost.wake / sample, "#{named}: the wake's end, in samples"
+        assert_operator latest, :<=, KEY_ON_SAMPLES, "#{named}: admitted, so within the budget" if cost.fits?
+      end
+    end
+  end
+
   private
+
+  # A square of 230 pitches, a note a frame, so every lane's row is past CompactSongs::ROW_LIMIT; and
+  # +lanes+ lanes each a note of 300 frames of a recording that runs out in a few, on one pitch, so at
+  # each way back every place is free and every lane looks through the places, the last finding the
+  # last; and each place runs out on the same frame.
+  def lanes_walking_game(lanes)
+    VBlank.game("LANES WALKING", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :short, pcm: [40, -40] * 200, rate: 8000, note: :C4
+      song :walk do
+        tempo 900 # a sixteenth a frame
+        voice(:run) do
+          230.times { |i| note 300 + i, :sixteenth }
+          70.times { rest :sixteenth }
+        end
+        lanes.times { |lane| voice(:"lane#{lane}", plays: :short) { note :C4, :sixteenth } }
+      end
+      game_loop { play_song :walk }
+    end
+  end
+
+  # Lanes holding a looping organ, switched every twenty passes between a song of the 230-pitch
+  # square, its lanes' rows past CompactSongs::ROW_LIMIT and a long wait after each, and a song of the
+  # lanes alone: each switch lets every place go, each held.
+  def lanes_switching_game(lanes)
+    VBlank.game("LANES SWITCHING", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+      song :a do
+        tempo 900
+        voice(:run) do
+          230.times { |i| note 300 + i, :sixteenth }
+          70.times { rest :sixteenth }
+        end
+        lanes.times { |lane| voice(:"a#{lane}", plays: :organ) { note :C4, :sixteenth } }
+      end
+      song :b do
+        tempo 450
+        lanes.times { |lane| voice(:"b#{lane}", plays: :organ) { note :E4, :whole } }
+      end
+      n = 0
+      game_loop do
+        n += 1
+        n = 0 if n == 40
+        if n < 20
+          play_song :a
+        else
+          play_song :b
+        end
+      end
+    end
+  end
+
+  # Each wake of +game+ over +frames+ frames, built with the phase marks and played whatever the
+  # bound says: its phases' marks in order, each [its name, its cycles from its blank's first word],
+  # under :marks, and its key-ons' samples from that word under :keys.
+  def lane_wakes(game, frames:)
+    phases = SNES::Runtime::SoundProgram::PHASES.invert
+    rom = SNES::Runtime::SoundProgram.marking_phases do
+      SNES::EffectWakeCost.passing_over { game.build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false, from_cache: false) }
+    end
+    VBlank::Playthroughs::Probe.open(rom) do |probe|
+      probe.watch_sound
+      writes = Array.new(frames) { probe.step.sound_writes }.drop(SETTLED_FRAMES).flatten
+      blanks = writes.select { |write| write.chip == :port && write.address == PORT_ZERO }
+                     .chunk_while { |before, after| after.sample - before.sample < FRAME_SAMPLES / 2 }.map { |words| words.first.sample }
+      of_blank = ->(write) { blanks.select { |blank| blank <= write.sample }.max }
+      keys = writes.select { |write| write.chip == :dsp && write.address == KEY_ON && write.value.positive? && write.sample >= blanks.first }
+                   .group_by(&of_blank)
+      writes.select { |write| write.chip == :dsp && write.address == PHASE_MARK && write.sample >= blanks.first && write.sample < blanks.last }
+            .group_by(&of_blank)
+            .map do |blank, marks|
+              { marks: marks.map { |mark| [phases.fetch(mark.value), (mark.sample - blank) * SNES::EffectWakeCost::CYCLES_A_SAMPLE] },
+                keys: keys.fetch(blank, []).map { |write| write.sample - blank } }
+            end
+    end
+  end
+
+  # Each span of +wakes+ from a mark of +from+ to the next mark, where that is +to+, in cycles, the
+  # mark's own taken off.
+  def lane_spans(wakes, from, to)
+    wakes.flat_map do |wake|
+      wake[:marks].each_cons(2).filter_map { |(phase, at), (after, later)| (later - at - MARK_CYCLES).round if phase == from && after == to }
+    end
+  end
+
+  # Each lane's frame in +wakes+, in cycles, every mark inside taken off: from its entry in the walk
+  # order (SoundProgram::PHASES walk_entry, then lane_walking) to the next entry or the walk's end,
+  # and to its note's key-on where it keys one (nil where not).
+  def lane_entries(wakes)
+    wakes.flat_map do |wake|
+      marks = wake[:marks]
+      marks.each_index.filter_map do |at|
+        next unless marks[at].first == :walk_entry && marks[at + 1]&.first == :lane_walking
+
+        after = (at + 1...marks.size).find { |later| %i[walk_entry walked].include?(marks[later].first) } or next
+        start = marks[at].last
+        stop = marks[after].last
+        key = wake[:keys].map { |sample| sample * SNES::EffectWakeCost::CYCLES_A_SAMPLE }.find { |cycles| cycles > start && cycles < stop }
+        [(stop - start - (MARK_CYCLES * (after - at))).round, key && (key - start - (2 * MARK_CYCLES)).round]
+      end
+    end
+  end
 
   # The shapes the key-on's sum is dearest for, each [a maker of +count+ effects, whether the song
   # has a second square, how often they are asked in passes]: each effect its own group's, one
