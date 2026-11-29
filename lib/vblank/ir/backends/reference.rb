@@ -135,6 +135,11 @@ module VBlank
         # (PS1::CheckedRun), which holds its voices' loudness to these after every pass.
         def loudness_by_voice = @mixer.loudness_by_voice
 
+        # Every voice of the mix, as it is now — see {Mixer#places}. Asked by the checked run of a
+        # console that plays each recording on a voice of its own sound chip (SNES::CheckedRun), which
+        # holds the voice's registers to these.
+        def recording_places = @mixer.places
+
         # The sprites this run is drawing, each knowing which one the game declared it for.
         #
         # One Hash per sprite on screen as the last frame left it — +:name+, +:x+, +:y+ and

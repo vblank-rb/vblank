@@ -79,8 +79,15 @@ module VBlank
           #
           # +full_data+ is the recording at sixteen bits, in a program a computer's build mixes at
           # sixteen (IR::Mixing.full_depth?), and nil in any other.
+          #
+          # +chip_envelope+ is the note's shape as one console's sound chip keeps it (an
+          # Audio::SNESEnvelope, nil for one with none), and +fade_out+ the seconds its song or effect
+          # fades its notes out by (Audio::Score's +note_fade_out+, nil for none). The mix reads
+          # neither, as +envelope+ is the shape it plays: they are kept for a checked run of the console
+          # whose chip is told them (SNES::CheckedRun, by #places).
           Voice = Struct.new(:name, :owner, :rank, :volume, :ticket, :envelope, :level, :phase,
                              :data, :full_data, :position, :fraction, :step, :back, :loudness, :gain, :ramp,
+                             :chip_envelope, :fade_out,
                              keyword_init: true)
 
           # Which part of a note a voice is in. Named where the rule that moves it is
@@ -119,6 +126,7 @@ module VBlank
             @slots = Array.new(Audio::Sound::MIXER_VOICES) # until the clock sets the console's own (#start_clock)
             @samples = {}   # name -> Assets::Sample
             @data = {}      # name -> the recording, as signed samples
+            @chip_envelopes = {} # name -> the sound chip's own envelope bytes it was declared with, nil for none
             @tickets = 0    # how many sounds the game has started, for the next ticket
             @peak = 0
             @places_by_entry = {} # log index -> the place that entry starts a recording on
@@ -156,6 +164,7 @@ module VBlank
           def declare(node)
             @samples[node.name] = Assets::Sample.of(node)
             @data[node.name] = node.bytes.unpack("c*")
+            @chip_envelopes[node.name] = node.chip_envelope
             @full_data[node.name] = IR::Mixing.full_depth_samples(node) if node.full_samples
           end
 
@@ -347,8 +356,9 @@ module VBlank
           # HOLDS, and then a note reads round its hold point for as long as it lasts. +loudness+
           # is out of 512. +envelope+ is the shape this note was asked for — the note's own, or its
           # part's. A note that asks for none takes whatever the recording itself was declared
-          # with.
-          def start_music_note(owner:, rank:, name:, frequency:, loudness:, envelope:, cuts: false)
+          # with. +chip_envelope+ and +fade_out+ go with the note (Voice): the chip's bytes +envelope+ was
+          # given as, where it was, and the recording's own with the recording's own shape.
+          def start_music_note(owner:, rank:, name:, frequency:, loudness:, envelope:, cuts: false, chip_envelope: nil, fade_out: nil)
             info = @samples[name] ||
                    raise(ProgramError, "a part plays #{name.inspect}, which is not declared")
             own = cuts ? owned_slot(owner) : sounding_slot(owner)
@@ -357,7 +367,8 @@ module VBlank
             # Must: the player logs the note straight after this call, with nothing logged between, so the
             # note's entry is the next one. A log entry made between the two would put this place on it.
             @places_by_entry[@log.size] = slot
-            @slots[slot] = Voice.new(name: name, owner: owner, rank: rank,
+            @slots[slot] = Voice.new(name: name, owner: owner, rank: rank, fade_out: fade_out,
+                                     chip_envelope: envelope ? chip_envelope : @chip_envelopes[name],
                                      **recording_fields(name, frequency, info.loop_length, loudness,
                                                         envelope || info.envelope))
           end
@@ -513,6 +524,10 @@ module VBlank
           # or note asked for, as the music volume has moved it since (#rescale_music). Its shape's level
           # (#level_of) scales it further, frame by frame.
           def loudness_by_voice = @slots.compact.map(&:loudness)
+
+          # Every voice of the mix, in order, as it is now: a copy of the Voice sounding on it, or nil for
+          # a free one.
+          def places = @slots.map { |voice| voice&.dup }
 
           # Note how much polyphony is in use. Called wherever a voice is taken, by the game or
           # by a song, so the peak is the true one.

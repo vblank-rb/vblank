@@ -33,6 +33,7 @@ module VBlank
             difference ||= unfinished_wakes_difference
             difference ||= late_marks_difference
             difference ||= dropped_writes_difference
+            difference ||= recorded_voices_difference
             difference ||= dsp_difference(strikes: !IR::Tunes.effect_clock_step(program, program.described_console).nil?)
             difference || (self.class.save_difference(before, @save) if SaveLayout.named_by?(program))
           end
@@ -93,6 +94,76 @@ module VBlank
             end
             nil
           end
+
+          def start_run(program)
+            super
+            @interpreter_places = {}
+          end
+
+          # Every voice of the interpreter's mix at a moment, by the moment's frame, for a game whose
+          # recordings the sound program plays (#recorded_voices_difference).
+          def moment_of(interpreter, frame, width, height)
+            @interpreter_places[frame] ||= interpreter.recording_places
+            super
+          end
+
+          # A game on the sound program plays each recorded note on the voice of its place
+          # (Runtime::SoundProgram, "Recorded parts"), which the sound log does not name. So each such
+          # voice's registers as the program left them are held to the interpreter's voice in that place,
+          # after every pass whose wake's registers were read (HeadlessRun#dsp_registers_after_pass): a
+          # note told the wrong volume, pitch, envelope bytes or fade agrees in the log and in what
+          # sounds.
+          def recorded_voices_difference
+            return unless sound_program? && compact_songs_played.lanes?
+
+            voices = compact_songs_played.recording_voices
+            @interpreter_places.each do |frame, places|
+              registers = dsp_registers_after_pass(frame) or next
+              places.zip(voices).each do |note, voice|
+                next unless note && voice
+
+                wrong = recorded_voice_registers(note).filter_map do |register, expected|
+                  got = registers.getbyte((voice << 4) | register)
+                  format("$%<register>02X holds $%<got>02X, not $%<expected>02X", register: (voice << 4) | register, got: got, expected: expected) if got != expected
+                end
+                wrong = [*wrong, key_off_difference(registers, note, voice)].compact
+                next if wrong.empty?
+
+                return "the wake ending pass #{frame}: #{note.name.inspect} on voice #{voice}: #{wrong.join(', ')}"
+              end
+            end
+            nil
+          end
+
+          # What the voice playing +note+ (a Reference::Mixer::Voice) must hold, by its register's place in
+          # the voice: its loudness on both sides, at its shape's level where the chip does not shape it;
+          # its pitch; and the chip's own envelope bytes where it was given them, as written, or its
+          # fade's once it has ended, or full out for a note with none. ADSR2 is heard only with ADSR on.
+          def recorded_voice_registers(note)
+            dsp = DSPWrites
+            loudness = (note.loudness * dsp::VOICE_VOLUME_LOUDEST / IR::Tunes::MIX_FULL.to_f).round
+            chip = note.chip_envelope
+            full = VBlank::Audio::Envelope::FULL
+            volume = chip || note.level == full ? loudness : (loudness * note.level) >> 8
+            pitch = [note.step / Lowering::Sound::RECORDING_STEP_TO_PITCH, 1].max
+            envelope = if chip.nil? then { dsp::ADSR1 => dsp::ADSR_OFF, dsp::GAIN => dsp::FIXED_TOP }
+                       elsif note_ended?(note) && note.fade_out
+                         { dsp::ADSR1 => dsp::ADSR_OFF, dsp::ADSR2 => chip.adsr2, dsp::GAIN => Runtime::Recordings.fade_gain(note.fade_out) }
+                       else { dsp::ADSR1 => chip.adsr1, dsp::ADSR2 => chip.adsr2, dsp::GAIN => chip.gain }
+                       end
+            { dsp::VOLUME_LEFT => volume, dsp::VOLUME_RIGHT => volume, dsp::PITCH_LOW => pitch & 0xFF, dsp::PITCH_HIGH => pitch >> 8, **envelope }
+          end
+
+          # The voice playing +note+ is keyed off only once the note has ended, where the chip's own
+          # release takes it down: nil where its bit of KOFF is so, or what differs.
+          def key_off_difference(registers, note, voice)
+            off = registers.getbyte(DSPWrites::KEY_OFF)[voice] == 1
+            expected = !note.chip_envelope.nil? && note_ended?(note) && note.fade_out.nil?
+            "its key-off bit is #{off ? 'set' : 'clear'}" if off != expected
+          end
+
+          # Whether +note+ has ended and is falling away.
+          def note_ended?(note) = !note.envelope.nil? && [Reference::Mixer::FALLING, Reference::Mixer::DONE].include?(note.phase)
 
           # A run built to sleep at the end of every pass finds the sound program done with every wake
           # marked, so its DSP registers are held to the log at each pass. A pass that found it part way
