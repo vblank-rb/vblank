@@ -951,6 +951,28 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_operator ended, :<=, cost.wake / sample, "the wake's end, in samples"
   end
 
+  # The key-on's sum and the wake's are never sooner than bsnes for songs of one and two recorded
+  # parts at their dearest (#lanes_walking_game) beside sound effects asked on every pass, so each is
+  # cut off and started again at every wake: one of four parts ranked over the tune, walked before
+  # its frame, and one of a note at the tune's rank, walked after it; and a game the bound admits
+  # keys every note within the budget.
+  def test_the_sums_are_never_sooner_than_bsnes_for_recorded_parts_beside_effects
+    sample = SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f
+    over = Score.new(tempo: 150, priority: 10, parts: EVERY_VOICE.map { |plays| Score::Part.new(plays: plays, notes: [Score::Note.new(at: 0, key: :E5)]) })
+    under = one(:G5)
+    [1, 2].each do |places|
+      game = lanes_walking_game(places, effects: { over: over, under: under })
+      cost = SNES::EffectWakeCost.from_program(game.program(console: :snes))
+      wakes = lane_wakes(game, frames: 680)
+      latest = wakes.filter_map { |wake| wake[:keys].max }.max
+      ended = wakes.filter_map { |wake| wake[:marks].find { |phase, _| phase == :wake_ended }&.last }.max / sample
+
+      assert_operator latest, :<=, cost.key_on / sample, "#{places} lanes: the latest key-on, in samples"
+      assert_operator ended, :<=, cost.wake / sample, "#{places} lanes: the wake's end, in samples"
+      assert_operator latest, :<=, KEY_ON_SAMPLES, "#{places} lanes: admitted, so within the budget" if cost.fits?
+    end
+  end
+
   private
 
   # Two squares, the wave and the noise, each a note of 300 frames on a row past
@@ -980,10 +1002,12 @@ class TestSNESSoundProgramCost < Minitest::Test
   # A square of 230 pitches, a note a frame, so every lane's row is past CompactSongs::ROW_LIMIT; and
   # +lanes+ lanes each a note of 300 frames of a recording that runs out in a few, on one pitch, so at
   # each way back every place is free and every lane looks through the places, the last finding the
-  # last; and each place runs out on the same frame.
-  def lanes_walking_game(lanes)
+  # last; and each place runs out on the same frame. With +effects+ (a Score each, by name), each is
+  # asked on every pass.
+  def lanes_walking_game(lanes, effects: nil)
     VBlank.game("LANES WALKING", consoles: %i[gba snes]) do
       enable_sound
+      sfx = sound_effects :sfx, effects if effects
       instrument :short, pcm: [40, -40] * 200, rate: 8000, note: :C4
       song :walk do
         tempo 900 # a sixteenth a frame
@@ -993,7 +1017,10 @@ class TestSNESSoundProgramCost < Minitest::Test
         end
         lanes.times { |lane| voice(:"lane#{lane}", plays: :short) { note :C4, :sixteenth } }
       end
-      game_loop { play_song :walk }
+      game_loop do
+        play_song :walk
+        effects&.each_key { |name| sfx.play name }
+      end
     end
   end
 

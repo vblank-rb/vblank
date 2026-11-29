@@ -147,9 +147,10 @@ module VBlank
           #
           # A song's recorded part (SoundProgram, "Recorded parts") keys its note in the song's frame,
           # in the walk, so its key-on waits on the switch's log entries and on the song's frame up to
-          # it: the places counted off, and every part before it. The key-on's sum takes that as a part
-          # of its own after the voices written, with the switch's log entries, each part at the dearer
-          # of a part's frame and a lane's. The wake's sum counts the same in the walk, the places let
+          # it: the effects that outrank the song, walked first, the places counted off, and every part
+          # before it. The key-on's sum takes that as a part of its own after the voices written, with
+          # the switch's log entries, those effects at their walk's dearest, and each part at the
+          # dearer of a part's frame and a lane's. The wake's sum counts the same in the walk, the places let
           # go of and each lane's opening copied at a switch, and the places kept for a reader at its
           # end. A lane's frame is at its dearest a note after its way back and its volume, on a row
           # past CompactSongs::ROW_LIMIT, with a long wait after it, finding the last place free.
@@ -242,21 +243,36 @@ module VBlank
                          else
                            SONG + (song_parts * song_part)
                          end
-            if places.positive?
-              # The latest lane's key-on, at a wake that switches songs (its log entries first, each
-              # lane at its opening) or at any other (no switch, each lane at its dearest).
-              switched = voices_keyed + SWITCH_LOGGED + lanes_key_on_cycles(tunes, song_part, places, LANE_OPENING, LANE_OPENING_KEYED)
-              walked = voices_keyed - @key_on_parts[2] + lanes_key_on_cycles(tunes, song_part, places, LANE_PART, LANE_KEYED)
-              @key_on_parts << [switched, walked].max - voices_keyed
-            end
             # The words of asks of no group decided at the mark, which the walk's sum takes up where
             # it counts their starts ("The asks and the walk together").
             free_decides = free_word_decide_cycles(numbered, effect_songs)
+            if places.positive?
+              # The latest lane's key-on, at a wake that switches songs (its log entries first, each
+              # lane at its opening) or at any other (no switch, each lane at its dearest), after the
+              # effects walked before the song's frame.
+              ahead = effects_ahead_cycles(plan, effect_songs, tune_places, free_decides, steps, each_heard)
+              switched = voices_keyed + SWITCH_LOGGED + ahead + lanes_key_on_cycles(tunes, song_part, places, LANE_OPENING, LANE_OPENING_KEYED)
+              walked = voices_keyed - @key_on_parts[2] + ahead + lanes_key_on_cycles(tunes, song_part, places, LANE_PART, LANE_KEYED)
+              @key_on_parts << [switched, walked].max - voices_keyed
+            end
             walk = walk_cycles(plan.effects.zip(effect_songs), effect_voices, free_decides, steps: steps) + song_frame + (heard * each_heard)
             stepped = (steps ? STEPS : 0) + (slides ? SLIDE_STEP : 0) + (swelling.positive? ? SWELL_STEP + (swelling * SWELL_STEP_VOICE) : 0)
             read_ahead = READ_AHEAD + (song_parts * READ_AHEAD_PART) + (fades || alone ? square_parts(tunes) * READ_AHEAD_FADE : 0)
             read_ahead += LANES_KEPT + (places * LANE_KEPT) if places.positive?
             @wake_parts = [voices_keyed - free_decides.values.sum, song_parts.zero? ? 0 : SWITCH_LOGGED, walk, stepped, read_ahead]
+          end
+
+          # The walk of the effects that outrank a song's frame, so are walked before it (SoundProgram's
+          # emit_ranked_walk), at their dearest: those ranked above the lowest of the tunes' ranks
+          # (+tune_places+), the first in rank order, each note or rest they hear at +each_heard+ more.
+          def effects_ahead_cycles(plan, effect_songs, tune_places, free_decides, steps, each_heard)
+            lowest = tune_places.min or return 0
+            ahead = plan.effects.zip(effect_songs).take_while { |effect, _| effect.place > lowest }
+            return 0 if ahead.empty?
+
+            songs = ahead.map(&:last)
+            voices = voices_played(songs)
+            walk_cycles(ahead, voices, free_decides, steps: steps) + ((voices + resting(songs).size) * each_heard)
           end
 
           # What a switch to a song adds in a game with recorded parts (### Recorded parts): every one

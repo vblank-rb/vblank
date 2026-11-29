@@ -64,8 +64,8 @@ module VBlank
             # (EffectPlan#fits?). Not on a board with a Super FX (+chip+), whose copy of the blank's
             # interrupt in work RAM sends no mark.
             #
-            # And songs' recorded parts (#plain_recorded_part?), in a game with no sound effects and no
-            # music volume, whose recordings are played by its songs alone: a song's recorded parts,
+            # And songs' recorded parts (#plain_recorded_part?), in a game with no music volume, whose
+            # recordings are played by its songs alone, its sound effects playing none: a song's recorded parts,
             # at most one for each voice recordings play on (SNES::Music.recording_voices), each take
             # a voice by the interpreter's rule (CompactSongs, "Recorded parts").
             def self.sound_program?(program, chip: false)
@@ -90,14 +90,17 @@ module VBlank
             end
 
             # Whether +program+'s recorded parts are ones the sound program plays (#sound_program?): none,
-            # or each a #plain_recorded_part? in a game with no sound effects and no music volume, at
-            # most as many in a song as there are voices recordings play on.
+            # or each a #plain_recorded_part? of a song in a game with no music volume, whose sound
+            # effects have none, at most as many in a song as there are voices recordings play on.
             def self.recorded_parts_played?(program)
+              effects = IR::Tunes.effects(program)
               songs = IR::Tunes.declared_songs(program)
               lanes = songs.map { |song| IR::Tunes.recorded_parts(song) }.max || 0
               return true if lanes.zero?
               return false if lanes > SNES::Music.recording_voices(program).size
-              return false if SNES::Music.follows_level?(program) || !IR::Tunes.effects(program).empty?
+              return false if SNES::Music.follows_level?(program)
+              # Sound effects play on the voices the songs' plain parts play on, never a recording's.
+              return false if songs.any? { |song| effects.include?(song.name) && IR::Tunes.recorded_parts(song).positive? }
 
               recordings = program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
               songs.all? do |song|
