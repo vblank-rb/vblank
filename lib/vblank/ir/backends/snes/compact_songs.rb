@@ -244,6 +244,10 @@ module VBlank
           # very long one, +walk+ is its recording's length and how far it reads a frame, in 65536ths of
           # a sample, and the program walks it.
           RecordedEnvelope = Data.define(:shape, :chip, :fade, :walk) do
+            # Whether the program can play the note as it is: one it does not walk, or one whose recording
+            # is no longer than LONGEST_WALKED.
+            def walkable? = walk.nil? || walk.first <= LONGEST_WALKED
+
             # +part+'s note +event+ of +recording+ (an Assets::Sample, whose node is +declared+) in a
             # song or effect that fades its notes out by +fade_out+ seconds, or nil where it sounds
             # flat out with no bytes of the chip's own (Lowering::Sound#recorded_note_row), and is not
@@ -286,6 +290,10 @@ module VBlank
               end
             end.uniq
           end
+
+          # The longest recording the program walks (RecordedEnvelope), in samples: what a note has left is
+          # kept in four bytes, in 65536ths of a sample, which a longer one's length would not fit.
+          LONGEST_WALKED = 0xFFFF
 
           # The frames of a recorded note that is walked (RecordedEnvelope), in place of a count.
           WALKED = 0xFFFE

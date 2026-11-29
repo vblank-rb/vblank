@@ -293,6 +293,34 @@ class TestSNESRecordedSongs < Minitest::Test
     end
   end
 
+  # A note that glides on a recording too long to count its samples in the program's four bytes is the
+  # console player's; the longest the program counts is walked to its end there, as the interpreter's.
+  def test_a_gliding_note_on_a_recording_past_the_programs_count_keeps_the_console_player
+    longest = SNES::CompactSongs::LONGEST_WALKED
+    { longest => true, longest + 1 => false, 70_000 => false }.each do |length, on_program|
+      program = long_gliding_game(length).program(console: :snes)
+      run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 150) }
+
+      assert_equal on_program, run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "#{length} samples"
+      sounding = run.moments.map { |moment| moment.sounding.size }
+      assert_equal 1, sounding[100], "the note sounding still"
+      assert_equal 0, sounding.last, "and run out"
+    end
+  end
+
+  # A song of one note, gliding up soon after it starts, on a recording of +length+ samples.
+  private def long_gliding_game(length)
+    score = VBlank::Audio::Score
+    notes = [score::Note.new(at: 0, key: :C4, length: 10), score::Note.new(at: 10, key: :C5, length: 500, glides: true)]
+    tune = score.new(tempo: 150, length: 600, parts: [score::Part.new(plays: :long, notes: notes)])
+    VBlank.game("LONG", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :long, pcm: Array.new(length) { |i| (i / 8).even? ? 20 : -20 }, rate: 16_000, note: :C4
+      songs(:tune, { long: tune })
+      game_loop { play_song :"tune.long" }
+    end
+  end
+
   # Songs and an effect whose notes glide (#test_gliding_recorded_notes_agree_with_the_interpreter).
   private def gliding_game(shapes)
     score = VBlank::Audio::Score
