@@ -430,6 +430,7 @@ module VBlank
         if receiver.is_a?(Symbol) && arguments.first.is_a?(Kinds::State) && STATE_COMPARES.include?(name)
           return state_call(node, arguments.first, name, [receiver])
         end
+        return flag_compare(receiver, name, arguments.first) if flag_compare?(receiver, name, arguments)
 
         if [receiver, *arguments].any? { |given| played?(given) } || Arithmetic.rounds_toward_zero?(@settings, name)
           opened = arguments.map { |given| given.is_a?(PlayedRange) ? settled_range(given, node) : given }
@@ -450,6 +451,19 @@ module VBlank
         return no_method_stop(node, name) if receiver.nil? && !nil.respond_to?(name)
 
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
+      end
+
+      # Is +name+ `true == flag` or its relatives: true or false compared with a flag the game works
+      # out, which holds true or false and nothing else?
+      def flag_compare?(receiver, name, arguments)
+        [true, false].include?(receiver) && %i[== !=].include?(name) && arguments.size == 1 && Kinds.of(arguments.first) == :flag &&
+          played?(arguments.first)
+      end
+
+      def flag_compare(receiver, name, flag)
+        test = truth(flag)
+        same = receiver ? test : !test
+        name == :!= ? !same : same
       end
 
       # A pure core method on known inputs, run while building. Where Ruby raises (`7 / 0`), the
