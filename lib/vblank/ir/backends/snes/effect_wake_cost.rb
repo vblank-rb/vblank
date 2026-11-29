@@ -167,6 +167,7 @@ module VBlank
           LANE_OPENING_KEYED = 490   # ...or at a switch
           RELEASE_PLACES = 33        # A song switched to: the places let go of, begun and ended
           RELEASE_PLACE = 41         # ...each place, held, let go of and keyed off
+          RELEASE_PLACE_SHARED = 9   # ...and where effects have recorded parts, whose it is looked at
           OPEN_LANES = 23            # ...and the song's lanes copied in and its walk order found
           OPEN_LANE = 68             # ...each lane's opening, six bytes
           KEEP_RECORDINGS = 26       # The places' recordings kept for a reader at the wake's end
@@ -294,6 +295,7 @@ module VBlank
             @key_on_parts[-1] += KEY_WRITE_DRUM_SWELL if drums_swell
             @lanes = tunes.map { |song| IR::Tunes.recorded_parts(song) }.max || 0
             lane_effects = plan.effects.zip(effect_songs).select { |_, song| IR::Tunes.recorded_parts(song).positive? }
+            @effects_recorded = !lane_effects.empty?
             every_lane = @lanes + lane_effects.sum { |_, song| IR::Tunes.recorded_parts(song) }
             @places = CompactSongs.places_for(every_lane, shaped: shaped)
             @contended = every_lane > @places || shaped
@@ -328,7 +330,8 @@ module VBlank
           # What a switch to a song adds in a game whose songs have recorded parts (### Recorded parts):
           # every place let go of, and as many lanes copied in as the most a song has.
           def lane_switch_cycles
-            RELEASE_PLACES + OPEN_LANES + (@places * (RELEASE_PLACE + (@shaped ? RELEASE_PLACE_SHAPED : 0))) + (@lanes * OPEN_LANE)
+            place = RELEASE_PLACE + (@shaped ? RELEASE_PLACE_SHAPED : 0) + (@effects_recorded ? RELEASE_PLACE_SHARED : 0)
+            RELEASE_PLACES + OPEN_LANES + (@places * place) + (@lanes * OPEN_LANE)
           end
 
           # The song's frame in the walk of a game whose songs have recorded parts (### Recorded parts),

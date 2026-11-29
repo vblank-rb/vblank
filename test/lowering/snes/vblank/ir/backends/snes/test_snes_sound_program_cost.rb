@@ -1135,6 +1135,20 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_term_under least_turn_after_key_on(effect_lanes_game({ m: organs(1, length: 3) }, { m: [35, 60] })), cost::LANE_EVENT_LOGGED, "a turn after its key-on"
   end
 
+  # What sound effects with recorded parts add to a switch letting the song's places go: whose each place
+  # is looked at. Eight lanes hold the eight places, beside an effect that plays a recording and beside
+  # none, and the sum counts the look at each.
+  def test_the_places_let_go_of_beside_effects_come_within_their_terms
+    cost = SNES::EffectWakeCost
+    released, switches = [{}, { m: organs(1, length: 3) }].map do |effects|
+      game = eight_lanes_switching_game(effects)
+      [lane_spans(lane_wakes(game, frames: 200), :lanes_releasing, :lanes_released).max, cost.from_program(game.program(console: :snes)).lane_switch_cycles]
+    end.transpose
+    assert_term released.last - released.first, 8 * cost::RELEASE_PLACE_SHARED, "whose each place is"
+    assert_equal 8 * cost::RELEASE_PLACE_SHARED, switches.last - switches.first, "the sum's look at each place"
+    assert_operator released.last, :<=, cost::RELEASE_PLACES + (8 * (cost::RELEASE_PLACE + cost::RELEASE_PLACE_SHARED)), "every place let go of"
+  end
+
   # What an effect whose parts cut their own notes adds to its recorded notes with a shape, where every
   # place holds another's: a look for one of its part's among them all, falling away or not, which
   # finds none. Its terms are what it costs.
@@ -1435,6 +1449,31 @@ class TestSNESSoundProgramCost < Minitest::Test
       game_loop do
         play_song :"tune.walk"
         sfx.play :m
+      end
+    end
+  end
+
+  # Two songs of eight held organs, switched every forty passes, beside +effects+ (a Score each, by name).
+  def eight_lanes_switching_game(effects)
+    VBlank.game("EIGHT LANES", consoles: %i[gba snes]) do
+      enable_sound
+      sound_effects :sfx, effects unless effects.empty?
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+      %i[a b].each do |name|
+        song name do
+          tempo 450
+          8.times { |lane| voice(:"v#{lane}", plays: :organ) { note :C4, :whole } }
+        end
+      end
+      n = 0
+      game_loop do
+        n += 1
+        n = 0 if n == 80
+        if n < 40
+          play_song :a
+        else
+          play_song :b
+        end
       end
     end
   end
