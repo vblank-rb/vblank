@@ -164,7 +164,18 @@ end
 # Deliberately only the two that nearly every file wants. Narrower helpers stay
 # opt-in — a file that needs `Differential` or `CostArith` includes it — so those
 # names appear only where they are used and cannot collide across the suite.
+# Each test starts with no game on its thread: a builder an earlier test made by hand (`Builder.new`)
+# stays the thread's game after that test, and a worker plays many tests on one thread, so a part
+# the next test makes would be taken for one of that game's.
+module NoStandingBuilder
+  def before_setup
+    VBlank::Builder::Session.end_standing
+    super
+  end
+end
+
 class Minitest::Test # rubocop:disable Style/ClassAndModuleChildren
+  include NoStandingBuilder
   include SharedConstants
   include EmulatorSupport
   include TreeAssertions
