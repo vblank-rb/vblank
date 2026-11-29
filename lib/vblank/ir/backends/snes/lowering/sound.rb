@@ -65,10 +65,9 @@ module VBlank
             # interrupt in work RAM sends no mark.
             #
             # And recorded parts (#plain_recorded_part?) of songs and sound effects, in a game with no
-            # music volume whose recordings nothing else plays: at most one in a song or an effect for
-            # each voice recordings play on (SNES::Music.recording_voices), each taking a voice by the
-            # interpreter's rule (CompactSongs, "Recorded parts"), by rank where more sound at once than
-            # its mixer has places.
+            # music volume whose recordings nothing else plays, each taking a voice by the interpreter's
+            # rule (CompactSongs, "Recorded parts"), by rank where more sound at once than its mixer has
+            # places.
             def self.sound_program?(program, chip: false)
               return false if chip
 
@@ -92,12 +91,12 @@ module VBlank
 
             # Whether +program+'s recorded parts are ones the sound program plays (#sound_program?): none,
             # or each a #plain_recorded_part? of a song or a sound effect in a game with no music
-            # volume, at most as many in one as there are voices recordings play on.
+            # volume. One past the voices recordings play on is held in a place and heard by nobody
+            # (Runtime::SoundProgram, "Recorded parts").
             def self.recorded_parts_played?(program)
               songs = IR::Tunes.declared_songs(program)
               lanes = songs.map { |song| IR::Tunes.recorded_parts(song) }.max || 0
               return true if lanes.zero?
-              return false if lanes > SNES::Music.recording_voices(program).size
               return false if SNES::Music.follows_level?(program)
 
               recordings = program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
