@@ -1112,6 +1112,29 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_term timed[:chip][:stepped] - timed[:neither][:stepped], 8 * cost::STEP_PLACE_CHIP, "the chip's own looked for"
   end
 
+  # A tune ranked over an effect with a recorded part, each note of both at every wake: the tune's lanes
+  # play whole before the effect's event, whose key-on is the wake's last, so the lanes' frame's sum
+  # holds it. And an effect's turn goes on after its last event's key-on no less than its term.
+  def test_an_effects_key_on_after_the_tunes_lanes_comes_within_the_sum
+    cost = SNES::EffectWakeCost
+    [1, 2].each do |lanes|
+      game = tune_over_an_effect_game(lanes)
+      frames = lane_wakes(game, frames: 680).filter_map do |wake|
+        marks = wake[:marks]
+        written = marks.index { |phase, _| phase == :voices_written }
+        last = wake[:keys].max&.*(cost::CYCLES_A_SAMPLE)
+        # The effect's turn marked as the song's lanes wait on it, and again after them.
+        next unless written && last && marks.count { |phase, at| phase == :lane_effect && at < last } == 2 && marks.any? { |phase, _| phase == :lane_walking }
+
+        last - marks[written].last - (MARK_CYCLES * (1 + marks.count { |_, at| at > marks[written].last && at < last }))
+      end
+      refute_empty frames, "#{lanes} lanes: the effect's note is the last, after every lane"
+      sums = cost.from_program(game.program(console: :snes))
+      assert_operator frames.max, :<=, sums.lanes_to_key_on.fetch(:walking), "#{lanes} lanes: the last key-on from the voices written"
+    end
+    assert_term_under least_turn_after_key_on(effect_lanes_game({ m: organs(1, length: 3) }, { m: [35, 60] })), cost::LANE_EVENT_LOGGED, "a turn after its key-on"
+  end
+
   # What an effect whose parts cut their own notes adds to its recorded notes with a shape, where every
   # place holds another's: a look for one of its part's among them all, falling away or not, which
   # finds none. Its terms are what it costs.
@@ -1375,6 +1398,45 @@ class TestSNESSoundProgramCost < Minitest::Test
   def assert_term(cycles, term, named)
     assert_operator cycles, :<=, term, "#{named}, in cycles, against its terms"
     assert_operator cycles, :>, term * 9 / 10, "#{named}: its terms are no more than it costs"
+  end
+
+  # +cycles+ spent in bsnes are at least +term+, which a sum takes off, and the term is no less than nine
+  # tenths of them.
+  def assert_term_under(cycles, term, named)
+    assert_operator term, :<=, cycles, "#{named}, in cycles, against its term"
+    assert_operator term, :>, cycles * 9 / 10, "#{named}: its term is no less than it costs"
+  end
+
+  # The fewest cycles an effect's turn in the lanes' frame takes after its last event's key-on.
+  def least_turn_after_key_on(game)
+    lane_wakes(game, frames: 130).flat_map do |wake|
+      marks = wake[:marks]
+      keys = wake[:keys].map { |sample| sample * SNES::EffectWakeCost::CYCLES_A_SAMPLE }
+      marks.each_cons(2).filter_map do |(phase, from), (_, to)|
+        keyed = keys.select { |cycles| cycles > from && cycles < to }.max if phase == :lane_effect
+        (to - keyed - MARK_CYCLES).round if keyed
+      end
+    end.min
+  end
+
+  # A song of +lanes+ lanes ranked over an effect of one recorded note, the song's one note long, so each
+  # time round each lane reads its way back, its volume, a row past CompactSongs::ROW_LIMIT and a long
+  # wait; the effect is asked on every pass.
+  def tune_over_an_effect_game(lanes)
+    note = ->(at, hz, length) { Score::Note.new(at: at, hz: hz, length: length) }
+    part = ->(notes) { Score::Part.new(plays: :short, notes: notes) }
+    walk = Score.new(tempo: 150, priority: 9, length: 300, parts: Array.new(lanes) { part.call([note.call(0, 700, 300)]) })
+    fill = Score.new(tempo: 900, parts: [part.call(Array.new(230) { |i| note.call(i * 6, 300 + i, 6) })])
+    VBlank.game("TUNE OVER EFFECT", consoles: %i[gba snes]) do
+      enable_sound
+      sfx = sound_effects :sfx, { m: Score.new(tempo: 150, parts: [part.call([note.call(0, 262, 1)])]) }
+      instrument :short, pcm: [40, -40] * 100, rate: 8000, note: :C4
+      songs(:tune, { walk: walk, fill: fill })
+      game_loop do
+        play_song :"tune.walk"
+        sfx.play :m
+      end
+    end
   end
 
   # A Score of +count+ recorded parts of +plays+, each a held organ's note of +length+ frames at its start, after a
