@@ -40,6 +40,8 @@ module VBlank
         #   [VOLUME][level]  before an event whose volume register level differs from the one before
         #   [PAN][left][right] before an event whose two sides differ from the ones before
         #   [ENVELOPE][ADSR2]  before a noise part's event whose fade differs from the one before
+        #   [GLIDE] or [GLIDE_LOUD] before a recorded part's note that glides (IR::Tunes.glides?), the
+        #                    second where it names a volume of its own
         #
         # A noise part's row is the S-DSP's noise generator where its pitch's high byte has
         # GENERATOR_ROW set: its low byte is then the generator's clock, FLG's low five bits (DSPWrites,
@@ -153,6 +155,8 @@ module VBlank
           STOP = 0xE4
           LONG_ROW = 0xE5
           ENVELOPE = 0xE6
+          GLIDE = 0xE7
+          GLIDE_LOUD = 0xE8
           LONG_WAIT = 0xFF
 
           # The most rows the pitch table holds, a byte of LONG_ROW's past ROW_LIMIT.
@@ -174,7 +178,7 @@ module VBlank
           # moves it on, where it moves (### Slides, below). The row carries what it said of them.
           # A recorded note's +recording+ and +frames+ are its row of the recorded table, and
           # +envelope_kept+ its RecordedEnvelope, nil for a note that sounds flat out (### Recorded
-          # parts, above).
+          # parts, above); and +glide+ is GLIDE or GLIDE_LOUD for one that glides, nil for one struck.
           # What a pitch table row holds, in order (EventSound#row); CompactSongs.row_field reads one.
           ROW_FIELDS = %i[pitch source frequency vibrato wobble duty fade slide steps recording frames envelope_kept].freeze
 
@@ -182,9 +186,9 @@ module VBlank
           def self.row_field(row, name) = row[ROW_FIELDS.index(name)]
 
           EventSound = Data.define(:pitch, :source, :level, :sides, :frequency, :envelope, :vibrato, :wobble, :duty, :fade, :slide,
-                                   :steps, :recording, :frames, :envelope_kept) do
+                                   :steps, :recording, :frames, :envelope_kept, :glide) do
             def initialize(pitch:, source:, level:, sides: nil, frequency: nil, envelope: nil, vibrato: nil, wobble: nil, duty: nil,
-                           fade: nil, slide: nil, steps: nil, recording: nil, frames: nil, envelope_kept: nil) = super
+                           fade: nil, slide: nil, steps: nil, recording: nil, frames: nil, envelope_kept: nil, glide: nil) = super
 
             def row
               said = to_h.values_at(*ROW_FIELDS)
@@ -235,19 +239,37 @@ module VBlank
           # What a recorded note does with its loudness (### Recorded parts): its +shape+ (an
           # Audio::Envelope, nil for one that sounds flat out) and, where the chip shapes it, the
           # three bytes its voice is told (+chip+, an Audio::SNESEnvelope) with the GAIN its end fades
-          # by (+fade+, Runtime::Recordings.fade_gain, nil where it is keyed off).
-          RecordedEnvelope = Data.define(:shape, :chip, :fade) do
+          # by (+fade+, Runtime::Recordings.fade_gain, nil where it is keyed off). Where its end cannot be
+          # counted in frames from its start, as a note that can glide changes its pitch part way, or a
+          # very long one, +walk+ is its recording's length and how far it reads a frame, in 65536ths of
+          # a sample, and the program walks it.
+          RecordedEnvelope = Data.define(:shape, :chip, :fade, :walk) do
             # +part+'s note +event+ of +recording+ (an Assets::Sample, whose node is +declared+) in a
             # song or effect that fades its notes out by +fade_out+ seconds, or nil where it sounds
-            # flat out with no bytes of the chip's own (Lowering::Sound#recorded_note_row).
+            # flat out with no bytes of the chip's own (Lowering::Sound#recorded_note_row), and is not
+            # walked.
             def self.of(part, event, recording, declared, fade_out)
               given = event[4] || part.envelope
               shape = given || recording.envelope
               shape = nil if shape&.plain?
               chip = given ? IR::Tunes.said_chip_envelope(part, event) : declared.chip_envelope
-              return unless shape || chip
+              walk = walk_of(part, event, recording, declared)
+              return unless shape || chip || walk
 
-              new(shape: shape, chip: chip, fade: (Runtime::Recordings.fade_gain(fade_out) if chip && fade_out))
+              new(shape: shape, chip: chip, fade: (Runtime::Recordings.fade_gain(fade_out) if chip && fade_out), walk: walk)
+            end
+
+            # A note's +walk+, nil where its frames are counted from its start (CompactSongs.frames_of) or it
+            # holds, and so never ends.
+            def self.walk_of(part, event, recording, declared)
+              return if recording.loop_length.positive?
+
+              clock = Console::SUPER_NINTENDO.sample_clock(declared.rate)
+              advance = IR::Mixing.step(recording, event[1], clock.rate) * clock.samples_a_frame
+              counted = Runtime::Recordings.frames_left(recording.length, 0, advance)
+              return unless counted == Runtime::Recordings::COUNTS_SAMPLES || counted >= WALKED_FROM || part.events.any? { |other| IR::Tunes.glides?(other) }
+
+              [recording.length, advance]
             end
           end
 
@@ -258,12 +280,17 @@ module VBlank
             IR::Tunes.declared_songs(program).flat_map do |song|
               song.voices.select { |part| IR::Tunes.part_kind(part) == :recorded }.flat_map do |part|
                 part.events.select { |event| event[1].positive? }.filter_map do |event|
-                  node = nodes[event[2] || part.instrument]
+                  node = nodes[struck_instrument(part, event)]
                   RecordedEnvelope.of(part, event, Assets::Sample.of(node), node, song.note_fade_out) if node
                 end
               end
             end.uniq
           end
+
+          # The frames of a recorded note that is walked (RecordedEnvelope), in place of a count.
+          WALKED = 0xFFFE
+          # ...and the least count that is walked instead, so a count's high byte is never the sentinels'.
+          WALKED_FROM = 0xFF00
 
           # A recorded table row's bytes (### Recorded parts), with its envelope's number in a game
           # where a recorded note has one.
@@ -350,8 +377,8 @@ module VBlank
             lambda do |part, event, fade_out|
               next EventSound.new(pitch: nil, source: nil, level: 0) unless event[1].positive?
 
-              node = nodes.fetch(event[2] || part.instrument)
-              EventSound.new(pitch: 0, source: 0, level: 0, frequency: event[1], recording: names.index(node.name) + 1, frames: 0,
+              node = nodes.fetch(struck_instrument(part, event))
+              EventSound.new(pitch: 0, source: 0, level: 0, glide: glide_of(event), frequency: event[1], recording: names.index(node.name) + 1, frames: 0,
                              envelope_kept: RecordedEnvelope.of(part, event, Assets::Sample.of(node), node, fade_out))
             end
           end
@@ -755,6 +782,27 @@ module VBlank
           # note's number in the recorded table is its place here.
           def recording_envelopes = [nil] + @rows.keys.filter_map { |row| CompactSongs.row_field(row, :envelope_kept) }.uniq
 
+          # The recording a recorded +part+'s note +event+ sounds: its own or its part's, and a glide's the
+          # one it carries on (IR::Tunes.struck_instrument).
+          def self.struck_instrument(part, event)
+            IR::Tunes.glides?(event) ? IR::Tunes.struck_instrument(part, event) : event[2] || part.instrument
+          end
+
+          # GLIDE or GLIDE_LOUD for +event+, nil for one that does not glide.
+          def self.glide_of(event)
+            return unless IR::Tunes.glides?(event)
+
+            event[3] ? GLIDE_LOUD : GLIDE
+          end
+
+          # Whether a recorded part glides, so the program has what moves one.
+          def glides? = CompactSongs.recorded_parts_glide?(@songs)
+
+          # Whether a recorded part of +songs+ glides (#glides?).
+          def self.recorded_parts_glide?(songs)
+            songs.any? { |song| song.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded && part.events.any? { |event| IR::Tunes.glides?(event) } } }
+          end
+
           # Whether a recorded note has an envelope, and whether one has a shape, so the program steps
           # its level every frame and keeps every place the mixer has, as a note falling away holds one.
           def enveloped? = @rows.keys.any? { |row| CompactSongs.row_field(row, :envelope_kept) }
@@ -925,7 +973,7 @@ module VBlank
                 lasts = (part.events[at + 1]&.first || ends) - event.first
                 sound = CompactSongs.with_slide_steps(@sound_of.call(part, event), part, lasts, channel || 0)
                 level = sound.level || level
-                envelope = sound.envelope || envelope
+                envelope = channel ? sound.envelope || envelope : sound.glide.to_i # a recorded part's has no fade
                 frame = event.first
                 next unless frame.zero? || frame < song.total_frames
 
@@ -1033,6 +1081,7 @@ module VBlank
             end
             return [bytes << REST, last] unless sound.pitch
 
+            bytes << sound.glide if sound.glide
             row = @rows[sound.row] ||= @rows.size
             raise ArgumentError, "more than #{MOST_ROWS} pitches" if row >= MOST_ROWS
 

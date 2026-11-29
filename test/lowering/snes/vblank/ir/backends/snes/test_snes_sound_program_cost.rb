@@ -988,6 +988,31 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_operator ended, :<=, terms, "an effect's end giving three places back, against its terms"
   end
 
+  # What gliding adds to a recorded note struck, and walking a recording played once on top of it, timed
+  # in bsnes on one game with notes that hold and do neither, that hold and glide, and that play once
+  # and glide, come within their terms and no nearer than nine tenths of them; and every place walked
+  # a frame comes within its own.
+  def test_each_piece_of_gliding_and_walked_recorded_notes_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    wakes = { struck: { glides: false, holds: true }, gliding: { glides: true, holds: true }, walked: { glides: true, holds: false } }
+            .transform_values { |settings| lane_wakes(gliding_lane_game(**settings), frames: 150) }
+    dearest = wakes.transform_values { |played| lane_entries(played).map(&:first).max }
+    { "a glide looked for" => [dearest[:gliding] - dearest[:struck], cost::LANE_GLIDES],
+      "a walk begun" => [dearest[:walked] - dearest[:gliding], cost::LANE_WALKED] }.each do |piece, (cycles, term)|
+      assert_operator cycles, :<=, term, "#{piece}, in cycles, against its term"
+      assert_operator cycles, :>, term * 9 / 10, "#{piece}: its term is no more than it costs"
+    end
+    walked = lane_spans(wakes[:walked], :lanes_counting, :lanes_counted).max
+    assert_operator walked, :<=, cost::LANES_COUNT + (8 * (cost::LANE_COUNT + cost::LANE_COUNT_WALKED)), "every place walked a frame, against its terms"
+    assert_operator walked, :>, cost::LANES_COUNT + (8 * (cost::LANE_COUNT + (cost::LANE_COUNT_WALKED * 9 / 10))), "its term is no more than it costs"
+
+    wakes.each do |named, played|
+      sums = SNES::EffectWakeCost.from_program(gliding_lane_game(glides: named != :struck, holds: named != :walked).program(console: :snes))
+      latest = played.filter_map { |wake| wake[:keys].max }.max
+      assert_operator latest, :<=, sums.key_on / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f, "#{named}: the latest key-on, in samples"
+    end
+  end
+
   # The key-on's sum and the wake's are never sooner than bsnes for recorded notes with shapes, in a
   # song and in an effect cut off and asked again; and a game the bound admits keys every note within
   # the budget.
@@ -1296,6 +1321,26 @@ class TestSNESSoundProgramCost < Minitest::Test
         voice(:lane, plays: :organ) { note 700, :sixteenth }
       end
       game_loop { play_song :walk }
+    end
+  end
+
+  # A song of one lane of a shaped organ, a note struck and the next (which +glides+) each a frame, so
+  # every place holds a note of it falling away; its recording goes round where it +holds+ and else
+  # plays once.
+  def gliding_lane_game(glides:, holds:)
+    note = ->(at, hz, **settings) { Score::Note.new(at: at, hz: hz, length: 1, **settings) }
+    tune = Score.new(tempo: 150, length: 2, loop_from: 0,
+                     parts: [Score::Part.new(plays: :organ, notes: [note.call(0, 700), note.call(1, 720, **(glides ? { glides: true } : {}))])])
+    VBlank.game("GLIDING LANE", consoles: %i[gba snes]) do
+      enable_sound
+      shape = { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.6 }
+      instrument :organ, pcm: [40, -40] * 3000, rate: 8000, note: :C4, envelope: shape, **(holds ? { holds_from: 0 } : {})
+      song :fill do
+        tempo 900
+        voice(:run, plays: :organ) { 230.times { |i| note 300 + i, :sixteenth } }
+      end
+      songs(:tune, { bend: tune })
+      game_loop { play_song :"tune.bend" }
     end
   end
 
