@@ -257,6 +257,7 @@ module VBlank
         def write(value, place)
           MadeVariable.refuse_placed!(value, place) if value.is_a?(Made) && value.placed? && !value.in_room?
           refuse_other_kind!(value, place) unless Kinds.of(value) == @kind
+          @builder.carry_nil_answer(value, @handle)
           case value
           when DSL::Condition
             @builder.consume_condition(value)
@@ -292,6 +293,7 @@ module VBlank
           case value
           when Walk::PlayedArray then Array
           when Walk::PlayedRange then Range
+          when ArrayRoom then Array
           when DSL::Value then value.fraction? ? Float : Integer
           when State then Symbol
           when Made then value.kind

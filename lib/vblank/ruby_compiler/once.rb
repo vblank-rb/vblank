@@ -196,7 +196,7 @@ module VBlank
         made =
           begin
             # The game's own code, read from its file, run as setup runs it: what `once` means.
-            SetupWatch.new(@places).watching { binding.eval(source, @found.file, line) } # rubocop:disable Security/Eval -- setup code the game wrote
+            SetupWatch.new(@places).watching { @builder.keeping_array_settings { binding.eval(source, @found.file, line) } } # rubocop:disable Security/Eval -- setup code the game wrote
           rescue ReachesPlayed => e
             reason = e.reason
           ensure
@@ -254,7 +254,7 @@ module VBlank
       # can read?
       def played_local?(held)
         [Kinds::Variable, Branches::Unset, Walk::PlayedArray, Walk::PlayedRange].any? { |kind| held.is_a?(kind) } ||
-          played?(held) || holds_made?(held)
+          played?(held) || holds_made?(held) || holds_array_room?(held)
       end
 
       # Why a once that ran as setup code is one Ruby runs as the game plays (Note#reason), or nil

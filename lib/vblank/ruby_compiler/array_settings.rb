@@ -1,0 +1,70 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # The settings `Array.new` takes for an Array the game keeps, `capacity:`, `width:` and `fast:`.
+    # Setup is real Ruby, and Ruby's `Array.new` refuses these keywords. So while a game's setup runs
+    # on the compiler, on the thread that runs it, `Array.new` takes them off, makes Ruby's own Array,
+    # and keeps them by that Array. Any other call is Ruby's own.
+    module ArraySettings
+      # What one `Array.new` was given. +capacity+ is the most items the Array may hold, or nil.
+      Given = Data.define(:capacity, :width, :fast)
+
+      # An Array given none.
+      NONE = Given.new(capacity: nil, width: :word, fast: nil)
+
+      # The widths an item may be kept in.
+      WIDTHS = %i[byte half unsigned_half word].freeze
+
+      # Where the thread running a game's setup keeps the table (an Array to its Given).
+      TABLE = :vblank_ruby_compiler_array_settings
+
+      # `Array.new` with the settings taken off, while a game's setup runs.
+      module TakenOff
+        def new(...)
+          return super unless Thread.current[TABLE]
+
+          ArraySettings.make(self, ...)
+        end
+      end
+
+      module_function
+
+      # Runs the block with the settings of each Array it makes kept in +table+.
+      def keeping(table)
+        outside = Thread.current[TABLE]
+        Thread.current[TABLE] = table
+        yield
+      ensure
+        Thread.current[TABLE] = outside
+      end
+
+      # Ruby's own `new` of +kind+, with the settings among +keywords+ kept by the Array it makes.
+      def make(kind, *given, **keywords, &)
+        settings = kind.equal?(Array) ? keywords.slice(:capacity, :width, :fast) : {}
+        rest = keywords.except(*settings.keys)
+        # Ruby's own `new`, which this stands in front of.
+        made = Class.instance_method(:new).bind_call(kind, *given, **rest, &) # rubocop:disable VBlank/ReachAround -- Ruby's own Array.new
+        Thread.current[TABLE][made] = checked(settings, made) unless settings.empty?
+        made
+      end
+
+      # +settings+ (a Hash) as a Given, refused where one is no setting an Array can have.
+      def checked(settings, made)
+        capacity = settings[:capacity]
+        unless capacity.nil? || (capacity.is_a?(Integer) && capacity.positive?)
+          raise ArgumentError, "`capacity:` is #{capacity.inspect}. It must be the most items the Array can hold, like `capacity: 16`."
+        end
+        if capacity && made.size > capacity
+          raise ArgumentError, "`Array.new` makes #{made.size} items, and `capacity: #{capacity}` is less. Give it a capacity of #{made.size} or more."
+        end
+        width = settings.fetch(:width, :word)
+        raise ArgumentError, "`width:` is #{width.inspect}. It must be :byte, :half, :unsigned_half or :word." unless WIDTHS.include?(width)
+
+        Given.new(capacity: capacity, width: width, fast: settings[:fast])
+      end
+    end
+
+    Array.singleton_class.prepend(ArraySettings::TakenOff)
+  end
+end

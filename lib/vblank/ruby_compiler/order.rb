@@ -99,7 +99,7 @@ module VBlank
         return true if since.nil?
         return false if since.empty?
 
-        reads = IR::Unchanging.reads(played_node(taken.value)) { |list| @builder.object_room_list?(list) }
+        reads = IR::Unchanging.reads(played_node(taken.value)) { |list| @builder.compiled_list?(list) }
         reads.nil? || since.any? { |statement| !IR::Unchanging.reads_left_alone_by?(statement, reads) }
       end
 

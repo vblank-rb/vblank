@@ -617,8 +617,8 @@ read or changed through its holder (`@ship.trail.x += 1`), costs what the same t
 cost. Giving a field another object costs its counts past a list by hand (HELD_FIELD_COUNTS), and
 making an object that holds one costs its room (HOLDER_MADE).
 
-Objects a game keeps in a setup Array are the collections' work: per-frame code cannot read an
-Array's item by index yet.
+Objects a game keeps in a setup Array are the collections' work, and not built yet (see "Built so
+far: Arrays of numbers that setup made").
 
 Today's front end's refusal of a part made under `plan unless @planned` (Uses#once_guard_flag)
 stays: the compiler refuses that shape too, for the flag that starts as nil, and the instance
@@ -668,6 +668,54 @@ these keywords. While a game builds on the compiler, `Array.new` takes them: VBl
 method to `Array.new` that, on a thread that is building, takes the three keywords off, makes Ruby's
 Array, and keeps the settings in a table keyed by that Array. A call without them is Ruby's own, so
 a gem sees no change; a call with them would have raised in Ruby, so nothing that worked changes.
+
+**Built so far: Arrays of numbers that setup made** (RubyCompiler::ArrayRoom, ArrayCalls,
+ArraySettings). An Array of whole numbers or of fractions that setup made and per-frame code changes,
+reached by a local of setup, a part's or the game block's instance variable, or a known place in
+another Array, is a list in memory. Decisions, each the one easiest to undo:
+
+- **Which Arrays change** is found as places are: the first changing call on an Array keys it by its
+  path (Places::ArrayKey), and the game is built again knowing it. Every name the walk meets the Array
+  by gives one ArrayRoom, so an alias shows every change and `equal?` is known.
+- **The size** is known while building where per-frame code only gives items new values
+  (Places::ArraySizeKey marks one whose size changes): `size` is a number in the code and a known place
+  has no check.
+- **The kind** is what setup's items are. An Array setup left empty takes the kind of the first item
+  the game gives it (Places::ArrayKindKey): until a build has met that line the Array is walked as the
+  empty one it is, and one nothing is ever added to stays so.
+- **The room** is `capacity:`, else what setup left in the Array where nothing adds to it, else 16
+  (ArrayRoom::DEFAULT_ROOM, which has no source yet) with a warning naming it
+  (IR::Guardrails::Checks::ArrayRoomGuessed). A setting by line (`rooms:`) is not built. An item past
+  the room stops the game, in the words a full list stops with.
+- **`capacity:`, `width:` and `fast:`** reach `Array.new` in setup and in a `once` run while building.
+- **Methods**: `[]`, `[]=`, `+=` on an item and its relatives, `size`, `length`, `empty?`, `first`,
+  `last`, `<<`, `push`, `append` (one item), `pop`, `shift`, `clear`, `each`, `each_with_index`, `sum`,
+  `min`, `max`, `include?`, `equal?` and the questions every object answers. `each` goes by index and
+  asks the size again on every round where the block may change it, as Ruby's does; where every line
+  of the block is proven to leave it alone, it is a counted loop.
+- **A place** the game works out is checked: a negative one counts from the end. A loop's number below
+  the size, a mask and a remainder of a known number are proven in the Array and need no check
+  (PerFrameVerbs#place_below), which is read from the value's tree and no analysis of ranges.
+- **Where Ruby gives nil** (a read past the end, `pop`, `shift`, `first`, `max` of an empty Array used
+  for what it gives) the game stops on that pass in plain words, since a number or nil in one place is
+  a choice not built yet. A test of such an answer for nil (`while (x = queue.shift)`, `xs[i].nil?`,
+  `if xs[i]`) is refused while building. A `pop` or `shift` nothing reads the answer of does nothing on
+  an empty Array. A write at the size or past it, which makes an Array longer in Ruby, stops the game
+  too.
+- **`&&`, `||` and a `when`'s second test** whose right side does something (a check, a change of a
+  number) are a branch the game takes, so `i < q.size && q[i] == 3` reads the item only where Ruby does.
+- **A method's answer nothing reads** is not worked out: its last line may be an `if` with no `else`
+  or a `q.shift`.
+
+Refused for now, each in plain words: an Array made in per-frame code and then changed; a name or a
+field given another Array; items of two kinds, flags, Symbols, nil, objects; an Array never changed,
+read at a place the game works out (a table); every other Array method; `for` over one; an Array
+handed to a verb; one held only by a constant; `start_over` and `keep part:` in a game that changes one;
+and a block that runs between two lines of the game that uses one.
+
+What they cost on the Advance is pinned in test/lowering/gba/vblank/ruby_compiler/test_arrays_cost.rb:
+what a list by hand costs at a known or proven place, for `+=` on an item, `sum` and `push`. A checked
+place and a walked item cost more, each a gap named there.
 
 **Played text** is known pieces, played numbers and played characters, with a room (the most
 characters the build can see: a 32-bit number is at most 11; otherwise the setting or a default). It

@@ -1215,7 +1215,9 @@ module VBlank
         include Node
         kind :stop
         category :control
-        operands message: :text
+        # +checked+ where it is a check of a number the game works out (a place in an Array), which most
+        # lines of the kind never fail: a build does not warn of each.
+        operands message: :text, checked: :flag
 
         # The number each message a stop in +program+ gives is known by, in the order the program
         # first gives them: what a cartridge keeps for its reader to find the words by.
@@ -1364,7 +1366,10 @@ module VBlank
         #
         # +full_of+, when given, is what the list holds from power-on and each time this runs:
         # +capacity+ items, every one that number. Absent, it starts empty.
-        operands name: :name, capacity: :int, declared: :int, width: :option, fast: :flag, full_of: :int
+        #
+        # +empties+ where the statement takes every item out of a list made elsewhere, as a game's line
+        # asked (`trail.clear`), rather than declaring one.
+        operands name: :name, capacity: :int, declared: :int, width: :option, fast: :flag, full_of: :int, empties: :flag
       end
 
       class ListPush

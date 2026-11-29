@@ -110,6 +110,10 @@ module VBlank
       # (RubyCompiler::ObjectRoom), and none for a game on today's front end.
       def guessed_object_rooms = RubyCompiler.compiling?(@builder) ? @builder.guessed_object_rooms : []
 
+      # The Arrays of a game on the plain Ruby compiler that it adds to and gave no room
+      # (RubyCompiler::ArrayRoom), and none for a game on today's front end.
+      def guessed_array_rooms = RubyCompiler.compiling?(@builder) ? @builder.guessed_array_rooms : []
+
       # The lines outside game code that keep a button for game code to read.
       def kept_buttons = @builder.kept_buttons
 

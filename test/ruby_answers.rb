@@ -22,11 +22,11 @@ module RubyAnswers
   COMPILER = %i[compiled].freeze
   BOTH = %i[rewritten compiled].freeze
 
-  # Ruby's own `Array.new` with VBlank's `capacity:` taken off, while Stage runs a case: plain
-  # Ruby grows an Array, and the setting only says how much room the console sets aside.
+  # Ruby's own `Array.new` with VBlank's `capacity:` and other settings taken off, while Stage runs a
+  # case: plain Ruby grows an Array, and the setting only says how much room the console sets aside.
   module CapacityIgnored
-    def new(*given, capacity: nil, **settings, &)
-      return super(*given, **settings, &) unless Thread.current[:ruby_answers_stage]
+    def new(*given, **settings, &)
+      return super unless Thread.current[:ruby_answers_stage]
 
       super(*given, &)
     end

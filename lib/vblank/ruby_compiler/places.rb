@@ -38,6 +38,13 @@ module VBlank
       # the game to the next, though each build makes its objects again.
       FieldKey = Data.define(:path, :name)
 
+      # An Array setup made whose items per-frame code changes, by its path as a field's object is;
+      # one whose size it changes too; and the kind of number the game was found to give an Array that
+      # setup left empty (ArrayRoom).
+      ArrayKey = Data.define(:path)
+      ArraySizeKey = Data.define(:path)
+      ArrayKindKey = Data.define(:path, :kind)
+
       # How many objects the search for a path looks at before it gives up.
       MOST_OBJECTS_SEARCHED = 20_000
 
@@ -56,6 +63,50 @@ module VBlank
         @owned_fields = {}
         @reached = {}
         @value_starts = {}.compare_by_identity
+        @array_rooms = {}.compare_by_identity
+        @array_keys = known.grep(ArrayKey)
+        # What the builder holds before the game's setup runs is VBlank's own.
+        @builders_own = builder.instance_variables
+      end
+
+      # Each room this build made for an Array (ArrayRoom).
+      def array_rooms = @array_rooms.values
+
+      # The room of +array+, an Array setup made, where per-frame code changes it as far as this build
+      # has seen, or nil.
+      def array_room(array, place)
+        return @array_rooms[array] if @array_rooms.key?(array)
+
+        # Asked of every Array the walk meets, so from the few paths known to be played rather than by
+        # a search for the Array's own.
+        key = @array_keys.find { |each_key| object_at(each_key.path).equal?(array) }
+        key && make_array_room(array, @paths[array] ||= key.path, place)
+      end
+
+      # The room of +array+, which the line at +place+ changes; +sized+ where it changes the size.
+      def changed_array_room(array, place, sized:)
+        room = array_room_at(array, place)
+        path = path_of(array)
+        @written << ArrayKey.new(path: path)
+        @written << ArraySizeKey.new(path: path) if sized
+        room.note_sized! if sized
+        room
+      end
+
+      # The room of +array+, which the line at +place+ needs, whether or not per-frame code changes it.
+      def array_room_at(array, place)
+        path = path_of(array)
+        raise Refused.not_built_yet(place, "An Array made in per-frame code, or that no local of setup holds, and changed or read at a place the game works out,") unless path
+
+        @array_rooms[array] || make_array_room(array, path, place)
+      end
+
+      # The game was found to give +room+'s Array, which setup left empty, an item of the room's kind.
+      def note_array_kind(room) = @written << ArrayKindKey.new(path: path_of(room.array), kind: room.kind)
+
+      # A room this build made for an Array that no per-frame code changes, or nil.
+      def unchanged_array_room
+        array_rooms.find { |room| (key = ArrayKey.new(path: path_of(room.array))) && !@known.include?(key) && !@written.include?(key) }
       end
 
       # A field of a part setup made that a make-once `||=` set while building, and what it held,
@@ -188,6 +239,28 @@ module VBlank
 
       private
 
+      def make_array_room(array, path, place)
+        learnt = @known.grep(ArrayKindKey).select { |key| key.path == path }.map(&:kind)
+        @array_rooms[array] = ArrayRoom.new(@builder, array, label: place_label(path), written: written_place(path), settings: @builder.compiled_array_settings(array),
+                                                             learnt: learnt.one? ? learnt.first : nil,
+                                                             sized: @known.include?(ArraySizeKey.new(path: path)), place: place)
+      end
+
+      # The name on the console of the place +steps+ (a path, and a field's name) lead to.
+      def place_label(steps) = steps.flatten.join("_").delete("@").to_sym
+
+      # How a message names the place +path+ leads to: `trail`, `@xs`, `keeper.@items`, `rows[0]`.
+      def written_place(path)
+        path.reduce("") do |written, step|
+          name = step.is_a?(Array) ? step.first : step
+          if step == :self then written
+          elsif written.empty? then name.to_s
+          elsif name.is_a?(Integer) then "#{written}[#{name}]"
+          else "#{written}.#{name}"
+          end
+        end
+      end
+
       def field_key(object, name, place)
         path = (@paths[object] ||= path_to(object))
         raise Refused.not_built_yet(place, "A field of a part that no local of setup holds") unless path
@@ -198,7 +271,7 @@ module VBlank
       # A field holding a `var` line's handle is a place of its own, which Ruby changes without
       # changing the `var` line's local, and starting it from that variable is not built yet.
       def field_variable(key, object, name, place)
-        label = [*key.path, name].join("_").delete("@").to_sym
+        label = place_label([*key.path, name])
         start = Places.field_start(object, name)
         if start.is_a?(DSL::Value) && start.handle? && !@variables.key?(key)
           raise Refused.not_built_yet(place, "A field that holds a `var` line's number, and that the game changes,")
@@ -241,9 +314,12 @@ module VBlank
         @builder.instance_variables.filter_map do |name|
           # The compiler reading the parts the game block set on its builder.
           part = @builder.instance_variable_get(name) # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
-          [name, part] if game_part?(part)
+          [name, part] if game_part?(part) || game_array?(name, part)
         end
       end
+
+      # Is +value+, held by the builder's instance variable +name+, an Array of the game's own?
+      def game_array?(name, value) = value.is_a?(Array) && !@builders_own.include?(name) && !name.start_with?("@ruby_compiler_")
 
       # Is +value+ an object of the game's own: none of Ruby's core values or collections, and none
       # of VBlank's?
@@ -375,9 +451,11 @@ module VBlank
       def played_in(snapshot)
         owners = played_fields.to_h { |object, name| [object.__id__, name] }
         local_names = [*@known, *@variables.keys].grep(Key).to_set(&:name)
+        arrays = played_arrays
         snapshot.each do |object, reached|
           name = owners[object.__id__]
           return "`#{[*reached_path(snapshot, object), name].join('.')}`" if name
+          return "`#{reached_path(snapshot, object).join('.')}`" if object.is_a?(Array) && arrays.any? { |array| array.equal?(object) }
           # An object setup made whose class lives in a room: the game keeps its fields in a slot.
           return "`#{reached_path(snapshot, object).join('.')}`" if @builder.room_class?(object.class) && Kinds::MadeVariable.keepable?(object)
           next unless object.is_a?(Proc)
@@ -387,6 +465,15 @@ module VBlank
         end
         nil
       end
+
+      # Does per-frame code change any Array, as far as this build has seen?
+      def arrays_change? = @array_rooms.any? || @array_keys.any?
+
+      # Does per-frame code change +array+, an Array setup made, as far as this build has seen?
+      def changed_array?(array) = @array_rooms.key?(array) || @array_keys.any? { |key| object_at(key.path).equal?(array) }
+
+      # The Arrays setup made that per-frame code changes, as far as this build has seen.
+      def played_arrays = [*@array_rooms.keys, *@array_keys.filter_map { |key| object_at(key.path) }]
 
       # Is +object+'s field +name+ played, as far as this build has seen? Asked without making its
       # variable.
