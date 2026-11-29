@@ -90,6 +90,13 @@ module VBlank
                              :chip_envelope, :fade_out,
                              keyword_init: true)
 
+          # One voice of the mix as it is read back (#places): the Voice sounding on it, nil for a free one,
+          # and how the last note to leave it free did so, RAN_OUT where its recording ended by itself,
+          # STOPPED where its note was ended, nil where none has.
+          Place = Data.define(:voice, :ended)
+          RAN_OUT = :ran_out
+          STOPPED = :stopped
+
           # Which part of a note a voice is in. Named where the rule that moves it is
           # ({VBlank::Audio::Envelope}), so this backend and the console's own pass cannot drift apart
           # about when a note is over.
@@ -124,6 +131,7 @@ module VBlank
           def initialize(log:)
             @log = log
             @slots = Array.new(Audio::Sound::MIXER_VOICES) # until the clock sets the console's own (#start_clock)
+            @endings = {}   # a slot -> how its last note left it free (Place#ended)
             @samples = {}   # name -> Assets::Sample
             @data = {}      # name -> the recording, as signed samples
             @chip_envelopes = {} # name -> the sound chip's own envelope bytes it was declared with, nil for none
@@ -270,7 +278,7 @@ module VBlank
           # Stop a sample: drop its voices from the mix (or every voice of the game's, if no
           # name is given). A note the music is playing is the music's to stop.
           def stop(name)
-            @slots.map! { |v| v if v.nil? || v.owner != GAME || (name && v.name != name) }
+            @slots.each_index { |slot| free_slot(slot, STOPPED) if @slots[slot]&.owner == GAME && (name.nil? || @slots[slot].name == name) }
             @log << [:stop_sample]
           end
 
@@ -289,7 +297,7 @@ module VBlank
             totals = Array.new(@clock.samples_a_frame, 0)
             full_totals = (Array.new(@clock.samples_a_frame, 0) if @full_depth)
             @slots.each_with_index do |voice, slot|
-              @slots[slot] = nil if voice && !mix_voice(voice, totals, full_totals)
+              free_slot(slot, RAN_OUT) if voice && !mix_voice(voice, totals, full_totals)
             end
             @slices << totals.map { |total| total.clamp(-128, 127) }
             @full_depth_slices << full_totals.map { |total| total.clamp(-32_768, 32_767) } if full_totals
@@ -411,7 +419,7 @@ module VBlank
             slot = sounding_slot(owner)
             return false unless slot
 
-            @slots[slot] = nil unless start_release!(@slots[slot])
+            free_slot(slot, STOPPED) unless start_release!(@slots[slot])
             true
           end
 
@@ -419,7 +427,9 @@ module VBlank
           # with a shape fall away rather than stopping, same as a part's own rest, and the ones
           # already falling carry on as they were. A sound effect's voices are the effect's.
           def release_all_music
-            @slots.map! { |voice| voice if voice.nil? || !song?(voice) || releasing?(voice) || start_release!(voice) }
+            @slots.each_with_index do |voice, slot|
+              free_slot(slot, STOPPED) unless voice.nil? || !song?(voice) || releasing?(voice) || start_release!(voice)
+            end
           end
 
           # The voice sounding a part's note now — not one of its earlier notes falling away.
@@ -475,7 +485,7 @@ module VBlank
           def step_envelopes
             @slots.each_with_index do |voice, slot|
               next unless voice&.envelope
-              next @slots[slot] = nil if voice.phase == DONE
+              next free_slot(slot, STOPPED) if voice.phase == DONE
 
               first = voice.phase == VBlank::Audio::Envelope::CLIMBING && voice.level.zero?
               voice.level, voice.phase = voice.envelope.step(voice.level, voice.phase)
@@ -525,9 +535,8 @@ module VBlank
           # (#level_of) scales it further, frame by frame.
           def loudness_by_voice = @slots.compact.map(&:loudness)
 
-          # Every voice of the mix, in order, as it is now: a copy of the Voice sounding on it, or nil for
-          # a free one.
-          def places = @slots.map { |voice| voice&.dup }
+          # Every voice of the mix, in order, as it is now (Place, a copy of the Voice sounding on it).
+          def places = @slots.each_with_index.map { |voice, slot| Place.new(voice: voice&.dup, ended: @endings[slot]) }
 
           # Note how much polyphony is in use. Called wherever a voice is taken, by the game or
           # by a song, so the peak is the true one.
@@ -537,6 +546,12 @@ module VBlank
           private :recording_fields, :mix_voice, :slide_gain
 
           private
+
+          # The voice in +slot+ is free, its note having +ended+ (Place).
+          def free_slot(slot, ended)
+            @slots[slot] = nil
+            @endings[slot] = ended
+          end
 
           # A sound was just lost — every voice was busy, so this play, or this note of a song or
           # an effect, is dropped rather than cutting off one it may not. Counted here so a test
