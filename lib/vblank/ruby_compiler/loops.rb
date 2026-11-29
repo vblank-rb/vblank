@@ -188,8 +188,8 @@ module VBlank
       end
 
       # Runs +body+ inside a loop the game runs. A round ends at a stop in it.
-      def in_played_loop(answer = Answer.new(refusal: NO_LOOP_VALUE))
-        in_played_loop_frame(answer) do
+      def in_played_loop(answer = Answer.new(refusal: NO_LOOP_VALUE), runs_once: false)
+        in_played_loop_frame(answer, runs_once: runs_once) do
           yield
         rescue Stopped
           nil
@@ -199,8 +199,9 @@ module VBlank
       # Runs +body+ with a loop the game runs open, as in_played_loop does, but a stop in it ends
       # the path around the loop too: for a loop's test, which is worked out on every round, so
       # what it reads must be taken as a round would take it. A local unset before the loop and
-      # set in it is unset after, since the game may go round no times or leave before the write.
-      def in_played_loop_frame(answer = Answer.new(refusal: NO_LOOP_VALUE))
+      # set in it is unset after, since the game may go round no times or leave before the write,
+      # unless the loop +runs_once+ at least and the local was set before any jump in it.
+      def in_played_loop_frame(answer = Answer.new(refusal: NO_LOOP_VALUE), runs_once: false)
         frame = Frame.new(played: true, depth: @played_depth, answer: answer)
         unset = unset_locals
         @loops.push(frame)
@@ -209,6 +210,7 @@ module VBlank
       ensure
         @played_depth -= 1
         leave_loop(frame)
+        unset = unset.reject { |local| set_before_jump?(answer, local.scope, local.name) } if runs_once
         unset_again(unset)
       end
 
@@ -294,7 +296,7 @@ module VBlank
         answer = Answer.new
         taken = @exit&.taken
         begin
-          in_played_loop(answer) { in_scope(block_locals(block, [])) { block.body && statement(block.body) } }
+          in_played_loop(answer, runs_once: true) { in_scope(block_locals(block, [])) { block.body && statement(block.body) } }
         ensure
           @builder.close_repeat
         end
@@ -465,11 +467,17 @@ module VBlank
         end
       end
 
+      # Does a counted walk the game runs over +rounds+ go round at least once: is its count known
+      # and above nought?
+      def known_rounds?(rounds) = !played?(rounds.count) && rounds.count.positive?
+
       # A loop the game runs, each round's values made from its number.
       def counted_loop(node, block, rounds)
         promote_written!(node, block)
         @builder.repeat(rounds.count) do |at|
-          in_played_loop { in_scope(block_locals(block, round_values(block, rounds, at))) { block.body && statement(block.body) } }
+          in_played_loop(runs_once: known_rounds?(rounds)) do
+            in_scope(block_locals(block, round_values(block, rounds, at))) { block.body && statement(block.body) }
+          end
         end
         nil
       end
@@ -495,8 +503,9 @@ module VBlank
           scope = @scopes.last
           before = scope.keys
           answer = Answer.new(refusal: NO_LOOP_VALUE)
-          @builder.repeat(rounds.count) { |at| in_played_loop(answer) { body.call(at) } }
-          kept = played?(rounds.count) ? [] : (scope.keys - before).select { |name| set_before_jump?(answer, scope, name) }
+          runs_once = known_rounds?(rounds)
+          @builder.repeat(rounds.count) { |at| in_played_loop(answer, runs_once: runs_once) { body.call(at) } }
+          kept = runs_once ? (scope.keys - before).select { |name| set_before_jump?(answer, scope, name) } : []
           unset_made_since(scope, before, kept: kept)
           nil
         end
