@@ -116,6 +116,7 @@ module VBlank
             LIVE = "rt sound live" # 1 once the program was sent and started
             SENT = "rt sound sent" # The number of the last command sent, in mailbox 0
             DROPPED = "rt sound dropped" # Writes dropped because the sound unit had not answered
+            QUEUE_DROPPED = "rt sound queue dropped" # Entries dropped from a full queue to make room (#emit_queue_room_made)
 
             # The writes waiting to go, in a game with music: a ring of entries, the oldest at
             # QUEUE_HEAD and the next free at QUEUE_TAIL, both as offsets into it, so the two are equal
@@ -215,6 +216,7 @@ module VBlank
                 memory.reserve(QUEUE_HEAD, 2)
                 memory.reserve(QUEUE_TAIL, 2)
                 memory.reserve(QUEUE_TAIL_KEPT, 2)
+                memory.reserve(QUEUE_DROPPED, 2)
               end
               if queued && effects
                 memory.reserve_table(AHEAD, AHEAD_ENTRIES * ENTRY_BYTES)
@@ -1382,8 +1384,9 @@ module VBlank
 
             # rt_sound_queue_make_room, with the queue nearly full and the place past its end on the
             # stack: the oldest entries sent, however long the sound unit takes, up to PATIENCE tries,
-            # and then dropped and counted until there is room. A game that never waits for the
-            # screen goes on this way, a command at a time, once its queue has filled.
+            # and then dropped and counted in QUEUE_DROPPED, not DROPPED, until there is room: the sound
+            # unit answered, and the game asked for more than the queue holds. A game that never waits
+            # for the screen goes on this way, a command at a time, once its queue has filled.
             def emit_queue_room_made(asm, memory, samples)
               asm.label("rt_sound_queue_make_room")
               asm.phy
@@ -1395,7 +1398,7 @@ module VBlank
               asm.dey
               asm.bne("rt_sound_queue_make_room_try")
               asm.label("rt_sound_queue_drop")
-              asm.inc(asm.abs(memory[DROPPED]))
+              asm.inc(asm.abs(memory[QUEUE_DROPPED]))
               if samples # a loudness dropped is no longer waiting (Recordings#emit_shapes), nor one a note's start stood for
                 asm.ldx(asm.abs(memory[QUEUE_HEAD]))
                 asm.lda(memory.indexed(asm, QUEUE,ENTRY_COMMAND))

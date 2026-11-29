@@ -126,7 +126,9 @@ module VBlank
           # A DSP write the sound unit never answered (Runtime::Sound::DROPPED) is lost, and the sound
           # with it. One the log names would show in the registers (#dsp_difference), but power-on's
           # writes (the recordings' table among them, which every voice reads) are no entry of the log,
-          # so a drop of any is found here.
+          # so a drop of any is found here. A write dropped from a full queue (HeadlessRun#queue_drops)
+          # is not one: the sound unit answered, and a game that never waits for the screen fills its
+          # queue by design.
           def dropped_writes_difference
             dropped = writes_dropped
             "the sound unit did not answer #{dropped} of the DSP writes the console sent it, so they were lost" if dropped.positive?

@@ -52,10 +52,24 @@ class TestSNESSound < Minitest::Test
     end
   end
 
-  private def new_memory
+  # A game with music queues its writes. One that asks for more than the queue holds before it
+  # waits for the screen has the oldest dropped to make room, and those are counted apart
+  # (QUEUE_DROPPED): DROPPED counts only writes the sound unit was sent and never answered, which
+  # CheckedRun#dropped_writes_difference fails a run on.
+  def test_writes_dropped_from_a_full_queue_are_counted_apart_from_writes_never_answered
+    memory = new_memory(queued: true)
+    writes = Array.new(200) { [MAIN_LEFT, 0x7F] }
+    core_after(cartridge(memory, writes, send_program: false), frames: 120) do |core|
+      assert_equal 0xC3, core.wram.getbyte(DONE), "the console got to the end"
+      assert_operator core.wram_read16(memory[Sound::QUEUE_DROPPED]), :positive?
+      assert_equal 0, core.wram_read16(memory[Sound::DROPPED])
+    end
+  end
+
+  private def new_memory(queued: false)
     memory = SNES::Memory.new
     SNES::Runtime::Frame.reserve(memory) # where a wait ends, Sound counts the pass's sounds by its number
-    Sound.reserve(memory)
+    Sound.reserve(memory, queued: queued)
     memory
   end
 

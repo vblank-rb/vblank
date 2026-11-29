@@ -226,6 +226,7 @@ module VBlank
             @wakes_done = 0
             @unfinished_wakes = 0
             @writes_dropped = nil
+            @queue_drops = nil
             @late_wakes = []
             @spc_song = nil
             @compact_songs_played = nil
@@ -363,6 +364,7 @@ module VBlank
             end
             @apu_ram = @core.apu_ram if frame == :end && sound?
             @writes_dropped = half(runtime_place(Runtime::Sound::DROPPED)) if frame == :end && @places.runtime.key?(Runtime::Sound::DROPPED)
+            @queue_drops = half(runtime_place(Runtime::Sound::QUEUE_DROPPED)) if frame == :end && @places.runtime.key?(Runtime::Sound::QUEUE_DROPPED)
             @sounding = recordings_at(frame)
             @drops = drops_now
             @owners = owners_now if frame == :end
@@ -428,6 +430,11 @@ module VBlank
 
           # How many DSP writes the sound unit never answered as the run ended (Runtime::Sound::DROPPED).
           public def writes_dropped = @writes_dropped || 0
+
+          # How many writes the console dropped from its full sound queue to make room as the run
+          # ended (Runtime::Sound::QUEUE_DROPPED): the sound unit answered, and the game asked for more
+          # than the queue holds before it waited for the screen.
+          public def queue_drops = @queue_drops || 0
 
           # The passes whose blank's wake on the sound program was still going as the next pass was
           # shown, so it took more than its frame: none in a game that keeps up.
