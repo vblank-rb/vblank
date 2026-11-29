@@ -78,6 +78,17 @@ class NilAimer
     @best + 1
   end
 
+  def clear_and_add(step)
+    @best = step
+    @best += cleared_best if @best
+    @best ? @best : 100
+  end
+
+  def cleared_best
+    @best = nil
+    1
+  end
+
   def learn(step)
     @state = :hot if step == 2
     @state = nil if step == 4
@@ -867,6 +878,172 @@ class TestNilPlaces < Minitest::Test
         m += @t.nil? ? 5 : 6
         a = (b = n) ? 1 : 2
         m += a + (b.nil? ? 10 : 20)
+      end
+    end
+  end
+
+  # What a test proved on the right of `&&` or `||` holds there alone, however the right side is walked:
+  # one that stops the game is walked twice.
+  def test_what_a_stopping_right_side_proved_does_not_outlive_it
+    agrees("k > 50 && (n.nil? ? 1 / 0 : n) > 2, then n", reads: %i[m], passes: 7, on: COMPILER) do
+      n = nil
+      k = 0
+      m = 0
+      y = 0
+      game_loop do
+        k += 1
+        n = k if k == 4
+        y = 1 if k > 50 && (n.nil? ? 1 / 0 : n) > 2
+        m += n ? n : 7
+      end
+    end
+    agrees("an unless, an || and a kept value", reads: %i[m], passes: 7, on: COMPILER) do
+      n = nil
+      p = nil
+      q = nil
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        n = p = q = k if k == 4
+        m += 1 unless k < 50 || (n.nil? ? 1 / 0 : n) > 2
+        m += n ? n : 70
+        ok = k > 50 && (p ? 5 + p : 5 + nil) > 3
+        m += ok ? 1 : 2
+        m += p ? p : 700
+        i = 0
+        i += 1 while i < k - 50 && (q.nil? ? 1 / 0 : q) > 2
+        m += q ? q : 7000
+      end
+    end
+    agrees("an object, then its test", reads: %i[m], passes: 7, on: COMPILER) do
+      o = nil
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        o = NilFoe.new(k) if k == 4
+        m += 9 if k > 50 && (o.nil? ? nil.x : o.x) > 2
+        m += o ? o.x : 7
+      end
+    end
+  end
+
+  # `n += value` reads n, works the value out, and gives n a number, nil or not between.
+  def test_a_sum_whose_right_side_sets_its_place_to_nil
+    agrees("@n += (@n = nil; 1) if @n", reads: %i[m], passes: 6, on: COMPILER) do
+      @n = nil
+      a = nil
+      f = nil
+      pt = NilPoint.new(nil, 1, 2)
+      aimer = NilAimer.new
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        @n = k
+        @n += (@n = nil; 1) if @n
+        m = (m * 2) % 100_000
+        m += @n ? @n : 100
+        a = k > 2 ? k : nil
+        a -= (a = nil; 1) unless a.nil?
+        m += a ? a : 200
+        f = 1.5 if k == 2
+        f += (f = nil; 1.0) if f
+        m += f ? (f > 3.0 ? 1 : 2) : 400
+        pt.x = k.even? ? k : nil
+        pt.x += (pt.x = nil; 1) if pt.x
+        m += pt.x ? pt.x : 800
+        m += aimer.clear_and_add(k)
+      end
+    end
+  end
+
+  # --- loops left by `break` ---
+
+  # A walk a `break` leaves gives nil, and one that ends on its own gives what it walked.
+  def test_a_walk_left_by_break_gives_nil
+    agrees("x = 3.times { break if i == k }", reads: %i[m], passes: 6, on: COMPILER) do
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        x = 3.times { |i| break if i == k }
+        y = k.times { |i| break if i > 2 }
+        z = 3.upto(6) { |i| break if i == k }
+        m = (m * 2) % 100_000
+        m += (x ? x : 100) + (y.nil? ? 200 : y) + (z ? 1 : 2)
+        n = 3
+        w = n.times { n += 1 }
+        m += (w * 10) + n
+        m += 1000 if 100.times { |i| break if i == k * 30 }.nil?
+      end
+    end
+  end
+
+  def test_a_walk_s_value_the_game_cannot_keep_yet_is_refused
+    refused("x = (1..3).each { break if i == k }", /`break` out of a walk of a Range/, on: :compiled) do
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        x = (1..3).each { |i| break if i == k }
+        m += x ? 1 : 2
+      end
+    end
+    refused("x = xs.each { break if i == k }", /`break` out of a walk of an Array/, on: :compiled) do
+      xs = [1, 2]
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        xs << 3 if k == 1
+        x = xs.each { |i| break if i == k }
+        m += x ? 1 : 2
+      end
+    end
+    refused("x = (for i in 0..2 ... break)", /`break` out of a walk of a Range/, on: :compiled) do
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        x = (for i in 0..2 do break if i == k end) # rubocop:disable Style/For -- the spelling under test
+        m += x ? 1 : 2
+      end
+    end
+  end
+
+  # --- true, false and nil joined and compared ---
+
+  def test_true_and_false_joined_with_and_compared_to_anything
+    agrees("(k > 2) & nil, flag == (k > 2), nil.equal?(3)", reads: %i[m], passes: 5, on: COMPILER) do
+      flag = false
+      gone = nil
+      st = :idle
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        flag = !flag
+        m = (m * 2) % 100_000
+        m += 1 if (k > 2) & nil
+        m += 2 if (k > 2) | nil
+        m += 4 if (k > 2) ^ nil
+        m += 8 if (k > 2) & k
+        m += 16 if flag | 3
+        m += 32 if flag ^ st
+        m += 64 if nil & flag
+        m += 128 if nil | flag
+        m += 256 if true & flag
+        m += 512 if false ^ flag
+        m += 1024 if true ^ (k > 2)
+        m += 2048 if flag == (k > 2)
+        m += 4096 if flag != (k > 2)
+        m += 8192 if (k > 2).equal?(flag)
+        m += 16_384 if gone.equal?(3)
+        m += 32_768 if gone.equal?(nil)
+        m += 1 if flag.equal?(true)
+        m += 2 if true === flag # rubocop:disable Style/CaseEquality -- the case
       end
     end
   end

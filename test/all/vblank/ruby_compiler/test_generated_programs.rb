@@ -646,6 +646,16 @@ class TestGeneratedPrograms < Minitest::Test
                  "@aim = #{pick(%w[nil keep @kept_tally aim])}", "aim = #{pick(%w[nil @aim keep])}", "aim, @aim = @aim, aim", "@aim = #{pick(%w[nil keep])} if #{test}",
                  "aim = #{test} ? nil : keep", "@aim.add(#{rand(1..3)}) if @aim", "#{name} = aim ? aim.n : 4", "#{name} = @aim.nil? ? 5 : @aim.n",
                  "#{name} = aim == @aim ? 1 : 2", "#{name} = aim.equal?(keep) ? 3 : 4", "#{name} = @aim != keep ? 5 : 6", "keep = aim if aim", "@kept_tally = @aim unless @aim.nil?",
+                 # A right side that stops where it is reached, which it never is.
+                 "#{name} = 3 if #{name} #{pick(%w[> ==])} 100_000_000 && (#{one}.nil? ? 1 / 0 : #{one}) > 2; #{name} = #{one} ? #{one} : 7",
+                 "#{name} = 3 unless #{name} < 100_000_000 || (#{one} ? #{one} + 1 : 5 + nil) > 2; #{name} = #{one}.nil? ? 8 : #{one}",
+                 "nf = #{name} > 100_000_000 && (@aim.nil? ? nil.n : @aim.n) > 2; #{name} = @aim ? @aim.n : 7",
+                 "#{name} += 1 while #{name} > 100_000_000 && (#{one}.nil? ? 1 / 0 : #{one}) > 2; #{name} = #{one} ? 1 : 2",
+                 "#{one} #{pick(%w[+= -=])} (#{one} = nil; #{rand(1..3)}) if #{one}; #{name} = #{one} ? #{one} : 9",
+                 "#{one} += (#{test} ? (#{one} = nil; 1) : 2) unless #{one}.nil?; #{name} = #{one}.nil? ? 4 : #{one}",
+                 "lb#{at} = #{pick(['3', '70', "#{name}.clamp(0, 3)"])}.times { |q#{at}| break if q#{at} == #{atom(loops)} }; #{name} = lb#{at} ? lb#{at} : 5",
+                 "lb#{at} = 1.upto(4) { |q#{at}| break if q#{at} > #{small_whole(loops)} }; #{one} = lb#{at}",
+                 "nf = flag #{pick(%w[== != & | ^])} (#{test})",
                  "ol#{at} = @aim; @aim = nil; #{name} = ol#{at} ? ol#{at}.n : 1", "oa#{at} = keep if #{test}; #{name} = oa#{at} ? oa#{at}.n : 1",
                  *(loops.size <= 1 ? ["@aim = GeneratedKept.new(#{atom(loops)})", "aim = GeneratedKept.new(1) if #{test}"] : [])]))
       line("#{name} = #{name}.clamp(-1000, 1000)") unless loops.empty?

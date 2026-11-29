@@ -34,7 +34,7 @@ module VBlank
                             refuse_parts_with_rooms! note_part_reset parameter_copy_variable
                             keeping_array_settings compiled_array_settings compiled_array_name guessed_array_rooms compiled_list? refuse_unchanged_array_reads!
                             note_nil_answer carry_nil_answer refuse_nil_test! counting_below place_below
-                            variable_site in_call_at or_nil? note_or_nil held_kind note_held_kind nil_state_number object_room_named room_fields_learnt].freeze
+                            variable_site in_call_at or_nil? note_or_nil held_kind note_held_kind nil_state_number object_room_named room_fields_learnt present_notes note_present].freeze
 
       module_function
 
