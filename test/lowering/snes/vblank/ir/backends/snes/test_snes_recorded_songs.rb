@@ -288,6 +288,46 @@ class TestSNESRecordedSongs < Minitest::Test
     end
   end
 
+  # A game whose passes take several frames has its recorded voices' registers held too, as every wake's
+  # are read (HeadlessRun#dsp_registers_after_pass); and a run that left a pass's wake unread fails.
+  def test_recorded_voices_are_held_in_a_game_whose_passes_take_several_frames
+    program = slow_game.program(console: :snes)
+    run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 40) }
+    assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+    assert_operator run.frames_took(12), :>, 1
+
+    gain = (SNES::DSPWrites::RECORDING_VOICES.first << 4) | SNES::DSPWrites::GAIN
+    wrong = Class.new(SNES::CheckedRun) do
+      define_method(:dsp_registers_after_pass) { |pass| super(pass)&.dup&.tap { |read| read.setbyte(gain, read.getbyte(gain) ^ 1) } }
+    end
+    unread = Class.new(SNES::CheckedRun) { define_method(:dsp_registers_after_pass) { |pass| super(pass) unless pass == 20 } }
+    { wrong => /the wake ending pass \d+: :pluck on voice/, unread => /the wake ending pass 20 was not read/ }.each do |checked, message|
+      error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+        SNES::EffectWakeCost.passing_over { checked.new.run(program, frames: 40) }
+      end
+      assert_match message, error.message
+    end
+  end
+
+  # An effect of one pluck asked every tenth pass, each pass with work enough to take several frames.
+  private def slow_game
+    score = VBlank::Audio::Score
+    pluck = score.new(tempo: 150, note_fade_out: 0.01, parts: [score::Part.new(plays: :pluck, notes: [score::Note.new(at: 0, key: :C4, length: 4)])])
+    chip = VBlank::Audio::SNESEnvelope.new(adsr1: 0xAF, adsr2: 0x92, gain: 0x7F)
+    VBlank.game("SLOW", consoles: %i[gba snes]) do
+      enable_sound
+      sfx = sound_effects :sfx, { pluck: pluck }
+      instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4, holds_from: 0, envelope: chip
+      n = 0
+      k = 0
+      game_loop do
+        n += 1
+        repeat(160) { |i| k = ((k * 3) + i) % 1000 }
+        sfx.play :pluck if n % 10 == 2
+      end
+    end
+  end
+
   # What GAIN the voice of each of #same_part_twice's effects holds, in the frames its note falls away.
   private def fading_gains(program)
     gains = [[], []]
