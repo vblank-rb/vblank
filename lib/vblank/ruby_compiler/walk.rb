@@ -33,6 +33,7 @@ module VBlank
       include Exits
       include Making
       include ArrayCalls
+      include NilCalls
 
       # Calls with no receiver that per-frame code cannot make, each with why and the fix.
       READS_TEXT_AS_CODE = ["The game runs on the console, and the console has no Ruby to read text as code.",
@@ -85,6 +86,8 @@ module VBlank
         @places = places
         @settings = settings
         @scopes = []
+        # Where each of them starts (a statement mark), in the same order.
+        @scope_starts = []
         @played_depth = 0
         @loops = []
         @self = self_object
@@ -152,6 +155,7 @@ module VBlank
         # An object setup made whose class lives in a room is its slot, by whatever name.
         given = slot_of_setup_object(given, node) if room_object?(given)
         given = changing_array_room(given, node) || given
+        given = narrowed(given)
         given.is_a?(Kinds::Made) ? taken(given) : given
       end
 
@@ -251,9 +255,11 @@ module VBlank
       # Runs the block with a scope of per-frame locals of its own, holding +locals+.
       def in_scope(locals)
         @scopes.push(locals.transform_values { |each_value| Slot.new(value: each_value, depth: @played_depth) })
+        @scope_starts.push(@builder.statement_mark)
         yield
       ensure
         @scopes.pop
+        @scope_starts.pop
       end
 
       # The locals a block takes, given +given+: its parameters, named or numbered, or `it`. A
@@ -304,9 +310,8 @@ module VBlank
       def pass_local?(depth) = depth < @scopes.size
 
       def pass_local(depth, name, node)
-        slot = pass_scope(depth)[name]
-        refuse_not_built!(node, "`#{name}`") if slot.nil?
-        refuse_not_built!(node, "A local set on only some of the paths before `#{name}` is read,") if slot.value.is_a?(Branches::Unset)
+        slot = pass_scope(depth)[name] || local_no_path_set(name, depth, node)
+        return unset_local(node, slot.value, depth) if slot.value.is_a?(Branches::Unset)
 
         slot.value.is_a?(Kinds::Variable) ? slot.value.read : slot.value
       end
@@ -361,7 +366,7 @@ module VBlank
       def change_local(node)
         operator = node.binary_operator
         variable = local_variable(node, node.depth, node.name)
-        now = taken(local(node))
+        now = taken(narrowed(local(node)))
         given = value(node.value)
         now = settled(now, node)
         if variable && %i[+ -].include?(operator) && variable.kind == :number && Kinds.of(given) == :number &&
@@ -411,9 +416,10 @@ module VBlank
       end
 
       # Does `||=` at +node+, or an +and_write+ `&&=`, write, where the place holds +now+? A number, a
-      # state or an object the game works out is never nil or false. True or false is the game's
-      # test, which is not built yet.
+      # state or an object the game works out is never nil or false. True or false, and a value that may
+      # be nil, is the game's test, which is not built yet.
       def logical_write?(node, now, and_write:)
+        refuse_not_built!(node, "`#{node.slice}` on a value that may be nil") if or_nil?(now)
         test = truth(now)
         refuse_not_built!(node, "`#{node.slice}` on true or false, which the game works out,") if test.is_a?(DSL::Condition)
         unused_until_asked(now.is_a?(Kinds::State) ? now.handle : now)
@@ -455,6 +461,9 @@ module VBlank
       def range(node)
         low = taken(node.left && value(node.left))
         high = taken(node.right && value(node.right))
+        if [low, high].any? { |each_end| each_end.is_a?(Taken) && or_nil?(each_end.value) }
+          refuse_not_built!(node, "A Range with an end that may be nil")
+        end
         return PlayedRange.new(low, high, node.exclude_end?) if [low, high].any?(Taken)
 
         Range.new(low, high, node.exclude_end?)
@@ -522,14 +531,14 @@ module VBlank
       end
 
       # `receiver&.name(...)`: nil where the receiver is nil, with its arguments not worked out, as
-      # Ruby skips them; the call otherwise. A value the game works out is a number, a flag, a
-      # state or an object, never nil (a place that could hold nil is a choice, refused before it
-      # is read), so whether the receiver is nil is known while building.
+      # Ruby skips them; the call otherwise. Whether the receiver is nil is known while building: one
+      # that may be either is not built yet.
       def safe_call(node)
         refuse_not_built!(node, "`&.` given a block") if node.block
         receiver = taken(value(node.receiver))
         return nil if receiver.nil?
 
+        refuse_not_built!(node, "`&.` on a value that may be nil") if receiver.is_a?(Taken) && or_nil?(receiver.value)
         @builder.refuse_nil_test!(receiver.value) if receiver.is_a?(Taken)
         arguments, keywords = arguments(node)
         apply(node, settled(receiver, node), node.name, arguments, keywords)
@@ -539,12 +548,21 @@ module VBlank
       # method on known inputs, or a core operator with a played side. Nothing else runs while
       # building.
       def apply(node, receiver, name, arguments, keywords)
+        return or_nil_call(node, receiver, name, arguments, keywords) if or_nil?(receiver)
+        if [*arguments, *keywords.values].any? { |given| or_nil?(given) }
+          answer = or_nil_argument_call(node, receiver, name, arguments, keywords)
+          return answer unless answer.equal?(NOT_ANSWERED)
+        end
+        return @builder.stop_here!(nil_operand_message(node, receiver, name)) if nil_operand?(receiver, name, arguments)
+
         refuse_nil_test!(receiver, name, arguments)
+        return nil_and_value(name, arguments.first) if receiver.nil? && VALUE_COMPARES.include?(name) && arguments.one? && played?(arguments.first)
         if receiver.is_a?(ArrayRoom) || receiver.instance_of?(Array)
           answer = array_call(node, receiver, name, arguments, keywords)
           return answer unless answer.equal?(NOT_ANSWERED)
         end
         return state_call(node, receiver, name, arguments) if receiver.is_a?(Kinds::State)
+        return class_question(node, arguments.first, receiver) if number_or_flag_kind_asked?(receiver, name, arguments)
         return class_question(node, receiver, arguments.first) if class_question?(receiver, name, arguments) && keywords.empty?
         return array_argument_call(node, receiver, name, arguments, keywords) if array_handed?(receiver, name, arguments, keywords)
         return played_array_call(node, receiver, name, arguments) if receiver.is_a?(PlayedArray)
@@ -588,6 +606,12 @@ module VBlank
         return no_method_stop(node, name) if receiver.nil? && !nil.respond_to?(name)
 
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
+      end
+
+      # Is +name+ a number or a flag the game works out asked whether it is of a class?
+      def number_or_flag_kind_asked?(receiver, name, arguments)
+        %i[is_a? kind_of?].include?(name) && (receiver.is_a?(DSL::Value) || receiver.is_a?(DSL::Condition)) &&
+          arguments.one? && arguments.first.is_a?(Module)
       end
 
       # Is an Array the game changes handed to +name+ on +receiver+, other than to make an object or to
@@ -656,6 +680,12 @@ module VBlank
 
         equal = truth(apply(node, object, :==, [value], {}))
         name == :!= ? !equal : equal
+      end
+
+      # nil compared by +name+ with +value+, one the game works out that is never nil.
+      def nil_and_value(name, value)
+        unused_until_asked(value)
+        name == :!=
       end
 
       # A pure core method on known inputs, run while building. Where Ruby raises (`7 / 0`), the
@@ -750,12 +780,16 @@ module VBlank
       # `!x`: Ruby's truth turned round. A played number is a number, so true to Ruby, and its `!`
       # is false.
       def not_of(node, test: false)
+        outside = @or_nil_tested
         given = test ? test_of(node.receiver) : value(node.receiver)
+        # `!` answers true or false, whatever it was asked of.
+        @or_nil_tested = outside
+        return or_nil_call(node, given, :!, [], {}) if or_nil?(given)
         return apply(node, given, :!, [], {}) unless played?(given) || core_method?(given, :!, BasicObject)
 
         @builder.refuse_nil_test!(given)
         case given
-        when DSL::Condition then !given
+        when DSL::Condition then opposite(given)
         when DSL::Value then given.boolean? ? !Kinds::Variable.new(@builder, given, :flag).read : false
         else !given
         end

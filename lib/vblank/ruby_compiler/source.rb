@@ -68,8 +68,19 @@ module VBlank
                   scopes: found.scopes)
       end
 
-      # "game.rb:42" for +node+ in +file+: where an error points.
-      def place(file, node) = "#{File.basename(file)}:#{node.location.start_line}"
+      # Where a node of a game's file is, as an error points to it: "game.rb:42". +offset+ is where the
+      # node starts in the file, which tells two on one line apart.
+      class Place < String
+        attr_reader :offset
+
+        def initialize(text, offset)
+          super(text)
+          @offset = offset
+        end
+      end
+
+      # The Place of +node+ in +file+.
+      def place(file, node) = Place.new("#{File.basename(file)}:#{node.location.start_line}", node.location.start_offset)
 
       # Of several blocks on one line, the last one that starts by the block's column, since Ruby
       # counts a `->` from its body, not its arrow.

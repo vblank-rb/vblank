@@ -28,6 +28,10 @@ module VBlank
                  "To fix this, use `rand`, `roll` or `chance`."].freeze
       }.freeze
 
+      # The classes of nil, true and false, which a test of a value may name (`when NilClass`) and which
+      # hold nothing a game could not use.
+      NIL_TRUE_AND_FALSE = %i[NilClass TrueClass FalseClass].freeze
+
       module_function
 
       # The value of the constant +name+ read at +place+, looked up from +nesting+ as Ruby would,
@@ -35,7 +39,7 @@ module VBlank
       # the game allows.
       def read(name, place:, nesting:, folder:, allow:)
         refuse_with_own_words!(name, place)
-        if DSL::PlainRuby::BlockChecks.outside_constant?(name, nesting: nesting, folders: [folder], allow: allow)
+        if !NIL_TRUE_AND_FALSE.include?(name) && DSL::PlainRuby::BlockChecks.outside_constant?(name, nesting: nesting, folders: [folder], allow: allow)
           raise Refused, DSL::PlainRuby::BlockChecks.outside_constant_message(name, place)
         end
 

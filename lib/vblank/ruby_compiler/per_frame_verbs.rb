@@ -91,7 +91,30 @@ module VBlank
         @ruby_compiler_array_settings = {}.compare_by_identity
         @ruby_compiler_nil_answers = {}.compare_by_identity
         @ruby_compiler_places_below = {}
+        @ruby_compiler_calls = [].freeze
       end
+
+      # Runs the block, the walk of a method called at +place+ (an offset in its file).
+      def in_call_at(place)
+        outside = @ruby_compiler_calls
+        @ruby_compiler_calls = [*outside, place].freeze
+        yield
+      ensure
+        @ruby_compiler_calls = outside
+      end
+
+      # What a variable the walk makes for +name+ at +place+ is known by from one build of the game to
+      # the next (Places::OrNilPlace): its name, where it is made, and the calls the walk is in. The
+      # rounds of a loop written out make one each, all known as one: where one may hold nil, all may.
+      def variable_site(name, place) = [:made, name, place, (place.offset if place.is_a?(Source::Place)), @ruby_compiler_calls].freeze
+
+      def or_nil?(site) = @ruby_compiler_places.or_nil?(site)
+      def note_or_nil(site) = @ruby_compiler_places.note_or_nil(site)
+      def held_kind(site, place) = @ruby_compiler_places.held_kind(site, place)
+      def note_held_kind(site, kind) = @ruby_compiler_places.note_held_kind(site, kind)
+
+      # The number a place of a Symbol or nil holds for nil: one of the states' numbers, which no name has.
+      def nil_state_number = state_number(nil, nil)
 
       # Runs the block, setup code of the game's, where `Array.new` takes an Array's settings.
       def keeping_array_settings(&) = ArraySettings.keeping(@ruby_compiler_array_settings, &)
@@ -182,8 +205,28 @@ module VBlank
         object_room_for(start.class, Kinds::MadeVariable.fields_of(start), place)
       end
 
-      # The room of +kind+, made already.
-      def object_room_of(kind) = @ruby_compiler_rooms.fetch(kind)
+      # The room of +kind+, which a field of a room's objects holds one of: made already, or with the
+      # fields an earlier build found (#object_room_named).
+      def object_room_of(kind) = @ruby_compiler_rooms.fetch(kind) { object_room_named(kind.name) }
+
+      # The room of the class named +name+, or nil where no line of this build has made it and no
+      # earlier build did (Places::RoomFields).
+      def object_room_named(name)
+        made = object_rooms.find { |room| room.kind.name == name }
+        return made if made
+
+        fields = @ruby_compiler_places.room_fields(name) or return nil
+        samples = fields.to_h { |field, kind| [field, ObjectRoom::FieldOfKind.new(kind: kind)] }
+        object_room_for(Object.const_get(name), samples, "the #{name} objects the game keeps")
+      end
+
+      # What the next build is to know of the rooms of this one, where a place that holds nil first
+      # holds objects (Places::RoomFields).
+      def room_fields_learnt(known)
+        return [] unless @ruby_compiler_places.nil_or_object?(known)
+
+        object_rooms.map { |room| Places::RoomFields.new(kind_name: room.kind.name, fields: room.learnt_fields) }
+      end
 
       # Is +name+ a list of a room's, whose slots are never read past its end?
       def object_room_list?(name) = @ruby_compiler_rooms.each_value.any? { |room| room.list?(name) }

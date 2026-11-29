@@ -345,7 +345,8 @@ module VBlank
         return verb_with_block(node, receiver, block) if block_verb?(receiver, node.name)
 
         arguments, = arguments(node)
-        receiver = settled(receiver, node)
+        receiver = receiver_or_stop(node, settled(receiver, node), node.name)
+        refuse_not_built!(node, "`#{node.name}` given a value that may be nil") if arguments.any? { |given| or_nil?(given) }
         if receiver.is_a?(ArrayRoom)
           refuse_array_call!(node, node.name) unless COUNTED.fetch(Array).include?(node.name) && arguments.empty?
           return walk_array(node, receiver, node.name, block)
@@ -368,6 +369,7 @@ module VBlank
       def verb_with_block(node, receiver, block)
         promote_written!(node, block)
         arguments, keywords = arguments(node)
+        refuse_not_built!(node, "`#{node.name}` given a value that may be nil") if [*arguments, *keywords.values].any? { |given| or_nil?(given) }
         walk = self
         inner = WalkedBlock.new do |*given|
           walk.walk_block_played(block, given)

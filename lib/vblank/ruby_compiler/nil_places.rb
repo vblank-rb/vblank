@@ -1,0 +1,160 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    module Kinds
+      # A value the game works out that may be nil: a place that holds values of one kind, or nil,
+      # read. nil takes no room of its own where the kind has a number to spare for it:
+      #
+      # * an object of a room: the number of no slot, below nought;
+      # * a Symbol: a number of its own beside the names' (PerFrameVerbs#nil_state_number);
+      # * true or false: a third number (NIL_FLAG) beside 1 and 0.
+      #
+      # A whole number or a fraction may be any number a variable holds, so it has none to spare, and
+      # +absent+ is a variable beside it: 1 where the place holds nil, 0 otherwise.
+      #
+      # Not a Data: two are compared only by which object they are, since `==` of the handles they
+      # hold would make a test of the game's.
+      class OrNil
+        # What a place of true, false or nil holds for nil.
+        NIL_FLAG = 2
+
+        # What a place of an object of a room or nil holds for nil: the number of no slot.
+        NIL_SLOT = -1
+
+        attr_reader :kind, :handle, :absent, :room
+
+        def initialize(kind, handle, absent: nil, room: nil)
+          @kind = kind
+          @handle = handle
+          @absent = absent
+          @room = room
+        end
+
+        # The nodes of the IR that reading the value reads.
+        def nodes = [@handle.node, *@absent&.node]
+
+        # A test of whether the value is nil.
+        def nil_test(builder) = test(builder, holds_nil: true)
+
+        # A test of whether the value is not nil.
+        def present_test(builder) = test(builder, holds_nil: false)
+
+        # Ruby's truth of the value.
+        def truth(builder)
+          return present_test(builder) unless @kind == :flag
+
+          builder.refuse_nil_test!(@handle)
+          condition(builder, :==, @handle, 1)
+        end
+
+        # The value, where it is known not to be nil.
+        def held(builder)
+          case @kind
+          when :flag then condition(builder, :!=, @handle, 0)
+          when :state then State.new(handle: @handle)
+          when :object then Made.in_room(@room, @handle)
+          else @handle
+          end
+        end
+
+        private
+
+        def test(builder, holds_nil:)
+          builder.refuse_nil_test!(@handle)
+          case @kind
+          when :flag then condition(builder, holds_nil ? :== : :!=, @handle, NIL_FLAG)
+          when :state then condition(builder, holds_nil ? :== : :!=, @handle, builder.nil_state_number)
+          when :object then condition(builder, holds_nil ? :< : :>=, @handle, 0)
+          else condition(builder, holds_nil ? :!= : :==, @absent, 0)
+          end
+        end
+
+        def condition(builder, operator, handle, number)
+          DSL::Condition.new(builder, IR::Build.binop(operator, handle.node, IR::Build.int(number)))
+        end
+      end
+
+      # A place that has been given nil and nothing else, as far as this build has seen. It takes its
+      # kind from the first other value it is given, and the game is built again from the start
+      # knowing that kind (Places::HeldKind), since code walked before that read it as nil.
+      class NilVariable < Variable
+        # A new place holding nil where it is written.
+        def self.made(builder, name, site, place)
+          new(builder, name, site, place, counted: false).write(nil, place)
+        end
+
+        # A place setup left holding nil.
+        def self.started(builder, name, site, place) = new(builder, name, site, place, counted: true)
+
+        def initialize(builder, name, site, place, counted:)
+          super(builder, nil, nil, site: site)
+          @name = name
+          @counted = counted
+          kind = builder.held_kind(site, place)
+          @held = kind && variable_of(kind)
+        end
+
+        def kind = @held&.kind
+        def handle = @held&.handle
+        def or_nil? = true
+        def read = @held&.read
+
+        def write(value, place)
+          if @held.nil?
+            return self if value.nil?
+
+            learn(value, place)
+          end
+          @held.write(value, place)
+          self
+        end
+
+        def increase!(amount) = @held.increase!(amount)
+        def decrease!(amount) = @held.decrease!(amount)
+
+        private
+
+        def learn(value, place)
+          kind = kind_given(value, place)
+          @builder.note_held_kind(@site, kind)
+          @held = variable_of(kind)
+        end
+
+        # The kind of +value+, or the name of its class where it is an object.
+        def kind_given(value, place)
+          value = value.room if value.is_a?(OrNil) && value.room
+          case value
+          when OrNil then value.kind
+          when ObjectRoom then value.kind.name
+          when Made
+            MadeVariable.move_to_room!(value.kind, @builder, place) unless value.in_room?
+            value.kind.name
+          else
+            return Kinds.of(value) || Variable.refuse_unknown_kind!(value, place) unless MadeVariable.keepable?(value)
+
+            MadeVariable.move_to_room!(value.class, @builder, place) unless @builder.room_class?(value.class)
+            value.class.name
+          end
+        end
+
+        # A variable of +kind+, holding nil at power-on, or nil where +kind+ names a class whose room
+        # no line has made in this build yet, and no build before told of (the next one will).
+        def variable_of(kind)
+          name = @builder.reserve_free_variable_name(@builder.compiled_places.name_beside_setup(@name))
+          case kind
+          when :number, :fraction
+            or_nil(@builder.var(name, kind == :number ? 0 : 0.0), kind, absent: Variable.absent_variable(@builder, name, 1))
+          when :flag then or_nil(@builder.var(name, OrNil::NIL_FLAG, width: :byte), kind)
+          when :state then or_nil(Variable.state_variable(@builder, name, @builder.nil_state_number, nil), kind)
+          else
+            room = @builder.object_room_named(kind)
+            room && ObjectReference.new(@builder, name, room, counted: @counted, start: OrNil::NIL_SLOT, or_nil: true, site: @site)
+          end
+        end
+
+        def or_nil(handle, kind, absent: nil) = Variable.new(@builder, handle, kind, site: @site, or_nil: true, absent: absent)
+      end
+    end
+  end
+end

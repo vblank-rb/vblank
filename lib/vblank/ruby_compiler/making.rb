@@ -494,14 +494,15 @@ module VBlank
 
       # What the block gives where +test+ holds, and +otherwise+, true or false, where it does not. The
       # block is asked on every path where it records nothing, which nothing can tell, and
-      # otherwise again, handed true, on the side of a branch the game takes.
-      def test_where(node, test, otherwise)
+      # otherwise again, handed true, on the side of a branch the game takes. So is one that reads a
+      # list, where +slot_tested+: +test+ says whether the place it reads there is one at all.
+      def test_where(node, test, otherwise, slot_tested: false)
         return test ? truth(yield(false)) : otherwise unless test.is_a?(DSL::Condition)
 
         mark = @builder.undo_mark
         begin
           answer = truth(yield(false))
-          unless @builder.recorded_since?(mark.statements)
+          unless @builder.recorded_since?(mark.statements) || (slot_tested && reads_list?(answer))
             return otherwise ? either_test(!test, answer) : both_tests(test, answer)
           end
         rescue Stopped
@@ -511,11 +512,15 @@ module VBlank
         truth(played_branch(node, test, [], wanted: true) { |holds| holds ? truth(yield(true)) : otherwise })
       end
 
+      # Does working +test+ out read an item of a list?
+      def reads_list?(test) = test.is_a?(DSL::Condition) && test.node.walk.any? { |part| part.kind == :list_get }
+
       # Is +one+, a member of a Struct or Data, `==` (or +relation+ `eql?`) to +other+, the other's, as
       # Ruby's Struct asks: the one object, or equal by the member's own method? Ruby's own `===` asks
       # the same of the object it is called on.
       def member_test(node, one, other, relation)
         unless made?(one) || Kinds::MadeVariable.keepable?(one)
+          refuse_not_built!(node, "`eql?` of a member that may be nil") if relation == :eql? && [one, other].any? { |each| or_nil?(each) }
           # A whole number is never `eql?` to a fraction, and any two others are as they are `==`.
           return false if relation == :eql? && Kinds.of(one) != Kinds.of(other)
 
@@ -582,6 +587,7 @@ module VBlank
 
       # The slot of a room (Kinds::Made#roomed?) +value+ is or holds in a field at any depth, or nil.
       def roomed_in(value)
+        return value.held(@builder) if or_nil?(value) && value.room
         return nil unless made?(value)
         return value if value.roomed? || value.in_room?
         return nil if value.placed?

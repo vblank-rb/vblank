@@ -12,15 +12,18 @@ module VBlank
       COMPARING = %i[== != < > <= >= <=> between? clamp].freeze
       NUMBER_OPERATORS = [*COMPARING, :+, :-, :*, :/, :%, :**, :div, :modulo, :remainder, :fdiv, :divmod, :-@, :+@, :abs, :zero?, :positive?, :negative?].freeze
 
+      # What any of these classes is asked of itself.
+      KIND_QUESTIONS = %i[nil? is_a? kind_of?].freeze
+
       # The pure methods, by the class they are asked of.
       PURE = {
-        Integer => [*NUMBER_OPERATORS, :&, :|, :^, :<<, :>>, :~, :even?, :odd?].freeze,
-        Float => NUMBER_OPERATORS,
-        Symbol => %i[== !=].freeze,
-        String => %i[== != size].freeze,
-        TrueClass => %i[== != & | ^].freeze,
-        FalseClass => %i[== != & | ^].freeze,
-        NilClass => %i[== != nil?].freeze
+        Integer => [*NUMBER_OPERATORS, *KIND_QUESTIONS, :&, :|, :^, :<<, :>>, :~, :even?, :odd?].freeze,
+        Float => [*NUMBER_OPERATORS, *KIND_QUESTIONS].freeze,
+        Symbol => [*KIND_QUESTIONS, :==, :!=].freeze,
+        String => [*KIND_QUESTIONS, :==, :!=, :size].freeze,
+        TrueClass => [*KIND_QUESTIONS, :==, :!=, :&, :|, :^].freeze,
+        FalseClass => [*KIND_QUESTIONS, :==, :!=, :&, :|, :^].freeze,
+        NilClass => [*KIND_QUESTIONS, :==, :!=].freeze
       }.freeze
 
       # The pure methods of an Array whose items are all numbers. Of any other Array they may call a

@@ -45,6 +45,20 @@ module VBlank
       ArraySizeKey = Data.define(:path)
       ArrayKindKey = Data.define(:path, :kind)
 
+      # A place the game gives nil, beside values of one kind: +site+ is what it is known by from one
+      # build of the game to the next (Kinds::Variable), a Key or a FieldKey and the fields of an
+      # object kept by value there, or a variable the walk makes (#variable_site).
+      OrNilPlace = Data.define(:site)
+
+      # A place that holds nil first, and the kind of value the game was found to give it: a kind
+      # (Kinds.of), or the name of an object's class.
+      HeldKind = Data.define(:site, :kind)
+
+      # The fields the objects of the class named +kind_name+ have, in the room an earlier build made
+      # for them: each [name, its kind], the class of what it holds where that is an object. For a
+      # place that starts nil and holds one, read before a line of this build makes any.
+      RoomFields = Data.define(:kind_name, :fields)
+
       # How many objects the search for a path looks at before it gives up.
       MOST_OBJECTS_SEARCHED = 20_000
 
@@ -145,6 +159,27 @@ module VBlank
         @owned_fields[[object.__id__, name]] = place
         @written << field_key(object, name, place)
       end
+
+      # May the place at +site+ hold nil, as far as the build has seen?
+      def or_nil?(site) = (key = OrNilPlace.new(site: site)) && (@known.include?(key) || @written.include?(key))
+
+      def note_or_nil(site) = @written << OrNilPlace.new(site: site)
+
+      # The kind the place at +site+, which holds nil first, was found to be given, or nil.
+      def held_kind(site, place)
+        kinds = [*@known, *@written].grep(HeldKind).select { |key| key.site == site }.map(&:kind).uniq
+        raise Refused.not_built_yet(place, "A place that holds nil, then values of two kinds,") if kinds.size > 1
+
+        kinds.first
+      end
+
+      def note_held_kind(site, kind) = @written << HeldKind.new(site: site, kind: kind)
+
+      # Does a place that holds nil first hold objects of a class, as far as the build has seen?
+      def nil_or_object?(known) = [*known, *@written].grep(HeldKind).any? { |key| key.kind.is_a?(String) }
+
+      # The fields of the room an earlier build made for the class named +kind_name+, or nil.
+      def room_fields(kind_name) = @known.grep(RoomFields).reverse.find { |key| key.kind_name == kind_name }&.fields
 
       # A binding of a game block, whose locals are where the paths to setup's objects start.
       def note_root(binding)
@@ -281,7 +316,7 @@ module VBlank
           raise Refused.not_built_yet(place, "A field that holds a `var` line's number, and that the game changes,")
         end
 
-        @variables[key] ||= kept_start(Kinds::Variable.started(@builder, label, start, place), start, place)
+        @variables[key] ||= kept_start(Kinds::Variable.started(@builder, label, start, place, site: [key].freeze), start, place)
       end
 
       # +variable+, the place setup left holding +start+, noted where it keeps +start+ by value
@@ -625,7 +660,7 @@ module VBlank
         # `var` line gave. Any other is a variable named as the local is, or `name_2` where a
         # variable has that name already (Kinds::Variable.started).
         start = binding.local_variable_get(key.name)
-        @variables[key] ||= kept_start(Kinds::Variable.started(@builder, key.name, start, place), start, place)
+        @variables[key] ||= kept_start(Kinds::Variable.started(@builder, key.name, start, place, site: [key].freeze), start, place)
       end
 
       def refuse_second_run!(key, binding, place)
