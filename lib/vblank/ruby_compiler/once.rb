@@ -149,11 +149,16 @@ module VBlank
       # which Ruby works out again on every pass, it is not built yet.
       def make_once(node)
         name = node.name
-        refuse_not_built!(node, "`#{name} ||=` in a method of a #{@self.kind} made as the game plays") if made?(@self)
+        return logical_write_of_made(node) if made?(@self) || room_object?(@self)
+
         site = Site.new(file: @found.file, offset: node.location.start_offset)
         return played_make_once(node) if @builder.once_played?(site)
 
-        refuse_not_built!(node, "`#{name} ||=` on a value the game works out") if @places.read_field(@self, name, place(node))
+        if (variable = @places.read_field(@self, name, place(node)))
+          now = variable.read
+          # Never nil or false, so the right side never runs.
+          return now unless logical_write?(node, now, and_write: false)
+        end
 
         now = Places.field_start(@self, name)
         return now if now
@@ -317,6 +322,18 @@ module VBlank
           record.ran.write(true, place(node))
         end
         record.answer
+      end
+
+      # `@x ||= ...` at +node+ in a method of an object made as the game plays, or of a room: what the
+      # field holds, which is never nil or false, so the right side never runs.
+      def logical_write_of_made(node)
+        object = room_object?(@self) ? slot_of_setup_object(@self, node) : @self
+        unless object.fields.key?(node.name) && !object.building?
+          refuse_not_built!(node, "`#{node.name} ||=` in a method of #{Kinds::Variable.kind_words(object.kind)} made as the game plays, which its `initialize` does not set,")
+        end
+
+        now = made_field(node, object, node.name)
+        logical_write?(node, now, and_write: false) ? refuse_not_built!(node, "`#{node.slice}` on nil or false") : now
       end
 
       # `@x ||= ...` at +node+ made as the game plays: its right side walked as per-frame code on the

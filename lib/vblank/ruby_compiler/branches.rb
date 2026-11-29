@@ -198,6 +198,7 @@ module VBlank
 
         subject = settled(subject, condition)
         return made_when_test(condition, subject, given) if holds_made?(subject) || holds_made?(given)
+        return truth(apply(condition, given, :===, [subject], {})) if object_with_own_test?(given)
         return given === subject unless played?(subject) || played?(given) # rubocop:disable Style/CaseEquality -- Ruby's own test of a `when`
 
         case given
@@ -208,6 +209,14 @@ module VBlank
         when Module then class_test(condition, subject, given)
         else truth(apply(condition, subject, :==, [given], {}))
         end
+      end
+
+      # Is +given+, in a `when`, an object setup made, whose `===` is Ruby's or the game's own?
+      def object_with_own_test?(given)
+        return false unless Kinds::MadeVariable.keepable?(given)
+
+        method = method_of(given, :===)
+        !method.nil? && (method.owner.equal?(Kernel) || game_source?(method))
       end
 
       # `when given` with a made object on either side (Making): Ruby asks +given+'s own `===`,

@@ -23,6 +23,24 @@ class CostBall
   def move(by) = @x += by
 end
 
+# What a ship leaves behind it, held in a field of the ship.
+class CostTrail
+  def initialize(x) = @x = x
+  attr_accessor :x
+
+  def move(by) = @x += by
+end
+
+# A ship that holds its trail: an object that changes, held by another.
+class CostShip
+  def initialize(x, trail)
+    @x = x
+    @trail = trail
+  end
+
+  attr_accessor :x, :trail
+end
+
 # What an object kept by value costs on the Advance: the ARM the GBA lowering emits for a game that
 # makes one each pass, against the same game written with a number for each field, as a game
 # writes it by hand today. A straight run of instructions, so its size is its cost
@@ -210,7 +228,99 @@ class TestMadeObjectsCost < Minitest::Test
     assert_operator made, :<=, by_hand + KEPT_OBJECT_ROOM, "a ball kept and made again emits more than its room past a list by hand"
   end
 
+  # A ship's trail is the number of a slot, in a list of the ship's room. By hand the ships keep the
+  # place of their trail in a list, and the trails are a list: the same two reads of a list for the
+  # place, and the read and the write of the number in it.
+  def test_a_held_object_s_field_changed_through_its_holder_costs_what_lists_by_hand_cost
+    by_hand = trail_list_size(:change) - trail_list_size(:nothing)
+
+    assert_operator ship_size(:change) - ship_size(:nothing), :<=, by_hand,
+                    "@ship.trail.x += 1 emits more than xs[trail[cur]] = xs[trail[cur]] + 1 by hand"
+    assert_operator ship_size(:change_by_method) - ship_size(:nothing), :<=, by_hand,
+                    "@ship.trail.move(1) emits more than xs[trail[cur]] = xs[trail[cur]] + 1 by hand"
+  end
+
+  def test_a_held_object_s_field_read_through_its_holder_costs_what_lists_by_hand_cost
+    assert_operator ship_size(:read) - ship_size(:nothing), :<=, trail_list_size(:read) - trail_list_size(:nothing),
+                    "k = @ship.trail.x emits more than k = xs[trail[cur]] by hand"
+  end
+
+  # What a field given another object costs past the same write of a list by hand, measured on these
+  # games: the new object held once more and the old one once less (a read and a write of the
+  # holders list each, at a worked-out place), the old one's slot copied first, and the pass it was
+  # let go of in. By hand nothing knows whether something still holds the old trail.
+  HELD_FIELD_COUNTS = 200
+
+  def test_a_field_given_another_object_costs_its_counts_past_a_list_by_hand
+    made = ship_size(:give) - ship_size(:nothing)
+    by_hand = trail_list_size(:give) - trail_list_size(:nothing)
+
+    assert_operator made, :<=, by_hand + HELD_FIELD_COUNTS, "@ship.trail = @trail emits more than its counts past trail[cur] = t by hand"
+  end
+
+  # What making an object that holds another costs past the next item of a list taken by hand, a
+  # place keeping each: the search for a free slot, the stop where there is none, what the
+  # slot's last object held let go of, and the counts of the trail, of the ship made and of the one
+  # it takes the place of.
+  HOLDER_MADE = 612
+
+  def test_an_object_made_holding_another_costs_its_room_past_a_list_by_hand
+    made = ship_size(:make) - ship_size(:nothing)
+    by_hand = trail_list_size(:make) - trail_list_size(:nothing)
+
+    assert_operator made, :<=, by_hand + HOLDER_MADE, "@ship = CostShip.new(k, @trail) emits more than its room past a list by hand"
+  end
+
   private
+
+  # A game keeping a ship that holds its trail, and another trail, which does +work+ as well.
+  def ship_size(work)
+    emitted_size do
+      @ship = CostShip.new(10, CostTrail.new(5))
+      @trail = CostTrail.new(6)
+      k = 0
+      game_loop do
+        k += 1
+        @ship.x += 1
+        @ship.trail.x += 1
+        @ship = CostShip.new(k, CostTrail.new(k)) if k == 60
+        @trail = CostTrail.new(k) if k == 80
+        @ship.trail.x += 1 if work == :change
+        @ship.trail.move(1) if work == :change_by_method
+        k = @ship.trail.x if work == :read
+        @ship.trail = @trail if work == :give
+        @ship = CostShip.new(k, @trail) if work == :make
+      end
+    end
+  end
+
+  # The same game by hand: the ships' numbers and their trails' places in lists of eight, the
+  # trails in another.
+  def trail_list_size(work)
+    emitted_size do
+      xs = list :xs, capacity: 8, full_of: 0
+      ships = list :ships, capacity: 8, full_of: 0
+      trail = list :trail, capacity: 8, full_of: 0
+      cur = 0
+      t = 1
+      k = 0
+      game_loop do
+        k += 1
+        ships[cur] = ships[cur] + 1
+        xs[trail[cur]] = xs[trail[cur]] + 1
+        cur = (cur + 1) & 7 if k == 60
+        t = (t + 1) & 7 if k == 80
+        xs[trail[cur]] = xs[trail[cur]] + 1 if work == :change
+        k = xs[trail[cur]] if work == :read
+        trail[cur] = t if work == :give
+        if work == :make
+          cur = (cur + 1) & 7
+          ships[cur] = k
+          trail[cur] = t
+        end
+      end
+    end
+  end
 
   # A game keeping a ball in `@ball`, moving it +moves+ times a pass and giving it a new one once.
   def kept_ball_size(moves:)

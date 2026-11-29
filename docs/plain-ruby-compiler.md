@@ -550,21 +550,55 @@ Kinds::RoomField). Decisions, each the one easiest to undo:
 - **The first holder of a new object** set in the lines that run once each time it is made (no
   test or loop the game makes between) sets the slot's holders to one, since a slot found free
   holds nothing, rather than adding one.
-- **Decision E stands**: cycles keep their slots, and the full-room stop names a cycle as a
-  possible reason once a cycle can be made. For now no field of an object in a room may hold another
-  object (refused, "kept in a field of another"), so no cycle can be made, and a slot is let go of
-  only by the places that hold it, never when an object holding it goes.
+- **A field of an object in a room can hold another object**, of its own class or another
+  (ObjectRoom#write_object): the number of the held object's slot, in a list of the holder's room.
+  The held class needs a room as well, so a class whose objects such a field holds gets one
+  (ObjectRoom#refuse_object_outside_room!), small values among them. The field is one of the held object's
+  holders, as a place that lasts past the pass is: a write of it holds the new object, then lets go
+  of the old. `dup` and `clone` copy the number, so the copy holds the same object and counts as
+  a holder of it. A field holds objects of one class. An object setup left in a field of another has a
+  slot of its own from power-on, held by that field, and an object may hold itself.
+- **A freed object lets go of what it holds when its slot is taken again**
+  (ObjectRoom#let_go_of_freed_fields!), not when it is let go of: a local of the pass may still
+  hold it, or a later line of the pass put it back in a place. By the time its slot is taken, nothing
+  held it when the pass began, so no local of the pass can have reached what it holds, and that is
+  free at once where nothing else holds it. So a chain is let go of a link at a time, with no
+  recursion and no long walk in one pass. A room found full first has every freed object
+  of the rooms that can hold its objects, through any number of fields, let go of what it holds,
+  round after round until a round frees nothing (RoomSearch#let_go_of_freed!, at most one round
+  for each slot and one more), and then looks for a slot again. A game with no object in a field
+  has none of this.
+- **Decision E**: objects that hold each other in a loop keep their slots when nothing else holds them,
+  where Ruby's collector would free them. When a room is full, and not before, the game looks for
+  such a loop among the objects that can hold the room's (RoomSearch#find_loop!): it takes each
+  field's hold off what it holds, so what is left with a holder is held by a place, marks what those
+  and the objects of this pass reach, and what is left unreached is held by a loop alone. The stop
+  then says that objects that hold each other in a loop keep places in the room, and names each field
+  of the loop and the class it holds. Where the game still reaches every object, the stop names no
+  loop.
+- **`||=` and `&&=`** on a field or a place that holds a number, a state or an object are decided while
+  building, since it is never nil or false; on true or false they are refused.
+- **`==`, `eql?` and `===` of a Struct that holds objects** ask each member as Ruby's Struct does, and
+  only where those before it were equal: whether the two are one
+  object, then the member's own method where the game wrote one. A Struct that can hold another of its
+  own class is refused, since the walk writes the comparison out and Ruby's goes to any depth.
+- **A place that keeps a value by value can start as one holding another object** (`@pair =
+  Pair.new(ball, 1)`): the object is kept by value in it, or is its slot where its class has a room,
+  and the place counts as a holder of it (Kinds::MadeVariable.started). One that holds itself needs a
+  room.
 
-Still refused, each in plain words: a field of an object in a room holding another object; a place
+Still refused, each in plain words: a field that holds nil, and a place
 that starts as nil (a choice with nil); a `once` made as the game plays that gives an object of a
-room; a place given objects of two classes; more objects setup made of one class than its room
+room; a place or a field given objects of two classes; an object of a room in a written-out Array; an object
+kept, or handed to a method, by its own `initialize` (`@me = self`); more objects setup made of one class than its room
 holds; `object_id` and `hash` of a made object; a game whose per-frame code is outside a
 `game_loop`, which has no pass number, and a second `game_loop` in a game with a room, which would
 count passes of its own (a `game_loop` inside per-frame code is refused by the walk already);
 `start_over` and `keep part:` in a game with a room, since putting a part back would have to put
-back each slot's fields and holders with the places that hold them; a block given to `on_tick`
-(the walk refuses it whatever it holds: a timer's handler runs between any two lines of the game,
-so when the walk builds one, making an object of a room there must stay refused). An `every` or an
+back each slot's fields and holders with the places that hold them; a block given to `on_tick` as
+per-frame code (the walk refuses it whatever it holds), and one given in setup, or a background's
+bend, that uses an object of a room or calls a routine that does: it runs between any two lines of
+the game, in the middle of a step of a room's too (PerFrameVerbs#refuse_rooms_between_lines!). An `every` or an
 `after` block runs where it is written, inside the pass, so a local of the pass it reads holds its
 object as it does anywhere else.
 
@@ -578,7 +612,10 @@ the number it was given from can change (Builder#parameter_copy_variable, IR::Un
 A field of an object in a room costs what the same field kept by hand in a list of numbers costs;
 the room costs a search where an object is made, the full-room stop, and the holder counts where a
 place is given one, against a list by hand that takes its next item and cannot know whether
-something still holds it (KEPT_OBJECT_ROOM there), and one addition a pass.
+something still holds it (KEPT_OBJECT_ROOM there), and one addition a pass. A field of a held object,
+read or changed through its holder (`@ship.trail.x += 1`), costs what the same two lists by hand
+cost. Giving a field another object costs its counts past a list by hand (HELD_FIELD_COUNTS), and
+making an object that holds one costs its room (HOLDER_MADE).
 
 Objects a game keeps in a setup Array are the collections' work: per-frame code cannot read an
 Array's item by index yet.

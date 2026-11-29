@@ -270,6 +270,30 @@ module VBlank
         write_field(node, @self, node.name, apply(node, now, operator, [given], {}))
       end
 
+      # `@x &&= y`: Ruby's test of the field's truth, then a write where it is true.
+      def logical_write_instance_variable(node)
+        now = value_in_room(field(node, @self, node.name), node)
+        return now unless logical_write?(node, now, and_write: true)
+
+        write_field(node, @self, node.name, value(node.value))
+      end
+
+      # `point.x ||= y` and `point.x &&= y`: the receiver, the reader, Ruby's test of what it gives, and
+      # the right side and the writer where it decides.
+      def logical_write_by_call(node)
+        receiver = taken(value(node.receiver))
+        return nil if node.safe_navigation? && receiver.nil?
+
+        now = value_in_room(apply(node, settled(receiver, node), node.read_name, [], {}), node)
+        return now unless logical_write?(node, now, and_write: node.is_a?(Prism::CallAndWriteNode))
+
+        given = taken(value(node.value))
+        apply(node, settled(receiver, node), node.write_name, [settled(given, node)], {})
+      end
+
+      # +given+, or the object of its slot where it is one setup made whose class has a room.
+      def value_in_room(given, node) = room_object?(given) ? slot_of_setup_object(given, node) : given
+
       # `point.x += 1` and its relatives: the receiver, the reader, the right side, the operator,
       # then the writer, as Ruby runs them.
       # `point&.x += 1` on nil is nil, and nothing on its right side is worked out.

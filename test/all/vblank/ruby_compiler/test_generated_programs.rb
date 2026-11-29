@@ -48,6 +48,22 @@ class GeneratedKept
   def add(amount) = @n = (@n + amount).clamp(-1000, 1000)
 end
 
+# A cell the generated programs link to others and to itself, a chain or a loop of any shape.
+class GeneratedCell
+  def initialize(n, other)
+    @n = n
+    @other = other
+  end
+
+  attr_accessor :n, :other
+
+  def add(amount) = @n = (@n + amount).clamp(-1000, 1000)
+  def beyond = @other.other
+end
+
+# A Struct that holds a cell in a member.
+GeneratedBox = Struct.new(:cell, :n)
+
 # A part the generated programs call: a number it keeps, methods that change it, and one that
 # moves a point it is handed.
 class GeneratedMover
@@ -159,7 +175,9 @@ end
 # method changing it, under a test the game makes too, and a copy kept while it changes. Parts are
 # kept past the pass too, in an instance variable of the game block and a local of setup, changed,
 # given new ones (in loops the game runs as well), held by both names across passes, asked whether
-# they are one, copied and swapped: each a slot of its class's room. The one collection is a
+# they are one, copied and swapped: each a slot of its class's room. Cells hold other cells in a
+# field, and boxes hold cells: chains and loops of any shape, linked again, swapped, copied, walked
+# by a loop the game runs, reached by two names and changed through either. The one collection is a
 # two-item Array made each pass from numbers, read by `max` and `min`; other collections are not drawn. A
 # global is not drawn: the programs play in a Ractor, which cannot reach one
 # (test_once_globals.rb holds that case).
@@ -179,11 +197,11 @@ class TestGeneratedPrograms < Minitest::Test
   PASSES = 4
 
   # The names each program's Ruby and game answers are compared by.
-  READS = %i[a b c t fl sn px py mn fn vx vy sw kn].freeze
+  READS = %i[a b c t fl sn px py mn fn vx vy sw kn cn].freeze
 
   # The rooms of the classes the programs keep and make in loops: a loop goes round up to eight
   # times, and a line may make one on every round.
-  ROOMS = { GeneratedKept => 64, GeneratedTally => 64 }.freeze
+  ROOMS = { GeneratedKept => 64, GeneratedTally => 64, GeneratedCell => 64, GeneratedBox => 64 }.freeze
 
   def test_generated_programs_answer_as_ruby_does
     seed = Integer(ENV.fetch("GENERATED_SEED", Random.new_seed % 1_000_000))
@@ -230,7 +248,7 @@ class TestGeneratedPrograms < Minitest::Test
   private def empty_binding = binding
 
   # The parts the generated programs use, beside the cases' own.
-  private def answer_parts = [*super, "GeneratedPoint", "GeneratedMover", "GeneratedHolder", "GeneratedVec", "GeneratedSpan", "GeneratedNear", "GeneratedWrap", "GeneratedTally", "GeneratedKept"]
+  private def answer_parts = [*super, "GeneratedPoint", "GeneratedMover", "GeneratedHolder", "GeneratedVec", "GeneratedSpan", "GeneratedNear", "GeneratedWrap", "GeneratedTally", "GeneratedKept", "GeneratedCell", "GeneratedBox"]
 
   # Writes one program as Ruby source: `proc do ... end` holding setup and a `game_loop`.
   class ProgramMaker
@@ -294,7 +312,11 @@ class TestGeneratedPrograms < Minitest::Test
       line("near = GeneratedNear.new(#{rand(-3..3)})")
       line("@kept_tally = GeneratedKept.new(#{rand(-3..3)})")
       line("keep = GeneratedKept.new(#{rand(-3..3)})")
-      line("fl = sn = px = py = mn = fn = vx = vy = sw = kn = 0")
+      line("@cell = GeneratedCell.new(#{rand(-3..3)}, 0)")
+      line("@cell.other = @cell")
+      line("cell = GeneratedCell.new(#{rand(-3..3)}, @cell)")
+      line("box = GeneratedBox.new(#{pick(%w[cell @cell])}, 1)")
+      line("fl = sn = px = py = mn = fn = vx = vy = sw = kn = cn = 0")
     end
 
     # What every pass ends with: each number held near nought, so no sum leaves 32 bits, and the
@@ -318,6 +340,7 @@ class TestGeneratedPrograms < Minitest::Test
       line("vy = pos.y")
       line("sw = @span.width")
       line("kn = @kept_tally.n + (keep.n * 3) + (keep.equal?(@kept_tally) ? 10_000 : 0)")
+      line("cn = @cell.n + (cell.n * 3) + (@cell.other.n * 5) + (cell.beyond.n * 7) + (box.cell.n * 11) + (box.cell.equal?(cell) ? 100_000 : 0)")
     end
 
     # A statement, +depth+ deep in tests and loops; +loops+ are the loops open around it, each
@@ -331,6 +354,7 @@ class TestGeneratedPrograms < Minitest::Test
       # the game runs, whose sums would fill the room; a part kept past the pass, one loop deep.
       kinds += %i[changing changing] if loops.empty?
       kinds += %i[kept kept tally] if loops.size <= 1
+      kinds += %i[cells cells] if loops.size <= 1
       kinds += %i[if if unless case_state case_number times while loop] if depth < MOST_DEPTH
       kinds += loops.empty? ? %i[pass_next] : %i[jump]
       kind = pick(kinds)
@@ -354,6 +378,7 @@ class TestGeneratedPrograms < Minitest::Test
       when :changing then changing(loops)
       when :kept then kept(loops)
       when :tally then tally(loops)
+      when :cells then cells(loops)
       when :field then field(loops)
       when :if then if_statement(depth, loops, "if")
       when :unless then if_statement(depth, loops, "unless")
@@ -440,6 +465,37 @@ class TestGeneratedPrograms < Minitest::Test
                  "@kept_tally = keep.dup; @kept_tally.add(1)",
                  "keep, @kept_tally = @kept_tally, keep",
                  "#{name} = (@kept_tally.n + keep.n).clamp(-1000, 1000)"]))
+    end
+
+    # A cell that holds another, and a box that holds one: linked, walked, changed through the name or
+    # the field that holds it, swapped and copied. One is made outside loops alone, since a loop of
+    # them let go of keeps its places.
+    def cells(loops)
+      at = (@cells_line = (@cells_line || 0) + 1)
+      name = pick(WHOLE)
+      one = pick(%w[@cell cell box.cell @cell.other cell.other cell.beyond])
+      two = pick(%w[@cell cell box.cell @cell.other])
+      place = pick(%w[@cell cell box.cell @cell.other cell.other])
+      lines = ["#{one}.add(#{small_whole(loops)})",
+               "#{one}.n += 1",
+               "#{place} = #{one}",
+               "#{place} = #{one} if #{condition(1, loops)}",
+               "@cell, cell = cell, @cell",
+               "@cell.other, cell.other = cell.other, @cell.other",
+               "box.cell, @cell = @cell, box.cell",
+               "lc#{at} = #{one}; #{place} = #{two}; lc#{at}.add(#{rand(1..4)}); #{name} = lc#{at}.n - #{place}.n",
+               "lc#{at} = #{condition(1, loops)} ? #{one} : #{two}; lc#{at}.add(2); #{name} = lc#{at}.n",
+               "#{name} = #{one}.equal?(#{two}) ? 1 : 2",
+               "#{name} = #{one} == #{two} ? 3 : 4",
+               "#{name} = #{one}.n",
+               "wk#{at} = #{one}; (#{pick(WHOLE)}.clamp(0, 3)).times { wk#{at} = wk#{at}.other; wk#{at}.add(1) }; #{name} = wk#{at}.n"]
+      if loops.empty?
+        lines += ["#{place} = GeneratedCell.new(#{atom(loops)}, #{one})", "#{place} = GeneratedCell.new(#{atom(loops)}, GeneratedCell.new(#{rand(0..9)}, #{one}))",
+                  "#{place} = #{one}.#{pick(%w[dup clone])}; #{place}.add(1)", "box = GeneratedBox.new(#{one}, #{atom(loops)})",
+                  "box = box.dup; box.n = 3; box.cell = #{one}",
+                  "lc#{at} = GeneratedCell.new(#{atom(loops)}, #{one}); lc#{at}.other = lc#{at} if #{condition(1, loops)}; #{place} = lc#{at}; #{name} = lc#{at}.other.n"]
+      end
+      line(pick(lines))
     end
 
     # A part changed after it is made, made in a loop the game runs too, and held by locals there.
