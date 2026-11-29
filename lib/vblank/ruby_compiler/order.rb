@@ -47,6 +47,8 @@ module VBlank
         return with_slot_number_taken(value) if value.is_a?(Kinds::Made) && value.in_room?
         return value unless played?(value)
 
+        # It waits for a use, so it is no number thrown away, though the line may leave before the use.
+        unused_until_asked(value.is_a?(Kinds::State) ? value.handle : value)
         Taken.new(value, @builder.statement_mark, @loops.dup)
       end
 

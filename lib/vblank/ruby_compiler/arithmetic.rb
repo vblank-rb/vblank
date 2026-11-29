@@ -176,7 +176,7 @@ module VBlank
       # no number (true, false, nil, a Symbol, a String)? Ruby's `==` of the two is always false.
       def number_and_other?(one, other)
         [[one, other], [other, one]].any? do |number, known|
-          number.is_a?(DSL::Value) && !number.boolean? && ([true, false, nil].include?(known) || known.is_a?(Symbol) || known.is_a?(String))
+          number.is_a?(DSL::Value) && !number.boolean? && (Kinds.of(known) == :flag || [true, false, nil].include?(known) || known.is_a?(Symbol) || known.is_a?(String))
         end
       end
 

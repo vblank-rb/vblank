@@ -46,13 +46,109 @@ module VBlank
         end
       end
 
+      # The test +node+ is, where nothing reads more of it than whether it holds: `a || b` may have a
+      # number on its right, which is true, where its value would be that number (#both, #either).
+      def test_of(node)
+        case node
+        when Prism::ParenthesesNode
+          return test_of(node.body.body.first) if node.body.is_a?(Prism::StatementsNode) && node.body.body.one?
+        when Prism::AndNode then return both(node, test: true)
+        when Prism::OrNode then return either(node, test: true)
+        when Prism::CallNode then return not_of(node, test: true) if node.name == :! && node.receiver && node.arguments.nil?
+        end
+        truth(value(node))
+      end
+
       # `if` or `unless` at +node+ on +predicate+: +met+ runs where the test holds, +other+ where it
       # does not. +wanted+ when the branch's value is used.
       def branch(node, predicate, met, other, wanted:)
-        test = truth(value(predicate))
+        tests = joined_tests(predicate)
+        return branch_on_all(node, tests, met, other, wanted: wanted) if tests.drop(1).any? { |test| acts?(test) }
+
+        test = test_of(predicate)
         return side(test ? met : other, wanted) unless test.is_a?(DSL::Condition)
 
         played_branch(node, test, [met, other], wanted: wanted) { |yes| side(yes ? met : other, wanted) }
+      end
+
+      # The tests +node+ joins by `&&`, in order: itself alone where it joins none.
+      def joined_tests(node)
+        case node
+        when Prism::AndNode then [*joined_tests(node.left), *joined_tests(node.right)]
+        when Prism::ParenthesesNode
+          lines = node.body.is_a?(Prism::StatementsNode) ? node.body.body : []
+          lines.one? && lines.first.is_a?(Prism::AndNode) ? joined_tests(lines.first) : [node]
+        else [node]
+        end
+      end
+
+      # A branch on all of +tests+ holding, one or more of which after the first write a local or jump:
+      # a branch inside a branch, so +met+ reads what they wrote, and +other+, where there is one, on a
+      # flag that +met+ sets.
+      def branch_on_all(node, tests, met, other, wanted:)
+        first, *rest = tests
+        test = test_of(first)
+        unless test.is_a?(DSL::Condition)
+          return side(other, wanted) unless test
+
+          return rest.empty? ? side(met, wanted) : branch_on_all(node, rest, met, other, wanted: wanted)
+        end
+
+        taken = other || wanted ? Kinds::Variable.made(@builder, :taken, false, place(node)) : nil
+        answer = nil
+        set_met = set_other = nil
+        branch_where_all(node, test, rest, met) do
+          taken&.write(true, place(node))
+          given = side(met, wanted)
+          answer = keep_answer(node, answer, given) if wanted
+          set_met = set_locals
+        end
+        return nil unless taken
+
+        other_goes_on = false
+
+        played_branch(node, !taken.read, [other], wanted: false) do |holds|
+          next unless holds
+
+          given = side(other, wanted)
+          answer = keep_answer(node, answer, given) if wanted
+          set_other = set_locals
+          other_goes_on = true
+        end
+        # Neither side goes on to the line after: each left or stopped.
+        raise Stopped unless set_met || other_goes_on
+
+        set_where_both(set_met, set_other)
+        wanted ? answer&.read : nil
+      end
+
+      # Runs the block where +test+ and every one of +rest+ hold, each worked out where those before it
+      # held.
+      def branch_where_all(node, test, rest, met, &block)
+        unless test.is_a?(DSL::Condition)
+          return unless test
+
+          return rest.empty? ? yield : branch_where_all(node, test_of(rest.first), rest.drop(1), met, &block)
+        end
+
+        played_branch(node, test, [*rest, met], wanted: false) do |holds|
+          next unless holds
+
+          rest.empty? ? yield : branch_where_all(node, test_of(rest.first), rest.drop(1), met, &block)
+        end
+      end
+
+      # Each local of the pass set now, as [scope, name].
+      def set_locals = @scopes.flat_map { |scope| scope.filter_map { |name, slot| [scope, name] unless slot.value.is_a?(Unset) } }
+
+      # The locals that both sides of a branch set (+set_met+ and +set_other+, #set_locals at the end of
+      # each, or nil for a side that ended by leaving), set from here where they are unset.
+      def set_where_both(set_met, set_other)
+        both = set_met && set_other ? set_met.select { |scope, name| set_other.any? { |each_scope, each_name| each_scope.equal?(scope) && each_name == name } } : (set_met || set_other || [])
+        both.each do |scope, name|
+          held = scope[name]&.value
+          scope[name] = Walk::Slot.new(value: held.variable, depth: @played_depth) if held.is_a?(Unset)
+        end
       end
 
       # A side of a branch: statements, an `else`, or an `elsif`.
@@ -72,19 +168,27 @@ module VBlank
         unset = unset_locals
         answer = nil
         if_node = test.open_branch
+        met_goes_on = other_goes_on = false
         made_met = recorded_side(scope, before) do
           given = yield(true)
           answer = keep_answer(node, answer, given) if wanted
+          met_goes_on = true
         end
         set_met = unset_again(unset)
         test.open_other_branch(if_node)
         made_other = recorded_side(scope, before, unset: made_met) do
           given = yield(false)
           answer = keep_answer(node, answer, given) if wanted
+          other_goes_on = true
         end
         set_other = unset_again(unset)
-        merge_made(scope, made_met, made_other)
-        set_on_both(set_met, set_other)
+        # Neither side goes on to the line after: each left or stopped.
+        raise Stopped unless met_goes_on || other_goes_on
+
+        # A side that does not go on leaves no local unset in the lines after, which only the other reaches.
+        made = made_met | made_other
+        merge_made(scope, met_goes_on ? made_met : made, other_goes_on ? made_other : made)
+        set_on_both(met_goes_on ? set_met : set_other, other_goes_on ? set_other : set_met)
         wanted ? answer&.read : nil
       end
 
@@ -203,9 +307,9 @@ module VBlank
 
       # Does a `when`'s +condition+ match +subject+, as Ruby's `condition === subject` answers?
       def when_test(condition, subject)
-        given = value(condition)
-        return truth(given) if subject.equal?(NO_SUBJECT)
+        return test_of(condition) if subject.equal?(NO_SUBJECT)
 
+        given = value(condition)
         subject = settled(subject, condition)
         refuse_not_built!(condition, "A lambda in a `when`") if [Proc, Method].any? { |kind| given.is_a?(kind) }
         return class_question(condition, given, subject) if class_question?(given, :===, [subject])
@@ -361,22 +465,30 @@ module VBlank
         other ? (@builder.consume_condition(one) && other) : one
       end
 
-      # `a && b` at +node+.
-      def both(node)
-        left = truth(value(node.left))
-        return left ? value(node.right) : left unless left.is_a?(DSL::Condition)
+      # `a && b` at +node+, as its value, or as a +test+ (#test_of).
+      def both(node, test: false)
+        left = test_of(node.left)
+        unless left.is_a?(DSL::Condition)
+          return left unless left
 
-        joined_test(node, left, node.right, either: false) { played_side(node) }
+          return test ? test_of(node.right) : value(node.right)
+        end
+
+        joined_test(node, left, node.right, either: false) { played_side(node, test) }
       end
 
-      # `a || b` at +node+. A left side Ruby takes as true is the answer as it is: a number or a
-      # name the game works out, not the true its truth is.
-      def either(node)
-        given = value(node.left)
+      # `a || b` at +node+, the same way. A left side Ruby takes as true is the answer as it is: a number
+      # or a name the game works out, not the true its truth is.
+      def either(node, test: false)
+        given = test ? test_of(node.left) : value(node.left)
         left = truth(given)
-        return (left ? given : value(node.right)) unless left.is_a?(DSL::Condition)
+        unless left.is_a?(DSL::Condition)
+          return given if left
 
-        joined_test(node, left, node.right, either: true) { played_side(node) }
+          return test ? test_of(node.right) : value(node.right)
+        end
+
+        joined_test(node, left, node.right, either: true) { played_side(node, test) }
       end
 
       # +left+ and the test the block gives, walked from +written+, joined by `&&`, or by `||` where
@@ -413,7 +525,7 @@ module VBlank
       # `a && b`, or `a || b` where +either+, at +node+, a line whose answer nothing uses: its right side
       # walked for what it does, where the left has not decided.
       def joined_statement(node, either:)
-        left = truth(value(node.left))
+        left = test_of(node.left)
         unless left.is_a?(DSL::Condition)
           statement(node.right) unless (left ? true : false) == either
           return
@@ -422,12 +534,20 @@ module VBlank
         played_branch(node, left, [node.right], wanted: false) { |holds| statement(node.right) unless holds == either }
       end
 
-      # The right side of `&&` or `||` at +node+, on a played left side: a test, true, false or nil.
-      def played_side(node)
-        right = truth(value(node.right))
-        refuse_not_built!(node, "`#{node.operator}` with a #{right.class} on its right") unless right.is_a?(DSL::Condition) || [true, false, nil].include?(right)
+      # The right side of `&&` or `||` at +node+, on a played left side: a +test+, or true or false, where
+      # the game keeps the answer, which a number on one side would make one of two kinds.
+      def played_side(node, test)
+        right = test ? test_of(node.right) : value(node.right)
+        return right ? true : false if test && !right.is_a?(DSL::Condition)
+        return truth(right) if test || Kinds.of(right) == :flag
 
-        right
+        refuse_not_built!(node, "`#{node.operator}` with #{played_side_words(right)} on its right, kept for its value,")
+      end
+
+      def played_side_words(right)
+        return "a number" if %i[number fraction].include?(Kinds.of(right))
+
+        right.nil? ? "nil" : Kinds::Variable.class_words(right)
       end
     end
   end
