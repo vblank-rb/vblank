@@ -99,6 +99,28 @@ class TestSNESRecordedSongs < Minitest::Test
     assert_equal 3, (0...8).count { |voice| dsp.getbyte((voice << 4) + ENVX).positive? }, "the square, the organ and the pluck heard"
   end
 
+  # A game of so many songs with a recorded part that their walk orders take more than the page
+  # the program reads them from is built on the console's own player, as a game whose sound is too
+  # big for the sound unit is (SNES#settings_after).
+  def test_songs_whose_walk_orders_outgrow_a_page_build_on_the_console_player
+    game = VBlank.game("MANY", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
+      90.times do |i|
+        song :"s#{i}" do
+          tempo 450
+          voice(:bells, plays: :pluck) { note :C4, :quarter; rest :quarter }
+          voice(:lead) { note :A4, :half }
+        end
+      end
+      game_loop { play_song :s0 }
+    end
+    runtime = SNES.new.build(game.program(console: :snes)).built.runtime
+
+    assert runtime.key?(SNES::Runtime::Music::PLAYING)
+    refute runtime.key?(SNES::Runtime::SoundProgram::MARKS)
+  end
+
   # Every DSP write the console sends the sound program is answered, power-on's too: the program
   # makes its places ready before it first listens, and a wait there would lose the console's first
   # writes, the recordings' table among them (CheckedRun#dropped_writes_difference).
