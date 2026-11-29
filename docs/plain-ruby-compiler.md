@@ -497,27 +497,75 @@ object under a test holds that one object; given another, it would be a choice, 
 
 This is the room the design asks for wherever the build sees every slot: an object no place
 outlives the pass with is gone when the pass ends, and the next pass makes it again in the same
-slot. So, for now, the walk refuses what would put two of a site's objects in one slot at once: a
-place that lasts past the pass (a local or a field of setup's) or an object kept by value in such
-a place holding one, a `once` keeping an object that holds one, and making one in a loop the game
-runs or a verb's block (`repeat`, `every`), where every round is the same slot. Those need the
-room of many slots, each found as the game plays, and the count of what holds each. Decision E
-stands as written there for them: cycles keep their slots, and the full-room stop names a cycle as
-a possible reason.
+slot. Where one slot could hold two of a site's objects at once (a place that lasts past the pass
+holds one, a local of the pass is given a second, or the site is in a loop the game runs or a
+verb's block, where every round is the same slot), the build stops (Making::NeedsRoom) and starts
+again with the class in a room of many slots, below.
+
+**Built so far: the room of many slots** (RubyCompiler::ObjectRoom, Kinds::ObjectReference,
+Kinds::RoomField). Decisions, each the one easiest to undo:
+
+- **One room per class, not per site.** A place given objects of two lines (`@ball` made in setup
+  and again by a reset line) then holds a number into one room. A class whose objects need one is
+  noted by its name and carried into every later build, as a site whose objects change is; from
+  then on every object of the class is a slot, made anywhere. A class with no name is refused.
+- **What sends a class there**: an object of a room the build can see given to a place that lasts
+  past the pass, or to a local that held another; one made in a loop the game runs or a verb's
+  block; a change to the fields of an object setup made that a place kept by value; another object
+  setup made given to such a place, or to a local the game sets under a test; and `equal?` asked
+  of objects kept by value, which a room answers exactly.
+- **The size** is the game's setting, `VBlank.game ..., rooms: { Ball => 16 }` (Settings#rooms,
+  kept by the class's name), or 8. A room whose size the game did not give warns once, naming the
+  class, the size, the memory it takes and the setting
+  (IR::Guardrails::Checks::ObjectRoomGuessed).
+- **The room** is a list for each field (a number or a fraction a word, a flag or a state a byte),
+  a list of holders and a list of the pass each slot was last made or let go of in, all set aside
+  before the game starts, and a pass number that goes up at the top of each pass of the
+  `game_loop`. An object is the number of its slot; every name for it holds that number, so a
+  change through one shows through all, and `equal?` is a test of two numbers. A number read from
+  a place is taken as Ruby took it (Order), so `old = @ball; @ball = Ball.new; old.move(1)` moves
+  the old ball.
+- **Holders are counted** for the places that last past the pass (a local or a field of setup's,
+  an instance variable of a part or of the game block): a write holds the new slot once more and
+  lets go of the old. A local of the pass is not counted, since it is gone when the pass ends. So
+  a slot is free when nothing counted holds it and it was not made or let go of in this pass,
+  which a local may still read. Making an object looks through the slots for a free one; where
+  none is free, the game stops naming the line, the room's size and the setting
+  (ObjectRoom#take_slot!). Ruby would have freed some of them; a game that makes many objects in
+  one pass and drops them needs a room as big as that pass makes.
+- **Objects setup made** of such a class each have a slot of their own from power-on, their fields
+  set before the game starts and held for ever (ObjectRoom#pinned_slot), since setup's names for
+  them are not counted. Every name that reaches one, a place the game changes or one it never
+  changes, reaches that slot (Making#pinned_as_made), so `ball = Ball.new; @ball = ball` agrees
+  with Ruby whichever name changes it. A `once` that can reach one is made as the game plays
+  (Places#played_in), since the slot holds its fields now.
+- **Decision E stands**: cycles keep their slots, and the full-room stop names a cycle as a
+  possible reason once a cycle can be made. For now no field of an object in a room may hold another
+  object (refused, "kept in a field of another"), so no cycle can be made, and a slot is let go of
+  only by the places that hold it, never when an object holding it goes.
+
+Still refused, each in plain words: a field of an object in a room holding another object; a place
+that starts as nil (a choice with nil); a `once` made as the game plays that gives an object of a
+room; a place given objects of two classes; more objects setup made of one class than its room
+holds; `object_id` and `hash` of a made object; a game whose per-frame code is outside a
+`game_loop`, which has no pass number.
 
 What a slot costs on the Advance is pinned in
 test/lowering/gba/vblank/ruby_compiler/test_made_objects_cost.rb: with its fields made from numbers
 the game works out, what the same fields by hand cost; a field made from a number written in the
 game is set where the object is made, where a number by hand stays known until written; and a
 game's `initialize` copies its parameter once more than a number by hand. Both are gaps to mend.
+A field of an object in a room costs what the same field kept by hand in a list of numbers costs;
+the room costs a search where an object is made, the full-room stop, and the holder counts where a
+place is given one, against a list by hand that takes its next item and cannot know whether
+something still holds it (KEPT_OBJECT_ROOM there), and one addition a pass.
 
 Objects a game keeps in a setup Array are the collections' work: per-frame code cannot read an
 Array's item by index yet.
 
 Today's front end's refusal of a part made under `plan unless @planned` (Uses#once_guard_flag)
-stays: the compiler refuses that shape too, for the part the plan keeps in an instance variable,
-which lasts past the pass and so needs the room of many slots, and for a flag that starts as nil
-(a choice with nil).
+stays: the compiler refuses that shape too, for the flag that starts as nil, and the instance
+variable that holds the part starts as nil too (a choice with nil).
 
 ### Several known objects in one place
 

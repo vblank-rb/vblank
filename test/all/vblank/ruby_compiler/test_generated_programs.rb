@@ -39,6 +39,15 @@ class GeneratedTally
   def add(amount) = @n = (@n + amount).clamp(-1000, 1000)
 end
 
+# A part the generated programs keep past the pass, in an instance variable of the game block and
+# a local of setup, give new ones to, copy and change, inside loops the game runs too.
+class GeneratedKept
+  def initialize(n) = @n = n
+  attr_reader :n
+
+  def add(amount) = @n = (@n + amount).clamp(-1000, 1000)
+end
+
 # A part the generated programs call: a number it keeps, methods that change it, and one that
 # moves a point it is handed.
 class GeneratedMover
@@ -147,9 +156,11 @@ end
 # field of the object a once keeps, a Data given another member with `with`, and a Struct whose own
 # `==` and `!=` the comparisons and a `when` ask. Objects made each pass are also changed after they
 # are made, outside every loop: a field written through one name and read through another, a part's
-# method changing it, under a test the game makes too, and a copy kept while it changes. The one
-# collection is a two-item
-# Array made each pass from numbers, read by `max` and `min`; other collections are not drawn. A
+# method changing it, under a test the game makes too, and a copy kept while it changes. Parts are
+# kept past the pass too, in an instance variable of the game block and a local of setup, changed,
+# given new ones (in loops the game runs as well), held by both names across passes, asked whether
+# they are one, copied and swapped: each a slot of its class's room. The one collection is a
+# two-item Array made each pass from numbers, read by `max` and `min`; other collections are not drawn. A
 # global is not drawn: the programs play in a Ractor, which cannot reach one
 # (test_once_globals.rb holds that case).
 #
@@ -168,7 +179,11 @@ class TestGeneratedPrograms < Minitest::Test
   PASSES = 4
 
   # The names each program's Ruby and game answers are compared by.
-  READS = %i[a b c t fl sn px py mn fn vx vy sw].freeze
+  READS = %i[a b c t fl sn px py mn fn vx vy sw kn].freeze
+
+  # The rooms of the classes the programs keep and make in loops: a loop goes round up to eight
+  # times, and a line may make one on every round.
+  ROOMS = { GeneratedKept => 64, GeneratedTally => 64 }.freeze
 
   def test_generated_programs_answer_as_ruby_does
     seed = Integer(ENV.fetch("GENERATED_SEED", Random.new_seed % 1_000_000))
@@ -200,7 +215,7 @@ class TestGeneratedPrograms < Minitest::Test
 
   # What +game+ answers otherwise than Ruby, as words with its +source+, or nil where it agrees.
   private def failure(game, name, source)
-    agrees(name, reads: READS, passes: PASSES, on: COMPILER, &game)
+    agrees(name, reads: READS, passes: PASSES, on: COMPILER, rooms: ROOMS, &game)
     nil
   rescue Minitest::Assertion, StandardError => e
     "#{name}: #{e.class}: #{e.message.lines.first(2).join.strip}\n#{source}"
@@ -215,7 +230,7 @@ class TestGeneratedPrograms < Minitest::Test
   private def empty_binding = binding
 
   # The parts the generated programs use, beside the cases' own.
-  private def answer_parts = [*super, "GeneratedPoint", "GeneratedMover", "GeneratedHolder", "GeneratedVec", "GeneratedSpan", "GeneratedNear", "GeneratedWrap", "GeneratedTally"]
+  private def answer_parts = [*super, "GeneratedPoint", "GeneratedMover", "GeneratedHolder", "GeneratedVec", "GeneratedSpan", "GeneratedNear", "GeneratedWrap", "GeneratedTally", "GeneratedKept"]
 
   # Writes one program as Ruby source: `proc do ... end` holding setup and a `game_loop`.
   class ProgramMaker
@@ -277,7 +292,9 @@ class TestGeneratedPrograms < Minitest::Test
       line("vel = GeneratedVec.new(#{rand(-2..2)}, #{rand(-2..2)})")
       line("@span = GeneratedSpan.new(low: #{rand(-3..0)}, high: #{rand(1..4)})")
       line("near = GeneratedNear.new(#{rand(-3..3)})")
-      line("fl = sn = px = py = mn = fn = vx = vy = sw = 0")
+      line("@kept_tally = GeneratedKept.new(#{rand(-3..3)})")
+      line("keep = GeneratedKept.new(#{rand(-3..3)})")
+      line("fl = sn = px = py = mn = fn = vx = vy = sw = kn = 0")
     end
 
     # What every pass ends with: each number held near nought, so no sum leaves 32 bits, and the
@@ -300,6 +317,7 @@ class TestGeneratedPrograms < Minitest::Test
       line("vx = pos.x")
       line("vy = pos.y")
       line("sw = @span.width")
+      line("kn = @kept_tally.n + (keep.n * 3) + (keep.equal?(@kept_tally) ? 10_000 : 0)")
     end
 
     # A statement, +depth+ deep in tests and loops; +loops+ are the loops open around it, each
@@ -309,8 +327,10 @@ class TestGeneratedPrograms < Minitest::Test
       # The Array is made again only ahead of the pass's first test or loop: one changed under
       # a test the game makes is the collections' work, not built yet.
       kinds += %i[array array_loop] if @array_remade
-      # An object changed after it is made, made in a loop the game runs, is not built yet.
+      # A Vec changed after it is made goes in a room with every Vec, so it is made outside loops
+      # the game runs, whose sums would fill the room; a part kept past the pass, one loop deep.
       kinds += %i[changing changing] if loops.empty?
+      kinds += %i[kept kept tally] if loops.size <= 1
       kinds += %i[if if unless case_state case_number times while loop] if depth < MOST_DEPTH
       kinds += loops.empty? ? %i[pass_next] : %i[jump]
       kind = pick(kinds)
@@ -332,6 +352,8 @@ class TestGeneratedPrograms < Minitest::Test
       when :once then once(loops)
       when :made then made(loops)
       when :changing then changing(loops)
+      when :kept then kept(loops)
+      when :tally then tally(loops)
       when :field then line("#{pick(POINTS)}.#{pick(%w[x y])} #{pick(%w[+= -= =])} #{small_whole(loops)}")
       when :if then if_statement(depth, loops, "if")
       when :unless then if_statement(depth, loops, "unless")
@@ -401,6 +423,38 @@ class TestGeneratedPrograms < Minitest::Test
                  "ch#{at} = GeneratedVec.new(#{atom(loops)}, 0); cp#{at} = ch#{at}.dup; ch#{at}.x += 3; #{name} = cp#{at}.x - ch#{at}.x",
                  "ch#{at} = GeneratedVec.new(#{atom(loops)}, 1); al#{at} = ch#{at}; al#{at}.y -= 1; " \
                  "#{name} = (ch#{at}.equal?(al#{at}) ? 1 : 2) + (ch#{at} == GeneratedVec.new(ch#{at}.x, 0) ? 10 : 20)"]))
+    end
+
+    # A part kept past the pass (Ruby's heap, a slot of a room on the console): changed, given a
+    # new one, held by a second name across passes, copied and swapped.
+    #
+    # A local first set inside a loop the game runs is not drawn: set under a test on one round
+    # and again on the next, the walk refuses it whatever it holds (a local set on only some of
+    # the paths, then set under a test).
+    def kept(loops)
+      at = (@kept_line = (@kept_line || 0) + 1)
+      name = pick(WHOLE)
+      passing = ["old#{at} = @kept_tally; @kept_tally = GeneratedKept.new(#{atom(loops)}); old#{at}.add(#{small_whole(loops)}); " \
+                 "#{name} = old#{at}.n"]
+      line(pick([*(loops.empty? ? passing : []),
+                 "@kept_tally.add(#{small_whole(loops)})",
+                 "@kept_tally = GeneratedKept.new(#{atom(loops)})",
+                 "keep = @kept_tally if #{condition(1, loops)}",
+                 "keep.add(#{small_whole(loops)}); #{name} = keep.equal?(@kept_tally) ? 1 : 2",
+                 "@kept_tally = keep.dup; @kept_tally.add(1)",
+                 "keep, @kept_tally = @kept_tally, keep",
+                 "#{name} = (@kept_tally.n + keep.n).clamp(-1000, 1000)"]))
+    end
+
+    # A part changed after it is made, made in a loop the game runs too: held by no local there
+    # (see #kept).
+    def tally(loops)
+      at = (@tally_line = (@tally_line || 0) + 1)
+      name = pick(WHOLE)
+      held = ["tl#{at} = GeneratedTally.new(#{atom(loops)}); tl#{at}.add(#{small_whole(loops)}); #{name} = tl#{at}.n",
+              "tl#{at} = GeneratedTally.new(#{atom(loops)}); ak#{at} = tl#{at}; ak#{at}.add(2); #{name} = tl#{at}.n + ak#{at}.n"]
+      line(pick([*(loops.empty? ? held : []), "#{name} = GeneratedTally.new(#{atom(loops)}).add(#{small_whole(loops)})",
+                 "@kept_tally = GeneratedKept.new(GeneratedTally.new(#{atom(loops)}).add(1))"]))
     end
 
     # `x += n` and its relatives. A product is held near nought at once: a loop could otherwise

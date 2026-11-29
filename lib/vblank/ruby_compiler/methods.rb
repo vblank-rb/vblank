@@ -229,6 +229,7 @@ module VBlank
       # What +object+'s field +name+ (`:@lit`, or a member `:x`) holds: its variable where per-frame
       # code writes it, and otherwise what setup left in it.
       def field(node, object, name)
+        object = pinned_as_made(object, node) if room_object?(object)
         return made_field(node, object, name) if object.is_a?(Kinds::Made)
 
         @places.note_field_read(object, name, place(node))
@@ -237,6 +238,7 @@ module VBlank
       end
 
       def write_field(node, object, name, given)
+        object = pinned_as_made(object, node) if room_object?(object)
         return write_made_field(node, object, name, given) if object.is_a?(Kinds::Made)
 
         refuse_not_built!(node, "A change to a field of a frozen #{object.class}") if object.frozen? && !object.equal?(@builder)

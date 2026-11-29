@@ -556,10 +556,12 @@ module VBlank
     # +plain_ruby+ is how that Ruby is read: `:rewritten`, today's source rewrite and the default,
     # or `:compiled`, the compiler from plain Ruby to the IR (RubyCompiler), which runs setup as Ruby
     # and compiles per-frame code from its tree. +division+, on the compiler alone, is how `/` and `%`
-    # round a whole number: `:floor`, Ruby's and the default, or `:toward_zero`.
+    # round a whole number: `:floor`, Ruby's and the default, or `:toward_zero`. +rooms+, on the
+    # compiler alone, is how many objects of each class made as the game plays it may keep at
+    # once, `rooms: { Ball => 16 }` (RubyCompiler::ObjectRoom).
     def game(title, code: nil, maker: nil, frame_sync: :auto, fast_cartridge: nil, fast_code: nil,
              save_memory: nil, stack_room: nil, consoles: nil, menu: true, variants: {}, sprite_piece_size: {},
-             players: nil, features: {}, allow: [], plain_ruby: :rewritten, division: nil, &block)
+             players: nil, features: {}, allow: [], plain_ruby: :rewritten, division: nil, rooms: nil, &block)
       unless block
         raise ArgumentError, %(VBlank.game needs a block: VBlank.game("NAME", consoles: %i[gba]) { ... })
       end
@@ -572,7 +574,7 @@ module VBlank
       options = Cartridge::Options.new(frame_sync: frame_sync, fast_cartridge: fast_cartridge,
                                        fast_code: fast_code, save_memory: save_memory, stack_room: stack_room,
                                        sprite_piece_size: sprite_piece_size, players: players, features: features)
-      handle = Cartridge::Game.new(title, code: code, maker: maker, block: VBlank.game_block(block, plain_ruby: plain_ruby, allow: allow, division: division),
+      handle = Cartridge::Game.new(title, code: code, maker: maker, block: VBlank.game_block(block, plain_ruby: plain_ruby, allow: allow, division: division, rooms: rooms),
                                           options: options, consoles: consoles, menu: menu, variants: variants)
       handle.register
     end

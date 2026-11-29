@@ -306,14 +306,16 @@ class TestMadeObjects < Minitest::Test
     end
   end
 
-  def test_a_made_object_asked_whether_it_is_another_is_refused
-    refused("v.equal?(w)", /one of several equal copies/, on: :compiled) do
+  # Asked whether it is another, an object lives in its class's room, one object under every name.
+  def test_a_made_object_asked_whether_it_is_another
+    agrees("v.equal?(w)", reads: %i[k], passes: 3, on: COMPILER) do
       k = 0
       game_loop do
         k += 1
         v = KeptVec.new(k, 1)
         w = v
         k += 1 if v.equal?(w)
+        k += 10 if v.equal?(KeptVec.new(k, 1))
       end
     end
   end
@@ -414,21 +416,24 @@ class TestMadeObjects < Minitest::Test
     end
   end
 
-  def test_a_changing_object_kept_in_a_place_that_lasts_past_the_pass_is_refused_for_now
-    refused("@ball = KeptCounter.new(k); @ball.bump", /changed after it is made, kept in a place that lasts past the pass/, on: :compiled) do
+  def test_a_changing_object_kept_in_a_place_that_lasts_past_the_pass
+    agrees("@ball = KeptCounter.new(k); @ball.bump", reads: %i[m], passes: 4, on: COMPILER) do
       @ball = KeptCounter.new(0)
       k = 0
+      m = 0
       game_loop do
         k += 1
         ball = KeptCounter.new(k)
         ball.bump
+        @ball.bump
         @ball = ball
+        m += @ball.count
       end
     end
   end
 
-  def test_a_changing_object_made_in_a_loop_the_game_runs_is_refused_for_now
-    refused("while i < k; c = KeptCounter.new(i); c.bump", /in a loop the game runs/, on: :compiled) do
+  def test_a_changing_object_made_in_a_loop_the_game_runs
+    agrees("while i < k; c = KeptCounter.new(i); c.bump", reads: %i[m], passes: 5, on: COMPILER) do
       k = 0
       m = 0
       game_loop do
@@ -459,11 +464,11 @@ class TestMadeObjects < Minitest::Test
     end
   end
 
-  # The change is to the object the local holds now, made by the last line: the lines that gave it
-  # objects before are no reason to keep theirs in variables, and `pos = pos + vel` stays by value.
+  # The change is to the object the local holds now, made by the last line. The local is set under
+  # a test, so it holds a slot of the class's room, and the game answers as Ruby does.
   def test_a_change_marks_the_line_that_made_what_the_place_holds_now
-    refused("u = pos + vel; u = KeptVec.new(k, 1) if k.odd?; u = KeptVec.new(k, 2); u.x += 1",
-            /KeptVec made as the game plays and changed after it is made, kept in a place that lasts past the pass/, on: :compiled) do
+    agrees("u = pos + vel; u = KeptVec.new(k, 1) if k.odd?; u = KeptVec.new(k, 2); u.x += 1", reads: %i[m], passes: 4,
+                                                                                              on: COMPILER) do
       pos = KeptVec.new(0, 0)
       vel = KeptVec.new(1, 1)
       k = 0
@@ -480,8 +485,8 @@ class TestMadeObjects < Minitest::Test
     end
   end
 
-  def test_a_local_given_one_changing_object_then_another_is_refused_for_now
-    refused("c = KeptCounter.new(0); c = KeptCounter.new(k) if k.odd?", /then is given a KeptCounter as well/, on: :compiled) do
+  def test_a_local_given_one_changing_object_then_another
+    agrees("c = KeptCounter.new(0); c = KeptCounter.new(k) if k.odd?", reads: %i[m], passes: 4, on: COMPILER) do
       k = 0
       m = 0
       game_loop do
@@ -515,14 +520,20 @@ class TestMadeObjects < Minitest::Test
     end
   end
 
-  def test_a_setup_object_kept_by_value_and_changed_through_another_name_is_refused
-    refused("pos = pos + vel with spawn.x changed", /where a place the game changes keeps a copy of it/, on: :compiled) do
+  # Ruby shows the change through `pos` until `pos` is given a new Vec: the class lives in a room,
+  # and both names reach the one slot.
+  def test_a_setup_object_kept_and_changed_through_another_name
+    agrees("pos = pos + vel with spawn.x changed", reads: %i[m], passes: 4, on: COMPILER) do
       pos = KeptVec.new(1, 2)
       spawn = pos
       vel = KeptVec.new(1, 1)
+      k = 0
+      m = 0
       game_loop do
+        k += 1
         spawn.x += 1
-        pos = pos + vel
+        pos = pos + vel if k.even?
+        m += pos.x * 100 + spawn.x
       end
     end
   end

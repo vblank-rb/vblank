@@ -62,6 +62,29 @@ module RubyAnswers
     def func(name, &body) = @funcs[name] = body
     def scene(name, &body) = @funcs[name] = body
     def call(name) = @funcs.fetch(name).call
+    def repeat(count) = count.times { |at| yield at }
+
+    # VBlank's `every` and `after`, a pass being one frame: each line counts the passes that reach
+    # it, `every` running its block each time the count reaches +frames+ (and taking it off), and
+    # `after` once, when it first does.
+    def every(frames, &)
+      counts = (@every ||= Hash.new(0))
+      site = Proc.new(&).source_location
+      counts[site] += 1
+      return unless counts[site] >= frames
+
+      counts[site] -= frames
+      yield
+    end
+
+    def after(frames, &)
+      counts = (@after ||= Hash.new(0))
+      site = Proc.new(&).source_location
+      return unless counts[site] < frames
+
+      counts[site] += 1
+      yield if counts[site] >= frames
+    end
 
     # Ruby's meaning of the compiler's `once`: the block's answer kept by where it is written, its
     # line and column, so two onces on one line are two, and by the `self` it is written in (a
@@ -75,10 +98,10 @@ module RubyAnswers
 
   # The case named +name+ answers as Ruby does after +passes+ passes, for each of +reads+, on
   # each front end +on+ names.
-  private def agrees(name, reads:, passes: 2, on: REWRITE, &game)
+  private def agrees(name, reads:, passes: 2, on: REWRITE, rooms: {}, &game)
     ruby = ruby_answers(passes, reads, &game)
     on.each do |front_end|
-      played = played_game(passes, front_end, &game)
+      played = played_game(passes, front_end, rooms: rooms, &game)
       differences = reads.filter_map do |read|
         got = game_answer(played, read, ruby.fetch(read)) { ruby_answers(0, [read], &game).fetch(read) }
         "#{read}: Ruby #{ruby.fetch(read).inspect}, the game #{got.inspect}" unless got == comparable(ruby.fetch(read))
@@ -115,10 +138,10 @@ module RubyAnswers
 
   # The case named +name+ builds, and stops the game as it plays with words holding +phrase+:
   # what Ruby would do there, the console cannot (an Array grown past its room).
-  private def stops(name, phrase, passes: 2, on: REWRITE, &game)
+  private def stops(name, phrase, passes: 2, on: REWRITE, rooms: {}, &game)
     on.each do |front_end|
       error = assert_raises(VBlank::IR::ProgramError, "#{name}: built #{front_end}, it played on, and it must stop") do
-        played_game(passes, front_end, &game)
+        played_game(passes, front_end, rooms: rooms, &game)
       end
       assert_match phrase, error.message, "#{name}: stopped in other words, built #{front_end}"
     end
@@ -144,8 +167,8 @@ module RubyAnswers
   # read an instance variable before changing it. A build also stops on a number worked out and
   # dropped, which only the build itself is told of (VBlank.build), so it is asked here too: a
   # case a test player plays and a real game file's build stops on would otherwise pass.
-  private def built_program(front_end = :rewritten, &game)
-    evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(front_end, game))
+  private def built_program(front_end = :rewritten, rooms: {}, &game)
+    evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(front_end, game, rooms: rooms))
     program = evaluated.program
     dropped = VBlank::IR::Guardrails::Checks::OrphanedExpression.new(evaluated.expressions).detect(program)
     raise VBlank::BuildError, dropped.map(&:message).join("\n") unless dropped.empty?
@@ -154,19 +177,20 @@ module RubyAnswers
   end
 
   # The game played for +passes+ passes: the interpreter starts its first pass in the first frame.
-  private def played_game(passes, front_end = :rewritten, &game)
-    game_player.run(built_program(front_end, &game), frames: passes)
+  private def played_game(passes, front_end = :rewritten, rooms: {}, &game)
+    game_player.run(built_program(front_end, rooms: rooms, &game), frames: passes)
   end
 
   # The parts the cases use (test/ruby_answers_parts.rb), which sit outside the folder of the file
   # that holds the cases, and so are named to the compiler's constant rule.
   private def answer_parts = Object.constants.grep(/\AAnswer/).map(&:to_s)
 
-  # The block +front_end+ builds +game+ from: the rewrite's, unchecked, or the compiler's.
-  private def game_block_for(front_end, game)
+  # The block +front_end+ builds +game+ from: the rewrite's, unchecked, or the compiler's, given
+  # +rooms+ (RubyCompiler::Settings).
+  private def game_block_for(front_end, game, rooms: {})
     case front_end
     when :rewritten then VBlank::DSL::PlainRuby.rewrite(game, checked: false)
-    when :compiled then VBlank::RubyCompiler.game_block(game, VBlank::RubyCompiler::Settings.new(allow: answer_parts))
+    when :compiled then VBlank::RubyCompiler.game_block(game, VBlank::RubyCompiler::Settings.new(allow: answer_parts, rooms: rooms))
     else raise ArgumentError, "no front end #{front_end.inspect}: :rewritten or :compiled"
     end
   end

@@ -152,8 +152,8 @@ module VBlank
                  profile: false, settings: {}, save_memory: nil, stack_room: nil, console: nil, variant: nil,
                  sprite_piece_size: {}, cartridge: true, for_computer: false, players: nil, consoles: nil,
                  pack_at_start: false, features: {}, features_built: nil, starts: {}, on_read: nil,
-                 plain_ruby: :rewritten, division: nil, &block)
-    block = game_block(block, plain_ruby: plain_ruby, division: division) if block
+                 plain_ruby: :rewritten, division: nil, rooms: nil, &block)
+    block = game_block(block, plain_ruby: plain_ruby, division: division, rooms: rooms) if block
     # The settings that say how the game is built travel as one value from here on (see
     # {Cartridge::Options}), checked now so a setting that cannot be right stops the build first.
     options = Cartridge::Options.new(frame_sync: frame_sync, fast_cartridge: fast_cartridge,
@@ -234,6 +234,7 @@ module VBlank
                 IR::Guardrails::Checks::HandedNameWritten.new(evaluated.handed_name_writes),
                 IR::Guardrails::Checks::PressKeptFromSettingUp.new(evaluated.kept_buttons),
                 IR::Guardrails::Checks::OnceMadeAsPlayed.new(evaluated.onces_made_as_played),
+                IR::Guardrails::Checks::ObjectRoomGuessed.new(evaluated.guessed_object_rooms),
                 IR::Guardrails::Checks::LayerHoldsNothing.new(evaluated.sprites),
                 IR::Guardrails::Checks::StackNotHonored.new(evaluated.sprites)]
       findings = IR::ProgramChecks.findings_for!(program, checks: checks, progress: progress)
@@ -295,10 +296,10 @@ module VBlank
 
   # What a game runs for its +block+, read as +plain_ruby+ says (`:rewritten` or `:compiled`), with
   # the constants it may use named in +allow+, and its whole numbers divided as +division+ says
-  # (RubyCompiler::Settings; the compiler's alone, since the rewrite rounds toward zero). A block the
-  # compiler made already is left as it is. VBlank.game and VBlank.build both choose here, so the two
+  # (RubyCompiler::Settings; the compiler's alone, since the rewrite rounds toward zero), and the
+  # +rooms+ its classes' objects live in (the compiler's alone too). A block the compiler made already is left as it is. VBlank.game and VBlank.build both choose here, so the two
   # front ends sit behind one seam.
-  def self.game_block(block, plain_ruby:, allow: [], division: nil)
+  def self.game_block(block, plain_ruby:, allow: [], division: nil, rooms: nil)
     unless PLAIN_RUBY_FRONT_ENDS.include?(plain_ruby)
       raise ArgumentError, "plain_ruby: is #{plain_ruby.inspect}. It must be :rewritten, the default, or " \
                            ":compiled, for the plain Ruby compiler."
@@ -309,10 +310,14 @@ module VBlank
         raise ArgumentError, "division: is for a game built with plain_ruby: :compiled. Today's front end rounds " \
                              "toward zero. To fix this, add plain_ruby: :compiled, or take division: out."
       end
+      unless rooms.nil?
+        raise ArgumentError, "rooms: is for a game built with plain_ruby: :compiled. To fix this, add " \
+                             "plain_ruby: :compiled, or take rooms: out."
+      end
       return DSL::PlainRuby.game_block(block, allow: allow)
     end
 
-    RubyCompiler.game_block(block, RubyCompiler::Settings.new(allow: allow, division: division || :floor))
+    RubyCompiler.game_block(block, RubyCompiler::Settings.new(allow: allow, division: division || :floor, rooms: rooms || {}))
   end
 
   def self.refuse_unnamed_console!(title)

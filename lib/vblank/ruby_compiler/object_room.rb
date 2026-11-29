@@ -1,0 +1,262 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # The room of many slots that the objects of one class live in, where the game keeps them in a
+    # place that lasts past the pass, or makes them in a loop it runs or a verb's block. Ruby makes
+    # such an object on the heap and frees it once nothing holds it. A console has no heap, so the
+    # room is set aside before the game starts: a list for each field, a slot of each list for each
+    # object, and the object is the number of its slot (Kinds::Made#in_room?).
+    #
+    # ### When a slot is free
+    #
+    # A place that lasts past the pass (a local or a field of setup's, Kinds::ObjectReference) is a
+    # holder, counted in the room's holders list as the game writes the place. A local of the pass
+    # is not counted, since it is gone when the pass ends, and Ruby may still read the object
+    # through it until then. So a slot is free when nothing counted holds it and it was neither made
+    # nor let go of in this pass: the made-on list keeps the number of the pass each slot was last
+    # made or let go of in, and the room's pass number goes up by one at the top of every pass of
+    # the game loop. A slot let go of in this pass may still be held by a local, so it waits for the
+    # next pass.
+    #
+    # An object setup made that a place holds when the game starts has a slot of its own, set up
+    # before the game starts (#pinned_slot). Each place the game counts that starts holding it is a
+    # holder from power-on (#counted_start_slot), so its slot is freed as any is once they let go.
+    # A name the game never changes that the walk reads it through is not counted, so where the
+    # walk meets one, the slot is held for the whole game (#held_start_slot).
+    #
+    # Making an object when no slot is free stops the game, naming the line and the setting that
+    # gives the class more room. Two objects that hold each other would keep their slots for ever,
+    # as Ruby's would not: that is why a field of an object in a room may not hold another object
+    # for now, and when it may, the stop names that as a possible reason (decision E).
+    #
+    # ### What a slot costs
+    #
+    # Each field read or written is a list read or write at the slot's number. Making an object
+    # looks through the slots for a free one, one test of two list reads a slot until it finds
+    # one, and a write into a counted place is two list changes beside the store.
+    class ObjectRoom
+      # How many objects of a class the game may keep at once where it does not say
+      # (Settings#rooms).
+      DEFAULT_SLOTS = 8
+
+      # The holders a slot setup's object starts in is given: more than any game counts down, so
+      # the slot is never free.
+      PINNED_HOLDERS = 1 << 30
+
+      # How wide each kind of field's list is.
+      WIDTHS = { number: :word, fraction: :word, flag: :byte, state: :byte }.freeze
+
+      attr_reader :kind, :capacity, :field_kinds
+
+      # The line that first needed the room.
+      attr_reader :made_at
+
+      # A room for +kind+ holding +capacity+ objects, whose fields are those of +samples+ (name to
+      # a value of the field's kind), set aside before the game starts. +pass+ is the game's pass
+      # number (PerFrameVerbs#room_pass_number). +place+ is the line that needed it.
+      def initialize(builder, kind, capacity, samples, pass, place)
+        @builder = builder
+        @kind = kind
+        @made_at = place
+        @made_at = place
+        @capacity = capacity
+        @pass = pass
+        @field_kinds = samples.to_h { |name, sample| [name, field_kind(name, sample, place)] }.freeze
+        @pinned = {}.compare_by_identity
+        @pinned_at = {}.compare_by_identity
+        @unheld = {}
+        @starting_holders = {}
+        @counted_starts = {}
+        @held_for_good = {}
+        base = ObjectRoom.list_base(kind)
+        @lists = {}
+        builder.record_at_boot do
+          @field_kinds.each do |name, field|
+            @lists[name] = builder.declare_list(:"#{base}_#{name.to_s.delete('@')}", capacity: capacity, width: WIDTHS.fetch(field),
+                                                                                     holds: field == :fraction ? 0.0 : nil, full_of: 0)
+          end
+          @holders = builder.declare_list(:"#{base}_holders", capacity: capacity, full_of: 0)
+          @made_on = builder.declare_list(:"#{base}_made_on", capacity: capacity, full_of: -1)
+        end
+      end
+
+      # The start of the room's lists' names: `roomed_ball_room` for RoomedBall.
+      def self.list_base(kind)
+        words = kind.name.gsub("::", "_").gsub(/([a-z\d])([A-Z])/, '\1_\2').downcase
+        :"#{words}_room"
+      end
+
+      # The bytes of memory the room's lists take: a slot of each field's list, the holders' and
+      # the made-on list's, for each object.
+      def memory_bytes
+        widths = @field_kinds.values.sum { |field| IR::KeptWidths::BYTES.fetch(WIDTHS.fetch(field), 4) }
+        @capacity * (widths + 8)
+      end
+
+      # The class with its article, as a message names it.
+      def kind_words = Kinds::Variable.kind_words(@kind)
+
+      # Does +fields+ (name to value) hold the fields this room's objects have?
+      def fits?(fields) = fields.keys == @field_kinds.keys
+
+      # A slot no object holds, taken for one made at +place+: its number, a variable the game
+      # sets here. The game stops here where every slot is held.
+      def take_slot!(place)
+        found = @builder.hidden_variable(:copy)
+        found.store!(-1)
+        @builder.repeat(@capacity, stop_when: found >= 0) do |at|
+          free = (@holders[at] == 0) & (@made_on[at] != @pass)
+          free.open_branch
+          found.store!(at)
+          @builder.close_branch
+        end
+        full = found < 0
+        full.open_branch
+        @builder.record_stop(full_message(place))
+        @builder.close_branch
+        @made_on[found] = @pass
+        @unheld[found.name] = @builder.statement_mark.container
+        found
+      end
+
+      # The slot +start+, an object setup made, holds from power-on, one more of whose holders is a
+      # place the game counts (Kinds::ObjectReference.started): it lets go of the slot when the game
+      # gives it another object.
+      def counted_start_slot(start, place)
+        slot = pinned_slot(start, place)
+        @counted_starts[slot] += 1
+        set_starting_holders(slot)
+        slot
+      end
+
+      # The slot +start+, an object setup made, holds from power-on, which a name the game never
+      # changes reaches (a local or a field of setup's, a constant): no count knows when that name
+      # lets go, so the slot stays held for the whole game.
+      def held_start_slot(start, place)
+        slot = pinned_slot(start, place)
+        @held_for_good[slot] = true
+        set_starting_holders(slot)
+        slot
+      end
+
+      # The slot +start+, an object setup made, holds from power-on: its fields set before the game
+      # starts. The same slot for every name that reaches it.
+      def pinned_slot(start, place)
+        @pinned.fetch(start) do
+          if @pinned.size >= @capacity
+            raise Refused.at(place, "One more #{@kind.name} object that setup made, past the #{@capacity} its room holds,",
+                             why: "Each #{@kind.name} that setup made and the game reaches keeps a place in the room for all of the game.",
+                             fix: "To fix this, give the class a bigger room: `rooms: { #{@kind.name} => #{@capacity * 2} }` on `VBlank.game`.")
+          end
+
+          slot = @pinned.size
+          fields = Kinds::MadeVariable.fields_of(start)
+          refuse_other_fields!(place) unless fits?(fields)
+          @builder.record_at_boot do
+            @starting_holders[slot] = IR::Build.list_set(@holders.name, IR::Build.int(slot), IR::Build.int(0))
+            @builder.record_statement(@starting_holders[slot])
+            fields.each { |name, value| write(name, slot, value, place) }
+          end
+          @counted_starts[slot] = 0
+          @pinned_at[start] = place
+          @pinned[start] = slot
+        end
+      end
+
+      # The slot +object+, an object setup made, holds here, or nil where it has none.
+      def pinned_number(object) = @pinned[object]
+
+      # Each object setup made that has a slot of its own here, and the line that first held it.
+      def pinned_objects = @pinned.keys.map { |object| [object, @pinned_at.fetch(object)] }
+
+      # The holders slot +slot+ of an object setup made starts the game with: each counted place
+      # that starts holding it, or more than any game counts down where a name the game never
+      # changes holds it. Set in the statement put before the game starts, which a place met later
+      # in the build changes.
+      def set_starting_holders(slot)
+        count = @held_for_good[slot] ? PINNED_HOLDERS : @counted_starts[slot]
+        @starting_holders.fetch(slot).set_operand(:value, IR::Build.int(count))
+      end
+      private :set_starting_holders
+
+      # What field +name+ of the object in slot +slot+ holds, read now.
+      def read(name, slot)
+        item = @lists.fetch(name)[slot]
+        case @field_kinds.fetch(name)
+        when :flag then DSL::Condition.new(@builder, IR::Build.binop(:!=, item.node, IR::Build.int(0)))
+        when :state then Kinds::State.new(handle: item)
+        else item
+        end
+      end
+
+      # +value+ written into field +name+ of the object in slot +slot+, refused where it is of
+      # another kind.
+      def write(name, slot, value, place)
+        field = @field_kinds.fetch(name)
+        refuse_object_field!(place) if value.is_a?(Kinds::Made)
+        unless Kinds.of(value) == field
+          raise Refused.not_built_yet(place, "A field of #{kind_words} that holds #{Kinds::Variable::KIND_WORDS.fetch(field)}, then " \
+                                             "is given #{Kinds::Variable.class_words(value)} (another kind),")
+        end
+
+        list = @lists.fetch(name)
+        case value
+        when DSL::Condition
+          @builder.consume_condition(value)
+          @builder.record_statement(IR::Build.list_set(list.name, DSL::Value.node_for(slot), value.node))
+        when true, false then list[slot] = value ? 1 : 0
+        when Symbol then list[slot] = @builder.state_number(value, place)
+        when Kinds::State then list[slot] = value.handle
+        else list[slot] = value
+        end
+      end
+
+      # The object in slot +slot+ is held by one more place that lasts past the pass.
+      # A slot found free holds nothing, so the first place given its object, in the lines that run
+      # once each time it is made (no test or loop the game makes since), sets its holders to one
+      # rather than adding one.
+      def hold!(slot)
+        made_in = slot.is_a?(DSL::Value) && slot.handle? ? @unheld.delete(slot.name) : nil
+        return @holders[slot] = 1 if made_in&.equal?(@builder.statement_mark.container)
+
+        @holders[slot] = @holders[slot] + 1
+      end
+
+      # ...and by one less, and so may be free from the next pass on.
+      def let_go!(slot)
+        @holders[slot] = @holders[slot] - 1
+        @made_on[slot] = @pass
+      end
+
+      def refuse_other_fields!(place)
+        raise Refused.not_built_yet(place, "#{kind_words.sub(/\Aa/, 'A')} with other fields than the others of its class")
+      end
+
+      private
+
+      # The kind of field +name+, from +sample+, a value it holds.
+      def field_kind(name, sample, place)
+        refuse_object_field!(place) if sample.is_a?(Kinds::Made) || Kinds::MadeVariable.keepable?(sample)
+        Kinds.of(sample) or
+          raise Refused.not_built_yet(place, "#{kind_words.sub(/\Aa/, 'A')} made as the game plays whose `#{name}` holds " \
+                                             "#{Kinds::Variable.class_words(sample)},")
+      end
+
+      def refuse_object_field!(place)
+        raise Refused.not_built_yet(place, "#{kind_words.sub(/\Aa/, 'A')} made as the game plays, kept in a field of another,")
+      end
+
+      # The stop where every slot is held: what happened, why it can, and the setting that gives
+      # the class more room.
+      def full_message(place)
+        "#{place}: The room for #{@kind.name} objects is full. It holds #{@capacity} of them, and this line makes one " \
+          "more. An object keeps its place in the room while a variable or a field holds it. An object made or let go " \
+          "of in a pass also keeps its place until the pass ends, because a local of the pass can still use it. An object " \
+          "that setup made keeps its place for all of the game if a name that the game does not change holds it. To fix " \
+          "this, give the class a bigger room: `rooms: { #{@kind.name} => #{@capacity * 2} }` on `VBlank.game`. Or keep " \
+          "fewer of them at once."
+      end
+    end
+  end
+end

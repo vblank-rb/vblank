@@ -124,6 +124,8 @@ module VBlank
       # this walk's own (Order#taken_made), however it was given.
       def value(node)
         given = node_value(node)
+        # An object setup made whose class lives in a room is its slot, by whatever name.
+        given = slot_of_setup_object(given, node) if room_object?(given)
         given.is_a?(Kinds::Made) ? taken(given) : given
       end
 
@@ -500,6 +502,8 @@ module VBlank
         return flag_compare(receiver, name, arguments.first) if flag_compare?(receiver, name, arguments)
         return made_call(node, receiver, name, arguments, keywords) if made?(receiver)
 
+        return setup_object_identity(node, receiver, arguments.first) if setup_object_identity?(receiver, name, arguments, keywords)
+
         # A made object may be a field of another one made here, so a making site goes first.
         made = making_call(node, receiver, name, arguments, keywords)
         return made unless made.equal?(NOT_MADE)
@@ -513,6 +517,7 @@ module VBlank
         if Calls.verb?(receiver, name)
           refuse_not_built!(node, "A state handed to `#{name}`") if [*arguments, *keywords.values].any?(Kinds::State)
           note_routine_call(node, arguments) if name == :call && receiver.equal?(@builder)
+          @builder.note_part_reset(place(node)) if name == :start_over && receiver.equal?(@builder)
           return Calls.apply(receiver, name, arguments, keywords)
         end
         return mirrored(node, receiver, name, arguments) if mirrorable?(receiver, name, arguments)
