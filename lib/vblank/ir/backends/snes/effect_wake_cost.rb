@@ -190,7 +190,7 @@ module VBlank
           LANE_EFFECT_GIVEN = 40     # ...and each place given back
           LANE_STEP_WALKED = 92      # A step with a recorded event played in the walk
           LANE_EVENT_WALKED = 222    # ...each recorded event's entry logged there
-          LANE_FINISH = 12           # Its end in the walk, its lanes looked through
+          LANE_FINISH = 39           # Each effect's end in the walk, its lanes looked through, or found to be none
           LANE_RELEASED = 148        # ...each lane whose place was given back, logged
 
           # In a game whose recorded notes have envelopes (CompactSongs::RecordedEnvelope), and in one
@@ -308,7 +308,7 @@ module VBlank
             song_part = (@lanes.positive? ? LANE_VOICE_PART : SONG_PART) + (levels ? SONG_PART_LEVEL : 0)
             effect_lanes = effect_lanes_cycles(lane_effects)
             song_frame = @lanes.positive? ? song_walk_cycles(tunes, song_part) : SONG + (song_parts * song_part)
-            song_frame += lanes_key_on_cycles(LANE_PART, LANE_PART) + effect_lanes + effect_lanes_walk_cycles(lane_effects) if @places.positive?
+            song_frame += lanes_key_on_cycles(LANE_PART, LANE_PART) + effect_lanes + effect_lanes_walk_cycles(lane_effects, plan.effects.size) if @places.positive?
             # The words of asks of no group decided at the mark, which the walk's sum takes up where
             # it counts their starts ("The asks and the walk together").
             free_decides = free_word_decide_cycles(numbered, effect_songs)
@@ -409,14 +409,17 @@ module VBlank
           end
 
           # What the walk adds for +lane_effects+: each one's dearest step with a recorded event played
-          # whole, each such event's entry logged, and its end with each of its lanes given back.
-          def effect_lanes_walk_cycles(lane_effects)
-            lane_effects.sum do |_, song|
+          # whole, each such event's entry logged, and its end with each of its lanes given back; and the
+          # end of each of the game's +effects+ effects looking for its lanes.
+          def effect_lanes_walk_cycles(lane_effects, effects)
+            return 0 if lane_effects.empty?
+
+            (effects * LANE_FINISH) + lane_effects.sum do |_, song|
               played = steps_of(song).map do |step|
                 recorded, voices = step.events.partition(&:nil?)
                 recorded.empty? ? 0 : LANE_STEP_WALKED + (voices.size * EVENT) + (recorded.size * LANE_EVENT_WALKED)
               end
-              played.max + LANE_FINISH + (IR::Tunes.recorded_parts(song) * LANE_RELEASED)
+              played.max + (IR::Tunes.recorded_parts(song) * LANE_RELEASED)
             end
           end
 
