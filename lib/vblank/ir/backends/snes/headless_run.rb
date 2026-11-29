@@ -238,6 +238,7 @@ module VBlank
             @listed_key_ons_each_read = []
             @dsp_by_wake = {}
             @wakes_by_pass = {}
+            @wakes_watched = false
             @apu_ram = nil
             @sounding = nil
             @drops = nil
@@ -424,14 +425,24 @@ module VBlank
               @unfinished_wakes += 1
             else
               @dsp_reads << [count, @core.dsp_registers]
-              @dsp_by_wake[done] = @dsp_reads.last.last
             end
+            @wakes_watched ||= compact_songs_played.lanes?
+            read_dsp_after_frame if @wakes_watched
             count
           end
 
+          # The registers as the sound program left them, kept after each frame once the first pass has
+          # been read (before then nothing has set the counts), so a pass that takes several frames
+          # leaves none of its wakes unread: only where the program has finished every wake marked, as
+          # a frame that ended part way through one holds neither that wake's nor the one's before.
+          def read_dsp_after_frame
+            done = wakes_done
+            @dsp_by_wake[done] = @core.dsp_registers if done == marks_total(half(runtime_place(Runtime::SoundProgram::MARKS)))
+          end
+
           # The S-DSP's registers as the sound program left them at the wake at the blank ending pass
-          # +pass+, in a game on it: nil where the game was not found waiting between that wake and the
-          # next, as in a pass that takes several frames.
+          # +pass+, in a game on it with recorded parts: nil where no frame ended between that wake done
+          # and the next.
           def dsp_registers_after_pass(pass) = @dsp_by_wake[@wakes_by_pass[pass]]
 
           # How many passes ended with the sound program part way through a wake (#read_sounds_of_program).
@@ -837,6 +848,7 @@ module VBlank
             set_buttons(Array(@input_script.call(1))) if @frames_played == @frame_one_at
             decide_buttons
             @core.run_frame
+            read_dsp_after_frame if @wakes_watched
             @loudest_each_frame << (@core.take_audio.map(&:abs).max || 0)
             return unless @watch_picture
 

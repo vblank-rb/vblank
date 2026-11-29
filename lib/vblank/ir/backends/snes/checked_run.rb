@@ -110,14 +110,22 @@ module VBlank
           # A game on the sound program plays each recorded note on the voice of its place
           # (Runtime::SoundProgram, "Recorded parts"), which the sound log does not name. So each such
           # voice's registers as the program left them are held to the interpreter's voice in that place,
-          # after every pass read (HeadlessRun#dsp_registers_after_pass): a note told the wrong volume, pitch,
+          # after every pass (HeadlessRun#dsp_registers_after_pass): a note told the wrong volume, pitch,
           # envelope bytes or fade, or never keyed off, agrees in the log and in what sounds.
+          #
+          # No pass may go unread: the program finishes a wake well inside its frame, and one that does not
+          # fails the run by itself (#late_moments_difference). So a wake with no registers read is a
+          # check that was not made, and fails the run too.
           def recorded_voices_difference
             return unless sound_program? && compact_songs_played.lanes?
 
             voices = compact_songs_played.recording_voices
-            @interpreter_places.each do |frame, places|
-              registers = dsp_registers_after_pass(frame) or next
+            @interpreter_places.slice(*@wakes_by_pass.keys).each do |frame, places|
+              next if @wakes_by_pass[frame].zero? # no wake yet
+
+              registers = dsp_registers_after_pass(frame)
+              return "the wake ending pass #{frame} was not read, so its recorded voices' registers were held to nothing" unless registers
+
               places.zip(voices).each do |place, voice|
                 next unless voice
 
