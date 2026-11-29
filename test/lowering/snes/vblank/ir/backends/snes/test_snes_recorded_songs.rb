@@ -209,6 +209,54 @@ class TestSNESRecordedSongs < Minitest::Test
     assert_equal [0x8F, 0xE0, 0x7F], (5..7).map { |register| dsp.getbyte((plucked << 4) + register) }
   end
 
+  # Two effects of the same part, note for note, one fading its notes out and one not: each note ends as
+  # its own effect has it, the fading one's voice told its GAIN and the other's keyed off, whichever of
+  # the two comes first. The checked run holds each recorded voice's registers to the interpreter's note.
+  def test_the_same_part_in_two_effects_ends_by_each_ones_own_fade
+    [[0.01, nil], [nil, 0.01], [0.01, 0.01], [0.01, 0.004]].each do |fades|
+      program = same_part_twice(*fades).program(console: :snes)
+      run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 60) }
+
+      assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+      told = fading_gains(program)
+      fades.each_with_index do |fade, effect|
+        assert_equal !fade.nil?, told[effect].include?(fade && SNES::Runtime::Recordings.fade_gain(fade)), "#{fades.inspect}, effect #{effect}"
+      end
+    end
+  end
+
+  # What GAIN the voice of each of #same_part_twice's effects holds, in the frames its note falls away.
+  private def fading_gains(program)
+    gains = [[], []]
+    run = SNES::HeadlessRun.new
+    run.each_vblank do |frame|
+      gain = run.live_dsp_registers.getbyte((SNES::DSPWrites::RECORDING_VOICES.first << 4) | SNES::DSPWrites::GAIN)
+      gains[frame < 30 ? 0 : 1] << gain if gain >= 0x80
+    end
+    SNES::EffectWakeCost.passing_over { run.run(program, frames: 60) }
+    gains
+  end
+
+  # Two effects of one pluck each, the same note for note, fading their notes out by +first+ and +second+
+  # seconds (nil for no fade), asked on the second pass and the thirtieth.
+  private def same_part_twice(first, second)
+    score = VBlank::Audio::Score
+    chip = VBlank::Audio::SNESEnvelope.new(adsr1: 0xAF, adsr2: 0x92, gain: 0x7F)
+    pluck = ->(fade) { score.new(tempo: 150, note_fade_out: fade, parts: [score::Part.new(plays: :pluck, notes: [score::Note.new(at: 0, key: :C4, length: 4)])]) }
+    effects = { first: pluck.call(first), second: pluck.call(second) }
+    VBlank.game("SAME PART", consoles: %i[gba snes]) do
+      enable_sound
+      sfx = sound_effects :sfx, effects
+      instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4, holds_from: 0, envelope: chip
+      n = 0
+      game_loop do
+        n += 1
+        sfx.play :first if n == 2
+        sfx.play :second if n == 30
+      end
+    end
+  end
+
   # Notes that glide (IR::Tunes.glides?) in a song and in an effect, on a recording that holds and on one
   # that plays once, whose end moves as its pitch does: each carries the sounding note on at its new
   # pitch, and at its own volume where it names one, and one with no note to carry on is not heard.

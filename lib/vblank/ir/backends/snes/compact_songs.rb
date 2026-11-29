@@ -333,17 +333,12 @@ module VBlank
             @waves = waves
             @follows_level = follows_level
             @recording_voices = recording_voices
-            @sound_of = sound_of || lambda do |part, event|
-              next CompactSongs.part_sound(part, event, waves, follows_level: follows_level) unless IR::Tunes.part_kind(part) == :recorded
-              raise ArgumentError, "a recorded part's notes are worked out by the build" unless recorded
-
-              recorded.call(part, event, @fade_outs[part])
-            end
+            @sound_of = sound_of
+            @recorded = recorded
             @rows = {}
             @tables = {}
             effect_names = effect_lists.flat_map(&:effects)
             @tunes = songs.map { |song| !effect_names.include?(song.name) }
-            @fade_outs = songs.flat_map { |song| song.voices.map { |part| [part, song.note_fade_out] } }.to_h.compare_by_identity
             @parts = songs.map { |song| encode_song(song, effect: effect_names.include?(song.name)) }
             @effects = EffectPlan.new(songs, effect_lists, channels_of: ->(number) { @parts.fetch(number - 1).map(&:channel) })
             @scripts = @effects.effects.each_with_index.map { |effect, number| effect_script(effect.song_number, effect_lanes.fetch(number).first) }
@@ -971,7 +966,7 @@ module VBlank
               lane += 1 unless channel
               part.events.each_with_index do |event, at|
                 lasts = (part.events[at + 1]&.first || ends) - event.first
-                sound = CompactSongs.with_slide_steps(@sound_of.call(part, event), part, lasts, channel || 0)
+                sound = CompactSongs.with_slide_steps(event_sound(song, part, event), part, lasts, channel || 0)
                 level = sound.level || level
                 envelope = channel ? sound.envelope || envelope : sound.glide.to_i # a recorded part's has no fade
                 frame = event.first
@@ -1024,7 +1019,7 @@ module VBlank
             back_to ||= first.size unless again.empty?
             timeline = first + (back_to == first.size ? again.map { |event| [total + event.first - from, event] } : [])
             loop_time = (timeline[back_to].first + round if back_to)
-            sides = timeline.any? { |_, event| @sound_of.call(part, event).sides }
+            sides = timeline.any? { |_, event| event_sound(song, part, event).sides }
             bytes = []
             last = LastSet.new(level: nil, sides: nil, envelope: nil)
             loop_at = nil
@@ -1039,7 +1034,7 @@ module VBlank
                 last = last.with(envelope: :unknown) if IR::Tunes.part_kind(part) == :square && says_envelope?(part)
               end
               lasts = (following&.first || loop_time || total) - time
-              written, last = event_bytes(part, event, last, lasts, channel)
+              written, last = event_bytes(song, part, event, last, lasts, channel)
               bytes.concat(written)
               if following
                 bytes.concat(wait(following.first - time))
@@ -1063,9 +1058,20 @@ module VBlank
             { own_volume: kind == :square ? 0 : part.volume, table: @tables[table] ||= @tables.size }
           end
 
-          # An event's bytes, and the LastSet after it, for an event that +lasts+ that many frames.
-          def event_bytes(part, event, last, lasts, channel)
-            sound = CompactSongs.with_slide_steps(@sound_of.call(part, event), part, lasts, channel)
+          # The EventSound of +event+ of +part+ of +song+, whose fade its recorded notes end by (two songs
+          # can have the same part).
+          def event_sound(song, part, event)
+            return @sound_of.call(part, event) if @sound_of
+            return CompactSongs.part_sound(part, event, @waves, follows_level: @follows_level) unless IR::Tunes.part_kind(part) == :recorded
+            raise ArgumentError, "a recorded part's notes are worked out by the build" unless @recorded
+
+            @recorded.call(part, event, song.note_fade_out)
+          end
+
+          # An event of +part+ of +song+'s bytes, and the LastSet after it, for an event that +lasts+ that
+          # many frames.
+          def event_bytes(song, part, event, last, lasts, channel)
+            sound = CompactSongs.with_slide_steps(event_sound(song, part, event), part, lasts, channel)
             bytes = []
             if sound.envelope && sound.envelope != last.envelope
               bytes.push(ENVELOPE, sound.envelope)
