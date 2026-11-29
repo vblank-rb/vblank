@@ -69,6 +69,10 @@ module VBlank
         @builders_own = builder.instance_variables
       end
 
+      # +name+, for a variable that is no setup local's, or a name like it where one of a game block's is
+      # named that: a place of setup keeps the name the game gave it, whichever the walk meets first.
+      def name_beside_setup(name) = @roots.any? { |root| root.local_variable_defined?(name) } ? :"#{name}_here" : name
+
       # Each room this build made for an Array (ArrayRoom).
       def array_rooms = @array_rooms.values
 
