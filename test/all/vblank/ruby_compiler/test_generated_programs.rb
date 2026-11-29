@@ -354,7 +354,7 @@ class TestGeneratedPrograms < Minitest::Test
       when :changing then changing(loops)
       when :kept then kept(loops)
       when :tally then tally(loops)
-      when :field then line("#{pick(POINTS)}.#{pick(%w[x y])} #{pick(%w[+= -= =])} #{small_whole(loops)}")
+      when :field then field(loops)
       when :if then if_statement(depth, loops, "if")
       when :unless then if_statement(depth, loops, "unless")
       when :case_state then case_state(depth, loops)
@@ -453,12 +453,26 @@ class TestGeneratedPrograms < Minitest::Test
     end
 
     # `x += n` and its relatives. A product is held near nought at once: a loop could otherwise
-    # multiply it past 32 bits, where the console's numbers wrap and Ruby's grow.
+    # multiply it past 32 bits, where the console's numbers wrap and Ruby's grow. So is a sum
+    # inside a loop given a name rather than a number: `a += a`, or `pt.x += pt2.x` with both
+    # names holding one Point, doubles on every round.
     def change(loops)
       name = pick(WHOLE)
       operator = pick(%w[+= -= *=])
-      line("#{name} #{operator} #{small_whole(loops)}")
-      line("#{name} = #{name}.clamp(-1000, 1000)") if operator == "*="
+      write_change(loops, name, operator, small_whole(loops))
+    end
+
+    # A field of a Point changed or given a number.
+    def field(loops)
+      write_change(loops, "#{pick(POINTS)}.#{pick(%w[x y])}", pick(%w[+= -= =]), small_whole(loops))
+    end
+
+    # The line changing +target+ by +operator+ and +given+, held near nought after it where it
+    # may double.
+    def write_change(loops, target, operator, given)
+      line("#{target} #{operator} #{given}")
+      held = operator == "*=" || (operator != "=" && !loops.empty? && !given.match?(/\A-?\d+\z/))
+      line("#{target} = #{target}.clamp(-1000, 1000)") if held
     end
 
     def block(depth, loops)
