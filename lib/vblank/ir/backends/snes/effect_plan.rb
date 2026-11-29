@@ -20,7 +20,7 @@ module VBlank
           # One effect: its +name+, its number in the order declared (+declared+), its song's number
           # (from 1, IR::Tunes.declared_songs), its rank's +place+, its +group+ (from 1, nought for
           # none), its priority's place (+priority+), how long it lasts (+total_frames+), the channel
-          # of each part (Reference::Player#console_channel).
+          # of each part (Reference::Player#console_channel), nil for a recorded part.
           Effect = Data.define(:name, :declared, :song_number, :place, :group, :priority, :total_frames, :channels)
 
           # +effects+ in rank order, highest first; +song_places+ each declared song's rank place, in
@@ -39,7 +39,7 @@ module VBlank
 
           # +songs+ are every declared song (IR::Tunes.declared_songs) and +lists+ the game's
           # sound_effect_list nodes, once each; +channels_of+ gives the channels of song number n's
-          # parts (CompactSongs#channels).
+          # parts, nil for a recorded one (CompactSongs).
           def initialize(songs, lists, channels_of: nil)
             names = lists.flat_map(&:effects)
             number = songs.each_with_index.to_h { |song, index| [song.name, index + 1] }
@@ -52,7 +52,8 @@ module VBlank
             @rank_count = ranks.size
             @group_count = groups.size
             @lists = EffectPlan.spans_of(lists)
-            @most_parts = effect_songs.map { |song| song.voices.size }.max || 0
+            @most_parts = effect_songs.map { |song| song.voices.size - IR::Tunes.recorded_parts(song) }.max || 0
+            @most_parts_numbered = effect_songs.map { |song| song.voices.size }.max || 0
             @effects = IR::Tunes.effects_by_rank(effect_songs).map do |name, rank|
               declared = names.index(name)
               song = effect_songs.fetch(declared)
@@ -64,11 +65,12 @@ module VBlank
           end
 
           # Whether the program can keep every effect: numbered in a byte, their groups in its direct
-          # page, their ranks' places in a byte, and each effect's parts in its work place.
+          # page, their ranks' places in a byte, each effect's voice parts in its work place, and each
+          # part numbered in the log below LANE_LOGGED.
           def fits?
             program = Runtime::SoundProgram
             @effects.size <= program::MOST_EFFECTS && @group_count <= program::MOST_GROUPS && @rank_count <= 0x100 &&
-              @most_parts <= program::SONG_PARTS
+              @most_parts <= program::SONG_PARTS && @most_parts_numbered <= program::LANE_LOGGED
           end
         end
       end
