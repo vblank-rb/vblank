@@ -59,7 +59,6 @@ module VBlank
         @builder = builder
         @kind = kind
         @made_at = place
-        @made_at = place
         @capacity = capacity
         @pass = pass
         @field_kinds = samples.to_h { |name, sample| [name, field_kind(name, sample, place)] }.freeze
@@ -215,9 +214,12 @@ module VBlank
       # The object in slot +slot+ is held by one more place that lasts past the pass.
       # A slot found free holds nothing, so the first place given its object, in the lines that run
       # once each time it is made (no test or loop the game makes since), sets its holders to one
-      # rather than adding one.
+      # rather than adding one. A slot given by another name (a local a test may change) could be
+      # any of them, so after it each may be held already.
       def hold!(slot)
-        made_in = slot.is_a?(DSL::Value) && slot.handle? ? @unheld.delete(slot.name) : nil
+        known = slot.is_a?(DSL::Value) && slot.handle? && @unheld.key?(slot.name)
+        made_in = known ? @unheld.delete(slot.name) : nil
+        @unheld.clear unless known
         return @holders[slot] = 1 if made_in&.equal?(@builder.statement_mark.container)
 
         @holders[slot] = @holders[slot] + 1

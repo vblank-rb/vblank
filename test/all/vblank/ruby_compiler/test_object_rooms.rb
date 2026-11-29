@@ -287,6 +287,33 @@ class TestObjectRooms < Minitest::Test
     end
   end
 
+  # A new ball's slot is given to one place by the local the test may change, then to another by its
+  # first name: two holders, so it is kept when the second place lets go of it.
+  def test_a_new_object_held_by_a_second_name_and_then_by_its_first_has_two_holders
+    agrees("b = RoomedBall.new(k); c = b; @x = c; @z = b; @z = another", reads: %i[m], passes: 14, on: COMPILER,
+                                                                         rooms: { RoomedBall => 12 }) do
+      @x = RoomedBall.new(1)
+      @z = RoomedBall.new(2)
+      @l = RoomedBall.new(3)
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        m += @x.x * 3 + @z.x
+        b = RoomedBall.new(k * 10)
+        c = b
+        c = @z if k > 100
+        @l = @x if k.odd?
+        @x = c
+        @z = b
+        @z = RoomedBall.new(7)
+        b.move(1)
+        4.times { |i| RoomedBall.new(i * 1000).move(1) }
+        m += @l.x
+      end
+    end
+  end
+
   def test_an_object_kept_in_a_field_of_one_in_a_room_is_refused_for_now
     refused("@link.other = RoomedLink.new(k, 0)", /RoomedLink made as the game plays, kept in a field of another/, on: :compiled) do
       @link = RoomedLink.new(0, 0)
