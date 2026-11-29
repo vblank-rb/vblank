@@ -133,7 +133,11 @@ module VBlank
       end
 
       # The variable a read of +object+'s field +name+ reads, or nil where it is not played.
+      # A field of an object no local of setup reaches cannot be played, since no write of it can
+      # be kept (#field_key), so it reads as setup left it.
       def read_field(object, name, place)
+        return nil unless path_of(object)
+
         key = field_key(object, name, place)
         return nil unless @known.include?(key) || @variables.key?(key)
 

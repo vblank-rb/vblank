@@ -471,4 +471,14 @@ class TestMethods < Minitest::Test
       game_loop { m += reading.x }
     end
   end
+
+  # A part only the game block's instance variable holds: no local of setup reaches it, so no
+  # write of its fields can be kept, and a read is what setup left.
+  def test_a_field_of_a_part_only_an_instance_variable_holds_is_read
+    agrees("@reading.x", reads: %i[m], passes: 2, on: COMPILER) do
+      @reading = CompiledReading.new(x: 5)
+      m = 0
+      game_loop { m += @reading.x }
+    end
+  end
 end
