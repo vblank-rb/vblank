@@ -11,6 +11,20 @@ class TestTestsAndLoops < Minitest::Test
 
   # --- locals of the pass ---
 
+  # true and false compared with a flag the game changes: the flag's test, either way round.
+  def test_true_or_false_compared_with_a_flag_the_game_changes
+    agrees("true == flag, false != flag", reads: %i[m], passes: 4, on: COMPILER) do
+      flag = false
+      m = 0
+      game_loop do
+        flag = !flag
+        m += 1 if true == flag
+        m += 10 if false != flag
+        m += 100 if false == flag
+      end
+    end
+  end
+
   def test_a_local_of_the_pass_keeps_what_it_was_given
     agrees("x = hp, then hp changes", reads: %i[seen hp], passes: 3, on: BOTH) do
       hp = 5
