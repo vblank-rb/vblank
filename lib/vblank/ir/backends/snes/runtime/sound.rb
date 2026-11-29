@@ -116,7 +116,7 @@ module VBlank
             LIVE = "rt sound live" # 1 once the program was sent and started
             SENT = "rt sound sent" # The number of the last command sent, in mailbox 0
             DROPPED = "rt sound dropped" # Writes dropped because the sound unit had not answered
-            QUEUE_DROPPED = "rt sound queue dropped" # Entries dropped from a full queue to make room (#emit_queue_room_made)
+            QUEUE_DROPPED = "rt sound queue dropped" # Entries dropped from a full queue the sound unit made no room in (#emit_queue_room_made)
 
             # The writes waiting to go, in a game with music: a ring of entries, the oldest at
             # QUEUE_HEAD and the next free at QUEUE_TAIL, both as offsets into it, so the two are equal
@@ -1384,9 +1384,10 @@ module VBlank
 
             # rt_sound_queue_make_room, with the queue nearly full and the place past its end on the
             # stack: the oldest entries sent, however long the sound unit takes, up to PATIENCE tries,
-            # and then dropped and counted in QUEUE_DROPPED, not DROPPED, until there is room: the sound
-            # unit answered, and the game asked for more than the queue holds. A game that never waits
-            # for the screen goes on this way, a command at a time, once its queue has filled.
+            # and then, where the sound unit answered too slowly or not at all, dropped and counted in
+            # QUEUE_DROPPED until there is room. A game that never waits for the screen goes on this
+            # way, a command at a time, once its queue has filled, and drops none while the sound unit
+            # answers. Counted apart from DROPPED, which counts writes sent at once.
             def emit_queue_room_made(asm, memory, samples)
               asm.label("rt_sound_queue_make_room")
               asm.phy

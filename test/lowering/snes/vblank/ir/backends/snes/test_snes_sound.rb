@@ -52,18 +52,56 @@ class TestSNESSound < Minitest::Test
     end
   end
 
-  # A game with music queues its writes. One that asks for more than the queue holds before it
-  # waits for the screen has the oldest dropped to make room, and those are counted apart
-  # (QUEUE_DROPPED): DROPPED counts only writes the sound unit was sent and never answered, which
-  # CheckedRun#dropped_writes_difference fails a run on.
-  def test_writes_dropped_from_a_full_queue_are_counted_apart_from_writes_never_answered
-    memory = new_memory(queued: true)
+  # A game with music queues its writes, and one that asks for more than the queue holds waits for
+  # room. Where the sound unit makes none in PATIENCE tries the oldest are dropped, counted in
+  # QUEUE_DROPPED. A sound unit that never answers and one that answers too slowly both come to
+  # that, and CheckedRun#dropped_writes_difference fails a run on either, as the writes are lost
+  # either way.
+  def test_writes_dropped_from_a_full_queue_are_counted_when_the_sound_unit_is_slow_or_never_answers
     writes = Array.new(200) { [MAIN_LEFT, 0x7F] }
-    core_after(cartridge(memory, writes, send_program: false), frames: 120) do |core|
-      assert_equal 0xC3, core.wram.getbyte(DONE), "the console got to the end"
-      assert_operator core.wram_read16(memory[Sound::QUEUE_DROPPED]), :positive?
-      assert_equal 0, core.wram_read16(memory[Sound::DROPPED])
+    { "never answers" => { send_program: false }, "answers slowly" => { program: slow_driver } }.each do |named, sound_unit|
+      memory = new_memory(queued: true)
+      core_after(cartridge(memory, writes, **sound_unit), frames: 180) do |core|
+        assert_equal 0xC3, core.wram.getbyte(DONE), "#{named}: the console got to the end"
+        assert_operator core.wram_read16(memory[Sound::QUEUE_DROPPED]), :>, 0, "#{named}: entries dropped"
+      end
     end
+  end
+
+  # A sound unit that keeps up has none dropped, however many more are asked for than the queue holds.
+  def test_a_full_queue_drops_nothing_while_the_sound_unit_answers
+    memory = new_memory(queued: true)
+    core_after(cartridge(memory, Array.new(200) { [MAIN_LEFT, 0x7F] }), frames: 20) do |core|
+      assert_equal 0xC3, core.wram.getbyte(DONE)
+      assert_equal 0, core.wram_read16(memory[Sound::QUEUE_DROPPED])
+    end
+  end
+
+  # A program in place of the sound unit's own that takes about a frame and a half before it answers
+  # each command, which is longer than rt_sound_queue_make_room's PATIENCE tries.
+  private def slow_driver
+    spc = SNES::SPC700.new(origin: Sound::DRIVER_AT)
+    spc.instance_eval do
+      mov :a, direct(Sound::PORTS[0])
+      mov direct(Sound::LAST_ANSWERED), :a
+      label "wait"
+      mov :a, direct(Sound::PORTS[0])
+      cmp :a, direct(Sound::LAST_ANSWERED)
+      beq "wait"
+      mov direct(Sound::LAST_ANSWERED), :a
+      mov :x, imm(16)
+      label "slow"
+      mov :y, imm(0)
+      label "slower"
+      dec :y
+      bne "slower"
+      dec :x
+      bne "slow"
+      mov :a, direct(Sound::LAST_ANSWERED)
+      mov direct(Sound::PORTS[0]), :a
+      bra "wait"
+    end
+    spc.assembled
   end
 
   private def new_memory(queued: false)
@@ -87,8 +125,9 @@ class TestSNESSound < Minitest::Test
 
   # A cartridge whose reset sets the console up as the runtime's boot does, sends the sound unit its
   # program (or, without +send_program+, says it did, so every write waits on a sound unit that never
-  # answers), makes each of +writes+ ([register, value]) and marks DONE.
-  private def cartridge(memory, writes, send_program: true)
+  # answers; or with +program+, an assembled SPC700 program, that one in its place), makes each of
+  # +writes+ ([register, value]) and marks DONE.
+  private def cartridge(memory, writes, send_program: true, program: nil)
     runtime = SNES::W65816.new("runtime")
     Sound.emit(runtime, memory, [])
     boot = SNES::W65816.new("boot", home: :first)
@@ -131,9 +170,21 @@ class TestSNESSound < Minitest::Test
       rti
     end
 
-    linked = SNES::Linker.new([boot.section, runtime.section, *Sound.sections(memory, [])]).link
+    linked = SNES::Linker.new([boot.section, runtime.section, *sound_sections(memory, program)]).link
     vectors = { reset: linked.address_of("reset"), nmi: linked.address_of("interrupted"),
                 irq: linked.address_of("interrupted") }
     VBlank::Cartridge::SNESROM.new(linked.banks, title: "SOUND", vectors: vectors.transform_values { |at| at & 0xFFFF })
+  end
+
+  # What power-on sends the sound unit (Sound.sections), with +program+ at its start in place of the
+  # runtime's own where given.
+  private def sound_sections(memory, program)
+    return Sound.sections(memory, []) unless program
+
+    bytes = Sound.image_for(memory, [], recordings: [], scenes: nil).bytes
+    piece = SNES::W65816.new(Sound.start_piece_label(0))
+    piece.label(Sound.start_piece_label(0))
+    piece.data_bytes(program.bytes + bytes.drop(program.bytesize))
+    [piece.section]
   end
 end
