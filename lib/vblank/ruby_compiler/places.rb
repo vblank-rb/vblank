@@ -258,7 +258,7 @@ module VBlank
       def path_to(target)
         return [:self] if target.equal?(@builder)
 
-        queue = @roots.flat_map { |root| root.local_variables.map { |name| [root.local_variable_get(name), [name]] } }
+        queue = root_objects
         queue.concat(builder_parts.map { |name, part| [part, [:self, name]] })
         queue.concat(@made.map { |object, path| [object, path] })
         seen = {}.compare_by_identity
@@ -274,6 +274,33 @@ module VBlank
         nil
       end
 
+      # What each local of a game block holds, as [object, path]. A scope run more than once in setup
+      # (a loop's block holding two `func`s) makes a local for each run, and where each holds an object
+      # of its own, those after the first are reached by the local's name and which one they are.
+      def root_objects
+        @roots.flat_map(&:local_variables).uniq.flat_map do |name|
+          objects_held_by(name).each_with_index.map { |object, at| [object, [at.zero? ? name : [name, at + 1]]] }
+        end
+      end
+
+      # Each object a local named +name+ of a game block holds, once.
+      def objects_held_by(name)
+        @roots.each_with_object([]) do |root, held|
+          next unless root.local_variable_defined?(name)
+
+          object = root.local_variable_get(name)
+          held << object unless held.any? { |each_object| each_object.equal?(object) }
+        end
+      end
+
+      # The object the first step of a path (#root_objects) names, or nil.
+      def root_object(step)
+        return objects_held_by(step.first)[step.last - 1] if step.is_a?(Array)
+
+        root = @roots.find { |each_root| each_root.local_variable_defined?(step) }
+        root&.local_variable_get(step)
+      end
+
       # The object +path+ (#path_to) reaches in this build, or nil.
       def object_at(path)
         return @builder if path == [:self]
@@ -285,8 +312,7 @@ module VBlank
             found = builder_parts.find { |name, _part| name == path[1] } or return nil
             [found.last, path.drop(2)]
           else
-            root = @roots.find { |each_root| each_root.local_variable_defined?(path.first) } or return nil
-            [root.local_variable_get(path.first), path.drop(1)]
+            [root_object(path.first), path.drop(1)]
           end
         steps.reduce(object) do |held, step|
           found = parts(held).find { |each_step, _part| each_step == step } or return nil

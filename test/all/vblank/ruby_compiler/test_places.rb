@@ -2,6 +2,9 @@
 
 require "test_helper"
 
+# A part a round of a setup loop makes.
+RoundPart = Struct.new(:level)
+
 # The places per-frame code writes live on the console: a local of setup that a block writes is a
 # game variable, whichever block reads it, and two locals Ruby keeps apart are never one. Where the
 # compiler cannot tell yet, it refuses in plain words and never answers otherwise than Ruby.
@@ -54,6 +57,29 @@ class TestCompilerPlaces < Minitest::Test
     error = assert_raises(Refused) { game.program }
     assert_match(/setup runs more than once/, error.message)
     assert_match(/cannot run on the console yet/, error.message)
+  end
+
+  # Each round of a setup loop has a part of its own, held by a local of one name.
+  def test_parts_held_by_a_local_of_each_round_of_a_setup_loop_are_kept_apart
+    game = VBlank.game("ROUNDS", consoles: CONSOLES, plain_ruby: :compiled) do
+      screen :bitmap
+      a = 0
+      b = 0
+      [10, 20].each do |start|
+        part = RoundPart.new(start)
+        func(:"step#{start}") do
+          part.level += 1
+          start == 10 ? a = part.level : b = part.level
+        end
+      end
+      game_loop do
+        call :step10
+        call :step20
+      end
+    end
+
+    player = played(game, 3)
+    assert_equal [13, 23], [player[:a], player[:b]]
   end
 
   # Ruby keeps one n for each call of the lambda.
