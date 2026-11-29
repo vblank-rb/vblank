@@ -34,6 +34,34 @@ class CompiledLamp
   attr_reader :lit
 end
 
+# A part whose methods give an answer on some paths alone, which its callers drop.
+class CompiledDropper
+  def initialize
+    @n = 0
+  end
+
+  attr_reader :n
+
+  def bump
+    @n += 1 if @n < 3
+  end
+
+  def leave(most)
+    return if @n > most
+
+    @n += 10
+  end
+
+  def double
+    return @n * 2 if @n > 100
+
+    case @n
+    when 13 then @n + 1
+    else @n - 1
+    end
+  end
+end
+
 CompiledPoint = Struct.new(:x, :y)
 
 CompiledMover = Struct.new(:x, :y) do
@@ -663,6 +691,23 @@ class TestMethods < Minitest::Test
         holder.near = MethodNear.new(k)
         f += 100_000 if MethodNear.new(k) == k
         f += 1_000_000 if k == MethodNear.new(k)
+      end
+    end
+  end
+
+  # A method's last line with no `else`, a `return` with no value and an answer worked out are nothing
+  # where no caller reads what the method gives.
+  def test_a_method_whose_answer_no_caller_reads
+    agrees("dropper.bump", reads: %i[a b], passes: 6, on: COMPILER) do
+      dropper = CompiledDropper.new
+      a = 0
+      b = 0
+      game_loop do
+        dropper.bump
+        dropper.leave(2)
+        dropper.double
+        a = dropper.n
+        b = dropper.double
       end
     end
   end

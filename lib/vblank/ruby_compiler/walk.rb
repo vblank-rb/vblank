@@ -93,6 +93,8 @@ module VBlank
         @outer_live = outer_live
         @return = nil
         @exit = nil
+        @unused_calls = {}.compare_by_identity
+        @answer_wanted = true
       end
 
       # Walks the block's body, given what the verb handed the block.
@@ -115,10 +117,29 @@ module VBlank
         when Prism::CaseNode then case_of(node, wanted: false)
         when Prism::ElseNode then node.statements && statement(node.statements)
         when Prism::ParenthesesNode then node.body && statement(node.body)
-        else value(node)
+        when Prism::CallNode then discard_answer(node, unused_call(node))
+        else discard_answer(node, value(node))
         end
         nil
       end
+
+      # +given+, what the line at +node+ gave. A number thrown away is the author's mistake
+      # (Guardrails::Checks::OrphanedExpression), but not where it is the answer of a method that this
+      # call of it has no use for.
+      def discard_answer(node, given)
+        unused_until_asked(given.is_a?(Kinds::State) ? given.handle : given) if @answer_lines&.key?(node)
+      end
+
+      # The call at +node+ walked, its answer unused (#unused?).
+      def unused_call(node)
+        @unused_calls[node] = true
+        value(node)
+      ensure
+        @unused_calls.delete(node)
+      end
+
+      # Does nothing use the answer of the call at +node+?
+      def unused?(node) = @unused_calls.key?(node)
 
       # What +node+ gives: a known value or a played handle. An object kept by value is held as
       # this walk's own (Order#taken_made), however it was given.
