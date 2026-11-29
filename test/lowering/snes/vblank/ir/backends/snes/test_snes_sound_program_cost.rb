@@ -1047,6 +1047,23 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
+  # What an effect whose parts cut their own notes adds to its recorded notes with a shape, where every
+  # place holds another's: a look for one of its part's among them all, falling away or not, which
+  # finds none. Its terms are what it costs.
+  def test_a_recorded_note_cutting_its_parts_own_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    falling = { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.6 }
+    both = [false, true]
+    [1, 3].each do |count|
+      games = both.map { |cuts| full_places_game(count, falling, cuts: cuts) }
+      turns = games.map { |game| effect_lane_turns(lane_wakes(game, frames: 130)).max }
+      assert_term turns.last - turns.first, count * (cost::LANE_CUTS + (8 * cost::LANE_PLACE_OWNED)), "#{count} notes"
+      # The sum counts it for every event of the effects, and the look for whose it is for the song's lane.
+      sums = games.map { |game| cost.from_program(game.program(console: :snes)).key_on }
+      assert_equal ((count + 8) * (cost::LANE_CUTS + (8 * cost::LANE_PLACE_OWNED))) + cost::LANE_CUTS, sums.last - sums.first, "#{count} notes in the key-on's sum"
+    end
+  end
+
   # The key-on's sum and the wake's are never sooner than bsnes for effects that play recordings, each
   # asked as the last one's notes are still held and cut off and asked again, beside a song with lanes
   # and beside voice parts, and where more are held than there are places; and a game the bound
@@ -1277,6 +1294,22 @@ class TestSNESSoundProgramCost < Minitest::Test
         asked.each { |name, (at, every)| sfx.play(name) if tick % every == at }
       end
     end
+  end
+
+  # Eight effects of a held organ's note each, shaped by +envelope+ where given, so every place holds
+  # one, and then one of +count+ notes ranked over them, whose parts and theirs cut their own notes
+  # where +cuts+.
+  def full_places_game(count, envelope, cuts: false)
+    held = (0...8).to_h { |number| [:"h#{number}", organs(1, length: 4_000, cuts_own_notes: cuts)] }
+    effect_lanes_game(held.merge(m: organs(count, length: 9, priority: 9, cuts_own_notes: cuts)),
+                      held.transform_values { [1, 40] }.merge(m: [35, 40]), envelope: envelope)
+  end
+
+  # +cycles+ spent in bsnes come within +term+, and the term is no more than they cost: at nine tenths
+  # it would not hold them.
+  def assert_term(cycles, term, named)
+    assert_operator cycles, :<=, term, "#{named}, in cycles, against its terms"
+    assert_operator cycles, :>, term * 9 / 10, "#{named}: its terms are no more than it costs"
   end
 
   # A Score of +count+ recorded parts of +plays+, each a held organ's note of +length+ frames at its start, after a
