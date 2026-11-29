@@ -513,6 +513,7 @@ module VBlank
           return state_call(node, arguments.first, name, [receiver])
         end
         return flag_compare(receiver, name, arguments.first) if flag_compare?(receiver, name, arguments)
+        return value_compared_with_object(node, receiver, name, arguments.first) if value_compared_with_object?(receiver, name, arguments, keywords)
         return made_call(node, receiver, name, arguments, keywords) if made?(receiver)
 
         return setup_object_identity(node, receiver, arguments.first) if setup_object_identity?(receiver, name, arguments, keywords)
@@ -557,6 +558,29 @@ module VBlank
         test = truth(flag)
         same = receiver ? test : !test
         name == :!= ? !same : same
+      end
+
+      # The tests that hold a value against an object of the game's own.
+      VALUE_COMPARES = %i[== != === eql? equal?].freeze
+
+      # Is +name+ a number, a flag, a Symbol or nil, known or played, compared with an object of the
+      # game's own?
+      def value_compared_with_object?(receiver, name, arguments, keywords)
+        return false unless VALUE_COMPARES.include?(name) && arguments.size == 1 && keywords.empty?
+        return false unless made?(arguments.first) || Kinds::MadeVariable.keepable?(arguments.first)
+
+        played?(receiver) || [Numeric, Symbol, NilClass, TrueClass, FalseClass].any? { |kind| receiver.is_a?(kind) }
+      end
+
+      # +value+ compared by +name+ with +object+. Ruby's number asks the object's own `==`, for `==` and
+      # `===`; a flag, a Symbol and nil are no such object, and no number is the same object as one.
+      def value_compared_with_object(node, value, name, object)
+        unused_until_asked(value)
+        number = value.is_a?(Numeric) || (value.is_a?(DSL::Value) && !value.boolean?)
+        return name == :!= unless number && %i[== != ===].include?(name)
+
+        equal = truth(apply(node, object, :==, [value], {}))
+        name == :!= ? !equal : equal
       end
 
       # A pure core method on known inputs, run while building. Where Ruby raises (`7 / 0`), the

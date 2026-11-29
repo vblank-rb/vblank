@@ -196,6 +196,26 @@ CompiledOddRank = Struct.new(:n) do
   def <=>(other) = n == 99 ? nil : n <=> other.n
 end
 
+# An object with no `==` of its own, a Struct, and one whose `==` takes a number.
+class MethodPlain
+  def initialize(at) = @at = at
+end
+
+MethodPair = Struct.new(:a, :b)
+
+class MethodNear
+  def initialize(at) = @at = at
+  attr_accessor :at
+
+  def ==(other) = @at == other
+end
+
+# A part holding one that the game gives another.
+class MethodHolder
+  def initialize(near) = @near = near
+  attr_accessor :near
+end
+
 class TestMethods < Minitest::Test
   include RubyAnswers
 
@@ -607,6 +627,42 @@ class TestMethods < Minitest::Test
       game_loop do
         part.keep_own
         m = (m * 10) + part.m
+      end
+    end
+  end
+
+  # Ruby's number asks the object, which may have an `==` of its own; a flag, a Symbol and nil never do.
+  def test_numbers_compared_with_objects
+    agrees("k == plain; near == k; k == near; 2 == near; k != near; case k when near", reads: %i[e f], passes: 4, on: COMPILER) do
+      plain = MethodPlain.new(1)
+      pair = MethodPair.new(1, 2)
+      near = MethodNear.new(2)
+      holder = MethodHolder.new(MethodNear.new(3))
+      k = 0
+      e = f = 0
+      flag = false
+      game_loop do
+        k += 1
+        flag = !flag
+        e += 1 if k == plain
+        e += 2 if plain == k
+        e += 4 if k != plain
+        e += 8 if k == pair
+        e += 16 if flag == plain
+        e += 32 if flag != plain
+        e += 64 if nil == plain || :a == plain
+        e += 128 if k.eql?(plain) || k.equal?(plain)
+        e += 256 if plain != k
+        e += 512 if k == holder.near
+        f += 1 if k == near
+        f += 10 if near == k
+        f += 100 if k != near
+        f += 1000 if 2 == near
+        near.at += 1 if k == 3
+        f += 10_000 if 3 == near
+        holder.near = MethodNear.new(k)
+        f += 100_000 if MethodNear.new(k) == k
+        f += 1_000_000 if k == MethodNear.new(k)
       end
     end
   end
