@@ -25,21 +25,85 @@ module VBlank
 
       public
 
-      # Walks the method this walk was made for, given +arguments+, and gives its answer.
-      def call_method(arguments, node)
+      # Walks the method this walk was made for, given +arguments+, and gives its answer, or nil where it
+      # is not +wanted+: nothing reads it, so the method's last line and what `return` gives are walked
+      # for what they do.
+      def call_method(arguments, node, wanted:)
         definition = @found.node
+        @answer_wanted = wanted
+        @answer_lines = wanted ? nil : answer_lines(definition.body)
         @self = taken(@self) if @self.is_a?(Kinds::Made)
         # An object being made is the same object in every walk its `initialize` reaches: its
         # fields come in read, and are taken by this walk, and go back read.
         made_fields_taken!(@self) if @self.is_a?(Kinds::Made) && @self.building?
         locals = method_locals(definition, arguments, node)
         @return = Object.new
-        answer = leaving_on_played_tests(:method) { catch(@return) { in_scope(locals) { definition.body && value(definition.body) } } }
+        answer = leaving_on_played_tests(:method) { catch(@return) { in_scope(locals) { definition.body && answer_line(definition.body) } } }
         read_made_fields!(@self, node) if @self.is_a?(Kinds::Made) && @self.building?
         carried(answer)
       end
 
       private
+
+      # What +node+, a line that gives the method's answer, gives: nil where nothing reads the answer.
+      def answer_line(node) = @answer_wanted ? value(node) : statement(node)
+
+      # The lines under +node+, a method's body, that give its answer: its last, each side's last where
+      # that is a test, and what each `return` gives.
+      def answer_lines(node, found = {}.compare_by_identity, last: true)
+        return found if node.nil?
+
+        found[node] = true if last
+        node.arguments&.arguments&.each { |given| found[given] = true } if node.is_a?(Prism::ReturnNode)
+        sides = last ? answer_sides(node) : []
+        node.compact_child_nodes.each { |child| answer_lines(child, found, last: sides.any? { |side| side.equal?(child) }) }
+        found
+      end
+
+      # What gives the answer of +node+, one that gives a method's: its last line, or its sides.
+      def answer_sides(node)
+        case node
+        when Prism::StatementsNode then [node.body.last]
+        when Prism::IfNode then [node.statements, node.subsequent]
+        when Prism::UnlessNode then [node.statements, node.else_clause]
+        when Prism::CaseNode then [*node.conditions, node.else_clause]
+        when Prism::WhenNode, Prism::ElseNode then [node.statements]
+        when Prism::ParenthesesNode then [node.body]
+        when Prism::AndNode, Prism::OrNode then [node.right]
+        else []
+        end
+      end
+
+      # The methods whose answer the walk asks for itself where the line does not use it: a Struct's
+      # `==` asks each member's own.
+      ASKED_BY_WALK = %i[== eql?].freeze
+
+      # Is the answer of +method+, called at +node+, read by anything? An assignment's is not: Ruby gives
+      # what was assigned, whatever the writer gives.
+      def answer_wanted?(node, method)
+        return false if method.name == :initialize || assigning?(node, method)
+
+        !unused?(node) || ASKED_BY_WALK.include?(method.name) || node.name != method.name
+      end
+
+      # Is +method+ the writer of the assignment at +node+ (`part.level = 3`, `part[0] += 1`)?
+      def assigning?(node, method)
+        case node
+        when Prism::CallNode then node.attribute_write? && node.name == method.name
+        when Prism::CallTargetNode then node.name == method.name
+        when Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode then node.write_name == method.name
+        when Prism::IndexOperatorWriteNode then method.name == :[]=
+        else false
+        end
+      end
+
+      # What the assignment at +node+ gives, +method+ being its writer on +receiver+: the last of
+      # +arguments+, as it was given.
+      def assign_by_method(node, receiver, method, arguments)
+        given = taken(arguments.last)
+        walk_method(node, receiver, method, arguments)
+        settled(given, node)
+      end
 
       # A call of +name+ on +receiver+, a game object, or NOT_A_PART.
       def part_call(node, receiver, name, arguments, keywords)
@@ -53,6 +117,8 @@ module VBlank
         return NOT_A_PART unless game_source?(method)
 
         refuse_not_built!(node, "Keywords given to `#{name}`") unless keywords.empty?
+        return assign_by_method(node, receiver, method, arguments) if assigning?(node, method)
+
         walk_method(node, receiver, method, arguments)
       end
 
@@ -168,7 +234,7 @@ module VBlank
                         routine: @routine, outer_live: live_locals?)
         # An object kept by value goes to the method with its fields read now, and its answer comes
         # back to be taken here (Order#carried).
-        answer = walk.call_method(arguments.map { |given| carried(given) }, node)
+        answer = walk.call_method(arguments.map { |given| carried(given) }, node, wanted: answer_wanted?(node, method))
         made_fields_taken!(receiver) if building
         answer.is_a?(Kinds::Made) ? taken(answer) : answer
       end
@@ -222,7 +288,7 @@ module VBlank
 
         given = node.arguments&.arguments || []
         refuse_not_built!(node, "`return` of more than one value") if given.size > 1
-        answer = given.first && value(given.first)
+        answer = given.first && answer_line(given.first)
         return leave!(node, :return, answer) if @played_depth.positive?
 
         throw @return, answer

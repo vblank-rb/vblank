@@ -42,6 +42,7 @@ module VBlank
         @exit = Exit.new(@builder.statement_mark, kind)
         answer = yield
         return answer unless @exit.flag && kind == :method
+        return nil unless @answer_wanted
 
         refuse_not_built!(@found.node, "A method that leaves early without a value") unless @exit.answer
         @exit.answer.read
@@ -58,7 +59,7 @@ module VBlank
 
         exit = @exit
         exit.flag ||= @builder.record_at(exit.start) { Kinds::Variable.made(@builder, :left, false, place(node)) }
-        keep_exit_answer(node, answer) if exit.kind == :method
+        keep_exit_answer(node, answer) if exit.kind == :method && @answer_wanted
         exit.flag.write(true, place(node))
         # The innermost loop the game runs is left: a known loop inside it writes no loop of its own.
         @builder.record_loop_jump(:break) if @loops.any? { |frame| frame.played == true }
