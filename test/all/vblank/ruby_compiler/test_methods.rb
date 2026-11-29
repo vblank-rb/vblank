@@ -245,6 +245,19 @@ class TestMethods < Minitest::Test
     end
   end
 
+  # Ruby writes some of its own core methods in Ruby (`Kernel#frozen?` is at `<internal:kernel>`),
+  # which is no game's file to read: such a method is Ruby's core, never walked as the game's.
+  def test_a_core_method_ruby_writes_in_ruby_is_not_walked_as_the_game_s
+    refused("lamp.frozen?", /`frozen\?` on CompiledLamp cannot run on the console yet/, on: :compiled) do
+      lamp = CompiledLamp.new
+      m = 0
+      game_loop do
+        lamp.switch
+        m = lamp.frozen? ? 1 : 0
+      end
+    end
+  end
+
   def test_a_method_that_calls_itself_is_refused_for_now
     game = VBlank.game("ITSELF", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap

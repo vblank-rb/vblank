@@ -44,7 +44,7 @@ module VBlank
         return comparable_call(node, receiver, method.name, arguments) if method.owner.equal?(Comparable)
         return member_call(node, receiver, method, arguments) if member?(receiver, method)
         return attribute_call(node, receiver, method, arguments) if attribute?(method)
-        return NOT_A_PART unless method.source_location
+        return NOT_A_PART unless game_source?(method)
 
         refuse_not_built!(node, "Keywords given to `#{name}`") unless keywords.empty?
         walk_method(node, receiver, method, arguments)
@@ -115,6 +115,13 @@ module VBlank
         return false unless receiver.is_a?(Struct) || receiver.is_a?(Data)
 
         receiver.class.members.include?(method.name.to_s.delete_suffix("=").to_sym)
+      end
+
+      # Is +method+ written in a file of Ruby source the walk can read: not one of Ruby's own core
+      # methods, some of which Ruby writes in Ruby (`Kernel#frozen?` is at `<internal:kernel>`)?
+      def game_source?(method)
+        file, = method.source_location
+        !file.nil? && !file.start_with?("<internal:")
       end
 
       # Is +method+ made by `attr_reader` and its relatives: written in a file, with no code of its own?
