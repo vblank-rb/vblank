@@ -2626,7 +2626,9 @@ class TestPlainRubyAnswers < Minitest::Test
   # A part made outside the game's block, as one kept in a constant of a game file is, and the game
   # built twice, as a build for two consoles does: each build plays it from where Ruby left it.
   def test_a_part_made_outside_the_game_built_twice
-    ticker = AnswerTicker.new
+    # Made with no game, as above the game block: a builder an earlier test made by hand on this
+    # worker's thread may still be current, and would take the part for one of its game's.
+    ticker = made_with_no_game { AnswerTicker.new }
     game = proc do
       a = 0
       game_loop do
