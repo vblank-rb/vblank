@@ -783,6 +783,95 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
+  # A loop the game runs that goes round at least once sets, on every pass, a local it sets
+  # before any jump in it: Ruby has its value after the loop.
+  def test_a_local_unset_then_set_in_a_loop_that_goes_round_once_at_least
+    agrees("unset t, then loop do t = k ... break end", reads: %i[m], passes: 3, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        i0 = 0
+        while i0 < 2
+          i0 += 1
+          tl1 = 3 if n > i0
+        end
+        k = 0
+        loop do
+          k += 1
+          tl1 = k * 10
+          break if k > n
+        end
+        m += tl1
+      end
+    end
+    agrees("unset t, then 100.times and for over 0...100 set t", reads: %i[m], passes: 3, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        i0 = 0
+        while i0 < 2
+          i0 += 1
+          tl1 = 3 if n > i0
+        end
+        100.times { |i| tl1 = i + n }
+        m += tl1
+        i0 = 0
+        while i0 < 2
+          i0 += 1
+          tl2 = 3 if n > i0
+        end
+        for i in 0...100 # rubocop:disable Style/For -- the spelling under test
+          tl2 = i
+        end
+        m += tl2
+      end
+    end
+  end
+
+  def test_a_local_unset_then_set_after_a_break_in_a_loop_read_after_is_refused_for_now
+    refused("unset t, then loop do break ... t = k end", /only some of the paths before `tl1`/, on: :compiled) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        i0 = 0
+        while i0 < 2
+          i0 += 1
+          tl1 = 3 if n > i0
+        end
+        k = 0
+        loop do
+          k += 1
+          break if k > n
+
+          tl1 = k
+        end
+        m += tl1
+      end
+    end
+    refused("unset t, then loop do t = k under a test ... break end", /only some of the paths before `tl1`/, on: :compiled) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        i0 = 0
+        while i0 < 2
+          i0 += 1
+          tl1 = 3 if n > i0
+        end
+        k = 0
+        loop do
+          k += 1
+          tl1 = k if n > 2
+          break if k > n
+        end
+        m += tl1
+      end
+    end
+  end
+
   # --- division ---
 
   def test_division_rounds_down_as_ruby_does
