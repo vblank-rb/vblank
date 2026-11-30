@@ -76,6 +76,45 @@ class TestSNESCompactSongs < Minitest::Test
     assert_equal SNES::EffectWakeCost.from_program(held).wake_parts, SNES::EffectWakeCost.from_program(bass).wake_parts
   end
 
+  # Where a recorded note sits (Audio::Pan) is a byte before it, where it sits elsewhere than the note before:
+  # the far side's share and which side that is (CompactSongs.lane_pan), nought for the middle. A glide
+  # that names no side says none, and the way back says it again, as the part's last note reaches it too.
+  def test_a_recorded_notes_side_is_set_before_it
+    program = panned_game.program(console: :snes)
+    compact = COMPACT.of(program, recorded: COMPACT.recorded_sounds_as_logged(program))
+    half_right, all_left = (32 << 1) | 1, 0x80 | 1 # the far side the right, at 32 of 64; and the left, at nought
+    way_back = [COMPACT::LOOP]
+    stream = compact.bytes_at(0).drop(compact.layout(0).parts.last.first.at) # the song's, past the effect's
+    expected = [0, COMPACT::VOLUME, 0, COMPACT::LANE_PAN, half_right, 0, 2, COMPACT::GLIDE, 1, 2, COMPACT::LANE_PAN, all_left, COMPACT::GLIDE_LOUD, 1, 2,
+                COMPACT::LANE_PAN, 0, 0, 2, 0, 2, *way_back]
+    assert_equal expected, stream.first(expected.size)
+
+    # An effect's events name each one's side in their last byte, and a glide above its row's high byte.
+    kind = COMPACT::EVENT_LANE | 1
+    script = compact.bytes_at(0).drop(compact.scripts_at(0).first)
+    sounds = Array.new(5) { SNES::Runtime::SoundProgram::EVENT_SOUNDS }
+    events = sounds.zip([0, 1, 1, 0, 0], [0, 1, 2, 0, 0], [half_right, half_right, all_left, 0, 0])
+    laid = events.map { |sound, row, glide, pan| [1, 0, sound, kind, row, glide << 1, 0, pan, 1, 0] }
+    assert_equal laid.flatten, script.first(50)
+  end
+
+  # A song of a recorded part that pans, and an effect of the same notes.
+  private def panned_game
+    note = ->(at, key, **given) { VBlank::Audio::Score::Note.new(at: at, key: key, length: 2, **given) }
+    notes = [note.call(0, :C4), note.call(2, :E4, glides: true), note.call(4, :E4, glides: true, pan: :right), note.call(6, :C4, pan: :center), note.call(8, :C4, pan: 0)]
+    score = VBlank::Audio::Score.new(tempo: 150, length: 10, parts: [VBlank::Audio::Score::Part.new(plays: :organ, pan: -0.5, notes: notes)])
+    VBlank.game("PANNED", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+      sfx = sound_effects :sfx, { turn: score }
+      songs(:tune, { turn: score.with(loop_from: 0) })
+      game_loop do
+        play_song :"tune.turn"
+        sfx.play :turn
+      end
+    end
+  end
+
   # A wait of a byte's worth or more is three bytes: a whole note at tempo 30 is 480 frames.
   def test_a_long_wait_takes_two_bytes_after_its_mark
     long = VBlank.game("LONG", consoles: %i[gba snes]) do

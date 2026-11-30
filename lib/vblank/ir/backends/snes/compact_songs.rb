@@ -41,7 +41,9 @@ module VBlank
         #   [PAN][left][right] before an event whose two sides differ from the ones before
         #   [ENVELOPE][ADSR2]  before a noise part's event whose fade differs from the one before
         #   [GLIDE] or [GLIDE_LOUD] before a recorded part's note that glides (IR::Tunes.glides?), the
-        #                    second where it names a volume of its own
+        #                    second where it names a volume or a side of its own
+        #   [LANE_PAN][pan]  before a recorded part's note that sits elsewhere than the one before
+        #                    (CompactSongs.lane_pan)
         #
         # A noise part's row is the S-DSP's noise generator where its pitch's high byte has
         # GENERATOR_ROW set: its low byte is then the generator's clock, FLG's low five bits (DSPWrites,
@@ -115,6 +117,12 @@ module VBlank
         # has a shape or the chip's own envelope bytes (RecordedEnvelope) a row has a fourth byte, its
         # envelope's number (#recording_envelopes), nought for a note that sounds flat out.
         #
+        # Where a recorded note sits between the speakers (Audio::Pan) is kept apart from its row, as a song's
+        # notes of one pitch can each sit elsewhere. The near side is always whole, so one byte says it
+        # (CompactSongs.lane_pan): nought for the middle, or the far side's share and which side that is. A
+        # stream sets it with LANE_PAN, for the notes struck after it, and a song starts in the middle. A glide
+        # that names no side sets none, so what was last set is where the note it carries on sits.
+        #
         # Such a part is a lane, numbered among its song's recorded parts, and a sound effect's past
         # the most a song has and the effects before it in rank order (#effect_lanes). Its stream is placed with
         # the rest, and its opening is copied in as a song starts (#lane_openings_at); each song's
@@ -134,7 +142,9 @@ module VBlank
         # can change without reading its events. A recorded part's event plays on none of them: its
         # voice is EVENT_LANE and its lane's number (### Recorded parts). An event's kind holds whether it sounds (SoundProgram::EVENT_SOUNDS, a note; else a rest)
         # and its part's number above it, which its log entry names. Its level and noise fade are
-        # what its part had last set, as the stream sets them. The frames are those after the step
+        # what its part had last set, as the stream sets them. A recorded event has its glide in the noise
+        # fade's place; in a game whose recorded notes pan it has its pan there (CompactSongs.lane_pan), and its
+        # glide's number (SCRIPT_GLIDES) in the bits above its row's. The frames are those after the step
         # on which nothing is due, before the next step or the effect's end, which the program only
         # counts. So an effect's frame reads none of its streams: the program plays a step's events,
         # and each event writes what the step holds.
@@ -157,6 +167,7 @@ module VBlank
           ENVELOPE = 0xE6
           GLIDE = 0xE7
           GLIDE_LOUD = 0xE8
+          LANE_PAN = 0xE9
           LONG_WAIT = 0xFF
 
           # The most rows the pitch table holds, a byte of LONG_ROW's past ROW_LIMIT.
@@ -178,7 +189,8 @@ module VBlank
           # moves it on, where it moves (### Slides, below). The row carries what it said of them.
           # A recorded note's +recording+ and +frames+ are its row of the recorded table, and
           # +envelope_kept+ its RecordedEnvelope, nil for a note that sounds flat out (### Recorded
-          # parts, above); and +glide+ is GLIDE or GLIDE_LOUD for one that glides, nil for one struck.
+          # parts, above); +glide+ is GLIDE or GLIDE_LOUD for one that glides, nil for one struck; and +pan+
+          # is where it sits (CompactSongs.lane_pan), nil for a glide that stays where its note sat.
           # What a pitch table row holds, in order (EventSound#row); CompactSongs.row_field reads one.
           ROW_FIELDS = %i[pitch source frequency vibrato wobble duty fade slide steps recording frames envelope_kept].freeze
 
@@ -186,9 +198,9 @@ module VBlank
           def self.row_field(row, name) = row[ROW_FIELDS.index(name)]
 
           EventSound = Data.define(:pitch, :source, :level, :sides, :frequency, :envelope, :vibrato, :wobble, :duty, :fade, :slide,
-                                   :steps, :recording, :frames, :envelope_kept, :glide) do
+                                   :steps, :recording, :frames, :envelope_kept, :glide, :pan) do
             def initialize(pitch:, source:, level:, sides: nil, frequency: nil, envelope: nil, vibrato: nil, wobble: nil, duty: nil,
-                           fade: nil, slide: nil, steps: nil, recording: nil, frames: nil, envelope_kept: nil, glide: nil) = super
+                           fade: nil, slide: nil, steps: nil, recording: nil, frames: nil, envelope_kept: nil, glide: nil, pan: nil) = super
 
             def row
               said = to_h.values_at(*ROW_FIELDS)
@@ -322,9 +334,9 @@ module VBlank
           # What a loudness table holds: a note at each volume from nought to this.
           LOUDNESS_STEPS = 16
 
-          # The volume register's level and the two sides' levels a stream last set, each :unknown at
-          # the way back, which the part's last event reaches too.
-          LastSet = Data.define(:level, :sides, :envelope)
+          # The volume register's level, the two sides' levels, the envelope and a recorded part's pan a stream
+          # last set, each :unknown at the way back, which the part's last event reaches too.
+          LastSet = Data.define(:level, :sides, :envelope, :pan)
 
           # +songs+ are song nodes in the order the player numbers them. +sound_of+ is handed a part and
           # an event of it, and gives the event's EventSound: by default #part_sound's, with +waves+ the
@@ -382,7 +394,7 @@ module VBlank
               next EventSound.new(pitch: nil, source: nil, level: 0) unless event[1].positive?
 
               node = nodes.fetch(struck_instrument(part, event))
-              EventSound.new(pitch: 0, source: 0, level: 0, glide: glide_of(event), frequency: event[1], recording: names.index(node.name) + 1, frames: 0,
+              EventSound.new(pitch: 0, source: 0, level: 0, glide: glide_of(event), pan: lane_pan(part, event), frequency: event[1], recording: names.index(node.name) + 1, frames: 0,
                              envelope_kept: RecordedEnvelope.of(part, event, Assets::Sample.of(node), node, fade_out))
             end
           end
@@ -517,9 +529,9 @@ module VBlank
           # How a lane of a song stands as the song starts: what it plays on the first frame (+due+, as
           # Runtime::SoundProgram's lane_due says it, nought for nothing), that note's +row+ (nil for none)
           # and the +level+ it plays at; +stream+ where the lane reads next, past that event and its wait;
-          # +left+ the frames it waits after the first before its next event; and whether it has
-          # +stopped+, nothing more to play after the first frame.
-          LaneOpening = Data.define(:due, :row, :level, :stream, :left, :stopped)
+          # +left+ the frames it waits after the first before its next event; whether it has
+          # +stopped+, nothing more to play after the first frame; and the +pan+ it has set (CompactSongs.lane_pan).
+          LaneOpening = Data.define(:due, :row, :level, :stream, :left, :stopped, :pan)
 
           # Each song's LaneOpenings, laid out from +origin+: in the order the player numbers the songs, as
           # far as #openings_at goes, a song's lanes in their order.
@@ -804,7 +816,53 @@ module VBlank
           def self.glide_of(event)
             return unless IR::Tunes.glides?(event)
 
-            event[3] ? GLIDE_LOUD : GLIDE
+            event[3] || event[VBlank::Audio::Music::Part::PAN_SLOT] ? GLIDE_LOUD : GLIDE
+          end
+
+          # A glide's number in a script's event, in a game whose recorded notes pan: its place here, nought
+          # for a note struck (### Scripts).
+          SCRIPT_GLIDES = [nil, GLIDE, GLIDE_LOUD].freeze
+
+          # Where recorded +part+'s note +event+ sits, in a byte (### Recorded parts): nought for the middle;
+          # else bit 0 set, the far side's share of the note above it (out of Audio::Pan::SHARE_FULL, less
+          # than it), and bit 7 set where that side is the left. Nil for a glide that stays where its note sat.
+          def self.lane_pan(part, event)
+            pan = IR::Tunes.recorded_pan(part, event)
+            return (0 unless IR::Tunes.glides?(event)) if pan.nil?
+
+            whole = VBlank::Audio::Pan::SHARE_FULL
+            raise ArgumentError, "a pan with neither side whole" unless [pan.left, pan.right].max == whole
+            return 0 if VBlank::Audio::Pan.centered?(pan)
+
+            pan.left < whole ? LANE_PAN_LEFT | (pan.left << 1) | 1 : (pan.right << 1) | 1
+          end
+
+          LANE_PAN_LEFT = 0x80 # In a lane's pan, set where the side turned down is the left
+
+          # +volume+ as each side hears it where +pan+ (CompactSongs.lane_pan) puts it, the left's and the right's: as
+          # the program works them out, the far side's to the nearest step (Audio::Pan).
+          def self.lane_sides(volume, pan)
+            return [volume, volume] if pan.zero?
+
+            far = ((volume * ((pan << 1) & 0xFC)) + 0x80) >> 8
+            pan.anybits?(LANE_PAN_LEFT) ? [far, volume] : [volume, far]
+          end
+
+          # Whether a recorded part pans, so the program tells each voice its two sides apart.
+          def pans?
+            return @pans unless @pans.nil?
+
+            @pans = CompactSongs.recorded_parts_pan?(@songs)
+          end
+
+          # Whether a recorded part of +songs+ pans (#pans?).
+          def self.recorded_parts_pan?(songs)
+            songs.any? { |song| song.voices.any? { |part| part_pans?(part) } }
+          end
+
+          # Whether +part+ plays a recording and a note of it sits off the middle.
+          def self.part_pans?(part)
+            IR::Tunes.part_kind(part) == :recorded && part.events.any? { |event| !lane_pan(part, event).to_i.zero? }
           end
 
           # Whether a recorded part glides, so the program has what moves one.
@@ -963,14 +1021,16 @@ module VBlank
           def lane_opening(bytes, at)
             program = Runtime::SoundProgram
             left, read = wait_read(bytes, 0)
-            return LaneOpening.new(due: 0, row: nil, level: 0, stream: at + read, left: left - 1, stopped: false) if left.positive?
+            return LaneOpening.new(due: 0, row: nil, level: 0, stream: at + read, left: left - 1, stopped: false, pan: 0) if left.positive?
 
-            level = 0
+            level = pan = 0
             due = program::LANE_PLAYS_NOTE
             loop do
               case bytes[read]
               when VOLUME then level = bytes[read + 1]
                                read += 2
+              when LANE_PAN then pan = bytes[read + 1]
+                                 read += 2
               when LOOP then read = bytes[read + 1] + (bytes[read + 2] << 8) - at
               when GLIDE, GLIDE_LOUD then due = bytes[read]
                                           read += 1
@@ -979,13 +1039,13 @@ module VBlank
             end
             row = nil
             case bytes[read]
-            when STOP then return LaneOpening.new(due: 0, row: nil, level: level, stream: at + read, left: 0, stopped: true)
+            when STOP then return LaneOpening.new(due: 0, row: nil, level: level, stream: at + read, left: 0, stopped: true, pan: pan)
             when REST then due = program::LANE_PLAYS_REST
             when LONG_ROW then row = ROW_LIMIT + bytes[read += 1]
             else row = bytes[read]
             end
             left, read = wait_read(bytes, read + 1)
-            LaneOpening.new(due: due, row: row, level: level, stream: at + read, left: left - 1, stopped: bytes[read] == STOP)
+            LaneOpening.new(due: due, row: row, level: level, stream: at + read, left: left - 1, stopped: bytes[read] == STOP, pan: pan)
           end
 
           # The wait at +read+ in a stream's +bytes+, and where the bytes after it are.
@@ -1007,7 +1067,7 @@ module VBlank
             ends = [song.total_frames, 1].max
             due = Hash.new { |frames, frame| frames[frame] = [] }
             song.voices.each_with_index do |part, index|
-              level = envelope = 0
+              level = envelope = pan = 0
               channel = channels.fetch(index)
               plays_on = channel ? channel - 1 : EVENT_LANE | lane
               lane += 1 unless channel
@@ -1016,12 +1076,15 @@ module VBlank
                 sound = CompactSongs.with_slide_steps(event_sound(song, part, event), part, lasts, channel || 0)
                 level = sound.level || level
                 envelope = channel ? sound.envelope || envelope : sound.glide.to_i # a recorded part's has no fade
+                pan = sound.pan || pan
                 frame = event.first
                 next unless frame.zero? || frame < song.total_frames
 
                 row = sound.pitch ? @rows.fetch(sound.row) : 0
                 kind = (index << 1) | (sound.pitch ? program::EVENT_SOUNDS : 0)
-                due[frame] << [kind, plays_on, row & 0xFF, row >> 8, level, envelope]
+                above = row >> 8
+                above |= SCRIPT_GLIDES.index(sound.glide) << 1 if pans? && !channel
+                due[frame] << [kind, plays_on, row & 0xFF, above, level, pans? && !channel ? pan : envelope]
               end
             end
             steps = ([0] + due.keys).uniq.sort
@@ -1068,14 +1131,14 @@ module VBlank
             loop_time = (timeline[back_to].first + round if back_to)
             sides = timeline.any? { |_, event| event_sound(song, part, event).sides }
             bytes = []
-            last = LastSet.new(level: nil, sides: nil, envelope: nil)
+            last = LastSet.new(level: nil, sides: nil, envelope: nil, pan: 0) # a song's lanes start in the middle
             loop_at = nil
             bytes.concat(wait(timeline.empty? ? 0 : timeline.first.first))
             timeline.each_with_index do |(time, event), index|
               following = timeline[index + 1]
               if index == back_to
                 loop_at = bytes.size
-                last = last.with(level: :unknown, sides: (:unknown if sides))
+                last = last.with(level: :unknown, sides: (:unknown if sides), pan: CompactSongs.part_pans?(part) ? :unknown : 0)
                 # A square part's envelope at the way back is its last note's, which may not be the
                 # one its first time through had there.
                 last = last.with(envelope: :unknown) if IR::Tunes.part_kind(part) == :square && says_envelope?(part)
@@ -1134,6 +1197,10 @@ module VBlank
             end
             return [bytes << REST, last] unless sound.pitch
 
+            if sound.pan && sound.pan != last.pan
+              bytes.push(LANE_PAN, sound.pan)
+              last = last.with(pan: sound.pan)
+            end
             bytes << sound.glide if sound.glide
             row = @rows[sound.row] ||= @rows.size
             raise ArgumentError, "more than #{MOST_ROWS} pitches" if row >= MOST_ROWS

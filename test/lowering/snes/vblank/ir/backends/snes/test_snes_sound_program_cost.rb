@@ -1024,6 +1024,90 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
+  # What a game whose recorded notes pan adds to each piece, over one whose notes sit in the middle: both
+  # sides turned down, as the program works out the left and the right apart, the dearer held to the term.
+  # And the sum counts each.
+  def test_each_piece_of_panned_recorded_notes_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    pans = [nil, -0.5, 0.5]
+    wakes_of = ->(frames, &game) { pans.map { |pan| lane_wakes(game.call(pan), frames: frames) } }
+    added = ->(wakes, &timed) { wakes.map(&timed).then { |middle, *panned| panned.map { |spent| spent - middle } }.max }
+    { 1 => nil, 4 => FALLING }.each do |lanes, envelope|
+      walking = wakes_of.call(680) { |pan| lanes_walking_game(lanes, envelope: envelope, pan: pan) }
+      assert_term added.call(walking) { |wakes| lane_turns(wakes).max }, cost::LANE_PAN, "#{lanes} lanes: its right side written"
+      finished = added.call(walking) { |wakes| dearest_span(wakes, :lanes_keyed, :lanes_finished) }
+      envelope ? assert_term(finished, lanes * cost::LANE_FINISH_PAN, "where it sits kept for its shape") : assert_equal(0, finished)
+      assert_term added.call(walking) { |wakes| dearest_span(wakes, :lanes_preparing, :wake_ended) }, lanes * cost::PREPARE_PAN, "#{lanes} lanes: read and worked out"
+    end
+    switching = wakes_of.call(140) { |pan| lanes_switching_game(4, pan: pan) }
+    assert_term added.call(switching) { |wakes| dearest_span(wakes, :lanes_opening, :lanes_opened) }, 4 * cost::OPEN_LANE_PAN, "the lanes opened"
+    assert_term added.call(switching) { |wakes| dearest_span(wakes, :lanes_keyed, :lanes_finished) }, 4 * cost::OPEN_LANE_REST_PAN, "the rest of the lanes opened"
+    holding = wakes_of.call(120) { |pan| holding_lanes_game(FALLING, pan: pan) }
+    assert_term added.call(holding) { |wakes| dearest_span(wakes, :places_stepping, :lanes_keeping) }, 8 * cost::STEP_PLACE_PAN, "every place stepped"
+    round = wakes_of.call(150) { |pan| gliding_lane_game(glides: true, holds: true, round: true, pan: pan) }
+    ready = added.call(round) { |wakes| dearest_span(wakes, :lanes_preparing, :wake_ended) }
+    assert_term ready - cost::PREPARE_PAN, cost::PREPARE_GLIDES_PAN, "a glide read"
+    [nil, FALLING, CHIP].each do |shape|
+      glides = lane_turns(lane_wakes(gliding_lane_game(glides: true, holds: true, round: true, pan: -0.5, shape: shape), frames: 150)).max
+      note = cost::LANE_NOTE + cost::LANE_PLACE + cost::LANE_PAN + (shape ? cost::LANE_SHAPED : 0)
+      assert_operator glides, :<=, note, "a glide to a side is no dearer than a note"
+    end
+    { "walking" => [lanes_walking_game(4, envelope: FALLING, pan: 0.5), 400], "switching" => [lanes_switching_game(4, pan: 0.5), 140],
+      "gliding" => [gliding_lane_game(glides: true, holds: false, pan: 0.5), 150] }.each { |named, (game, frames)| assert_sums_hold(game, frames, "#{named}, panned") }
+  end
+
+  # ...to an effect's recorded event, with and without glides in the game.
+  def test_an_effects_panned_recorded_note_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    pans = [nil, -0.5, 0.5]
+    bend = [Score::Note.new(at: 0, key: :C4, length: 2), Score::Note.new(at: 2, key: :E4, length: 2, glides: true)]
+    game = lambda do |glides, pan, plays|
+      notes = glides ? bend : bend.first(1)
+      effects = { m: organs(1, length: 3, pan: pan), b: Score.new(tempo: 150, parts: [Score::Part.new(plays: plays, pan: pan, notes: notes)]) }
+      effect_lanes_game(effects, { m: [35, 60], b: [20, 60] }, envelope: plays == :organ ? FALLING : nil)
+    end
+    added = %i[organ flat].product([false, true]).to_h do |plays, glides|
+      games = pans.map { |pan| game.call(glides, pan, plays) }
+      middle, *panned = games.map { |one| effect_lane_turns(lane_wakes(one, frames: 130)).max }
+      games.each { |one| assert_sums_hold(one, 130, "an effect's panned note") }
+      [[plays, glides], panned.max - middle]
+    end
+    %i[organ flat].each do |plays|
+      assert_term added[[plays, false]] - cost::LANE_PAN, cost::LANE_EVENT_PAN, "#{plays}: where it sits read and worked out"
+      assert_term added[[plays, true]] - added[[plays, false]], cost::LANE_EVENT_GLIDES_PAN, "#{plays}: its glide told from its row"
+    end
+  end
+
+  # The sum counts what panned notes add, each piece of it, and a game whose notes sit in the middle, named or
+  # not, costs what it did.
+  def test_the_sums_count_what_panned_recorded_notes_add
+    cost = SNES::EffectWakeCost
+    sums = ->(game) { cost.from_program(game.program(console: :snes)) }
+    none, middle, panned = [nil, :center, :left].map { |pan| sums.call(shaped_songs_game(4, FALLING, squares: 1, pan: pan)) }
+    assert_equal [none.key_on, none.wake], [middle.key_on, middle.wake]
+    assert_equal 4 * (cost::LANE_PAN + cost::OPEN_LANE_PAN), panned.key_on - none.key_on
+    assert_equal 4 * cost::OPEN_LANE_PAN, panned.lane_switch_cycles - none.lane_switch_cycles
+    assert_equal 4 * (cost::LANE_FINISH_PAN + cost::OPEN_LANE_REST_PAN), panned.lanes_finish_cycles([]) - none.lanes_finish_cycles([])
+    assert_equal 4 * cost::PREPARE_PAN, panned.places_ahead_cycles - none.places_ahead_cycles
+    assert_equal 8 * cost::STEP_PLACE_PAN, panned.wake_parts[3] - none.wake_parts[3]
+    flat, flat_panned = [nil, :left].map { |pan| sums.call(shaped_songs_game(4, nil, pan: pan)) }
+    assert_equal 4 * cost::OPEN_LANE_REST_PAN, flat_panned.lanes_finish_cycles([]) - flat.lanes_finish_cycles([])
+    glides, glides_panned = [nil, :left].map { |pan| sums.call(gliding_lane_game(glides: true, holds: true, pan: pan)) }
+    assert_equal cost::PREPARE_PAN + cost::PREPARE_GLIDES_PAN, glides_panned.places_ahead_cycles - glides.places_ahead_cycles
+    assert_equal cost::LANE_PAN + cost::LANE_EVENT_PAN + cost::LANE_EVENT_GLIDES_PAN, glides_panned.lane_event_cycles - glides.lane_event_cycles
+    assert_equal cost::LANE_PAN + cost::LANE_EVENT_PAN, flat_panned.lane_event_cycles - flat.lane_event_cycles
+  end
+
+  # Songs of six panned shaped parts alone and five beside two squares are admitted, as unpanned, and key every
+  # note within the budget.
+  def test_songs_of_panned_shaped_recorded_parts_key_every_note_within_the_budget
+    { 6 => 0, 5 => 2 }.each do |lanes, squares|
+      game = shaped_songs_game(lanes, SLOW, squares: squares, pan: 0.5)
+      assert_predicate SNES::EffectWakeCost.from_program(game.program(console: :snes)), :fits?, "#{lanes} lanes"
+      assert_sums_hold(game, 150, "#{lanes} panned lanes beside #{squares} squares")
+    end
+  end
+
   # Each piece of the effects' recorded parts (SoundProgram, "Recorded parts"), timed in bsnes by the
   # program's phase marks, is what its terms of EffectWakeCost say: an effect's turn in the lanes'
   # frame with nothing to do; a note of a later step, the first place free; the places given back at
@@ -1382,8 +1466,8 @@ class TestSNESSoundProgramCost < Minitest::Test
   # +lanes+ lanes each a note of 300 frames of a recording that runs out in a few, on one pitch, so at
   # each way back every place is free and every lane looks through the places, the last finding the
   # last; and each place runs out on the same frame. With +effects+ (a Score each, by name), each is
-  # asked on every pass; +envelope+ is the recording's.
-  def lanes_walking_game(lanes, effects: nil, envelope: nil)
+  # asked on every pass; +envelope+ is the recording's, and +pan+ the lanes'.
+  def lanes_walking_game(lanes, effects: nil, envelope: nil, pan: nil)
     VBlank.game("LANES WALKING", consoles: %i[gba snes]) do
       enable_sound
       sfx = sound_effects :sfx, effects if effects
@@ -1394,7 +1478,7 @@ class TestSNESSoundProgramCost < Minitest::Test
           230.times { |i| note 300 + i, :sixteenth }
           70.times { rest :sixteenth }
         end
-        lanes.times { |lane| voice(:"lane#{lane}", plays: :short) { note :C4, :sixteenth } }
+        lanes.times { |lane| voice(:"lane#{lane}", plays: :short) { pan(pan) if pan; note :C4, :sixteenth } }
       end
       game_loop do
         play_song :walk
@@ -1505,11 +1589,11 @@ class TestSNESSoundProgramCost < Minitest::Test
   end
 
   # A Score of +count+ recorded parts of +plays+, each a held organ's note of +length+ frames at its start, after a
-  # note the same length on each voice of +beside+.
-  def organs(count, length:, beside: [], plays: :organ, **settings)
+  # note the same length on each voice of +beside+. +pan+ is the recorded parts'.
+  def organs(count, length:, beside: [], plays: :organ, pan: nil, **settings)
     note = ->(key) { [Score::Note.new(at: 0, key: key, length: length)] }
     parts = beside.map { |plays| plays ? Score::Part.new(plays: plays, notes: note.call(:E5)) : Score::Part.new(notes: note.call(:E5)) }
-    Score.new(tempo: 150, **settings, parts: parts + Array.new(count) { Score::Part.new(plays: plays, notes: note.call(:C4)) })
+    Score.new(tempo: 150, **settings, parts: parts + Array.new(count) { Score::Part.new(plays: plays, pan: pan, notes: note.call(:C4)) })
   end
 
   # A song of +lanes+ lanes of an organ shaped by +envelope+, each a note every other frame, on a row past
@@ -1533,8 +1617,9 @@ class TestSNESSoundProgramCost < Minitest::Test
   # A song of one lane of an organ shaped by +envelope+ and a frame long, so every frame it reads its way
   # back, its volume and a row past CompactSongs::ROW_LIMIT, and every other place holds a note of it
   # falling away. With +chip+, a recording the sound chip shapes by those bytes plays in the other song,
-  # and with +beside+ a part on each voice of the console's, which leaves recordings four; +effects+ (a Score each, by name) are never asked.
-  def lone_lane_game(envelope, chip: nil, beside: false, effects: {})
+  # and with +beside+ a part on each voice of the console's, which leaves recordings four; +effects+ (a Score each, by name) are never asked,
+  # and +pan+ is the lane's.
+  def lone_lane_game(envelope, chip: nil, beside: false, effects: {}, pan: nil)
     VBlank.game("LONE LANE", consoles: %i[gba snes]) do
       enable_sound
       sound_effects :sfx, effects unless effects.empty?
@@ -1548,7 +1633,7 @@ class TestSNESSoundProgramCost < Minitest::Test
       end
       song :walk do
         tempo 900
-        voice(:lane, plays: :organ) { note 700, :sixteenth }
+        voice(:lane, plays: :organ) { pan(pan) if pan; note 700, :sixteenth }
       end
       game_loop { play_song :walk }
     end
@@ -1557,14 +1642,14 @@ class TestSNESSoundProgramCost < Minitest::Test
   # A song of one lane of a shaped organ, a note struck and the next (which +glides+) each a frame, so
   # every place holds a note of it falling away; its recording goes round where it +holds+ and else
   # plays once, and is +samples+ long. With +round+, the time round is the second note alone, at a volume
-  # of its own where it glides.
-  def gliding_lane_game(glides:, holds:, round: false, samples: 6000)
+  # of its own where it glides. +pan+ is the lane's, and a glide's own with
+  # +round+; +shape+ is the organ's.
+  def gliding_lane_game(glides:, holds:, round: false, samples: 6000, pan: nil, shape: { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.6 })
     note = ->(at, hz, **settings) { Score::Note.new(at: at, hz: hz, length: 1, **settings) }
-    second = note.call(1, 720, **(glides ? { glides: true, **(round ? { volume: 6 } : {}) } : {}))
-    tune = Score.new(tempo: 150, length: 2, loop_from: round ? 1 : 0, parts: [Score::Part.new(plays: :organ, notes: [note.call(0, 700), second])])
+    second = note.call(1, 720, **(glides ? { glides: true, **(round ? { volume: 6, pan: pan } : {}) } : {}))
+    tune = Score.new(tempo: 150, length: 2, loop_from: round ? 1 : 0, parts: [Score::Part.new(plays: :organ, pan: pan, notes: [note.call(0, 700), second])])
     VBlank.game("GLIDING LANE", consoles: %i[gba snes]) do
       enable_sound
-      shape = { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.6 }
       instrument :organ, pcm: [40, -40] * (samples / 2), rate: 8000, note: :C4, envelope: shape, **(holds ? { holds_from: 0 } : {})
       song :fill do
         tempo 900
@@ -1590,8 +1675,8 @@ class TestSNESSoundProgramCost < Minitest::Test
 
   # Two songs of +lanes+ lanes of an organ shaped by +envelope+ and +squares+ squares, switched every thirty
   # passes, each lane a note every other frame on a row past CompactSongs::ROW_LIMIT, so every place
-  # holds a note, most falling away.
-  def shaped_songs_game(lanes, envelope, squares: 0)
+  # holds a note, most falling away. +pan+ is every lane's.
+  def shaped_songs_game(lanes, envelope, squares: 0, pan: nil)
     VBlank.game("SHAPED SONGS", consoles: %i[gba snes]) do
       enable_sound
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
@@ -1605,6 +1690,7 @@ class TestSNESSoundProgramCost < Minitest::Test
           squares.times { |square| voice(:"v#{square}") { [300 + (at * 10), 400].each { |hz| note hz, :sixteenth } } }
           lanes.times do |lane|
             voice(:"l#{lane}", plays: :organ) do
+              pan(pan) if pan
               note 700 + at, :eighth
               note 800 + at, :eighth
             end
@@ -1624,9 +1710,9 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
-  # Eight lanes of an organ shaped by +envelope+, a long note and a rest each together, so every place's note
+  # Eight lanes of an organ shaped by +envelope+ and panned to +pan+, a long note and a rest each together, so every place's note
   # comes down to its sustain on one frame.
-  def holding_lanes_game(envelope)
+  def holding_lanes_game(envelope, pan: nil)
     VBlank.game("HOLDING LANES", consoles: %i[gba snes]) do
       enable_sound
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
@@ -1634,6 +1720,7 @@ class TestSNESSoundProgramCost < Minitest::Test
         tempo 450
         8.times do |lane|
           voice(:"l#{lane}", plays: :organ) do
+            pan(pan) if pan
             note :C4, :whole
             rest :half
           end
@@ -1679,8 +1766,8 @@ class TestSNESSoundProgramCost < Minitest::Test
 
   # Lanes holding a looping organ, switched every twenty passes between a song of the 230-pitch
   # square, its lanes' rows past CompactSongs::ROW_LIMIT and a long wait after each, and a song of the
-  # lanes alone: each switch lets every place go, each held.
-  def lanes_switching_game(lanes, envelope: nil)
+  # lanes alone: each switch lets every place go, each held. +pan+ is the lanes'.
+  def lanes_switching_game(lanes, envelope: nil, pan: nil)
     VBlank.game("LANES SWITCHING", consoles: %i[gba snes]) do
       enable_sound
       instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
@@ -1690,11 +1777,11 @@ class TestSNESSoundProgramCost < Minitest::Test
           230.times { |i| note 300 + i, :sixteenth }
           70.times { rest :sixteenth }
         end
-        lanes.times { |lane| voice(:"a#{lane}", plays: :organ) { note :C4, :sixteenth } }
+        lanes.times { |lane| voice(:"a#{lane}", plays: :organ) { pan(pan) if pan; note :C4, :sixteenth } }
       end
       song :b do
         tempo 450
-        lanes.times { |lane| voice(:"b#{lane}", plays: :organ) { note :E4, :whole } }
+        lanes.times { |lane| voice(:"b#{lane}", plays: :organ) { pan(pan) if pan; note :E4, :whole } }
       end
       n = 0
       game_loop do
