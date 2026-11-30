@@ -150,6 +150,8 @@ class TestNilPlacesCost < Minitest::Test
         @foe.move(1)
         @target = CostFoe.new(k) if k == 60
         @target = nil if k == 80
+        # Changed by this name, so its class is in a room whatever the line costed does.
+        @target.move(1) if k == 90 && @target
         m += 1 if @target
         m += 5 if @target && work == :test
         @target.move(1) if work == :use && @target

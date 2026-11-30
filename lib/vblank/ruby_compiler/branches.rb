@@ -447,6 +447,9 @@ module VBlank
 
         given = value(condition)
         subject = settled(subject, condition)
+        # What the `when`s before found it is not.
+        subject = narrowed_choice(subject) if choice_of(subject)
+        subject = taken(subject) if made?(subject)
         note_when(subject, given)
         refuse_not_built!(condition, "A lambda in a `when`") if [Proc, Method].any? { |kind| given.is_a?(kind) }
         when_matches(condition, subject, given)

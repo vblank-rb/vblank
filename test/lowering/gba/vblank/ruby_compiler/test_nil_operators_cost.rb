@@ -121,6 +121,8 @@ class TestNilOperatorsCost < Minitest::Test
         @foe.move(1)
         @target = OperatorCostFoe.new(k) if k == 60
         @target = nil if k == 80
+        # Changed by this name, so its class is in a room whatever the line costed does.
+        @target.move(1) if k == 90 && @target
         n = k if k == 60
         n = nil if k == 80
         m += 1 if n
