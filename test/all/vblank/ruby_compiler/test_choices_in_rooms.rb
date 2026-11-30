@@ -391,6 +391,7 @@ class TestChoicesInRooms < Minitest::Test
       @wall2 = ChosenWall.new(5, 1)
       @wall3 = ChosenWall.new(6, 1)
       @any = nil
+      @sure = @bat
       @one = @bat
       @two = @wall
       k = log = 0
@@ -403,7 +404,12 @@ class TestChoicesInRooms < Minitest::Test
         @any = k % 5 < 2 ? @bat3 : @wall3
         @any = @bat if k % 7 == 0
         @any = @wall if k % 11 == 0
+        @sure = k % 5 < 2 ? @bat3 : @wall3
         log *= 2
+        log += 128 if @sure == @one
+        log += 256 if @sure == @two
+        log += 512 if @sure.equal?(@two)
+        log += 1024 if @sure != @one
         log += 1 if @any == @one
         log += 2 if @two == @any
         log += 4 if @any.equal?(@two)
