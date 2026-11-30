@@ -195,6 +195,60 @@ class TestSNESRecordedSongs < Minitest::Test
     end
   end
 
+  # Songs of four, five and six shaped parts, each note leaving the one before falling away on its place, so
+  # every place is held, switched between, held and stopped: the bound admits them, and each note, level
+  # and register is the interpreter's, every wake inside its frame.
+  def test_songs_of_four_to_six_shaped_recorded_parts_agree_with_the_interpreter
+    shapes = [{ attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.4 }, VBlank::Audio::Envelope.new(attack: 255, decay: 0, sustain: 255, release: 235),
+              VBlank::Audio::SNESEnvelope.new(adsr1: 0xAF, adsr2: 0x92, gain: 0x7F)]
+    [4, 5, 6].each do |lanes|
+      program = shaped_songs_game(lanes, shapes).program(console: :snes)
+      assert SNES::Lowering::Sound.sound_program?(program), "#{lanes} lanes: within the bound"
+      run = SNES::CheckedRun.new.run(program, frames: 160)
+
+      assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "#{lanes} lanes: on the sound program"
+      assert_equal 8, run.moments.map { |moment| moment.sounding.size }.max, "#{lanes} lanes: every place held"
+    end
+  end
+
+  # Two songs of +lanes+ lanes, each on one of the instruments shaped by +shapes+ in turn, a note every few
+  # frames and a rest, one song's lanes a frame apart.
+  private def shaped_songs_game(lanes, shapes)
+    VBlank.game("SHAPED SONGS", consoles: %i[gba snes]) do
+      enable_sound
+      shapes.each_with_index { |shape, at| instrument :"organ#{at}", pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: shape }
+      song :chords do
+        tempo 900
+        lanes.times { |lane| voice(:"l#{lane}", plays: :"organ#{lane % shapes.size}") { %i[C4 E4 G4].each { |key| note key, :quarter } } }
+      end
+      song :runs do
+        tempo 900
+        lanes.times do |lane|
+          voice(:"l#{lane}", plays: :"organ#{(lane + 1) % shapes.size}") do
+            lane.times { rest :sixteenth }
+            %i[A4 C5 E4].each { |key| note key, :eighth }
+            rest :quarter
+          end
+        end
+      end
+      n = 0
+      game_loop do
+        n += 1
+        if n < 60
+          play_song :chords
+        elsif n < 110
+          play_song :runs
+        elsif n == 110
+          stop_music
+        else
+          play_song :chords
+        end
+        hold_music if n == 30
+        release_music if n == 36
+      end
+    end
+  end
+
   # The same with the chip's own bytes on the pluck, which the chip shapes itself, its notes fading out
   # by GAIN where the effects say so: the program counts each note's level as the interpreter does,
   # and the pluck's voice is told its bytes.
@@ -375,15 +429,15 @@ class TestSNESRecordedSongs < Minitest::Test
     end
   end
 
-  # A note that glides on a recording too long to count its samples in the program's four bytes is the
-  # console player's; the longest the program counts is walked to its end there, as the interpreter's.
-  def test_a_gliding_note_on_a_recording_past_the_programs_count_keeps_the_console_player
-    longest = SNES::CompactSongs::LONGEST_WALKED
-    { longest => true, longest + 1 => false, 70_000 => false }.each do |length, on_program|
+  # A note that glides is walked to its recording's end, however long the recording: the longest whose
+  # samples two bytes count, the first past it, and one well past.
+  def test_a_gliding_note_on_a_long_recording_ends_with_the_interpreters
+    [0xFFFF, 0x10000, 70_000].each do |length|
       program = long_gliding_game(length).program(console: :snes)
-      run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 150) }
+      assert SNES::Lowering::Sound.sound_program?(program), "#{length} samples: within the bound"
+      run = SNES::CheckedRun.new.run(program, frames: 150)
 
-      assert_equal on_program, run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "#{length} samples"
+      assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "#{length} samples"
       sounding = run.moments.map { |moment| moment.sounding.size }
       assert_equal 1, sounding[100], "the note sounding still"
       assert_equal 0, sounding.last, "and run out"

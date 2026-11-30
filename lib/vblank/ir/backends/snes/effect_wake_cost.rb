@@ -146,75 +146,86 @@ module VBlank
           # ### Recorded parts
           #
           # A song's recorded parts (SoundProgram, "Recorded parts") play their frame with the voices'
-          # work, after the voices written (and a switch's log entries), so a lane's note keys after
-          # the places counted off and the lanes before it, never the song's other parts or the
-          # effects. The key-on's sum takes that as a part of its own. The walk logs each lane's
-          # entry where the song's walk order puts it. The wake's sum counts the lanes' frame and
-          # those entries in the walk, the places let go of and each lane's opening copied at a
-          # switch, and the places kept for a reader at its end. A lane's frame is at its dearest a
-          # note after its way back and its volume, on a row past CompactSongs::ROW_LIMIT, with a long
-          # wait after it, finding the last place free; the lanes' frame takes every lane the most a
-          # song has, each at its dearest.
-          LANES_FRAME = 36           # The lanes' frame called from the voices written, the song looked at playing and not held, and its way back
-          LANES_COUNT = 13           # The places' frames counted off, begun and ended
-          LANE_COUNT = 76            # ...each place, its frames counted off, and given back where its recording has run out
+          # work, after the voices written, each note read ahead and made ready as the wake before
+          # ended, and every key-on of the frame is one write at its end. So the key-on's sum takes the
+          # whole lanes' frame, every lane the most a song has playing a note at its dearest, and the
+          # effects' turns; and nothing of the reading, which the wake's sum counts after the key-ons,
+          # with the notes' places set, the log entries kept, the places counted off, and the lanes
+          # due at the next wake read ahead. The walk logs each lane's entry where the song's walk order
+          # puts it.
+          #
+          # A note is dearest finding its place: its own not its any more, none free, and where notes
+          # have shapes the quietest falling away. A note looks past the quiet ones for one falling
+          # away at full only where every other held place is one the same wake let go of, which takes
+          # more lanes than half the places (LANE_FULL, #lanes_finding_full).
+          LANES_FRAME = 114          # The lanes' frame begun and ended, the voices keyed off and on
+          LANE_NOTE = 211            # ...each of the song's lanes, a note's place found and its voice written, each place aside
+          LANE_PLACE = 5             # ...each place, whether it is free
+          LANE_SHAPED = 56           # ...and in a game where a recorded note has a shape, its own let go of and the quietest falling away taken
+          LANE_PLACE_SHAPED = 12     # ...each place, whether it is quieter
+          LANE_FULL = 48             # ...and the first falling away at full taken, where none is quieter
+          LANE_CONTENDED = 9         # ...and in a game with more lanes than places, its rank kept by its place
+          LANE_PLACE_BELOW = 12      # ...each place looked through for a rank below its own
+          LANE_BELOW_TAKEN = 7       # ...and the lowest of them taken
+          LANE_CHIP = 17             # ...and in a game where the chip shapes a note itself, its three bytes written
+          LANE_VOICELESS = 4         # ...and in a game with a place no voice plays, whether its place is one
+          LANE_CUTS = 6              # ...and where the effects' parts cut their own notes (Audio::Score's +cuts_own_notes+), whose it is looked at
+          LANES_FINISH = 47          # The frame's notes' places set after the key-ons, begun and ended
+          LANE_FINISH_NOTE = 232     # ...each lane that played, its log entry kept, and its note's frames and recording
+          LANE_FINISH_SHARED = 6     # ...and where effects have recorded parts, whether it is one of theirs
+          LANE_FINISH_ENVELOPE = 41  # ...and its envelope and the level it starts at
+          LANE_FINISH_GLIDES = 7     # ...and in a game whose notes glide, whether it does
+          LANE_FINISH_WALKED = 11    # ...and where one is walked to its end, each byte of what is left and of how far it reads a frame
+          OPEN_LANES_REST = 9        # A song switched to: the rest of its lanes copied, begun and ended
+          OPEN_LANE_REST = 90        # ...each lane's eight bytes
+          LANES_COUNT = 27           # The places' frames counted off for the next wake, begun and ended
+          LANE_COUNT = 93            # ...each place, its frames counted off, and given back where its recording has run out
+          LANE_COUNT_SHAPED = 12     # ...and how loud what falls away there is
+          LANE_COUNT_WALKED = 63     # ...and its samples walked a frame in place of its frames, in four bytes
+          LANE_COUNT_WALKED_LONG = 18 # ...or in five, where a recording is longer than two bytes count
+          PREPARE_LANES = 18         # The song's lanes due at the next wake made ready, begun and ended
+          PREPARE_LANE = 430         # ...each lane's event read, at its dearest its way back, its volume, a row past ROW_LIMIT and a long wait, and what its voice is told worked out
+          PREPARE_SHAPED = 87        # ...and its volume on the first frame of its shape
+          PREPARE_CHIP = 33          # ...and the chip's own bytes
+          PREPARE_GLIDES = 52        # ...and whether it glides
           LANE_VOICE_PART = 808      # Each voice part of such a song, from its entry in the walk order to the next, as SONG_PART at its dearest
-          LANE_ENTRY = 196           # ...and each lane's, its frame's log entry logged
-          LANE_PART = 1_112          # Each lane's frame at its dearest, from its turn in the lanes' frame to the next, each place aside
-          LANE_PLACE = 44            # ...each place looked through for the part's own and for a free one
-          LANE_OPENING = 837         # ...or at a switch, its event as the song starts (its way back and volume read already)
-          LANE_KEYED = 765           # ...and from its turn to its note's key-on, at its dearest
-          LANE_OPENING_KEYED = 490   # ...or at a switch
-          RELEASE_PLACES = 33        # A song switched to: the places let go of, begun and ended
-          RELEASE_PLACE = 41         # ...each place, held, let go of and keyed off
-          RELEASE_PLACE_SHARED = 9   # ...and where effects have recorded parts, whose it is looked at
-          OPEN_LANES = 23            # ...and the song's lanes copied in and its walk order found
-          OPEN_LANE = 68             # ...each lane's opening, six bytes
+          LANE_ENTRY = 197           # ...and each lane's, its frame's log entry logged
+          RELEASE_PLACES = 47        # A song switched to: the places let go of, begun and ended
+          RELEASE_PLACE = 28         # ...each place, held, let go of and keyed off
+          RELEASE_PLACE_SHAPED = 8   # ...and where a note has a shape, its phase looked at
+          RELEASE_PLACE_SHARED = 4   # ...and where effects have recorded parts, whose it is
+          OPEN_LANES = 28            # ...and the song's walk order found, and its lanes copied in
+          OPEN_LANE = 57             # ...each lane's first note made ready, five bytes
+          OPEN_LANE_SHAPED = 11      # ...and whether it has a shape
+          OPEN_LANE_CHIP = 33        # ...and the chip's own bytes
           KEEP_RECORDINGS = 26       # The places' recordings kept for a reader at the wake's end
-          KEEP_RECORDING = 10        # ...each place's
+          KEEP_RECORDING = 19        # ...each place's, and whose it is
+          KEEP_LEVEL = 13            # ...and its level, where a note has a shape
+          STEP_PLACES = 13           # The places' shapes stepped, begun and ended
+          STEP_PLACE = 219           # ...each place, its level moved on and its voice told
+          STEP_PLACE_CHIP = 9        # ...and in a game where the chip shapes a note itself, whether the place's is one
           # In a game whose sound effects have recorded parts (SoundProgram, "Recorded parts"), each
           # takes its turn in the lanes' frame in rank order, and the walk logs what it did. The places
           # are one for each lane, the songs' and the effects', as far as the mixer goes
           # (CompactSongs::places_for).
-          LANES_SHARED = 53          # The effects' turns begun and ended, and the song's lanes called among them
-          LANE_SHARED = 5            # Each of the song's lanes there, its number kept for the log
+          LANES_SHARED = 30          # The effects' turns begun and ended, and the song's lanes called among them
           EVENT_SHARED = 4           # Each event of an effect's step there, looked at for a recorded part's
-          LANE_PLACE_BELOW = 34      # A recorded note there, where the lanes are more than the places, each place looked through for a rank below
-          LANE_BELOW_TAKEN = 7       # ...and the lowest of them taken
-          LANE_EFFECT = 118          # Each effect with a recorded part, its turn taken and nothing to do
-          LANE_EFFECT_STEP = 43      # ...its step found
-          LANE_EVENT_PASSED = 37     # ...each voice's event of it passed over
-          LANE_EVENT = 443           # ...each recorded event, a note keyed, its places aside
-          LANE_EVENT_LOGGED = 112    # ...of which its turn after the key-on, its log entry kept, at its least
-          LANE_EFFECT_RELEASE = 74   # ...the places it holds given back, at its end or cut off, begun and ended
-          LANE_EFFECT_PLACE = 36     # ...each place looked through for one
-          LANE_EFFECT_GIVEN = 40     # ...and each place given back
+          LANE_EFFECT = 117          # Each effect with a recorded part, its turn taken and nothing to do
+          LANE_EFFECT_STEP = 40      # ...its step found
+          LANE_EVENT_PASSED = 36     # ...each voice's event of it passed over
+          LANE_EVENT = 449           # ...each recorded event, a note made ready and its voice written, its places aside
+          LANE_EVENT_GLIDES = 10     # ...and in a game whose notes glide, whether it does (its shape and the chip's bytes read as PREPARE_SHAPED and PREPARE_CHIP)
+          LANE_EVENT_OWNED = 10      # ...and in a game whose effects' parts cut their own notes, one of its part's looked for, falling away or not
+          LANE_PLACE_OWNED = 8       # ...each place
+          LANE_EFFECT_RELEASE = 54   # ...the places it holds given back, at its end or cut off, begun and ended
+          LANE_EFFECT_PLACE = 31     # ...each place looked through for one
+          LANE_EFFECT_PLACE_SHAPED = 11 # ...whose note is falling away already
+          LANE_EFFECT_GIVEN = 49     # ...and each place given back
+          LANE_EFFECT_SHAPED = 22    # ...its note's phase looked at
           LANE_STEP_WALKED = 92      # A step with a recorded event played in the walk
           LANE_EVENT_WALKED = 222    # ...each recorded event's entry logged there
           LANE_FINISH = 39           # Each effect's end in the walk, its lanes looked through, or found to be none
           LANE_RELEASED = 148        # ...each lane whose place was given back, logged
-
-          # In a game whose recorded notes have envelopes (CompactSongs::RecordedEnvelope), and in one
-          # where one has a shape, so a note falling away holds its place, every place the mixer has is
-          # kept, and each place's shape is stepped at the wake's end (SoundProgram's step_places).
-          LANE_ENVELOPE = 104        # Each recorded note's envelope found, its shape begun and its first volume worked out
-          LANE_PLACE_SHAPED = 19     # ...and each place looked through for a note falling away, the quietest
-          LANE_CHIP = 20             # ...and in a game where the chip shapes a note itself, its three bytes read
-          LANE_VOICELESS = 4         # Each recorded note in a game with a place no voice plays, whether its place is one
-          LANE_EVENT_SHAPED = 41     # Each recorded event of an effect, past what the look through the places and the envelope add to a flat one
-          LANE_CUTS = 10             # Each recorded note, where the effects' parts cut their own notes (Audio::Score's +cuts_own_notes+), whose it is looked at
-          LANE_PLACE_OWNED = 26      # ...and an effect's, each place looked through for one of its part's, falling away or not
-          LANE_EFFECT_PLACE_SHAPED = 11 # Each place an effect's end looks through, its note falling away already
-          LANE_EFFECT_SHAPED = 22    # Each place an effect's end gives back, its note's phase looked at
-          RELEASE_PLACE_SHAPED = 13  # Each place a switch lets go of, the same
-          STEP_PLACES = 12           # The places' shapes stepped, begun and ended
-          STEP_PLACE = 204           # ...each place, its level moved on and its voice told
-          STEP_PLACE_CHIP = 9        # ...and in a game where the chip shapes a note itself, whether the place's is one
-          KEEP_LEVEL = 13            # Each place's level kept for a reader
-          # ...and in one whose recorded notes glide, or are walked to their ends (RecordedEnvelope).
-          LANE_GLIDES = 20           # Each recorded note, looked at for a glide
-          LANE_WALKED = 94           # ...and its walk begun
-          LANE_COUNT_WALKED = 49     # Each place's samples walked a frame in place of its frames counted off
 
           # The bound passed over (::passing_over); fiber-local (Thread.current[]), as tests run side by side
           PASSED_OVER = :vblank_snes_effect_bound_passed_over
@@ -240,20 +251,21 @@ module VBlank
             lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
             envelopes = CompactSongs.recorded_envelopes(program)
             new(songs, lists, levels: Music.follows_level?(program), enveloped: !envelopes.empty?, shaped: envelopes.any?(&:shape),
-                              walked: envelopes.any?(&:walk), chip: envelopes.any?(&:chip),
+                              walked: envelopes.filter_map { |envelope| envelope.walk&.first }.max, chip: envelopes.any?(&:chip),
                               recording_voices: Music.recording_voices(program).size)
           end
 
           # +levels+ for a game that sets the music volume (Music.follows_level?), +enveloped+ for one
           # whose recorded notes have envelopes, +shaped+ for one where one has a shape and +walked+ for
-          # one where one's end is walked to (CompactSongs, "Recorded parts"), +chip+ for one where the
-          # chip shapes a note itself, and +recording_voices+ how many voices recordings play on.
-          def initialize(songs, lists, levels: false, enveloped: false, shaped: false, walked: false, chip: false,
+          # the longest recording one walks to its end, in samples, nil where none does (CompactSongs,
+          # "Recorded parts"), +chip+ for one where the chip shapes a note itself, and
+          # +recording_voices+ how many voices recordings play on.
+          def initialize(songs, lists, levels: false, enveloped: false, shaped: false, walked: nil, chip: false,
                          recording_voices: DSPWrites::RECORDING_VOICES.size)
             @enveloped = enveloped
             @shaped = shaped
             @walked = walked
-            @chip = shaped && chip
+            @chip = chip
             @cuts = shaped && songs.any?(&:cuts_own_notes)
             @glides = CompactSongs.recorded_parts_glide?(songs)
             plan = EffectPlan.new(songs, lists)
@@ -278,7 +290,8 @@ module VBlank
             fades = CompactSongs.squares_fade?(songs)
             drums_swell = CompactSongs.drums_swell?(songs)
             steps = slides || songs.any? { |song| song.voices.any? { |part| part.events.any? { |event| stepping_event?(part, event) } } }
-            song_parts = tunes.map { |song| song.voices.size }.max || 0
+            # A song's recorded parts are none of these: they are the lanes' (### Recorded parts).
+            song_parts = tunes.map { |song| song.voices.size - IR::Tunes.recorded_parts(song) }.max
             voices = voices_played(songs)
             effect_voices = voices_played(effect_songs)
             free = numbered.select { |effect, _| effect.group.zero? }.group_by { |_, number| number / 8 }.values
@@ -299,40 +312,35 @@ module VBlank
             @effects_recorded = !lane_effects.empty?
             every_lane = @lanes + lane_effects.sum { |_, song| IR::Tunes.recorded_parts(song) }
             @places = CompactSongs.places_for(every_lane, shaped: shaped)
-            @contended = every_lane > @places || shaped
+            @every_lane = every_lane
+            @contended = every_lane > @places
             @voiceless = @places > recording_voices
             @key_on_parts[2] += lane_switch_cycles if @lanes.positive?
+            @key_on_parts << lanes_frame_cycles(lane_effects) if @places.positive?
             voices_keyed = @key_on_parts.sum
             heard = voices + resting(effect_songs).size # every note heard, a song's or an effect's
             each_heard = (swelling.positive? ? SWELL_START : 0) + (fades || drums_swell ? SWELL_RISE : 0) + (slides ? SLIDE_START : 0) +
                          (alone ? CLAIM_ALONE : 0) + (steps ? HEARD_STEPS : 0)
             song_part = (@lanes.positive? ? LANE_VOICE_PART : SONG_PART) + (levels ? SONG_PART_LEVEL : 0)
-            effect_lanes = effect_lanes_cycles(lane_effects)
-            song_frame = @lanes.positive? ? song_walk_cycles(tunes, song_part) : SONG + (song_parts * song_part)
-            song_frame += lanes_key_on_cycles(LANE_PART, LANE_PART) + effect_lanes + effect_lanes_walk_cycles(lane_effects, plan.effects.size) if @places.positive?
+            song_frame = @lanes.positive? ? song_walk_cycles(tunes, song_part) : SONG + (song_parts.to_i * song_part)
+            song_frame += lanes_finish_cycles(lane_effects) + effect_lanes_walk_cycles(lane_effects, plan.effects.size) if @places.positive?
             # The words of asks of no group decided at the mark, which the walk's sum takes up where
             # it counts their starts ("The asks and the walk together").
             free_decides = free_word_decide_cycles(numbered, effect_songs)
-            if @places.positive?
-              # The latest lane's key-on, at a wake that switches songs (its log entries first, each
-              # lane at its opening) or at any other (no switch, each lane at its dearest).
-              @lanes_to_key_on = { switching: lanes_to_key_on_cycles(LANE_OPENING, LANE_OPENING_KEYED, effect_lanes),
-                                   walking: lanes_to_key_on_cycles(LANE_PART, LANE_KEYED, effect_lanes) }
-              @key_on_parts << [SWITCH_LOGGED + @lanes_to_key_on[:switching], @lanes_to_key_on[:walking] - @key_on_parts[2]].max
-            end
             walk = walk_cycles(plan.effects.zip(effect_songs), effect_voices, free_decides, steps: steps) + song_frame + (heard * each_heard)
             stepped = (steps ? STEPS : 0) + (slides ? SLIDE_STEP : 0) + (swelling.positive? ? SWELL_STEP + (swelling * SWELL_STEP_VOICE) : 0)
-            read_ahead = READ_AHEAD + (song_parts * READ_AHEAD_PART) + (fades || alone ? square_parts(tunes) * READ_AHEAD_FADE : 0)
-            read_ahead += KEEP_RECORDINGS + (@places * (KEEP_RECORDING + (shaped ? KEEP_LEVEL : 0))) if @places.positive?
+            read_ahead = READ_AHEAD + (song_parts.to_i * READ_AHEAD_PART) + (fades || alone ? square_parts(tunes) * READ_AHEAD_FADE : 0)
+            read_ahead += places_ahead_cycles if @places.positive?
             stepped += STEP_PLACES + (@places * (STEP_PLACE + (@chip ? STEP_PLACE_CHIP : 0))) if shaped
-            @wake_parts = [voices_keyed - free_decides.values.sum, song_parts.zero? ? 0 : SWITCH_LOGGED, walk, stepped, read_ahead]
+            @wake_parts = [voices_keyed - free_decides.values.sum, song_parts ? SWITCH_LOGGED : 0, walk, stepped, read_ahead]
           end
 
           # What a switch to a song adds in a game whose songs have recorded parts (### Recorded parts):
           # every place let go of, and as many lanes copied in as the most a song has.
           def lane_switch_cycles
             place = RELEASE_PLACE + (@shaped ? RELEASE_PLACE_SHAPED : 0) + (@effects_recorded ? RELEASE_PLACE_SHARED : 0)
-            RELEASE_PLACES + OPEN_LANES + (@places * place) + (@lanes * OPEN_LANE)
+            lane = OPEN_LANE + (@shaped ? OPEN_LANE_SHAPED : 0) + (@chip ? OPEN_LANE_CHIP : 0)
+            RELEASE_PLACES + OPEN_LANES + (@places * place) + (@lanes * lane)
           end
 
           # The song's frame in the walk of a game whose songs have recorded parts (### Recorded parts),
@@ -345,44 +353,52 @@ module VBlank
             SONG + parts.max
           end
 
-          # The lanes' frame to its last lane's key-on, the effects' lanes aside: the places counted
-          # off, each lane of the most a song has before the last whole (a lane at +lane+), and the last
-          # to its note's key-on (+keyed+), each looking through the places.
-          def lanes_key_on_cycles(lane, keyed)
-            counted = LANES_FRAME + LANES_COUNT + (@places * (LANE_COUNT + (@walked ? LANE_COUNT_WALKED : 0)))
-            return counted if @lanes.zero?
-
-            counted + (@lanes * lane_places_cycles) + ((@lanes - 1) * lane) + keyed
+          # The lanes' frame to its key-ons, the song's lanes each playing a note and the effects' turns,
+          # +lane_effects+ the [EffectPlan::Effect, its song] pairs with a recorded part.
+          def lanes_frame_cycles(lane_effects)
+            notes = @lanes + lane_effects.sum { |_, song| IR::Tunes.recorded_parts(song) }
+            LANES_FRAME + (@lanes * lane_note_cycles) + effect_lanes_cycles(lane_effects) + ([lanes_finding_full, notes].min * LANE_FULL)
           end
 
-          # The lanes' frame to its latest key-on, the songs' lanes each at +lane+ and the last to its
-          # key-on at +keyed+, and the effects' turns at +effect_lanes+ in all. The last note keyed is
-          # the song's last lane's, with every effect's turn before it, or the last effect's event's, with
-          # every lane before it: the later of the two.
-          def lanes_to_key_on_cycles(lane, keyed, effect_lanes)
-            lane_last = lanes_key_on_cycles(lane, keyed) + effect_lanes
-            return lane_last if effect_lanes.zero?
+          # How many notes of one wake can find no place free and none quieter than full. A lane holds one
+          # place sounding at most, so of the places a wake begins with, all but one a lane are free or
+          # falling away, quieter than full (the shapes are stepped as the wake before ends), and each
+          # of those is taken by one note before any takes one let go of at full in the same wake.
+          def lanes_finding_full = @shaped ? [(2 * @every_lane) - @places, 0].max : 0
 
-            effect_last = lanes_key_on_cycles(lane, lane) + effect_lanes - LANE_EVENT_LOGGED
-            @lanes.zero? ? effect_last : [lane_last, effect_last].max
+          # One of the song's lanes playing a note, at its dearest.
+          def lane_note_cycles
+            LANE_NOTE + (@places * LANE_PLACE) + (@shaped ? LANE_SHAPED + (@places * LANE_PLACE_SHAPED) : 0) +
+              (@contended ? LANE_CONTENDED + (@places * LANE_PLACE_BELOW) + LANE_BELOW_TAKEN : 0) +
+              (@chip ? LANE_CHIP : 0) + (@voiceless ? LANE_VOICELESS : 0) + (@cuts ? LANE_CUTS : 0)
           end
 
-          # The latest lane's key-on's cycles from the voices written, in a game with a lane: in a wake
-          # that switches songs, its log entries aside, under :switching, and in any other under :walking.
-          attr_reader :lanes_to_key_on
-
-          # What a recorded note's look through the places costs, with its envelope where it has one, its
-          # walk begun and its glide looked for.
-          def lane_places_cycles
-            (@places * (LANE_PLACE + (@contended ? LANE_PLACE_BELOW : 0) + (@shaped ? LANE_PLACE_SHAPED : 0))) +
-              (@enveloped ? LANE_ENVELOPE : 0) + (@walked ? LANE_WALKED : 0) + (@glides ? LANE_GLIDES : 0) + (@cuts ? LANE_CUTS : 0) +
-              (@contended ? LANE_BELOW_TAKEN : 0) + (@chip ? LANE_CHIP : 0) + (@voiceless ? LANE_VOICELESS : 0)
-          end
-
-          # An effect's recorded event, a note looking through the places.
+          # An effect's recorded event playing a note, at its dearest.
           def lane_event_cycles
-            LANE_EVENT + lane_places_cycles + (@shaped ? LANE_EVENT_SHAPED : 0) + (@cuts ? @places * LANE_PLACE_OWNED : 0)
+            LANE_EVENT + lane_note_cycles - LANE_NOTE - (@cuts ? LANE_CUTS : 0) + (@shaped ? PREPARE_SHAPED : 0) + (@chip ? PREPARE_CHIP : 0) +
+              (@glides ? LANE_EVENT_GLIDES : 0) + (@cuts ? LANE_EVENT_OWNED + (@places * LANE_PLACE_OWNED) : 0)
           end
+
+          # What follows the lanes' key-ons at once: each note's place set and its log entry kept, the song's
+          # and the most each effect of +lane_effects+ plays, and at a switch the rest of each lane.
+          def lanes_finish_cycles(lane_effects)
+            notes = @lanes + lane_effects.sum { |_, song| steps_of(song).map { |step| step.events.count(&:nil?) }.max }
+            note = LANE_FINISH_NOTE + (@effects_recorded ? LANE_FINISH_SHARED : 0) + (@enveloped ? LANE_FINISH_ENVELOPE : 0) + (@glides ? LANE_FINISH_GLIDES : 0) +
+                   (@walked ? (walked_bytes + Runtime::SoundProgram::ADVANCE_BYTES) * LANE_FINISH_WALKED : 0)
+            LANES_FINISH + (notes * note) + (@lanes.positive? ? OPEN_LANES_REST + (@lanes * OPEN_LANE_REST) : 0)
+          end
+
+          # What ends a wake for the next one's lanes: the places kept for a reader and counted off, and
+          # every lane of the song read ahead.
+          def places_ahead_cycles
+            counted = LANE_COUNT + (@shaped ? LANE_COUNT_SHAPED : 0) + (@walked ? LANE_COUNT_WALKED + (walked_bytes > 4 ? LANE_COUNT_WALKED_LONG : 0) : 0)
+            kept = KEEP_RECORDING + (@shaped ? KEEP_LEVEL : 0)
+            ready = PREPARE_LANE + (@shaped ? PREPARE_SHAPED : 0) + (@chip ? PREPARE_CHIP : 0) + (@glides ? PREPARE_GLIDES : 0)
+            KEEP_RECORDINGS + LANES_COUNT + (@places * (kept + counted)) + (@lanes.positive? ? PREPARE_LANES + (@lanes * ready) : 0)
+          end
+
+          # The bytes a walked note's samples left are kept in (SoundProgram::LanesAt#walked_bytes).
+          def walked_bytes = CompactSongs.walked_bytes(@walked)
 
           # The sound effects' turns in the lanes' frame (### Recorded parts), +lane_effects+ the
           # [EffectPlan::Effect, its song] pairs with a recorded part: each at its dearest step, or the
@@ -397,7 +413,7 @@ module VBlank
             free, grouped = lane_effects.partition { |effect, _| effect.group.zero? }
             turns = free.sum { |_, song| [step.call(song), release.call(song)].max } +
                     grouped.group_by { |effect, _| effect.group }.values.sum { |members| members.map { |_, song| release.call(song) }.max + members.map { |_, song| step.call(song) }.max }
-            LANES_SHARED + (@lanes * LANE_SHARED) + (lane_effects.size * LANE_EFFECT) + turns
+            LANES_SHARED + (lane_effects.size * LANE_EFFECT) + turns
           end
 
           # The recorded events of +step+ (a Step, whose recorded events are on no voice) played in the
@@ -506,7 +522,7 @@ module VBlank
           # +best+ ([voices settled, voices let go of] to the most cycles reaching them) after the
           # song's parts claim their voices.
           def add_song_claims(best, song)
-            parts = song.voices.map { |part| voice_of(song, part) }
+            parts = song.voices.reject { |part| IR::Tunes.part_kind(part) == :recorded }.map { |part| voice_of(song, part) }
             best.to_h do |(settled, freed), sum|
               claims = parts.sum { |voice| voice && settled[voice] == 1 ? KEY_SONG_PASSED : KEY_SONG_CLAIM }
               [[settled, freed], sum + KEY_SONG + claims]
@@ -627,12 +643,12 @@ module VBlank
           # A wake that switches songs (Runtime::SoundProgram's frame_switch, a game's first song
           # included) lets the one before go and copies the new one's opening in before the voices'
           # work, so it is part of the key-on's wait wherever the game has a song to switch to.
-          # +song_parts+ is the most parts a song has, and +steps+ whether any note wobbles, steps
-          # its shape or slides, which the switch stops on every voice, looking for the slide's
-          # voice too where a note slides (+slides+), and letting its swell go where a note is held
-          # swelling under the music volume (+swells+).
+          # +song_parts+ is the most voice parts a song has (nil in a game with no song), and +steps+
+          # whether any note wobbles, steps its shape or slides, which the switch stops on every voice,
+          # looking for the slide's voice too where a note slides (+slides+), and letting its swell go
+          # where a note is held swelling under the music volume (+swells+).
           def switch_cycles(song_parts, levels, steps, slides, swells)
-            return 0 if song_parts.zero?
+            return 0 unless song_parts
 
             parts = song_parts * (KEY_SWITCH_PART + (levels ? KEY_SWITCH_LEVEL : 0))
             KEY_SWITCH + parts + (steps ? KEY_SWITCH_STEPS : 0) + (slides ? KEY_SWITCH_SLIDE : 0) + (swells ? KEY_SWITCH_SWELL : 0)

@@ -544,16 +544,16 @@ module VBlank
             end
           end
 
-          # #owners_now in a game on the sound program: each held place's lane
-          # (Runtime::SoundProgram::PLACES_OWNER, the lane one up), [:song, lane] or an effect's
+          # #owners_now in a game on the sound program: each held place's lane as the last wake ended
+          # (Runtime::SoundProgram::OWNERS_KEPT, the lane one up), [:song, lane] or an effect's
           # (CompactSongs#effect_lanes), [effect, lane].
           def lane_owners_now
             program = Runtime::SoundProgram
             songs = compact_songs_played
             ram = @core.apu_ram
-            held = (0...songs.places).reject { |place| ram.getbyte(program::PLACES_HELD + place).zero? }
-            held.map do |place|
-              lane = ram.getbyte(program::PLACES_OWNER + place) - 1
+            owners = (0...songs.places).map { |place| ram.getbyte(program::OWNERS_KEPT + place) }
+            owners.reject(&:zero?).map do |owner|
+              lane = owner - 1
               next [:song, lane] if lane < songs.most_lanes
 
               number = songs.effect_lanes.index { |first, count| (first...(first + count)).cover?(lane) }

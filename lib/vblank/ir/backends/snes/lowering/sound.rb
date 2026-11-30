@@ -90,16 +90,13 @@ module VBlank
 
             # Whether +program+'s recorded parts are ones the sound program plays (#sound_program?): none,
             # or each a #plain_recorded_part? of a song or a sound effect in a game with no music
-            # volume, none on a recording too long for the program to walk where it must
-            # (CompactSongs::RecordedEnvelope#walkable?). One past the voices recordings play on is held in
-            # a place and heard by nobody (Runtime::SoundProgram, "Recorded parts").
+            # volume. One past the voices recordings play on is held in a place and heard by nobody
+            # (Runtime::SoundProgram, "Recorded parts").
             def self.recorded_parts_played?(program)
               songs = IR::Tunes.declared_songs(program)
               lanes = songs.map { |song| IR::Tunes.recorded_parts(song) }.max || 0
               return true if lanes.zero?
               return false if SNES::Music.follows_level?(program)
-
-              return false unless CompactSongs.recorded_envelopes(program).all?(&:walkable?)
 
               recordings = program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
               songs.all? do |song|
