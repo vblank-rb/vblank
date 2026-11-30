@@ -196,6 +196,17 @@ class TestSNESChipColumns < Minitest::Test
     assert_operator run.torn_frames.size, :<=, 1, "no pass but the one that switches the lines off is seen arriving"
   end
 
+  # The same for passes of a range of lengths, so some end part way down the black lines below the view,
+  # where the window is open already with less of it left than the copy takes: such a copy waits for the
+  # next window, so no frame shows half of one.
+  def test_a_pass_that_ends_in_the_lines_below_the_view_is_not_seen_arriving
+    (0..240).step(20) do |spins|
+      run = SNES::HeadlessRun.new(watch_picture: true).run(square_of_walls(columns: 120, tall: 120, moves: true, spins: spins), frames: 12)
+
+      assert_operator run.torn_frames.size, :<=, 1, "#{spins} turns more"
+    end
+  end
+
   # The console's own routine for a column is carried only by a game that draws one outside the
   # chip's routines.
   def test_a_game_whose_columns_are_all_the_chips_carries_no_column_routine_of_the_consoles
@@ -367,18 +378,20 @@ class TestSNESChipColumns < Minitest::Test
 
   # +columns+ columns of the striped wall, each +tall+ high, drawn from a routine on the chip.
   # +moves+ for a wall whose stripes move across every pass.
-  private def square_of_walls(columns:, tall:, moves: false)
+  private def square_of_walls(columns:, tall:, moves: false, spins: 0)
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :snes, variant: :superfx))
     b.instance_eval do
       screen :bitmap
       image :wall, width: 64, height: 64, data: WALL
       step = var :step, 0
+      spent = var :spent, 0
       func :walls, on_chip: true do
         repeat(columns) { |col| draw_column_at :wall, slice: col + step, x: col, top: 112 - (tall / 2), height: tall }
       end
       game_loop do
         clear_screen :black
         step += 1 if moves
+        repeat(spins) { spent += 1 } if spins.positive?
         call :walls
       end
     end
