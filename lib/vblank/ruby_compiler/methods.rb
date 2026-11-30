@@ -230,7 +230,7 @@ module VBlank
       # Walks +method+ on +receiver+ given +arguments+, in a walk of its own whose `self` is the
       # receiver.
       def walk_method(node, receiver, method, arguments)
-        refuse_not_built!(node, "A method that calls itself, or calls more than #{MOST_CALLS_DEEP} deep,") if @calls_deep >= MOST_CALLS_DEEP
+        raise Refused::TooDeep.not_built_yet(place(node), "A method that calls itself, or calls more than #{MOST_CALLS_DEEP} deep,") if @calls_deep >= MOST_CALLS_DEEP
 
         found = Source.method_tree(method)
         being_made = arguments.find { |given| given.is_a?(Kinds::Made) && given.building? }

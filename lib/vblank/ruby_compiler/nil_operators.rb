@@ -153,8 +153,9 @@ module VBlank
             @builder.forget_present_since(mark)
             return given
           end
-        rescue Stopped, Refused, WantsBranch
-          nil # walked again on the right side's own path, where more is known
+        rescue Stopped, Refused, WantsBranch => e
+          raise if e.is_a?(Refused::TooDeep)
+          # Walked again on the right side's own path, where more is known.
         ensure
           @asked_open = outside
         end

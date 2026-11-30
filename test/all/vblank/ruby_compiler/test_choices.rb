@@ -168,6 +168,18 @@ class ChoiceAlike
   def both = BOTH
 end
 
+class ChoiceDeep
+  def initialize(game)
+    @game = game
+    @after = nil
+  end
+
+  attr_accessor :after
+
+  def deep?(x) = x > 0 && deep?(x - 1)
+  def holds?(one) = @after == one || (@after && @after.holds?(one))
+end
+
 class ChoiceOdd
   def initialize(game) = @game = game
   def ! = true
@@ -756,6 +768,32 @@ class TestChoices < Minitest::Test
         when @menu, owner.pick(owner.now) then log += 1
         else log += 10
         end
+      end
+    end
+  end
+
+  def test_a_method_that_calls_itself_is_refused_and_soon
+    refused("@n > 0 && deep?(x - 1)", /calls itself/, on: :compiled) do
+      @self_calling = ChoiceDeep.new(self)
+      @other = ChoiceMenu.new(self)
+      @one = @self_calling
+      k = m = 0
+      game_loop do
+        k += 1
+        @one = k.even? ? @self_calling : @other
+        m += 1 if @self_calling.deep?(k)
+      end
+    end
+    refused("@after.equal?(one) || @after.holds?(one)", /calls itself/, on: :compiled) do
+      @first = ChoiceDeep.new(self)
+      @second = ChoiceDeep.new(self)
+      @first.after = @second
+      k = m = 0
+      game_loop do
+        k += 1
+        @first.after = nil if k == 4
+        @second.after = @first if k == 5
+        m += 1 if @first.holds?(@second)
       end
     end
   end
