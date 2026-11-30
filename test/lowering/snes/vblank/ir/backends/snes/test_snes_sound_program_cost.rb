@@ -27,6 +27,8 @@ class TestSNESSoundProgramCost < Minitest::Test
   TURN_BUDGET = LINE_CLOCKS # each mailbox turn of the asks, the sound unit answering at once
   KEY_ON_SAMPLES = 149
   KEY_ON = 0x4C
+  PITCH_LOW = SNES::DSPWrites::PITCH_LOW
+  PITCHED_SAMPLES = 3 # A voice's pitch, its other registers and its key-on, written one after another
   PORT_ZERO = 0x2140
   FRAME_SAMPLES = 533 # 32,000 samples a second over about 60 frames
   DSP_VOICES = 4          # The voices the program plays on: two squares, the wave and the noise
@@ -927,6 +929,28 @@ class TestSNESSoundProgramCost < Minitest::Test
       assert_sums_hold(game, 150, named)
     end
     refute_predicate SNES::EffectWakeCost.from_program(shaped_songs_game(7, FALLING, squares: 2).program(console: :snes)), :fits?
+  end
+
+  # A recorded note is keyed on as its voice is written, whatever lanes follow: until then the voice's last
+  # note, where it takes one over, is heard at the new one's pitch, which the interpreter never plays.
+  def test_a_recorded_notes_voice_is_keyed_on_as_soon_as_it_is_written
+    [nil, FALLING].each do |envelope|
+      rom = shaped_songs_game(6, envelope).build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false, from_cache: false)
+      VBlank::Playthroughs::Probe.open(rom) do |probe|
+        probe.watch_sound
+        writes = Array.new(100) { probe.step.sound_writes }.drop(SETTLED_FRAMES).flatten.select { |write| write.chip == :dsp }
+        pitched = {} # a voice -> when its pitch was written, not yet keyed on
+        waits = writes.each_with_object([]) do |write, waited|
+          pitched[write.address >> 4] ||= write.sample if write.address < 0x80 && write.address & 0xF == PITCH_LOW
+          next unless write.address == KEY_ON
+
+          waited.concat(pitched.select { |voice, _| write.value[voice] == 1 }.values.map { |at| write.sample - at })
+          pitched.reject! { |voice, _| write.value[voice] == 1 }
+        end
+        assert_operator waits.size, :>, 100
+        assert_operator waits.max, :<=, PITCHED_SAMPLES, "#{envelope ? 'shaped' : 'flat'}: samples from a voice's pitch to its key-on"
+      end
+    end
   end
 
   # What a shape adds to each piece: a note whose own place's note falls away, taking the quietest of

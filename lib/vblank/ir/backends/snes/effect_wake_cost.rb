@@ -147,19 +147,18 @@ module VBlank
           #
           # A song's recorded parts (SoundProgram, "Recorded parts") play their frame with the voices'
           # work, after the voices written, each note read ahead and made ready as the wake before
-          # ended, and every key-on of the frame is one write at its end. So the key-on's sum takes the
-          # whole lanes' frame, every lane the most a song has playing a note at its dearest, and the
-          # effects' turns; and nothing of the reading, which the wake's sum counts after the key-ons,
-          # with the notes' places set, the log entries kept, the places counted off, and the lanes
-          # due at the next wake read ahead. The walk logs each lane's entry where the song's walk order
-          # puts it.
+          # ended, and keyed on as its voice is written. So the key-on's sum takes the whole lanes' frame,
+          # every lane the most a song has playing a note at its dearest, and the effects' turns; and
+          # nothing of the reading, which the wake's sum counts after the key-ons, with the notes' places
+          # set, the log entries kept, the places counted off, and the lanes due at the next wake read
+          # ahead. The walk logs each lane's entry where the song's walk order puts it.
           #
           # A note is dearest finding its place: its own not its any more, none free, and where notes
           # have shapes the quietest falling away. A note looks past the quiet ones for one falling
           # away at full only where every other held place is one the same wake let go of, which takes
           # more lanes than half the places (LANE_FULL, #lanes_finding_full).
-          LANES_FRAME = 114          # The lanes' frame begun and ended, the voices keyed off and on
-          LANE_NOTE = 211            # ...each of the song's lanes, a note's place found and its voice written, each place aside
+          LANES_FRAME = 74           # The lanes' frame begun and ended, the voices keyed off
+          LANE_NOTE = 230            # ...each of the song's lanes, a note's place found, its voice written and keyed on, each place aside
           LANE_PLACE = 5             # ...each place, whether it is free
           LANE_SHAPED = 56           # ...and in a game where a recorded note has a shape, its own let go of and the quietest falling away taken
           LANE_PLACE_SHAPED = 12     # ...each place, whether it is quieter
@@ -213,7 +212,7 @@ module VBlank
           LANE_EFFECT = 117          # Each effect with a recorded part, its turn taken and nothing to do
           LANE_EFFECT_STEP = 40      # ...its step found
           LANE_EVENT_PASSED = 36     # ...each voice's event of it passed over
-          LANE_EVENT = 449           # ...each recorded event, a note made ready and its voice written, its places aside
+          LANE_EVENT = 468           # ...each recorded event, a note made ready and its voice written, its places aside
           LANE_EVENT_GLIDES = 10     # ...and in a game whose notes glide, whether it does (its shape and the chip's bytes read as PREPARE_SHAPED and PREPARE_CHIP)
           LANE_EVENT_OWNED = 10      # ...and in a game whose effects' parts cut their own notes, one of its part's looked for, falling away or not
           LANE_PLACE_OWNED = 8       # ...each place
