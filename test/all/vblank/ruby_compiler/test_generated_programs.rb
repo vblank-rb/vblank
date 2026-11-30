@@ -70,9 +70,23 @@ class GeneratedMover
   def initialize
     @n = 0
     @on = false
+    @lim = nil
+    @mark = nil
+    @marked = 0
   end
 
-  attr_reader :n
+  attr_reader :n, :mark, :marked
+  attr_accessor :lim
+
+  # A writer of its own, which counts and keeps another number than it is given.
+  def mark=(value)
+    @marked += 1
+    @mark = value && (value.clamp(-50, 50) + 1)
+  end
+
+  def limit(amount) = @lim ||= amount
+  def first_of(one, other) = one || other || @lim
+  def all_of(one, other) = one && other && @mark
 
   # A flag the game flips, read by a reader of another name, so a once reading it is seen only by
   # what it runs.
@@ -198,7 +212,9 @@ end
 # (test_once_globals.rb holds that case). nil is held by a number, a flag, a Symbol and a part in
 # locals of setup and an instance variable, given and taken on any path, tested by `if`, `nil?`,
 # `==` and `case`, used where it was tested and written there, handed to a method and given by one,
-# and read from locals of the pass that only some paths set.
+# and read from locals of the pass that only some paths set. `||`, `&&`, `||=`, `&&=` and `&.` are asked of
+# each, for their value and as tests, chained and joined with flags, numbers and calls, their right sides
+# writing, changing and jumping, on locals, instance variables, attributes and a part's own writer.
 #
 # The programs are drawn from a seed, printed first and carried in every failure's message (the
 # native run's test processes keep what a test prints), so a failure is played again with
@@ -272,7 +288,7 @@ class TestGeneratedPrograms < Minitest::Test
   class ProgramMaker
     WHOLE = %w[a b c t].freeze
     POINTS = %w[pt pt2].freeze
-    CONTROL_KINDS = %i[if_present if unless case_state case_number times while loop pass_next jump array_loop].freeze
+    CONTROL_KINDS = %i[chosen if_present if unless case_state case_number times while loop pass_next jump array_loop].freeze
     STATES = %i[idle run jump].freeze
     MOST_DEPTH = 3
 
@@ -339,6 +355,7 @@ class TestGeneratedPrograms < Minitest::Test
       line("nm = nil")
       line("ns = #{pick(%w[nil :idle :run])}")
       line("nf = #{pick(%w[nil true false])}")
+      line("@nk = #{pick(%w[nil nil 4])}")
       line("@aim = #{pick(%w[nil keep])}")
       line("aim = nil")
       line("ln = fl = sn = px = py = mn = fn = vx = vy = sw = kn = cn = nv = 0")
@@ -447,6 +464,9 @@ class TestGeneratedPrograms < Minitest::Test
       line("nm = nm.clamp(-1000, 1000) unless nm.nil?")
       line("nv = ((nv * 3) + (nn ? nn + 2000 : 1) + (nm.nil? ? 2 : nm * 5) + (case ns when nil then 3 when :idle then 4 else 5 end) + (nf ? 6 : (nf.nil? ? 7 : 8))) % 100_003")
       line("nv = (nv + (@aim ? @aim.n * 3 : 9) + (aim.nil? ? 10 : aim.n * 7) + (aim == @aim ? 11 : 12) + (aim.equal?(keep) ? 13 : 14)) % 100_003")
+      line("nv = (nv + (@nk || 15) + (mover.lim || 16) + (mover.mark || 17) + mover.marked) % 100_003")
+      line("@nk = @nk&.clamp(-1000, 1000)")
+      line("mover.lim &&= mover.lim.clamp(-1000, 1000)")
       line("cn = @cell.n + (cell.n * 3) + (@cell.other.n * 5) + (cell.beyond.n * 7) + (box.cell.n * 11) + (box.cell.equal?(cell) ? 100_000 : 0)")
     end
 
@@ -462,7 +482,7 @@ class TestGeneratedPrograms < Minitest::Test
       kinds += %i[changing changing] if loops.empty?
       kinds += %i[kept kept tally] if loops.size <= 1
       kinds += %i[cells cells] if loops.size <= 1
-      kinds += %i[nils nils nils]
+      kinds += %i[nils nils nils chosen chosen chosen]
       kinds += %i[if_present] if depth < MOST_DEPTH
       kinds += %i[if if unless case_state case_number times while loop] if depth < MOST_DEPTH
       kinds += loops.empty? ? %i[pass_next] : %i[jump]
@@ -490,6 +510,7 @@ class TestGeneratedPrograms < Minitest::Test
       when :kept then kept(loops)
       when :tally then tally(loops)
       when :nils then nils(loops)
+      when :chosen then chosen(loops)
       when :if_present then if_present(depth, loops)
       when :cells then cells(loops)
       when :field then field(loops)
@@ -658,6 +679,75 @@ class TestGeneratedPrograms < Minitest::Test
                  "nf = flag #{pick(%w[== != & | ^])} (#{test})",
                  "ol#{at} = @aim; @aim = nil; #{name} = ol#{at} ? ol#{at}.n : 1", "oa#{at} = keep if #{test}; #{name} = oa#{at} ? oa#{at}.n : 1",
                  *(loops.size <= 1 ? ["@aim = GeneratedKept.new(#{atom(loops)})", "aim = GeneratedKept.new(1) if #{test}"] : [])]))
+      line("#{name} = #{name}.clamp(-1000, 1000)") unless loops.empty?
+    end
+
+    # A place that may hold nil, or an expression that may give it, of a number: +depth+ deep.
+    def maybe_number(loops, depth = 0)
+      one = %w[nn nm @nk mover.lim @aim&.n aim&.n mover.mark]
+      return pick(one) if depth > 1
+
+      pick([*one, *one, "mover.maybe(#{atom(loops)})", "(#{maybe_number(loops, depth + 1)} && #{maybe_number(loops, depth + 1)})",
+            "(#{maybe_number(loops, depth + 1)} || #{maybe_number(loops, depth + 1)})", "(#{pick(one)} && #{atom(loops)})",
+            "mover.first_of(#{pick(one)}, #{pick(one)})", "mover.all_of(#{pick(one)}, #{atom(loops)})", "(#{pick(one)}&.clamp(-3, 3))",
+            "(#{pick(one)}&.abs&.abs)", "(#{pick(%w[nn nm @nk])} ||= #{pick(one)})", "(#{pick(%w[nn nm @nk])} &&= #{small_whole(loops)})"])
+    end
+
+    # A number, chosen by `||` from what may be nil or false.
+    def chosen_number(loops)
+      last = pick([rand(0..9).to_s, atom(loops), "(#{pick(WHOLE)} += #{rand(1..3)})", "mover.n"])
+      first = pick([maybe_number(loops), "#{maybe_number(loops)} || #{maybe_number(loops, 1)}", "(#{condition(1, loops)} && #{pick([atom(loops), maybe_number(loops, 1)])})",
+                    "(#{maybe_flag(loops)} && #{maybe_number(loops, 1)})", "flag && nf && #{maybe_number(loops, 1)}"])
+      "(#{first} || #{last})"
+    end
+
+    # true, false or nil, +depth+ deep.
+    def maybe_flag(loops, depth = 0)
+      one = ["nf", "flag", "(#{condition(1, loops)})"]
+      return pick(one) if depth > 1
+
+      pick([*one, "(#{maybe_flag(loops, depth + 1)} && #{maybe_flag(loops, depth + 1)})", "(#{maybe_flag(loops, depth + 1)} || #{maybe_flag(loops, depth + 1)})",
+            "(#{maybe_number(loops, 1)} && #{maybe_flag(loops, depth + 1)})", "(flag || nil)", "(nf && nil)", "#{pick(%w[@aim aim])}&.equal?(keep)",
+            "!(#{maybe_number(loops, 2)} && #{maybe_flag(loops, depth + 1)})", "!(#{maybe_flag(loops, depth + 1)} || #{maybe_number(loops, 2)})",
+            "(nf ||= #{condition(1, loops)})", "((#{maybe_number(loops, 1)} || nf) && flag)", "#{pick(%w[nn nm @nk])}&.positive?"])
+    end
+
+    # An operator that chooses by nil and false, kept, tested or written.
+    def chosen(loops)
+      at = (@chosen_line = (@chosen_line || 0) + 1)
+      name = pick(WHOLE)
+      one = pick(%w[nn nm @nk mover.lim mover.mark])
+      # Given what is not nil, known not to be: a part's own writer may keep anything.
+      at_hand = pick(%w[nn nm @nk mover.lim])
+      foe = pick(%w[@aim aim])
+      test = condition(1, loops)
+      jump = loops.empty? ? "next" : pick(%w[next break])
+      line(pick(["#{name} = #{chosen_number(loops)}", "#{name} += #{chosen_number(loops)}", "#{name} = [#{chosen_number(loops)}, #{chosen_number(loops)}].max",
+                 "#{name} = mover.add(#{chosen_number(loops)})",
+                 "#{one} = #{maybe_number(loops)}", "co#{at} = #{maybe_number(loops)}; #{name} = co#{at} ? co#{at} : #{rand(1..9)}",
+                 "#{one} ||= #{small_whole(loops)}", "#{one} ||= #{maybe_number(loops)}", "#{one} &&= #{small_whole(loops)}", "#{one} &&= #{maybe_number(loops, 1)}",
+                 "#{one} ||= (#{pick(WHOLE)} += #{rand(1..3)})", "#{one} &&= (#{pick(WHOLE)} += #{rand(1..3)}) > #{rand(0..9)} ? nil : #{rand(1..9)}",
+                 "#{one} ||= #{rand(1..9)} if #{test}", "#{at_hand} = nil if #{test}; #{at_hand} ||= #{small_whole(loops)}; #{name} = #{at_hand}",
+                 "co#{at} = (#{one} ||= #{small_whole(loops)}); #{name} = co#{at}", "#{name} = (#{one} &&= #{maybe_number(loops, 1)}) || #{rand(1..9)}",
+                 "#{name} = (#{one} ||= #{maybe_number(loops, 1)}) ? 3 : 4", "lo#{at} ||= #{small_whole(loops)}; #{name} = lo#{at}",
+                 "lo#{at} = #{small_whole(loops)} if #{test}; lo#{at} ||= #{maybe_number(loops, 1)}; #{name} = lo#{at} || #{rand(1..9)}",
+                 "lo#{at} = #{rand(1..5)} if #{test}; lo#{at} &&= lo#{at} + #{small_whole(loops)}; #{name} = lo#{at}.nil? ? 7 : lo#{at}",
+                 "#{name} = mover.limit(#{atom(loops)})", "mover.lim = nil if #{test}",
+                 "nf = #{maybe_flag(loops)}", "nf ||= #{maybe_flag(loops)}", "nf &&= #{maybe_flag(loops)}", "flag ||= #{test}", "flag &&= #{test}",
+                 "co#{at} = #{maybe_flag(loops)}; #{name} = co#{at} ? 1 : (co#{at}.nil? ? 2 : 3)", "#{name} = #{maybe_flag(loops)} ? 1 : 2", "#{name} = (nf ||= #{test}) ? 1 : 2",
+                 "ns ||= #{pick(%w[:idle :run])}", "ns &&= #{pick(%w[nil :jump st])}", "st = ns || :idle", "st = (#{test} && ns) || (flag && :run) || :jump",
+                 "co#{at} = ns && #{maybe_number(loops, 1)}; #{name} = co#{at} || 5", "#{name} = (ns || st) == :run ? 1 : 2",
+                 "@aim ||= keep", "aim ||= @aim", "@aim &&= aim", "aim &&= #{test} ? nil : keep", "keep = @aim || aim || keep", "aim = @aim && keep", "@aim = aim || (#{test} ? nil : keep)",
+                 "(@aim || keep).add(#{rand(1..3)})", "#{name} = (aim || @aim || keep).n",
+                 "#{foe}&.add(#{small_whole(loops)})", "#{name} = #{foe}&.add(#{pick(WHOLE)} += 1) || 4", "#{foe}&.add(#{maybe_number(loops, 1)} || 2)",
+                 "#{name} = #{foe}&.n&.abs || 6", "#{name} += 1 if #{foe}&.n == #{rand(-2..5)}", "#{name} = #{foe}&.n.nil? ? 3 : 4", "#{name} = #{foe}&.equal?(#{pick(%w[@aim aim keep])}) ? 1 : 2",
+                 "co#{at} = #{foe} && #{foe}.n; #{name} = co#{at} ? co#{at} : 8", "#{foe} && #{foe}.n > #{rand(0..4)} && #{foe}.add(1)",
+                 "#{name} = #{maybe_number(loops, 1)} || (#{jump})", "#{name} = (#{maybe_number(loops, 1)} && (#{jump})) || #{rand(1..4)}", "#{maybe_number(loops, 1)} || #{jump}",
+                 "#{one} ||= (#{test} ? (#{jump}) : #{rand(1..5)})", "#{one}&.clamp(0, 3)&.times { |q#{at}| #{name} += q#{at} }", "#{name} = (#{one}&.clamp(0, 3)&.times { |q#{at}| break if q#{at} == #{rand(0..2)} }) || 9",
+                 "#{name} += 1 while (#{one} && #{name} < #{rand(-5..5)})", "#{name} += 1 until #{name} > #{rand(-5..5)} || !#{maybe_flag(loops, 1)}",
+                 "@mk#{at} ||= #{pick([atom(loops), rand(1..5).to_s])}; #{name} += @mk#{at}.clamp(-9, 9)", "@mk#{at} ||= #{atom(loops)}; @mk#{at} = nil if #{test}; #{name} = @mk#{at} || 3",
+                 "@mk#{at} ||= #{maybe_number(loops, 1)}; #{name} = @mk#{at} || 4", "#{name} += once { #{maybe_number(loops, 1)} } || 2", "@mf#{at} ||= #{test}; #{name} = @mf#{at} ? 1 : 2",
+                 "#{name} = case #{maybe_number(loops, 1)} when nil then 1 when ..3 then 2 else 3 end", "if #{maybe_number(loops, 1)} && #{test} then #{name} += 1 else #{name} -= 1 end"]))
       line("#{name} = #{name}.clamp(-1000, 1000)") unless loops.empty?
     end
 

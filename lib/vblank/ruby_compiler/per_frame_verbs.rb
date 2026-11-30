@@ -93,12 +93,29 @@ module VBlank
         @ruby_compiler_places_below = {}
         @ruby_compiler_calls = [].freeze
         @ruby_compiler_present = {}.compare_by_identity
+        @ruby_compiler_asking_open = false
       end
+
+      # Runs the block, the walk of code Ruby runs on some passes, recorded where every pass runs it: the
+      # right side of `&&` or `||` that only answers.
+      def asking_open
+        outside = @ruby_compiler_asking_open
+        @ruby_compiler_asking_open = true
+        yield
+      ensure
+        @ruby_compiler_asking_open = outside
+      end
+
+      # Is the walk in such code?
+      def asking_open? = @ruby_compiler_asking_open
 
       # What +walk+ noted as not nil, each as it was then (NilCalls#note_present). Kept here so that
       # what is taken back (#undo_to) takes back what it proved.
       def present_notes(walk) = @ruby_compiler_present.fetch(walk, [].freeze)
       def note_present(walk, taken) = @ruby_compiler_present[walk] = [*present_notes(walk), taken].freeze
+
+      # Takes back what was noted as not nil since +mark+ (#undo_mark), and nothing else.
+      def forget_present_since(mark) = @ruby_compiler_present = mark.present.dup
 
       # Runs the block, the walk of a method called at +place+ (an offset in its file).
       def in_call_at(place)

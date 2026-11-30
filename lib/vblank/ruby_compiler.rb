@@ -26,7 +26,8 @@ require_relative "ruby_compiler/object_room"      # The room of many slots a cla
 require_relative "ruby_compiler/room_search"      # What a room does when every slot is held
 require_relative "ruby_compiler/array_calls"      # What per-frame code asks of an Array
 require_relative "ruby_compiler/nil_calls"        # What per-frame code asks of a value that may be nil
-# Must load after branches, loops, methods, once, order, exits, making, array_calls and nil_calls: the walk includes them.
+require_relative "ruby_compiler/nil_operators"    # The operators that choose by nil and false: || && ||= &&= &.
+# Must load after branches, loops, methods, once, order, exits, making, array_calls, nil_calls and nil_operators: the walk includes them.
 require_relative "ruby_compiler/walk"             # Per-frame code compiled from its tree
 
 module VBlank
@@ -81,6 +82,7 @@ module VBlank
       def self.made(setup, settings, known, played_onces = {}.freeze, changing_sites = Set.new.freeze, room_classes = Set.new.freeze)
         block = new do
           extend(PerFrameVerbs)
+          block.note_builder(self)
           start_compiling(settings, known, played_onces, changing_sites, room_classes)
           keeping_array_settings { instance_exec(&setup) }
         end
@@ -88,6 +90,11 @@ module VBlank
       end
 
       attr_reader :setup, :settings, :known, :played_onces, :changing_sites, :room_classes
+
+      # The builder the game was last built on, or nil.
+      attr_reader :builder
+
+      def note_builder(builder) = @builder = builder
 
       def keep(setup, settings, known, played_onces, changing_sites, room_classes)
         @setup = setup
@@ -142,11 +149,23 @@ module VBlank
     def build_onces_known(block)
       yield
       nil
+    rescue Refused
+      # A build that does not know each played place yet reads one as setup left it, and may refuse what no
+      # build that knows does. The last one is the one whose refusal stands.
+      written = block.is_a?(GameBlock) && block.builder&.compiled_places&.written
+      raise if !written || written.subset?(block.known)
+
+      block.rebuilt_with(known: (block.known | written).freeze)
     rescue Once::MadeAsPlayed => e
       raise IR::InvariantError, "#{e.site.inspect} was made as the game plays already" if block.played_onces.include?(e.site)
 
       block.rebuilt_with(known: (block.known | e.builder.compiled_places.written).freeze,
                         played_onces: block.played_onces.merge(e.site => e.note).freeze)
+    rescue Once::SharedMakeOnce => e
+      known = (block.known | e.builder.compiled_places.written).freeze
+      raise IR::InvariantError, "the field is a test and a write already" if known == block.known
+
+      block.rebuilt_with(known: known)
     rescue Making::ChangedAfterMade => e
       raise IR::InvariantError, "#{e.sites.inspect} change after they are made already" if e.sites.all? { |site| block.changing_sites.include?(site) }
 

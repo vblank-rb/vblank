@@ -43,6 +43,12 @@ class CompiledMaker
   def best = @best ||= @steps + 100
 end
 
+# A part that keeps the first number it is given, and tells what it keeps now.
+class CompiledKeeper
+  def kept(number) = @kept ||= number
+  def now = @kept
+end
+
 # A lamp the game turns on and off, asked by a reader of another name than its field.
 class CompiledOnceLamp
   def initialize = @lit = false
@@ -487,26 +493,77 @@ class TestOnce < Minitest::Test
     end
   end
 
-  def test_a_make_once_made_as_the_game_plays_read_elsewhere_is_refused_for_now
-    refused("@first ||= level, read again", /`@first` read here/, on: :compiled) do
+  def test_a_make_once_made_as_the_game_plays_read_elsewhere
+    agrees("@first ||= level, read again", reads: %i[m], passes: 4, on: COMPILER) do
       level = 2
       m = 0
       game_loop do
         level += 1
         @first ||= level
-        m = @first
+        m += @first
       end
     end
   end
 
-  def test_a_once_that_reads_a_make_once_made_as_the_game_plays_is_refused_for_now
-    refused("@best ||= level * 10, then once { @best + 1 }", /`@best` read here/, on: :compiled) do
+  def test_a_once_that_reads_a_make_once_made_as_the_game_plays
+    agrees("@best ||= level * 10, then once { @best + 1 }", reads: %i[m], passes: 4, on: COMPILER) do
       level = 1
       m = 0
       game_loop do
         level += 1
         @best ||= level * 10
-        m = once { @best.nil? ? 1 : @best + 1 }
+        m += once { @best.nil? ? 1 : @best + 1 }
+      end
+    end
+  end
+
+  # Ruby has nil in a field until the pass its make-once is reached on, whatever the right side gives.
+  def test_a_field_is_nil_until_its_make_once_is_reached
+    agrees("if k > 3 then @aim ||= part end; m += @aim ? 1 : 2", reads: %i[m], passes: 8, on: COMPILER) do
+      part = CompiledCounter.new
+      keeper = CompiledKeeper.new
+      k = 0
+      m = 0
+      func(:aim_later) { @later ||= part }
+      game_loop do
+        k += 1
+        m = (m * 3) % 10_007
+        m += @number || 9
+        x = @state
+        m += 4 if x.nil?
+        if k > 3
+          @aim ||= part
+          @number ||= 5
+          @state ||= :idle
+        end
+        m += @aim ? 1 : 2
+        call :aim_later if k == 5
+        m += @later.nil? ? 10 : 20
+        y = @later
+        m += y == part ? 30 : 40
+        m += 5 if k > 4 && keeper.kept(4) == 4
+        m += keeper.now ? 6 : 7
+        @here ||= part
+        m += @here ? 100 : 200
+      end
+    end
+  end
+
+  def test_a_once_that_may_give_nil
+    agrees("n = once { k > 1 ? k : nil }", reads: %i[m], passes: 5, on: COMPILER) do
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        m = (m * 3) % 10_007
+        n = once { k > 1 ? k : nil }
+        m += n || 5
+        if k > 2
+          o = once { k.even? ? nil : k * 2 }
+          m += o ? o : 7
+          f = once { k > 3 ? nil : k == 3 }
+          m += f ? 1 : 2
+        end
       end
     end
   end

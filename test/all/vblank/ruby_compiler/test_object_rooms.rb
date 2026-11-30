@@ -715,14 +715,20 @@ class TestObjectRooms < Minitest::Test
     end
   end
 
-  def test_a_logical_write_of_a_field_that_may_be_false_is_refused
-    refused("lamp.lit ||= true", /`@lamp.lit \|\|= true` on true or false, which the game works out/, on: :compiled) do
+  def test_a_logical_write_of_a_field_that_may_be_false
+    agrees("lamp.lit ||= k > 3", reads: %i[m], passes: 8, on: COMPILER) do
       @lamp = RoomedSwitch.new(false)
       k = 0
+      m = 0
       game_loop do
         k += 1
-        @lamp.lit = !@lamp.lit
-        @lamp.lit ||= true
+        m = (m * 3) % 10_007
+        @lamp = RoomedSwitch.new(k == 5) if k.odd?
+        @lamp.lit = !@lamp.lit if k == 4
+        @lamp.lit ||= k > 5
+        m += @lamp.lit ? 1 : 2
+        @lamp.lit &&= k != 6
+        m += @lamp.lit ? 10 : 20
       end
     end
   end

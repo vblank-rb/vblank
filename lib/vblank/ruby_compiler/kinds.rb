@@ -410,6 +410,8 @@ module VBlank
         # A field is no variable of its own, so no changing word of a variable stands for a write.
         def handle = nil
 
+        def or_nil? = false
+
         def read = @room.read(@name, @owner.slot_number)
 
         def write(value, place)

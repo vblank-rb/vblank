@@ -83,7 +83,7 @@ module VBlank
       def answer_wanted?(node, method)
         return false if method.name == :initialize || assigning?(node, method)
 
-        !unused?(node) || ASKED_BY_WALK.include?(method.name) || node.name != method.name
+        !(node.is_a?(Prism::CallNode) && unused?(node)) || ASKED_BY_WALK.include?(method.name) || node.name != method.name
       end
 
       # Is +method+ the writer of the assignment at +node+ (`part.level = 3`, `part[0] += 1`)?
@@ -311,9 +311,11 @@ module VBlank
         object = slot_of_setup_object(object, node) if room_object?(object)
         return made_field(node, object, name) if object.is_a?(Kinds::Made)
 
-        @places.note_field_read(object, name, place(node))
+        @places.note_field_use(object, name, place(node))
         variable = @places.read_field(object, name, place(node))
-        variable ? variable.read : Places.field_start(object, name)
+        return variable.read if variable
+
+        Places.field_start(object, name).tap { |held| @places.note_unmade_read(object, name, held, place(node)) }
       end
 
       def write_field(node, object, name, given)
@@ -339,55 +341,21 @@ module VBlank
         variable = @self.is_a?(Kinds::Made) ? made_field_variable(@self, node.name) : @places.write_field(@self, node.name, place(node))
         if variable && %i[+ -].include?(operator) && variable.kind == :number && Kinds.of(given) == :number && now.equal?(variable.handle) && holds_value?(variable)
           operator == :+ ? variable.increase!(given) : variable.decrease!(given)
-          return variable.read
+          return note_written(variable).read
         end
 
         write_field(node, @self, node.name, apply(node, now, operator, [given], {}))
       end
 
-      # `@x &&= y`: Ruby's test of the field's truth, then a write where it is true.
-      def logical_write_instance_variable(node)
-        now = value_in_room(field(node, @self, node.name), node)
-        return now unless logical_write?(node, now, and_write: true)
-
-        write_field(node, @self, node.name, value(node.value))
-      end
-
-      # `point.x ||= y` and `point.x &&= y`: the receiver, the reader, Ruby's test of what it gives, and
-      # the right side and the writer where it decides.
-      def logical_write_by_call(node)
-        receiver = taken(value(node.receiver))
-        return nil if node.safe_navigation? && receiver.nil?
-
-        refuse_safe_write_or_nil!(node, receiver)
-        now = value_in_room(apply(node, settled(receiver, node), node.read_name, [], {}), node)
-        return now unless logical_write?(node, now, and_write: node.is_a?(Prism::CallAndWriteNode))
-
-        given = taken(value(node.value))
-        apply(node, settled(receiver, node), node.write_name, [settled(given, node)], {})
-      end
-
-      # +given+, or the object of its slot where it is one setup made whose class has a room.
-      def value_in_room(given, node) = room_object?(given) ? slot_of_setup_object(given, node) : given
-
-      def refuse_safe_write_or_nil!(node, receiver)
-        return unless node.safe_navigation? && receiver.is_a?(Order::Taken) && or_nil?(receiver.value)
-
-        refuse_not_built!(node, "`&.` on a value that may be nil")
-      end
-
       # `point.x += 1` and its relatives: the receiver, the reader, the right side, the operator,
       # then the writer, as Ruby runs them.
-      # `point&.x += 1` on nil is nil, and nothing on its right side is worked out.
       def change_by_call(node)
-        receiver = taken(value(node.receiver))
-        return nil if node.safe_navigation? && receiver.nil?
-
-        refuse_safe_write_or_nil!(node, receiver)
-        now = taken(apply(node, settled(receiver, node), node.read_name, [], {}))
-        given = value(node.value)
-        sum = apply(node, settled(now, node), node.binary_operator, [given], {})
-        apply(node, settled(receiver, node), node.write_name, [sum], {})
+        with_receiver(node) do |receiver|
+          now = taken(apply(node, settled(receiver, node), node.read_name, [], {}))
+          given = value(node.value)
+          sum = apply(node, settled(now, node), node.binary_operator, [given], {})
+          apply(node, settled(receiver, node), node.write_name, [sum], {})
+        end
       end
     end
   end

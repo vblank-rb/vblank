@@ -75,9 +75,9 @@ module VBlank
       # On a side of a branch, just opened, where +asked+ (#known_where) are not nil.
       def note_on_side(asked) = asked.each { |each| note_present(each.value) }
 
-      # After a branch that only the side where +asked+ are not nil goes on from: so are they here,
-      # unless something written since they were asked, in the branch too, may have changed them.
-      def note_after_branch(asked) = note_on_side(asked.reject { |each| written_since?(each) })
+      # The values noted as not nil since there were +count+ notes (PerFrameVerbs#present_notes), that still
+      # are here.
+      def present_since(count) = @builder.present_notes(self).drop(count).reject { |noted| written_since?(noted) }.map(&:value)
 
       # Does +variable+ hold a number now, so that adding to it where it is leaves it as Ruby would: may
       # it not be nil, or is it known not to be (the right side of `n += ...` may set it to nil)?

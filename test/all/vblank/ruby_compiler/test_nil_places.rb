@@ -1132,53 +1132,6 @@ class TestNilPlaces < Minitest::Test
         draw_number(n, 0, 0)
       end
     end
-    refused("n || 5 kept", /`\|\|`.*may be nil/, on: :compiled) do
-      n = nil
-      k = 0
-      m = 0
-      game_loop do
-        k += 1
-        n = k if k == 3
-        m = n || 5
-      end
-    end
-    refused("n && 5 kept", /`&&`/, on: :compiled) do
-      n = nil
-      k = 0
-      m = 0
-      game_loop do
-        k += 1
-        n = k if k == 3
-        m = n && 5
-      end
-    end
-    refused("n ||= 5", /`n \|\|= 5` on a value that may be nil/, on: :compiled) do
-      n = 3
-      k = 0
-      game_loop do
-        k += 1
-        n = nil if k == 3
-        n ||= 5
-      end
-    end
-    refused("@n ||= on a place given nil", /`@n \|\|= k` on/, on: :compiled) do
-      @n = nil
-      k = 0
-      game_loop do
-        k += 1
-        @n = nil if k == 3
-        @n ||= k
-      end
-    end
-    refused("foe&.x", /`&\.` on a value that may be nil/, on: :compiled) do
-      @foe = nil
-      k = 0
-      game_loop do
-        k += 1
-        @foe = NilFoe.new(k) if k == 2
-        k += 1 if @foe&.x == 3
-      end
-    end
     refused("a number, then a Symbol, then nil", /another kind/, on: :compiled) do
       n = nil
       k = 0
@@ -1188,7 +1141,7 @@ class TestNilPlaces < Minitest::Test
         n = :idle if k == 3
       end
     end
-    refused("nil in an Array", /then is given a NilClass/, on: :compiled) do
+    refused("nil in an Array", /`<<` given a value that may be nil/, on: :compiled) do
       xs = [1, 2]
       n = nil
       game_loop do
@@ -1214,15 +1167,6 @@ class TestNilPlaces < Minitest::Test
         @foe = NilFoe.new(k) if k == 2
         @guard.foe = @foe
         @guard = NilGuard.new(NilFoe.new(k)) if k == 3
-      end
-    end
-    refused("a once that may give nil", /A `once`.*may be nil/, on: :compiled) do
-      k = 0
-      m = 0
-      game_loop do
-        k += 1
-        n = once { k > 1 ? k : nil }
-        m += 1 if n
       end
     end
     refused("a Range to what may be nil", /Range/, on: :compiled) do

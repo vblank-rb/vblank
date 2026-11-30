@@ -1,0 +1,406 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # Ruby's operators that choose by whether a value is nil or false, mixed into Walk: `a || b` and
+    # `a && b` kept for what they give, `||=` and `&&=`, and `&.`. Each is a branch the game takes where
+    # it works the value out, so what Ruby skips does not run.
+    #
+    # ### What a chain is asked for
+    #
+    # `lit && n || 5` gives a number, though `lit && n` by itself gives false or a number, two kinds no
+    # place holds together. So each side of a chain is walked for what the rest of it reads (+asked+):
+    #
+    # * `:value`, what it gives;
+    # * `:where_true`, what it gives where that is true, and anything false where it is not: the left
+    #   of `||`;
+    # * `:where_false`, the same the other way round: the left of `&&`;
+    # * `:test`, whether it is true.
+    module NilOperators
+      # What the left side of `&&` or `||` is asked for, by the operator and what the whole is asked for.
+      LEFT_ASKED = Ractor.make_shareable(
+        {
+          Prism::OrNode => { value: :where_true, where_true: :where_true, where_false: :test },
+          Prism::AndNode => { value: :where_false, where_true: :test, where_false: :where_false }
+        }
+      )
+
+      # A side asked what it gives where it is false: the +test+ it is, and the one +value+ it gives then,
+      # nil or false.
+      FalseSide = Data.define(:test, :value)
+
+      # Where in its file an operator is, which the variable its answer is kept in is known by
+      # (PerFrameVerbs#variable_site): an expression starts where its own left side does.
+      Spot = Data.define(:location)
+
+      # What joining two sides gives where it wants a branch.
+      NOT_JOINED = Object.new.freeze
+
+      private
+
+      # --- a || b and a && b ---
+
+      # `a && b` or `a || b` at +node+, where nothing reads more of it than whether it holds.
+      def joined_in_test(node)
+        either = node.is_a?(Prism::OrNode)
+        left = test_of(node.left)
+        unless left.is_a?(DSL::Condition)
+          return (left ? true : false) == either ? left : test_of(node.right)
+        end
+
+        joined_test(node, left, node.right, either: either) do
+          right = test_of(node.right)
+          right.is_a?(DSL::Condition) ? right : (right ? true : false)
+        end
+      end
+
+      # `a && b` or `a || b` at +node+, for what is +asked+ of it (the module's comment).
+      def joined_value(node, asked = :value) = joined_chain(node, chain_sides(node, node.class), asked)
+
+      # The sides the chain at +node+ joins by +operator+ (a class of node), in order: `(a || b) || c` gives
+      # what `a || (b || c)` does.
+      def chain_sides(node, operator)
+        inner = written_in(node)
+        inner.is_a?(operator) ? [*chain_sides(inner.left, operator), *chain_sides(inner.right, operator)] : [node]
+      end
+
+      # +node+, or the one line it holds where it is that in parentheses.
+      def written_in(node)
+        return node unless node.is_a?(Prism::ParenthesesNode) && node.body.is_a?(Prism::StatementsNode) && node.body.body.one?
+
+        written_in(node.body.body.first)
+      end
+
+      # The chain at +node+ of +sides+, or the last of them, for what is +asked+ of it.
+      def joined_chain(node, sides, asked)
+        first, *rest = sides
+        return joined_side(first, asked) if rest.empty?
+
+        if node.is_a?(Prism::OrNode)
+          joined = joined_after_own_test(node, first, rest, asked)
+          return joined unless joined.equal?(NOT_JOINED)
+        end
+
+        left = joined_side(first, LEFT_ASKED.fetch(node.class).fetch(asked))
+        test = side_truth(left)
+        unless test.is_a?(DSL::Condition)
+          return (test ? true : false) == node.is_a?(Prism::OrNode) ? left : joined_chain(node, rest, asked)
+        end
+
+        joined = joined_without_branch(node, left, test, rest, asked)
+        joined.equal?(NOT_JOINED) ? joined_by_branch(node, spot_after(first), left, test, rest, asked) : joined
+      end
+
+      # The Spot of the operator after +side+, one side of a chain.
+      def spot_after(side) = Spot.new(location: side.location.copy(start_offset: side.location.end_offset, length: 0))
+
+      # The Spot of the `&.`, `||=` or `&&=` at +location+.
+      def spot_of(location) = Spot.new(location: location)
+
+      # One side of a chain, at +node+, for what is +asked+ of it.
+      def joined_side(node, asked)
+        return test_of(node) if asked == :test
+
+        inner = written_in(node)
+        [Prism::AndNode, Prism::OrNode].any? { |kind| inner.is_a?(kind) } ? joined_value(inner, asked) : value(node)
+      end
+
+      # The truth of +given+, a side of a chain.
+      def side_truth(given) = given.is_a?(FalseSide) ? given.test : truth(given)
+
+      # `&&` or `||` at +node+ as a test of +left+ and what is left of the chain, +rest+, where a test says
+      # all that is +asked+ of it and the rest does nothing but answer. NOT_JOINED where it wants a branch.
+      def joined_without_branch(node, left, test, rest, asked)
+        return NOT_JOINED if rest.any? { |each| acts?(each) } || (made?(@self) && @self.building?)
+
+        either = node.is_a?(Prism::OrNode)
+        asked_open(test, either: either) do
+          joined_tests_value(left, test, joined_chain(node, rest, asked), either, asked)
+        end
+      end
+
+      # Raised out of a chain's right side that wants a branch, inside another's being walked on every
+      # path (#asked_open), which then wants one too. An Exception outside StandardError, so nothing
+      # between rescues it by mistake.
+      class WantsBranch < Exception # rubocop:disable Lint/InheritException -- a signal of the compiler's own
+      end
+
+      # What the block gives, walked on every path knowing what +test+ being true (or false, for +either+)
+      # says: the right side of `&&` or `||`. NOT_JOINED, with everything it did taken back, where it
+      # records something, or has no answer there, or reads a list by what the left side says is not nil:
+      # where it is, that is the place of nothing.
+      def asked_open(test, either:)
+        mark = @builder.undo_mark
+        outside = @asked_open
+        @asked_open = true
+        begin
+          asked = known_where(test)
+          present = either ? asked.failed : asked.held
+          note_on_side(present)
+          given = @builder.asking_open { yield }
+          lists = present.any? && reads_list?(given.is_a?(FalseSide) ? given.test : given)
+          unless given.equal?(NOT_JOINED) || lists || @builder.recorded_since?(mark.statements)
+            @builder.forget_present_since(mark)
+            return given
+          end
+        rescue Stopped, Refused, WantsBranch
+          nil # walked again on the right side's own path, where more is known
+        ensure
+          @asked_open = outside
+        end
+        raise WantsBranch if outside
+
+        @builder.undo_to(mark)
+        NOT_JOINED
+      end
+
+      # +left+, whose truth is +test+, and +right+ joined as tests, or NOT_JOINED where a test does not say
+      # what the two give: true, or the one value both give where they are false.
+      def joined_tests_value(left, test, right, either, asked)
+        if asked == :where_false
+          when_false = either ? value_where_false(right) : value_where_false(left)
+          return NOT_JOINED if when_false.equal?(NOT_JOINED) || ![when_false, ALWAYS_TRUE].include?(value_where_false(right))
+        else
+          gives_test = either ? value_where_false(left) == false || (or_nil?(left) && left.kind == :flag) : asked == :where_true || value_where_false(left) == false
+          return NOT_JOINED unless gives_test && flag_kind?(right)
+        end
+
+        joined = either ? either_test(test, side_truth(right)) : both_tests(test, side_truth(right))
+        when_false.nil? && asked == :where_false && joined.is_a?(DSL::Condition) ? FalseSide.new(test: joined, value: nil) : joined
+      end
+
+      # What #value_where_false gives for a value that is never false.
+      ALWAYS_TRUE = Object.new.freeze
+
+      # The one value +given+, a side of a chain, has where it is false (nil or false), ALWAYS_TRUE where
+      # it never is, or NOT_JOINED where it may be either.
+      def value_where_false(given)
+        case given
+        when FalseSide then given.value
+        when Kinds::OrNil then given.kind == :flag ? NOT_JOINED : nil
+        when nil, false then given
+        else Kinds.of(given) == :flag && !given.equal?(true) ? false : ALWAYS_TRUE
+        end
+      end
+
+      # Is +given+ true or false, and never nil?
+      def flag_kind?(given) = !or_nil?(given) && Kinds.of(given) == :flag
+
+      # `&&` or `||` at +node+ as a branch on +test+, the truth of +left+, its answer kept; +rest+ is what
+      # is left of the chain, and +spot+ where it joins them.
+      def joined_by_branch(node, spot, left, test, rest, asked)
+        either = node.is_a?(Prism::OrNode)
+        kinds = []
+        played_branch(spot, test, rest, wanted: true) do |holds|
+          given =
+            if holds != either then right_kept(rest.first, joined_chain(node, rest, asked), asked)
+            elsif either then asked == :where_false ? true : kept_where_true(left)
+            elsif asked == :where_true then kinds.first == :flag ? false : nil
+            else kept_where_false(left)
+            end
+          note_joined_kind(node, kinds, given)
+          given
+        end
+      end
+
+      # +given+ goes into the place of the answer of the chain at +node+, which holds values of +kinds+.
+      def note_joined_kind(node, kinds, given)
+        kinds << joined_kind(given)
+        refuse_two_kinds!(node, kinds.compact.uniq) if kinds.compact.uniq.size > 1
+      end
+
+      # `a && b || c` and `a&.b || c`, where `b` is never nil or false: one branch on `a`, with no test of
+      # what `b` gives. +first+ is the left side at +node+ and +rest+ what is left of the chain. NOT_JOINED,
+      # with everything it did taken back, where that is not how +first+ is written, or `b` may be nil or
+      # false.
+      def joined_after_own_test(node, first, rest, asked)
+        inner = written_in(first)
+        safe = inner.is_a?(Prism::CallNode) && inner.safe_navigation? && inner.block.nil? && !inner.receiver.is_a?(Prism::SelfNode) &&
+               !Walk::REFLECTION.include?(inner.name)
+        return NOT_JOINED unless (safe || inner.is_a?(Prism::AndNode)) && %i[value where_true].include?(asked) && !acts?(inner)
+
+        mark = @builder.undo_mark
+        saved = @scopes.map(&:dup)
+        joined = catch(NOT_JOINED) do
+          given = safe ? value(inner.receiver) : test_of(inner.left)
+          throw NOT_JOINED, NOT_JOINED unless safe ? or_nil?(given) : given.is_a?(DSL::Condition)
+
+          kinds = []
+          played_branch(spot_after(first), safe ? present_test(given) : given, rest, wanted: true, answer_name: :chosen) do |holds|
+            answer =
+              if !holds then joined_chain(node, rest, asked)
+              elsif safe then call_on(inner, taken(taken_held(given)))
+              else joined_side(inner.right, :where_true)
+              end
+            throw NOT_JOINED, NOT_JOINED if holds && !value_where_false(answer).equal?(ALWAYS_TRUE)
+
+            note_joined_kind(node, kinds, answer)
+            answer
+          end
+        end
+        return joined unless joined.equal?(NOT_JOINED)
+
+        @builder.undo_to(mark)
+        @scopes.each_with_index { |scope, at| scope.replace(saved[at]) }
+        NOT_JOINED
+      end
+
+      # What +given+ is on the side of a branch where it is true.
+      def kept_where_true(given)
+        return true if Kinds.of(given) == :flag || (or_nil?(given) && given.kind == :flag)
+
+        or_nil?(given) ? taken_held(given) : given
+      end
+
+      # What +given+ is on the side of a branch where it is false.
+      def kept_where_false(given)
+        return given if or_nil?(given) && given.kind == :flag
+
+        value_where_false(given)
+      end
+
+      # +given+, the right side of the chain at +node+, as it goes into the place of its answer: true, false
+      # or nil where it is +asked+ what it gives where it is false, and nil for false where that is all one.
+      def right_kept(node, given, asked)
+        return nil if asked == :where_true && given.equal?(false)
+        return given unless asked == :where_false
+
+        known = value_where_false(given)
+        return given if known.equal?(NOT_JOINED) || flag_kind?(given) || given.nil?
+
+        if known.equal?(ALWAYS_TRUE)
+          unused_until_asked(given.is_a?(Kinds::State) ? given.handle : given)
+          return true
+        end
+        played_branch(spot_after(node), side_truth(given), [], wanted: true, answer_name: :false_side) { |holds| holds ? true : known }
+      end
+
+      # What kind of value +given+ is, for two that go into one place: nil for nil.
+      def joined_kind(given)
+        return nil if given.nil? || given.equal?(Loops::ENDS_BY_LEAVING)
+        return given.room ? given.room.kind : given.kind if or_nil?(given)
+
+        Kinds.of(given) || Kinds::Variable.class_written(given)
+      end
+
+      def refuse_two_kinds!(node, kinds)
+        words = kinds.map { |kind| Kinds::Variable::KIND_WORDS.fetch(kind) { Kinds::Variable.kind_words(kind) } }
+        refuse_not_built!(node, "`#{node.slice}` that gives #{words.first} on some passes and #{words.last} on others, kept for its value,")
+      end
+
+      # --- ||= and &&= ---
+
+      # `||=`, or `&&=` where +and_write+, at +node+ on a place that holds +now+: Ruby's test of it, and the
+      # block, which writes the place, where that decides. The place read by +place_read+ is what it gives,
+      # where reading it is all a read does; otherwise its answer is kept.
+      def logical_write(node, now, and_write:, place_read: nil)
+        now = narrowed(now)
+        test = truth(now)
+        unless test.is_a?(DSL::Condition)
+          unused_until_asked(now.is_a?(Kinds::State) ? now.handle : now)
+          return (test ? true : false) == and_write ? yield : now
+        end
+
+        wanted = !unused?(node)
+        answer = played_branch(spot_of(node.operator_loc), test, [node], wanted: wanted && place_read.nil?) do |holds|
+          next yield if holds == and_write
+
+          and_write ? kept_where_false(now) : kept_where_true(now)
+        end
+        return nil unless wanted
+
+        place_read ? narrowed(place_read.call) : answer
+      end
+
+      def and_write?(node)
+        [Prism::LocalVariableAndWriteNode, Prism::InstanceVariableAndWriteNode, Prism::CallAndWriteNode].any? { |kind| node.is_a?(kind) }
+      end
+
+      # `x ||= y` and `x &&= y`.
+      def logical_write_local(node)
+        now = set_nowhere_yet?(node) ? nil : local(node)
+        logical_write(node, now, and_write: and_write?(node), place_read: -> { local(node) }) do
+          write_local(node, node.name, node.depth, value(node.value))
+        end
+      end
+
+      # Is the local `||=` or `&&=` at +node+ writes one of the pass that no line before it set on any path?
+      # In a loop the game runs, a round before may have set it.
+      def set_nowhere_yet?(node)
+        pass_local?(node.depth) && pass_scope(node.depth)[node.name].nil? && @loops.none?(&:played)
+      end
+
+      # `@x ||= y`, where a make-once does not build it (Once#make_once), and `@x &&= y`.
+      def logical_write_instance_variable(node)
+        now = -> { value_in_room(field(node, @self, node.name), node) }
+        logical_write(node, now.call, and_write: and_write?(node), place_read: now) { write_instance_variable(node) }
+      end
+
+      # `point.x ||= y` and `point.x &&= y`: the receiver, once, the reader, Ruby's test of what it gives,
+      # and the right side and the writer where it decides.
+      def logical_write_by_call(node)
+        with_receiver(node) do |receiver|
+          now = value_in_room(apply(node, settled(receiver, node), node.read_name, [], {}), node)
+          logical_write(node, now, and_write: and_write?(node)) do
+            given = taken(value(node.value))
+            apply(node, settled(receiver, node), node.write_name, [settled(given, node)], {})
+          end
+        end
+      end
+
+      # +given+, or the object of its slot where it is one setup made whose class has a room.
+      def value_in_room(given, node) = room_object?(given) ? slot_of_setup_object(given, node) : given
+
+      # --- &. ---
+
+      # What the block gives, handed the receiver of the write at +node+, Taken. `point&.x += 1` on nil is
+      # nil, and nothing on its right side is worked out.
+      def with_receiver(node)
+        receiver = value(node.receiver)
+        return yield(taken(receiver)) unless node.safe_navigation?
+        return nil if receiver.nil?
+
+        @places.note_nil_question(receiver, place(node))
+        unless or_nil?(receiver)
+          @builder.refuse_nil_test!(receiver) if played?(receiver)
+          return yield(taken(receiver))
+        end
+        played_branch(spot_of(node.call_operator_loc), present_test(receiver), [node], wanted: !unused?(node)) { |holds| yield(taken(taken_held(receiver))) if holds }
+      end
+
+      # `receiver&.name(...)`: nil where the receiver is nil, with its arguments not worked out and its block
+      # not run, as Ruby skips them; the call otherwise. As a +test+, whether that is true.
+      def safe_call(node, test: false)
+        refuse_not_built!(node, "A block given to `#{node.name}`") if node.block && !node.block.is_a?(Prism::BlockNode)
+        receiver = value(node.receiver)
+        return nil if receiver.nil?
+
+        @places.note_nil_question(receiver, place(node))
+        unless or_nil?(receiver)
+          @builder.refuse_nil_test!(receiver) if played?(receiver)
+          answer = call_on(node, taken(receiver))
+          return test ? truth(answer) : answer
+        end
+
+        present = present_test(receiver)
+        call = -> { call_on(node, taken(taken_held(receiver))) }
+        if test && [node.arguments, node.block].compact.none? { |each| acts?(each) }
+          return test_where(node, present, false, slot_tested: !receiver.room.nil?) { |_in_branch| call.call }
+        end
+
+        answer = played_branch(spot_of(node.call_operator_loc), present, [node.arguments, node.block], wanted: !unused?(node)) do |holds|
+          call.call.tap { |given| discard_answer(node, given) } if holds
+        end
+        test ? truth(answer) : answer
+      end
+
+      # The call at +node+ made on +receiver+, Taken.
+      def call_on(node, receiver)
+        return iterate(node, receiver) if node.block
+
+        arguments, keywords = arguments(node)
+        apply(node, settled(receiver, node), node.name, arguments, keywords)
+      end
+    end
+  end
+end
