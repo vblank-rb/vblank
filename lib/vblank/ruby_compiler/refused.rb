@@ -20,6 +20,14 @@ module VBlank
             "To fix this, build the game with `plain_ruby: :rewritten` on `VBlank.game`.")
       end
 
+      # An object of the class +kind+, met at +place+, which answers `equal?` in its own way. The compiler tells objects
+      # apart by which object each is, and Ruby's own `==` and `!=` do too, whatever `equal?` says.
+      def self.own_identity!(kind, place)
+        raise at(place, "#{Kinds::Variable.kind_words(kind).sub(/\Aa/, 'A')}, which has its own `equal?`,",
+                 why: "The console tells two objects apart by which object each is, and a method of the game cannot change that.",
+                 fix: "To fix this, give the method another name, such as `same_as?`.")
+      end
+
       # A method that calls itself, or calls too deep. A walk that takes back what another refusal stopped, and walks it
       # another way, lets this one through: tried twice at every depth, it would never end.
       class TooDeep < Refused; end

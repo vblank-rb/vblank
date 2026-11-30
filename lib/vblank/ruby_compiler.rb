@@ -179,11 +179,13 @@ module VBlank
       block.rebuilt_with(known: block.known | written)
     rescue Once::MadeAsPlayed => e
       raise IR::InvariantError, "#{e.site.inspect} was made as the game plays already" if block.played_onces.include?(e.site)
+      again = without_finding(block, e.builder) and return again
 
       block.rebuilt_with(known: block.known | found_by(e.builder),
                         played_onces: block.played_onces.merge(e.site => e.note).freeze)
     rescue Making::ChangedAfterMade => e
       raise IR::InvariantError, "#{e.sites.inspect} change after they are made already" if e.sites.all? { |site| block.changing_sites.include?(site) }
+      again = without_finding(block, e.builder) and return again
 
       block.rebuilt_with(known: block.known | found_by(e.builder),
                         changing_sites: (block.changing_sites | e.sites).freeze)
@@ -191,6 +193,7 @@ module VBlank
       name = e.kind.name
       raise Refused, "An object of a class with no name, made as the game plays and kept past the pass, is not built yet." unless name
       raise IR::InvariantError, "#{name} has a room of many slots already" if block.room_classes.include?(name)
+      again = without_finding(block, e.builder) and return again
 
       known = block.known | found_by(e.builder)
       # A part of the class was kept by value in a place the build found to be a choice, where it is the part itself.
@@ -199,13 +202,26 @@ module VBlank
       block.rebuilt_with(known: known, room_classes: block.room_classes | [name])
     end
 
+    # The block to build the game with again where the build on +builder+ stopped for a finding after it took a place for
+    # another kind (Choices#note_stand_in), and found the place: the finding may not stand, and is left to the next build.
+    def without_finding(block, builder)
+      return nil unless builder.choices.stood_in?
+
+      found = found_by(builder, block.known)
+      found.subset?(block.known) ? nil : block.rebuilt_with(known: block.known | found)
+    end
+
     # What a build on +builder+, which knew +known+, found for the next. One that stopped part way for a finding of its
     # own names none.
     def found_by(builder, known = nil)
       builder.choices.decide!
-      found = builder.compiled_places.written
-      builder.choices.decide_rooms! if known && found.subset?(known)
-      found
+      found = builder.choices.found
+      return found unless known && found.subset?(known)
+      # All that is left to find is what the build left to the next.
+      return builder.compiled_places.written unless builder.compiled_places.written.subset?(known)
+
+      builder.choices.decide_rooms!
+      builder.choices.found
     end
 
     # Puts back the fields of the parts setup made that make-once `||=` lines set while +builder+

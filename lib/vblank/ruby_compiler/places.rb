@@ -64,6 +64,10 @@ module VBlank
       # The class named +kind_name+ lives in a room of many slots, since a place holds several parts of it.
       RoomClass = Data.define(:kind_name)
 
+      # The findings of a build that stand whatever it took a place for (Choices#found): those of choices, and which places
+      # the game writes.
+      STANDING_FACTS = [ChoicePlace, ChoiceMember, RoomClass, Key, FieldKey].freeze
+
       # The fields the objects of the class named +kind_name+ have, in the room an earlier build made
       # for them: each [name, its kind], the class of what it holds where that is an object. For a
       # place that starts nil and holds one, read before a line of this build makes any.

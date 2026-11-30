@@ -147,6 +147,7 @@ module VBlank
       # `kind.new(...)`: a Struct's or Data's members set from +arguments+ or +keywords+ as Ruby's own
       # `initialize` sets them, or a game class's `initialize` walked with the new object as `self`.
       def make_new(node, kind, arguments, keywords)
+        Refused.own_identity!(kind, place(node)) if Kinds.own_identity?(kind)
         refuse_made_items!(node, arguments, keywords)
         initializer = kind.instance_method(:initialize)
         fields =

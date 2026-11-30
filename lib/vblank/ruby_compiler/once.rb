@@ -252,7 +252,6 @@ module VBlank
         end
         refuse_not_built!(node, "`#{name} ||=` in a method of a frozen #{@self.class}") if @self.frozen?
 
-
         @places.note_once_field(@self, name, now) unless @self.equal?(@builder)
         Places.set_field(@self, name, made)
         @places.note_made(made, made_path(node))
@@ -281,17 +280,28 @@ module VBlank
         restore = put_locals(binding, reads)
         mark = @builder.statement_mark
         changed = []
+        raised = nil
         made =
           begin
             # The game's own code, read from its file, run as setup runs it: what `once` means.
             SetupWatch.new(@places, place(node), read).watching { @builder.keeping_array_settings { binding.eval(source, @found.file, line) } } # rubocop:disable Security/Eval -- setup code the game wrote
           rescue ReachesPlayed => e
             reason = e.reason
+          rescue NoMethodError, TypeError, ZeroDivisionError => e
+            # Ruby's own error, of a line of the game's. One that VBlank's code raises is a fault here.
+            raise if e.backtrace_locations&.first&.path.to_s.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
+
+            raised = e
           ensure
             changed = restore.filter_map(&:call)
           end
         reason ||= played_reason(changed, before, mark)
         made_as_played!(node, site, before, reason) if reason
+        if raised
+          @places.put_back(before)
+          # ...which stops the game on the pass the line runs, as Ruby would.
+          @builder.stop_here!("#{place(node)}: #{raised.message} (#{raised.class})")
+        end
         made
       end
 

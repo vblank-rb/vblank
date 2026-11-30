@@ -96,6 +96,7 @@ module VBlank
       # a value of the field's kind), set aside before the game starts. +pass+ is the game's pass
       # number (PerFrameVerbs#room_pass_number). +place+ is the line that needed it.
       def initialize(builder, kind, capacity, samples, pass, place)
+        Refused.own_identity!(kind, place) if Kinds.own_identity?(kind)
         @builder = builder
         @kind = kind
         @made_at = place

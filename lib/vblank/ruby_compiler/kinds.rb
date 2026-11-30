@@ -20,6 +20,9 @@ module VBlank
       # never a number: `==` with a number is false while building, and `when Symbol` matches it.
       State = Data.define(:handle)
 
+      # Does +kind+, a class of the game's own, answer `equal?` in its own way?
+      def self.own_identity?(kind) = !kind.instance_method(:equal?).owner.equal?(BasicObject) && !kind.name.to_s.start_with?("VBlank::")
+
       # A value the game works out as it plays: a number, a test or a state (DSL::Value,
       # DSL::Condition, State), one that may be nil (OrNil), or one of several objects (Choice).
       def self.played?(value) = [DSL::Value, DSL::Condition, State, OrNil, Choice].any? { |kind| value.is_a?(kind) }
@@ -277,6 +280,7 @@ module VBlank
         # variable itself where +start+ is a `var` handle. +within+ are the objects kept by value
         # that +start+ is in a field of, and +site+ what the place is known by (#initialize).
         def self.started(builder, name, start, place, within: [], site: nil)
+          Refused.own_identity!(start.class, place) if Kinds.own_identity?(start.class)
           return new(builder, start, Kinds.of(start)) if start.is_a?(DSL::Value) && start.handle?
           return ChoiceVariable.started(builder, name, start, place, site) if choice_started?(builder, start, site)
           return NilVariable.started(builder, name, site, place) if start.nil? && site
@@ -364,6 +368,7 @@ module VBlank
         # The place is read and written as one that holds one of several objects for what is left of this build, which is
         # built again: so the build meets what the game does with each, and finds all it can of it.
         private def stand_in!(value, place)
+          @builder.choices.note_stand_in
           @stand_in ||= ChoiceVariable.new(@builder, :stand_in, @site, counted: false)
           @stand_in.write(value, place)
           self

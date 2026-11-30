@@ -327,6 +327,21 @@ class TestMakeOnce < Minitest::Test
     end
   end
 
+  # What Ruby raises as the line runs stops the game there, on the pass that runs it, and only there.
+  def test_a_right_side_that_raises_stops_the_game_where_it_runs
+    stops("@p ||= @p.steps", /test_make_once\.rb:\d+: undefined method 'steps' for nil \(NoMethodError\)/, on: COMPILER) { k = 0; game_loop { k += 1; @p ||= @p.steps } }
+    stops("once { nil + 1 }", /undefined method '\+' for nil \(NoMethodError\)/, on: COMPILER) { k = 0; game_loop { k += 1; once { nil + 1 } } }
+    stops("@p ||= 3 / 0", /divided by 0 \(ZeroDivisionError\)/, on: COMPILER) { k = 0; game_loop { k += 1; @p ||= 3 / 0 } }
+    agrees("@p ||= @p.steps where it never runs", reads: %i[k m], passes: 4, on: COMPILER) do
+      k = m = 0
+      game_loop do
+        k += 1
+        @p ||= @p.steps if k > 90
+        m += k
+      end
+    end
+  end
+
   def test_a_part_no_place_holds_asked_anything_nil_answers_is_refused
     words = /`@f` is read here, and the line `@f \|\|= LazyField.new\(self\)` at test_make_once.rb:\d+ may not have run yet.*cannot hold a LazyField, because its `@game` holds the game.*write the same `@f \|\|= \.\.\.` here too/
     refused("a test", words, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; m += @f ? 1 : 2 } }

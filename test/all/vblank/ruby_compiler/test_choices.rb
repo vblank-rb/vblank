@@ -161,6 +161,19 @@ class ChoiceUnequal
   def equal?(_other) = false
 end
 
+class ChoiceLessEqual < ChoiceUnequal
+  def more = 1
+end
+
+class ChoiceAgrees
+  def initialize(n) = @n = n
+  attr_accessor :n
+
+  def ==(_other) = true
+  def eql?(_other) = true
+  def ===(_other) = true
+end
+
 class ChoiceThree
   def initialize(game)
     @game = game
@@ -830,9 +843,30 @@ class TestChoices < Minitest::Test
     assert_equal 2, built
   end
 
-  def test_a_class_with_its_own_equal_question
-    agrees("equal? of the game's own, which says no", reads: %i[log], passes: 6, on: COMPILER) do
-      @odd = ChoiceUnequal.new(1)
+  # Ruby's own == asks which object it is and never the game's equal?, and so must all the compiler asks for itself.
+  def test_a_class_with_its_own_equal_question_is_refused
+    words = /A ChoiceUnequal, which has its own `equal\?`.*give the method another name/m
+    refused("a == a", words, on: :compiled) { a = ChoiceUnequal.new(1); m = 0; game_loop { m += 2 if a == a; a.n += 1 } }
+    refused("one of two", words, on: :compiled) do
+      a = ChoiceUnequal.new(1)
+      menu = ChoiceMenu.new(self)
+      one = menu
+      k = m = 0
+      game_loop do
+        k += 1
+        one = k.odd? ? a : menu
+        m += 1 if one == menu
+      end
+    end
+    refused("made as the game plays", words, on: :compiled) { m = 0; game_loop { m += ChoiceUnequal.new(2).n } }
+    refused("a place's start", words, on: :compiled) { @a = ChoiceUnequal.new(1); m = 0; game_loop { @a = nil; m += 1 unless @a } }
+    refused("a class that inherits it", /A ChoiceLessEqual, which has its own `equal\?`/, on: :compiled) { a = ChoiceLessEqual.new(1); m = 0; game_loop { m += a.n } }
+  end
+
+  # A class whose `equal?` is Ruby's own, whatever else it answers its own way.
+  def test_a_class_with_every_other_comparison_of_its_own
+    agrees("own ==, eql? and ===", reads: %i[log], passes: 6, on: COMPILER) do
+      @odd = ChoiceAgrees.new(1)
       @menu = ChoiceMenu.new(self)
       @one = @odd
       k = log = 0
@@ -840,8 +874,9 @@ class TestChoices < Minitest::Test
         k += 1
         @odd.n += 1
         @one = k.even? ? @odd : @menu
-        log = (log * 2) + (@one.equal?(@odd) ? 1 : 2) + (@menu.equal?(@one) ? 4 : 8)
-        log += @one.is_a?(ChoiceUnequal) ? @one.n : @one.steps
+        log = (log * 2) + (@one.equal?(@odd) ? 1 : 2) + (@one == @menu ? 4 : 8) + (@one.eql?(@menu) ? 16 : 32)
+        log += @one.is_a?(ChoiceAgrees) ? @one.n : @one.steps
+        log %= 10_007
       end
     end
   end
