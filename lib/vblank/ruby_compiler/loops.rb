@@ -363,12 +363,16 @@ module VBlank
       # --- counted walks ---
 
       # A call given a block: a counted walk, or `loop`.
-      def iterate(node)
-        block = node.block
+      def call_with_block(node)
         return once(node) if once_call?(node)
-        return loop_forever(node, block) if node.name == :loop && node.receiver.nil? && core_method?(@self, :loop, Kernel)
+        return loop_forever(node, node.block) if node.name == :loop && node.receiver.nil? && core_method?(@self, :loop, Kernel)
 
-        receiver = node.receiver ? taken(value(node.receiver)) : @builder
+        iterate(node, node.receiver ? taken(value(node.receiver)) : @builder)
+      end
+
+      # The call at +node+, given a block, made on +receiver+, Taken.
+      def iterate(node, receiver)
+        block = node.block
         return once(node) if node.receiver && once_on_builder?(node, receiver)
         return verb_with_block(node, receiver, block) if block_verb?(receiver, node.name)
 

@@ -34,6 +34,7 @@ module VBlank
       include Making
       include ArrayCalls
       include NilCalls
+      include NilOperators
 
       # Calls with no receiver that per-frame code cannot make, each with why and the fix.
       READS_TEXT_AS_CODE = ["The game runs on the console, and the console has no Ruby to read text as code.",
@@ -99,6 +100,8 @@ module VBlank
         @exit = nil
         @unused_calls = {}.compare_by_identity
         @leaving_lines = 0
+        @negated = false
+        @asked_open = false
         @answer_wanted = true
       end
 
@@ -113,6 +116,11 @@ module VBlank
 
       private
 
+      # The kinds of node that make less of an answer nothing uses (#unused?).
+      ANSWERS_LEFT_UNUSED = [Prism::CallNode, Prism::ForNode, Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode,
+                             Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode,
+                             Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode].freeze
+
       # +node+ walked for what it does, its value unused.
       def statement(node)
         case node
@@ -124,7 +132,7 @@ module VBlank
         when Prism::ParenthesesNode then node.body && statement(node.body)
         when Prism::AndNode then joined_statement(node, either: false)
         when Prism::OrNode then joined_statement(node, either: true)
-        when Prism::CallNode, Prism::ForNode then discard_answer(node, unused_call(node))
+        when *ANSWERS_LEFT_UNUSED then discard_answer(node, unused_call(node))
         else discard_answer(node, value(node))
         end
         nil
@@ -137,7 +145,7 @@ module VBlank
         unused_until_asked(given.is_a?(Kinds::State) ? given.handle : given) if @answer_lines&.key?(node)
       end
 
-      # The call or `for` at +node+ walked, its answer unused (#unused?).
+      # +node+, one of ANSWERS_LEFT_UNUSED, walked, its answer unused (#unused?).
       def unused_call(node)
         @unused_calls[node] = true
         value(node)
@@ -145,7 +153,7 @@ module VBlank
         @unused_calls.delete(node)
       end
 
-      # Does nothing use the answer of the call at +node+?
+      # Does nothing use the answer of +node+?
       def unused?(node) = @unused_calls.key?(node)
 
       # What +node+ gives: a known value or a played handle. An object kept by value is held as
@@ -193,8 +201,7 @@ module VBlank
         when Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode then logical_write_local(node)
         when Prism::ConstantReadNode then constant(node.name, node)
         when Prism::ConstantPathNode then constant_path(node)
-        when Prism::AndNode then both(node)
-        when Prism::OrNode then either(node)
+        when Prism::AndNode, Prism::OrNode then joined_value(node)
         when Prism::CallNode then call(node)
         when Prism::IfNode then branch(node, node.predicate, node.statements, node.subsequent, wanted: true)
         when Prism::UnlessNode then branch(node, node.predicate, node.else_clause, node.statements, wanted: true)
@@ -372,7 +379,7 @@ module VBlank
         if variable && %i[+ -].include?(operator) && variable.kind == :number && Kinds.of(given) == :number &&
            now.equal?(variable.handle) && holds_value?(variable)
           operator == :+ ? variable.increase!(given) : variable.decrease!(given)
-          return variable.read
+          return note_written(variable).read
         end
 
         write_local(node, node.name, node.depth, apply(node, now, operator, [given], {}))
@@ -405,25 +412,6 @@ module VBlank
           apply(target, settled(receiver, target), target.name, [given], {})
         else refuse_not_built!(target, "`#{target.slice}` in a multiple assignment")
         end
-      end
-
-      # `x ||= y` and `x &&= y`: Ruby's test of the local's truth, then a write where it decides.
-      def logical_write_local(node)
-        now = local(node)
-        return now unless logical_write?(node, now, and_write: node.is_a?(Prism::LocalVariableAndWriteNode))
-
-        write_local(node, node.name, node.depth, value(node.value))
-      end
-
-      # Does `||=` at +node+, or an +and_write+ `&&=`, write, where the place holds +now+? A number, a
-      # state or an object the game works out is never nil or false. True or false, and a value that may
-      # be nil, is the game's test, which is not built yet.
-      def logical_write?(node, now, and_write:)
-        refuse_not_built!(node, "`#{node.slice}` on a value that may be nil") if or_nil?(now)
-        test = truth(now)
-        refuse_not_built!(node, "`#{node.slice}` on true or false, which the game works out,") if test.is_a?(DSL::Condition)
-        unused_until_asked(now.is_a?(Kinds::State) ? now.handle : now)
-        and_write ? test : !test
       end
 
       # The variable a local is, where it is one, or nil.
@@ -521,7 +509,7 @@ module VBlank
         return raise_as_stop(node) if node.name == :raise && node.receiver.nil? && !node.block && core_method?(@self, :raise, Kernel)
         refuse_call!(node) if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
         return safe_call(node) if node.safe_navigation?
-        return iterate(node) if node.block.is_a?(Prism::BlockNode)
+        return call_with_block(node) if node.block.is_a?(Prism::BlockNode)
         refuse_not_built!(node, "A block given to `#{node.name}`") if node.block
 
         return not_of(node) if node.name == :! && node.receiver
@@ -530,24 +518,11 @@ module VBlank
         apply(node, settled(receiver, node), node.name, arguments, keywords)
       end
 
-      # `receiver&.name(...)`: nil where the receiver is nil, with its arguments not worked out, as
-      # Ruby skips them; the call otherwise. Whether the receiver is nil is known while building: one
-      # that may be either is not built yet.
-      def safe_call(node)
-        refuse_not_built!(node, "`&.` given a block") if node.block
-        receiver = taken(value(node.receiver))
-        return nil if receiver.nil?
-
-        refuse_not_built!(node, "`&.` on a value that may be nil") if receiver.is_a?(Taken) && or_nil?(receiver.value)
-        @builder.refuse_nil_test!(receiver.value) if receiver.is_a?(Taken)
-        arguments, keywords = arguments(node)
-        apply(node, settled(receiver, node), node.name, arguments, keywords)
-      end
-
       # A call to +name+ on +receiver+ made at +node+: a verb or a handle's method, a pure core
       # method on known inputs, or a core operator with a played side. Nothing else runs while
       # building.
       def apply(node, receiver, name, arguments, keywords)
+        note_nil_questions(node, receiver, name, arguments)
         return or_nil_call(node, receiver, name, arguments, keywords) if or_nil?(receiver)
         if [*arguments, *keywords.values].any? { |given| or_nil?(given) }
           answer = or_nil_argument_call(node, receiver, name, arguments, keywords)
@@ -622,6 +597,13 @@ module VBlank
         return false unless [*arguments, *keywords.values].any? { |given| holds_array_room?(given) }
 
         !made?(receiver) && !(name == :new && game_class?(receiver))
+      end
+
+      # `name` asked of +receiver+ at +node+, where it has an answer for nil too.
+      def note_nil_questions(node, receiver, name, arguments)
+        return unless %i[nil? !].include?(name) || VALUE_COMPARES.include?(name)
+
+        [receiver, *arguments].each { |each| @places.note_nil_question(each, place(node)) }
       end
 
       # Refuses `name` on +receiver+ where it tests a value that Ruby may have as nil for nil.
@@ -817,19 +799,29 @@ module VBlank
       # `!x`: Ruby's truth turned round. A played number is a number, so true to Ruby, and its `!`
       # is false.
       def not_of(node, test: false)
-        outside = @or_nil_tested
-        given = test ? test_of(node.receiver) : value(node.receiver)
-        # `!` answers true or false, whatever it was asked of.
-        @or_nil_tested = outside
+        given = chain?(node.receiver) ? negated_test(node.receiver) : (test ? test_of(node.receiver) : value(node.receiver))
         return or_nil_call(node, given, :!, [], {}) if or_nil?(given)
         return apply(node, given, :!, [], {}) unless played?(given) || core_method?(given, :!, BasicObject)
 
         @builder.refuse_nil_test!(given)
+        @places.note_nil_question(given, place(node))
         case given
         when DSL::Condition then opposite(given)
         when DSL::Value then given.boolean? ? !Kinds::Variable.new(@builder, given, :flag).read : false
         else !given
         end
+      end
+
+      # Is +node+ `a && b` or `a || b`, in parentheses or not?
+      def chain?(node) = [Prism::AndNode, Prism::OrNode].any? { |kind| written_in(node).is_a?(kind) }
+
+      # The test the chain at +node+ is, which `!` is asked of.
+      def negated_test(node)
+        negated = @negated
+        @negated = true
+        test_of(node)
+      ensure
+        @negated = negated
       end
 
       # Does a call of +name+ on +receiver+ reach +owner+'s own method (Kernel's `raise`), rather

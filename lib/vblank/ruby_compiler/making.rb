@@ -501,7 +501,7 @@ module VBlank
 
         mark = @builder.undo_mark
         begin
-          answer = truth(yield(false))
+          answer = @builder.asking_open { truth(yield(false)) }
           unless @builder.recorded_since?(mark.statements) || (slot_tested && reads_list?(answer))
             return otherwise ? either_test(!test, answer) : both_tests(test, answer)
           end

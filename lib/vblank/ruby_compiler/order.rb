@@ -116,8 +116,17 @@ module VBlank
 
       # What an assignment gives: the place it wrote, read, where +given+ is played (Ruby's answer
       # is what the place holds now, and the written tree may read the place itself), and +given+
-      # where it is known.
-      def assigned(variable, given) = played?(given) ? variable.read : given
+      # where it is known. A place that may hold nil does not, from here, where +given+ is not nil.
+      def assigned(variable, given)
+        note_written(variable) unless given.nil? || or_nil?(given)
+        played?(given) ? narrowed(variable.read) : given
+      end
+
+      # +variable+ was given a value that is not nil.
+      def note_written(variable)
+        note_present(variable.read) if variable.or_nil?
+        variable
+      end
     end
   end
 end

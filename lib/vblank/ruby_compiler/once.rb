@@ -96,6 +96,18 @@ module VBlank
         def answer = @variable ? @variable.read : @known
       end
 
+      # `@x ||= ...` on a field +builder+ found other lines read or write, or whose right side may give nil
+      # or false (Places#share_make_once!): the build ends here and starts again with it a test of the field
+      # and a write. An Exception outside StandardError, as MadeAsPlayed is.
+      class SharedMakeOnce < Exception # rubocop:disable Lint/InheritException -- a signal of the compiler's own
+        attr_reader :builder
+
+        def initialize(builder)
+          @builder = builder
+          super("a make-once of a field other lines use")
+        end
+      end
+
       # The jumps a once made as the game plays refuses inside its block, outside a loop of its own.
       LEAVING = [Prism::ReturnNode, Prism::BreakNode, Prism::NextNode].freeze
 
@@ -146,34 +158,36 @@ module VBlank
 
       # `@x ||= ...` at +node+ where @x is not played: the right side runs once, as setup code, and
       # the instance variable keeps its answer. On a played @x, or where the answer is nil or false,
-      # which Ruby works out again on every pass, it is not built yet.
+      # which Ruby works out again on every pass, it is a test of @x and a write as the game plays
+      # (NilOperators#logical_write_instance_variable).
       def make_once(node)
         name = node.name
         return logical_write_of_made(node) if made?(@self) || room_object?(@self)
+        return logical_write_instance_variable(node) if @places.shared_make_once?(@self, name)
 
         site = Site.new(file: @found.file, offset: node.location.start_offset)
         return played_make_once(node) if @builder.once_played?(site)
-
-        if (variable = @places.read_field(@self, name, place(node)))
-          now = variable.read
-          # Never nil or false, so the right side never runs.
-          return now unless logical_write?(node, now, and_write: false)
-
-          refuse_not_built!(node, "`#{node.slice}` on an instance variable that the game gives nil")
-        end
+        return logical_write_instance_variable(node) if @places.read_field(@self, name, place(node))
 
         now = Places.field_start(@self, name)
-        return now if now
+        if now
+          @places.note_setup_make_once(@self, name, place(node), @builder.statement_mark) if @places.setup_make_once?(@self, name)
+          return now
+        end
+
+        # Setup code has no loop or pass to jump out of.
+        @places.share_make_once!(@self, name, place(node)) if leaving_jump(node.value)
 
         written = node.value
         source = "#{' ' * written.location.start_column}#{written.slice}"
         made = run_as_setup(node, source, written.location.start_line, site)
-        refuse_not_built!(node, "`#{name} ||=` whose right side gives #{made.inspect}") unless made
+        @places.share_make_once!(@self, name, place(node)) unless made
         refuse_not_built!(node, "`#{name} ||=` in a method of a frozen #{@self.class}") if @self.frozen?
 
         @places.note_once_field(@self, name, now) unless @self.equal?(@builder)
         Places.set_field(@self, name, made)
         @places.note_made(made, made_path(node))
+        @places.note_setup_make_once(@self, name, place(node), @builder.statement_mark)
         made
       end
 
@@ -326,26 +340,26 @@ module VBlank
         record.answer
       end
 
-      # `@x ||= ...` at +node+ in a method of an object made as the game plays, or of a room: what the
-      # field holds, which is never nil or false, so the right side never runs.
+      # `@x ||= ...` at +node+ in a method of an object made as the game plays, or of a room. One still
+      # being made may not have set the field, which is nil to Ruby.
       def logical_write_of_made(node)
         object = room_object?(@self) ? slot_of_setup_object(@self, node) : @self
-        unless object.fields.key?(node.name) && !object.building?
+        unless object.fields.key?(node.name) || object.building?
           refuse_not_built!(node, "`#{node.name} ||=` in a method of #{Kinds::Variable.kind_words(object.kind)} made as the game plays, which its `initialize` does not set,")
         end
 
-        now = made_field(node, object, node.name)
-        logical_write?(node, now, and_write: false) ? refuse_not_built!(node, "`#{node.slice}` on nil or false") : now
+        now = -> { made_field(node, object, node.name) }
+        logical_write(node, now.call, and_write: false, place_read: now) { write_made_field(node, object, node.name, value(node.value)) }
       end
 
       # `@x ||= ...` at +node+ made as the game plays: its right side walked as per-frame code on the
-      # first pass that reaches the line, and its answer kept as @x's. Nothing else may read @x,
-      # since Ruby reads nil there before that pass, which is not built yet.
+      # first pass that reaches the line, and its answer kept as @x's. An object it makes is one object
+      # (#placed_once_answer), with no room. That is Ruby's answer while this line alone sets @x and
+      # nothing else reads it, and the right side gives neither nil nor false, nor an object of a room, which
+      # a place must hold to keep, so any other is found
+      # (Places#share_make_once!) and is a test of @x and a write from the next build on.
       def played_make_once(node)
         name = node.name
-        if (read = @places.field_read_at(@self, name))
-          refuse_not_built!(node, "`#{name} ||=` made as the game plays, with `#{name}` read at #{read} too,")
-        end
         @places.note_make_once_field(@self, name, place(node))
 
         record = played_once_record(node, [:field, @self.__id__, name])
@@ -353,7 +367,7 @@ module VBlank
           next unless first
 
           given = value(node.value)
-          refuse_not_built!(node, "`#{name} ||=` whose right side gives #{answer_words(given)}") if falsy_answer?(given)
+          @places.share_make_once!(@self, name, place(node)) if falsy_answer?(given) || (made?(given) && given.in_room?)
           keep_once_answer(node, record, given)
           record.ran.write(true, place(node))
         end
@@ -361,9 +375,7 @@ module VBlank
       end
 
       # Can +given+ be nil or false, which `||=` works out again on the next pass?
-      def falsy_answer?(given) = given.nil? || false.equal?(given) || Kinds.of(given) == :flag
-
-      def answer_words(given) = Kinds.of(given) == :flag ? "true or false" : given.inspect
+      def falsy_answer?(given) = given.nil? || or_nil?(given) || false.equal?(given) || Kinds.of(given) == :flag
 
       # The once keyed by +key+ made as the game plays in this build (Played), its flag made the
       # first time the walk reaches it: a once in a method walked twice, or in a loop gone round
@@ -379,16 +391,15 @@ module VBlank
         if given.is_a?(Walk::PlayedArray) || given.is_a?(Walk::PlayedRange)
           refuse_not_built!(node, "A `once` made as the game plays whose answer is an #{Kinds::Variable.class_written(given)}")
         end
-        refuse_not_built!(node, "A `once` made as the game plays whose answer may be nil") if or_nil?(given)
         # A slot of a room is made again on every pass that meets its site, so the once keeps a
         # copy of its own: the one object it gives.
         given = placed_once_answer(node, given, record.known) if made?(given) && (given.value? || given.roomed?)
         # The once would be one more holder of the slot, kept for ever, which no count has yet.
-        if made?(given) && given.in_room?
+        if (made?(given) && given.in_room?) || (or_nil?(given) && given.room)
           refuse_not_built!(node, "A `once` made as the game plays that gives #{given.room.kind_words} the game keeps in a room,")
         end
 
-        if Kinds.of(given)
+        if Kinds.of(given) || (or_nil?(given) && given.room.nil?)
           refuse_answers_differ!(node) if record.answered
           return record.variable.write(given, place(node)) if record.variable
 

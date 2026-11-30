@@ -59,6 +59,10 @@ module VBlank
       # place that starts nil and holds one, read before a line of this build makes any.
       RoomFields = Data.define(:kind_name, :fields)
 
+      # A field of an object setup made whose `||=` is a test of it and a write as the game plays
+      # (#share_make_once!).
+      SharedMakeOnceKey = Data.define(:path, :name)
+
       # How many objects the search for a path looks at before it gives up.
       MOST_OBJECTS_SEARCHED = 20_000
 
@@ -73,7 +77,9 @@ module VBlank
         @made = []
         @paths = {}.compare_by_identity
         @once_fields = []
-        @field_reads = {}
+        @field_uses = {}
+        @setup_make_onces = {}
+        @unmade = {}.compare_by_identity
         @owned_fields = {}
         @reached = {}
         @value_starts = {}.compare_by_identity
@@ -137,27 +143,68 @@ module VBlank
         @once_fields.clear
       end
 
-      # A read of +object+'s field +name+ by per-frame code at +place+, which a make-once of it made
-      # as the game plays refuses (Once#played_make_once). Refused here where that make-once was
-      # walked first.
-      def note_field_read(object, name, place)
+      # A read or a write of +object+'s field +name+ by per-frame code at +place+, which no make-once of it
+      # made as the game plays knows of (Once#played_make_once).
+      def note_field_use(object, name, place)
         key = [object.__id__, name]
-        owner = @owned_fields[key]
-        raise Refused.not_built_yet(place, "`#{name}` read here and set by `#{name} ||=` at #{owner} as the game plays,") if owner
+        share_make_once!(object, name, place) if @owned_fields.key?(key) && !shared_make_once?(object, name)
 
-        @field_reads[key] ||= place
+        @field_uses[key] = true
       end
-
-      # Where per-frame code first read +object+'s field +name+ in this build, or nil.
-      def field_read_at(object, name) = @field_reads[[object.__id__, name]]
 
       # +object+'s field +name+ set by a make-once at +place+ made as the game plays. It is noted as
       # written, so the next build knows it played from the start: a once that can reach it is
       # made as the game plays, since Ruby reads nil there before the make-once runs and its
       # answer after, which only the game knows.
       def note_make_once_field(object, name, place)
-        @owned_fields[[object.__id__, name]] = place
+        key = [object.__id__, name]
+        share_make_once!(object, name, place) if @field_uses.key?(key) || ![nil, place.offset].include?(@owned_fields[key])
+
+        @owned_fields[key] = place.offset
         @written << field_key(object, name, place)
+      end
+
+      # A make-once of +object+'s field +name+ at +place+ ran as setup code, or gave what one did, where the
+      # build stands at +mark+: on this path the field is never nil from here. Ruby has nil there until
+      # then, so a line walked before it that uses the field is wrong about it.
+      def note_setup_make_once(object, name, place, mark)
+        key = [object.__id__, name]
+        share_make_once!(object, name, place) if @field_uses.key?(key) && !@setup_make_onces.key?(key)
+
+        marks = (@setup_make_onces[key] ||= [])
+        marks << mark unless @builder.asking_open?
+      end
+
+      # Did a make-once of +object+'s field +name+ run as setup code in this build?
+      def setup_make_once?(object, name) = @setup_make_onces.key?([object.__id__, name])
+
+      # +value+, read at +place+ from +object+'s field +name+, on a path no make-once of it is on: Ruby may
+      # have nil there. A number or a Symbol is a place from the next build on. A part setup made is taken
+      # as made, since only a game that has made it can ask anything of it, until a line asks whether it is
+      # nil (#note_nil_question).
+      def note_unmade_read(object, name, value, place)
+        marks = @setup_make_onces[[object.__id__, name]]
+        return if marks.nil? || marks.any? { |mark| @builder.recorded_after(mark) }
+
+        share_make_once!(object, name, place) if Kinds.of(value) || !Kinds::MadeVariable.keepable?(value)
+        @unmade[value] = [object, name]
+      end
+
+      # The line at +place+ asks whether +value+ is nil, which Ruby may have where a make-once gave it.
+      def note_nil_question(value, place)
+        object, name = @unmade[value]
+        share_make_once!(object, name, place) if name
+      end
+
+      # Is `||=` of +object+'s field +name+ a test of it and a write in this build?
+      def shared_make_once?(object, name) = !path_of(object).nil? && @known.include?(SharedMakeOnceKey.new(path: path_of(object), name: name))
+
+      # The build ends here, and starts again with each `||=` of +object+'s field +name+, met at +place+, a
+      # test of it and a write.
+      def share_make_once!(object, name, place)
+        key = field_key(object, name, place)
+        @written << key << SharedMakeOnceKey.new(path: key.path, name: key.name)
+        raise Once::SharedMakeOnce, @builder
       end
 
       # May the place at +site+ hold nil, as far as the build has seen?
@@ -239,6 +286,7 @@ module VBlank
       def write_field(object, name, place)
         refuse_kept_by_value!(object, place) if @value_starts.key?(object)
         key = field_key(object, name, place)
+        note_field_use(object, name, place)
         @written << key
         field_variable(key, object, name, place)
       end
