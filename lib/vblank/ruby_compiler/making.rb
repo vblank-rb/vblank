@@ -426,6 +426,7 @@ module VBlank
         owner = method_of(receiver, name)&.owner
         case name
         when :nil? then arguments.empty? && owner.equal?(Kernel)
+        when :! then arguments.empty? && owner.equal?(BasicObject)
         when :==, :eql? then arguments.size == 1 && RUBY_EQUALITY_OWNERS.include?(owner)
         when :=== then arguments.size == 1 && owner.equal?(Kernel)
         when :!= then arguments.size == 1 && owner.equal?(BasicObject)
@@ -437,7 +438,7 @@ module VBlank
       # The answer to +name+ asked of +object+, a part setup made (#setup_object_call?).
       def setup_object_call(node, object, name, arguments)
         case name
-        when :nil? then false
+        when :nil?, :! then false
         when :is_a?, :kind_of? then arguments.first === object # rubocop:disable Style/CaseEquality -- Ruby's own test of a class
         when :instance_of? then object.class.equal?(arguments.first)
         when :!= then !truth(apply(node, object, :==, arguments, {}))
@@ -512,7 +513,7 @@ module VBlank
           nil # it stops the game, where the test holds alone
         end
         @builder.undo_to(mark)
-        truth(played_branch(node, test, [], wanted: true) { |holds| holds ? truth(yield(true)) : otherwise })
+        truth(played_branch(node, test, [], wanted: true, answer_name: :test_answer) { |holds| holds ? truth(yield(true)) : otherwise })
       end
 
       # Does working +test+ out read an item of a list?

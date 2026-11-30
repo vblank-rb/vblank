@@ -34,8 +34,12 @@ module VBlank
       Slots = Data.define(:room, :first) do
         def kind = room.kind
         def object = nil
-        def object_at(handle) = Kinds::Made.in_room(room, first.zero? ? handle : handle - first)
+        def object_at(handle) = Kinds::Made.in_room(room, slot_at(handle))
         def one_number? = false
+
+        # The number of the slot that +handle+, one of the room's numbers, is of. An object named and asked nothing is
+        # no number thrown away.
+        def slot_at(handle) = first.zero? ? handle : (handle - first).tap(&:discard!)
       end
 
       # nil, beside others where a test asks of all a place may hold.
@@ -165,7 +169,7 @@ module VBlank
           test = among(handle, all, [each])
           test.open_branch if test.is_a?(DSL::Condition)
           begin
-            yield each.room, each.first.zero? ? handle : handle - each.first
+            yield each.room, each.slot_at(handle)
           ensure
             @builder.close_branch if test.is_a?(DSL::Condition)
           end
@@ -214,7 +218,7 @@ module VBlank
 
       def in_room_number(room, slot)
         first = slots(room).first
-        first.zero? ? slot : slot + first
+        first.zero? ? slot : (slot + first).tap { |number| number.discard! if number.is_a?(DSL::Value) }
       end
 
       # A run of +members+ in a row, as a test of the number +handle+ holds, at least one of them not in it.
