@@ -49,6 +49,7 @@ module VBlank
         def one_number? = true
       end
 
+
       NONE = None.new(first: Kinds::OrNil::NIL_SLOT)
 
       # What a place is given, as it is known from one build of the game to the next: a room's object or one kept by
@@ -67,6 +68,7 @@ module VBlank
         @unmade = []
         @found_choices = []
         @first_asked = {}
+        @found_before = nil
         @parts = {}.compare_by_identity
         @slots = {}.compare_by_identity
         @next = 0
@@ -81,6 +83,16 @@ module VBlank
       # The place at +site+ is a choice from the next build on, whatever it is found to hold: this build took it for
       # something else and left a write of it out, or took it as nil before it met what it is given.
       def note_choice_found(site) = @found_choices << site
+
+      # A place is read from here on as one that holds one of several objects, in a build that took it for something else
+      # (Kinds::Variable#stand_in!). What the build finds after, beside which places are written and what each is given, may
+      # be of lines that no build that knows the place walks so: it is left to the next to find (#found).
+      def note_stand_in = @found_before ||= @places.written.dup
+
+      # Of what this build found (Places#written), what the next is to know.
+      def found = @found_before ? @found_before | @places.written.select { |key| Places::STANDING_FACTS.any? { |kind| key.is_a?(kind) } } : @places.written
+
+      def stood_in? = !@found_before.nil?
 
       # The place at +site+ needs the objects of +kind+ in a room, unless it is found to be a choice: it keeps a copy of
       # a part whose fields the game changes by another name, or is given a part beside an object kept by value.

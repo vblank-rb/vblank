@@ -162,6 +162,7 @@ module VBlank
       # this walk's own (Order#taken_made), however it was given.
       def value(node)
         given = loop_node?(node) ? leaving_loop(node) { node_value(node) } : node_value(node)
+        Refused.own_identity!(given.class, place(node)) if Kinds.own_identity?(given.class)
         # An object setup made whose class lives in a room is its slot, by whatever name.
         given = slot_of_setup_object(given, node) if room_object?(given)
         given = changing_array_room(given, node) || given
