@@ -362,6 +362,67 @@ class TestChoicesInRooms < Minitest::Test
     end
   end
 
+  # Each room is full, so its last slot's number is next to the other room's first.
+  def test_nil_of_one_room_is_no_object_of_the_other
+    agrees("@any == @wall, each room full", reads: %i[log], passes: 30, on: COMPILER, rooms: { ChosenBat => 3, ChosenWall => 3 }) do
+      @bat = ChosenBat.new(1)
+      @bat2 = ChosenBat.new(2)
+      @bat3 = ChosenBat.new(3)
+      @wall = ChosenWall.new(4, 1)
+      @wall2 = ChosenWall.new(5, 1)
+      @wall3 = ChosenWall.new(6, 1)
+      @any = nil
+      @one = @bat
+      @two = @wall
+      k = log = 0
+      game_loop do
+        k += 1
+        @bat.hp = @bat2.hp = @bat3.hp = k
+        @wall.hp = @wall2.hp = @wall3.hp = k
+        @one = k % 2 == 0 ? nil : @bat3
+        @two = k % 3 == 0 ? nil : @wall3
+        @any = k % 5 < 2 ? @bat3 : @wall3
+        @any = @bat if k % 7 == 0
+        @any = @wall if k % 11 == 0
+        log *= 2
+        log += 1 if @any == @one
+        log += 2 if @two == @any
+        log += 4 if @any.equal?(@two)
+        log += 8 if @any != @one
+        @any = @one if k % 4 == 1
+        @any = @two if k % 4 == 3
+        log += 16 if @any.nil?
+        log += 32 if @any.is_a?(ChosenBat)
+        log += 64 if @any == @two
+        log += @any ? @any.hp : 5
+        log %= 100_003
+      end
+    end
+  end
+
+  def test_a_chain_of_places_that_start_nil_takes_few_builds
+    built = 0
+    game = proc do
+      built += 1
+      @a = nil
+      @b = nil
+      @c = nil
+      @d = nil
+      @e = nil
+      k = 0
+      game_loop do
+        k += 1
+        @a = k.even? ? ChosenBat.new(k) : ChosenWall.new(k, 1)
+        @b = @a
+        @c = @b
+        @d = @c
+        @e = @d
+      end
+    end
+    built_program(:compiled, rooms: { ChosenBat => 16, ChosenWall => 16 }, &game)
+    assert_operator built, :<=, 4
+  end
+
   def test_a_method_only_one_class_has
     stops("@foe.bat_only on a ChosenWall", /undefined method 'bat_only' for an instance of ChosenWall \(NoMethodError\)/, passes: 6, on: COMPILER) do
       @foe = ChosenBat.new(1)

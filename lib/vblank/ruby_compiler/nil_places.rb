@@ -154,6 +154,8 @@ module VBlank
           kind = kind_given(value, place)
           @builder.note_held_kind(@site, kind) unless kind == :choice
           @held = variable_of(kind)
+          # It held nil before, as code walked again will read it.
+          @held.become_or_nil!(place) if kind == :choice
         end
 
         # The kind of +value+, or the name of its class where it is an object.
