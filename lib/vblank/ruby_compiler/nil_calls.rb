@@ -379,8 +379,8 @@ module VBlank
         answer = choice_when_test(condition, subject, given)
         return answer unless answer.equal?(ArrayCalls::NOT_ANSWERED)
         return present_when_test(condition, subject, given) unless or_nil?(given)
-        return truth(subject.nil? ? nil_test(given) : compared_with_or_nil(condition, subject, :==, given)) unless given.room || or_nil?(subject)
-        return truth(two_or_nil_compare(condition, given, :==, subject)) unless given.room
+        return truth(subject.nil? ? nil_test(given) : compared_with_or_nil(condition, subject, :==, given)) unless given.object_kinds.any? || or_nil?(subject)
+        return truth(two_or_nil_compare(condition, given, :==, subject)) unless given.object_kinds.any?
 
         of_nil = or_nil?(subject) ? both_tests(nil_test(given), nil_test(subject)) : both_tests(nil_test(given), subject.nil?)
         either_test(of_nil, where_present(condition, given, false) { present_when_test(condition, subject, taken_held(given)) })

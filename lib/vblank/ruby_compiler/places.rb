@@ -351,18 +351,26 @@ module VBlank
 
       # The kind the place at +site+, which holds nil first, was found to be given, or nil.
       def held_kind(site, place)
-        kinds = [*@known, *@written].grep(HeldKind).select { |key| key.site == site }.map(&:kind).uniq
+        kinds = [*@known, *@written].grep(HeldKind).select { |key| key.site == site }.map { |key| held_kind_now(key.kind) }
+        kinds = kinds.uniq { |kind| kind.is_a?(Kinds::MadeKind) ? kind.kind_name : kind }
         raise Refused.not_built_yet(place, "A place that holds nil, then values of two kinds,") if kinds.size > 1
 
         kinds.first
       end
+
+      # +kind+, as a place was found to be given it: the class of an object kept by value then, whose objects are in a
+      # room in this build.
+      def held_kind_now(kind)
+        kind.is_a?(Kinds::MadeKind) && @builder.room_class?(kind.kind) ? kind.kind_name : kind
+      end
+      private :held_kind_now
 
       def note_held_kind(site, kind) = @written << HeldKind.new(site: site, kind: kind)
 
       # Does a place that holds nil first, or one of several objects, hold one of a class, as far as the build has seen?
       def nil_or_object?(known)
         found = [*known, *@written]
-        found.grep(HeldKind).any? { |key| key.kind.is_a?(String) } || found.any?(ChoicePlace)
+        found.grep(HeldKind).any? { |key| key.kind.is_a?(String) || key.kind.is_a?(Kinds::MadeKind) } || found.any?(ChoicePlace)
       end
 
       # Does the place at +site+ hold one of several objects, as far as the builds before found?
@@ -565,7 +573,7 @@ module VBlank
       # room of many slots (ObjectRoom), where the place holds the object itself. Where the place is found to be one
       # that holds one of several (Choices), it holds the part itself already, so that is decided when the build ends.
       def needs_no_copy!(object, place, site)
-        return @builder.choices.note_copied_part(site, object) if object.class.name && !@builder.room_class?(object.class)
+        return @builder.choices.note_room_wanted(site, object.class) if object.class.name && !@builder.room_class?(object.class)
 
         raise Refused.not_built_yet(place, "A change to the fields of #{Kinds::Variable.kind_words(object.class)} that setup made, " \
                                            "where a place the game changes keeps a copy of it,")
