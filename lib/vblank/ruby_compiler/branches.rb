@@ -322,17 +322,27 @@ module VBlank
       def scenes_picked?(node, subject)
         return false unless node.else_clause&.statements.nil? && subject.is_a?(Order::Taken) && node.conditions.all? { |clause| scene_clause?(clause) }
 
-        arms = node.conditions.map { |clause| [clause.conditions.map { |each| value(each) }, called_name(clause)] }
-        return false unless @builder.record_scene_dispatch(settled(subject, node), arms)
+        picked = settled(subject, node)
+        arms = node.conditions.map { |clause| [clause.conditions.map { |each| scene_number(each, picked) }, called_name(clause)] }
+        return false unless @builder.record_scene_dispatch(picked.is_a?(Kinds::State) ? picked.handle : picked, arms)
 
         arms.each { |_, name| @builder.note_routine_call(@routine, [name], live_locals?, place(node)) }
         true
       end
 
+      # The number that `when` +node+ is of a scene dispatch on +picked+: what it is written as, or a Symbol's where
+      # a Symbol picks. Anything else, nil, is none.
+      def scene_number(node, picked)
+        given = value(node)
+        return given unless picked.is_a?(Kinds::State) || given.is_a?(Symbol)
+
+        @builder.state_number(given, place(node)) if given.is_a?(Symbol) && picked.is_a?(Kinds::State)
+      end
+
       def scene_clause?(clause) = clause.conditions.all? { |each| number_written?(each) } && !called_name(clause).nil?
 
       def number_written?(node)
-        [Prism::IntegerNode, Prism::ConstantReadNode, Prism::ConstantPathNode].any? { |kind| node.is_a?(kind) }
+        [Prism::IntegerNode, Prism::SymbolNode, Prism::ConstantReadNode, Prism::ConstantPathNode].any? { |kind| node.is_a?(kind) }
       end
 
       # Is a line of a side of the `case` at +node+ a `call` of a scene?
@@ -351,8 +361,8 @@ module VBlank
       end
 
       def scene_case_message(node, fault)
-        "#{place(node)}: This `case` cannot run a scene, because #{fault}. A `case` that runs scenes picks by one whole number that the " \
-          "game changes. Each `when` is whole numbers, and each side is one `call` of a scene. To fix this, write the `case` that way, and " \
+        "#{place(node)}: This `case` cannot run a scene, because #{fault}. A `case` that runs scenes picks by one whole number or Symbol that the " \
+          "game changes. Each `when` is whole numbers or Symbols, and each side is one `call` of a scene. To fix this, write the `case` that way, and " \
           "put any other code before or after it."
       end
 
@@ -368,8 +378,8 @@ module VBlank
 
       def scene_clause_fault(clause)
         written = clause.conditions.map(&:slice).join(", ")
-        other = clause.conditions.find { |each| !number_written?(each) || !value(each).is_a?(Integer) }
-        return "`when #{written}` is not whole numbers" if other
+        other = clause.conditions.find { |each| !number_written?(each) || ![Integer, Symbol].any? { |kind| value(each).is_a?(kind) } }
+        return "`when #{written}` is not whole numbers or Symbols" if other
 
         name = called_name(clause)
         return "the `when #{written}` side is not one `call` and nothing else" unless name
@@ -381,7 +391,7 @@ module VBlank
         given = subject.is_a?(Order::Taken) ? subject.value : subject
         kind = Kinds.of(given)
         return "the number it picks by can be nil" if or_nil?(given)
-        return "it picks by #{Kinds::Variable::KIND_WORDS.fetch(kind) { Kinds::Variable.class_words(given) }}" unless kind == :number
+        return "it picks by #{Kinds::Variable::KIND_WORDS.fetch(kind) { Kinds::Variable.class_words(given) }}" unless %i[number state].include?(kind)
         return "the number it picks by never changes" unless played?(given)
 
         "the number it picks by is worked out, and not one that the game keeps"

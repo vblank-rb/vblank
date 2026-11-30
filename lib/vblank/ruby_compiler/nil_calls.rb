@@ -247,11 +247,16 @@ module VBlank
       def stops_given_nil?(receiver, name, arguments, keywords)
         return false if played?(receiver) || !Calls.verb?(receiver, name)
 
-        [*arguments, *keywords.values].all? { |given| !or_nil?(given) || %i[number fraction].include?(given.kind) }
+        kinds = name == :call ? %i[number fraction state] : %i[number fraction]
+        [*arguments, *keywords.values].all? { |given| !or_nil?(given) || kinds.include?(given.kind) }
       end
 
       # +given+, handed to the verb +name+ at +node+, as the plain number: the game stops where it is nil.
-      def given_or_stop(node, given, name) = or_stop(given, "#{place(node)}: `#{name}` is given nil, and it needs a number.")
+      def given_or_stop(node, given, name)
+        return given unless or_nil?(given)
+
+        or_stop(given, "#{place(node)}: `#{name}` is given nil, and it needs a #{given.kind == :state ? 'name' : 'number'}.")
+      end
 
       # Is +name+ on +receiver+ a method of the game's own, one of its fields, or a `new` of its class?
       def takes_nil?(receiver, name)
