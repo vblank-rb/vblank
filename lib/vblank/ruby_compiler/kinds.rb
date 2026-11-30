@@ -149,7 +149,7 @@ module VBlank
           @index = index
           @placed = true
           @building = false
-          @fields = room.field_kinds.to_h { |name, kind| [name, RoomField.new(room, name, kind, self)] }
+          @fields = room.field_kinds.keys.to_h { |name| [name, RoomField.new(room, name, self)] }
         end
 
         # The same object, its slot's number held as +index+ (a value Order took): what another
@@ -402,19 +402,18 @@ module VBlank
       # A field of an object in a room of many slots (Made#in_room?): the room's list for the field,
       # at the number of the object's slot. Read and written as a variable is.
       class RoomField
-        attr_reader :kind
-
-        def initialize(room, name, kind, owner)
+        def initialize(room, name, owner)
           @room = room
           @name = name
-          @kind = kind
           @owner = owner
         end
+
+        def kind = @room.field_kinds.fetch(@name)
 
         # A field is no variable of its own, so no changing word of a variable stands for a write.
         def handle = nil
 
-        def or_nil? = false
+        def or_nil? = @room.or_nil?(@name)
 
         def read = @room.read(@name, @owner.slot_number)
 
@@ -483,20 +482,8 @@ module VBlank
         # The room's counts as +slot+, +value+'s, takes the place of what the place holds: the new one
         # is held first, since they may be one object. nil is no slot, so it counts for none.
         private def count_write(value, slot)
-          where_a_slot(slot, value.is_a?(OrNil)) { @room.hold!(slot) } unless value.nil?
-          where_a_slot(@handle, or_nil?) { @room.let_go!(@handle) }
-        end
-
-        # Runs the block where +slot+ is a slot: on every path, unless it +may_be_nil+.
-        private def where_a_slot(slot, may_be_nil)
-          return yield unless may_be_nil
-
-          (slot >= 0).open_branch
-          begin
-            yield
-          ensure
-            @builder.close_branch
-          end
+          @room.branch_if_slot(slot, value.is_a?(OrNil)) { @room.hold!(slot) } unless value.nil?
+          @room.branch_if_slot(@handle, or_nil?) { @room.let_go!(@handle) }
         end
 
         def increase!(_amount) = raise(IR::InvariantError, "an object has no number to increase")

@@ -35,7 +35,13 @@ module VBlank
         @builder.present_notes(self).any? { |noted| same_place?(noted.value, given) && !written_since?(noted) }
       end
 
-      def same_place?(one, other) = one.handle.handle? && other.handle.handle? && one.handle.name == other.handle.name
+      # Are +one+ and +other+ reads of one place: one variable, or a field of the object in one slot of a
+      # room, read by the same working-out?
+      def same_place?(one, other)
+        return one.handle.name == other.handle.name if one.handle.handle? && other.handle.handle?
+
+        !one.handle.handle? && !other.handle.handle? && one.handle.node.same_shape?(other.handle.node)
+      end
 
       # +given+ (an OrNil) is not nil on the paths that go on from here.
       def note_present(given) = @builder.note_present(self, taken(given))
@@ -171,6 +177,8 @@ module VBlank
           return name == :!= ? one.handle != other.handle : one.handle == other.handle
         end
 
+        return own_compare_of_two(node, one, name, other) if own_compare?(one)
+
         both_nil = both_tests(nil_test(one), nil_test(other))
         same = where_present(node, one, false) do
           where_present(node, other, false) { apply(node, taken_held(one), name == :!= ? :== : name, [taken_held(other)], {}) }
@@ -179,6 +187,13 @@ module VBlank
         return equal unless name == :!=
 
         equal.is_a?(DSL::Condition) ? opposite(equal) : !equal
+      end
+
+      # +name+ of +one+ and +other+, both of which may be nil, where the objects compare in their own way:
+      # Ruby asks nil where +one+ is nil, and the object's own method otherwise, given nil or not.
+      def own_compare_of_two(node, one, name, other)
+        of_nil = both_tests(nil_test(one), name == :!= ? present_test(other) : nil_test(other))
+        either_test(of_nil, where_present(node, one, false) { apply(node, taken_held(one), name, [other], {}) })
       end
 
       # The operators on numbers that Ruby raises TypeError for, given nil, and those it raises

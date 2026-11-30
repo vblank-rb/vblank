@@ -299,9 +299,12 @@ module VBlank
           test = test_of(node.predicate)
           answer.in_test = false
           statements = @builder.take_statements_since(mark)
+          known = known_by(test)
           played_stop(test, stops_when).open_repeat(MOST_PASSES, test_statements: statements)
           begin
             begin
+              # Asked on every round, so what it says holds at the top of each.
+              note_on_side((stops_when ? known.failed : known.held).reject { |asked| written_since?(asked) })
               node.statements && statement(node.statements)
             rescue Stopped
               nil

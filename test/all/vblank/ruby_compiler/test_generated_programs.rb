@@ -73,6 +73,36 @@ class GeneratedCell
   def beyond = @other.other
 end
 
+# A link of a list whose end is nil, with a field of each kind that nothing sets at first.
+class GeneratedLink
+  def initialize(n, after)
+    @n = n
+    @after = after
+    @worth = nil
+    @lit = nil
+    @mood = nil
+    @power = nil
+    @friend = nil
+  end
+
+  attr_accessor :n, :after, :worth, :lit, :mood, :power, :friend
+
+  def add(amount) = @n = (@n + amount).clamp(-1000, 1000)
+  def grow(amount) = @worth = ((@worth || amount) + amount).clamp(-500, 500)
+  def grown = @worth ||= 3
+  def cut = @after = nil
+  def last = @after ? @after.after || @after : self
+  def skip! = @after &&= @after.after
+  def meet(other) = other && @friend = other
+  def friendly? = @friend&.lit
+
+  def take
+    taken = @after
+    @after = taken.after if taken
+    taken
+  end
+end
+
 # A Struct that holds a cell in a member.
 GeneratedBox = Struct.new(:cell, :n)
 
@@ -229,7 +259,8 @@ end
 # `==` and `case`, used where it was tested and written there, handed to a method and given by one,
 # and read from locals of the pass that only some paths set. `||`, `&&`, `||=`, `&&=` and `&.` are asked of
 # each, for their value and as tests, chained and joined with flags, numbers and calls, their right sides
-# writing, changing and jumping, on locals, instance variables, attributes and a part's own writer. A few
+# writing, changing and jumping, on locals, instance variables, attributes and a part's own writer. Links hold
+# others, or nil, in their fields, beside a number, a flag, a Symbol and a fraction that each may be nil. A few
 # fields are set by several make-onces each, on some paths, in routines and from one another.
 #
 # The programs are drawn from a seed, printed first and carried in every failure's message (the
@@ -247,11 +278,11 @@ class TestGeneratedPrograms < Minitest::Test
   PASSES = 4
 
   # The names each program's Ruby and game answers are compared by.
-  READS = %i[a b c t ln fl sn px py mn fn vx vy sw kn cn nv].freeze
+  READS = %i[a b c t ln fl sn px py mn fn vx vy sw kn cn nv ll].freeze
 
   # The rooms of the classes the programs keep and make in loops: a loop goes round up to eight
   # times, and a line may make one on every round.
-  ROOMS = { GeneratedKept => 64, GeneratedTally => 64, GeneratedCell => 64, GeneratedBox => 64, GeneratedNear => 64 }.freeze
+  ROOMS = { GeneratedKept => 64, GeneratedTally => 64, GeneratedCell => 64, GeneratedLink => 250, GeneratedBox => 64, GeneratedNear => 64 }.freeze
 
   def test_generated_programs_answer_as_ruby_does
     seed = Integer(ENV.fetch("GENERATED_SEED", Random.new_seed % 1_000_000))
@@ -298,13 +329,13 @@ class TestGeneratedPrograms < Minitest::Test
   private def empty_binding = binding
 
   # The parts the generated programs use, beside the cases' own.
-  private def answer_parts = [*super, "GeneratedPoint", "GeneratedMover", "GeneratedHolder", "GeneratedVec", "GeneratedSpan", "GeneratedNear", "GeneratedWrap", "GeneratedTally", "GeneratedKept", "GeneratedCell", "GeneratedBox", "GeneratedField"]
+  private def answer_parts = [*super, "GeneratedPoint", "GeneratedMover", "GeneratedHolder", "GeneratedVec", "GeneratedSpan", "GeneratedNear", "GeneratedWrap", "GeneratedTally", "GeneratedKept", "GeneratedCell", "GeneratedLink", "GeneratedBox", "GeneratedField"]
 
   # Writes one program as Ruby source: `proc do ... end` holding setup and a `game_loop`.
   class ProgramMaker
     WHOLE = %w[a b c t].freeze
     POINTS = %w[pt pt2].freeze
-    CONTROL_KINDS = %i[chosen make_once if_present if unless case_state case_number times while loop pass_next jump array_loop].freeze
+    CONTROL_KINDS = %i[chosen links if_link make_once if_present if unless case_state case_number times while loop pass_next jump array_loop].freeze
     STATES = %i[idle run jump].freeze
     MOST_DEPTH = 3
 
@@ -370,6 +401,9 @@ class TestGeneratedPrograms < Minitest::Test
       line("@cell.other = @cell")
       line("cell = GeneratedCell.new(#{rand(-3..3)}, @cell)")
       line("box = GeneratedBox.new(#{pick(%w[cell @cell])}, 1)")
+      line("@lk = #{pick(['nil', 'GeneratedLink.new(1, nil)'])}")
+      line("lk = GeneratedLink.new(2, @lk)")
+      line("ll = 0")
       line("nn = #{pick(['nil', rand(-3..3).to_s])}")
       line("nm = nil")
       line("ns = #{pick(%w[nil :idle :run])}")
@@ -490,7 +524,21 @@ class TestGeneratedPrograms < Minitest::Test
       line("nv = (nv + (@w0 || 21) + (@w1 || 22) * 3 + (mover.lazy_now || 23) + (@g0 ? @g0.n : 24) + (@g1.nil? ? 25 : @g1.n)) % 100_003") if @reads_lazy
       line("@nk = @nk&.clamp(-1000, 1000)")
       line("mover.lim &&= mover.lim.clamp(-1000, 1000)")
+      links_read
       line("cn = @cell.n + (cell.n * 3) + (@cell.other.n * 5) + (cell.beyond.n * 7) + (box.cell.n * 11) + (box.cell.equal?(cell) ? 100_000 : 0)")
+    end
+
+    # Every link the two names reach, as far as six, read into a number.
+    def links_read
+      line("wl = lk")
+      line("wn = 0")
+      line("while wl && wn < 6")
+      line("  ll = ((ll * 3) + wl.n + ((wl.worth || 50) * 5) + (wl.lit ? 1 : (wl.lit.nil? ? 2 : 3)) + (wl.friend.nil? ? 4 : wl.friend.n)) % 100_003")
+      line("  ll = (ll + (case wl.mood when nil then 5 when :idle then 7 else 8 end) + ((wl.power || 0.5) > 1.0 ? 11 : 13)) % 100_003")
+      line("  wl = wl.after")
+      line("  wn += 1")
+      line("end")
+      line("ll = (ll + (@lk ? @lk.n * 17 : 19) + (@lk&.after.equal?(lk) ? 23 : 29) + (@lk == lk ? 31 : 37) + (@lk&.last&.n || 41)) % 100_003")
     end
 
     # A statement, +depth+ deep in tests and loops; +loops+ are the loops open around it, each
@@ -505,6 +553,7 @@ class TestGeneratedPrograms < Minitest::Test
       kinds += %i[changing changing] if loops.empty?
       kinds += %i[kept kept tally] if loops.size <= 1
       kinds += %i[cells cells] if loops.size <= 1
+      kinds += %i[links links links if_link] if loops.size <= 1
       kinds += %i[nils nils nils chosen chosen chosen]
       kinds += %i[make_once make_once]
       kinds += %i[if_present] if depth < MOST_DEPTH
@@ -538,6 +587,8 @@ class TestGeneratedPrograms < Minitest::Test
       when :make_once then line(make_once_line(loops))
       when :if_present then if_present(depth, loops)
       when :cells then cells(loops)
+      when :links then links(loops)
+      when :if_link then if_link(depth, loops)
       when :field then field(loops)
       when :if then if_statement(depth, loops, "if")
       when :unless then if_statement(depth, loops, "unless")
@@ -655,6 +706,54 @@ class TestGeneratedPrograms < Minitest::Test
                   "lc#{at} = GeneratedCell.new(#{atom(loops)}, #{one}); lc#{at}.other = lc#{at} if #{condition(1, loops)}; #{place} = lc#{at}; #{name} = lc#{at}.other.n"]
       end
       line(pick(lines))
+    end
+
+    # A link, or nil.
+    def maybe_link = pick(%w[@lk lk.after @lk&.after lk.friend lk.take lk.last.after])
+
+    # A list whose end is nil: links made, held, cut, taken out, walked, and their fields given nil and values.
+    def links(loops)
+      at = (@links_line = (@links_line || 0) + 1)
+      name = pick(WHOLE)
+      one = maybe_link
+      two = maybe_link
+      place = pick(%w[@lk lk.after lk.friend lk.after lk.last.after])
+      sure = pick(%w[lk lk lk.last])
+      test = condition(1, loops)
+      field = pick(["worth = #{pick(['nil', rand(-5..5).to_s, small_whole(loops)])}", "lit = #{pick(['nil', 'true', 'flag', test])}", "mood = #{pick(%w[nil :idle :run st ns])}",
+                    "power = #{pick(%w[nil f 2.5])}", "friend = #{pick([one, 'lk', 'nil'])}", "worth = nn", "lit = nf"])
+      line(pick(["#{place} = #{one}", "#{place} = nil", "#{place} = nil if #{test}", "#{place} = #{one} if #{test}", "#{place} = (#{test} ? nil : #{one})",
+                 "#{place} ||= #{one}", "#{place} &&= #{one}", "lk = #{one} || lk", "qt#{at} = #{one}; lk = qt#{at} if qt#{at}", "@lk = lk", "@lk = lk if #{test}", "@lk, lk.after = lk.after, @lk",
+                 "#{place} = GeneratedLink.new(#{atom(loops)}, #{one})", "#{place} = GeneratedLink.new(#{atom(loops)}, GeneratedLink.new(#{rand(0..9)}, nil))",
+                 "lk = GeneratedLink.new(#{rand(0..9)}, #{pick(['lk', one, 'nil'])})", "#{place} ||= GeneratedLink.new(#{rand(0..9)}, nil)", "lk.after = lk.after&.after",
+                 "#{sure}.#{field}", "#{sure}.#{field}", "#{one}&.#{field}", "#{sure}.#{field} if #{test}", "#{sure}.worth ||= #{small_whole(loops)}; #{sure}.worth = #{sure}.worth.clamp(-500, 500)",
+                 "lk.worth &&= (lk.worth + 1).clamp(-500, 500)", "lk.lit ||= #{test}", "lk.mood ||= #{pick(%w[:idle st])}", "st = lk.mood || st", "flag = lk.lit || false", "nf = lk.lit",
+                 "ns = lk.mood", "nn = lk.worth", "nm = #{one}&.worth", "f = lk.power || f", "#{name} = lk.worth || 4", "#{name} = #{one}&.n || 5", "#{name} = #{one}.nil? ? 6 : 7",
+                 "#{name} = #{one}&.after&.worth || 8", "#{name} = lk.worth == #{pick(%w[nil nn 3])} ? 1 : 2", "#{name} = #{one} == #{two} ? 1 : 2", "#{name} = #{one}.equal?(lk) ? 3 : 4",
+                 "#{name} = case lk.mood when nil then 1 when :idle, st then 2 else 3 end", "#{name} = case lk.worth when nil then 1 when 0..4 then 2 else 3 end",
+                 "#{name} = lk.friendly? ? 1 : (lk.friendly?.nil? ? 2 : 3)", "lk.meet(#{one})", "#{name} = lk.grow(#{rand(1..4)})", "#{name} = lk.grown", "lk.cut if #{test}", "lk.skip!",
+                 "lk.after.add(#{rand(1..4)}) if lk.after", "#{name} = lk.after.worth if lk.after && lk.after.worth", "#{name} += lk.worth.clamp(-9, 9) if lk.worth", "lk.last.add(1)",
+                 "qa#{at} = lk; if qa#{at}.after then lk.after = nil if #{test}; #{name} = qa#{at}.after ? qa#{at}.after.n : 7 end",
+                 "qo#{at} = #{one}; #{place} = nil; #{name} = qo#{at} ? qo#{at}.n : 3", "qn#{at} = #{one} if #{test}; #{name} = qn#{at} ? qn#{at}.n : 9", "#{name} = (lk.after = #{one}) ? 1 : 2",
+                 "#{name} = (lk.worth = #{small_whole(loops)}).clamp(-9, 9); lk.worth = nil if #{test}", "lk.after = lk.after.dup if lk.after", "lk = lk.dup; lk.add(1)",
+                 "qx#{at} = lk; #{pick(['3', "#{name}.clamp(0, 4)"])}.times { qx#{at} = qx#{at}.after if qx#{at} }; #{name} = qx#{at} ? qx#{at}.n : 2",
+                 "qw#{at} = @lk; qc#{at} = 0; while qw#{at} && qc#{at} < 4; qw#{at}.add(1); qc#{at} += 1; qw#{at} = qw#{at}.after; end; #{name} = qc#{at}",
+                 "qw#{at} = lk; qc#{at} = 0; until qw#{at}.nil? || qc#{at} > 3; #{pick(["qw#{at}.after = nil if #{test}", "qw#{at}.worth = #{rand(1..3)}", "lk.skip!"])}; qc#{at} += 1; qw#{at} = qw#{at}.after; end",
+                 "#{name} = lk.after && lk.after.after ? lk.after.after.n : 4", "#{name} = 3 if lk.after.nil? || lk.after.lit || lk.after.after.nil?", "#{name} = lk.after.nil? ? 1 : lk.after.grow(1)"]))
+      line("#{name} = #{name}.clamp(-1000, 1000)")
+      line("lk.worth = lk.worth&.clamp(-500, 500)")
+    end
+
+    # A field that may be nil tested, used on the side where it is not, then whatever else, then asked again.
+    def if_link(depth, loops)
+      name = pick(WHOLE)
+      held, used = pick([%w[lk.after lk.after.n], %w[lk.worth lk.worth], %w[lk.friend lk.friend.n], %w[@lk @lk.n], %w[@lk&.after @lk.after.n]])
+      line(pick(["if #{held}", "unless #{held}.nil?", "if #{held} && #{condition(1, loops)}", "if !#{held}.nil? && #{used} > #{rand(-3..2)}"]))
+      line("  #{name} = (#{name} + #{used}).clamp(-1000, 1000)")
+      block(depth + 1, loops)
+      line("  #{name} = (#{name} - (#{held} ? #{used} : 1)).clamp(-1000, 1000)")
+      line("end")
+      line("#{name} = (#{name} + (#{held} ? #{used} : 2)).clamp(-1000, 1000)")
     end
 
     # A part changed after it is made, made in a loop the game runs too, and held by locals there.

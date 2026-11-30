@@ -519,7 +519,10 @@ module VBlank
       # Ruby's Struct asks: the one object, or equal by the member's own method? Ruby's own `===` asks
       # the same of the object it is called on.
       def member_test(node, one, other, relation)
-        unless made?(one) || Kinds::MadeVariable.keepable?(one)
+        if own_equality_or_nil?(one, relation) || (own_equality_or_nil?(other, relation) && made_or_setup?(one))
+          return test_where(node, opposite_test(same_object_or_nil(node, one, other)), true) { apply(node, one, relation, [other], {}) }
+        end
+        unless made_or_setup?(one)
           refuse_not_built!(node, "`eql?` of a member that may be nil") if relation == :eql? && [one, other].any? { |each| or_nil?(each) }
           # A whole number is never `eql?` to a fraction, and any two others are as they are `==`.
           return false if relation == :eql? && Kinds.of(one) != Kinds.of(other)
@@ -530,6 +533,28 @@ module VBlank
 
         same = one.equal?(other) || (made_kind(one).equal?(made_kind(other)) && same_object(node, one, other))
         test_where(node, !same, true) { apply(node, one, relation, [other], {}) }
+      end
+
+      def made_or_setup?(value) = made?(value) || Kinds::MadeVariable.keepable?(value)
+
+      def opposite_test(test) = test.is_a?(DSL::Condition) ? opposite(test) : !test
+
+      # Are +one+ and +other+, at least one of which may be nil, one object of a room, or both nil? A test
+      # the game makes of the numbers of their slots, nil's being none.
+      def same_object_or_nil(node, one, other)
+        one, other = [one, other].map { |each| room_object?(each) ? slot_of_setup_object(each, node) : each }
+        return nil_test(one) if other.nil?
+        return nil_test(other) if one.nil?
+        return false unless [one, other].all? { |each| or_nil?(each) || (made?(each) && each.in_room?) } && one.room.equal?(other.room)
+
+        numbers = [one, other].map { |each| or_nil?(each) ? each.handle : each.slot_number }
+        apply(node, numbers.first, :==, [numbers.last], {})
+      end
+
+      # May +value+ be nil, or an object of a class whose +relation+ the game wrote? Ruby asks an object
+      # whether it is the other one before it asks that.
+      def own_equality_or_nil?(value, relation)
+        or_nil?(value) && !value.room.nil? && !RUBY_EQUALITY_OWNERS.include?(value.room.kind.instance_method(relation).owner)
       end
 
       # Is +object+, made or setup's, of a class whose +relation+, `==` or `eql?`, the game wrote?

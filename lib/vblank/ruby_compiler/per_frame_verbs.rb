@@ -272,6 +272,9 @@ module VBlank
         object_room_for(Object.const_get(name), samples, "the #{name} objects the game keeps")
       end
 
+      # Can #object_room_named give the room of the class named +name+? Asked without making it.
+      def object_room_known?(name) = object_rooms.any? { |room| room.kind.name == name } || !@ruby_compiler_places.room_fields(name).nil?
+
       # What the next build is to know of the rooms of this one, where a place that holds nil first
       # holds objects (Places::RoomFields).
       def room_fields_learnt(known)
