@@ -31,6 +31,7 @@ module VBlank
       # The tree of +block+, a Proc written in a file.
       def tree_of(block)
         file, line = block.source_location
+        refuse_refinements!(file)
         openings = openings_by_line(file).fetch(line, []).reject { |opening| opening.node.is_a?(Prism::DefNode) }
         found = openings.one? ? openings.first : at_column(openings, block)
         raise Refused.not_built_yet("#{File.basename(file)}:#{line}", "A block made this way") unless found
@@ -53,6 +54,7 @@ module VBlank
           raise Refused.not_built_yet(place, "`#{method.name}`, a method made by Ruby's `#{File.basename(file, '.rb')}`,")
         end
 
+        refuse_refinements!(file)
         openings = openings_by_line(file).fetch(line, [])
         found = openings.find { |opening| opening.node.is_a?(Prism::DefNode) && opening.node.name == method.original_name }
         unless found
@@ -107,9 +109,28 @@ module VBlank
         kept = files[file]
         return kept.last if kept&.first == changed
 
-        openings = collect_openings(Prism.parse_file(file).value, [], [], Hash.new { |all, line| all[line] = [] })
-        files[file] = [changed, openings]
+        program = Prism.parse_file(file).value
+        openings = collect_openings(program, [], [], Hash.new { |all, line| all[line] = [] })
+        files[file] = [changed, using_line(program), openings]
         openings
+      end
+
+      # Refuses game code in a file that says `using`: which method a call there reaches is for Ruby to say
+      # where the call is written, and the compiler asks the object's class.
+      def refuse_refinements!(file)
+        openings_by_line(file)
+        line = Ractor.current[:ruby_compiler_parsed_files].fetch(file)[1] or return
+        raise Refused.at("#{File.basename(file)}:#{line}", "Game code in a file with `using`",
+                         why: "A refinement changes what a call does in this file alone, and the compiler does not know it.",
+                         fix: "To fix this, write the method in a class or a module of the game's, or move the game code to another file.")
+      end
+
+      # The line of a `using` under +node+, in the file itself or in a class or module, or nil.
+      def using_line(node)
+        return nil if [Prism::DefNode, Prism::BlockNode, Prism::LambdaNode].any? { |kind| node.is_a?(kind) }
+        return node.location.start_line if node.is_a?(Prism::CallNode) && node.name == :using && node.receiver.nil? && node.arguments
+
+        node.compact_child_nodes.lazy.filter_map { |child| using_line(child) }.first
       end
 
       # Every block and lambda under +node+, by the line it starts on. +nesting+ is the full name

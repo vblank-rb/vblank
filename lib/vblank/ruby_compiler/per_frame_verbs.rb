@@ -95,6 +95,7 @@ module VBlank
         @ruby_compiler_present = {}.compare_by_identity
         @ruby_compiler_asking_open = false
         @ruby_compiler_verb_error = nil
+        @ruby_compiler_scene_case_fault = nil
       end
 
       # Runs the block, a verb given what per-frame code hands it. An error it raises may be of a place this
@@ -117,6 +118,12 @@ module VBlank
         emit_scene_case(subject, arms)
         true
       end
+
+      # +message+ is why a `case` that calls scenes by name does not pick them (Branches#refuse_scene_case!).
+      def note_scene_case_fault(message) = @ruby_compiler_scene_case_fault ||= message
+
+      # Is +name+ a scene declared by now, that no `func` shares?
+      def scene_named?(name) = declared_scene?(name)
 
       # Runs the block, the walk of code Ruby runs on some passes, recorded where every pass runs it: the
       # right side of `&&` or `||` that only answers.
@@ -452,7 +459,13 @@ module VBlank
 
       # Refuses a `call` of no routine, or of a scene by its name: the verb's own check, made once every routine is
       # recorded. A build that does not know the number a `case` picks scenes by is played yet records one.
-      def verify_targets_defined! = noting_verb_error { super }
+      def verify_targets_defined!
+        noting_verb_error { super }
+      rescue ArgumentError
+        raise Refused, @ruby_compiler_scene_case_fault if @ruby_compiler_scene_case_fault
+
+        raise
+      end
 
       # The kinds of node that read or change a list.
       LIST_USES = %i[list_get list_set list_len list_push list_drop list_new].freeze

@@ -759,11 +759,7 @@ module VBlank
         nil
       end
 
-      def held_words(value)
-        return "the game" if value.equal?(@builder)
-
-        value.nil? ? "nil" : Kinds::Variable.class_words(value)
-      end
+      def held_words(value) = value.nil? ? "nil" : Kinds::Variable.class_words(value)
 
       def unplaceable_message(object, name, place, reason)
         made = @setup_make_onces.fetch([object.__id__, name])
