@@ -157,9 +157,11 @@ module VBlank
             PASS_BITS = "rt spc pass bits"
             PASS_PUBLISHED = "rt spc pass published"
             CHAIN_LAST = "rt spc chain last"
-            # ...and the places in PASS_BITS of the words the pass has asked in, in bytes, and their
-            # count in bytes; the groups (doubled) the pass gave a last ask, and their count; and the
+            # ...and the places in PASS_BITS of the words the pass has asked in, in bytes, each once
+            # (PASS_LISTED, a word each, is set where it is listed, as a chained ask can leave its word empty
+            # and be asked again), and their count in bytes; the groups (doubled) the pass gave a last ask, and their count; and the
             # places of the words PASS_PUBLISHED holds for the next mark, and their count.
+            PASS_LISTED = "rt spc pass listed"
             TOUCHED = "rt spc touched"
             TOUCHED_COUNT = "rt spc touched count"
             GROUPS_TOUCHED = "rt spc groups touched"
@@ -475,7 +477,7 @@ module VBlank
               memory.reserve(PUBLISHED_LEVEL, 2) if follows_level
               if effects.positive?
                 [TOUCHED_COUNT, GROUPS_TOUCHED_COUNT, SENT_COUNT].each { |name| memory.reserve(name, 2) }
-                [PASS_BITS, PASS_PUBLISHED, TOUCHED, SENT_PLACES].each { |name| memory.reserve_table(name, pass_bytes(effects)) }
+                [PASS_BITS, PASS_PUBLISHED, PASS_LISTED, TOUCHED, SENT_PLACES].each { |name| memory.reserve_table(name, pass_bytes(effects)) }
                 memory.reserve_table(CHAIN_LAST, (effects + 1) * 2)
                 memory.reserve_table(GROUPS_TOUCHED, effects * 2)
               end
@@ -660,8 +662,8 @@ module VBlank
             # An effect of no group is asked, however often. One of a group is weighed against the last
             # of its group asked this pass (CHAIN_LAST): below that one's priority it is refused, and
             # otherwise that one is chained, no longer asked, and this one asked in its place. What the
-            # sound unit decides from them is "Sound effects", above. A word of PASS_BITS that gains its
-            # first bit this pass is listed in TOUCHED, and a group that gains its last ask in
+            # sound unit decides from them is "Sound effects", above. A word of PASS_BITS asked in for the
+            # first time this pass is listed in TOUCHED, and a group that gains its last ask in
             # GROUPS_TOUCHED, so what is published and sent is what the pass asked, however many effects
             # the game has. +plan+ is the game's EffectPlan, whose tables, in the order declared, follow
             # the routine.
@@ -727,17 +729,19 @@ module VBlank
               asm.lda(asm.long_x("rt_spc_effect_asked_bits"))
               asm.sta(asm.direct(last + 2))
               asm.ldx(asm.direct(last))
-              asm.lda(memory.indexed(asm, PASS_BITS))
+              asm.lda(memory.indexed(asm, PASS_LISTED))
               asm.bne("rt_spc_effect_listed")
-              asm.ldx(at.call(TOUCHED_COUNT)) # the word's first bit this pass: the word listed
+              asm.inc
+              asm.sta(memory.indexed(asm, PASS_LISTED))
+              asm.ldx(at.call(TOUCHED_COUNT)) # the word's first ask this pass: the word listed
               asm.lda(asm.direct(last))
               asm.sta(memory.indexed(asm, TOUCHED))
               asm.inx
               asm.inx
               asm.stx(at.call(TOUCHED_COUNT))
               asm.ldx(asm.direct(last))
-              asm.lda(0)
               asm.label("rt_spc_effect_listed")
+              asm.lda(memory.indexed(asm, PASS_BITS))
               asm.ora(asm.direct(last + 2))
               asm.sta(memory.indexed(asm, PASS_BITS))
               asm.rtl
@@ -774,6 +778,8 @@ module VBlank
               asm.phx
               asm.lda(memory.indexed(asm, TOUCHED))
               asm.tax
+              asm.lda(0)
+              asm.sta(memory.indexed(asm, PASS_LISTED))
               asm.lda(memory.indexed(asm, PASS_BITS)) # a word whose asks were all chained after has nothing to send
               asm.beq("rt_spc_publish_asks_next")
               asm.lda(memory.indexed(asm, PASS_PUBLISHED))

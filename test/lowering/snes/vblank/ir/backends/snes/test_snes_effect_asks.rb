@@ -101,7 +101,43 @@ class TestSNESEffectAsks < Minitest::Test
                  "one of the pair started"
   end
 
+  # An effect of a group asked once, twice and on to forty times in a pass, alone and in turn with another of
+  # its group, in the same word of asks and in another: each ask after the first takes the one before
+  # out of its word, so the word is listed for the mark once a pass, however often it comes empty.
+  def test_one_group_asked_up_to_forty_times_in_a_pass_agrees_with_the_interpreter
+    pair = { a: one(:E5, group: :grp, length: 6), b: one(:G5, group: :grp, length: 6) }
+    apart = { a: pair[:a], **(0...16).to_h { |n| [:"e#{n}", one(:C5)] }, b: pair[:b] }
+    { "one effect" => [pair, %i[a a]], "two in turn" => [pair, %i[a b]], "two in turn, in two words" => [apart, %i[a b]] }.each do |named, (effects, asked)|
+      program = asked_more_and_more(effects, asked).program(console: :snes)
+      run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 170) }
+
+      assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "#{named}: on the sound program"
+      assert_equal 40, run.audio.count { |entry| entry.first == :sound_effect }, "#{named}: started on every fourth pass"
+    end
+  end
+
   private
+
+  # Every fourth pass asks one of +effects+ one time more than the last did, the two of +asked+ in turn.
+  def asked_more_and_more(effects, asked)
+    VBlank.game("MORE ASKS", consoles: %i[gba snes]) do
+      enable_sound
+      sfx = sound_effects :sfx, effects
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        if pass % 4 == 0 && pass <= 160
+          repeat(pass / 4) do |i|
+            if i % 2 == 0
+              sfx.play asked.first
+            else
+              sfx.play asked.last
+            end
+          end
+        end
+      end
+    end
+  end
 
   # One note of +key+, as an effect with +settings+ (group:, priority:, length:).
   def one(key, **settings) = Score.new(tempo: 150, **settings, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: key)])])
