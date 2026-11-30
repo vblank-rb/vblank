@@ -142,7 +142,7 @@ class TestGeneratedChoices < Minitest::Test
   PROGRAMS_DRAWN = 8
   READS = %i[a b log].freeze
   LOOSE_PASSES = 5
-  TIGHT_PASSES = 40
+  TIGHT_PASSES = 60
   LOOSE_ROOMS = { GeneratedBat => 250, GeneratedWall => 250, GeneratedSpot => 250, GeneratedClose => 250 }.freeze
 
   def test_generated_choices_answer_as_ruby_does
@@ -190,6 +190,8 @@ class TestGeneratedChoices < Minitest::Test
   class ProgramMaker
     SURE = %w[@p q].freeze
     MAYBE = %w[@r s keeper.one keeper.two].freeze
+    # A place of one class or nil, and one of another.
+    ONE_KIND = { "@bat" => "GeneratedBat", "walled" => "GeneratedWall" }.freeze
     VALUES = %w[@v w].freeze
     CLASSES = %w[GeneratedBat GeneratedWall GeneratedHero GeneratedBoss GeneratedChosen].freeze
 
@@ -214,12 +216,13 @@ class TestGeneratedChoices < Minitest::Test
       @indent += 2
       line("a += 1")
       rand(3..8).times { statement(0, []) }
+      churn if @tight
       settle
       @indent -= 2
       line("end")
       line("end")
       @passes = @tight ? TIGHT_PASSES : LOOSE_PASSES
-      @rooms = @tight ? LOOSE_ROOMS.transform_values { (@made * 2) + 8 } : LOOSE_ROOMS
+      @rooms = @tight ? LOOSE_ROOMS.transform_values { @made + 12 } : LOOSE_ROOMS
       "#{@lines.join("\n")}\n"
     end
 
@@ -235,6 +238,9 @@ class TestGeneratedChoices < Minitest::Test
       line("@hero = GeneratedHero.new(self, #{rand(1..9)})")
       line("@other = GeneratedHero.new(self, #{rand(1..9)})")
       line("boss = GeneratedBoss.new(self, #{rand(1..9)})")
+      line("@boss2 = GeneratedBoss.new(self, #{rand(1..9)})")
+      line("@bat = nil")
+      line("walled = #{pick(['nil', 'GeneratedWall.new(2, nil, 1)'])}")
       line("@p = #{pick(%w[@hero boss @other GeneratedBat.new(2) GeneratedWall.new(4,nil,2)])}")
       line("q = #{pick(['@hero', 'GeneratedWall.new(3, nil, 2)', 'boss', '@p'])}")
       line("@r = #{pick(%w[nil nil @p @other])}")
@@ -250,7 +256,20 @@ class TestGeneratedChoices < Minitest::Test
       line("func(:shuffle) { #{pick(['@p, q = q, @p', '@r = @p', 's = @r', 'keeper.flip', '@r = nil'])} }")
     end
 
+    # Objects made and let go of on every pass, so one kept too long fills its room.
+    def churn
+      @made += 6
+      line("@r = a.even? ? GeneratedBat.new(a % 7) : GeneratedWall.new(a % 5, nil, 1)")
+      line("keeper.take(a % 3 == 0 ? GeneratedBat.new(a % 4) : GeneratedWall.new(1, nil, a % 4))")
+      line("s = @r if a % 5 == 0")
+      line("@bat = GeneratedBat.new(a % 9)")
+      line("@p = a % 4 == 0 ? @bat : GeneratedWall.new(a % 3, nil, 2)")
+      line("w = #{@spot.call('a % 6')} if a % 3 == 1")
+      line("@v = w if a % 4 == 2")
+    end
+
     def settle
+      ONE_KIND.each_key { |one| line("log = ((log * 3) + (#{one} ? #{one}.hp : 5) + (#{one} == @r ? 1 : 2) + (s == #{one} ? 4 : 5)) % 100_003") }
       (SURE + MAYBE.map { |one| "(#{one} || @hero)" }).each do |one|
         line("log = ((log * 3) + #{one}.hp + #{one}.worth + #{one}.kin.hp + (#{one}.maybe || 5) + (#{one}.heavy? ? 1 : 2)) % 100_003")
       end
@@ -269,16 +288,19 @@ class TestGeneratedChoices < Minitest::Test
       pick(["a % #{rand(2..4)} == #{rand(0..1)}", "b > #{rand(-2..6)}", "#{one}.is_a?(#{pick(CLASSES)})", "#{maybe}.is_a?(#{pick(CLASSES)})", "#{maybe}.nil?", maybe, "!#{maybe}",
             "#{one} == #{any}", "#{maybe} == #{any}", "#{any}.equal?(#{one})", "#{maybe} != #{any}", "#{one}.heavy?", "#{one}.same?(#{any})", "#{one}.seen?(#{any})", "#{maybe}&.heavy?",
             "#{one}.instance_of?(#{pick(CLASSES.first(4))})", "#{one}.eql?(#{any})", "(#{maybe} && #{maybe}.hp > #{rand(0..4)})", "#{one}.mood == #{pick(%w[:idle :run nil])}",
+            "#{one_kind} == #{any}", "#{any} == #{one_kind}", "#{maybe}.equal?(#{one_kind})", "#{one_kind} != #{maybe}", "boss == @boss2", "#{any} == @boss2",
             "#{pick(VALUES)} == #{pick(VALUES)}", "#{pick(VALUES)}.nil?", "(#{maybe} == #{one} || #{maybe}.nil?)"])
     end
 
+    def one_kind = pick(ONE_KIND.keys)
+
     # An object, or nil.
-    def any = pick([*SURE, *MAYBE, *MAYBE, "@hero", "boss", "@other", "nil", "keeper.both", "(#{pick(MAYBE)} || #{pick(SURE)})", "#{pick(SURE)}.mate", "#{pick(SURE)}.kin"])
+    def any = pick([*SURE, *MAYBE, *MAYBE, one_kind, one_kind, "@hero", "boss", "@other", "@boss2", "nil", "keeper.both", "(#{pick(MAYBE)} || #{pick(SURE)})", "#{pick(SURE)}.mate", "#{pick(SURE)}.kin"])
 
     # An object, never nil.
     def sure(loops = [0, 0])
       made = loops.size > 1 || (@tight && loops.any?) ? [] : [made_one, made_one]
-      pick([*SURE, *SURE, "@hero", "boss", "@other", "(#{pick(MAYBE)} || #{pick(SURE)})", "#{pick(SURE)}.kin", "keeper.pick(#{pick(MAYBE)}, #{pick(SURE)})",
+      pick([*SURE, *SURE, "@hero", "boss", "@other", "@boss2", "(#{one_kind} || boss)", "(#{pick(MAYBE)} || #{pick(SURE)})", "#{pick(SURE)}.kin", "keeper.pick(#{pick(MAYBE)}, #{pick(SURE)})",
             "#{pick(SURE)}.weaker(#{any})", "(#{test} ? #{pick(SURE)} : @hero)", "keeper.early(#{pick(SURE)}, #{number})", *made])
     end
 
@@ -290,12 +312,13 @@ class TestGeneratedChoices < Minitest::Test
 
     def statement(depth, loops)
       @line += 1
-      kinds = %i[give give give hurt hurt number number value value local keep swap]
+      kinds = %i[give give give hurt hurt number number value value local keep swap one_kind]
       kinds += %i[mates mates] unless @tight
       kinds += %i[if if case case_object times while] if depth < 3
       kinds << :func if loops.empty? && depth.zero?
       kinds << (loops.empty? ? :pass_next : :jump)
       case pick(kinds)
+      when :one_kind then one_of_kind(loops)
       when :give then give(loops)
       when :hurt
         at = @line
@@ -329,6 +352,7 @@ class TestGeneratedChoices < Minitest::Test
           block(depth, loops)
         end
         line("end")
+        line("b = #{one = pick(MAYBE)}.nil? ? 1 : #{one}.worth")
       when :case
         one = pick([*SURE, *MAYBE, *MAYBE])
         line("case #{one}")
@@ -339,8 +363,10 @@ class TestGeneratedChoices < Minitest::Test
           block(depth, loops)
         end
         line("else")
+        line("  b = #{one}.nil? ? 1 : 2")
         block(depth, loops)
         line("end")
+        line("b = #{one} ? #{one}.worth : 3")
       when :case_object
         line("case #{pick([*SURE, *MAYBE])}")
         line("when #{any}#{pick(['', ", #{any}"])}")
@@ -370,6 +396,18 @@ class TestGeneratedChoices < Minitest::Test
       @indent -= 2
     end
 
+    # A place of one class given an object of it, or nil, or a place of several where a test says it is of that class.
+    def one_of_kind(loops)
+      one, kind = ONE_KIND.to_a[rand(0..1)]
+      other = pick([*SURE, *MAYBE])
+      fresh = kind == "GeneratedBat" ? "GeneratedBat.new(#{number})" : "GeneratedWall.new(#{number}, nil, 2)"
+      @made += 1 unless @tight && loops.any?
+      fresh = one if loops.size > 1 || (@tight && loops.any?)
+      line(pick(["#{one} = #{fresh}", "#{one} = nil", "#{one} = #{fresh} if #{test}", "#{one} = #{other} if #{other}.is_a?(#{kind})", "#{one} = nil if #{test}", "#{one}&.hurt(1)",
+                 "#{pick(MAYBE)} = #{one}", "#{pick(MAYBE)} = #{one} if #{test}", "#{pick(SURE)} = #{one} || #{pick(SURE)}", "#{one} ||= #{fresh}", "b = #{one}.hp if #{one}"]))
+      line("b = b.clamp(-100, 100)")
+    end
+
     # A place given an object.
     def give(loops)
       at = @line
@@ -397,7 +435,7 @@ class TestGeneratedChoices < Minitest::Test
       @made += 2
       fresh = loops.size > 1 || (@tight && loops.any?) ? pick(VALUES) : @spot.call(number)
       sums = @two_values ? ["#{one} = #{one} + #{one} if #{one}.is_a?(GeneratedSpot) && #{loops.empty?}"] : ["#{one} = #{one} + #{one} if #{one} && #{loops.empty?}", "#{one} += #{two} if #{one} && #{two} && #{loops.empty?}"]
-      line(pick([*sums, "#{one} = #{fresh}", "#{one} = #{fresh} if #{test}", "#{one} = nil", "#{one} = nil if #{test}", "#{one} = #{two}", "#{one} = #{test} ? #{fresh} : nil", "#{one} ||= #{fresh}",
+      line(pick([*sums, "#{one} = #{fresh}", "#{one} = #{fresh} if #{test}", "#{one} = nil", "#{one} = nil if #{test}", "#{one} = #{two}", "#{one} = #{one}", "#{one} = #{test} ? #{one} : nil", "#{one} = #{test} ? #{fresh} : nil", "#{one} ||= #{fresh}",
                  "#{one} &&= #{two}", "b = #{one}&.sum || 4", "v#{at} = #{one}; #{one} = #{fresh}; b = v#{at} ? v#{at}.sum : 2", "b = #{one} == #{two} ? 1 : 2", "b = #{one}.nil? ? 3 : #{one}.sum",
                  "v#{at} = #{fresh} if #{test}; b = v#{at} ? v#{at}.sum : 6; #{two} = v#{at}", "b = case #{one} when nil then 1 when GeneratedSpot then 2 else 3 end", "#{one} = #{two} || #{fresh}",
                  "b = #{one}.sum if #{one} && #{one}.sum > 2", "b = #{one} != #{two} ? 4 : 5", "#{one} = (#{one} ? nil : #{fresh})"]))

@@ -36,7 +36,8 @@ module VBlank
         left.members.one? ? left.members.first.object_at(choice.handle) : left
       end
 
-      # The members that +given+ may be here, and whether it may be nil.
+      # The members that +given+ may be here, and whether it may be nil. Where what is known leaves none, the code is on
+      # no path the game takes (a second `when` of one class), and it is any of them.
       def known_members(given)
         members = choice_of(given).members
         may_be_nil = or_nil?(given)
@@ -44,11 +45,10 @@ module VBlank
           next unless choice_of(noted.value) && same_place?(noted.value, given) && !written_since?(noted)
 
           left = choice_of(noted.value).members
-          both = members.select { |each| left.any? { |other| other.first == each.first } }
-          members = both unless both.empty?
+          members = members.select { |each| left.any? { |other| other.first == each.first } }
           may_be_nil = false unless choice?(noted.value) && noted.value.or_nil?
         end
-        [members, may_be_nil]
+        [members.empty? ? choice_of(given).members : members, may_be_nil]
       end
 
       # Is what +noted+, a value noted with what is known of it, says known here?
