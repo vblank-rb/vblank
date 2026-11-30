@@ -352,7 +352,7 @@ class TestGeneratedChoices < Minitest::Test
           block(depth, loops)
         end
         line("end")
-        line("b = #{one = pick(MAYBE)}.nil? ? 1 : #{one}.worth")
+        line("log = (log + (#{one = pick(MAYBE)}.nil? ? 1 : #{one}.worth * 3)) % 100_003")
       when :case
         one = pick([*SURE, *MAYBE, *MAYBE])
         line("case #{one}")
@@ -363,10 +363,10 @@ class TestGeneratedChoices < Minitest::Test
           block(depth, loops)
         end
         line("else")
-        line("  b = #{one}.nil? ? 1 : 2")
+        line("  log = (log + (#{one}.nil? ? 11 : 12)) % 100_003")
         block(depth, loops)
         line("end")
-        line("b = #{one} ? #{one}.worth : 3")
+        line("log = (log + (#{one} ? #{one}.worth * 5 : 13)) % 100_003")
       when :case_object
         line("case #{pick([*SURE, *MAYBE])}")
         line("when #{any}#{pick(['', ", #{any}"])}")

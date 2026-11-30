@@ -406,6 +406,8 @@ module VBlank
 
         # +kind+, a class, with its article.
         def self.kind_words(kind)
+          return "an object of a class with no name" if kind.name.nil?
+
           shown = kind.name.to_s
           "#{shown.match?(/\A[AEIOU]/) ? 'an' : 'a'} #{shown}"
         end
@@ -763,9 +765,7 @@ module VBlank
           MadeVariable.refuse_placed!(value, place) if value.is_a?(Made) && value.placed?
           # Another object setup made, which another name may change: the class needs a room.
           return want_room(value, place) if value.instance_of?(@made_kind) && MadeVariable.keepable?(value) && @made_kind.name
-          unless value.is_a?(Made) && value.kind.equal?(@made_kind) && value.fields.keys == @fields.keys
-            raise Refused.not_built_yet(place, "A place that holds #{Variable.kind_words(@made_kind)} made as the game plays, then is given #{written(value)},")
-          end
+          refuse_other_class!(value, place) unless value.is_a?(Made) && value.kind.equal?(@made_kind) && value.fields.keys == @fields.keys
           MadeVariable.refuse_building!(value, place) if value.building?
 
           write_fields(value, place)
@@ -824,6 +824,8 @@ module VBlank
 
         # +value+, an object of another class, makes the place a choice, from the next build on.
         def note_choice(value, place)
+          refuse_other_class!(value, place) if @start.nil? && @made_kind.name.nil?
+
           @builder.choices.note_given(@site, @start || Made.new(@made_kind, {}), place)
           @builder.choices.note_given(@site, value, place)
           self
@@ -835,6 +837,10 @@ module VBlank
         # so the place may hold what it held before too.
         def note_sites(sites)
           @sites = @builder.statement_mark.container.equal?(@made_in) ? sites.dup : @sites | sites
+        end
+
+        def refuse_other_class!(value, place)
+          raise Refused.not_built_yet(place, "A place that holds #{Variable.kind_words(@made_kind)} made as the game plays, then is given #{written(value)},")
         end
 
         def written(value)

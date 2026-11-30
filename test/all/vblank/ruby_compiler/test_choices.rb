@@ -760,6 +760,20 @@ class TestChoices < Minitest::Test
     end
   end
 
+  def test_an_object_of_a_class_with_no_name_beside_another_is_refused
+    refused("v = a Struct with no name, then a ChoiceNear", /holds an object of a class with no name/, on: :compiled) do
+      pair = Struct.new(:x, :n)
+      @v = pair.new(1, 2)
+      k = m = 0
+      game_loop do
+        k += 1
+        m += @v.x
+        @v = pair.new(k, 1)
+        @v = ChoiceNear.new(1, 2) if k > 4
+      end
+    end
+  end
+
   def test_a_number_given_to_one_is_refused
     refused("@scene = @menu, then 3", /another kind|holds a ChoiceMenu/, on: :compiled) do
       @menu = ChoiceMenu.new(self)
