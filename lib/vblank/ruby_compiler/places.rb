@@ -167,7 +167,9 @@ module VBlank
       # A make-once of a field that ran while building: the field's object and what it +made+, the line (its
       # +source+ as written and its +place+), the +marks+ of where it was reached (Builder#statement_mark), and
       # what its right side was worked out from (Once::AnswerKey).
-      SetupMakeOnce = Data.define(:object, :made, :source, :place, :marks, :answer_key)
+      # +known_part+ where its right side gave a part that setup reached already, which a place that may be nil can
+      # hold whatever is in its fields (Choices).
+      SetupMakeOnce = Data.define(:object, :made, :source, :place, :marks, :answer_key, :known_part)
 
       # A read or a write of +object+'s field +name+ by per-frame code at +place+. Beside a make-once of it
       # made as the game plays (Once#played_make_once), or ahead of one that runs while building, the field
@@ -813,7 +815,8 @@ module VBlank
       # Can a place of the game's that may hold nil hold what the make-once of +object+'s field +name+ made?
       # One with a nil in a field is not, unless +with_nil+.
       def placeable?(object, name, with_nil: true)
-        !path_of(object).nil? && unplaceable_words(@setup_make_onces.fetch([object.__id__, name]).made, with_nil: with_nil).nil?
+        made = @setup_make_onces.fetch([object.__id__, name])
+        !path_of(object).nil? && ((made.known_part && with_nil) || unplaceable_words(made.made, with_nil: with_nil).nil?)
       end
 
       # Why no room can hold +value+, in words that follow "because", or nil where one can. No room holds an

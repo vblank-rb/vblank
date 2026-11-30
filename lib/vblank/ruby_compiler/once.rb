@@ -252,11 +252,12 @@ module VBlank
         end
         refuse_not_built!(node, "`#{name} ||=` in a method of a frozen #{@self.class}") if @self.frozen?
 
+        known_part = Kinds::MadeVariable.keepable?(made) && !@places.path_of(made).nil?
         @places.note_once_field(@self, name, now) unless @self.equal?(@builder)
         Places.set_field(@self, name, made)
         @places.note_made(made, made_path(node))
         record = Places::SetupMakeOnce.new(object: @self, made: made, source: node.slice, place: place(node), marks: [],
-                                           answer_key: answer_key(written).with(reads: reads))
+                                           answer_key: answer_key(written).with(reads: reads), known_part: known_part)
         @places.note_setup_make_once(name, record, @builder.statement_mark)
         made
       end

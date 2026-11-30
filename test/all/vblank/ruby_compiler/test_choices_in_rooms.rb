@@ -161,6 +161,25 @@ class TestChoicesInRooms < Minitest::Test
     end
   end
 
+  def test_a_local_given_one_changed_after_it_is_made_then_another
+    agrees("one = ChosenBat.new; one.hurt; one = ChosenWall.new", reads: %i[log], passes: 30, on: COMPILER, rooms: SMALL) do
+      @hero = ChosenHero.new(self)
+      k = log = 0
+      game_loop do
+        k += 1
+        one = ChosenBat.new(k)
+        one.hurt(1)
+        one = ChosenWall.new(2, 1) if k > 3
+        one.hurt(1)
+        two = ChosenWall.new(k, 2)
+        two.hurt(1)
+        two = @hero if k.even?
+        two.hurt(1)
+        log = ((log * 2) + one.hp + two.hp + two.worth) % 100_003
+      end
+    end
+  end
+
   def test_held_by_two_places_and_let_go_of
     agrees("@a, @b, @c and swaps", reads: %i[log], passes: 200, on: COMPILER, rooms: SMALL) do
       @a = ChosenBat.new(1)
