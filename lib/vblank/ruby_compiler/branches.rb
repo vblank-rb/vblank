@@ -43,9 +43,7 @@ module VBlank
           unused_until_asked(given)
           true
         when Kinds::State then true
-        else
-          @places.note_nil_question(given, place(@found.node))
-          given
+        else given
         end
       end
 
@@ -338,7 +336,6 @@ module VBlank
 
         given = value(condition)
         subject = settled(subject, condition)
-        [subject, given].each { |each| @places.note_nil_question(each, place(condition)) }
         refuse_not_built!(condition, "A lambda in a `when`") if [Proc, Method].any? { |kind| given.is_a?(kind) }
         return or_nil_when_test(condition, subject, given) if or_nil?(subject)
         return truth(compared_with_or_nil(condition, subject, :==, given)) if or_nil?(given)

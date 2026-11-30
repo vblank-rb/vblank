@@ -3,7 +3,7 @@
 module VBlank
   module RubyCompiler
     # Parts made once in per-frame code, mixed into Walk: `once { ... }`, and `@x ||= ...` on an
-    # instance variable no per-frame code writes. A scene's body runs every pass, and Ruby makes a
+    # instance variable that no other line sets. A scene's body runs every pass, and Ruby makes a
     # new part each time a line making one runs; these keep the first.
     #
     # The block, or the right side of `||=`, is setup code: it runs as real Ruby the first time the
@@ -32,6 +32,18 @@ module VBlank
     # played place it never looks at is made as the game plays too, which costs a flag and a test
     # on every pass and never a wrong answer. A place found played only after a once ran builds the
     # game again from the start (RubyCompiler.next_build), and that build's once reaches it.
+    #
+    # ### Nil until it runs
+    #
+    # Setup runs the line while building, and Ruby on the pass it is first reached, with nil in @x until
+    # then. So what a build holds there is Ruby's answer only on the paths the line is on, which the walk
+    # knows from where each was recorded (Places#note_setup_make_once). A read of @x on another path, by
+    # a line or by a once that runs while building, and a second line that sets @x on one (Ruby keeps the
+    # first that runs) to what may be something else, make every `||=` of it a test of @x and a write
+    # (Places#share_make_once), from the next build on: a build goes on past one, so it finds them all.
+    # Two lines whose right sides are written alike and worked out from the same values give the same, so
+    # `f = (@field ||= Field.new)` in each scene that uses it is one part made while building. A once
+    # reached again with other values is made as the game plays.
     #
     # ### Made as the game plays
     #
@@ -96,16 +108,30 @@ module VBlank
         def answer = @variable ? @variable.read : @known
       end
 
-      # `@x ||= ...` on a field +builder+ found other lines read or write, or whose right side may give nil
-      # or false (Places#share_make_once!): the build ends here and starts again with it a test of the field
-      # and a write. An Exception outside StandardError, as MadeAsPlayed is.
-      class SharedMakeOnce < Exception # rubocop:disable Lint/InheritException -- a signal of the compiler's own
-        attr_reader :builder
+      # A once that ran while building: what it +made+, the +marks+ of where it was reached, and what its
+      # block was worked out from (#answer_key).
+      SetupOnce = Data.define(:made, :marks, :answer_key)
 
-        def initialize(builder)
-          @builder = builder
-          super("a make-once of a field other lines use")
+      # What setup code that names no played place gives is worked out from: its +source+ as written, the
+      # modules it is written in, what each local it names holds, and the fields that make-onces set which it
+      # read as it ran, each [object, name].
+      AnswerKey = Data.define(:source, :nesting, :locals, :reads) do
+        def initialize(source:, nesting:, locals:, reads: [].freeze)
+          super
         end
+      end
+
+      # Does setup code worked out from +one+ give what it does from +other+ (AnswerKey)? A number or a name is
+      # the same wherever it is equal, and any other value where it is the one object.
+      def self.same_answer?(one, other)
+        one.source == other.source && one.nesting == other.nesting && one.locals.keys == other.locals.keys &&
+          one.locals.all? { |name, held| same_value?(held, other.locals.fetch(name)) }
+      end
+
+      def self.same_value?(one, other)
+        return one.eql?(other) if [Numeric, Symbol, String, Range].any? { |kind| one.is_a?(kind) }
+
+        one.equal?(other)
       end
 
       # The jumps a once made as the game plays refuses inside its block, outside a loop of its own.
@@ -138,13 +164,34 @@ module VBlank
         key = [:once, site, @self.__id__]
         return played_once(node, block, key) if @builder.once_played?(site)
 
-        @builder.made_once(key) do
+        answer_key = answer_key(block)
+        record = @builder.made_once(key) do
+          reads = []
           # A line of its own for `proc`, so the block keeps the line and column it was written at.
           source = "proc \\\n#{' ' * block.location.start_column}#{block.slice}.call"
-          made = run_as_setup(node, source, block.location.start_line - 1, site)
+          made = run_as_setup(node, source, block.location.start_line - 1, site, reads)
           @places.note_made(made, made_path(block))
-          made
+          SetupOnce.new(made: made, marks: [], answer_key: answer_key.with(reads: reads))
         end
+        # Ruby keeps the answer of whichever is reached first.
+        unless @places.same_answer_here?(record.answer_key, answer_key) || record.marks.any? { |mark| @builder.recorded_after(mark) }
+          raise MadeAsPlayed.new(site, Note.new(place: place(node), reason: "gives another answer where it is reached again"), @builder)
+        end
+
+        record.marks << @builder.statement_mark unless @builder.asking_open?
+        record.made
+      end
+
+      # What the setup code at +node+, a once's block or a make-once's right side, is worked out from.
+      def answer_key(node)
+        locals = SetupWatch.reads_of(node).locals.to_h { |name| [name, @binding ? local_held(name, @binding) : pass_local_held(name)] }
+        AnswerKey.new(source: node.slice, nesting: @found.nesting, locals: locals)
+      end
+
+      # What #local_held gives for the local +name+ in a method of a part, which has no binding of setup's.
+      def pass_local_held(name)
+        scope = @scopes.reverse_each.find { |each_scope| each_scope.key?(name) } or return NOT_A_LOCAL
+        played_local?(scope[name].value) ? PLAYED_LOCAL : scope[name].value
       end
 
       # The path an object a once at +node+ made is reached by (Places#note_made): the once's line,
@@ -163,31 +210,35 @@ module VBlank
       def make_once(node)
         name = node.name
         return logical_write_of_made(node) if made?(@self) || room_object?(@self)
+        # Setup code has no loop or pass to jump out of.
+        @places.share_make_once(@self, name, place(node)) if leaving_jump(node.value)
         return logical_write_instance_variable(node) if @places.shared_make_once?(@self, name)
 
         site = Site.new(file: @found.file, offset: node.location.start_offset)
         return played_make_once(node) if @builder.once_played?(site)
         return logical_write_instance_variable(node) if @places.read_field(@self, name, place(node))
 
+        written = node.value
         now = Places.field_start(@self, name)
         if now
-          @places.note_setup_make_once(@self, name, place(node), @builder.statement_mark) if @places.setup_make_once?(@self, name)
+          @places.note_setup_make_once_again(@self, name, place(node), @builder.statement_mark, answer_key(written))
           return now
         end
 
-        # Setup code has no loop or pass to jump out of.
-        @places.share_make_once!(@self, name, place(node)) if leaving_jump(node.value)
-
-        written = node.value
         source = "#{' ' * written.location.start_column}#{written.slice}"
-        made = run_as_setup(node, source, written.location.start_line, site)
-        @places.share_make_once!(@self, name, place(node)) unless made
+        reads = []
+        made = run_as_setup(node, source, written.location.start_line, site, reads)
+        # Ruby works the right side out again on the next pass.
+        unless made
+          @places.share_make_once(@self, name, place(node))
+          return logical_write_instance_variable(node)
+        end
         refuse_not_built!(node, "`#{name} ||=` in a method of a frozen #{@self.class}") if @self.frozen?
 
         @places.note_once_field(@self, name, now) unless @self.equal?(@builder)
         Places.set_field(@self, name, made)
         @places.note_made(made, made_path(node))
-        @places.note_setup_make_once(@self, name, place(node), @builder.statement_mark)
+        @places.note_setup_make_once(@self, name, place(node), @builder.statement_mark, answer_key(written).with(reads: reads))
         made
       end
 
@@ -195,24 +246,25 @@ module VBlank
       # the game block, or of the part whose method the walk is in, with the pass's known locals in
       # it. Where the once at +site+ is one Ruby runs as the game plays (it reaches a played place,
       # or changes one setup made), the build stops to start again with it marked (MadeAsPlayed),
-      # with setup's parts put back.
-      def run_as_setup(node, source, line, site)
+      # with setup's parts put back. The fields make-onces set that it reads go in +read+ (AnswerKey#reads).
+      def run_as_setup(node, source, line, site, read)
         binding = setup_binding
         reads = SetupWatch.reads_of(node.is_a?(Prism::CallNode) ? node.block : node.value)
         roots = []
-        reason = played_reach(reads, binding, roots)
+        reason = played_reach(reads, binding, roots, read)
         reached = @places.reach(roots)
         reason ||= @places.played_in(reached)&.then { |found| "reaches #{found}, which the game changes as it plays" }
         before = @self.equal?(@builder) ? reached : reached.merge(@places.reach([[@self, [:self]]]))
         made_as_played!(node, site, before, reason) if reason
 
+        @places.note_once_reach(before, place(node))
         restore = put_locals(binding, reads)
         mark = @builder.statement_mark
         changed = []
         made =
           begin
             # The game's own code, read from its file, run as setup runs it: what `once` means.
-            SetupWatch.new(@places).watching { @builder.keeping_array_settings { binding.eval(source, @found.file, line) } } # rubocop:disable Security/Eval -- setup code the game wrote
+            SetupWatch.new(@places, place(node), read).watching { @builder.keeping_array_settings { binding.eval(source, @found.file, line) } } # rubocop:disable Security/Eval -- setup code the game wrote
           rescue ReachesPlayed => e
             reason = e.reason
           ensure
@@ -226,8 +278,8 @@ module VBlank
       # Why the once whose tree reads +reads+ (SetupWatch::Reads), to run in +binding+, is made as
       # the game plays before it runs, or nil: a played local or field it names, or a call that
       # reaches places by a name given as a value. What it names that is known goes in +roots+, each
-      # as [object, path], for Places#reach.
-      def played_reach(reads, binding, roots)
+      # as [object, path], for Places#reach. The fields make-onces set that it names go in +read+.
+      def played_reach(reads, binding, roots, read)
         return "reaches places by a name given as a value" if reads.by_name
 
         reads.locals.each do |name|
@@ -238,6 +290,15 @@ module VBlank
         end
         played_field = reads.fields.find { |name| @places.played_field?(@self, name) }
         return "reads `#{played_field}`, which the game changes as it plays" if played_field
+
+        unmade = reads.fields.find { |name| @places.unmade_here?(@self, name) }
+        if unmade
+          @places.share_make_once(@self, unmade, place(@found.node))
+          return "reads `#{unmade}`, which the game sets as it plays"
+        end
+        reads.read_fields.each do |name|
+          @places.setup_made?(@self, name) ? read << [@self, name] : @places.note_field_use(@self, name, place(@found.node))
+        end
 
         reads.fields.each { |name| roots << [Places.field_start(@self, name), [name]] }
         reads.looked_up.each do |written|
@@ -355,20 +416,22 @@ module VBlank
       # `@x ||= ...` at +node+ made as the game plays: its right side walked as per-frame code on the
       # first pass that reaches the line, and its answer kept as @x's. An object it makes is one object
       # (#placed_once_answer), with no room. That is Ruby's answer while this line alone sets @x and
-      # nothing else reads it, and the right side gives neither nil nor false, nor an object of a room, which
-      # a place must hold to keep, so any other is found
-      # (Places#share_make_once!) and is a test of @x and a write from the next build on.
+      # nothing else reads it, and the right side gives neither nil nor false, nor an object of a room or
+      # one another name holds too. Any other is a test of @x and a write (Places#share_make_once).
       def played_make_once(node)
         name = node.name
-        @places.note_make_once_field(@self, name, place(node))
+        return logical_write_instance_variable(node) unless @places.note_make_once_field(@self, name, place(node))
 
         record = played_once_record(node, [:field, @self.__id__, name])
         played_branch(node, !record.ran.read, [node.value], wanted: false) do |first|
           next unless first
 
           given = value(node.value)
-          @places.share_make_once!(@self, name, place(node)) if falsy_answer?(given) || (made?(given) && given.in_room?)
-          keep_once_answer(node, record, given)
+          if falsy_answer?(given) || (made?(given) && (given.in_room? || !given.fresh?))
+            @places.share_make_once(@self, name, place(node))
+          else
+            keep_once_answer(node, record, given)
+          end
           record.ran.write(true, place(node))
         end
         record.answer

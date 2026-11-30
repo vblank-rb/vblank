@@ -25,6 +25,15 @@ module VBlank
         }
       )
 
+      # A chain of `||` or `&&` being walked: the +node+ it is written as, its +first+ side, +rest+, the sides
+      # after, and what is +asked+ of it (the module's comment).
+      Chain = Data.define(:node, :first, :rest, :asked) do
+        def either? = node.is_a?(Prism::OrNode)
+
+        # What its first side is asked for.
+        def first_asked = LEFT_ASKED.fetch(node.class).fetch(asked)
+      end
+
       # A side asked what it gives where it is false: the +test+ it is, and the one +value+ it gives then,
       # nil or false.
       FalseSide = Data.define(:test, :value)
@@ -74,21 +83,24 @@ module VBlank
       # The chain at +node+ of +sides+, or the last of them, for what is +asked+ of it.
       def joined_chain(node, sides, asked)
         first, *rest = sides
-        return joined_side(first, asked) if rest.empty?
+        rest.empty? ? joined_side(first, asked) : join(Chain.new(node: node, first: first, rest: rest, asked: asked))
+      end
 
-        if node.is_a?(Prism::OrNode)
-          joined = joined_after_own_test(node, first, rest, asked)
+      # What the sides of +chain+ after the first give.
+      def joined_rest(chain) = joined_chain(chain.node, chain.rest, chain.asked)
+
+      def join(chain)
+        if chain.either?
+          joined = joined_after_own_test(chain)
           return joined unless joined.equal?(NOT_JOINED)
         end
 
-        left = joined_side(first, LEFT_ASKED.fetch(node.class).fetch(asked))
+        left = joined_side(chain.first, chain.first_asked)
         test = side_truth(left)
-        unless test.is_a?(DSL::Condition)
-          return (test ? true : false) == node.is_a?(Prism::OrNode) ? left : joined_chain(node, rest, asked)
-        end
+        return (test ? true : false) == chain.either? ? left : joined_rest(chain) unless test.is_a?(DSL::Condition)
 
-        joined = joined_without_branch(node, left, test, rest, asked)
-        joined.equal?(NOT_JOINED) ? joined_by_branch(node, spot_after(first), left, test, rest, asked) : joined
+        joined = joined_without_branch(chain, left, test)
+        joined.equal?(NOT_JOINED) ? joined_by_branch(chain, left, test) : joined
       end
 
       # The Spot of the operator after +side+, one side of a chain.
@@ -108,15 +120,13 @@ module VBlank
       # The truth of +given+, a side of a chain.
       def side_truth(given) = given.is_a?(FalseSide) ? given.test : truth(given)
 
-      # `&&` or `||` at +node+ as a test of +left+ and what is left of the chain, +rest+, where a test says
-      # all that is +asked+ of it and the rest does nothing but answer. NOT_JOINED where it wants a branch.
-      def joined_without_branch(node, left, test, rest, asked)
-        return NOT_JOINED if rest.any? { |each| acts?(each) } || (made?(@self) && @self.building?)
+      # +chain+ as a test of +left+, what its first side gives, whose truth is +test+, and of the rest, where a
+      # test says all that is asked of it and the rest does nothing but answer. NOT_JOINED where it wants
+      # a branch.
+      def joined_without_branch(chain, left, test)
+        return NOT_JOINED if chain.rest.any? { |each| acts?(each) } || (made?(@self) && @self.building?)
 
-        either = node.is_a?(Prism::OrNode)
-        asked_open(test, either: either) do
-          joined_tests_value(left, test, joined_chain(node, rest, asked), either, asked)
-        end
+        asked_open(test, either: chain.either?) { joined_tests_value(chain, left, test, joined_rest(chain)) }
       end
 
       # Raised out of a chain's right side that wants a branch, inside another's being walked on every
@@ -154,19 +164,26 @@ module VBlank
         NOT_JOINED
       end
 
-      # +left+, whose truth is +test+, and +right+ joined as tests, or NOT_JOINED where a test does not say
-      # what the two give: true, or the one value both give where they are false.
-      def joined_tests_value(left, test, right, either, asked)
-        if asked == :where_false
+      # +left+, whose truth is +test+, and +right+, the two sides of +chain+, joined as tests, or NOT_JOINED where
+      # a test does not say what they give: true, or the one value both give where they are false.
+      def joined_tests_value(chain, left, test, right)
+        either = chain.either?
+        if chain.asked == :where_false
           when_false = either ? value_where_false(right) : value_where_false(left)
           return NOT_JOINED if when_false.equal?(NOT_JOINED) || ![when_false, ALWAYS_TRUE].include?(value_where_false(right))
         else
-          gives_test = either ? value_where_false(left) == false || (or_nil?(left) && left.kind == :flag) : asked == :where_true || value_where_false(left) == false
-          return NOT_JOINED unless gives_test && flag_kind?(right)
+          return NOT_JOINED unless flag_kind?(right) && left_gives_test?(chain, left)
         end
 
         joined = either ? either_test(test, side_truth(right)) : both_tests(test, side_truth(right))
-        when_false.nil? && asked == :where_false && joined.is_a?(DSL::Condition) ? FalseSide.new(test: joined, value: nil) : joined
+        when_false.nil? && chain.asked == :where_false && joined.is_a?(DSL::Condition) ? FalseSide.new(test: joined, value: nil) : joined
+      end
+
+      # Is +left+, where it decides +chain+, what its truth is, or all one to what is asked of the chain?
+      def left_gives_test?(chain, left)
+        return true if value_where_false(left) == false
+
+        chain.either? ? or_nil?(left) && left.kind == :flag : chain.asked == :where_true
       end
 
       # What #value_where_false gives for a value that is never false.
@@ -186,63 +203,76 @@ module VBlank
       # Is +given+ true or false, and never nil?
       def flag_kind?(given) = !or_nil?(given) && Kinds.of(given) == :flag
 
-      # `&&` or `||` at +node+ as a branch on +test+, the truth of +left+, its answer kept; +rest+ is what
-      # is left of the chain, and +spot+ where it joins them.
-      def joined_by_branch(node, spot, left, test, rest, asked)
-        either = node.is_a?(Prism::OrNode)
+      # +chain+ as a branch on +test+, the truth of +left+, what its first side gives, its answer kept.
+      def joined_by_branch(chain, left, test)
         kinds = []
-        played_branch(spot, test, rest, wanted: true) do |holds|
-          given =
-            if holds != either then right_kept(rest.first, joined_chain(node, rest, asked), asked)
-            elsif either then asked == :where_false ? true : kept_where_true(left)
-            elsif asked == :where_true then kinds.first == :flag ? false : nil
-            else kept_where_false(left)
-            end
-          note_joined_kind(node, kinds, given)
+        played_branch(spot_after(chain.first), test, chain.rest, wanted: true) do |holds|
+          given = holds == chain.either? ? left_kept(chain, left, kinds) : right_kept(chain, joined_rest(chain))
+          note_joined_kind(chain, kinds, given)
           given
         end
       end
 
-      # +given+ goes into the place of the answer of the chain at +node+, which holds values of +kinds+.
-      def note_joined_kind(node, kinds, given)
+      # +left+, the first side of +chain+, as it goes into the place of its answer where it decides that: beside
+      # values of +kinds+.
+      def left_kept(chain, left, kinds)
+        return chain.asked == :where_false ? true : kept_where_true(left) if chain.either?
+        return kinds.first == :flag ? false : nil if chain.asked == :where_true
+
+        kept_where_false(left)
+      end
+
+      # +given+ goes into the place of the answer of +chain+, which holds values of +kinds+.
+      def note_joined_kind(chain, kinds, given)
         kinds << joined_kind(given)
-        refuse_two_kinds!(node, kinds.compact.uniq) if kinds.compact.uniq.size > 1
+        refuse_two_kinds!(chain.node, kinds.compact.uniq) if kinds.compact.uniq.size > 1
       end
 
       # `a && b || c` and `a&.b || c`, where `b` is never nil or false: one branch on `a`, with no test of
-      # what `b` gives. +first+ is the left side at +node+ and +rest+ what is left of the chain. NOT_JOINED,
-      # with everything it did taken back, where that is not how +first+ is written, or `b` may be nil or
-      # false.
-      def joined_after_own_test(node, first, rest, asked)
-        inner = written_in(first)
-        safe = inner.is_a?(Prism::CallNode) && inner.safe_navigation? && inner.block.nil? && !inner.receiver.is_a?(Prism::SelfNode) &&
-               !Walk::REFLECTION.include?(inner.name)
-        return NOT_JOINED unless (safe || inner.is_a?(Prism::AndNode)) && %i[value where_true].include?(asked) && !acts?(inner)
+      # what `b` gives. NOT_JOINED, with everything it did taken back, where that is not how the first side
+      # of +chain+ is written, or `b` may be nil or false.
+      def joined_after_own_test(chain)
+        inner = written_in(chain.first)
+        return NOT_JOINED unless %i[value where_true].include?(chain.asked) && own_test?(inner) && !acts?(inner)
 
         mark = @builder.undo_mark
         saved = @scopes.map(&:dup)
-        joined = catch(NOT_JOINED) do
-          given = safe ? value(inner.receiver) : test_of(inner.left)
-          throw NOT_JOINED, NOT_JOINED unless safe ? or_nil?(given) : given.is_a?(DSL::Condition)
-
-          kinds = []
-          played_branch(spot_after(first), safe ? present_test(given) : given, rest, wanted: true, answer_name: :chosen) do |holds|
-            answer =
-              if !holds then joined_chain(node, rest, asked)
-              elsif safe then call_on(inner, taken(taken_held(given)))
-              else joined_side(inner.right, :where_true)
-              end
-            throw NOT_JOINED, NOT_JOINED if holds && !value_where_false(answer).equal?(ALWAYS_TRUE)
-
-            note_joined_kind(node, kinds, answer)
-            answer
-          end
-        end
+        joined = catch(:may_be_false) { joined_on_own_test(chain, inner) }
         return joined unless joined.equal?(NOT_JOINED)
 
         @builder.undo_to(mark)
         @scopes.each_with_index { |scope, at| scope.replace(saved[at]) }
         NOT_JOINED
+      end
+
+      # Is +node+ `a && b` or `a&.b`?
+      def own_test?(node)
+        return true if node.is_a?(Prism::AndNode)
+
+        node.is_a?(Prism::CallNode) && node.safe_navigation? && node.block.nil? && !node.receiver.is_a?(Prism::SelfNode) && !Walk::REFLECTION.include?(node.name)
+      end
+
+      # +chain+, whose first side is +inner+ (#own_test?), as a branch on `a`. Throws NOT_JOINED to
+      # `:may_be_false` where `a` is no test the game makes, or `b` may be nil or false.
+      def joined_on_own_test(chain, inner)
+        safe = inner.is_a?(Prism::CallNode)
+        given = safe ? value(inner.receiver) : test_of(inner.left)
+        throw :may_be_false, NOT_JOINED unless safe ? or_nil?(given) : given.is_a?(DSL::Condition)
+
+        kinds = []
+        played_branch(spot_after(chain.first), safe ? present_test(given) : given, chain.rest, wanted: true, answer_name: :chosen) do |holds|
+          answer = holds ? own_test_answer(inner, given, safe: safe) : joined_rest(chain)
+          note_joined_kind(chain, kinds, answer)
+          answer
+        end
+      end
+
+      # What `b` gives in +inner+, `a && b` or, where +safe+, `a&.b` on +given+, which is not nil here.
+      def own_test_answer(inner, given, safe:)
+        answer = safe ? call_on(inner, taken(taken_held(given))) : joined_side(inner.right, :where_true)
+        throw :may_be_false, NOT_JOINED unless value_where_false(answer).equal?(ALWAYS_TRUE)
+
+        answer
       end
 
       # What +given+ is on the side of a branch where it is true.
@@ -259,11 +289,12 @@ module VBlank
         value_where_false(given)
       end
 
-      # +given+, the right side of the chain at +node+, as it goes into the place of its answer: true, false
-      # or nil where it is +asked+ what it gives where it is false, and nil for false where that is all one.
-      def right_kept(node, given, asked)
-        return nil if asked == :where_true && given.equal?(false)
-        return given unless asked == :where_false
+      # +given+, what the sides of +chain+ after the first give, as it goes into the place of its answer: true,
+      # false or nil where it is asked what it gives where it is false, and nil for false where that is all
+      # one.
+      def right_kept(chain, given)
+        return nil if chain.asked == :where_true && given.equal?(false)
+        return given unless chain.asked == :where_false
 
         known = value_where_false(given)
         return given if known.equal?(NOT_JOINED) || flag_kind?(given) || given.nil?
@@ -272,7 +303,7 @@ module VBlank
           unused_until_asked(given.is_a?(Kinds::State) ? given.handle : given)
           return true
         end
-        played_branch(spot_after(node), side_truth(given), [], wanted: true, answer_name: :false_side) { |holds| holds ? true : known }
+        played_branch(spot_after(chain.rest.first), side_truth(given), [], wanted: true, answer_name: :false_side) { |holds| holds ? true : known }
       end
 
       # What kind of value +given+ is, for two that go into one place: nil for nil.
@@ -360,7 +391,6 @@ module VBlank
         return yield(taken(receiver)) unless node.safe_navigation?
         return nil if receiver.nil?
 
-        @places.note_nil_question(receiver, place(node))
         unless or_nil?(receiver)
           @builder.refuse_nil_test!(receiver) if played?(receiver)
           return yield(taken(receiver))
@@ -375,7 +405,6 @@ module VBlank
         receiver = value(node.receiver)
         return nil if receiver.nil?
 
-        @places.note_nil_question(receiver, place(node))
         unless or_nil?(receiver)
           @builder.refuse_nil_test!(receiver) if played?(receiver)
           answer = call_on(node, taken(receiver))

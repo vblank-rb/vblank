@@ -841,7 +841,6 @@ class TestNilOperators < Minitest::Test
     end
   end
 
-
   def test_two_kinds_in_one_answer_are_refused
     refused("n || false kept", /whole numbers on some passes and true or false on others/, on: :compiled) do
       n = nil

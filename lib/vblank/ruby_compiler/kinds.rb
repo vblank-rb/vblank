@@ -577,6 +577,8 @@ module VBlank
               raise Refused.not_built_yet(place, "A place the game changes that starts as #{Variable.kind_words(start.class)} holding #{Variable.class_words(value)}")
             end
 
+            builder.compiled_places.note_field_use(start, field, place)
+            builder.compiled_places.note_unmade_read(start, field, place)
             [field, Variable.started(builder, field_label(name, field), value, place, within: [*within, start], site: site && [*site, field].freeze)]
           end
           new(builder, start.class, fields)

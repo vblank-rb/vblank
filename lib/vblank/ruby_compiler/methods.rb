@@ -315,7 +315,8 @@ module VBlank
         variable = @places.read_field(object, name, place(node))
         return variable.read if variable
 
-        Places.field_start(object, name).tap { |held| @places.note_unmade_read(object, name, held, place(node)) }
+        @places.note_unmade_read(object, name, place(node), @routine)
+        Places.field_start(object, name)
       end
 
       def write_field(node, object, name, given)

@@ -522,7 +522,6 @@ module VBlank
       # method on known inputs, or a core operator with a played side. Nothing else runs while
       # building.
       def apply(node, receiver, name, arguments, keywords)
-        note_nil_questions(node, receiver, name, arguments)
         return or_nil_call(node, receiver, name, arguments, keywords) if or_nil?(receiver)
         if [*arguments, *keywords.values].any? { |given| or_nil?(given) }
           answer = or_nil_argument_call(node, receiver, name, arguments, keywords)
@@ -571,7 +570,7 @@ module VBlank
           refuse_not_built!(node, "A state handed to `#{name}`") if [*arguments, *keywords.values].any?(Kinds::State)
           note_routine_call(node, arguments) if name == :call && receiver.equal?(@builder)
           @builder.note_part_reset(place(node)) if name == :start_over && receiver.equal?(@builder)
-          return Calls.apply(receiver, name, arguments, keywords)
+          return Calls.apply(receiver, name, arguments, keywords).tap { @places.note_call(@builder.statement_mark.last, @routine) if name == :call && receiver.equal?(@builder) }
         end
         return mirrored(node, receiver, name, arguments) if mirrorable?(receiver, name, arguments)
 
@@ -597,13 +596,6 @@ module VBlank
         return false unless [*arguments, *keywords.values].any? { |given| holds_array_room?(given) }
 
         !made?(receiver) && !(name == :new && game_class?(receiver))
-      end
-
-      # `name` asked of +receiver+ at +node+, where it has an answer for nil too.
-      def note_nil_questions(node, receiver, name, arguments)
-        return unless %i[nil? !].include?(name) || VALUE_COMPARES.include?(name)
-
-        [receiver, *arguments].each { |each| @places.note_nil_question(each, place(node)) }
       end
 
       # Refuses `name` on +receiver+ where it tests a value that Ruby may have as nil for nil.
@@ -804,7 +796,6 @@ module VBlank
         return apply(node, given, :!, [], {}) unless played?(given) || core_method?(given, :!, BasicObject)
 
         @builder.refuse_nil_test!(given)
-        @places.note_nil_question(given, place(node))
         case given
         when DSL::Condition then opposite(given)
         when DSL::Value then given.boolean? ? !Kinds::Variable.new(@builder, given, :flag).read : false
