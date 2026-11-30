@@ -523,10 +523,15 @@ module VBlank
       # nil could answer (Places#note_unmade_read).
       def receiver_value(node, name)
         outside = @receiver_read
-        @receiver_read = NilClass.method_defined?(name) ? nil : written_in(node.receiver)
+        @receiver_read = nil_answers?(name) ? nil : written_in(node.receiver)
         value(node.receiver)
       ensure
         @receiver_read = outside
+      end
+
+      # May nil answer +name+: by a method of its own or Kernel's, or by a `method_missing` a game gave it?
+      def nil_answers?(name)
+        NilClass.method_defined?(name) || !NilClass.instance_method(:method_missing).owner.equal?(BasicObject)
       end
 
       # Is +node+ being read as the receiver of such a call, and nothing else?

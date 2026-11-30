@@ -361,7 +361,11 @@ module VBlank
         end
 
         # The class of +value+ as the game wrote it, with its article: "an Integer", "a Vec".
-        def self.class_words(value) = value.is_a?(OrNil) ? "a value that may be nil" : kind_words(class_written(value))
+        def self.class_words(value)
+          return "a value that may be nil" if value.is_a?(OrNil)
+
+          value.is_a?(Builder) ? "the game" : kind_words(class_written(value))
+        end
 
         # +kind+, a class, with its article.
         def self.kind_words(kind)

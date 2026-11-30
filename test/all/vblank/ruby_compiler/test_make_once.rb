@@ -2,6 +2,9 @@
 
 require "test_helper"
 require "ruby_answers"
+require "open3"
+require "rbconfig"
+require "tmpdir"
 
 # A foe a make-once makes.
 class LazyFoe
@@ -62,6 +65,8 @@ end
 # what the first to run gave. Each case carries every pass's answer in its numbers.
 class TestMakeOnce < Minitest::Test
   include RubyAnswers
+
+  RUBY = RbConfig.ruby
 
   # --- nil until it runs ---
 
@@ -420,6 +425,92 @@ class TestMakeOnce < Minitest::Test
         when 1 then call :play
         end
       end
+    end
+  end
+
+  def test_a_case_that_calls_scenes_and_is_no_dispatch_says_why
+    refused("else", /This `case` cannot run a scene, because it has an `else`/, on: :compiled) do
+      st = 0
+      scene(:a) { st = 1 }
+      game_loop { case st when 0 then call :a else st = 0 end }
+    end
+    refused("another line", /the `when 0` side is not one `call` and nothing else/, on: :compiled) do
+      st = 0
+      k = 0
+      scene(:a) { st = 1 }
+      game_loop { case st when 0 then k += 1; call :a end }
+    end
+    refused("a range", /`when 0\.\.1` is not whole numbers/, on: :compiled) do
+      st = 0
+      scene(:a) { st = 1 }
+      game_loop { case st when 0..1 then call :a end }
+    end
+    refused("worked out", /the number it picks by is worked out/, on: :compiled) do
+      st = 0
+      scene(:a) { st = 1 }
+      game_loop { case st + 1 when 0 then call :a end }
+    end
+    refused("nil", /the number it picks by can be nil/, on: :compiled) do
+      st = 0
+      scene(:a) { st = nil }
+      game_loop { case st when 0 then call :a end }
+    end
+    refused("kept", /its value is used/, on: :compiled) do
+      st = 0
+      scene(:a) { st = 1 }
+      game_loop { x = case st when 0 then call :a end }
+    end
+  end
+
+  # --- what Ruby answers otherwise ---
+
+  # A game that gives nil a `method_missing`, built in a process of its own, where nil answers any call.
+  NIL_ANSWERS = <<~RUBY
+    require "vblank"
+    class NilClass
+      def method_missing(name, *) = name == :steps ? 9 : super
+      def respond_to_missing?(name, all = false) = name == :steps || super
+    end
+    class AnswerField
+      def initialize(game) = @game = game
+      def steps = 4
+    end
+    game = VBlank.game("NIL", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :bitmap
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        @f ||= AnswerField.new(self) if k > 2
+        m += @f.steps
+      end
+    end
+    begin
+      game.program(console: :gba)
+      puts "built"
+    rescue VBlank::RubyCompiler::Refused => e
+      puts e.message
+    end
+  RUBY
+
+  def test_a_call_that_nil_answers_by_a_method_missing_is_refused
+    Dir.mktmpdir("nil_answers") do |folder|
+      path = File.join(folder, "nil_answers.rb")
+      File.write(path, NIL_ANSWERS)
+      said, = Open3.capture2e(RUBY, "-I", VBlank.root.join("lib").to_s, path)
+
+      assert_match(/`@f` is read here, and the line `@f \|\|= AnswerField.new\(self\)`/, said)
+    end
+  end
+
+  def test_game_code_in_a_file_with_refinements_is_refused
+    Dir.mktmpdir("refined") do |folder|
+      path = File.join(folder, "refined.rb")
+      written = ["module Refined; refine(Integer) { def abs = 3 }; end", "using Refined", "proc { k = 0; game_loop { k += 1 - k.abs } }"]
+      File.write(path, written.join("\n"))
+      game = eval(written.last, binding, path, 3) # rubocop:disable Security/Eval -- the game this test wrote
+
+      refused("using", /refined.rb:2: Game code in a file with `using`/, on: :compiled, &game)
     end
   end
 

@@ -35,7 +35,7 @@ module VBlank
                             keeping_array_settings compiled_array_settings compiled_array_name guessed_array_rooms compiled_list? refuse_unchanged_array_reads!
                             note_nil_answer carry_nil_answer refuse_nil_test! counting_below place_below
                             variable_site in_call_at or_nil? note_or_nil held_kind note_held_kind nil_state_number object_room_named room_fields_learnt present_notes note_present
-                            forget_present_since asking_open asking_open? noting_verb_error verb_error? record_scene_dispatch].freeze
+                            forget_present_since asking_open asking_open? noting_verb_error verb_error? record_scene_dispatch scene_named? note_scene_case_fault].freeze
 
       module_function
 

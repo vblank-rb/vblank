@@ -313,13 +313,14 @@ module VBlank
         subject = node.predicate ? taken(value(node.predicate)) : NO_SUBJECT
         return nil if !wanted && scenes_picked?(node, subject)
 
+        refuse_scene_case!(node, subject, wanted) if calls_scene?(node)
         case_clauses(node, node.conditions, subject, node.else_clause, wanted)
       end
 
       # Does the `case` at +node+ pick scenes by +subject+, a number: each `when` whole numbers, or constants of
       # them, and one `call` of a scene? Recorded as the one dispatch that runs scenes, where it does.
       def scenes_picked?(node, subject)
-        return false unless node.else_clause.nil? && subject.is_a?(Order::Taken) && node.conditions.all? { |clause| scene_clause?(clause) }
+        return false unless node.else_clause&.statements.nil? && subject.is_a?(Order::Taken) && node.conditions.all? { |clause| scene_clause?(clause) }
 
         arms = node.conditions.map { |clause| [clause.conditions.map { |each| value(each) }, called_name(clause)] }
         return false unless @builder.record_scene_dispatch(settled(subject, node), arms)
@@ -328,15 +329,73 @@ module VBlank
         true
       end
 
-      def scene_clause?(clause)
-        numbers = [Prism::IntegerNode, Prism::ConstantReadNode, Prism::ConstantPathNode]
-        clause.conditions.all? { |each| numbers.any? { |kind| each.is_a?(kind) } } && !called_name(clause).nil?
+      def scene_clause?(clause) = clause.conditions.all? { |each| number_written?(each) } && !called_name(clause).nil?
+
+      def number_written?(node)
+        [Prism::IntegerNode, Prism::ConstantReadNode, Prism::ConstantPathNode].any? { |kind| node.is_a?(kind) }
+      end
+
+      # Is a line of a side of the `case` at +node+ a `call` of a scene?
+      def calls_scene?(node)
+        sides = [*node.conditions, node.else_clause].filter_map { |side| side&.statements }
+        sides.flat_map(&:body).any? { |line| (name = routine_called(line)) && @builder.scene_named?(name) }
+      end
+
+      # Refuses the `case` at +node+, which calls a scene and is no dispatch that runs scenes, saying why. What
+      # it picks by may be a place this build does not know is played, so that is refused once all is recorded.
+      def refuse_scene_case!(node, subject, wanted)
+        fault = scene_case_fault(node, subject, wanted)
+        raise Refused, scene_case_message(node, fault) if fault
+
+        @builder.note_scene_case_fault(scene_case_message(node, scene_subject_fault(subject)))
+      end
+
+      def scene_case_message(node, fault)
+        "#{place(node)}: This `case` cannot run a scene, because #{fault}. A `case` that runs scenes picks by one whole number that the " \
+          "game changes. Each `when` is whole numbers, and each side is one `call` of a scene. To fix this, write the `case` that way, and " \
+          "put any other code before or after it."
+      end
+
+      # What in the way the `case` at +node+ is written keeps it from running scenes, in words that follow
+      # "because", or nil.
+      def scene_case_fault(node, subject, wanted)
+        return "its value is used" if wanted
+        return "it has no number to pick by" if subject.equal?(NO_SUBJECT)
+        return "it has an `else`" if node.else_clause&.statements
+
+        node.conditions.lazy.filter_map { |clause| scene_clause_fault(clause) }.first
+      end
+
+      def scene_clause_fault(clause)
+        written = clause.conditions.map(&:slice).join(", ")
+        other = clause.conditions.find { |each| !number_written?(each) || !value(each).is_a?(Integer) }
+        return "`when #{written}` is not whole numbers" if other
+
+        name = called_name(clause)
+        return "the `when #{written}` side is not one `call` and nothing else" unless name
+
+        "`call :#{name}` on the `when #{written}` side calls no scene" unless @builder.scene_named?(name)
+      end
+
+      def scene_subject_fault(subject)
+        given = subject.is_a?(Order::Taken) ? subject.value : subject
+        kind = Kinds.of(given)
+        return "the number it picks by can be nil" if or_nil?(given)
+        return "it picks by #{Kinds::Variable::KIND_WORDS.fetch(kind) { Kinds::Variable.class_words(given) }}" unless kind == :number
+        return "the number it picks by never changes" unless played?(given)
+
+        "the number it picks by is worked out, and not one that the game keeps"
       end
 
       # The name the one line of +clause+ calls, `call :name`, or nil.
       def called_name(clause)
-        line = clause.statements&.body&.first
-        return nil unless line.is_a?(Prism::CallNode) && clause.statements.body.one? && line.name == :call && line.receiver.nil? && line.block.nil?
+        lines = clause.statements&.body || []
+        lines.one? ? routine_called(lines.first) : nil
+      end
+
+      # The name +line+ calls, where it is `call :name`, or nil.
+      def routine_called(line)
+        return nil unless line.is_a?(Prism::CallNode) && line.name == :call && line.receiver.nil? && line.block.nil?
 
         given = line.arguments&.arguments || []
         given.one? && given.first.is_a?(Prism::SymbolNode) ? given.first.unescaped.to_sym : nil
