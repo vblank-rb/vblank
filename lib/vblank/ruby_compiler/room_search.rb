@@ -159,7 +159,7 @@ module VBlank
       def loop_words(cycle)
         "Objects that hold each other in a loop keep places in it: #{cycle.fields.map(&:words).join(', and ')}. Nothing " \
           "else in the game holds them. Ruby frees such a loop, but the console does not. To free the places, give one of " \
-          "those fields another object before the game lets go of the loop."
+          "those fields nil or another object before the game lets go of the loop."
       end
 
       # Each free slot of the rooms that can hold the room's objects lets go of what it holds, until a
@@ -210,7 +210,10 @@ module VBlank
             reached = (room.holders[at] > 0) | room.touched_this_pass(at)
             record_if((room.made_on[at] > ObjectRoom::PASS_HOLDING_NOTHING) & reached) do
               room.made_on[at] = PASS_OF_REACHABLE
-              room.held_kinds.each_key { |name| room.held_room(name).holders[room.held_slot(name, at)] = 1 }
+              room.held_kinds.each_key do |name|
+                hold = -> { room.held_room(name).holders[room.held_slot(name, at)] = 1 }
+                room.or_nil?(name) ? record_if(room.held_slot(name, at) >= 0, &hold) : hold.call
+              end
               again.store!(1)
             end
           end

@@ -602,7 +602,24 @@ module VBlank
           end
           return joined unless joined.equal?(NilOperators::NOT_JOINED)
         end
-        truth(played_branch(node, left, [written], wanted: true) { |holds| holds == either ? either : yield })
+        joined_test_by_branch(node, left, written, either: either) { yield }
+      end
+
+      # The same as a branch the game takes. What the right side's test says of a value is known of the
+      # answer too: where `a && b` is true `b` was asked, and nothing between has written what it read.
+      def joined_test_by_branch(node, left, written, either:)
+        known = [].freeze
+        answer = truth(played_branch(node, left, [written], wanted: true) do |holds|
+          next either if holds == either
+
+          yield.tap do |right|
+            asked = known_where(right)
+            known = (either ? asked.failed : asked.held).map(&:value)
+          end
+        end)
+        left_known = known_by(left)
+        after = known.map { |each| taken(each) }
+        tested(answer, held: either ? [] : [*left_known.held, *after], failed: either ? [*left_known.failed, *after] : [])
       end
 
       # The kinds of Prism node that do something the walk keeps no statement of: a local or a field the

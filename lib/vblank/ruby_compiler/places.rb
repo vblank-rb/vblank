@@ -746,7 +746,7 @@ module VBlank
       end
 
       # Why no room can hold +value+, in words that follow "because", or nil where one can. No room holds an
-      # object with a field that nil, a collection or one of VBlank's own is in. Those in +within+ are
+      # object with a field that a collection or one of VBlank's own is in. Those in +within+ are
       # being asked already.
       def unplaceable_words(value, within = [])
         return nil if Kinds.of(value) || within.any? { |each| each.equal?(value) }
@@ -754,12 +754,14 @@ module VBlank
         return "its class has no name" if value.class.name.nil?
 
         Kinds::MadeVariable.fields_of(value).each do |field, held|
+          next if held.nil?
+
           return "its `#{field}` holds #{held_words(held)}" if unplaceable_words(held, [*within, value])
         end
         nil
       end
 
-      def held_words(value) = value.nil? ? "nil" : Kinds::Variable.class_words(value)
+      def held_words(value) = Kinds::Variable.class_words(value)
 
       def unplaceable_message(object, name, place, reason)
         made = @setup_make_onces.fetch([object.__id__, name])

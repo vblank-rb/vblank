@@ -1092,18 +1092,6 @@ class TestObjectRooms < Minitest::Test
     end
   end
 
-  def test_a_field_that_holds_nil_is_refused_for_now
-    refused("RoomedLink.new(k, nil)", /NilClass/, on: :compiled) do
-      @link = RoomedLink.new(0, 5)
-      k = 0
-      game_loop do
-        k += 1
-        @link.n += 1
-        @link = RoomedLink.new(k, nil)
-      end
-    end
-  end
-
   # An answer dropped, a test of an object and a chain read for nothing: Ruby works each out.
   def test_a_held_object_read_and_not_used
     agrees("@comet.trail; unused = @comet.trail; m += 1 if @comet.trail", reads: %i[m], passes: 4, on: COMPILER) do

@@ -1158,17 +1158,6 @@ class TestNilPlaces < Minitest::Test
         k += n.to_i
       end
     end
-    refused("nil into a room's field", /may be nil/, on: :compiled) do
-      @foe = nil
-      @guard = NilGuard.new(NilFoe.new(1))
-      k = 0
-      game_loop do
-        k += 1
-        @foe = NilFoe.new(k) if k == 2
-        @guard.foe = @foe
-        @guard = NilGuard.new(NilFoe.new(k)) if k == 3
-      end
-    end
     refused("a Range to what may be nil", /Range/, on: :compiled) do
       n = nil
       k = 0
