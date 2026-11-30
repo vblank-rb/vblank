@@ -346,7 +346,7 @@ module VBlank
       # side, the operator and the write, as Ruby runs them.
       def change_array_item(node)
         refuse_not_built!(node, "`#{node.slice}`") if node.block || node.safe_navigation? || node.arguments&.arguments&.size != 1
-        receiver = taken(value(node.receiver))
+        receiver = taken(receiver_value(node, :[]))
         given = taken(value(node.arguments.arguments.first))
         unless receiver.is_a?(ArrayRoom) || receiver.instance_of?(Array)
           now = taken(apply(node, settled(receiver, node), :[], [settled(given, node)], {}))

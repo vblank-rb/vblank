@@ -48,6 +48,18 @@ class GeneratedKept
   def add(amount) = @n = (@n + amount).clamp(-1000, 1000)
 end
 
+# A part that holds the game, which no room holds.
+class GeneratedField
+  def initialize(game)
+    @game = game
+    @n = 0
+  end
+
+  attr_reader :n
+
+  def add(amount) = @n = (@n + amount).clamp(-1000, 1000)
+end
+
 # A cell the generated programs link to others and to itself, a chain or a loop of any shape.
 class GeneratedCell
   def initialize(n, other)
@@ -286,7 +298,7 @@ class TestGeneratedPrograms < Minitest::Test
   private def empty_binding = binding
 
   # The parts the generated programs use, beside the cases' own.
-  private def answer_parts = [*super, "GeneratedPoint", "GeneratedMover", "GeneratedHolder", "GeneratedVec", "GeneratedSpan", "GeneratedNear", "GeneratedWrap", "GeneratedTally", "GeneratedKept", "GeneratedCell", "GeneratedBox"]
+  private def answer_parts = [*super, "GeneratedPoint", "GeneratedMover", "GeneratedHolder", "GeneratedVec", "GeneratedSpan", "GeneratedNear", "GeneratedWrap", "GeneratedTally", "GeneratedKept", "GeneratedCell", "GeneratedBox", "GeneratedField"]
 
   # Writes one program as Ruby source: `proc do ... end` holding setup and a `game_loop`.
   class ProgramMaker
@@ -311,6 +323,8 @@ class TestGeneratedPrograms < Minitest::Test
       @indent += 2
       line("t = a")
       line("i0 = i1 = i2 = 0")
+      # Made under a test that always holds, so every line after may call it.
+      line("@gf ||= GeneratedField.new(self) if a > -100_000")
       line("v = GeneratedVec.new(0, 0)")
       line("copy = pos.dup")
       line("arr = [#{atom([], arrays: false)}, #{atom([], arrays: false)}]")
@@ -776,6 +790,7 @@ class TestGeneratedPrograms < Minitest::Test
             "#{name} = mover.worked", "2.times { |lz| #{name} = mover.lazy(lz + 1) if lz == 1 || #{test} }", "2.times { |lz| #{name} = once { lz } if lz == 1 || #{test} }",
             "#{part} ||= GeneratedKept.new(#{rand(1..4)})", "#{part} ||= GeneratedKept.new(#{rand(1..4)}) if #{test}", "#{part} ||= keep", "@g1 ||= @g0", "@g0 ||= @kept_tally if #{test}",
             "#{name} = #{part} ? 1 : 2", "#{name} = #{part}&.n || 4", "(#{part} || keep).add(1)", "@aim = #{part}", "aim = #{part} if #{test}", "#{name} = #{part} == keep ? 1 : 2", "gk = #{part}; #{name} = gk.nil? ? 3 : gk.n",
+            "@gf.add(#{rand(1..3)})", "#{name} = @gf.n", "#{name} = (@gf ||= GeneratedField.new(self)).n",
             *(loops == [] ? ["call :lazy_early", "call :lazy_late", "call :lazy_late if #{test}"] : [])].then { |lines| @in_game ? lines : lines.grep_v(/call :/) })
     end
 

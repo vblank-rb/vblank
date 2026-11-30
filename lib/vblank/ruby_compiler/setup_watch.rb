@@ -37,6 +37,12 @@ module VBlank
       # Constants that hand out objects by what they are, or copy what they hold, not by a name the game wrote.
       BY_VALUE = %i[ObjectSpace Marshal].freeze
 
+      # The names a block's parameters have where it names none of its own.
+      IMPLICIT = %i[it _1 _2 _3 _4 _5 _6 _7 _8 _9].freeze
+
+      # Calls with no receiver that ask about the method they are in.
+      ASK_THEIR_FRAME = %i[__method__ __callee__ block_given? caller caller_locations local_variables].freeze
+
       # The folders whose methods are no game's: VBlank's own and Ruby's library.
       NOT_THE_GAMES = Ractor.make_shareable([DSL::PlainRuby::BlockChecks.library_folder, Source::RUBY_LIBRARY])
 
@@ -61,7 +67,7 @@ module VBlank
         case node
         when Prism::LocalVariableReadNode, Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode,
              Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode, Prism::LocalVariableTargetNode
-          found[:locals] << node.name
+          found[:locals] << node.name unless IMPLICIT.include?(node.name)
         when Prism::InstanceVariableReadNode, Prism::InstanceVariableWriteNode, Prism::InstanceVariableOperatorWriteNode,
              Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableTargetNode
           found[:fields] << node.name
@@ -107,8 +113,8 @@ module VBlank
         reached ||= reads.fields.find { |name| @places.played_field?(receiver, name) }
         raise Once::ReachesPlayed, "reads `#{reached}`, which the game changes as it plays" if reached
 
-        # An `initialize` sets the fields of an object no line holds yet.
-        reads.read_fields.each { |name| note_read!(receiver, name) } unless point.method_id == :initialize
+        # An `initialize` sets the fields of an object no line holds yet. A block written in one may run later.
+        reads.read_fields.each { |name| note_read!(receiver, name) } unless point.event == :call && point.method_id == :initialize
         raise Once::ReachesPlayed, "reaches places by a name given as a value" if reads.by_name
 
         binding = point.binding
@@ -141,11 +147,26 @@ module VBlank
         @read << [object, name]
         return unless @places.unmade_here?(object, name)
 
-        @places.share_make_once(object, name, @place)
+        @places.share_make_once(object, name, @place, Places::UNMADE_READ)
         raise Once::ReachesPlayed, "reads `#{name}`, which the game sets as it plays"
       end
 
       public
+
+      # Does +node+, setup code run on its own, ask something only the method or block it is written in can
+      # answer: `super`, `yield`, `__method__`, or an `it` or a `_1` of a block around it?
+      def self.asks_its_frame?(node, in_block: false)
+        case node
+        when Prism::SuperNode, Prism::ForwardingSuperNode, Prism::YieldNode, Prism::ForwardingArgumentsNode then return true
+        when Prism::ItLocalVariableReadNode then return true unless in_block
+        when Prism::LocalVariableReadNode then return true if IMPLICIT.include?(node.name) && node.name != :it && !in_block
+        when Prism::CallNode then return true if node.receiver.nil? && ASK_THEIR_FRAME.include?(node.name)
+        when Prism::DefNode then return false
+        when Prism::BlockNode, Prism::LambdaNode
+          in_block ||= [Prism::NumberedParametersNode, Prism::ItParametersNode].any? { |kind| node.parameters.is_a?(kind) }
+        end
+        node.compact_child_nodes.any? { |child| asks_its_frame?(child, in_block: in_block) }
+      end
 
       # What the name +written+ (a constant, a global or a class variable, as Reads#looked_up holds
       # it) holds where +binding+ is, with its name as its path, or nil where it names nothing there.

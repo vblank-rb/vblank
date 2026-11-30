@@ -136,7 +136,10 @@ module VBlank
       builder.refuse_rooms_between_lines!
       builder.compiled_places.share_unproven_reads(builder.program)
       written = builder.compiled_places.written | builder.room_fields_learnt(block.known)
-      return builder.refuse_unchanged_array_reads! if written.subset?(block.known)
+      if written.subset?(block.known)
+        builder.compiled_places.refuse_unplaceable!
+        return builder.refuse_unchanged_array_reads!
+      end
 
       block.rebuilt_with(known: (block.known | written).freeze)
     end
@@ -151,11 +154,15 @@ module VBlank
     def build_onces_known(block)
       yield
       nil
-    rescue StandardError
+    rescue StandardError => e
       # A build that does not know each played place yet reads one as setup left it, and may refuse, or hand
-      # a verb, what no build that knows does. The last one is the one whose error stands.
-      written = block.is_a?(GameBlock) && block.builder&.compiled_places&.written
-      raise if !written || written.subset?(block.known)
+      # a verb, what no build that knows does. The last one is the one whose error stands. Any other error is
+      # setup's own, or a fault here, and stands at once.
+      builder = block.is_a?(GameBlock) ? block.builder : nil
+      raise unless builder && (e.is_a?(Refused) || builder.verb_error?(e))
+
+      written = builder.compiled_places.written
+      raise if written.subset?(block.known)
 
       block.rebuilt_with(known: (block.known | written).freeze)
     rescue Once::MadeAsPlayed => e

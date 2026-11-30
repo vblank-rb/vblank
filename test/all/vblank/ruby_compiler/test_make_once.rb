@@ -40,6 +40,18 @@ class LazyField
   def step = @steps += 1
 end
 
+# A part with blocks, and lines that ask about where they are.
+class LazyAsker < LazyPart
+  def initialize
+    super
+    @block = -> { @number || 8 }
+  end
+
+  attr_reader :block
+
+  def first_number(number) = @above ||= super
+end
+
 # A part a once makes, whose field holds nil first.
 class LazySub
   def initialize = @n = nil
@@ -270,6 +282,188 @@ class TestMakeOnce < Minitest::Test
     end
   end
 
+  # Where no place that may be nil can hold the part, a read that only calls a method nil has not got is the
+  # part: Ruby stops the game there if it is nil.
+  def test_a_part_no_place_holds_is_called_where_ruby_would_stop_on_nil
+    agrees("@f ||= LazyField.new(self) in the title, @f.step in the play", reads: %i[m], passes: 7, on: COMPILER) do
+      k = 0
+      m = 0
+      st = 0
+      func(:reads) { m += @in_func.steps }
+      func(:makes) do
+        f = (@in_func ||= LazyField.new(self))
+        f.step
+      end
+      func(:makes_list) { @xs ||= [4, 5] }
+      func(:reads_list) { m += @xs[1] }
+      game_loop do
+        k += 1
+        m = (m * 3) % 100_003
+        case st
+        when 0
+          @f ||= LazyField.new(self)
+          st = 1 if k > 1
+        when 1
+          @f.step
+          m += @f.steps
+        end
+        @first ||= LazyField.new(self) if k == 1
+        @first.step
+        m += @first.steps
+        unless @planned
+          @planned = true
+          @plan ||= LazyField.new(self)
+        end
+        @plan.step
+        m += (@plan).steps
+        k.odd? ? call(:makes) : call(:reads)
+        k.odd? ? call(:makes_list) : call(:reads_list)
+      end
+    end
+  end
+
+  def test_a_part_no_place_holds_asked_anything_nil_answers_is_refused
+    words = /`@f` is read here, and the line `@f \|\|= LazyField.new\(self\)` at test_make_once.rb:\d+ may not have run yet.*cannot hold a LazyField, because its `@game` holds the game.*write the same `@f \|\|= \.\.\.` here too/
+    refused("a test", words, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; m += @f ? 1 : 2 } }
+    refused("nil?", words, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; m += @f.nil? ? 1 : 2 } }
+    refused("==", words, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; m += @f == 3 ? 1 : 2 } }
+    refused("!", words, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; m += !@f ? 1 : 2 } }
+    refused("&.", words, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; @f&.step } }
+    refused("||", words, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; x = @f || nil; m += 1 if x } }
+    refused("case", words, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; case @f when nil then m += 1 end } }
+    refused("stored", words, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; x = @f; m += x.steps } }
+    refused("to_s", /`to_s` on LazyField/, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; m += @f.to_s == "" ? 1 : 2 } }
+    refused("is_a?", /`is_a\?` on LazyField/, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; m += @f.is_a?(LazyField) ? 1 : 2 } }
+    refused("passed", words, on: :compiled) { part = LazyPart.new; k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; m += 1 if part.first_number(@f) } }
+    refused("in a once", words, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; m += once { @f ? 1 : 2 } } }
+    refused("copied", /`@number` is read here|`@f` is read here|cannot/, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; m += @f.dup.steps } }
+  end
+
+  def test_two_lines_that_make_a_part_no_place_holds_are_refused
+    refused("two right sides", /This line sets `@f`, and so does the line `@f \|\|= LazyField.new\(self\)` at .*the one that runs first.*because its `@game` holds the game/, on: :compiled) do
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        @f ||= LazyField.new(self) if k > 2
+        @f ||= LazyField.new(nil)
+        m += @f.steps
+      end
+    end
+    refused("an Array two ways", /cannot hold an Array\. To fix this, make the Array above the game loop/, on: :compiled) do
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        @xs ||= [4, 5] if k > 2
+        @xs ||= [6, 7]
+        m += @xs[0]
+      end
+    end
+  end
+
+  # Spaces and comments are no part of what is written.
+  def test_lines_written_alike_but_for_spaces_and_comments
+    agrees("@field ||= LazyField.new( self ) # the field", reads: %i[m], passes: 6, on: COMPILER) do
+      k = 0
+      m = 0
+      func(:one) do
+        f = (@field ||= LazyField.new(self))
+        f.step
+        m += f.steps
+      end
+      func(:two) do
+        f = (@field ||= LazyField.new( # the field
+          self
+        ))
+        f.step
+        m += f.steps * 2
+      end
+      game_loop do
+        k += 1
+        k.odd? ? call(:one) : call(:two)
+      end
+    end
+  end
+
+  # --- scenes ---
+
+  def test_parts_made_in_one_scene_and_used_in_another
+    agrees("scene(:title) { @f ||= ... }; scene(:play) { @f.step }", reads: %i[m], passes: 8, on: COMPILER) do
+      k = 0
+      m = 0
+      st = 0
+      func(:shown) { m += @f.steps }
+      func(:asked) { m += @foe ? 1 : 2 }
+      scene(:title) do
+        @f ||= LazyField.new(self)
+        g = (@g ||= LazyField.new(self))
+        g.step
+        call :asked
+        st = 1 if k > 2
+      end
+      scene(:play) do
+        g = (@g ||= LazyField.new(self))
+        g.step
+        @f.step
+        call :shown
+        @foe ||= LazyFoe.new(k) if k > 4
+        call :asked
+        m += g.steps
+        st = 0 if k == 6
+      end
+      game_loop do
+        k += 1
+        m = (m * 3) % 100_003
+        case st
+        when 0 then call :title
+        when 1 then call :play
+        end
+      end
+    end
+  end
+
+  # --- what only the line can answer ---
+
+  def test_a_block_s_own_value_in_a_make_once
+    agrees("[4].each { @q ||= it }", reads: %i[m], passes: 6, on: COMPILER) do
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        [4].each { @q ||= it } if k > 2
+        [5].each { @q ||= it }
+        [6].each { @r ||= _1 } if k > 3
+        [7].each { @r ||= _1 }
+        [8].each { m += once { 2 } + _1 }
+        m = (m * 3 + @q + @r) % 100_003
+      end
+    end
+    refused("super in a right side", /`super`/, on: :compiled) do
+      asker = LazyAsker.new
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        m += k > 2 ? asker.first_number(4) : asker.first_number(5)
+      end
+    end
+  end
+
+  # A block written in `initialize` runs when it is called, and reads the fields as they are then.
+  def test_a_once_that_calls_a_block_written_in_an_initialize
+    refused("once { asker.block.call }", /`call` on Proc/, on: :compiled) do
+      asker = LazyAsker.new
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        asker.five if k > 3
+        m += once { asker.block.call }
+      end
+    end
+  end
+
   # --- a field of a part a once made ---
 
   def test_a_field_that_starts_nil_of_a_part_a_once_makes
@@ -352,6 +546,37 @@ class TestMakeOnce < Minitest::Test
     assert_operator twenty, :<=, one
   end
 
+  # A build that does not know every played place yet may hand a verb what it will not be handed, and is built
+  # again. An error of setup's own, or a fault in the build, is not: it stands at once.
+  def test_only_an_error_of_what_a_verb_was_handed_builds_the_game_again
+    assert_builds(1, VBlank::IR::InvariantError) { |builds| raise VBlank::IR::InvariantError, "a fault" if builds == 1 }
+    assert_builds(1, ArgumentError) { |builds| raise ArgumentError, "file busy" if builds == 1 }
+    assert_builds(1, NoMethodError) { |_| nil.no_such_method }
+    assert_builds(2, ArgumentError) { |_| nil }
+  end
+
+  # The game whose setup ends with the block, given how many times it was built, stops with +error+ after
+  # +builds+ builds. Its per-frame code gives a verb too little.
+  private def assert_builds(builds, error)
+    log = []
+    game = proc do
+      log << :built
+      k = 0
+      game_loop do
+        k += 1
+        draw_rect_at(1)
+      end
+    end
+    ended = proc do
+      log << :built
+      k = 0
+      game_loop { k += 1 }
+      yield log.size
+    end
+    assert_raises(error) { built_program(:compiled, &(builds == 1 ? ended : game)) }
+    assert_equal builds, log.size
+  end
+
   # How many times the game is built, its setup run with an Array to note each in.
   private def builds_of(&game)
     builds = []
@@ -360,5 +585,5 @@ class TestMakeOnce < Minitest::Test
     builds.size
   end
 
-  private def answer_parts = [*super, "LazyFoe", "LazyPart", "LazyField", "LazySub"]
+  private def answer_parts = [*super, "LazyFoe", "LazyPart", "LazyField", "LazySub", "LazyAsker"]
 end

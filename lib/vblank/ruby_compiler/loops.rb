@@ -367,7 +367,7 @@ module VBlank
         return once(node) if once_call?(node)
         return loop_forever(node, node.block) if node.name == :loop && node.receiver.nil? && core_method?(@self, :loop, Kernel)
 
-        iterate(node, node.receiver ? taken(value(node.receiver)) : @builder)
+        iterate(node, node.receiver ? taken(receiver_value(node, node.name)) : @builder)
       end
 
       # The call at +node+, given a block, made on +receiver+, Taken.
@@ -406,7 +406,7 @@ module VBlank
         inner = WalkedBlock.new do |*given|
           walk.walk_block_played(block, given)
         end
-        Calls.apply(receiver, node.name, arguments, keywords, &inner)
+        @builder.noting_verb_error { Calls.apply(receiver, node.name, arguments, keywords, &inner) }
       end
 
       public
