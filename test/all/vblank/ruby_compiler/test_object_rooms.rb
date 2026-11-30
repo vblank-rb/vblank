@@ -1066,15 +1066,16 @@ class TestObjectRooms < Minitest::Test
     refute_match(/loop/, error.message)
   end
 
-  def test_a_field_given_an_object_of_another_class_is_refused
-    refused("@comet.trail = RoomedBall.new(k)", /A field of a RoomedComet that holds a RoomedTrail, then is given a RoomedBall/, on: :compiled) do
+  def test_a_field_given_an_object_of_another_class
+    agrees("@comet.trail = RoomedBall.new(k)", reads: %i[log], passes: 60, on: COMPILER) do
       @comet = RoomedComet.new(0, RoomedTrail.new(5))
-      k = 0
+      k = log = 0
       game_loop do
         k += 1
-        @comet.trail.x += 1
+        @comet.trail.x += 1 if @comet.trail.is_a?(RoomedTrail)
         @comet = RoomedComet.new(k, RoomedTrail.new(k)) if k.odd?
-        @comet.trail = RoomedBall.new(k)
+        @comet.trail = RoomedBall.new(k) if k % 3 == 0
+        log = ((log * 2) + @comet.trail.x) % 100_003
       end
     end
   end
