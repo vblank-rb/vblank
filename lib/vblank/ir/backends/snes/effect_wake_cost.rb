@@ -171,7 +171,7 @@ module VBlank
           LANE_VOICELESS = 4         # ...and in a game with a place no voice plays, whether its place is one
           LANE_CUTS = 6              # ...and where the effects' parts cut their own notes (Audio::Score's +cuts_own_notes+), whose it is looked at
           LANES_FINISH = 47          # The frame's notes' places set after the key-ons, begun and ended
-          LANE_FINISH_NOTE = 232     # ...each lane that played, its log entry kept, and its note's frames and recording
+          LANE_FINISH_NOTE = 214     # ...each lane that played, its log entry kept, and its note's frames and recording
           LANE_FINISH_SHARED = 6     # ...and where effects have recorded parts, whether it is one of theirs
           LANE_FINISH_ENVELOPE = 41  # ...and its envelope and the level it starts at
           LANE_FINISH_GLIDES = 7     # ...and in a game whose notes glide, whether it does

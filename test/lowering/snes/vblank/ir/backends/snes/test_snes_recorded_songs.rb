@@ -166,17 +166,49 @@ class TestSNESRecordedSongs < Minitest::Test
 
   # Songs and effects with more recorded notes held at once than the mixer has places: a note with no
   # place free takes the lowest ranked below its own (Reference::Mixer#lowest_ranked_slot_below), one
-  # that ranks below them all is not heard, and each is counted as the interpreter counts it.
+  # that ranks below them all is not heard, and each is counted as the interpreter counts it; with
+  # flat notes, and with shaped ones, none of them falling away.
   def test_recorded_notes_past_the_mixers_places_give_way_by_rank
-    program = crowded_game.program(console: :snes)
-    run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 195) }
-    interpreter = Reference.new
-    interpreter.run(program, frames: 195)
+    [nil, VBlank::Audio::Envelope.new(attack: 255, decay: 0, sustain: 255, release: 10)].each do |envelope|
+      program = crowded_game(envelope).program(console: :snes)
+      run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 195) }
+      interpreter = Reference.new
+      interpreter.run(program, frames: 195)
 
-    assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
-    assert_operator run.sound_drops.dropped, :>, 0
-    assert_equal interpreter.sound_drops, run.sound_drops
-    assert_equal interpreter.sound_owners, run.sound_owners
+      assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+      assert_operator run.sound_drops.dropped, :>, 0
+      assert_equal interpreter.sound_drops, run.sound_drops
+      assert_equal interpreter.sound_owners, run.sound_owners
+    end
+  end
+
+  # Two songs of four held flat parts, switched with every place held: the switch frees them all for the
+  # song switched to, whose notes take the places its wake needs, as the interpreter's do.
+  def test_a_switch_between_songs_of_flat_recorded_parts_agrees_with_the_interpreter
+    game = VBlank.game("FLAT SWITCH", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+      { a: %i[C4 E4 G4 C5], b: %i[D4 F4 A4 D5] }.each do |name, keys|
+        song name do
+          tempo 450
+          keys.each_with_index { |key, at| voice(:"v#{at}", plays: :organ) { note key, :whole } }
+        end
+      end
+      n = 0
+      game_loop do
+        n += 1
+        if n % 20 < 10
+          play_song :a
+        else
+          play_song :b
+        end
+      end
+    end
+    program = game.program(console: :snes)
+    assert SNES::Lowering::Sound.sound_program?(program), "within the bound"
+    run = SNES::CheckedRun.new.run(program, frames: 70)
+
+    assert_equal 4, run.moments.last.sounding.size
   end
 
   # The band and its effects with notes shaped: the pluck fading after its key is let go, the organ
@@ -531,7 +563,7 @@ class TestSNESRecordedSongs < Minitest::Test
 
   # A song of four held organs beside effects of three each, ranked over the tune and under it: more
   # than eight held at once.
-  private def crowded_game
+  private def crowded_game(envelope = nil)
     score = VBlank::Audio::Score
     held = lambda do |keys, length, **settings|
       score.new(tempo: 150, **settings, parts: keys.map { |key| score::Part.new(plays: :organ, notes: [score::Note.new(at: 0, key: key, length: length)]) })
@@ -540,7 +572,7 @@ class TestSNESRecordedSongs < Minitest::Test
     VBlank.game("CROWDED", consoles: %i[gba snes]) do
       enable_sound
       sfx = sound_effects :sfx, effects
-      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
       songs(:tune, { four: score.new(tempo: 150, priority: 5, length: 40, loop_from: 0,
                                      parts: %i[C4 E4 G4 A4].each_with_index.map do |key, at|
                                        score::Part.new(plays: :organ, notes: [score::Note.new(at: at * 3, key: key, length: 20)])

@@ -1578,8 +1578,9 @@ module VBlank
 
             # finish_lanes (#emit_lanes): each lane listed, its log entry kept for the walk (lane_log_what,
             # its row and its level, by the lane), and for a note its place's recording, frames and
-            # envelope, its loudness and the level its shape starts at. A place another has taken since
-            # in the same frame is the other's, and left to it.
+            # envelope, its loudness and the level its shape starts at. The place is the lane's still: the
+            # lanes play by rank, highest first, and a note takes only a place free, falling away or
+            # ranked below its own, so none takes one a lane took before it in the same frame.
             def emit_lanes_finished(spc, lanes)
               spc.instance_eval do
                 label "finish_lanes"
@@ -1633,19 +1634,13 @@ module VBlank
                 mov abs_x("lane_log_what"), :a
                 mov :a, direct(SOUNDS)
                 cmp :a, imm(LANE_PLAYS_REST)
-                beq "finish_lane_next"
+                bne "finish_lane_place"
+                jmp "finish_lanes"
+                label "finish_lane_place"
                 mov :a, abs_x("lane_level")
-                mov direct(BITS), :a
-                mov direct(LANE_OWNER), :x
-                inc direct(LANE_OWNER)
+                mov direct(BITS), :a # its loudness
                 mov :a, abs_x("lane_place")
                 mov :x, :a
-                mov :a, abs_x(PLACES_OWNER)
-                cmp :a, direct(LANE_OWNER)
-                beq "finish_lane_place"
-                label "finish_lane_next"
-                jmp "finish_lanes"
-                label "finish_lane_place" # X its place, BITS its loudness
                 SoundProgram.emit_recorded_row_found(self, lanes)
                 if lanes.glides
                   mov :a, direct(SOUNDS)
