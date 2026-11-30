@@ -498,7 +498,7 @@ module VBlank
               asm.bne("rt_show_pass_on")
               asm.jsl(asm.long("rt_upload_whole"))
               emit_setting_up_counted(asm, at, count_at)
-              asm.jsr(asm.abs("rt_sleep_until_vblank"))
+              emit_first_blank_awaited(asm, memory)
               if Letterbox.named_band?(memory)
                 asm.jsr(asm.abs("rt_letterbox_show_band")) # the screen on for the band the game named alone
               elsif dims
@@ -567,26 +567,38 @@ module VBlank
               asm.rts
             end
 
+            # Waits for the blank the screen comes on in, VBLANK cleared as the frames setting up were counted
+            # (#emit_setting_up_counted). The wait looks at VBLANK and never sleeps (WAI): a blank that
+            # begins between a look and the sleep is taken before the sleep, which then goes on to the
+            # blank after, and the sound program's first wakes would be two where the first pass is one.
+            def emit_first_blank_awaited(asm, memory)
+              asm.label("rt_first_blank_wait")
+              emit_due_read_taken(asm, memory, "rt_first_blank_read")
+              Sound.emit_idle_step(asm, memory) if memory.reserved?(Sound::QUEUE)
+              asm.lda(asm.abs(memory[VBLANK]))
+              asm.beq("rt_first_blank_wait")
+            end
+
             # The first pass's picture is copied and the screen is about to come on in the next blank.
             # Every frame counted so far is SETTING_UP, and the count starts again from nought, so the
             # blank's interrupt counts frame 1, the first pass's: that pass answers for one frame
             # (#emit_buttons' rt_read_buttons), and a reader numbers the frames from it as the
             # interpreter does. The interrupt is held off while the count is taken, as where a wait
-            # ends, so none falls between the read and the nought. The game's own count of frames since
+            # ends, so none falls between the read and the nought. VBLANK is cleared and SETTING_UP set
+            # before it comes back on, so a blank that began meanwhile, taken the moment it does, is
+            # frame 1: it wakes the sound program and ends the wait. Cleared after, the wait would pass
+            # it over and sleep to the next, with the sound program a frame ahead. The game's own count of frames since
             # power-on, at +count_at+, takes them all (nil for a game that keeps none).
             def emit_setting_up_counted(asm, at, count_at)
               emit_interrupt_setting(asm, INTERRUPT_HELD_OFF)
               asm.lda(at.call(FRAMES))
               asm.stz(at.call(FRAMES))
               asm.stz(at.call(FRAMES, 2))
-              asm.tay
-              emit_interrupt_setting(asm, INTERRUPT_ON)
-              asm.tya
+              asm.sta(at.call(SETTING_UP_UNCOUNTED)) if count_at
               asm.inc
               asm.sta(at.call(SETTING_UP)) # one more, so nought is a count not taken yet
-              return unless count_at
-
-              asm.sty(at.call(SETTING_UP_UNCOUNTED))
+              asm.stz(at.call(VBLANK))
+              emit_interrupt_setting(asm, INTERRUPT_ON)
             end
 
             # The frames setting up took, added to the game's count of frames since power-on at

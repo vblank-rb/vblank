@@ -504,6 +504,27 @@ class TestSNESSoundProgram < Minitest::Test
     assert_equal %i[sfx.hi sfx.lo sfx.mid sfx.ping sfx.pong], started.uniq.sort
   end
 
+  # A cartridge's setting up can end just as a blank begins, at any moment of the few instructions between
+  # the count of its frames and the wait for that blank. The first pass is one frame all the same and the
+  # sound unit's first wake is its blank's, as the interpreter's (Reference::Player#blank_wake at the
+  # first frame boundary). The setting up is made longer, a turn of a loop at a time, to the turn it
+  # spans one frame more, and each turn about it is played.
+  def test_a_first_pass_ending_as_a_blank_begins_is_one_frame
+    set_up_frames = ->(turns) { SettingUpRun.new.run(long_set_up_game(turns), frames: 2).set_up_frames }
+    one = set_up_frames.call(0)
+    turns = (0..4_000).bsearch { |count| set_up_frames.call(count) > one }
+    ((turns - 4)..(turns + 2)).each do |count|
+      run = SNES::CheckedRun.new.run(long_set_up_game(count), frames: 4)
+
+      assert_equal 1, run.frames_took(1), "#{count} turns"
+    end
+  end
+
+  # How many frames a cartridge's setting up took.
+  class SettingUpRun < SNES::HeadlessRun
+    def set_up_frames = setting_up_counted
+  end
+
   private
 
   # #test_notes_stepping_their_shapes_agree_with_the_interpreter's game: a lead stepping four shapes
@@ -1240,5 +1261,24 @@ class TestSNESSoundProgram < Minitest::Test
       ),
       console: :snes
     )
+  end
+
+  # A song beside +turns+ turns of a loop before the game's.
+  def long_set_up_game(turns)
+    game = VBlank.game("SET UP", consoles: %i[gba snes]) do
+      enable_sound
+      song :tune do
+        tempo 450
+        voice(:lead) do
+          note :C4, :quarter
+          rest :quarter
+        end
+      end
+      k = 0
+      play_song :tune
+      repeat(turns) { k += 1 }
+      game_loop { k += 1 }
+    end
+    game.program(console: :snes)
   end
 end
