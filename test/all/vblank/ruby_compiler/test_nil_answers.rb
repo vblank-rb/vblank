@@ -162,6 +162,101 @@ class TestNilAnswers < Minitest::Test
     end
   end
 
+  def test_questions_of_a_read_that_may_be_nil
+    agrees("xs[k].is_a?(Integer), xs.include?(xs[k]), xs[k] <=> 2", reads: %i[m], passes: 8, on: COMPILER) do
+      xs = [1, 2]
+      q = [5]
+      r = [4]
+      k = m = 0
+      game_loop do
+        k += 1
+        xs[0] = k
+        m += 1 if xs[k].is_a?(Integer)
+        m += 10 if xs.include?(xs[k])
+        m += 100 if (xs[k - 1] <=> 2) == 0
+        m += (xs[k] <=> 2) ? 1000 : 2000
+        # Kept in an Array, and asked of there.
+        r << q.pop
+        m += r.last || 70
+        m += r.shift.nil? ? 10_000 : 20_000 if r.size > 2
+        q << k if k.even?
+      end
+    end
+  end
+
+  # Where the same read is compared and the number then used where nothing but a number is built, the read
+  # keeps its stop, whichever line comes first.
+  def test_a_read_compared_and_used_as_a_number_alone
+    agrees("x == 2 and (0..x), before and after a loop that nil ends", reads: %i[m], passes: 8, on: COMPILER) do
+      xs = [1, 2, 3]
+      q = [1]
+      j = k = m = 0
+      game_loop do
+        k += 1
+        xs[0] = k & 1
+        j = k % 3
+        x = xs[j]
+        m += 1 if x == 2
+        q << k
+        while (y = q.pop)
+          m += y
+        end
+        (0..x).each { |i| m += i }
+        z = xs[(k + 1) % 3]
+        m += k.clamp(0, z) if z == 3
+      end
+    end
+  end
+
+  # The reads a build finds are found together, however many, one after another or one inside another.
+  def test_a_game_of_many_reads_is_built_again_once
+    in_a_row = built_times do
+      q = [1]
+      k = m = 0
+      game_loop do
+        k += 1
+        while (a = q.pop) do m += a end
+        q << k
+        while (b = q.pop) do m += b end
+        q << k
+        while (c = q.pop) do m += c end
+        q << k
+        while (d = q.pop) do m += d end
+      end
+    end
+    nested = built_times do
+      q = [1, 2]
+      k = m = 0
+      game_loop do
+        k += 1
+        a = q.pop
+        if a.nil?
+          b = q.pop
+          if b.nil?
+            c = q.shift
+            if c.nil?
+              q << k
+              m += 1
+            end
+          end
+        end
+        q << k
+      end
+    end
+
+    assert_equal [2, 2], [in_a_row, nested]
+  end
+
+  # How many times the game is built: its setup notes each.
+  private def built_times(&game)
+    builds = []
+    built_program(:compiled) do
+      builds << :built
+      instance_exec(&game)
+    end
+    builds.size
+  end
+
   # What takes no nil stops the game as Ruby's error would, and takes the number on every other pass.
   def test_an_answer_tested_and_handed_on
     agrees("xs[x], [x, 2].max, 0.upto(x), draw_rect_at x", reads: %i[m], passes: 3, on: COMPILER) do

@@ -84,6 +84,79 @@ class TestSceneNames < Minitest::Test
     end
   end
 
+  # A scene below the loop is one of the game's, and one a Symbol never holds runs on no pass.
+  def test_a_symbol_may_name_a_scene_declared_below_the_loop
+    played = played_game(4, :compiled) do
+      mode = :play
+      k = m = 0
+      game_loop do
+        k += 1
+        call mode
+        mode = :title if k == 2
+      end
+      scene(:play) { m += 10 }
+      scene(:title) { m += 1 }
+    end
+
+    assert_equal 22, played[:m]
+  end
+
+  def test_what_call_of_a_symbol_is_refused_for
+    refused("a func's name", /can be :jump, and :jump is a `func`.*write a `case`/, on: :compiled) do
+      mode = :title
+      k = m = 0
+      func(:jump) { m += 1 }
+      scene(:title) { m += 10 }
+      game_loop do
+        k += 1
+        mode = :jump if k == 3
+        call mode
+      end
+    end
+    refused("its answer used", /The answer of `call`/, on: :compiled) do
+      mode = :title
+      k = m = 0
+      scene(:title) { m += 1 }
+      game_loop do
+        k += 1
+        mode = :none if k == 9
+        m += 1 if call(mode)
+      end
+    end
+    refused("a number among the Symbols", /`when 1` is not a Symbol/, on: :compiled) do
+      mode = :title
+      k = m = 0
+      scene(:title) { m += 1 }
+      game_loop do
+        k += 1
+        mode = :none if k == 9
+        case mode
+        when 1 then call :title
+        when :title then call :title
+        end
+      end
+    end
+  end
+
+  # A func that shares its name with a Symbol some other place holds is none of the call's.
+  def test_a_func_named_as_another_place_s_symbol
+    agrees("call mode, beside move = :jump", reads: %i[m], passes: 8, on: COMPILER) do
+      mode = :title
+      move = :stand
+      k = m = 0
+      func(:jump) { m += 100 }
+      scene(:title) { m += 1 }
+      scene(:play) { m += 10 }
+      game_loop do
+        k += 1
+        move = :jump if k == 2
+        mode = k.odd? ? :play : :title
+        call mode
+        call :jump if move == :jump
+      end
+    end
+  end
+
   def test_a_symbol_called_in_a_game_with_no_scene_is_refused
     refused("call mode", /in a game with no scene/, on: :compiled) do
       mode = :one

@@ -124,7 +124,7 @@ module VBlank
 
       # The item at +at+, a place in the Array now: a known one, or one the game works out.
       def read(at)
-        return read_number(at) unless or_nil?
+        return read_number(at).tap { |item| @builder.nil_answers.note_array_read(item, @array) } unless or_nil?
 
         absent = @absent[at].tap(&:discard!)
         Kinds::OrNil.new(@kind, read_number(at).tap(&:discard!), absent: absent)
@@ -165,7 +165,7 @@ module VBlank
       end
 
       # +value+, of the Array's kind or nil, put in the item at +at+. What says it is nil goes first, since the
-      # number may be worked out from the items.
+      # place may be worked out from the items.
       def write(at, value)
         @absent[at] = absent_number(value) if @absent
         @list[at] = number_of(value) unless value.nil?
@@ -208,6 +208,9 @@ module VBlank
 
       # A test of whether any item is nil.
       def any_nil? = @absent.include?(1)
+
+      # A test of whether any item is a number, where items may be nil.
+      def any_number? = @absent.include?(0)
 
       # A test of whether any item is +value+, a number of the Array's kind, where items may be nil.
       def any_equal(value)

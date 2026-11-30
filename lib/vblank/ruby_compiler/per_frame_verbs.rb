@@ -90,6 +90,9 @@ module VBlank
         @ruby_compiler_object_steps = {}
         @ruby_compiler_array_settings = {}.compare_by_identity
         @nil_answers = NilAnswers.new
+        @state_names = StateNames.new
+        @ruby_compiler_scenes_by_name = []
+        @ruby_compiler_scenes_known = false
         @ruby_compiler_places_below = {}
         @ruby_compiler_calls = [].freeze
         @ruby_compiler_present = {}.compare_by_identity
@@ -125,8 +128,35 @@ module VBlank
       # Is +name+ a scene declared by now, that no `func` shares?
       def scene_named?(name) = declared_scene?(name)
 
-      # The names of the scenes declared by now that no `func` shares.
-      def scenes_declared = @functions.keys.filter_map { |name| name.to_s[/\A_scene_(.+)/, 1]&.to_sym }.select { |name| declared_scene?(name) }
+      # A `call` of the Symbol +handle+ holds, recorded: the stop where it names no scene (+stop+, a branch), and the
+      # dispatch that runs scenes (+dispatch+). The +call+ is as RoutineCall has it, but for what it may run.
+      SceneByName = Data.define(:handle, :stop, :dispatch, :call)
+
+      # Records the dispatch that runs the scene whose name +handle+ holds. Which scenes the game declares is known
+      # once its setup has run (#convert_scene_name_dispatches), so it is completed then.
+      def record_scene_by_name(handle, routine, live, place)
+        stop = DSL::Condition.new(self, IR::Build.int(0)).open_branch
+        record_stop("#{place}: `call` is given a name that is no scene of the game. To fix this, give the game a `scene` of that " \
+                    "name, or give the Symbol the name of a scene it has.")
+        close_branch
+        dispatch = record(IR::Build.case_(handle.node.name, []))
+        call = RoutineCall.new(from: routine, to: nil, live: live, place: place)
+        by_name = SceneByName.new(handle: handle, stop: stop, dispatch: dispatch, call: call)
+        @ruby_compiler_scenes_by_name << by_name
+        complete_scene_by_name(by_name) if @ruby_compiler_scenes_known
+      end
+
+      # Refuses a `call` of a Symbol that may name a `func`: the dispatch runs scenes, and Ruby would run the func.
+      # Asked once the build is settled, when every Symbol a place may hold is known.
+      def refuse_funcs_called_as_scenes!
+        @ruby_compiler_scenes_by_name.each do |by_name|
+          held = @state_names.held_by(by_name.handle.name) || @ruby_compiler_states.keys.compact
+          func = held.find { |name| @functions.key?(name) } or next
+
+          raise Refused, "#{by_name.call.place}: This `call` is given a Symbol that can be :#{func}, and :#{func} is a `func`. A `call` of a " \
+                         "Symbol the game keeps runs scenes only. To fix this, write a `case` that calls each one by its name."
+        end
+      end
 
       # Runs the block, the walk of code Ruby runs on some passes, recorded where every pass runs it: the
       # right side of `&&` or `||` that only answers.
@@ -200,11 +230,20 @@ module VBlank
       # The reads of an Array where Ruby may give nil, and what the game does with what they give (NilAnswers).
       attr_reader :nil_answers
 
+      # The Symbols each variable of a Symbol may hold (StateNames).
+      attr_reader :state_names
+
       # Does the read of an Array known by +site+ give nil, as far as the builds before this found?
       def nil_answer_site?(site) = @ruby_compiler_places.nil_answer_site?(site)
 
-      # The reads found to give nil are noted for the next build. Gives whether this build took one otherwise.
-      def note_nil_answers_found = @ruby_compiler_places.note_nil_answer_sites(@nil_answers.sites_asked)
+      # Has the build found a read that surely gives nil, and that it took as a number? It is noted for the next.
+      def nil_answers_found? = @ruby_compiler_places.note_nil_answer_sites(@nil_answers.sites_told)
+
+      # May +value+ be what a read gives that this build takes as a number, and that the next gives nil?
+      def nil_unknown_yet?(value) = @nil_answers.sites_of(value).any? { |site| !nil_answer_site?(site) }
+
+      # ...and one that gives nil because it is only compared, which is known of a walk that knows all else?
+      def compared_nil_answers_found? = @ruby_compiler_places.note_nil_answer_sites(@nil_answers.sites_compared)
 
       # The number the game's loop named +name+ counts with is 0 or more and below +count+ while the
       # block runs.
@@ -454,6 +493,28 @@ module VBlank
       end
 
       private
+
+      # Every scene of the game's setup is declared by now.
+      def convert_scene_name_dispatches
+        super
+        @ruby_compiler_scenes_known = true
+        @ruby_compiler_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
+      end
+
+      def complete_scene_by_name(by_name)
+        call = by_name.call
+        scenes = @functions.keys.filter_map { |name| name.to_s[/\A_scene_(.+)/, 1]&.to_sym }.select { |name| declared_scene?(name) }
+        raise Refused.not_built_yet(call.place, "`call` of a Symbol the game works out, in a game with no scene") if scenes.empty?
+
+        arms = scenes.map { |scene| [state_number(scene, call.place), scene] }
+        none = arms.map { |number, _| IR::Build.binop(:!=, by_name.handle.node, IR::Build.int(number)) }.reduce { |one, other| IR::Build.binop(:and, one, other) }
+        # One that was taken back with the lines it is in (#undo_to) is in none.
+        return unless by_name.dispatch.parent&.children&.any? { |child| child.equal?(by_name.dispatch) }
+
+        by_name.stop.set_operand(:cond, none)
+        swap_node(by_name.dispatch, scene_case_node(by_name.handle.node.name, arms, Builder::Scenes::ScenePicker::CASE, Messages::AuthorSource.author_source))
+        note_routine_call(call.from, scenes, call.live, call.place)
+      end
 
       # Refuses a `call` of no routine, or of a scene by its name: the verb's own check, made once every routine is
       # recorded. A build that does not know the number a `case` picks scenes by is played yet records one.

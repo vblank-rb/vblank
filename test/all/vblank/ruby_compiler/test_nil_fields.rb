@@ -37,6 +37,13 @@ class NilFieldFoe
   end
 
   def hurt = @hp && (@hp -= 1)
+
+  # Loses its points on an odd number, and goes on either way.
+  def spend(number)
+    @hp = nil if number.odd?
+    true
+  end
+
   def aim_at(other) = @target = other
   def target_x = @target&.x
 end
@@ -62,6 +69,13 @@ class NilFieldDiffers
   def initialize(n) = @n = n
   attr_accessor :n
   def !=(other) = other.nil? ? @n > 2 : @n < other.n
+end
+
+# One whose `===` is its own, and is asked of nil.
+class NilFieldMatcher
+  def initialize(n) = @n = n
+  attr_accessor :n
+  def ===(other) = other.nil? ? @n > 2 : other.n % 2 == @n % 2
 end
 
 # nil in a field of an object that lives in a room of many slots, beside values of one kind: the game
@@ -442,6 +456,90 @@ class TestNilFields < Minitest::Test
         @a.n += 1 if @a
         m += (@a != @b) ? 100 : 1000
         m += (@b != @a) ? 7 : 9
+      end
+    end
+  end
+
+  # A test of a loop that asks a field, and then a method that gives it nil.
+  def test_a_loop_s_test_that_writes_what_it_asked
+    agrees("while foe.hp && foe.spend(k)", reads: %i[m], passes: 8, on: COMPILER) do
+      @foe = NilFieldFoe.new(1)
+      k = m = 0
+      game_loop do
+        k += 1
+        @foe = NilFieldFoe.new(k) if k == 4
+        @foe.hp = 7
+        foe = @foe
+        rounds = 0
+        while foe.hp && foe.spend(k + rounds)
+          rounds += 1
+          m += foe.hp || 100
+          break if rounds > 2
+        end
+      end
+    end
+  end
+
+  # `when` asks the `when` side's own `===`, or Ruby's, which asks its `==`: nil is handed to it, and a nil there
+  # matches nil alone.
+  def test_a_case_where_either_side_may_be_nil
+    agrees("case @a when @c, a === and a == of their own", reads: %i[m], passes: 12, on: COMPILER) do
+      @a = nil
+      @c = NilFieldMatcher.new(2)
+      @d = nil
+      @e = NilFieldEqual.new(1)
+      @f = nil
+      setup = NilFieldMatcher.new(3)
+      k = m = 0
+      game_loop do
+        k += 1
+        @c = NilFieldMatcher.new(k % 6)
+        @a = k % 3 == 0 ? nil : NilFieldMatcher.new(k % 4)
+        @d = k % 2 == 0 ? nil : NilFieldMatcher.new(k % 5)
+        @e = NilFieldEqual.new(k % 6)
+        @f = k % 3 == 0 ? nil : NilFieldEqual.new(k % 4)
+        m += case @a when @c then 1 else 2 end
+        m += case @c when @a then 3 else 5 end
+        m += case @a when @d then 7 else 11 end
+        m += case @a when setup then 13 else 17 end
+        m += case @a when nil then 19 when setup then 23 else 29 end
+        m += case @f when @e then 31 else 37 end
+        m += case @e when @f then 41 else 43 end
+        m += (@e === @f) ? 47 : 53
+        m = (m * 3) % 100_003
+      end
+    end
+  end
+
+  # A part that holds nil, made once and only called on where a line may not have made it: it stays the one
+  # part, in no room, however many there are and whatever else their fields hold.
+  def test_ten_parts_made_once_that_hold_nil
+    agrees("@f1 ||= NilFieldFoe.new(1) in a func, @f1.x += k in another", reads: %i[m], passes: 12, on: COMPILER) do
+      k = m = 0
+      func(:make_first) { @f1 ||= NilFieldFoe.new(1) }
+      func(:make_rest) do
+        @f2 ||= NilFieldFoe.new(2)
+        @f3 ||= NilFieldFoe.new(3)
+        @f4 ||= NilFieldFoe.new(4)
+        @f5 ||= NilFieldFoe.new(5)
+        @f6 ||= NilFieldFoe.new(6)
+        @f7 ||= NilFieldFoe.new(7)
+        @f8 ||= NilFieldFoe.new(8)
+        @f9 ||= NilFieldFoe.new(9)
+        @f10 ||= NilFieldFoe.new(10)
+      end
+      func(:play) do
+        @f1.x += k
+        @f1.target = k
+        @f2.target = :first
+        m += @f1.x + @f2.x + @f3.x + @f4.x + @f5.x + @f6.x + @f7.x + @f8.x + @f9.x + @f10.x + @f1.target
+        m += 1 if @f2.target == :first
+      end
+      game_loop do
+        k += 1
+        call :make_first
+        call :make_rest
+        call :play
       end
     end
   end

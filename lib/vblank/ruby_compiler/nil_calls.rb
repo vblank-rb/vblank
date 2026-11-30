@@ -125,6 +125,10 @@ module VBlank
         when :is_a?, :kind_of?
           refuse_not_built!(node, "`#{name}` given `#{node.arguments&.slice}`") unless arguments.one? && arguments.first.is_a?(Module)
           or_nil_class_question(node, arguments.first, receiver)
+        when :instance_of?
+          refuse_not_built!(node, "`#{name}` given `#{node.arguments&.slice}`") unless arguments.one? && arguments.first.is_a?(Module)
+          where_present(node, receiver, NilClass.equal?(arguments.first)) { apply(node, taken_held(receiver), name, arguments, keywords) }
+        when :<=> then or_nil_order(node, receiver, arguments)
         else
           return apply(node, or_stop(receiver, nil_bits_message(node, name)), name, arguments, keywords) if NIL_BITS.include?(name) && %i[number fraction].include?(receiver.kind)
           refuse_not_built!(node, "`#{name}` on a value that may be nil") if nil.respond_to?(name)
@@ -139,6 +143,17 @@ module VBlank
       def nil_bits_message(node, name)
         "#{place(node)}: `#{name}` of nil is true or false in Ruby, and the game uses it as a number here. " \
           "To fix this, test the value for nil before this line."
+      end
+
+      # `<=>` of +receiver+, a number that may be nil: nil has an order with nil alone.
+      def or_nil_order(node, receiver, arguments)
+        refuse_not_built!(node, "`<=>` on a value that may be nil") unless arguments.one? && %i[number fraction].include?(receiver.kind) && !or_nil?(arguments.first)
+        other = arguments.first
+        played_branch(node, present_test(receiver), [], wanted: true, answer_name: :order) do |holds|
+          next (other.nil? ? 0 : nil) unless holds
+
+          apply(node, taken_held(receiver), :<=>, [other], {}) unless other.nil?
+        end
       end
 
       # A class whose objects answer `nil?` or `!` in their own way answers for themselves what the walk
@@ -255,7 +270,8 @@ module VBlank
       def given_or_stop(node, given, name)
         return given unless or_nil?(given)
 
-        or_stop(given, "#{place(node)}: `#{name}` is given nil, and it needs a #{given.kind == :state ? 'name' : 'number'}.")
+        or_stop(given, "#{place(node)}: `#{name}` is given nil, and it needs a #{given.kind == :state ? 'name' : 'number'}. " \
+                       "To fix this, test the value for nil before this line.")
       end
 
       # Is +name+ on +receiver+ a method of the game's own, one of its fields, or a `new` of its class?
@@ -272,7 +288,9 @@ module VBlank
         differs = name == :!=
         return differs ? present_test(other) : nil_test(other) if receiver.nil?
 
-        if made?(receiver) || Kinds::MadeVariable.keepable?(receiver)
+        if made_or_setup?(receiver)
+          return object_matches(node, other, receiver) if name == :===
+
           # Ruby's own `!=` asks the object's `==`, which may be the game's.
           return !truth(apply(node, receiver, :==, [other], {})) if differs && takes_nil?(receiver, :==)
         end
@@ -296,15 +314,35 @@ module VBlank
         receiver.is_a?(DSL::Value) && arguments.size == 1 && arguments.first.nil? && (COERCING.include?(name) || ORDERING.include?(name)) && !receiver.boolean?
       end
 
-      # `when given` on +subject+, which may be nil.
+      # `when given` on +subject+, either of which may be nil: Ruby's `given === subject`, so +given+'s own
+      # method is asked, and handed nil where +subject+ is nil. nil itself matches nil alone.
       def or_nil_when_test(condition, subject, given)
-        return truth(two_or_nil_compare(condition, given, given.room ? :=== : :==, subject)) if or_nil?(given)
-        return nil_test(subject) if given.nil?
-        refuse_not_built!(condition, "A `when` of an object with its own `===` on a value that may be nil") if object_with_own_test?(given) && game_source?(method_of(given, :===))
+        return present_when_test(condition, subject, given) unless or_nil?(given)
+        return truth(subject.nil? ? nil_test(given) : compared_with_or_nil(condition, subject, :==, given)) unless given.room || or_nil?(subject)
+        return truth(two_or_nil_compare(condition, given, :==, subject)) unless given.room
 
-        # Ruby's own answer for nil: a class or an object matches it only by its own `===`, refused above.
+        of_nil = or_nil?(subject) ? both_tests(nil_test(given), nil_test(subject)) : both_tests(nil_test(given), subject.nil?)
+        either_test(of_nil, where_present(condition, given, false) { present_when_test(condition, subject, taken_held(given)) })
+      end
+
+      # The same where +given+ is not nil.
+      def present_when_test(condition, subject, given)
+        return given_matches(condition, subject, given) unless or_nil?(subject)
+        return nil_test(subject) if given.nil?
+        return object_matches(condition, subject, given) if made_or_setup?(given)
+        refuse_not_built!(condition, "A `when` of a class with its own `===` on a value that may be nil") if given.is_a?(Module) && !core_method?(given, :===, Module)
+
+        # Ruby's own answer for nil: a class matches it where nil is one of it.
         of_nil = given.is_a?(Module) ? NilClass <= given || false : false
         where_present(condition, subject, of_nil) { given_matches(condition, taken_held(subject), given) }
+      end
+
+      # `given === subject`, +given+ an object: its own method, or Ruby's, which asks whether the two are one
+      # and then its `==`.
+      def object_matches(node, subject, given)
+        return truth(apply(node, given, :===, [subject], {})) if game_source?(method_of(given, :===))
+
+        member_test(node, given, subject, :==)
       end
 
       # `kind === value`, +value+ being one that may be nil.
