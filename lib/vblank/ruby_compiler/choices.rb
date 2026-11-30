@@ -164,6 +164,23 @@ module VBlank
         end
       end
 
+      # The number a place that holds one of several keeps for +value+.
+      def kept_number_of(value)
+        number = number_of(value)
+        value.is_a?(Kinds::OrNil) && value.room ? number_or_none(value, number) : number
+      end
+
+      # +value+, whose number is +number+, is held by one more place that lasts past the pass.
+      def hold!(value, number)
+        case value
+        when Kinds::Made then value.room.hold!(slots(value.room).first.zero? ? number : value.slot_number)
+        when Kinds::Choice then each_room_slot(number, value.members) { |room, slot| room.hold!(slot) }
+        when Kinds::OrNil
+          members = value.choice ? value.choice.members : [slots(value.room)]
+          each_room_slot(number, members, may_be_nil: true) { |room, slot| room.hold!(slot) }
+        end
+      end
+
       # +number+, that of +value+, an object of a room or nil, as a place that holds one of several keeps it.
       def number_or_none(value, number)
         return number unless number.is_a?(DSL::Value) && !slots(value.room).first.zero?
@@ -335,8 +352,7 @@ module VBlank
 
         def write(value, place)
           become_or_nil!(place) if value.nil? || value.is_a?(OrNil)
-          value = room_slot(value, place)
-          refuse_no_object!(value, place)
+          value = ChoiceVariable.accepted(@builder, @site, value, place)
           @builder.choices.note_given(@site, value, place)
           number = number_written(value)
           count_write(value, number) if @counted
@@ -347,37 +363,30 @@ module VBlank
         def increase!(_amount) = raise(IR::InvariantError, "an object has no number to increase")
         def decrease!(_amount) = raise(IR::InvariantError, "an object has no number to decrease")
 
-        private
-
-        # +value+, or its slot where it is an object setup made whose class has a room.
-        def room_slot(value, place)
-          return value unless MadeVariable.keepable?(value) && (room = @builder.object_room_holding(value, place))
-
-          Made.in_room(room, room.held_start_slot(value, place))
-        end
-
-        def refuse_no_object!(value, place)
-          case value
-          when nil, Choice then return
-          when OrNil then return if value.choice || value.room
-          when Made
-            return if value.in_room?
-
-            MadeVariable.refuse_placed!(value, place, @builder) if value.placed?
-            MadeVariable.refuse_building!(value, place) if value.building?
-            MadeVariable.move_to_room!(value.kind, @builder, place)
-          else return if MadeVariable.keepable?(value)
+        # +value+, given to the place at +site+, or its slot where it is an object setup made whose class has a room. Refused
+        # where it is no object, or one that no number is given.
+        def self.accepted(builder, site, value, place)
+          if MadeVariable.keepable?(value)
+            room = builder.object_room_holding(value, place) or return value
+            return Made.in_room(room, room.held_start_slot(value, place))
           end
+          return value if value.nil? || value.is_a?(Choice) || (value.is_a?(OrNil) && (value.choice || value.room)) || (value.is_a?(Made) && value.in_room?)
 
+          if value.is_a?(Made)
+            MadeVariable.refuse_placed!(value, place, builder) if value.placed?
+            MadeVariable.refuse_building!(value, place) if value.building?
+            MadeVariable.move_to_room!(value.kind, builder, place)
+          end
           given = KIND_WORDS.fetch(value.is_a?(OrNil) ? value.kind : Kinds.of(value)) { Variable.class_words(value) }
-          held = @builder.choices.members_at(@site).map { |each| Variable.kind_words(each.kind) }.uniq.join(" or ")
+          held = builder.choices.members_at(site).map { |each| Variable.kind_words(each.kind) }.uniq.join(" or ")
           raise Refused.not_built_yet(place, "A place that holds #{held}, then is given #{given} (another kind),")
         end
 
+        private
+
         # The number written for +value+, kept first where it is worked out and read more than once.
         def number_written(value)
-          number = @builder.choices.number_of(value)
-          number = @builder.choices.number_or_none(value, number) if value.is_a?(OrNil) && value.room
+          number = @builder.choices.kept_number_of(value)
           return number unless @counted && number.is_a?(DSL::Value) && !number.handle?
 
           @builder.object_step_variable(:number).tap { |kept| kept.store!(number) }
@@ -397,13 +406,7 @@ module VBlank
         # held first, since they may be one object.
         def count_write(value, number)
           choices = @builder.choices
-          case value
-          when Made then value.room.hold!(value.slot_number)
-          when Choice then choices.each_room_slot(number, value.members) { |room, slot| room.hold!(slot) }
-          when OrNil
-            members = value.choice ? value.choice.members : [choices.slots(value.room)]
-            choices.each_room_slot(number, members, may_be_nil: true) { |room, slot| room.hold!(slot) }
-          end
+          choices.hold!(value, number)
           choices.each_room_slot(@handle, choices.members_at(@site), may_be_nil: or_nil?) { |room, slot| room.let_go!(slot) }
         end
       end

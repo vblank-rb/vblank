@@ -71,7 +71,7 @@ module VBlank
       FieldOfKind = Data.define(:kind)
 
       # How wide each kind of field's list is. An object's is the number of a slot.
-      WIDTHS = { number: :word, fraction: :word, flag: :byte, state: :byte, object: :word }.freeze
+      WIDTHS = { number: :word, fraction: :word, flag: :byte, state: :byte, object: :word, choice: :word }.freeze
 
       # The pass a slot was last made or let go of in, where nothing it holds is left to let go of:
       # one never taken, and one RoomSearch has been through.
@@ -79,7 +79,7 @@ module VBlank
 
       attr_reader :kind, :capacity, :field_kinds
 
-      # Each field that holds an object, and the class of what it holds.
+      # Each field that holds an object of one class, and the class.
       attr_reader :held_kinds
 
       # The room's lists of holders, and of the pass each slot was last made or let go of in.
@@ -135,7 +135,12 @@ module VBlank
       end
 
       # Each field, with its kind, or the name of the class of what it holds (FieldOfKind).
-      def learnt_fields = @field_kinds.map { |name, kind| [name, @held_kinds.key?(name) ? @held_kinds.fetch(name).name : kind].freeze }.freeze
+      def learnt_fields
+        @field_kinds.map do |name, kind|
+          # One of several objects is known of by its place (Choices), and is no kind until it is.
+          [name, kind == :choice ? nil : (@held_kinds.key?(name) ? @held_kinds.fetch(name).name : kind)].freeze
+        end.freeze
+      end
 
       # Is +name+ one of the room's lists?
       def list?(name) = [*@lists.values, *@absent_lists.values, @holders, @made_on].any? { |list| list.name == name }
@@ -147,7 +152,31 @@ module VBlank
       def fits?(fields) = fields.keys == @field_kinds.keys
 
       # Can an object of the room hold another in a field?
-      def holds_objects? = @held_kinds.any?
+      def holds_objects? = held_rooms_by_field.any?
+
+      # The rooms of what each field that holds objects of rooms may hold: one where it holds one class, more where it
+      # holds one of several objects (Choices).
+      def held_rooms_by_field
+        @field_kinds.keys.to_h { |name| [name, held_rooms(name)] }.reject { |_, rooms| rooms.empty? }
+      end
+
+      def held_rooms(name)
+        case @field_kinds.fetch(name)
+        when :object then [held_room(name)]
+        when :choice then members(name).filter_map(&:room)
+        else []
+        end
+      end
+
+      # The room of +name+'s object in the slot at +at+, and the number of its slot there, handed to the block on
+      # the path where it is one of that room's: what it holds is read once, into the variable for +role+.
+      def each_held_slot(name, at, role: :held)
+        held = @builder.object_step_variable(role)
+        held.store!(@lists.fetch(name)[at])
+        return @builder.choices.each_room_slot(held, members(name), may_be_nil: or_nil?(name)) { |room, slot| yield room, slot } if @field_kinds.fetch(name) == :choice
+
+        branch_if_slot(held, or_nil?(name)) { yield held_room(name), held }
+      end
 
       # A slot no object holds, taken for one made at +place+: its number, a variable the game
       # sets here. The game stops here where every slot is held.
@@ -185,11 +214,8 @@ module VBlank
       # Each field of the object in slot +at+ lets go of what it holds. No local of the pass can read
       # what it held (the class comment), so a slot that nothing else holds is free at once.
       def let_go_of_fields!(at)
-        @held_kinds.each_key do |name|
-          held = @builder.object_step_variable(:held)
-          held.store!(@lists.fetch(name)[at])
-          room = held_room(name)
-          branch_if_slot(held, or_nil?(name)) { room.holders[held] = room.holders[held] - 1 }
+        held_rooms_by_field.each_key do |name|
+          each_held_slot(name, at) { |room, slot| room.holders[slot] = room.holders[slot] - 1 }
         end
       end
 
@@ -211,8 +237,6 @@ module VBlank
         end
       end
 
-      # The number of the slot the field +name+ of the object in slot +at+ holds, read now.
-      def held_slot(name, at) = @lists.fetch(name)[at]
 
       # The room of what the field +name+ holds.
       def held_room(name) = @builder.object_room_of(@held_kinds.fetch(name))
@@ -282,10 +306,10 @@ module VBlank
       def set_starting_fields(slot, fields, place)
         fields = fields.to_h do |name, value|
           accept_value(name, value, place)
-          [name, @held_kinds.key?(name) ? starting_number(name, value, place) : value]
+          [name, object_field?(name) ? starting_number(name, value, place) : value]
         end
         @builder.record_at_boot do
-          fields.each { |name, value| @held_kinds.key?(name) ? @lists.fetch(name)[slot] = value : write(name, slot, value, place) }
+          fields.each { |name, value| object_field?(name) ? @lists.fetch(name)[slot] = value : write(name, slot, value, place) }
         end
       end
       private :set_starting_fields
@@ -294,10 +318,22 @@ module VBlank
       def starting_number(name, value, place)
         return Kinds::OrNil::NIL_SLOT if value.nil?
 
+        if @field_kinds.fetch(name) == :choice
+          refuse_other_object!(name, value, place) unless Kinds::MadeVariable.keepable?(value)
+          @builder.choices.note_given(field_site(name), value, place)
+          room = @builder.object_room_holding(value, place)
+          value = Kinds::Made.in_room(room, room.counted_start_slot(value, place)) if room
+          return @builder.choices.number_of(value)
+        end
+        return note_choice(name, value, place) || Kinds::OrNil::NIL_SLOT if another_class?(name, value)
+
         refuse_other_object!(name, value, place) unless value.instance_of?(@held_kinds.fetch(name))
         @builder.object_room_holding(value, place).counted_start_slot(value, place)
       end
       private :starting_number
+
+      def object_field?(name) = %i[object choice].include?(@field_kinds.fetch(name))
+      private :object_field?
 
       # The slot +object+, an object setup made, holds here, or nil where it has none.
       def pinned_number(object) = @pinned[object]
@@ -322,13 +358,14 @@ module VBlank
         item = @lists.fetch(name)[slot]
         @builder.nil_answers.note_list_read(item, @lists.fetch(name).name) if %i[number fraction].include?(kind)
         # A field read and not used is one Ruby reads for nothing too.
-        item.discard! if kind == :object || or_nil?(name)
+        item.discard! if object_field?(name) || or_nil?(name)
+        return choice_read(name, item) if kind == :choice
         return or_nil_read(name, kind, item, slot) if or_nil?(name)
 
         case kind
         when :flag then DSL::Condition.new(@builder, IR::Build.binop(:!=, item.node, IR::Build.int(0)))
         when :state then Kinds::State.new(handle: item)
-        when :object then Kinds::Made.in_room(held_room(name), item)
+        when :object then Kinds::Made.in_room(held_room(name), item).tap { |made| made.source = field_site(name) }
         else item
         end
       end
@@ -339,6 +376,8 @@ module VBlank
       def write(name, slot, value, place, new: false)
         accept_value(name, value, place)
         field = @field_kinds.fetch(name) or return
+        return write_choice(name, slot, value, place, new: new) if field == :choice
+        return note_choice(name, value, place) if field == :object && another_class?(name, value)
         return write_object(name, slot, value, place, new: new) if field == :object
 
         refuse_other_object!(name, value, place) if value.is_a?(Kinds::Made) || Kinds::MadeVariable.keepable?(value)
@@ -391,7 +430,38 @@ module VBlank
       def or_nil_read(name, kind, item, slot)
         absent = @absent_lists[name]&.[](slot)
         absent&.discard!
-        Kinds::OrNil.new(kind, item, absent: absent, room: kind == :object ? held_room(name) : nil)
+        object = kind == :object
+        Kinds::OrNil.new(kind, item, absent: absent, room: object ? held_room(name) : nil, source: object ? field_site(name) : nil)
+      end
+
+      # What the field +name+, which holds one of several objects, gives, +item+ being its number.
+      def choice_read(name, item)
+        return nil if members(name).empty?
+
+        choice = Kinds::Choice.new(item, members(name), source: field_site(name))
+        or_nil?(name) ? Kinds::OrNil.new(:choice, item, choice: choice) : choice
+      end
+
+      # What the field +name+ may hold, one of several objects.
+      def members(name) = @builder.choices.members_at(field_site(name))
+
+      # Is +value+ an object that is none of the class the field +name+ holds, or may be none?
+      def another_class?(name, value)
+        kind = @held_kinds.fetch(name)
+        case value
+        when Kinds::Choice then true
+        when Kinds::OrNil then value.choice || (value.room && !value.room.kind.equal?(kind))
+        when Kinds::Made then !value.kind.equal?(kind)
+        else Kinds::MadeVariable.keepable?(value) && !value.instance_of?(kind)
+        end
+      end
+
+      # The field +name+, which holds objects of one class, is given +value+, one of another: it holds one of several
+      # from the next build on.
+      def note_choice(name, value, place)
+        @builder.choices.note_given(field_site(name), held_room(name), place) if room_named?(@held_kinds.fetch(name).name)
+        @builder.choices.note_given(field_site(name), value, place)
+        nil
       end
 
       # +value+, of kind +field+ or nil, put in +list+ at +slot+. A number that is nil leaves the list as it is.
@@ -429,10 +499,22 @@ module VBlank
       # The field +name+ starts as +sample+, a value of it the room is made from, or a FieldOfKind.
       def note_field_start(name, sample, place)
         sample = nil if sample.is_a?(FieldOfKind) && sample.kind.nil?
+        if @builder.choices.choice?(field_site(name))
+          note_undecided(name)
+          @builder.choices.note_given(field_site(name), sample, place) unless sample.is_a?(FieldOfKind)
+          return
+        end
         kind = @builder.held_kind(field_site(name), place)
         kind = nil if kind.is_a?(String) && !room_named?(kind)
         kind ||= sample.is_a?(FieldOfKind) ? sample.kind : (sample.nil? ? nil : kind_given(name, sample, place))
         set_kind(name, kind, place) if kind
+        @builder.choices.note_given(field_site(name), sample, place) if kind == :choice && !sample.is_a?(FieldOfKind)
+      end
+
+      # The field +name+ holds one of several objects.
+      def note_undecided(name)
+        @builder.choices.note_undecided(field_site(name)) unless @builder.choices.choice?(field_site(name))
+        @field_kinds[name] = :choice
       end
 
       # Can the room of the class named +kind_name+ be asked for? A build that stopped part way may know a
@@ -441,6 +523,8 @@ module VBlank
 
       # The field +name+ holds values of +kind+ (Kinds.of), or the objects of the class it names.
       def set_kind(name, kind, place)
+        return note_undecided(name) if kind == :choice
+
         if kind.is_a?(String)
           @held_kinds[name] = Object.const_get(kind)
           refuse_object_outside_room!(@held_kinds.fetch(name), place) unless @builder.room_class?(@held_kinds.fetch(name))
@@ -453,6 +537,7 @@ module VBlank
       # object of the game's own: one of a room, as a field of a room's object holds.
       def kind_given(name, value, place)
         return value.room ? value.room.kind.name : value.kind if value.is_a?(Kinds::OrNil)
+        return :choice if value.is_a?(Kinds::Choice) || (Kinds::MadeVariable.keepable?(value) && !@builder.room_class?(value.class))
 
         if value.is_a?(Kinds::Made) || Kinds::MadeVariable.keepable?(value)
           kind = value.is_a?(Kinds::Made) ? value.kind : value.class
@@ -472,7 +557,7 @@ module VBlank
         end
         unless value.nil? || @field_kinds.fetch(name)
           kind = kind_given(name, value, place)
-          @builder.note_held_kind(field_site(name), kind)
+          @builder.note_held_kind(field_site(name), kind) unless kind == :choice
           # What was made before held nil in it.
           @builder.note_or_nil(field_site(name))
           set_kind(name, kind, place)
@@ -501,12 +586,22 @@ module VBlank
         number = stepped(:number, number_written(name, value, place))
         room = held_room(name)
         slot = stepped(:slot, slot)
+        @builder.choices.note_given(field_site(name), value, place)
         branch_if_slot(number, value.is_a?(Kinds::OrNil)) { room.hold!(number) } unless value.nil?
-        unless new
-          held = @builder.object_step_variable(:held)
-          held.store!(@lists.fetch(name)[slot])
-          branch_if_slot(held, or_nil?(name)) { room.let_go!(held) }
-        end
+        each_held_slot(name, slot) { |held_in, held| held_in.let_go!(held) } unless new
+        @lists.fetch(name)[slot] = number
+      end
+
+      # +value+, one of several objects or nil, written into the field +name+ of the object in slot +slot+, as
+      # #write_object writes one of a class.
+      def write_choice(name, slot, value, place, new:)
+        choices = @builder.choices
+        value = Kinds::ChoiceVariable.accepted(@builder, field_site(name), value, place)
+        choices.note_given(field_site(name), value, place)
+        number = stepped(:number, choices.kept_number_of(value))
+        slot = stepped(:slot, slot)
+        choices.hold!(value, number)
+        each_held_slot(name, slot) { |held_in, held| held_in.let_go!(held) } unless new
         @lists.fetch(name)[slot] = number
       end
 

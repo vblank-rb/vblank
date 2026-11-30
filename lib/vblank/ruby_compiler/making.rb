@@ -585,8 +585,7 @@ module VBlank
         queue = [made.room]
         until queue.empty?
           room = queue.shift
-          room.held_kinds.each_key do |name|
-            held = room.held_room(name)
+          room.held_rooms_by_field.values.flatten.each do |held|
             return true if held.equal?(made.room)
 
             queue << held unless found.include?(held) || !found.push(held)

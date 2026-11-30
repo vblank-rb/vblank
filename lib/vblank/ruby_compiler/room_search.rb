@@ -31,7 +31,7 @@ module VBlank
 
       # A room's field that holds an object of another room, or of its own.
       Field = Data.define(:room, :name) do
-        def words = "`#{room.kind.name}##{name.to_s.delete('@')}` holds #{room.held_room(name).kind_words}"
+        def words = "`#{room.kind.name}##{name.to_s.delete('@')}` holds #{room.held_rooms(name).map(&:kind_words).join(' or ')}"
       end
 
       # What a slot's pass is set to once the search for a loop knows the game can reach its object.
@@ -78,7 +78,7 @@ module VBlank
         until queue.empty?
           held = queue.shift
           @rooms.each do |each_room|
-            next if found.include?(each_room) || !each_room.held_kinds.value?(held.kind)
+            next if found.include?(each_room) || each_room.held_rooms_by_field.each_value.none? { |rooms| rooms.include?(held) }
 
             found << each_room
             queue << each_room
@@ -102,8 +102,7 @@ module VBlank
         queue = [room]
         until queue.empty?
           from = queue.shift
-          from.held_kinds.each_key do |name|
-            held = from.held_room(name)
+          from.held_rooms_by_field.values.flatten.each do |held|
             next if found.include?(held)
 
             found << held
@@ -116,7 +115,7 @@ module VBlank
       # The fields that lead from one of +set+ to one of them.
       def fields_among(set)
         set.flat_map do |each_room|
-          each_room.held_kinds.keys.filter_map { |name| Field.new(room: each_room, name: name) if set.include?(each_room.held_room(name)) }
+          each_room.held_rooms_by_field.filter_map { |name, rooms| Field.new(room: each_room, name: name) if rooms.any? { |held| set.include?(held) } }
         end
       end
 
@@ -210,9 +209,8 @@ module VBlank
             reached = (room.holders[at] > 0) | room.touched_this_pass(at)
             record_if((room.made_on[at] > ObjectRoom::PASS_HOLDING_NOTHING) & reached) do
               room.made_on[at] = PASS_OF_REACHABLE
-              room.held_kinds.each_key do |name|
-                hold = -> { room.held_room(name).holders[room.held_slot(name, at)] = 1 }
-                room.or_nil?(name) ? record_if(room.held_slot(name, at) >= 0, &hold) : hold.call
+              room.held_rooms_by_field.each_key do |name|
+                room.each_held_slot(name, at) { |held_in, slot| held_in.holders[slot] = 1 }
               end
               again.store!(1)
             end
