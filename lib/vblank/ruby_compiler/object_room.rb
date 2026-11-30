@@ -169,11 +169,19 @@ module VBlank
       end
 
       # The room of +name+'s object in the slot at +at+, and the number of its slot there, handed to the block on
-      # the path where it is one of that room's: what it holds is read once, into the variable for +role+.
-      def each_held_slot(name, at, role: :held)
-        held = @builder.object_step_variable(role)
+      # the path where it is one of that room's. What the field holds is kept in a variable first, but where the
+      # block +reads_once+ what it holds.
+      def each_held_slot(name, at, reads_once: false, &)
+        several = @field_kinds.fetch(name) == :choice
+        if reads_once && !several
+          (@lists.fetch(name)[at] >= 0).open_branch if or_nil?(name)
+          yield held_room(name), @lists.fetch(name)[at]
+          return or_nil?(name) && @builder.close_branch
+        end
+
+        held = @builder.object_step_variable(:held)
         held.store!(@lists.fetch(name)[at])
-        return @builder.choices.each_room_slot(held, members(name), may_be_nil: or_nil?(name)) { |room, slot| yield room, slot } if @field_kinds.fetch(name) == :choice
+        return @builder.choices.each_room_slot(held, members(name), may_be_nil: or_nil?(name), &) if several
 
         branch_if_slot(held, or_nil?(name)) { yield held_room(name), held }
       end

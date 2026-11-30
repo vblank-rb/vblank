@@ -210,7 +210,7 @@ module VBlank
             record_if((room.made_on[at] > ObjectRoom::PASS_HOLDING_NOTHING) & reached) do
               room.made_on[at] = PASS_OF_REACHABLE
               room.held_rooms_by_field.each_key do |name|
-                room.each_held_slot(name, at) { |held_in, slot| held_in.holders[slot] = 1 }
+                room.each_held_slot(name, at, reads_once: true) { |held_in, slot| held_in.holders[slot] = 1 }
               end
               again.store!(1)
             end
