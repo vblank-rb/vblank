@@ -50,6 +50,12 @@ module VBlank
           # (rt_letterbox_shown), so every pass still answers for a whole frame at least and the
           # frames a pass took are counted as on any cartridge.
           #
+          # A pass can end part way down the lines below the band, where the window is open already and
+          # has less left than a copy needs: started there, the copy would stop at the band and go on in
+          # the next window, and the frame between would show half of it. So the lines the last copy took
+          # are kept (COPY_LINES), and a window with fewer left is let go by for the next, unless no
+          # window has that many.
+          #
           #   rt_letterbox_rows     as a pass ends, before its rows are marked unchanged (JSR): the band wanted
           #   rt_letterbox_wait     before a pass's copy (JSR): the band put in force if it changed, or a window waited for
           #   rt_letterbox_apply    (JSR) the band wanted put in force, in the next blank
@@ -88,6 +94,11 @@ module VBlank
             # The count of frames as this pass's wait began, and the window its copy ended in.
             ENTRY_WINDOW = "rt letterbox entry window"
             END_WINDOW = "rt letterbox end window"
+            # The line and the window the copy at hand started in, and the lines the last one took that
+            # stayed in its window: nought for none yet, and more than a window has for one no window holds.
+            COPY_START = "rt letterbox copy start"
+            COPY_WINDOW = "rt letterbox copy window"
+            COPY_LINES = "rt letterbox copy lines"
 
             # An entry of the line table holds for 127 lines at most (its top bit means another thing).
             MOST_LINES_AN_ENTRY = 127
@@ -103,10 +114,10 @@ module VBlank
             WINDOW_JUST_OPEN_LINES = 4
 
             WORDS = [FIRST, LAST, WANT_FIRST, WANT_LAST, OWN_FIRST, OWN_END, VALID, OLD_FIRST, OLD_END, CLEARED,
-                     NOW_LINE, NOW_IN, NOW_WINDOW, ENTRY_WINDOW, END_WINDOW].freeze
+                     NOW_LINE, NOW_IN, NOW_WINDOW, ENTRY_WINDOW, END_WINDOW, COPY_START, COPY_WINDOW, COPY_LINES].freeze
             # The words a band the game named keeps (#emit_named_band): where it is and where the
             # picture is, and none of the rows painted.
-            NAMED_BAND_WORDS = [FIRST, LAST, NOW_LINE, NOW_IN, NOW_WINDOW, ENTRY_WINDOW, END_WINDOW].freeze
+            NAMED_BAND_WORDS = [FIRST, LAST, NOW_LINE, NOW_IN, NOW_WINDOW, ENTRY_WINDOW, END_WINDOW, COPY_START, COPY_WINDOW, COPY_LINES].freeze
 
             module_function
 
@@ -359,6 +370,11 @@ module VBlank
               table = memory[TABLE]
               asm.label("rt_letterbox_apply")
               asm.jsr(asm.abs("rt_sleep_until_vblank"))
+              asm.lda(Blank::FIRST_BLANK_LINE)
+              asm.sta(at.call(COPY_START))
+              asm.lda(at.call(Frame::FRAMES))
+              asm.sta(at.call(COPY_WINDOW))
+              asm.stz(at.call(COPY_LINES)) # of another band's window
               asm.lda(at.call(WANT_FIRST))
               asm.sta(at.call(FIRST))
               asm.lda(at.call(WANT_LAST))
@@ -508,6 +524,38 @@ module VBlank
               asm.sbc(at.call(ENTRY_WINDOW))
               asm.beq("rt_letterbox_wait_window")
               asm.bmi("rt_letterbox_wait_window")
+              # Room for as long a copy as the last, or no window has it. With none to go by, in a band just
+              # put in force, the copy starts as a window opens.
+              emit_whole_window_lines(asm, at)
+              asm.tax
+              asm.lda(at.call(COPY_LINES))
+              asm.bne("rt_letterbox_wait_needs")
+              asm.txa
+              asm.sec
+              asm.sbc(WINDOW_JUST_OPEN_LINES)
+              asm.label("rt_letterbox_wait_needs")
+              asm.sta(at.call(COPY_START)) # what it needs, until it starts
+              asm.cpx(at.call(COPY_START))
+              asm.bcc("rt_letterbox_wait_go")
+              asm.lda(at.call(FIRST)) # the lines left before the band's first, the frame's end between or not
+              asm.clc
+              asm.adc(Blank::LINES - 1)
+              asm.sec
+              asm.sbc(at.call(NOW_LINE))
+              asm.cmp(Blank::LINES)
+              asm.bcc("rt_letterbox_wait_left")
+              asm.sbc(Blank::LINES) # the carry is set
+              asm.label("rt_letterbox_wait_left")
+              asm.cmp(at.call(COPY_START))
+              asm.bcs("rt_letterbox_wait_go")
+              asm.lda(at.call(NOW_WINDOW))
+              asm.sta(at.call(ENTRY_WINDOW))
+              asm.bra("rt_letterbox_wait_window")
+              asm.label("rt_letterbox_wait_go")
+              asm.lda(at.call(NOW_LINE))
+              asm.sta(at.call(COPY_START))
+              asm.lda(at.call(NOW_WINDOW))
+              asm.sta(at.call(COPY_WINDOW))
               asm.rts
 
               # The interrupt of the window the copy ended in waited for, if it has not come: a copy
@@ -517,6 +565,28 @@ module VBlank
               asm.jsr(asm.abs("rt_letterbox_now"))
               asm.lda(at.call(NOW_WINDOW))
               asm.sta(at.call(END_WINDOW))
+              asm.cmp(at.call(COPY_WINDOW))
+              asm.bne("rt_letterbox_shown_split")
+              asm.lda(at.call(NOW_LINE))
+              asm.sec
+              asm.sbc(at.call(COPY_START))
+              asm.bcs("rt_letterbox_shown_lines")
+              asm.adc(Blank::LINES) # the carry is clear
+              asm.label("rt_letterbox_shown_lines")
+              asm.inc
+              asm.inc
+              asm.bra("rt_letterbox_shown_kept")
+              # A copy that started as its window opened and did not fit it fits none.
+              asm.label("rt_letterbox_shown_split")
+              asm.lda(at.call(COPY_START))
+              asm.sec
+              asm.sbc(at.call(LAST))
+              asm.bcc("rt_letterbox_shown_wait")
+              asm.cmp(SETTLING_LINES + WINDOW_JUST_OPEN_LINES)
+              asm.bcs("rt_letterbox_shown_wait")
+              asm.lda(Blank::LINES)
+              asm.label("rt_letterbox_shown_kept")
+              asm.sta(at.call(COPY_LINES))
               asm.label("rt_letterbox_shown_wait")
               asm.lda(at.call(Frame::FRAMES))
               asm.sec
@@ -553,6 +623,15 @@ module VBlank
               asm.ply
               asm.plx
               asm.rts
+            end
+
+            # A = the lines of a whole window, from the line its copy can start on to the one before the band.
+            def emit_whole_window_lines(asm, at)
+              asm.lda(at.call(FIRST))
+              asm.clc
+              asm.adc(Blank::LINES - 2 - SETTLING_LINES)
+              asm.sec
+              asm.sbc(at.call(LAST))
             end
 
             # What a wait does between two looks at the line: a game with a queue of sound sends
