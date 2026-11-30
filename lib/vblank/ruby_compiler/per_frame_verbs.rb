@@ -94,6 +94,28 @@ module VBlank
         @ruby_compiler_calls = [].freeze
         @ruby_compiler_present = {}.compare_by_identity
         @ruby_compiler_asking_open = false
+        @ruby_compiler_verb_error = nil
+      end
+
+      # Runs the block, a verb given what per-frame code hands it. An error it raises may be of a place this
+      # build reads as setup left it (RubyCompiler.build_onces_known).
+      def noting_verb_error
+        yield
+      rescue StandardError => e
+        @ruby_compiler_verb_error = e unless e.is_a?(IR::InvariantError)
+        raise
+      end
+
+      # Is +error+ one that a verb raised for what per-frame code handed it?
+      def verb_error?(error) = !@ruby_compiler_verb_error.nil? && @ruby_compiler_verb_error.equal?(error)
+
+      # Records the dispatch that runs one scene of +arms+ ([[numbers], scene]) by +subject+, as today's front
+      # end does for a `case` that picks scenes, or gives false where they are none (Scenes#scene_case?).
+      def record_scene_dispatch(subject, arms)
+        return false unless scene_case?(subject, arms)
+
+        emit_scene_case(subject, arms)
+        true
       end
 
       # Runs the block, the walk of code Ruby runs on some passes, recorded where every pass runs it: the
@@ -428,6 +450,10 @@ module VBlank
 
       private
 
+      # Refuses a `call` of no routine, or of a scene by its name: the verb's own check, made once every routine is
+      # recorded. A build that does not know the number a `case` picks scenes by is played yet records one.
+      def verify_targets_defined! = noting_verb_error { super }
+
       # The kinds of node that read or change a list.
       LIST_USES = %i[list_get list_set list_len list_push list_drop list_new].freeze
 
@@ -447,6 +473,8 @@ module VBlank
       # Builds every routine, and then what a full room does, which reads every room the game's lines
       # made (RoomSearch): its routines are built by the second call.
       def emit_bodies(...)
+        late, others = @functions.partition { |name, _| @ruby_compiler_places.late_routine?(name.to_s.delete_prefix("_scene_").to_sym) }
+        @functions.replace([*others, *late].to_h) unless late.empty?
         super
         super if RoomSearch.emit_full_room_code!(self, object_rooms)
       end

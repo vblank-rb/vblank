@@ -370,7 +370,7 @@ module VBlank
       # `point.x ||= y` and `point.x &&= y`: the receiver, once, the reader, Ruby's test of what it gives,
       # and the right side and the writer where it decides.
       def logical_write_by_call(node)
-        with_receiver(node) do |receiver|
+        with_receiver(node, node.read_name) do |receiver|
           now = value_in_room(apply(node, settled(receiver, node), node.read_name, [], {}), node)
           logical_write(node, now, and_write: and_write?(node)) do
             given = taken(value(node.value))
@@ -384,11 +384,12 @@ module VBlank
 
       # --- &. ---
 
-      # What the block gives, handed the receiver of the write at +node+, Taken. `point&.x += 1` on nil is
+      # What the block gives, handed the receiver of the write at +node+, whose reader is +name+, Taken. `point&.x += 1` on nil is
       # nil, and nothing on its right side is worked out.
-      def with_receiver(node)
+      def with_receiver(node, name)
+        return yield(taken(receiver_value(node, name))) unless node.safe_navigation?
+
         receiver = value(node.receiver)
-        return yield(taken(receiver)) unless node.safe_navigation?
         return nil if receiver.nil?
 
         unless or_nil?(receiver)

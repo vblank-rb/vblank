@@ -112,12 +112,29 @@ module VBlank
       # block was worked out from (#answer_key).
       SetupOnce = Data.define(:made, :marks, :answer_key)
 
-      # What setup code that names no played place gives is worked out from: its +source+ as written, the
+      # What setup code that names no played place gives is worked out from: its +source+, a tree (.tree_of), the
       # modules it is written in, what each local it names holds, and the fields that make-onces set which it
       # read as it ran, each [object, name].
       AnswerKey = Data.define(:source, :nesting, :locals, :reads) do
         def initialize(source:, nesting:, locals:, reads: [].freeze)
           super
+        end
+      end
+
+      # +node+ as what it says alone, wherever and however spaced it is written: its kind, its values and what is
+      # in it. A line number it asks for is the line's own.
+      def self.tree_of(node)
+        fields = node.deconstruct_keys(nil).reject { |name, _| %i[node_id location depth].include?(name) || name.end_with?("_loc") }
+        held = fields.map { |name, value| [name, tree_value(value)] }
+        [node.class, node.is_a?(Prism::SourceLineNode) ? node.location.start_line : nil, held]
+      end
+
+      def self.tree_value(value)
+        case value
+        when Prism::Node then tree_of(value)
+        when Array then value.map { |each| tree_value(each) }
+        when Prism::Location then value.slice
+        else value
         end
       end
 
@@ -185,7 +202,7 @@ module VBlank
       # What the setup code at +node+, a once's block or a make-once's right side, is worked out from.
       def answer_key(node)
         locals = SetupWatch.reads_of(node).locals.to_h { |name| [name, @binding ? local_held(name, @binding) : pass_local_held(name)] }
-        AnswerKey.new(source: node.slice, nesting: @found.nesting, locals: locals)
+        AnswerKey.new(source: Once.tree_of(node), nesting: @found.nesting, locals: locals)
       end
 
       # What #local_held gives for the local +name+ in a method of a part, which has no binding of setup's.
@@ -238,7 +255,9 @@ module VBlank
         @places.note_once_field(@self, name, now) unless @self.equal?(@builder)
         Places.set_field(@self, name, made)
         @places.note_made(made, made_path(node))
-        @places.note_setup_make_once(@self, name, place(node), @builder.statement_mark, answer_key(written).with(reads: reads))
+        record = Places::SetupMakeOnce.new(object: @self, made: made, source: node.slice, place: place(node), marks: [],
+                                           answer_key: answer_key(written).with(reads: reads))
+        @places.note_setup_make_once(name, record, @builder.statement_mark)
         made
       end
 
@@ -249,9 +268,9 @@ module VBlank
       # with setup's parts put back. The fields make-onces set that it reads go in +read+ (AnswerKey#reads).
       def run_as_setup(node, source, line, site, read)
         binding = setup_binding
-        reads = SetupWatch.reads_of(node.is_a?(Prism::CallNode) ? node.block : node.value)
+        reads = SetupWatch.reads_of(once_code(node))
         roots = []
-        reason = played_reach(reads, binding, roots, read)
+        reason = played_reach(node, reads, binding, roots, read)
         reached = @places.reach(roots)
         reason ||= @places.played_in(reached)&.then { |found| "reaches #{found}, which the game changes as it plays" }
         before = @self.equal?(@builder) ? reached : reached.merge(@places.reach([[@self, [:self]]]))
@@ -275,12 +294,16 @@ module VBlank
         made
       end
 
-      # Why the once whose tree reads +reads+ (SetupWatch::Reads), to run in +binding+, is made as
+      # The code of the once or the make-once at +node+ that runs as setup.
+      def once_code(node) = node.is_a?(Prism::CallNode) ? node.block : node.value
+
+      # Why the once at +node+ whose tree reads +reads+ (SetupWatch::Reads), to run in +binding+, is made as
       # the game plays before it runs, or nil: a played local or field it names, or a call that
       # reaches places by a name given as a value. What it names that is known goes in +roots+, each
       # as [object, path], for Places#reach. The fields make-onces set that it names go in +read+.
-      def played_reach(reads, binding, roots, read)
+      def played_reach(node, reads, binding, roots, read)
         return "reaches places by a name given as a value" if reads.by_name
+        return "asks what only the line it is on can answer" if SetupWatch.asks_its_frame?(once_code(node))
 
         reads.locals.each do |name|
           held = local_held(name, binding)
@@ -293,11 +316,11 @@ module VBlank
 
         unmade = reads.fields.find { |name| @places.unmade_here?(@self, name) }
         if unmade
-          @places.share_make_once(@self, unmade, place(@found.node))
+          @places.share_make_once(@self, unmade, place(node), Places::UNMADE_READ)
           return "reads `#{unmade}`, which the game sets as it plays"
         end
         reads.read_fields.each do |name|
-          @places.setup_made?(@self, name) ? read << [@self, name] : @places.note_field_use(@self, name, place(@found.node))
+          @places.setup_made?(@self, name) ? read << [@self, name] : @places.note_field_use(@self, name, place(node))
         end
 
         reads.fields.each { |name| roots << [Places.field_start(@self, name), [name]] }
@@ -511,7 +534,7 @@ module VBlank
         given_here = @scopes.each_with_object({}) do |scope, given_by_name|
           scope.each do |name, slot|
             held = slot.value
-            given_by_name[name] = held unless played_local?(held)
+            given_by_name[name] = held unless played_local?(held) || SetupWatch::IMPLICIT.include?(name)
           end
         end
         (binding.local_variables - given_here.keys).each { |name| given_here[name] = binding.local_variable_get(name) }

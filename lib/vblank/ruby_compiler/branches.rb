@@ -311,7 +311,35 @@ module VBlank
       def case_of(node, wanted:)
         refuse_not_built!(node, "`case ... in`") unless node.is_a?(Prism::CaseNode)
         subject = node.predicate ? taken(value(node.predicate)) : NO_SUBJECT
+        return nil if !wanted && scenes_picked?(node, subject)
+
         case_clauses(node, node.conditions, subject, node.else_clause, wanted)
+      end
+
+      # Does the `case` at +node+ pick scenes by +subject+, a number: each `when` whole numbers, or constants of
+      # them, and one `call` of a scene? Recorded as the one dispatch that runs scenes, where it does.
+      def scenes_picked?(node, subject)
+        return false unless node.else_clause.nil? && subject.is_a?(Order::Taken) && node.conditions.all? { |clause| scene_clause?(clause) }
+
+        arms = node.conditions.map { |clause| [clause.conditions.map { |each| value(each) }, called_name(clause)] }
+        return false unless @builder.record_scene_dispatch(settled(subject, node), arms)
+
+        arms.each { |_, name| @builder.note_routine_call(@routine, [name], live_locals?, place(node)) }
+        true
+      end
+
+      def scene_clause?(clause)
+        numbers = [Prism::IntegerNode, Prism::ConstantReadNode, Prism::ConstantPathNode]
+        clause.conditions.all? { |each| numbers.any? { |kind| each.is_a?(kind) } } && !called_name(clause).nil?
+      end
+
+      # The name the one line of +clause+ calls, `call :name`, or nil.
+      def called_name(clause)
+        line = clause.statements&.body&.first
+        return nil unless line.is_a?(Prism::CallNode) && clause.statements.body.one? && line.name == :call && line.receiver.nil? && line.block.nil?
+
+        given = line.arguments&.arguments || []
+        given.one? && given.first.is_a?(Prism::SymbolNode) ? given.first.unescaped.to_sym : nil
       end
 
       def case_clauses(node, clauses, subject, otherwise, wanted)

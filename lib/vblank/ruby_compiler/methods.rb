@@ -213,7 +213,7 @@ module VBlank
 
       def member_call(node, receiver, method, arguments)
         member = method.name.to_s.delete_suffix("=").to_sym
-        return field(node, receiver, member) unless method.name.end_with?("=")
+        return field(node, receiver, member, receiver: receiver_read?(node)) unless method.name.end_with?("=")
 
         refuse_not_built!(node, "A change to a field of a frozen #{receiver.class}") if receiver.frozen?
         write_field(node, receiver, member, arguments.first)
@@ -221,7 +221,7 @@ module VBlank
 
       def attribute_call(node, receiver, method, arguments)
         name = :"@#{method.original_name.to_s.delete_suffix('=')}"
-        method.original_name.end_with?("=") ? write_field(node, receiver, name, arguments.first) : field(node, receiver, name)
+        method.original_name.end_with?("=") ? write_field(node, receiver, name, arguments.first) : field(node, receiver, name, receiver: receiver_read?(node))
       end
 
       # Walks +method+ on +receiver+ given +arguments+, in a walk of its own whose `self` is the
@@ -306,16 +306,17 @@ module VBlank
       # --- fields ---
 
       # What +object+'s field +name+ (`:@lit`, or a member `:x`) holds: its variable where per-frame
-      # code writes it, and otherwise what setup left in it.
-      def field(node, object, name)
+      # code writes it, and otherwise what setup left in it. +receiver+ where the read at +node+ is the receiver
+      # of a call nil has no answer to (Walk#receiver_read?).
+      def field(node, object, name, receiver: false)
         object = slot_of_setup_object(object, node) if room_object?(object)
         return made_field(node, object, name) if object.is_a?(Kinds::Made)
 
-        @places.note_field_use(object, name, place(node))
+        @places.note_field_use(object, name, place(node), routine: @routine)
         variable = @places.read_field(object, name, place(node))
         return variable.read if variable
 
-        @places.note_unmade_read(object, name, place(node), @routine)
+        @places.note_unmade_read(object, name, place(node), routine: @routine, receiver: receiver)
         Places.field_start(object, name)
       end
 
@@ -327,7 +328,7 @@ module VBlank
         assigned(@places.write_field(object, name, place(node)).write(given, place(node)), given)
       end
 
-      def instance_variable(node) = field(node, @self, node.name)
+      def instance_variable(node) = field(node, @self, node.name, receiver: receiver_read?(node))
 
       def write_instance_variable(node) = write_field(node, @self, node.name, value(node.value))
 
@@ -351,7 +352,7 @@ module VBlank
       # `point.x += 1` and its relatives: the receiver, the reader, the right side, the operator,
       # then the writer, as Ruby runs them.
       def change_by_call(node)
-        with_receiver(node) do |receiver|
+        with_receiver(node, node.read_name) do |receiver|
           now = taken(apply(node, settled(receiver, node), node.read_name, [], {}))
           given = value(node.value)
           sum = apply(node, settled(now, node), node.binary_operator, [given], {})

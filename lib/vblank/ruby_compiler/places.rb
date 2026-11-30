@@ -67,6 +67,9 @@ module VBlank
       # (#note_once_reach).
       WatchedFieldKey = Data.define(:path, :name)
 
+      # A `func` or `scene` that is walked after the others (#note_used_before_made).
+      LateRoutineKey = Data.define(:routine)
+
       # How many objects the search for a path looks at before it gives up.
       MOST_OBJECTS_SEARCHED = 20_000
 
@@ -84,6 +87,7 @@ module VBlank
         @field_uses = {}
         @setup_make_onces = {}
         @routine_reads = []
+        @unplaceable = []
         @routine_calls = {}.compare_by_identity
         @once_reached = {}.compare_by_identity
         @owned_fields = {}
@@ -149,19 +153,23 @@ module VBlank
         @once_fields.clear
       end
 
-      # A make-once of a field that ran while building: the field's object, the +marks+ of where it was
-      # reached (Builder#statement_mark), and what its right side was worked out from (Once::AnswerKey).
-      SetupMakeOnce = Data.define(:object, :marks, :answer_key)
+      # A make-once of a field that ran while building: the field's object and what it +made+, the line (its
+      # +source+ as written and its +place+), the +marks+ of where it was reached (Builder#statement_mark), and
+      # what its right side was worked out from (Once::AnswerKey).
+      SetupMakeOnce = Data.define(:object, :made, :source, :place, :marks, :answer_key)
 
       # A read or a write of +object+'s field +name+ by per-frame code at +place+. Beside a make-once of it
       # made as the game plays (Once#played_make_once), or ahead of one that runs while building, the field
-      # is shared (#share_make_once).
-      def note_field_use(object, name, place)
+      # is shared (#share_make_once). +routine+ is the `func` or `scene` it is in.
+      def note_field_use(object, name, place, routine: nil)
         key = [object.__id__, name]
         share_make_once(object, name, place) if @owned_fields.key?(key) && !shared_make_once?(object, name)
 
-        @field_uses[key] = true
+        @field_uses[key] ||= FieldUse.new(place: place, routine: routine)
       end
+
+      # The first use of a field the build met.
+      FieldUse = Data.define(:place, :routine)
 
       # +object+'s field +name+ set by a make-once at +place+ made as the game plays. It is noted as
       # written, so the next build knows it played from the start: a once that can reach it is
@@ -179,24 +187,36 @@ module VBlank
         true
       end
 
-      # A make-once of +object+'s field +name+ at +place+ ran as setup code, its right side worked out from
-      # +answer_key+: on the paths from +mark+, where the build stands, the field holds its answer. Ruby
-      # has nil there until then, so a line or a once walked before it that reads the field is wrong.
-      def note_setup_make_once(object, name, place, mark, answer_key)
-        key = [object.__id__, name]
-        share_make_once(object, name, place) if @field_uses.key?(key)
-        watch_field(object, name, place) if @once_reached.key?(object)
-
-        @setup_make_onces[key] = SetupMakeOnce.new(object: object, marks: [], answer_key: answer_key)
-        note_made_here(object, name, mark)
+      # +made+ (SetupMakeOnce), a make-once of field +name+, ran as setup code: on the paths from +mark+, where the
+      # build stands, the field holds its answer. Ruby has nil there until then, so a line or a once walked
+      # before it that reads the field is wrong.
+      def note_setup_make_once(name, made, mark)
+        key = [made.object.__id__, name]
+        @setup_make_onces[key] = made
+        note_used_before_made(made.object, name, @field_uses[key]) if @field_uses.key?(key)
+        watch_field(made.object, name, made.place) if @once_reached.key?(made.object)
+        note_made_here(made.object, name, mark)
       end
+
+      # A field a make-once sets was used, by +use+, before the walk met that. A routine that did is walked after
+      # the others from the next build on, since the order routines are written in is not the one they run in.
+      def note_used_before_made(object, name, use)
+        late = use.routine && LateRoutineKey.new(routine: use.routine)
+        return @written << late if late && !@known.include?(late)
+
+        share_make_once(object, name, use.place, UNMADE_READ)
+      end
+      private :note_used_before_made
+
+      # Is +routine+ walked after the others in this build?
+      def late_routine?(routine) = @known.include?(LateRoutineKey.new(routine: routine))
 
       # A make-once of +object+'s field +name+ at +place+ is reached, its right side worked out from
       # +answer_key+, where one ran while building before. Ruby keeps the answer of whichever runs first:
       # the one before where it is on this path, and otherwise either, which must be the same.
       def note_setup_make_once_again(object, name, place, mark, answer_key)
         made = @setup_make_onces[[object.__id__, name]] or return
-        share_make_once(object, name, place) unless made_on_path?(made) || same_answer_here?(made.answer_key, answer_key)
+        share_make_once(object, name, place, TWO_MAKERS) unless made_on_path?(made) || same_answer_here?(made.answer_key, answer_key)
 
         note_made_here(object, name, mark)
       end
@@ -211,9 +231,17 @@ module VBlank
       # may have set it. On a path that none of them is on, Ruby may have nil there, so it is shared. In a
       # `func`, +routine+, the paths are those of the calls of it, which are known once all is recorded
       # (#share_unproven_reads).
-      def note_unmade_read(object, name, place, routine = nil)
+      #
+      # ### A read that only asks the part something
+      #
+      # Where the read is the +receiver+ of a call of a method nil has not got (`@field.step`), Ruby stops the
+      # game there if it is nil, so in every game that goes on it is the part. A place that may hold nil stops
+      # it too, and it is one where it can be. Where it cannot (#placeable?), the part is the part
+      # made while building, and no game that Ruby plays can tell.
+      def note_unmade_read(object, name, place, routine: nil, receiver: false)
         return unless unmade_here?(object, name)
-        return share_make_once(object, name, place) unless routine
+        return if receiver && !placeable?(object, name)
+        return share_make_once(object, name, place, UNMADE_READ) unless routine
 
         @routine_reads << RoutineRead.new(object: object, name: name, place: place, routine: routine)
       end
@@ -239,7 +267,7 @@ module VBlank
         functions = program.walk.filter_map { |node| node.name if node.kind == :func }.to_set
         @routine_reads.each do |read|
           key = [read.object.__id__, read.name]
-          share_make_once(read.object, read.name, read.place) unless made_at_calls?(read.routine, key, calls, functions)
+          share_make_once(read.object, read.name, read.place, UNMADE_READ) unless made_at_calls?(read.routine, key, calls, functions)
         end
       end
 
@@ -274,41 +302,25 @@ module VBlank
       end
 
       # Each `||=` of +object+'s field +name+, met at +place+, is a test of it and a write from the next
-      # build on: this one goes on, to find the others.
-      def share_make_once(object, name, place)
+      # build on: this one goes on, to find the others. Where the field holds what no place that may hold nil
+      # can, that is refused, for +reason+ (UNMADE_READ or TWO_MAKERS).
+      def share_make_once(object, name, place, reason = nil)
+        return @unplaceable << unplaceable_message(object, name, place, reason) if reason && setup_made?(object, name) && !placeable?(object, name)
+
         key = field_key(object, name, place)
         @written << key << SharedMakeOnceKey.new(path: key.path, name: key.name)
       end
 
-      private
+      # Why a field a make-once set while building must be one that may hold nil: a line that reads it, or a
+      # second one that sets it.
+      UNMADE_READ = :unmade_read
+      TWO_MAKERS = :two_makers
 
-      # Is a make-once of the field +key+ on the path of every one of +calls+ that calls +routine+, or of every
-      # call of the `func` one is in? Those +seen+ are being asked already. A scene is called by no name a
-      # `func` has, and runs from a dispatch.
-      def made_at_calls?(routine, key, calls, functions, seen = [])
-        return true if seen.include?(routine)
-        return false unless functions.include?(routine) && !functions.include?(:"_scene_#{routine}")
-
-        calls.select { |call| IR::Reach.routines_named([call]).include?(routine) }.all? do |call|
-          noted = @routine_calls[call]
-          noted && (noted.made.include?(key) || (noted.routine && made_at_calls?(noted.routine, key, calls, functions, [*seen, routine])))
-        end
+      # Refuses the first field #share_make_once found that no place can hold. Asked once the build is settled,
+      # since a place found later may be what the line reads.
+      def refuse_unplaceable!
+        raise Refused, @unplaceable.first if @unplaceable.any?
       end
-
-      def made_on_path?(made) = made.marks.any? { |mark| @builder.recorded_after(mark) }
-
-      # Code Ruby runs on some passes, recorded where every pass runs it, has the field set on none of the
-      # paths after it.
-      def note_made_here(object, name, mark)
-        @setup_make_onces.fetch([object.__id__, name]).marks << mark unless @builder.asking_open?
-      end
-
-      def watch_field(object, name, place)
-        key = field_key(object, name, place)
-        @written << WatchedFieldKey.new(path: key.path, name: key.name)
-      end
-
-      public
 
       # May the place at +site+ hold nil, as far as the build has seen?
       def or_nil?(site) = (key = OrNilPlace.new(site: site)) && (@known.include?(key) || @written.include?(key))
@@ -701,6 +713,78 @@ module VBlank
       def path_of(object) = (@paths[object] ||= path_to(object))
 
       private
+
+      # Is a make-once of the field +key+ on the path of every one of +calls+ that calls +routine+, or of every
+      # call of the `func` one is in? Those +seen+ are being asked already. A scene is called by no name a
+      # `func` has, and runs from a dispatch.
+      def made_at_calls?(routine, key, calls, functions, seen = [])
+        return true if seen.include?(routine)
+        return false unless functions.include?(routine) && !functions.include?(:"_scene_#{routine}")
+
+        calls.select { |call| IR::Reach.routines_named([call]).include?(routine) }.all? do |call|
+          noted = @routine_calls[call]
+          noted && (noted.made.include?(key) || (noted.routine && made_at_calls?(noted.routine, key, calls, functions, [*seen, routine])))
+        end
+      end
+
+      def made_on_path?(made) = made.marks.any? { |mark| @builder.recorded_after(mark) }
+
+      # Code Ruby runs on some passes, recorded where every pass runs it, has the field set on none of the
+      # paths after it.
+      def note_made_here(object, name, mark)
+        @setup_make_onces.fetch([object.__id__, name]).marks << mark unless @builder.asking_open?
+      end
+
+      def watch_field(object, name, place)
+        key = field_key(object, name, place)
+        @written << WatchedFieldKey.new(path: key.path, name: key.name)
+      end
+
+      # Can a place of the game's that may hold nil hold what the make-once of +object+'s field +name+ made?
+      def placeable?(object, name)
+        !path_of(object).nil? && unplaceable_words(@setup_make_onces.fetch([object.__id__, name]).made).nil?
+      end
+
+      # Why no room can hold +value+, in words that follow "because", or nil where one can. No room holds an
+      # object with a field that nil, a collection or one of VBlank's own is in. Those in +within+ are
+      # being asked already.
+      def unplaceable_words(value, within = [])
+        return nil if Kinds.of(value) || within.any? { |each| each.equal?(value) }
+        return "it is not a number, a name or a part" unless Kinds::MadeVariable.keepable?(value)
+        return "its class has no name" if value.class.name.nil?
+
+        Kinds::MadeVariable.fields_of(value).each do |field, held|
+          return "its `#{field}` holds #{held_words(held)}" if unplaceable_words(held, [*within, value])
+        end
+        nil
+      end
+
+      def held_words(value)
+        return "the game" if value.equal?(@builder)
+
+        value.nil? ? "nil" : Kinds::Variable.class_words(value)
+      end
+
+      def unplaceable_message(object, name, place, reason)
+        made = @setup_make_onces.fetch([object.__id__, name])
+        kind = Kinds::Variable.class_words(made.made)
+        because = Kinds::MadeVariable.keepable?(made.made) ? unplaceable_words(made.made) : nil
+        because = "no local of setup holds its part" if because.nil? && path_of(object).nil?
+        cannot = "cannot hold #{kind}#{", because #{because}" if because}."
+        return two_makers_message(name, place, made, cannot) if reason == TWO_MAKERS
+
+        "#{place}: `#{name}` is read here, and the line `#{made.source}` at #{made.place} may not have run yet, so `#{name}` can be nil. " \
+          "A place that can be nil #{cannot} To fix this, make the #{part_word(made.made)} above the game loop, or write the same " \
+          "`#{name} ||= ...` here too."
+      end
+
+      def two_makers_message(name, place, made, cannot)
+        "#{place}: This line sets `#{name}`, and so does the line `#{made.source}` at #{made.place}. Ruby keeps the one that runs first, so " \
+          "`#{name}` can be either. A place that can be either #{cannot} To fix this, make the #{part_word(made.made)} above the game loop, or " \
+          "write the same right side in both lines."
+      end
+
+      def part_word(value) = value.is_a?(Array) ? "Array" : "part"
 
       # Can +value+ never change and hold nothing: a number, a Symbol, nil, true or false?
       def unchanging?(value)

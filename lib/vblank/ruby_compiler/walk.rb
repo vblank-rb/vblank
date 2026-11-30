@@ -101,6 +101,7 @@ module VBlank
         @unused_calls = {}.compare_by_identity
         @leaving_lines = 0
         @negated = false
+        @receiver_read = nil
         @asked_open = false
         @answer_wanted = true
       end
@@ -513,10 +514,23 @@ module VBlank
         refuse_not_built!(node, "A block given to `#{node.name}`") if node.block
 
         return not_of(node) if node.name == :! && node.receiver
-        receiver = node.receiver ? taken(value(node.receiver)) : @self
+        receiver = node.receiver ? taken(receiver_value(node, node.name)) : @self
         arguments, keywords = arguments(node)
         apply(node, settled(receiver, node), node.name, arguments, keywords)
       end
+
+      # The receiver of the call of +name+ at +node+. Where nil has no such method, it is read for nothing that
+      # nil could answer (Places#note_unmade_read).
+      def receiver_value(node, name)
+        outside = @receiver_read
+        @receiver_read = NilClass.method_defined?(name) ? nil : written_in(node.receiver)
+        value(node.receiver)
+      ensure
+        @receiver_read = outside
+      end
+
+      # Is +node+ being read as the receiver of such a call, and nothing else?
+      def receiver_read?(node) = !@receiver_read.nil? && @receiver_read.equal?(node)
 
       # A call to +name+ on +receiver+ made at +node+: a verb or a handle's method, a pure core
       # method on known inputs, or a core operator with a played side. Nothing else runs while
@@ -566,12 +580,7 @@ module VBlank
           [receiver, *opened].each { |given| unused_until_asked(given) } if [true, false].include?(answer)
           return answer unless answer.equal?(Arithmetic::NONE)
         end
-        if Calls.verb?(receiver, name)
-          refuse_not_built!(node, "A state handed to `#{name}`") if [*arguments, *keywords.values].any?(Kinds::State)
-          note_routine_call(node, arguments) if name == :call && receiver.equal?(@builder)
-          @builder.note_part_reset(place(node)) if name == :start_over && receiver.equal?(@builder)
-          return Calls.apply(receiver, name, arguments, keywords).tap { @places.note_call(@builder.statement_mark.last, @routine) if name == :call && receiver.equal?(@builder) }
-        end
+        return verb_call(node, receiver, name, arguments, keywords) if Calls.verb?(receiver, name)
         return mirrored(node, receiver, name, arguments) if mirrorable?(receiver, name, arguments)
 
         known = [*arguments, *keywords.values].none? { |given| played?(given) || given.is_a?(PlayedRange) || given.is_a?(PlayedArray) }
@@ -582,6 +591,17 @@ module VBlank
         return no_method_stop(node, name) if receiver.nil? && !nil.respond_to?(name)
 
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
+      end
+
+      # The verb, or a handle's method, +name+ asked of +receiver+ at +node+.
+      def verb_call(node, receiver, name, arguments, keywords)
+        refuse_not_built!(node, "A state handed to `#{name}`") if [*arguments, *keywords.values].any?(Kinds::State)
+        calls_routine = name == :call && receiver.equal?(@builder)
+        note_routine_call(node, arguments) if calls_routine
+        @builder.note_part_reset(place(node)) if name == :start_over && receiver.equal?(@builder)
+        answer = @builder.noting_verb_error { Calls.apply(receiver, name, arguments, keywords) }
+        @places.note_call(@builder.statement_mark.last, @routine) if calls_routine
+        answer
       end
 
       # Is +name+ a number or a flag the game works out asked whether it is of a class?
