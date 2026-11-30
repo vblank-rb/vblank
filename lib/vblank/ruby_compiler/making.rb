@@ -552,6 +552,10 @@ module VBlank
         one, other = [one, other].map { |each| room_object?(each) ? slot_of_setup_object(each, node) : each }
         return nil_test(one) if other.nil?
         return nil_test(other) if one.nil?
+
+        kept = [one, other].find { |each| or_nil?(each) && each.made }
+        raise NeedsRoom.new(kept.made.kind, @builder) if kept
+
         return false unless [one, other].all? { |each| or_nil?(each) || (made?(each) && each.in_room?) } && one.room.equal?(other.room)
 
         numbers = [one, other].map { |each| or_nil?(each) ? each.handle : each.slot_number }
@@ -561,7 +565,7 @@ module VBlank
       # May +value+ be nil, or an object of a class whose +relation+ the game wrote? Ruby asks an object
       # whether it is the other one before it asks that.
       def own_equality_or_nil?(value, relation)
-        or_nil?(value) && !value.room.nil? && !RUBY_EQUALITY_OWNERS.include?(value.room.kind.instance_method(relation).owner)
+        or_nil?(value) && value.choice.nil? && value.object_kinds.any? { |kind| !RUBY_EQUALITY_OWNERS.include?(kind.instance_method(relation).owner) }
       end
 
       # Is +object+, made or setup's, of a class whose +relation+, `==` or `eql?`, the game wrote?

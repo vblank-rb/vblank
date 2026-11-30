@@ -234,7 +234,6 @@ module VBlank
           return made_or_nil(builder, name, value, place, site) if value.is_a?(OrNil)
           return ObjectReference.made(builder, name, value, value.room, place, site) if value.is_a?(Made) && value.in_room?
           if value.is_a?(Made)
-            MadeVariable.move_to_room!(value.kind, builder, place) if builder.or_nil?(site)
             return value.roomed? ? HeldObject.new(builder, value) : MadeVariable.made(builder, name, value, place, site: site)
           end
 
@@ -261,6 +260,7 @@ module VBlank
         # A new variable holding +value+, which may be nil (OrNil).
         def self.made_or_nil(builder, name, value, place, site)
           return ObjectReference.made(builder, name, value, value.room, place, site, or_nil: true) if value.kind == :object
+          return MadeVariable.made_or_nil(builder, name, value, place, site) if value.made
 
           name = builder.compiled_places.name_beside_setup(name)
           handle =
@@ -284,7 +284,6 @@ module VBlank
             room = builder.object_room_holding(start, place)
             return ObjectReference.started(builder, name, start, room, place, site) if room
 
-            MadeVariable.move_to_room!(start.class, builder, place) if site && builder.or_nil?(site)
             return MadeVariable.started(builder, name, start, place, within: within, site: site)
           end
 
@@ -388,7 +387,7 @@ module VBlank
 
         # Is +value+ an object of a game's own class, known, made or worked out?
         def self.object?(value)
-          return value.room || value.choice if value.is_a?(OrNil)
+          return value.object_kinds.any? if value.is_a?(OrNil)
 
           value.is_a?(Made) || value.is_a?(Choice) || MadeVariable.keepable?(value)
         end
@@ -588,15 +587,81 @@ module VBlank
           raise Refused.not_built_yet(place, "A place that holds nil or #{Variable.kind_words(kind)} that no room holds")
         end
 
-        def become_or_nil!(place) = MadeVariable.move_to_room!(@made_kind, @builder, place)
+        # The most fields an object kept beside a flag for nil has: one more is cheaper as the number of a slot.
+        MOST_FIELDS_BESIDE_NIL = 4
+
+        # The kinds of value a field of one holds.
+        PLAIN_KINDS = %i[number fraction flag state].freeze
+
+        # Can a place keep +made+, an object kept by value, or nil in a flag beside its fields? One whose fields hold
+        # objects would hold them while it is nil.
+        def self.flaggable?(made)
+          return false unless made.value? && made.kind.name && made.fields.size.between?(1, MOST_FIELDS_BESIDE_NIL)
+
+          made.fields.keys.all? { |name| PLAIN_KINDS.include?(plain_kind(made.value_of(name))) }
+        end
+
+        # The kind of +held+, what a field holds: that of one that may be nil is its kind where it is not.
+        def self.plain_kind(held) = held.is_a?(OrNil) ? held.kind : Kinds.of(held)
+
+        # The place may hold nil from here on, kept in a flag beside its fields, or as the number of a slot in a room where
+        # a field is no plain value.
+        def become_or_nil!(place)
+          return if or_nil?
+          return MadeVariable.move_to_room!(@made_kind, @builder, place) unless @site && beside_nil?
+
+          @builder.note_or_nil(@site)
+          keep_nil_beside!(0)
+        end
+
+        # Can the place keep nil in a flag beside its fields?
+        def beside_nil?
+          !@made_kind.name.nil? && @fields.size.between?(1, MOST_FIELDS_BESIDE_NIL) && @fields.each_value.all? { |variable| PLAIN_KINDS.include?(variable.kind) }
+        end
+
+        # A flag beside the fields, 1 where the place holds nil, starting at +start+.
+        def keep_nil_beside!(start)
+          @or_nil = true
+          @absent = Variable.absent_variable(@builder, MadeVariable.field_label(@name, :value), start)
+          self
+        end
+
+        # A place that starts holding nil, and is given objects of +kind+ (MadeKind) kept by value; nil where the build
+        # keeps the objects of that class in a room no line has made yet.
+        def self.absent(builder, name, kind, site)
+          fields = kind.fields.to_h do |field, field_kind|
+            [field, plain_variable(builder, builder.reserve_free_variable_name(field_label(name, field)), field_kind, [*site, field].freeze)]
+          end
+          new(builder, kind.kind, fields, site: site, name: name).keep_nil_beside!(1)
+        end
+
+        def self.plain_variable(builder, name, kind, site)
+          handle =
+            case kind
+            when :number then builder.var(name, 0)
+            when :fraction then builder.var(name, 0.0)
+            when :flag then builder.var(name, false)
+            else state_variable(builder, name, 0, nil)
+            end
+          Variable.new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(nil) if builder.or_nil?(site) }
+        end
+
+        # A new place holding +value+, an object kept by value or nil.
+        def self.made_or_nil(builder, name, value, place, site)
+          made(builder, name, value.made, place, site: site).tap do |variable|
+            variable.keep_nil_beside!(0) unless variable.or_nil?
+            variable.write_absent(value.absent)
+          end
+        end
 
         attr_reader :made_kind, :fields
 
         # +sites+ are the making sites of the objects the place may hold now (Made#sites).
         # +start+ is the object setup left in it, where it has been given no other.
-        def initialize(builder, made_kind, fields, sites = [], site: nil, start: nil)
+        def initialize(builder, made_kind, fields, sites = [], site: nil, start: nil, name: :made)
           super(builder, nil, :object, site: site)
           @start = start
+          @name = name
           @made_kind = made_kind
           @fields = fields
           @sites = sites.dup
@@ -611,8 +676,18 @@ module VBlank
           fields = made.fields.keys.to_h do |field|
             [field, Variable.made(builder, field_label(name, field), made.value_of(field), place)]
           end
-          new(builder, made.kind, fields, made.sites, site: site)
+          new(builder, made.kind, fields, made.sites, site: site, name: name).tap { |variable| variable.start_beside_nil!(place) }
         end
+
+        # Keeps a flag for nil where the place was found to hold nil.
+        def start_beside_nil!(place)
+          return unless @site && @builder.or_nil?(@site)
+
+          beside_nil? ? keep_nil_beside!(0).write_absent(0) : MadeVariable.move_to_room!(@made_kind, @builder, place)
+        end
+
+        # What the flag holds from here on.
+        def write_absent(given) = @absent.store!(given)
 
         # The place setup left holding +start+, an object setup made (#keepable?), each field
         # starting from what setup left in it: an object setup left in one is a place of its own
@@ -629,7 +704,11 @@ module VBlank
             builder.compiled_places.note_unmade_read(start, field, place)
             [field, Variable.started(builder, field_label(name, field), value, place, within: [*within, start], site: site && [*site, field].freeze)]
           end
-          new(builder, start.class, fields, site: site, start: start)
+          new(builder, start.class, fields, site: site, start: start, name: name).tap do |variable|
+            next unless site && builder.or_nil?(site)
+
+            variable.beside_nil? ? variable.keep_nil_beside!(0) : move_to_room!(start.class, builder, place)
+          end
         end
 
         # Is +start+ an object setup made whose place may keep it by value: one of a game's own
@@ -667,27 +746,29 @@ module VBlank
         end
 
         # What a read of the place gives: the object, its fields read from their variables.
-        def read = Made.new(@made_kind, @fields.transform_values(&:read), sites: @sites.dup.freeze).tap { |made| made.source = @site }
+        def read
+          made = Made.new(@made_kind, @fields.transform_values(&:read), sites: @sites.dup.freeze).tap { |held| held.source = @site }
+          or_nil? ? OrNil.new(:made, @absent, absent: @absent, made: made, source: @site) : made
+        end
 
         # +value+, an object kept by value of the place's class, written field by field.
         def write(value, place)
           return note_choice(value, place) if @site && another_class?(value)
-          return become_or_nil!(place) if value.nil? || (value.is_a?(OrNil) && value.room)
+          return write_nil(place) if value.nil?
+          return write_made_or_nil(value, place) if value.is_a?(OrNil) && value.made
+          return become_or_nil!(place) if value.is_a?(OrNil) && value.room
 
           MadeVariable.refuse_placed!(value, place, @builder) if value.is_a?(Made) && value.placed? && value.kind.equal?(@made_kind)
           MadeVariable.refuse_placed!(value, place) if value.is_a?(Made) && value.placed?
           # Another object setup made, which another name may change: the class needs a room.
-          raise Making::NeedsRoom.new(@made_kind, @builder) if value.instance_of?(@made_kind) && MadeVariable.keepable?(value) && @made_kind.name
+          return want_room(value, place) if value.instance_of?(@made_kind) && MadeVariable.keepable?(value) && @made_kind.name
           unless value.is_a?(Made) && value.kind.equal?(@made_kind) && value.fields.keys == @fields.keys
             raise Refused.not_built_yet(place, "A place that holds #{Variable.kind_words(@made_kind)} made as the game plays, then is given #{written(value)},")
           end
           MadeVariable.refuse_building!(value, place) if value.building?
 
-          value.escape!
-          @start = nil
-          @builder.choices.note_given(@site, value, place) if @site
-          note_sites(value.sites)
-          @fields.each { |field, variable| variable.write(value.value_of(field), place) }
+          write_fields(value, place)
+          @absent&.store!(0)
           self
         end
 
@@ -696,14 +777,48 @@ module VBlank
 
         private
 
+        # nil written: the fields are left as they are.
+        def write_nil(place)
+          become_or_nil!(place)
+          @absent&.store!(1)
+          self
+        end
+
+        # +value+, an object of the place's class kept by value or nil, written. Whether it is nil is read first, since
+        # the fields may be its own.
+        def write_made_or_nil(value, place)
+          become_or_nil!(place)
+          write_fields(value.made, place)
+          @absent&.store!(value.absent)
+          self
+        end
+
+        def write_fields(value, place)
+          value.escape!
+          @start = nil
+          @builder.choices.note_given(@site, value, place) if @site
+          note_sites(value.sites)
+          @fields.each { |field, variable| variable.write(value.value_of(field), place) }
+        end
+
         # Is +value+ an object that is none of the place's class, or may be none?
         def another_class?(value)
           case value
           when Choice then true
-          when OrNil then value.choice || (value.room && !value.room.kind.equal?(@made_kind))
+          when OrNil then value.choice || value.object_kinds.any? { |kind| !kind.equal?(@made_kind) }
           when Made then !value.kind.equal?(@made_kind)
           else MadeVariable.keepable?(value) && !value.instance_of?(@made_kind)
           end
+        end
+
+        # +value+, a part setup made, needs a room for its place to hold it, where the place holds objects kept by value.
+        # The build that gives the class one starts again, so nothing is written here.
+        def want_room(value, place)
+          raise Making::NeedsRoom.new(@made_kind, @builder) unless @site
+
+          @builder.choices.note_given(@site, value, place)
+          @builder.choices.note_room_wanted(@site, @made_kind)
+          self
         end
 
         # +value+, an object of another class, makes the place a choice, from the next build on.

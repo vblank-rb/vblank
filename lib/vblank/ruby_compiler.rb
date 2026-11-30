@@ -142,8 +142,7 @@ module VBlank
       builder.refuse_funcs_called_as_scenes!
       builder.compiled_places.share_unproven_reads(builder.program)
       builder.nil_answers_found?
-      builder.choices.decide!
-      written = builder.compiled_places.written | builder.room_fields_learnt(block.known)
+      written = found_by(builder, block.known) | builder.room_fields_learnt(block.known)
       if written.subset?(block.known)
         # Which reads that are only compared give nil is asked of a walk that knows all else.
         return block.rebuilt_with(known: block.known | builder.compiled_places.written) if builder.compared_nil_answers_found?
@@ -173,8 +172,7 @@ module VBlank
       raise unless builder && (e.is_a?(Refused) || builder.verb_error?(e))
 
       builder.nil_answers_found?
-      builder.choices.decide!
-      written = builder.compiled_places.written
+      written = found_by(builder, block.known)
       raise if written.subset?(block.known)
 
       block.rebuilt_with(known: block.known | written)
@@ -200,10 +198,13 @@ module VBlank
       block.rebuilt_with(known: known, room_classes: block.room_classes | [name])
     end
 
-    # What a build that stopped part way on +builder+ found, for the next.
-    def found_by(builder)
+    # What a build on +builder+, which knew +known+, found for the next. One that stopped part way for a finding of its
+    # own names none.
+    def found_by(builder, known = nil)
       builder.choices.decide!
-      builder.compiled_places.written
+      found = builder.compiled_places.written
+      builder.choices.decide_rooms! if known && found.subset?(known)
+      found
     end
 
     # Puts back the fields of the parts setup made that make-once `||=` lines set while +builder+

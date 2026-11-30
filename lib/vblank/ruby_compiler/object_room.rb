@@ -458,7 +458,7 @@ module VBlank
         kind = @held_kinds.fetch(name)
         case value
         when Kinds::Choice then true
-        when Kinds::OrNil then value.choice || (value.room && !value.room.kind.equal?(kind))
+        when Kinds::OrNil then value.choice || value.object_kinds.any? { |each| !each.equal?(kind) }
         when Kinds::Made then !value.kind.equal?(kind)
         else Kinds::MadeVariable.keepable?(value) && !value.instance_of?(kind)
         end
@@ -544,6 +544,7 @@ module VBlank
       # The kind of +value+, not nil, given to the field +name+, or the name of its class where it is an
       # object of the game's own: one of a room, as a field of a room's object holds.
       def kind_given(name, value, place)
+        refuse_object_outside_room!(value.made.kind, place) if value.is_a?(Kinds::OrNil) && value.made
         return value.room ? value.room.kind.name : value.kind if value.is_a?(Kinds::OrNil)
         return :choice if value.is_a?(Kinds::Choice) || (Kinds::MadeVariable.keepable?(value) && !@builder.room_class?(value.class))
 

@@ -59,7 +59,7 @@ module VBlank
         @given = Hash.new { |hash, site| hash[site] = [] }
         @flows = Hash.new { |hash, site| hash[site] = [] }
         @undecided = []
-        @copied = []
+        @rooms_wanted = []
         @parts = {}.compare_by_identity
         @slots = {}.compare_by_identity
         @next = 0
@@ -71,8 +71,9 @@ module VBlank
       # The place at +site+, no choice in the builds before, is kept as one in this build.
       def note_undecided(site) = @undecided << site
 
-      # The place at +site+ keeps a copy of +object+, a part whose fields the game changes by another name.
-      def note_copied_part(site, object) = @copied << [site, object]
+      # The place at +site+ needs the objects of +kind+ in a room, unless it is found to be a choice: it keeps a copy of
+      # a part whose fields the game changes by another name, or is given a part beside an object kept by value.
+      def note_room_wanted(site, kind) = @rooms_wanted << [site, kind]
 
       # Is a place one that this build found to be a choice, where it may hold a part of the class +kind+, and none other
       # of its objects?
@@ -105,7 +106,10 @@ module VBlank
       # +value+ is given to the place at +site+, at +place+.
       def note_given(site, value, place)
         case value
-        when Kinds::OrNil then note_given(site, value.choice || value.room, place) if value.choice || value.room
+        when Kinds::OrNil
+          held = value.choice || value.room || value.made
+          note_given(site, held, place) if held
+          note_flow(site, value.source) if value.source
         when Kinds::Choice
           value.source ? note_flow(site, value.source) : value.members.each { |each| add(site, each.room ? InRoom.new(kind_name: each.kind.name) : a_part(each.object, place)) }
         when ObjectRoom then add(site, InRoom.new(kind_name: value.kind.name))
@@ -123,17 +127,21 @@ module VBlank
         @flows[site] << from unless site == from || @flows[site].include?(from)
       end
 
-      # What this build found of every place, for the next: those that are choices with what each may hold, and the
-      # classes whose objects are in a room because a place holds several.
+      # What this build found of every place, for the next: those that are choices, with what each may hold.
       def decide!
         @found = {}
         [*@given.keys, *@flows.keys].uniq.each do |site|
           held = held_at(site)
-          if choice?(site) || choice_needed?(site, held) then note_choice(site, held)
-          elsif @undecided.include?(site) then needs_room(held)
-          end
+          note_choice(site, held) if choice?(site) || choice_needed?(site, held)
         end
-        @copied.each { |site, object| note_room_class(object.class.name) unless choice?(site) || @found.key?(site) }
+      end
+
+      # The classes whose objects are in a room because a place holds several, noted for the next build. Asked once a
+      # build found nothing else: a part that one places' name was known to hold may be a place the game changes, kept by
+      # value, which no room needs.
+      def decide_rooms!
+        @undecided.each { |site| needs_room(held_at(site)) unless choice?(site) || @found.key?(site) }
+        @rooms_wanted.each { |site, kind| note_room_class(kind.name) unless (choice?(site) || @found.key?(site)) && @found.fetch(site, []).none?(ByValue) }
       end
 
       # --- tests of which member a number is ---
@@ -352,6 +360,8 @@ module VBlank
 
         def write(value, place)
           become_or_nil!(place) if value.nil? || value.is_a?(OrNil)
+          return want_room(value, place) if by_value?(value)
+
           value = ChoiceVariable.accepted(@builder, @site, value, place)
           @builder.choices.note_given(@site, value, place)
           number = number_written(value)
@@ -372,6 +382,7 @@ module VBlank
           end
           return value if value.nil? || value.is_a?(Choice) || (value.is_a?(OrNil) && (value.choice || value.room)) || (value.is_a?(Made) && value.in_room?)
 
+          value = value.made if value.is_a?(OrNil) && value.made
           if value.is_a?(Made)
             MadeVariable.refuse_placed!(value, place, builder) if value.placed?
             MadeVariable.refuse_building!(value, place) if value.building?
@@ -383,6 +394,20 @@ module VBlank
         end
 
         private
+
+        # Is +value+ an object kept by value, or one or nil?
+        def by_value?(value)
+          made = value.is_a?(OrNil) ? value.made : value
+          made.is_a?(Made) && made.value? && !made.kind.name.nil? && !@builder.room_class?(made.kind)
+        end
+
+        # +value+, an object kept by value, needs a room to have a number. The build that gives it one starts again, so
+        # nothing is written here.
+        def want_room(value, place)
+          @builder.choices.note_given(@site, value, place)
+          @builder.choices.note_room_wanted(@site, (value.is_a?(OrNil) ? value.made : value).kind)
+          self
+        end
 
         # The number written for +value+, kept first where it is worked out and read more than once.
         def number_written(value)

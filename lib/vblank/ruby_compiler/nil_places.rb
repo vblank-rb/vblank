@@ -22,15 +22,17 @@ module VBlank
         # What a place of an object of a room or nil holds for nil: the number of no slot.
         NIL_SLOT = -1
 
-        attr_reader :kind, :handle, :absent, :room, :choice, :source
+        attr_reader :kind, :handle, :absent, :room, :choice, :made, :source
 
-        # +choice+ is the Choice it is where it is not nil, and +source+ the place it was read from.
-        def initialize(kind, handle, absent: nil, room: nil, choice: nil, source: nil)
+        # +choice+ is the Choice it is where it is not nil, +made+ the object kept by value, and +source+ the place it
+        # was read from.
+        def initialize(kind, handle, absent: nil, room: nil, choice: nil, made: nil, source: nil)
           @kind = kind
           @handle = handle
           @absent = absent
           @room = room
           @choice = choice
+          @made = made
           @source = source
         end
 
@@ -38,10 +40,23 @@ module VBlank
         def slots? = !@room.nil? || (!@choice.nil? && @choice.rooms?)
 
         # The classes of the objects it may be.
-        def object_kinds = @choice ? @choice.members.map(&:kind).uniq : [@room&.kind].compact
+        def object_kinds = @choice ? @choice.members.map(&:kind).uniq : [@room&.kind || @made&.kind].compact
 
         # The nodes of the IR that reading the value reads.
-        def nodes = [@handle.node, *@absent&.node]
+        def nodes = [@handle.node, *@absent&.node, *(@made ? OrNil.made_nodes(@made) : [])]
+
+        # ...and those that reading +made+, an object kept by value, does.
+        def self.made_nodes(made)
+          made.fields.each_value.flat_map do |held|
+            case held
+            when Made then made_nodes(held)
+            when OrNil then held.nodes
+            when State, Choice then [held.handle.node]
+            when DSL::Value, DSL::Condition then [held.node]
+            else []
+            end
+          end
+        end
 
         # A test of whether the value is nil.
         def nil_test(builder) = test(builder, holds_nil: true)
@@ -63,6 +78,7 @@ module VBlank
           when :state then State.new(handle: @handle)
           when :object then Made.in_room(@room, @handle).tap { |made| made.source = @source }
           when :choice then @choice
+          when :made then @made
           else @handle
           end
         end
@@ -81,6 +97,16 @@ module VBlank
         def condition(builder, operator, handle, number)
           DSL::Condition.new(builder, IR::Build.binop(operator, handle.node, IR::Build.int(number)))
         end
+      end
+
+      # An object kept by value that a place which holds nil first was found to be given (Places::HeldKind): the name of
+      # its class, and each field with its kind.
+      MadeKind = Data.define(:kind_name, :fields) do
+        def self.of(made)
+          new(kind_name: made.kind.name, fields: made.fields.keys.map { |name| [name, MadeVariable.plain_kind(made.value_of(name))].freeze }.freeze)
+        end
+
+        def kind = Object.const_get(kind_name)
       end
 
       # A place that has been given nil and nothing else, as far as this build has seen. It takes its
@@ -136,9 +162,14 @@ module VBlank
           value = value.choice if value.is_a?(OrNil) && value.choice
           case value
           when Choice then :choice
-          when OrNil then value.kind
+          when OrNil
+            return kind_given(value.made, place) if value.made
+
+            value.kind
           when ObjectRoom then value.kind.name
           when Made
+            return MadeKind.of(value) if MadeVariable.flaggable?(value)
+
             MadeVariable.move_to_room!(value.kind, @builder, place) unless value.in_room?
             value.kind.name
           else
@@ -156,6 +187,7 @@ module VBlank
 
           name = @builder.reserve_free_variable_name(@builder.compiled_places.name_beside_setup(@name))
           case kind
+          when MadeKind then MadeVariable.absent(@builder, name, kind, @site)
           when :number, :fraction
             or_nil(@builder.var(name, kind == :number ? 0 : 0.0), kind, absent: Variable.absent_variable(@builder, name, 1))
           when :flag then or_nil(@builder.var(name, OrNil::NIL_FLAG, width: :byte), kind)
