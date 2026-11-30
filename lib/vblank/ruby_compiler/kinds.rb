@@ -355,9 +355,17 @@ module VBlank
 
         # A write was left out of this build, of an object of another class: the place is a choice, or its class's
         # objects are in a room, from the next build on.
-        private def note_left_out
+        private def note_left_out(value, place)
           @builder.choices.note_undecided(@site)
           @builder.choices.note_choice_found(@site)
+          stand_in!(value, place)
+        end
+
+        # The place is read and written as one that holds one of several objects for what is left of this build, which is
+        # built again: so the build meets what the game does with each, and finds all it can of it.
+        private def stand_in!(value, place)
+          @stand_in ||= ChoiceVariable.new(@builder, :stand_in, @site, counted: false)
+          @stand_in.write(value, place)
           self
         end
 
@@ -499,6 +507,7 @@ module VBlank
         end
 
         def read
+          return @stand_in.read if @stand_in
           return OrNil.new(:object, @handle, room: @room, source: @site) if or_nil?
 
           Made.in_room(@room, @handle).tap { |made| made.source = @site }
@@ -507,6 +516,8 @@ module VBlank
         # +value+, an object of the same room, or nil, written: its slot held one more time, and the
         # slot the place held let go of, where the place is counted.
         def write(value, place)
+          return stand_in!(value, place) if @stand_in
+
           become_or_nil!(place) if value.nil? || value.is_a?(OrNil)
           # An object setup made has a slot of its own from power-on.
           value = Made.in_room(@room, @room.held_start_slot(value, place)) if value.instance_of?(@room.kind) && MadeVariable.keepable?(value)
@@ -527,8 +538,7 @@ module VBlank
         # +value+, an object of another class, makes the place a choice, from the next build on.
         private def note_choice(value, place)
           @builder.choices.note_given(@site, @room, place)
-          @builder.choices.note_given(@site, value, place)
-          note_left_out
+          note_left_out(value, place)
         end
 
         # The number written for +value+. Read more than once where the place is counted: a number
@@ -758,12 +768,15 @@ module VBlank
 
         # What a read of the place gives: the object, its fields read from their variables.
         def read
+          return @stand_in.read if @stand_in
+
           made = Made.new(@made_kind, @fields.transform_values(&:read), sites: @sites.dup.freeze).tap { |held| held.source = @site }
           or_nil? ? OrNil.new(:made, @absent, absent: @absent, made: made, source: @site) : made
         end
 
         # +value+, an object kept by value of the place's class, written field by field.
         def write(value, place)
+          return stand_in!(value, place) if @stand_in
           return note_choice(value, place) if @site && another_class?(value)
           return write_nil(place) if value.nil?
           return write_made_or_nil(value, place) if value.is_a?(OrNil) && value.made
@@ -825,9 +838,9 @@ module VBlank
         def want_room(value, place)
           raise Making::NeedsRoom.new(@made_kind, @builder) unless @site
 
-          @builder.choices.note_given(@site, value, place)
+          @builder.choices.note_given(@site, @start, place) if @start
           @builder.choices.note_room_wanted(@site, @made_kind)
-          self
+          stand_in!(value, place)
         end
 
         # +value+, an object of another class, makes the place a choice, from the next build on.
@@ -835,8 +848,7 @@ module VBlank
           refuse_other_class!(value, place) if @start.nil? && @made_kind.name.nil?
 
           @builder.choices.note_given(@site, @start || Made.new(@made_kind, {}), place)
-          @builder.choices.note_given(@site, value, place)
-          note_left_out
+          note_left_out(value, place)
         end
 
         # +sites+, those of an object written into the place now. A write where the place was

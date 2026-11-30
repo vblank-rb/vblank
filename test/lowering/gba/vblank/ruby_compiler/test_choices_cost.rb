@@ -40,6 +40,9 @@ class CostCrab
   def move(by) = @x -= by
 end
 
+# A part that only another holds.
+CostHolder = Struct.new(:bat)
+
 # A small value that may be nil.
 CostSpot = Struct.new(:x, :y)
 
@@ -70,6 +73,11 @@ class TestChoicesCost < Minitest::Test
 
   def test_a_part_given_costs_one_store
     assert_operator parts(:give), :<=, parts_by_hand(:give), "@scene = @play emits more than now = 1"
+  end
+
+  # A make-once of a part setup made is that part.
+  def test_a_make_once_of_a_part_setup_made_costs_nothing
+    assert_operator twin_size(true), :<=, twin_size(false), "@twin ||= holder.bat; @twin.move(1) emits more than holder.bat.move(1)"
   end
 
   # --- objects of two classes ---
@@ -174,6 +182,24 @@ class TestChoicesCost < Minitest::Test
           play += 3
         end
         m += 1
+      end
+    end
+  end
+
+  def twin_size(once)
+    emitted_size do
+      holder = CostHolder.new(CostBat.new(2))
+      m = 0
+      game_loop do
+        if once
+          @twin ||= holder.bat
+          @twin.move(1)
+          m += @twin.x
+        else
+          holder.bat.move(1)
+          m += holder.bat.x
+        end
+        m += holder.bat.x
       end
     end
   end

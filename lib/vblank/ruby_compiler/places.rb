@@ -104,6 +104,7 @@ module VBlank
         @reached = {}
         @value_starts = {}.compare_by_identity
         @constant_parts = {}.compare_by_identity
+        @setup_paths = {}.compare_by_identity
         @array_rooms = {}.compare_by_identity
         @array_keys = known.grep(ArrayKey)
         # What the builder holds before the game's setup runs is VBlank's own.
@@ -167,9 +168,7 @@ module VBlank
       # A make-once of a field that ran while building: the field's object and what it +made+, the line (its
       # +source+ as written and its +place+), the +marks+ of where it was reached (Builder#statement_mark), and
       # what its right side was worked out from (Once::AnswerKey).
-      # +known_part+ where its right side gave a part that setup reached already, which a place that may be nil can
-      # hold whatever is in its fields (Choices).
-      SetupMakeOnce = Data.define(:object, :made, :source, :place, :marks, :answer_key, :known_part)
+      SetupMakeOnce = Data.define(:object, :made, :source, :place, :marks, :answer_key)
 
       # A read or a write of +object+'s field +name+ by per-frame code at +place+. Beside a make-once of it
       # made as the game plays (Once#played_make_once), or ahead of one that runs while building, the field
@@ -329,7 +328,7 @@ module VBlank
       # line has not been walked yet: on the passes after it ran, the place holds it there. The field its make-once sets
       # holds nil until then, from the next build on, and the part is one the game makes.
       def note_held_before_made(made)
-        (object, name), record = @setup_make_onces.filter_map { |(_, field), each| [[each.object, field], each] if each.made.equal?(made) && !each.known_part }.first
+        (object, name), record = @setup_make_onces.filter_map { |(_, field), each| [[each.object, field], each] if Places.same?(each.made, made) }.first
         return share_make_once(object, name, record.place) if record && placeable?(object, name)
 
         line = record ? "The line `#{record.source}`" : "A `once`"
@@ -399,7 +398,10 @@ module VBlank
 
       # What +object+, a part setup made, is known by from one build of the game to the next, and the object known by +key+:
       # the path setup's locals reach it by, or the name of the constant that holds it.
-      def part_key(object) = path_of(object) || @constant_parts[object]
+      def part_key(object)
+        made_once = @setup_make_onces.each_value.any? { |record| Places.same?(record.made, object) }
+        (made_once && setup_path(object)) || path_of(object) || @constant_parts[object]
+      end
 
       def part_at(key) = key.first == :constant ? Object.const_get(key.last) : object_at(key)
 
@@ -413,7 +415,7 @@ module VBlank
 
       # Can no place keep +object+ by value (Kinds::MadeVariable): does it hold what no variable does?
       def in_no_place_by_value?(object, within = [])
-        return false if within.any? { |each| each.equal?(object) }
+        return false if within.any? { |each| Places.same?(each, object) }
 
         Kinds::MadeVariable.fields_of(object).each_value.any? do |held|
           next false if held.nil?
@@ -446,6 +448,9 @@ module VBlank
           [object, key.name] unless object.nil? || object.frozen?
         end
       end
+
+      # Ruby's own question whether +one+ and +other+ are one object, which a game's class may answer its own way.
+      def self.same?(one, other) = BasicObject.instance_method(:equal?).bind_call(one, other) # rubocop:disable VBlank/ReachAround -- which object it is, whatever the game's class says
 
       # +object+'s field +name+ set to +value+, as Ruby sets it: a make-once's answer, and what a
       # once changed put back.
@@ -618,20 +623,37 @@ module VBlank
 
       # The steps from a local of a game block to +target+, nearest first, or nil.
       def path_to(target)
-        return [:self] if target.equal?(@builder)
+        return [:self] if Places.same?(target, @builder)
 
         queue = root_objects
         queue.concat(builder_parts.map { |name, part| [part, [:self, name]] })
         queue.concat(@made.map { |object, path| [object, path] })
+        search_path(target, queue)
+      end
+
+      # The steps from a local of a game block to +target+, as #path_to has it, by which setup reaches it: through no
+      # field that a make-once set while building, which holds what setup left in it until the line runs.
+      def setup_path(target)
+        return @setup_paths[target] if @setup_paths.key?(target)
+
+        set_here = @setup_make_onces.to_h { |(_, name), record| [[record.object.__id__, name], true] }
+        queue = root_objects
+        queue.concat(builder_parts.reject { |name, _| set_here.key?([@builder.__id__, name]) }.map { |name, part| [part, [:self, name]] })
+        @setup_paths[target] = search_path(target, queue) { |object, step| set_here.key?([object.__id__, step]) }
+      end
+
+      # The steps to +target+ through the objects of +queue+, each [object, path], nearest first, or nil. The block answers
+      # which steps of an object are passed by.
+      def search_path(target, queue)
         seen = {}.compare_by_identity
         until queue.empty? || seen.size > MOST_OBJECTS_SEARCHED
           object, path = queue.shift
           next if seen.key?(object)
 
           seen[object] = true
-          return path if target.equal?(object)
+          return path if Places.same?(target, object)
 
-          parts(object).each { |step, part| queue << [part, [*path, step]] }
+          parts(object).each { |step, part| queue << [part, [*path, step]] unless block_given? && yield(object, step) }
         end
         nil
       end
@@ -651,7 +673,7 @@ module VBlank
           next unless root.local_variable_defined?(name)
 
           object = root.local_variable_get(name)
-          held << object unless held.any? { |each_object| each_object.equal?(object) }
+          held << object unless held.any? { |each_object| Places.same?(each_object, object) }
         end
       end
 
@@ -828,14 +850,14 @@ module VBlank
       # One with a nil in a field is not, unless +with_nil+.
       def placeable?(object, name, with_nil: true)
         made = @setup_make_onces.fetch([object.__id__, name])
-        !path_of(object).nil? && ((made.known_part && with_nil) || unplaceable_words(made.made, with_nil: with_nil).nil?)
+        !path_of(object).nil? && ((with_nil && !setup_path(made.made).nil?) || unplaceable_words(made.made, with_nil: with_nil).nil?)
       end
 
       # Why no room can hold +value+, in words that follow "because", or nil where one can. No room holds an
       # object with a field that a collection or one of VBlank's own is in. Those in +within+ are
       # being asked already. A field that holds nil is one a room has, where +with_nil+.
       def unplaceable_words(value, within = [], with_nil: true)
-        return nil if Kinds.of(value) || within.any? { |each| each.equal?(value) }
+        return nil if Kinds.of(value) || within.any? { |each| Places.same?(each, value) }
         return "it is not a number, a name or a part" unless Kinds::MadeVariable.keepable?(value)
         return "its class has no name" if value.class.name.nil?
 
@@ -926,10 +948,10 @@ module VBlank
         case object
         when String then object == held
         when Array, Struct then same_items?(object.to_a, held)
-        when Hash then object.size == held.size && object.all? { |key, part| held.key?(key) && held[key].equal?(part) }
+        when Hash then object.size == held.size && object.all? { |key, part| held.key?(key) && Places.same?(held[key], part) }
         else
           now = held_copy(object)
-          now.size == held.size && now.zip(held).all? { |(step, part), (was_step, was)| step == was_step && part.equal?(was) }
+          now.size == held.size && now.zip(held).all? { |(step, part), (was_step, was)| step == was_step && Places.same?(part, was) }
         end
       end
 
@@ -939,7 +961,7 @@ module VBlank
         return false unless now.size == held.size
         return now == held if held.all?(Integer)
 
-        now.each_index.all? { |at| now[at].equal?(held[at]) }
+        now.each_index.all? { |at| Places.same?(now[at], held[at]) }
       end
 
       # +object+ given its parts +held+ (#held_copy) again, as Ruby would set each.

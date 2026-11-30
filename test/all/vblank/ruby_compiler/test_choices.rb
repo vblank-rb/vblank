@@ -144,6 +144,23 @@ class ChoiceHigh < ChoiceLow
   def <=>(other) = other.n <=> 4
 end
 
+class ChoiceCount
+  def initialize(n) = @n = n
+  def up(by) = @n += by
+end
+
+class ChoiceTally
+  def initialize(n) = @n = n
+  def up(by) = @n += by * 2
+end
+
+class ChoiceUnequal
+  def initialize(n) = @n = n
+  attr_accessor :n
+
+  def equal?(_other) = false
+end
+
 class ChoiceThree
   def initialize(game)
     @game = game
@@ -743,6 +760,103 @@ class TestChoices < Minitest::Test
         @one ||= @menu if k == 3
         @one ||= @play if k == 2
         @menu.step(1)
+      end
+    end
+  end
+
+  # One that gives a part setup made is the one part, in the builds it takes to know the two fields played.
+  def test_a_make_once_of_a_part_setup_made_takes_few_builds
+    built = 0
+    game = proc do
+      built += 1
+      owner = ChoiceOwner.new(ChoiceLow.new(nil, 1), 2)
+      k = m = 0
+      game_loop do
+        k += 1
+        @one ||= owner.now
+        @one.n += 1
+        m += owner.now.n
+      end
+    end
+    agrees("@one ||= owner.now", reads: %i[m], passes: 6, on: COMPILER, &game)
+    built = 0
+    built_program(:compiled, &game)
+    assert_equal 2, built
+  end
+
+  def test_one_read_above_its_make_once_of_a_part_no_room_holds
+    agrees("@one read, then @one ||= owner.now", reads: %i[log], passes: 8, on: COMPILER) do
+      owner = ChoiceOwner.new(ChoiceMenu.new(self), ChoicePlay.new(self))
+      k = log = 0
+      game_loop do
+        k += 1
+        log += @one ? @one.steps : 7
+        @one ||= owner.now if k > 2
+        @one&.step(1)
+        log += owner.now.steps
+      end
+    end
+  end
+
+  def test_places_given_one_of_two_parts_each_take_few_builds
+    built = 0
+    parts = proc do
+      built += 1
+      low = ChoiceCount.new(1)
+      other = ChoiceTally.new(6)
+      @a = low
+      @b = low
+      @c = other
+      @d = low
+      @e = other
+      k = m = 0
+      game_loop do
+        k += 1
+        @a = k.odd? ? low : other
+        m += @a.up(1)
+        @b = k > 3 ? low : other
+        m += @b.up(1)
+        @c = k < 3 ? low : other
+        m += @c.up(1)
+        @d = k.even? ? low : other
+        m += @d.up(1)
+        @e = k > 5 ? low : other
+        m += @e.up(1)
+      end
+    end
+    agrees("five places of one of two parts", reads: %i[m], passes: 8, on: COMPILER, &parts)
+    built = 0
+    built_program(:compiled, &parts)
+    assert_equal 2, built
+  end
+
+  def test_a_class_with_its_own_equal_question
+    agrees("equal? of the game's own, which says no", reads: %i[log], passes: 6, on: COMPILER) do
+      @odd = ChoiceUnequal.new(1)
+      @menu = ChoiceMenu.new(self)
+      @one = @odd
+      k = log = 0
+      game_loop do
+        k += 1
+        @odd.n += 1
+        @one = k.even? ? @odd : @menu
+        log = (log * 2) + (@one.equal?(@odd) ? 1 : 2) + (@menu.equal?(@one) ? 4 : 8)
+        log += @one.is_a?(ChoiceUnequal) ? @one.n : @one.steps
+      end
+    end
+  end
+
+  def test_a_part_handed_to_a_save_is_refused
+    refused("save_data(:file) { keep one }", /save_data :file was asked to keep/, on: :compiled) do
+      menu = ChoiceMenu.new(nil)
+      play = ChoicePlay.new(nil)
+      one = menu
+      save_data(:file) { keep one }
+      k = 0
+      game_loop do
+        k += 1
+        one = k.odd? ? play : menu
+        one.step(1)
       end
     end
   end
