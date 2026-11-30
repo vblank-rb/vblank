@@ -304,12 +304,11 @@ module VBlank
             VOICE_LOW = 0x9C
             VOICE_HIGH = 0xA0
             # ...and while the lanes play (### Recorded parts), bytes the voices' work is done with: the
-            # places free, the voices to key on and off, a bit each, the owner's number of the lane
+            # places free, the voices keyed off, a bit each (KOFF's), the owner's number of the lane
             # playing, how many lanes are listed for finish_lanes, and a lane kept a moment.
             LANES_FREE = VOICE_LOW
-            LANES_ON = VOICE_LOW + 1
-            LANES_OFF = VOICE_LOW + 2
-            LANE_OWNER = VOICE_LOW + 3
+            LANES_OFF = VOICE_LOW + 1
+            LANE_OWNER = VOICE_LOW + 2
             LANES_LISTED = VOICE_HIGH
             LANE_NOW = VOICE_HIGH + 1
             WORD_AT = 0xA4
@@ -393,8 +392,7 @@ module VBlank
             # nothing that can be done before: its event is read, and what its voice is told worked out,
             # as the wake before ends (prepare_lanes), or when the game is built for a song switched to
             # (open_lanes); which places are free and how loud each falling away is are worked out then
-            # too. So the frame only finds each note's place and writes its voice, and then keys every
-            # voice on in one write, as the console's own drivers keyed a tick's notes. What the note
+            # too. So the frame only finds each note's place, writes its voice and keys it on. What the note
             # needs after that, its place's recording, frames and envelope and its log entry, is set
             # once the notes are keyed (finish_lanes). Only the lanes take the places, so their order
             # among the song's other parts and the effects' changes nothing they hear. The walk logs each
@@ -1253,7 +1251,7 @@ module VBlank
             # - open_lanes: Y the song's number less one, its walk order and what each of its lanes plays on
             #   its first frame;
             # - play_lanes: the lanes' frame, with the voices' work: what each lane plays this wake, the
-            #   effects' (#emit_effect_lanes) among them, then every note keyed on at once, and then
+            #   effects' (#emit_effect_lanes) among them, each note keyed on as its voice is written, and then
             #   finish_lanes;
             # - song_lanes: the song's lanes' frame;
             # - lane_play: X a lane and A what it plays (LANE_PLAYS_NOTE and the rest), as it is ready: its
@@ -1326,38 +1324,23 @@ module VBlank
             LANE_PLAYS_NOTE = 1
             LANE_PLAYS_REST = 2
 
-            # play_lanes and lane_play (#emit_lanes). Every key-off and key-on of the frame goes to the chip
-            # in one write each, at its end, as the console's own drivers keyed a tick's notes (the
-            # SNESdev wiki, "S-SMP": KON is looked at every other sample, and takes every voice's bit at
-            # once).
+            # play_lanes and lane_play (#emit_lanes). Each note is keyed on as soon as its voice is written:
+            # the voice can be sounding a note it takes over, which is heard at the new one's pitch until
+            # then. KON is looked at every other sample (fullsnes, "KON"), far nearer than two notes' work
+            # is. LANES_OFF holds KOFF's bits through the frame, so a note's key-on clears its own in one write.
             def emit_lane_playing(spc, lanes)
               dsp = DSPWrites
               spc.instance_eval do
                 label "play_lanes"
-                mov direct(LANES_ON), imm(0)
-                mov direct(LANES_OFF), imm(0)
+                mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_OFF)
+                mov direct(LANES_OFF), direct(Sound::DSP_DATA)
                 mov direct(LANES_LISTED), imm(0)
                 mov :a, abs("places_free")
                 mov direct(LANES_FREE), :a
                 call lanes.effects? ? "play_effect_lanes" : "song_lanes"
                 SoundProgram.emit_phase_mark(self, :lane_walked)
-                mov :a, direct(LANES_ON)
-                or_ :a, direct(LANES_OFF)
-                beq "play_lanes_keyed"
-                mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_OFF) # key-off's bits, the noted voices' cleared, then key-on (DSPWrites.key_on)
-                mov :a, direct(Sound::DSP_DATA)
-                or_ :a, direct(LANES_OFF)
-                mov direct(LANES_OFF), :a
-                mov :a, direct(LANES_ON)
-                tclr1 abs(LANES_OFF) # the direct page is page 0
+                mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_OFF)
                 mov direct(Sound::DSP_DATA), direct(LANES_OFF)
-                # A key-on of nothing would undo one written a moment before, for a square, say, and not yet
-                # looked at.
-                cmp :a, imm(0)
-                beq "play_lanes_keyed"
-                mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_ON)
-                mov direct(Sound::DSP_DATA), :a
-                label "play_lanes_keyed"
                 SoundProgram.emit_phase_mark(self, :lanes_keyed)
                 mov :a, direct(LANES_FREE)
                 mov abs("places_free"), :a
@@ -1422,8 +1405,6 @@ module VBlank
                 end
                 mov :a, :y
                 mov abs_x("lane_place"), :a
-                mov :a, abs_y("place_voice_bits")
-                tset1 abs(LANES_ON)
                 mov :a, abs_y("place_voice_registers") # its voice: the volume, the pitch, the recording, its envelope
                 if lanes.voiceless?
                   bpl "lane_note_voiced"
@@ -1453,6 +1434,12 @@ module VBlank
                   inc direct(Sound::DSP_ADDRESS)
                   mov direct(Sound::DSP_DATA), imm(dsp::FIXED_TOP)
                 end
+                mov :a, abs_y("place_voice_bits") # key-off's bit cleared, then key-on (DSPWrites.key_on)
+                tclr1 abs(LANES_OFF) # the direct page is page 0
+                mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_OFF)
+                mov direct(Sound::DSP_DATA), direct(LANES_OFF)
+                mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_ON)
+                mov direct(Sound::DSP_DATA), :a
                 jmp "lane_listed"
               end
             end
