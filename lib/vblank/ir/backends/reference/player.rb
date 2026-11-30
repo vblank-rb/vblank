@@ -377,7 +377,8 @@ module VBlank
                                            frequency: sounds ? frequency : 0, envelope: envelope || part.envelope,
                                            loudness: song_loudness(volume || part.volume, follows_level: !level.nil?),
                                            glides: IR::Tunes.glides?(event), own_loudness: !volume.nil?,
-                                           chip_envelope: IR::Tunes.said_chip_envelope(part, event), fade_out: song.note_fade_out) ||
+                                           chip_envelope: IR::Tunes.said_chip_envelope(part, event), fade_out: song.note_fade_out,
+                                           pan: IR::Tunes.recorded_pan(part, event)) ||
                           !sounds
                       else
                         true
@@ -564,7 +565,8 @@ module VBlank
                                            envelope: envelope || part.envelope,
                                            loudness: IR::Tunes.mix_loudness(volume || part.volume),
                                            glides: IR::Tunes.glides?(event), own_loudness: !volume.nil?,
-                                           chip_envelope: IR::Tunes.said_chip_envelope(part, event), fade_out: song.note_fade_out)
+                                           chip_envelope: IR::Tunes.said_chip_envelope(part, event), fade_out: song.note_fade_out,
+                                           pan: IR::Tunes.recorded_pan(part, event))
                 @log << [:note, name, frequency] if heard
                 next
               end
@@ -811,15 +813,16 @@ module VBlank
           # at +frequency+, at +loudness+ where the glide names its own volume (+own_loudness+) and
           # at the loudness it had where it names none, and it is true when there was one. With +cuts+
           # the note takes the voice of the part's note before it (Audio::Score's +cuts_own_notes+).
-          # +chip_envelope+ and +fade_out+ go with a note struck (Mixer::Voice).
+          # +chip_envelope+, +fade_out+ and +pan+ go with a note struck (Mixer::Voice), and one that glides moves
+          # to +pan+, or with nil stays where its part's note sat.
           def play_recorded_note(owner:, rank:, name:, frequency:, envelope:, loudness:, glides: false, own_loudness: false, cuts: false,
-                                 chip_envelope: nil, fade_out: nil)
+                                 chip_envelope: nil, fade_out: nil, pan: nil)
             return @mixer.release_music(owner) if frequency.zero?
-            return @mixer.glide_music_note(owner, frequency, (loudness if own_loudness)) if glides
+            return @mixer.glide_music_note(owner, frequency, (loudness if own_loudness), pan) if glides
 
             !@mixer.start_music_note(owner: owner, rank: rank, name: name, frequency: frequency,
                                      loudness: loudness, envelope: envelope, cuts: cuts, chip_envelope: chip_envelope,
-                                     fade_out: fade_out).nil?
+                                     fade_out: fade_out, pan: pan).nil?
           end
 
           # How loud a song's recorded note plays: its written volume as a mixer voice's

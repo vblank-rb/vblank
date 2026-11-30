@@ -150,7 +150,8 @@ module VBlank
           end
 
           # What the voice playing +note+ (a Reference::Mixer::Voice) must hold, by its register's place in
-          # the voice: its loudness on both sides, at its shape's level where the chip does not shape it;
+          # the voice: its loudness at its shape's level, where the chip does not shape it, as each side
+          # hears it (Audio::Pan), to the nearest step;
           # its pitch; and the chip's own envelope bytes where it was given them, as written, or its
           # fade's once it has ended, or full out for a note with none. ADSR2 is heard only with ADSR on.
           def recorded_voice_registers(note)
@@ -165,7 +166,13 @@ module VBlank
                          { dsp::ADSR1 => dsp::ADSR_OFF, dsp::ADSR2 => chip.adsr2, dsp::GAIN => Runtime::Recordings.fade_gain(note.fade_out) }
                        else { dsp::ADSR1 => chip.adsr1, dsp::ADSR2 => chip.adsr2, dsp::GAIN => chip.gain }
                        end
-            { dsp::VOLUME_LEFT => volume, dsp::VOLUME_RIGHT => volume, dsp::PITCH_LOW => pitch & 0xFF, dsp::PITCH_HIGH => pitch >> 8, **envelope }
+            left, right = [note.pan&.left, note.pan&.right].map { |share| side_volume(volume, share || VBlank::Audio::Pan::SHARE_FULL) }
+            { dsp::VOLUME_LEFT => left, dsp::VOLUME_RIGHT => right, dsp::PITCH_LOW => pitch & 0xFF, dsp::PITCH_HIGH => pitch >> 8, **envelope }
+          end
+
+          # +volume+ as a side of the speakers that hears +share+ of it does (Audio::Pan).
+          def side_volume(volume, share)
+            ((volume * share) + VBlank::Audio::Pan::SHARE_ROUNDING) >> VBlank::Audio::Pan::SHARE_SHIFT
           end
 
           # The voice playing +note+ reads its recording: the row of the directory its source register names

@@ -81,13 +81,14 @@ module VBlank
           # sixteen (IR::Mixing.full_depth?), and nil in any other.
           #
           # +chip_envelope+ is the note's shape as one console's sound chip keeps it (an
-          # Audio::SNESEnvelope, nil for one with none), and +fade_out+ the seconds its song or effect
-          # fades its notes out by (Audio::Score's +note_fade_out+, nil for none). The mix reads
-          # neither, as +envelope+ is the shape it plays: they are kept for a checked run of the console
-          # whose chip is told them (SNES::CheckedRun, by #places).
+          # Audio::SNESEnvelope, nil for one with none), +fade_out+ the seconds its song or effect
+          # fades its notes out by (Audio::Score's +note_fade_out+, nil for none), and +pan+ where it sits
+          # between the speakers (an Audio::Pan, nil for the middle). The mix reads none of them, as
+          # +envelope+ is the shape it plays and its stream plays from both speakers: they are kept for
+          # a checked run of the console whose chip is told them (SNES::CheckedRun, by #places).
           Voice = Struct.new(:name, :owner, :rank, :volume, :ticket, :envelope, :level, :phase,
                              :data, :full_data, :position, :fraction, :step, :back, :loudness, :gain, :ramp,
-                             :chip_envelope, :fade_out,
+                             :chip_envelope, :fade_out, :pan,
                              keyword_init: true)
 
           # One voice of the mix as it is read back (#places): the Voice sounding on it, nil for a free one,
@@ -364,9 +365,9 @@ module VBlank
           # HOLDS, and then a note reads round its hold point for as long as it lasts. +loudness+
           # is out of 512. +envelope+ is the shape this note was asked for — the note's own, or its
           # part's. A note that asks for none takes whatever the recording itself was declared
-          # with. +chip_envelope+ and +fade_out+ go with the note (Voice): the chip's bytes +envelope+ was
+          # with. +chip_envelope+, +fade_out+ and +pan+ go with the note (Voice): the chip's bytes +envelope+ was
           # given as, where it was, and the recording's own with the recording's own shape.
-          def start_music_note(owner:, rank:, name:, frequency:, loudness:, envelope:, cuts: false, chip_envelope: nil, fade_out: nil)
+          def start_music_note(owner:, rank:, name:, frequency:, loudness:, envelope:, cuts: false, chip_envelope: nil, fade_out: nil, pan: nil)
             info = @samples[name] ||
                    raise(ProgramError, "a part plays #{name.inspect}, which is not declared")
             own = cuts ? owned_slot(owner) : sounding_slot(owner)
@@ -375,7 +376,7 @@ module VBlank
             # Must: the player logs the note straight after this call, with nothing logged between, so the
             # note's entry is the next one. A log entry made between the two would put this place on it.
             @places_by_entry[@log.size] = slot
-            @slots[slot] = Voice.new(name: name, owner: owner, rank: rank, fade_out: fade_out,
+            @slots[slot] = Voice.new(name: name, owner: owner, rank: rank, fade_out: fade_out, pan: pan,
                                      chip_envelope: envelope ? chip_envelope : @chip_envelopes[name],
                                      **recording_fields(name, frequency, info.loop_length, loudness,
                                                         envelope || info.envelope))
@@ -384,11 +385,13 @@ module VBlank
           # A note that glides: the voice sounding +owner+'s note, if it still has one, reads on from
           # where it has got to at +frequency+, and plays at +loudness+ from here where the glide
           # names its own volume, set as the music volume sets one (#rescale_music); with nil it keeps
-          # the loudness it had. Its shape goes on as it was. True when the part had a note sounding.
-          def glide_music_note(owner, frequency, loudness = nil)
+          # the loudness it had, and with +pan+ nil it stays where it sat. Its shape goes on as it was. True
+          # when the part had a note sounding.
+          def glide_music_note(owner, frequency, loudness = nil, pan = nil)
             slot = sounding_slot(owner) or return false
             voice = @slots[slot]
             voice.step = IR::Mixing.step(@samples.fetch(voice.name), frequency, @clock.rate)
+            voice.pan = pan if pan
             rescale_music(owner, loudness) if loudness
             true
           end
