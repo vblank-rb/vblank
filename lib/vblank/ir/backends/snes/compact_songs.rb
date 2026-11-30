@@ -244,10 +244,6 @@ module VBlank
           # very long one, +walk+ is its recording's length and how far it reads a frame, in 65536ths of
           # a sample, and the program walks it.
           RecordedEnvelope = Data.define(:shape, :chip, :fade, :walk) do
-            # Whether the program can play the note as it is: one it does not walk, or one whose recording
-            # is no longer than LONGEST_WALKED.
-            def walkable? = walk.nil? || walk.first <= LONGEST_WALKED
-
             # +part+'s note +event+ of +recording+ (an Assets::Sample, whose node is +declared+) in a
             # song or effect that fades its notes out by +fade_out+ seconds, or nil where it sounds
             # flat out with no bytes of the chip's own (Lowering::Sound#recorded_note_row), and is not
@@ -291,9 +287,14 @@ module VBlank
             end.uniq
           end
 
-          # The longest recording the program walks (RecordedEnvelope), in samples: what a note has left is
-          # kept in four bytes, in 65536ths of a sample, which a longer one's length would not fit.
-          LONGEST_WALKED = 0xFFFF
+          # The bytes a walked note's samples left are kept in, +longest+ the longest recording a game walks,
+          # in samples: its length in 65536ths of a sample, two bytes of them a fraction, and three of it
+          # where a recording is longer than two bytes count. None in a game that walks none (+longest+ nil).
+          def self.walked_bytes(longest)
+            return 0 unless longest
+
+            2 + (longest > 0xFFFF ? 3 : 2)
+          end
 
           # The frames of a recorded note that is walked (RecordedEnvelope), in place of a count.
           WALKED = 0xFFFE
@@ -498,8 +499,10 @@ module VBlank
             shaped ? most : [lanes, most].min
           end
 
-          # Whether a note can find every place held: more lanes than places, or notes falling away.
-          def contended? = all_lanes > places || shaped?
+          # Whether a note can find every place held with none falling away: more lanes than places, as a
+          # lane sounds one note at a time (SoundProgram's lane_place), so any other held one is falling
+          # away.
+          def contended? = all_lanes > places
 
           # Each song's walk order, in the order the player numbers the songs, as far as #openings_at
           # goes: an entry for each of its parts in the song's order, a voice part's place among its
@@ -511,14 +514,20 @@ module VBlank
             end
           end
 
-          # How each song's lanes stand as it starts, laid out from +origin+ (PartOpening, as #openings_at
-          # works one out): in the order the player numbers the songs, as far as #openings_at goes, a
-          # song's lanes in their order.
+          # How a lane of a song stands as the song starts: what it plays on the first frame (+due+, as
+          # Runtime::SoundProgram's lane_due says it, nought for nothing), that note's +row+ (nil for none)
+          # and the +level+ it plays at; +stream+ where the lane reads next, past that event and its wait;
+          # +left+ the frames it waits after the first before its next event; and whether it has
+          # +stopped+, nothing more to play after the first frame.
+          LaneOpening = Data.define(:due, :row, :level, :stream, :left, :stopped)
+
+          # Each song's LaneOpenings, laid out from +origin+: in the order the player numbers the songs, as
+          # far as #openings_at goes, a song's lanes in their order.
           def lane_openings_at(origin)
             layout(origin).parts.first(switched_parts.size).each_with_index.map do |parts, number|
               next [] unless @tunes[number]
 
-              parts.select { |placed| placed.part.lane }.map { |placed| opening(placed_stream(placed.part, placed.at), placed) }
+              parts.select { |placed| placed.part.lane }.map { |placed| lane_opening(placed_stream(placed.part, placed.at), placed.at) }
             end
           end
 
@@ -923,14 +932,7 @@ module VBlank
           # reads them.
           def opening(bytes, placed)
             at = placed.at
-            read = 0
-            left = bytes[read]
-            if left == LONG_WAIT
-              left = bytes[read + 1] | (bytes[read + 2] << 8)
-              read += 3
-            else
-              read += 1
-            end
+            left, read = wait_read(bytes, 0)
             level = envelope = 0
             event = nil
             if left.zero?
@@ -954,6 +956,43 @@ module VBlank
             end
             PartOpening.new(stream: at + read, left: left, level: level, envelope: envelope, channel: placed.part.channel,
                             own_volume: placed.part.own_volume, loudness: placed.loudness_at, event: event)
+          end
+
+          # A placed lane's LaneOpening, its stream's +bytes+ placed at +at+: its first wait read, and
+          # where that is nought its first event, as the program's read_lane reads one.
+          def lane_opening(bytes, at)
+            program = Runtime::SoundProgram
+            left, read = wait_read(bytes, 0)
+            return LaneOpening.new(due: 0, row: nil, level: 0, stream: at + read, left: left - 1, stopped: false) if left.positive?
+
+            level = 0
+            due = program::LANE_PLAYS_NOTE
+            loop do
+              case bytes[read]
+              when VOLUME then level = bytes[read + 1]
+                               read += 2
+              when LOOP then read = bytes[read + 1] + (bytes[read + 2] << 8) - at
+              when GLIDE, GLIDE_LOUD then due = bytes[read]
+                                          read += 1
+              else break
+              end
+            end
+            row = nil
+            case bytes[read]
+            when STOP then return LaneOpening.new(due: 0, row: nil, level: level, stream: at + read, left: 0, stopped: true)
+            when REST then due = program::LANE_PLAYS_REST
+            when LONG_ROW then row = ROW_LIMIT + bytes[read += 1]
+            else row = bytes[read]
+            end
+            left, read = wait_read(bytes, read + 1)
+            LaneOpening.new(due: due, row: row, level: level, stream: at + read, left: left - 1, stopped: bytes[read] == STOP)
+          end
+
+          # The wait at +read+ in a stream's +bytes+, and where the bytes after it are.
+          def wait_read(bytes, read)
+            return [bytes[read], read + 1] unless bytes[read] == LONG_WAIT
+
+            [bytes[read + 1] | (bytes[read + 2] << 8), read + 3]
           end
 
           # Song number +number+'s script, an effect's (### Scripts, above), as the interpreter plays it
