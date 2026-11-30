@@ -311,7 +311,7 @@ module VBlank
         return given unless played?(given)
         return Kinds::Variable.new(@builder, given, Kinds.of(given)) if given.is_a?(DSL::Value) && given.handle? && !changed
 
-        Kinds::Variable.made(@builder, :local, given, place(node))
+        Kinds::Variable.made(@builder, choice_of(given) ? :local_object : :local, given, place(node))
       end
 
       # The scope +depth+ scopes out from the innermost, where it is one of the pass's.

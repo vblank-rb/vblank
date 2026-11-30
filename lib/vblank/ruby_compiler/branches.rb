@@ -649,7 +649,8 @@ module VBlank
       # answer too: where `a && b` is true `b` was asked, and nothing between has written what it read.
       def joined_test_by_branch(node, left, written, either:)
         known = [].freeze
-        answer = truth(played_branch(node, left, [written], wanted: true) do |holds|
+        # Its answer is no object's, which the place of an `if` that starts with this test may be.
+        answer = truth(played_branch(node, left, [written], wanted: true, answer_name: :joined_test) do |holds|
           next either if holds == either
 
           yield.tap do |right|
