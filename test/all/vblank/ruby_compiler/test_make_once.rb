@@ -338,7 +338,7 @@ class TestMakeOnce < Minitest::Test
     refused("case", words, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; case @f when nil then m += 1 end } }
     refused("stored", words, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; x = @f; m += x.steps } }
     refused("to_s", /`to_s` on LazyField/, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; m += @f.to_s == "" ? 1 : 2 } }
-    refused("is_a?", /`is_a\?` on LazyField/, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; m += @f.is_a?(LazyField) ? 1 : 2 } }
+    refused("is_a?", words, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; m += @f.is_a?(LazyField) ? 1 : 2 } }
     refused("passed", words, on: :compiled) { part = LazyPart.new; k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; m += 1 if part.first_number(@f) } }
     refused("in a once", words, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; m += once { @f ? 1 : 2 } } }
     refused("copied", /`@number` is read here|`@f` is read here|cannot/, on: :compiled) { k = 0; m = 0; game_loop { k += 1; @f ||= LazyField.new(self) if k > 2; m += @f.dup.steps } }

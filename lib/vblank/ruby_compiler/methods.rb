@@ -87,12 +87,15 @@ module VBlank
       end
 
       # Is +method+ the writer of the assignment at +node+ (`part.level = 3`, `part[0] += 1`)?
-      def assigning?(node, method)
+      def assigning?(node, method) = assigns_by?(node, method.name)
+
+      # Is the line at +node+ an assignment whose writer is named +name+?
+      def assigns_by?(node, name)
         case node
-        when Prism::CallNode then node.attribute_write? && node.name == method.name
-        when Prism::CallTargetNode then node.name == method.name
-        when Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode then node.write_name == method.name
-        when Prism::IndexOperatorWriteNode then method.name == :[]=
+        when Prism::CallNode then node.attribute_write? && node.name == name
+        when Prism::CallTargetNode then node.name == name
+        when Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode then node.write_name == name
+        when Prism::IndexOperatorWriteNode then name == :[]=
         else false
         end
       end
@@ -151,7 +154,7 @@ module VBlank
       # where the line runs.
       def hidden_method_stop(node, receiver, method)
         hidden = method.owner.private_instance_methods(false).include?(method.name) ? "private" : "protected"
-        @builder.stop_here!("#{place(node)}: #{hidden} method '#{method.name}' called for an instance of #{receiver.class} (NoMethodError)")
+        @builder.stop_here!("#{place(node)}: #{hidden} method '#{method.name}' called for an instance of #{made_kind(receiver)} (NoMethodError)")
       end
 
       # The comparisons Comparable gives a part, and the test of `<=>`'s answer each one is.

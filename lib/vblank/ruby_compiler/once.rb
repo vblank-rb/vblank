@@ -450,7 +450,7 @@ module VBlank
           next unless first
 
           given = value(node.value)
-          if falsy_answer?(given) || (made?(given) && (given.in_room? || !given.fresh?))
+          if falsy_answer?(given) || choice_of(given)&.rooms? || (made?(given) && (given.in_room? || !given.fresh?))
             @places.share_make_once(@self, name, place(node))
           else
             keep_once_answer(node, record, given)
@@ -481,6 +481,9 @@ module VBlank
         # copy of its own: the one object it gives.
         given = placed_once_answer(node, given, record.known) if made?(given) && (given.value? || given.roomed?)
         # The once would be one more holder of the slot, kept for ever, which no count has yet.
+        if (chosen = choice_of(given))&.rooms?
+          refuse_not_built!(node, "A `once` made as the game plays that gives #{chosen.words}, which the game keeps in a room,")
+        end
         if (made?(given) && given.in_room?) || (or_nil?(given) && given.room)
           refuse_not_built!(node, "A `once` made as the game plays that gives #{given.room.kind_words} the game keeps in a room,")
         end

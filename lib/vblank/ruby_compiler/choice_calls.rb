@@ -1,0 +1,315 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # What per-frame code asks of one of several objects (Kinds::Choice), mixed into Walk.
+    #
+    # A call is a branch on which object it is, each side the call on that one: its own class's method
+    # walked with it as `self`. The receiver and the arguments are worked out once, before it. The
+    # last side has no test, since the object is one of them. A class asked of it, `nil?` and Ruby's own
+    # `==` are tests of its number, with no call.
+    #
+    # ### What is known of it
+    #
+    # Inside `when Enemy`, after `@target = @boss`, and in each side of a call, fewer objects are left for it
+    # to be. That is noted as a value known not to be nil is (NilCalls), with the members left, and holds
+    # as long: a read of the place while it does is one of those alone.
+    module ChoiceCalls
+      private
+
+      def choice?(value) = value.is_a?(Kinds::Choice)
+
+      # The Choice +given+ is, or is where it is not nil, or nil.
+      def choice_of(given)
+        return given if choice?(given)
+
+        or_nil?(given) ? given.choice : nil
+      end
+
+      # +given+, one of several objects or nil, as what is known of it here leaves it.
+      def narrowed_choice(given)
+        choice = choice_of(given)
+        members, may_be_nil = known_members(given)
+        left = members.size == choice.members.size ? choice : choice.among(members)
+        return left.equal?(choice) && or_nil?(given) ? given : Kinds::OrNil.new(:choice, choice.handle, choice: left) if may_be_nil
+
+        left.members.one? ? left.members.first.object_at(choice.handle) : left
+      end
+
+      # The members that +given+ may be here, and whether it may be nil.
+      def known_members(given)
+        members = choice_of(given).members
+        may_be_nil = or_nil?(given)
+        @builder.present_notes(self).each do |noted|
+          next unless choice_of(noted.value) && same_place?(noted.value, given) && !written_since?(noted)
+
+          left = choice_of(noted.value).members
+          both = members.select { |each| left.any? { |other| other.first == each.first } }
+          members = both unless both.empty?
+          may_be_nil = false unless choice?(noted.value) && noted.value.or_nil?
+        end
+        [members, may_be_nil]
+      end
+
+      # Is what +noted+, a value noted with what is known of it, says known here?
+      def known_here?(noted)
+        return known_present?(noted) unless (choice = choice_of(noted))
+
+        members, may_be_nil = known_members(noted)
+        may_be_nil = false unless choice?(noted) ? noted.or_nil? : true
+        members.all? { |each| choice.members.any? { |other| other.first == each.first } } && (!may_be_nil || (choice?(noted) && noted.or_nil?))
+      end
+
+      # A test of whether +given+, one of several objects or nil, is one of +asked+, or nil where +nil_asked+, with
+      # what it says where it holds and where it does not.
+      def one_of_test(given, asked, nil_asked: false)
+        choice = choice_of(given)
+        may_be_nil = or_nil?(given)
+        none = may_be_nil ? [Choices::NONE] : []
+        test = @builder.choices.among(choice.handle, [*none, *choice.members], nil_asked ? [*none, *asked] : asked)
+        return test unless test.is_a?(DSL::Condition)
+
+        others = choice.members.reject { |each| asked.any? { |other| other.first == each.first } }
+        tested(test, held: noted_members(choice, asked, may_be_nil && nil_asked), failed: noted_members(choice, others, may_be_nil && !nil_asked))
+      end
+
+      def noted_members(choice, members, or_nil) = members.empty? ? [] : [taken(choice.among(members, or_nil: or_nil))]
+
+      # The members of +choice+ of the class or module +kind+.
+      def members_of(choice, kind) = choice.members.select { |each| each.object ? kind === each.object : each.kind <= kind } # rubocop:disable Style/CaseEquality -- Ruby's own test of a class
+
+      # --- a call on each ---
+
+      # What the block gives for +choice+, handed each object it may be, on a side of a branch the game takes
+      # for each. The variable its answer is kept in, where it is +wanted+, is known by where +node+ names the
+      # method.
+      def choice_dispatch(node, choice, wanted:, &block)
+        return in_choice_arm(choice, choice.members.first, &block) if choice.members.one?
+
+        spot = choice_spot(node)
+        answer = nil
+        sides = lambda do |left|
+          member, *rest = left
+          if rest.empty?
+            given = in_choice_arm(choice, member, &block)
+            wanted ? answer = keep_answer(spot, answer, given, :chosen_answer) : unused_until_asked(given.is_a?(Kinds::State) ? given.handle : given)
+            next
+          end
+          played_branch(spot, one_of_test(choice.among(left), [member]), [], wanted: false) do |holds|
+            sides.call(holds ? [member] : rest)
+          end
+        end
+        sides.call(choice.members)
+        wanted ? answer&.read : nil
+      end
+
+      # Where the call at +node+ names its method, which a chain of calls has one of each.
+      def choice_spot(node)
+        named = node.respond_to?(:message_loc) ? node.message_loc : nil
+        named ? spot_of(named) : node
+      end
+
+      # Runs the block with the object +choice+ is where it is +member+.
+      def in_choice_arm(choice, member)
+        object = member.object_at(choice.handle)
+        object = taken(object) if made?(object)
+        @builder.in_call_at([:choice, member.object ? @places.part_key(member.object) : member.kind.name].freeze) { yield object }
+      end
+
+      # The test the block gives for +choice+, handed each object it may be. Where working each out does nothing,
+      # it is one test of the number and theirs.
+      def choice_test(node, choice)
+        mark = @builder.undo_mark
+        begin
+          answers = @builder.asking_open { choice.members.map { |member| in_choice_arm(choice, member) { |object| truth(yield(object)) } } }
+          unless @builder.recorded_since?(mark.statements) || (choice.rooms? && answers.any? { |each| reads_list?(each) })
+            @builder.forget_present_since(mark)
+            return joined_member_tests(choice, answers)
+          end
+        rescue Stopped, Refused
+          nil # each is asked again on its own side, where it stops or is refused
+        end
+        @builder.undo_to(mark)
+        truth(choice_dispatch(node, choice, wanted: true) do |object|
+          given = truth(yield(object))
+          given.is_a?(DSL::Condition) ? given : (given ? true : false)
+        end)
+      end
+
+      # Is +choice+ a member whose answer, among +answers+ in their order, holds?
+      def joined_member_tests(choice, answers)
+        known = choice.members.zip(answers).reject { |_, given| given.is_a?(DSL::Condition) }
+        always = known.select { |_, given| given }.map(&:first)
+        test = always.empty? ? false : one_of_test(choice, always)
+        choice.members.zip(answers).reduce(test) do |so_far, (member, given)|
+          given.is_a?(DSL::Condition) ? either_test(so_far, both_tests(one_of_test(choice, [member]), given)) : so_far
+        end
+      end
+
+      # +name+ asked of +choice+.
+      def choice_call(node, choice, name, arguments, keywords)
+        return apply(node, in_choice_arm(choice, choice.members.first, &:itself), name, arguments, keywords) if choice.members.one?
+
+        if keywords.empty? && arguments.one?
+          return choice_compare(node, choice, name, arguments.first) if Walk::VALUE_COMPARES.include?(name)
+          return one_of_test(choice, class_members(choice, name, arguments.first)) if class_asked?(choice, name, arguments.first)
+        end
+        return choice_test(node, choice) { |object| apply(node, object, name, [], {}) } if %i[nil? !].include?(name) && arguments.empty?
+
+        [*arguments, *keywords.values].each { |given| unused_until_asked(given) }
+        if assigns_by?(node, name)
+          given = taken(arguments.last)
+          choice_dispatch(node, choice, wanted: false) { |object| choice_arm_call(node, object, name, [settled(given, node)], keywords) }
+          return settled(given, node)
+        end
+
+        choice_dispatch(node, choice, wanted: choice_answer_wanted?(node, name)) { |object| choice_arm_call(node, object, name, arguments, keywords) }
+      end
+
+      def choice_answer_wanted?(node, name)
+        !(node.is_a?(Prism::CallNode) && unused?(node) && node.name == name) || Methods::ASKED_BY_WALK.include?(name)
+      end
+
+      # +name+ asked of +object+, one a choice may be: Ruby's NoMethodError where its class has no such method, which
+      # stops the game on the passes it is that one.
+      def choice_arm_call(node, object, name, arguments, keywords)
+        unless made?(object) || method_of(object, name)
+          unless object.class.instance_method(:method_missing).owner.equal?(BasicObject)
+            refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_words(object)}, which answers methods it has not got,")
+          end
+          return no_method_stop(node, name, "an instance of #{object.class}")
+        end
+
+        apply(node, object, name, arguments, keywords)
+      end
+
+      # Is `name` of +choice+ given +kind+ Ruby's own question of its class?
+      def class_asked?(choice, name, kind)
+        %i[is_a? kind_of? instance_of?].include?(name) && kind.is_a?(Module) && choice.members.all? { |each| method_owner(each, name).equal?(Kernel) }
+      end
+
+      def class_members(choice, name, kind)
+        name == :instance_of? ? choice.members.select { |each| each.kind.equal?(kind) } : members_of(choice, kind)
+      end
+
+      def method_owner(member, name)
+        member.object ? method_of(member.object, name)&.owner : member.kind.instance_method(name).owner
+      end
+
+      # --- comparisons ---
+
+      # `==` and its relatives of +choice+ and +other+: the number they are, where Ruby asks which object each is, and
+      # otherwise each object's own method.
+      def choice_compare(node, choice, name, other)
+        if choice.members.all? { |each| compared_as_itself?(method_owner(each, name), method_owner(each, :==), name) }
+          same = same_choice(choice, other)
+          return same unless name == :!=
+
+          return same.is_a?(DSL::Condition) ? opposite(same) : !same
+        end
+
+        choice_test(node, choice) { |object| apply(node, object, name, [other], {}) }
+      end
+
+      # Does +name+, the method of +owner+ on an object whose `==` is +equality+'s, ask which object it is?
+      def compared_as_itself?(owner, equality, name)
+        core = [BasicObject, Kernel]
+        core.include?(owner) && (%i[equal? eql?].include?(name) || core.include?(equality))
+      end
+
+      # Is +choice+ the object +other+? A test of their numbers, where it can be.
+      def same_choice(choice, other)
+        other = slot_of_setup_object(other, @found.node) if room_object?(other)
+        case other
+        when Kinds::Choice then return false unless shares_members?(choice, other.members)
+        when Kinds::OrNil
+          return false unless other.slots? || other.choice
+          return false unless shares_members?(choice, other.choice ? other.choice.members : [@builder.choices.slots(other.room)])
+        when Kinds::Made
+          return same_as_made(choice, other) unless other.in_room?
+          return false unless shares_members?(choice, [@builder.choices.slots(other.room)])
+        else
+          unless Kinds::MadeVariable.keepable?(other)
+            unused_until_asked(other.is_a?(Kinds::State) ? other.handle : other)
+            return false
+          end
+          return one_of_test(choice, choice.members.select { |each| other.equal?(each.object) })
+        end
+        choice.handle == @builder.choices.number_of(other)
+      end
+
+      def shares_members?(choice, members) = choice.members.any? { |each| members.any? { |other| other.first == each.first } }
+
+      # Is +choice+ +made+, which no room holds? One kept by value may have been a part, of its class, to begin with.
+      def same_as_made(choice, made)
+        return false if made.placed? || choice.members.none? { |each| each.kind.equal?(made.kind) }
+
+        Kinds::MadeVariable.move_to_room!(made.kind, @builder, place(@found.node))
+      end
+
+      # +name+ on +receiver+ given one of several objects among +arguments+ or +keywords+, or NOT_ANSWERED where the call
+      # takes it as it is: a method of the game's, a field, an object made from it, or a class asked of it.
+      def choice_argument_call(node, receiver, name, arguments, keywords)
+        one = arguments.one? && keywords.empty?
+        return ArrayCalls::NOT_ANSWERED if class_question?(receiver, name, arguments) || (name == :with && data_with?(receiver))
+
+        if one && Walk::VALUE_COMPARES.include?(name) && !game_method?(receiver, name)
+          return same_as_choice(node, receiver, name, arguments.first) if made_or_setup?(receiver)
+          return choice_test(node, arguments.first) { |object| apply(node, receiver, name, [object], {}) } unless array?(receiver) || receiver.is_a?(Walk::PlayedArray)
+        end
+        return ArrayCalls::NOT_ANSWERED if takes_nil?(receiver, name)
+
+        refuse_not_built!(node, "One of several objects (#{choice_of(arguments.find { |each| choice?(each) } || keywords.values.find { |each| choice?(each) }).words}), handed to `#{name}`,")
+      end
+
+      # Is +name+ on +receiver+ a method the game wrote, which is handed what it is given?
+      def game_method?(receiver, name)
+        return false unless made_or_setup?(receiver) && (method = method_of(receiver, name))
+
+        game_source?(method)
+      end
+
+      # `receiver == choice` and its relatives, +receiver+ an object with no method of the game's for it.
+      def same_as_choice(node, receiver, name, choice)
+        member = made?(receiver) ? (receiver.in_room? ? @builder.choices.slots(receiver.room) : nil) : @builder.choices.part(receiver)
+        if member && compared_as_itself?(method_owner(member, name), method_owner(member, :==), name)
+          same = same_choice(choice, receiver)
+          return same unless name == :!=
+
+          return same.is_a?(DSL::Condition) ? opposite(same) : !same
+        end
+
+        choice_test(node, choice) { |object| apply(node, receiver, name, [object], {}) }
+      end
+
+      # What Making#member_test gives where +one+ or +other+ is one of several objects, or NOT_ANSWERED.
+      def choice_member_test(node, one, other, relation)
+        return choice_test(node, one) { |object| member_test(node, object, other, relation) } if choice?(one)
+        return choice_test(node, other) { |object| member_test(node, one, object, relation) } if choice?(other)
+
+        if choice_of(one)
+          both_nil = both_tests(nil_test(one), other.nil? || (or_nil?(other) && nil_test(other)))
+          return either_test(both_nil, where_present(node, one, false) { member_test(node, taken_held(one), other, relation) })
+        end
+        return ArrayCalls::NOT_ANSWERED unless choice_of(other)
+
+        of_nil = test_where(node, nil_test(other), false) { member_test(node, one, nil, relation) }
+        either_test(of_nil, where_present(node, other, false) { member_test(node, one, taken_held(other), relation) })
+      end
+
+      # `when given` on +subject+, where either is one of several objects or nil, or NOT_ANSWERED where it is asked as
+      # any other is: Ruby's `given === subject`.
+      def choice_when_test(condition, subject, given)
+        if or_nil?(given) && given.choice
+          both_nil = both_tests(nil_test(given), subject.nil? || (or_nil?(subject) && nil_test(subject)))
+          return either_test(both_nil, where_present(condition, given, false) { when_matches(condition, subject, taken_held(given)) })
+        end
+        return choice_test(condition, given) { |object| when_matches(condition, subject, object) } if choice?(given)
+        return ArrayCalls::NOT_ANSWERED unless choice?(subject)
+        return ArrayCalls::NOT_ANSWERED if class_question?(given, :===, [subject]) || game_method?(given, :===)
+
+        choice_test(condition, subject) { |object| when_matches(condition, object, given) }
+      end
+    end
+  end
+end

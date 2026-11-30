@@ -90,6 +90,7 @@ module VBlank
         @ruby_compiler_object_steps = {}
         @ruby_compiler_array_settings = {}.compare_by_identity
         @nil_answers = NilAnswers.new
+        @choices = Choices.new(self, @ruby_compiler_places)
         @state_names = StateNames.new
         @ruby_compiler_scenes_by_name = []
         @ruby_compiler_scenes_known = false
@@ -229,6 +230,9 @@ module VBlank
 
       # The reads of an Array where Ruby may give nil, and what the game does with what they give (NilAnswers).
       attr_reader :nil_answers
+
+      # The places that hold one of several objects (Choices).
+      attr_reader :choices
 
       # The Symbols each variable of a Symbol may hold (StateNames).
       attr_reader :state_names

@@ -429,6 +429,7 @@ module VBlank
         when :==, :eql? then arguments.size == 1 && RUBY_EQUALITY_OWNERS.include?(owner)
         when :=== then arguments.size == 1 && owner.equal?(Kernel)
         when :!= then arguments.size == 1 && owner.equal?(BasicObject)
+        when :is_a?, :kind_of?, :instance_of? then arguments.size == 1 && arguments.first.is_a?(Module) && owner.equal?(Kernel)
         else false
         end
       end
@@ -437,6 +438,8 @@ module VBlank
       def setup_object_call(node, object, name, arguments)
         case name
         when :nil? then false
+        when :is_a?, :kind_of? then arguments.first === object # rubocop:disable Style/CaseEquality -- Ruby's own test of a class
+        when :instance_of? then object.class.equal?(arguments.first)
         when :!= then !truth(apply(node, object, :==, arguments, {}))
         when :=== then member_test(node, object, arguments.first, :==)
         else
@@ -519,6 +522,10 @@ module VBlank
       # Ruby's Struct asks: the one object, or equal by the member's own method? Ruby's own `===` asks
       # the same of the object it is called on.
       def member_test(node, one, other, relation)
+        return true if one.equal?(other) && !played?(one) && !made?(one)
+
+        answer = choice_member_test(node, one, other, relation)
+        return answer unless answer.equal?(ArrayCalls::NOT_ANSWERED)
         if own_equality_or_nil?(one, relation) || (own_equality_or_nil?(other, relation) && made_or_setup?(one))
           return test_where(node, opposite_test(same_object_or_nil(node, one, other)), true) { apply(node, one, relation, [other], {}) }
         end
@@ -613,6 +620,7 @@ module VBlank
       # The slot of a room (Kinds::Made#roomed?) +value+ is or holds in a field at any depth, or nil.
       def roomed_in(value)
         return value.held(@builder) if or_nil?(value) && value.room
+        return choice_of(value).members.find(&:room) if choice_of(value)
         return nil unless made?(value)
         return value if value.roomed? || value.in_room?
         return nil if value.placed?

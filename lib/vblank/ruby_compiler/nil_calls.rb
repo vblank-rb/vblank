@@ -29,11 +29,18 @@ module VBlank
       def or_nil?(value) = value.is_a?(Kinds::OrNil)
 
       # +given+, or the plain value it is where it may be nil and is known not to be here.
-      def narrowed(given) = or_nil?(given) && known_present?(given) ? given.held(@builder) : given
+      def narrowed(given)
+        return narrowed_choice(given) if choice_of(given)
+
+        or_nil?(given) && known_present?(given) ? given.held(@builder) : given
+      end
 
       def known_present?(given)
-        @builder.present_notes(self).any? { |noted| same_place?(noted.value, given) && !written_since?(noted) }
+        @builder.present_notes(self).any? { |noted| proves_present?(noted.value) && same_place?(noted.value, given) && !written_since?(noted) }
       end
+
+      # Does +noted+, a value noted with what is known of it, say it is not nil?
+      def proves_present?(noted) = !(choice?(noted) && noted.or_nil?)
 
       # Are +one+ and +other+ reads of one place: one variable, or a field of the object in one slot of a
       # room, read by the same working-out?
@@ -68,8 +75,25 @@ module VBlank
         tested(!test, held: known.failed, failed: known.held)
       end
 
-      def all_of(one, other) = tested(one & other, held: known_by(one).held + known_by(other).held)
-      def any_of(one, other) = tested(one | other, failed: known_by(one).failed + known_by(other).failed)
+      def all_of(one, other)
+        tested(one & other, held: known_by(one).held + known_by(other).held, failed: known_of_either(known_by(one).failed, known_by(other).failed))
+      end
+
+      def any_of(one, other)
+        tested(one | other, held: known_of_either(known_by(one).held, known_by(other).held), failed: known_by(one).failed + known_by(other).failed)
+      end
+
+      # What +known+ and +others+ say of one place that is one of several objects, where one or the other holds: the
+      # members of both.
+      def known_of_either(known, others)
+        known.product(others).filter_map do |one, other|
+          next unless choice_of(one.value) && choice_of(other.value) && same_place?(one.value, other.value)
+
+          members = [*choice_of(one.value).members, *choice_of(other.value).members].uniq(&:first).sort_by(&:first)
+          or_nil = [one, other].any? { |each| !proves_present?(each.value) }
+          Order::Taken.new(choice_of(one.value).among(members, or_nil: or_nil), one.mark, one.loops)
+        end
+      end
 
       # The values +test+, about to be branched on, says are not nil on each side, with none written
       # since it was asked.
@@ -171,22 +195,25 @@ module VBlank
         played_branch(node, nil_test(other), [], wanted: true, answer_name: :order_of_nil) { |holds| 0 if holds }
       end
 
+      # What the walk answers of a value that may be nil from its place alone.
+      ASKED_OF_PLACE = %i[nil? !].freeze
+
       # A class whose objects answer `nil?` or `!` in their own way answers for themselves what the walk
       # answers here from the place alone.
       def refuse_own_nil_methods!(node, given)
-        return unless given.room
-
-        own = %i[nil? !].find { |name| game_source?(given.room.kind.instance_method(name)) }
-        refuse_not_built!(node, "nil or #{given.room.kind_words}, which has its own `#{own}`, in one place") if own
+        given.object_kinds.each do |kind|
+          own = ASKED_OF_PLACE.find { |name| game_source?(kind.instance_method(name)) }
+          refuse_not_built!(node, "nil or #{Kinds::Variable.kind_words(kind)}, which has its own `#{own}`, in one place") if own
+        end
       end
 
       # The test the block gives where +given+ is not nil, and +of_nil+, true or false, where it is.
       def where_present(node, given, of_nil, &)
-        test_where(node, present_test(given), of_nil, slot_tested: !given.room.nil?, &)
+        test_where(node, present_test(given), of_nil, slot_tested: given.slots?, &)
       end
 
       # Does `name` compare the objects +given+ may hold member by member?
-      def compared_by_member?(given, name) = given.room && name != :equal? && (given.room.kind <= Struct || given.room.kind <= Data)
+      def compared_by_member?(given, name) = name != :equal? && given.object_kinds.any? { |kind| kind <= Struct || kind <= Data }
 
       # `==` and its relatives asked of +receiver+, which may be nil.
       def or_nil_compare(node, receiver, name, arguments)
@@ -205,13 +232,18 @@ module VBlank
 
       # Does the class of the objects +given+ may hold compare them in its own way?
       def own_compare?(given)
-        given.room && %i[== != eql? equal? ===].any? { |name| !Making::RUBY_EQUALITY_OWNERS.include?(given.room.kind.instance_method(name).owner) }
+        given.object_kinds.any? do |kind|
+          Walk::VALUE_COMPARES.any? { |name| !Making::RUBY_EQUALITY_OWNERS.include?(kind.instance_method(name).owner) }
+        end
       end
 
       # +name+, `==` or a relative, of +one+ and +other+, both of which may be nil. A kind that keeps nil
       # as a number of its own compares the two numbers, nil or not.
       def two_or_nil_compare(node, one, name, other)
-        refuse_not_built!(node, "`#{name}` of two values that may be nil, of two kinds,") unless one.kind == other.kind && one.room.equal?(other.room)
+        unless one.kind == other.kind && one.room.equal?(other.room)
+          refuse_not_built!(node, "`#{name}` of two values that may be nil, of two kinds,") unless [one, other].all? { |each| each.object_kinds.any? }
+          return compare_of_two_objects(node, one, name, other)
+        end
         if one.absent.nil? && !own_compare?(one) && !compared_by_member?(one, name)
           return name == :!= ? one.handle != other.handle : one.handle == other.handle
         end
@@ -223,6 +255,17 @@ module VBlank
           where_present(node, other, false) { apply(node, taken_held(one), name == :!= ? :== : name, [taken_held(other)], {}) }
         end
         equal = either_test(both_nil, same)
+        return equal unless name == :!=
+
+        equal.is_a?(DSL::Condition) ? opposite(equal) : !equal
+      end
+
+      # +name+ of +one+ and +other+, both of which may be nil, each an object of other classes than the other is.
+      def compare_of_two_objects(node, one, name, other)
+        return own_compare_of_two(node, one, name, other) if own_compare?(one)
+
+        equal = either_test(both_tests(nil_test(one), nil_test(other)),
+                            where_present(node, one, false) { where_present(node, other, false) { apply(node, taken_held(one), name == :!= ? :== : name, [taken_held(other)], {}) } })
         return equal unless name == :!=
 
         equal.is_a?(DSL::Condition) ? opposite(equal) : !equal
@@ -333,6 +376,8 @@ module VBlank
       # `when given` on +subject+, either of which may be nil: Ruby's `given === subject`, so +given+'s own
       # method is asked, and handed nil where +subject+ is nil. nil itself matches nil alone.
       def or_nil_when_test(condition, subject, given)
+        answer = choice_when_test(condition, subject, given)
+        return answer unless answer.equal?(ArrayCalls::NOT_ANSWERED)
         return present_when_test(condition, subject, given) unless or_nil?(given)
         return truth(subject.nil? ? nil_test(given) : compared_with_or_nil(condition, subject, :==, given)) unless given.room || or_nil?(subject)
         return truth(two_or_nil_compare(condition, given, :==, subject)) unless given.room
@@ -363,6 +408,8 @@ module VBlank
 
       # `kind === value`, +value+ being one that may be nil.
       def or_nil_class_question(node, kind, value)
+        return one_of_test(value, members_of(value.choice, kind), nil_asked: NilClass <= kind || false) if value.choice
+
         where_present(node, value, NilClass <= kind || false) { class_question(node, kind, taken_held(value)) }
       end
 

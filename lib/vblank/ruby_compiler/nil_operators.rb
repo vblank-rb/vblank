@@ -309,7 +309,8 @@ module VBlank
       # What kind of value +given+ is, for two that go into one place: nil for nil.
       def joined_kind(given)
         return nil if given.nil? || given.equal?(Loops::ENDS_BY_LEAVING)
-        return given.room ? given.room.kind : given.kind if or_nil?(given)
+        return :object if Kinds::Variable.object?(given)
+        return given.kind if or_nil?(given)
 
         Kinds.of(given) || Kinds::Variable.class_written(given)
       end
@@ -415,7 +416,7 @@ module VBlank
         present = present_test(receiver)
         call = -> { call_on(node, taken(taken_held(receiver))) }
         if test && [node.arguments, node.block].compact.none? { |each| acts?(each) }
-          return test_where(node, present, false, slot_tested: !receiver.room.nil?) { |_in_branch| call.call }
+          return test_where(node, present, false, slot_tested: receiver.slots?) { |_in_branch| call.call }
         end
 
         answer = played_branch(spot_of(node.call_operator_loc), present, [node.arguments, node.block], wanted: !unused?(node)) do |holds|

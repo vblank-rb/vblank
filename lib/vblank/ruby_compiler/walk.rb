@@ -35,6 +35,7 @@ module VBlank
       include ArrayCalls
       include NilCalls
       include NilOperators
+      include ChoiceCalls
 
       # Calls with no receiver that per-frame code cannot make, each with why and the fix.
       READS_TEXT_AS_CODE = ["The game runs on the console, and the console has no Ruby to read text as code.",
@@ -427,8 +428,18 @@ module VBlank
       # --- constants ---
 
       def constant(name, node)
-        Constants.read(name, place: place(node), nesting: @found.nesting, folder: "#{File.dirname(File.expand_path(@found.file))}/",
-                             allow: @settings.allow)
+        found = Constants.read(name, place: place(node), nesting: @found.nesting, folder: "#{File.dirname(File.expand_path(@found.file))}/",
+                                     allow: @settings.allow)
+        note_constant_part(found, name)
+        found
+      end
+
+      # +found+, a part, was read from the constant +name+, which names it from one build of the game to the next.
+      def note_constant_part(found, name)
+        return unless Kinds::MadeVariable.keepable?(found)
+
+        owner = [*@found.nesting, Object].find { |mod| (mod.equal?(Object) || mod.name) && mod.const_defined?(name, false) && mod.const_get(name, false).equal?(found) }
+        @places.note_constant_part(found, owner, name) if owner
       end
 
       # `A::B::C`: each name by the constant rule. A path from the top (`::File`, `Object::File`)
@@ -442,6 +453,7 @@ module VBlank
 
         found = owner.const_get(node.name, false)
         Constants.refuse_with_own_words!(found.name.to_sym, place(node)) if found.is_a?(Module) && found.name
+        @places.note_constant_part(found, owner, node.name) if Kinds::MadeVariable.keepable?(found) && owner.name
         found
       end
 
@@ -466,6 +478,7 @@ module VBlank
           refuse_not_built!(element, "`#{element.slice}`") if element.is_a?(Prism::SplatNode)
           item = taken(value(element))
           refuse_not_built!(element, "A #{item.kind} made as the game plays, in a written-out Array,") if made?(item)
+          refuse_not_built!(element, "One of several objects, in a written-out Array,") if item.is_a?(Taken) && choice_of(item.value)
           item
         end
         return items.freeze unless items.any?(Taken)
@@ -556,8 +569,13 @@ module VBlank
       # building.
       def apply(node, receiver, name, arguments, keywords)
         return or_nil_call(node, receiver, name, arguments, keywords) if or_nil?(receiver)
+        return choice_call(node, receiver, name, arguments, keywords) if choice?(receiver)
         if [*arguments, *keywords.values].any? { |given| or_nil?(given) }
           answer = or_nil_argument_call(node, receiver, name, arguments, keywords)
+          return answer unless answer.equal?(NOT_ANSWERED)
+        end
+        if [*arguments, *keywords.values].any? { |given| choice?(given) }
+          answer = choice_argument_call(node, receiver, name, arguments, keywords)
           return answer unless answer.equal?(NOT_ANSWERED)
         end
         return @builder.stop_here!(nil_operand_message(node, receiver, name)) if nil_operand?(receiver, name, arguments)
@@ -889,6 +907,7 @@ module VBlank
       def not_of(node, test: false)
         given = chain?(node.receiver) ? negated_test(node.receiver) : (test ? test_of(node.receiver) : value(node.receiver))
         return or_nil_call(node, given, :!, [], {}) if or_nil?(given)
+        return apply(node, given, :!, [], {}) if choice?(given)
         return apply(node, given, :!, [], {}) unless played?(given) || core_method?(given, :!, BasicObject)
 
         note_nil_asked(given)

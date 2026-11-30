@@ -71,6 +71,9 @@ module VBlank
       # `!` asks an object that has its own, which the truth of a chain (`!(a || b)`) does not.
       def refuse_own_not!(node, given)
         return refuse_own_nil_methods!(node, given) if or_nil?(given)
+        if choice?(given) && given.members.any? { |each| game_source?(each.object ? method_of(each.object, :!) : each.kind.instance_method(:!)) }
+          refuse_not_built!(node, "`!` of a chain that gives an object with its own `!`")
+        end
         return unless made?(given) || Kinds::MadeVariable.keepable?(given)
 
         refuse_not_built!(node, "`!` of a chain that gives an object with its own `!`") if game_source?(method_of(given, :!))
@@ -204,7 +207,7 @@ module VBlank
           given = yield(false)
           answer = keep_answer(node, answer, given, answer_name) if wanted
           other_goes_on = true
-          present_other = met_goes_on ? present_met.select { |given_value| known_present?(given_value) } : present_since(noted)
+          present_other = met_goes_on ? present_met.select { |given_value| known_here?(given_value) } : present_since(noted)
         end
         set_other = unset_again(unset)
         # Neither side goes on to the line after: each left or stopped.
@@ -215,7 +218,7 @@ module VBlank
         merge_made(scope, met_goes_on ? made_met : made, other_goes_on ? made_other : made)
         set_on_both(met_goes_on ? set_met : set_other, other_goes_on ? set_other : set_met)
         # What is not nil where each side that goes on to the lines after ends is not nil there.
-        (other_goes_on ? present_other : present_met).each { |given_value| note_present(given_value) unless known_present?(given_value) }
+        (other_goes_on ? present_other : present_met).each { |given_value| note_present(given_value) unless known_here?(given_value) }
         wanted ? answer&.read : nil
       end
 
@@ -446,6 +449,11 @@ module VBlank
         subject = settled(subject, condition)
         note_when(subject, given)
         refuse_not_built!(condition, "A lambda in a `when`") if [Proc, Method].any? { |kind| given.is_a?(kind) }
+        when_matches(condition, subject, given)
+      end
+
+      # Does +given+, a `when`'s at +condition+, match +subject+?
+      def when_matches(condition, subject, given)
         return or_nil_when_test(condition, subject, given) if or_nil?(subject) || or_nil?(given)
 
         given_matches(condition, subject, given)
@@ -461,6 +469,8 @@ module VBlank
       # Ruby's `given === subject`, +given+ being a `when`'s at +condition+.
       def given_matches(condition, subject, given)
         return class_question(condition, given, subject) if class_question?(given, :===, [subject])
+        answer = choice_when_test(condition, subject, given)
+        return answer unless answer.equal?(ArrayCalls::NOT_ANSWERED)
         return truth(apply(condition, given, :===, [subject], {})) if given.is_a?(Module)
         return array_when_test(condition, subject, given) if subject.is_a?(ArrayRoom) || given.is_a?(ArrayRoom)
         refuse_changed_contents!(condition, subject, given)
@@ -574,6 +584,7 @@ module VBlank
         made_of =
           case value
           when Kinds::OrNil then return or_nil_class_question(node, kind, value)
+          when Kinds::Choice then return one_of_test(value, members_of(value, kind))
           when ArrayRoom, Walk::PlayedArray then Array
           when Walk::PlayedRange then Range
           when Kinds::State then Symbol

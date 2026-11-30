@@ -22,14 +22,23 @@ module VBlank
         # What a place of an object of a room or nil holds for nil: the number of no slot.
         NIL_SLOT = -1
 
-        attr_reader :kind, :handle, :absent, :room
+        attr_reader :kind, :handle, :absent, :room, :choice, :source
 
-        def initialize(kind, handle, absent: nil, room: nil)
+        # +choice+ is the Choice it is where it is not nil, and +source+ the place it was read from.
+        def initialize(kind, handle, absent: nil, room: nil, choice: nil, source: nil)
           @kind = kind
           @handle = handle
           @absent = absent
           @room = room
+          @choice = choice
+          @source = source
         end
+
+        # Is the value kept as the number of a slot, or may it be?
+        def slots? = !@room.nil? || (!@choice.nil? && @choice.rooms?)
+
+        # The classes of the objects it may be.
+        def object_kinds = @choice ? @choice.members.map(&:kind).uniq : [@room&.kind].compact
 
         # The nodes of the IR that reading the value reads.
         def nodes = [@handle.node, *@absent&.node]
@@ -52,7 +61,8 @@ module VBlank
           case @kind
           when :flag then condition(builder, :!=, @handle, 0)
           when :state then State.new(handle: @handle)
-          when :object then Made.in_room(@room, @handle)
+          when :object then Made.in_room(@room, @handle).tap { |made| made.source = @source }
+          when :choice then @choice
           else @handle
           end
         end
@@ -63,7 +73,7 @@ module VBlank
           case @kind
           when :flag then condition(builder, holds_nil ? :== : :!=, @handle, NIL_FLAG)
           when :state then condition(builder, holds_nil ? :== : :!=, @handle, builder.nil_state_number)
-          when :object then condition(builder, holds_nil ? :< : :>=, @handle, 0)
+          when :object, :choice then condition(builder, holds_nil ? :< : :>=, @handle, 0)
           else condition(builder, holds_nil ? :!= : :==, @absent, 0)
           end
         end
@@ -97,6 +107,7 @@ module VBlank
         def handle = @held&.handle
         def or_nil? = true
         def read = @held&.read
+        def read_after(given) = @held&.read_after(given)
 
         def write(value, place)
           if @held.nil?
@@ -115,14 +126,16 @@ module VBlank
 
         def learn(value, place)
           kind = kind_given(value, place)
-          @builder.note_held_kind(@site, kind)
+          @builder.note_held_kind(@site, kind) unless kind == :choice
           @held = variable_of(kind)
         end
 
         # The kind of +value+, or the name of its class where it is an object.
         def kind_given(value, place)
           value = value.room if value.is_a?(OrNil) && value.room
+          value = value.choice if value.is_a?(OrNil) && value.choice
           case value
+          when Choice then :choice
           when OrNil then value.kind
           when ObjectRoom then value.kind.name
           when Made
@@ -131,14 +144,16 @@ module VBlank
           else
             return Kinds.of(value) || Variable.refuse_unknown_kind!(value, place) unless MadeVariable.keepable?(value)
 
-            MadeVariable.move_to_room!(value.class, @builder, place) unless @builder.room_class?(value.class)
-            value.class.name
+            # A part setup made is one of a choice, unless its class's room holds it: that is decided when the build ends.
+            @builder.room_class?(value.class) ? value.class.name : :choice
           end
         end
 
         # A variable of +kind+, holding nil at power-on, or nil where +kind+ names a class whose room
         # no line has made in this build yet, and no build before told of (the next one will).
         def variable_of(kind)
+          return ChoiceVariable.new(@builder, @name, @site, counted: @counted) if kind == :choice
+
           name = @builder.reserve_free_variable_name(@builder.compiled_places.name_beside_setup(@name))
           case kind
           when :number, :fraction
