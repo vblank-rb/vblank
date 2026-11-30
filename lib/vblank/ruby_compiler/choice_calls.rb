@@ -39,25 +39,28 @@ module VBlank
       # The members that +given+ may be here, and whether it may be nil. Where what is known leaves none, the code is on
       # no path the game takes (a second `when` of one class), and it is any of them.
       def known_members(given)
-        members = choice_of(given).members
-        may_be_nil = or_nil?(given)
-        @builder.present_notes(self).each do |noted|
-          next unless choice_of(noted.value) && same_place?(noted.value, given) && !written_since?(noted)
-
-          left = choice_of(noted.value).members
-          members = members.select { |each| left.any? { |other| other.first == each.first } }
-          may_be_nil = false unless choice?(noted.value) && noted.value.or_nil?
-        end
-        [members.empty? ? choice_of(given).members : members, may_be_nil]
+        notes = choice_notes(given)
+        members = notes.reduce(choice_of(given).members) { |left, noted| members_of_both(left, choice_of(noted).members) }
+        [members.empty? ? choice_of(given).members : members, or_nil?(given) && notes.none? { |noted| proves_present?(noted) }]
       end
+
+      # What is noted of the place +given+ was read from, that still holds here.
+      def choice_notes(given)
+        noted = @builder.present_notes(self).select { |each| choice_of(each.value) && same_place?(each.value, given) && !written_since?(each) }
+        noted.map(&:value)
+      end
+
+      def members_of_both(one, other) = one.select { |each| other.any? { |each_other| each_other.first == each.first } }
 
       # Is what +noted+, a value noted with what is known of it, says known here?
       def known_here?(noted)
         return known_present?(noted) unless (choice = choice_of(noted))
 
-        members, may_be_nil = known_members(noted)
-        may_be_nil = false unless choice?(noted) ? noted.or_nil? : true
-        members.all? { |each| choice.members.any? { |other| other.first == each.first } } && (!may_be_nil || (choice?(noted) && noted.or_nil?))
+        notes = choice_notes(noted)
+        left = notes.map { |each| choice_of(each).members }.reduce { |one, other| members_of_both(one, other) }
+        return false if left.nil? || left.empty? || members_of_both(left, choice.members).size < left.size
+
+        !proves_present?(noted) || notes.any? { |each| proves_present?(each) }
       end
 
       # A test of whether +given+, one of several objects or nil, is one of +asked+, or nil where +nil_asked+, with

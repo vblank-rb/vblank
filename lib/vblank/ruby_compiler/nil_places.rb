@@ -152,7 +152,7 @@ module VBlank
 
         def learn(value, place)
           kind = kind_given(value, place)
-          @builder.note_held_kind(@site, kind) unless kind == :choice
+          kind == :choice ? @builder.choices.note_choice_found(@site) : @builder.note_held_kind(@site, kind)
           @held = variable_of(kind)
           # It held nil before, as code walked again will read it.
           @held.become_or_nil!(place) if kind == :choice

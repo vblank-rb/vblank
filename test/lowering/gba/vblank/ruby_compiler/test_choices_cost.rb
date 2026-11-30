@@ -53,6 +53,11 @@ class TestChoicesCost < Minitest::Test
     assert_operator parts(:call), :<=, parts_by_hand(:call), "@scene.step(2) emits more than if now == 0 ... else ... end"
   end
 
+  # Each side gave it the one part, so it is that one after.
+  def test_a_call_after_each_side_gave_one_part_costs_the_call
+    assert_operator parts(:given_call), :<=, parts_by_hand(:given_call), "a call after if k > 3 ... @scene = @play on each side emits more than its sum"
+  end
+
   def test_an_answer_of_one_of_two_parts_costs_what_if_and_else_by_hand_cost
     assert_operator parts(:answer), :<=, parts_by_hand(:answer), "m += @scene.steps emits more than m += now == 0 ? menu : play"
   end
@@ -122,6 +127,15 @@ class TestChoicesCost < Minitest::Test
         m += 5 if work == :test && @scene == @menu
         m += 5 if work == :class_test && @scene.is_a?(CostMenu)
         @scene = @play if work == :give
+        if work == :given_call
+          if k > 3
+            m += 2
+            @scene = @play
+          else
+            @scene = @play
+          end
+          @scene.step(1)
+        end
         m += 1
       end
     end
@@ -150,6 +164,15 @@ class TestChoicesCost < Minitest::Test
         m += now == 0 ? menu : play if work == :answer
         m += 5 if work == :test && now == 0
         now = 1 if work == :give
+        if work == :given_call
+          if k > 3
+            m += 2
+            now = 1
+          else
+            now = 1
+          end
+          play += 3
+        end
         m += 1
       end
     end

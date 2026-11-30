@@ -64,6 +64,8 @@ module VBlank
         @flows = Hash.new { |hash, site| hash[site] = [] }
         @undecided = []
         @rooms_wanted = []
+        @unmade = []
+        @found_choices = []
         @parts = {}.compare_by_identity
         @slots = {}.compare_by_identity
         @next = 0
@@ -74,6 +76,10 @@ module VBlank
 
       # The place at +site+, no choice in the builds before, is kept as one in this build.
       def note_undecided(site) = @undecided << site
+
+      # The place at +site+ is a choice from the next build on, whatever it is found to hold: this build took it for
+      # something else and left a write of it out, or took it as nil before it met what it is given.
+      def note_choice_found(site) = @found_choices << site
 
       # The place at +site+ needs the objects of +kind+ in a room, unless it is found to be a choice: it keeps a copy of
       # a part whose fields the game changes by another name, or is given a part beside an object kept by value.
@@ -137,6 +143,7 @@ module VBlank
       # What this build found of every place, for the next: those that are choices, with what each may hold.
       def decide!
         @found = {}
+        @unmade.each { |known| (made = @places.part_at(known.key)) && @places.note_held_before_made(made) }
         [*@given.keys, *@flows.keys].uniq.each do |site|
           held = held_at(site)
           note_choice(site, held) if choice?(site) || choice_needed?(site, held)
@@ -149,6 +156,14 @@ module VBlank
       def decide_rooms!
         @undecided.each { |site| needs_room(held_at(site)) unless choice?(site) || @found.key?(site) }
         @rooms_wanted.each { |site, kind| note_room_class(kind.name) unless (choice?(site) || @found.key?(site)) && @found.fetch(site, []).none?(ByValue) }
+      end
+
+      # A build that settles has left out nothing: each write it would have left out, and each place it would have taken as
+      # nil, is known of from the start by then.
+      def refuse_writes_left_out!
+        return if @found_choices.all? { |site| choice?(site) } && @rooms_wanted.empty?
+
+        raise IR::InvariantError, "a build settled that left out a write of #{[*@found_choices, *@rooms_wanted].first.inspect}"
       end
 
       # --- tests of which member a number is ---
@@ -250,16 +265,22 @@ module VBlank
         APart.new(key: key)
       end
 
-      # The member +known+ is in this build, or nil where the build has no such object yet.
+      # The member +known+ is in this build, or nil where the build has no such object yet: a part that a line makes once
+      # while building, walked later (#decide!).
       def member(known)
         case known
         when APart
-          object = @places.part_at(known.key)
-          object && (@builder.room_class?(object.class) ? slots(room_of_part(object)) : part(object))
+          object = @places.part_at(known.key) or return note_unmade(known)
+          @builder.room_class?(object.class) ? slots(room_of_part(object)) : part(object)
         when InRoom
           room = @builder.object_room_named(known.kind_name)
           room && slots(room)
         end
+      end
+
+      def note_unmade(known)
+        @unmade << known unless @unmade.include?(known)
+        nil
       end
 
       def room_of_part(object) = @builder.object_room_holding(object, "the #{object.class} object that setup made")
@@ -275,6 +296,8 @@ module VBlank
       def choice_needed?(site, held)
         kinds = held.filter_map { |known| kind_of(known) }.uniq
         return true if kinds.size > 1
+        # Parts of one class are in its room where one can hold them (#decide_rooms!).
+        return true if @found_choices.include?(site) && parts_among(held).empty?
 
         @undecided.include?(site) && parts_among(held).any? { |object| @places.in_no_room?(object) }
       end
