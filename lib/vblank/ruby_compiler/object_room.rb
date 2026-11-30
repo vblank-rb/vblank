@@ -245,7 +245,6 @@ module VBlank
         end
       end
 
-
       # The room of what the field +name+ holds.
       def held_room(name) = @builder.object_room_of(@held_kinds.fetch(name))
 

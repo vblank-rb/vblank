@@ -32,6 +32,9 @@ module VBlank
         members, may_be_nil = known_members(given)
         left = members.size == choice.members.size ? choice : choice.among(members)
         return left.equal?(choice) && or_nil?(given) ? given : Kinds::OrNil.new(:choice, choice.handle, choice: left) if may_be_nil
+        # A place found to hold only one part so far, in a build that does not know the place yet: what it goes into is
+        # given all the place is (Choices#note_flow).
+        return left if left.equal?(choice) && choice.source && !@builder.choices.choice?(choice.source) && choice.members.first.object
 
         left.members.one? ? left.members.first.object_at(choice.handle) : left
       end
@@ -249,7 +252,7 @@ module VBlank
             unused_until_asked(other.is_a?(Kinds::State) ? other.handle : other)
             return false
           end
-          return one_of_test(choice, choice.members.select { |each| other.equal?(each.object) })
+          return one_of_test(choice, choice.members.select { |each| Places.same?(other, each.object) })
         end
         choice.handle == @builder.choices.number_of(other)
       end

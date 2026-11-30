@@ -115,6 +115,12 @@ class GeneratedKeeper
   def early(given, n) = n > 3 ? (return given) : (@two || given)
 end
 
+# A part that only another holds.
+class GeneratedHolds
+  def initialize(part) = @part = part
+  attr_reader :part
+end
+
 # Small values, one with an `==` of its own.
 GeneratedSpot = Struct.new(:x, :y) do
   def +(other) = GeneratedSpot.new((x + other.x).clamp(-500, 500), y + 1)
@@ -255,6 +261,7 @@ class TestGeneratedChoices < Minitest::Test
       line("n = nil")
       line("log = 0")
       line("only = nil")
+      line("holds = GeneratedHolds.new(#{pick(['GeneratedBat.new(4)', '@other'])})")
       line("@held = #{pick(['nil', 'GeneratedWall.new(1, nil, 1)'])}")
       line("func(:shuffle) { #{pick(['@p, q = q, @p', '@r = @p', 's = @r', 'keeper.flip', '@r = nil'])} }")
     end
@@ -326,7 +333,9 @@ class TestGeneratedChoices < Minitest::Test
         one = pick([*SURE, *MAYBE])
         line(pick(["#{pick(%w[only @held])} = #{one} unless #{one}.is_a?(#{pick(CLASSES.first(3))})", "#{pick(%w[only @held])} = #{one} if #{one}.is_a?(#{pick(CLASSES.first(3))})",
                    "#{pick(%w[only @held])} = nil if #{test}", "only&.hurt(1)", "@held&.hp += 1", "@once ||= #{pick(['GeneratedBat.new(3)', 'GeneratedWall.new(2, nil, 4)', pick(SURE)])}",
-                   "#{pick([*SURE, *MAYBE])} = @once || #{pick(SURE)}", "b = @once ? @once.hp.clamp(-50, 50) : 5", "@once&.hurt(1)"]))
+                   "#{pick([*SURE, *MAYBE])} = @once || #{pick(SURE)}", "b = @once ? @once.hp.clamp(-50, 50) : 5", "@once&.hurt(1)",
+                   "@twin ||= @hero\n@twin.hurt(1)\nb = @twin.hp", "@twin ||= @hero", "@twin ||= @hero if #{test}", "b = @twin ? 1 : 2", "@mine ||= holds.part\n@mine.hp += 1\nlog += holds.part.hp",
+                   "#{pick([*SURE, *MAYBE])} = (@mine ||= holds.part)"]))
       when :give then give(loops)
       when :hurt
         at = @line

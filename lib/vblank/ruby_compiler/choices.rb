@@ -262,7 +262,7 @@ module VBlank
         unless key
           raise Refused.at(place, "#{Kinds::Variable.class_words(object).sub(/\Aa/, 'A')} in a place that holds one of several objects",
                            why: "No local or instance variable of setup reaches this object, so the build cannot name it.",
-                           fix: "To fix this, keep the object in an instance variable or a constant of its own above the game loop.")
+                           fix: "To fix this, keep the object in an instance variable or a local of its own above the game loop.")
         end
         APart.new(key: key)
       end
