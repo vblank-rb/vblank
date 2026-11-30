@@ -104,7 +104,7 @@ module VBlank
 
       # The members the place at +site+ may hold, as far as the builds before and this one have seen, by number.
       def members_at(site)
-        [*@places.choice_members(site), *@given[site]].uniq.filter_map { |known| member(known) }.uniq(&:first).sort_by(&:first)
+        held_at(site).filter_map { |known| member(known) }.uniq(&:first).sort_by(&:first)
       end
 
       # +value+ is given to the place at +site+, at +place+.
