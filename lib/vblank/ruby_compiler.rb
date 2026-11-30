@@ -134,6 +134,7 @@ module VBlank
       builder.refuse_recursive_calls!
       builder.refuse_parts_with_rooms!
       builder.refuse_rooms_between_lines!
+      builder.compiled_places.share_unproven_reads(builder.program)
       written = builder.compiled_places.written | builder.room_fields_learnt(block.known)
       return builder.refuse_unchanged_array_reads! if written.subset?(block.known)
 
@@ -141,17 +142,18 @@ module VBlank
     end
 
     # Builds +block+ by yielding, and gives the block to build the game with again from the start
-    # where a once was found to be made as the game plays (Once::MadeAsPlayed) or a making site's
-    # objects to change after they are made (Making::ChangedAfterMade), or nil where the build ran
-    # to its end. Starting again takes back whatever the build did before it was stopped: what it
+    # where a once was found to be made as the game plays (Once::MadeAsPlayed), a making site's
+    # objects to change after they are made (Making::ChangedAfterMade) or a class's to need a room
+    # (Making::NeedsRoom), or where the build was refused before it knew every played place, or nil where
+    # the build ran to its end. Starting again takes back whatever the build did before it was stopped: what it
     # declared went with the build it was declared in. The places that build found played are
     # carried on, since they are played in every build.
     def build_onces_known(block)
       yield
       nil
-    rescue Refused
-      # A build that does not know each played place yet reads one as setup left it, and may refuse what no
-      # build that knows does. The last one is the one whose refusal stands.
+    rescue StandardError
+      # A build that does not know each played place yet reads one as setup left it, and may refuse, or hand
+      # a verb, what no build that knows does. The last one is the one whose error stands.
       written = block.is_a?(GameBlock) && block.builder&.compiled_places&.written
       raise if !written || written.subset?(block.known)
 
@@ -161,11 +163,6 @@ module VBlank
 
       block.rebuilt_with(known: (block.known | e.builder.compiled_places.written).freeze,
                         played_onces: block.played_onces.merge(e.site => e.note).freeze)
-    rescue Once::SharedMakeOnce => e
-      known = (block.known | e.builder.compiled_places.written).freeze
-      raise IR::InvariantError, "the field is a test and a write already" if known == block.known
-
-      block.rebuilt_with(known: known)
     rescue Making::ChangedAfterMade => e
       raise IR::InvariantError, "#{e.sites.inspect} change after they are made already" if e.sites.all? { |site| block.changing_sites.include?(site) }
 

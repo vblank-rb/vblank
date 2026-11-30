@@ -15,13 +15,18 @@ module VBlank
     # `const_get`, `ObjectSpace`). VBlank's own methods are not looked at: the verbs reach no place
     # of the game's, and where one calls back into the game's code, that is a frame of its own.
     #
+    # A field a make-once sets is nil to Ruby until that runs, so what the code reads of one is noted, and one
+    # that may still be nil makes the once played (Places#share_make_once): by a method of the game's, whose
+    # tree names it, by a reader, or by a method of Ruby's that reads every field (`dup`).
+    #
     # A verb or a handle's method that answers a value the game works out (`pressed(:a)`, a number
     # that is no `var` line's) is one Ruby asks on a pass, so it makes the once played too.
     class SetupWatch
       # Read in a tree: the locals and the instance variables it names, the names it looks up where
       # it is (+looked_up+: constants, globals, class variables, each as written), whether it names
       # `self` as a value, and whether it reaches places or objects by a name or a value given.
-      Reads = Data.define(:locals, :fields, :looked_up, :self_named, :by_name)
+      # +read_fields+ are the fields among +fields+ it reads, rather than sets alone.
+      Reads = Data.define(:locals, :fields, :read_fields, :looked_up, :self_named, :by_name)
 
       # Calls that reach a place, a constant or an object by a name or a value given, which no
       # tree shows.
@@ -29,21 +34,30 @@ module VBlank
                    instance_variable_get instance_variables local_variable_get define_method const_get
                    const_source_location constants class_variable_get class_variables global_variables].freeze
 
-      # Constants that hand out objects by what they are, not by a name the game wrote.
-      BY_VALUE = %i[ObjectSpace].freeze
+      # Constants that hand out objects by what they are, or copy what they hold, not by a name the game wrote.
+      BY_VALUE = %i[ObjectSpace Marshal].freeze
 
       # The folders whose methods are no game's: VBlank's own and Ruby's library.
       NOT_THE_GAMES = Ractor.make_shareable([DSL::PlainRuby::BlockChecks.library_folder, Source::RUBY_LIBRARY])
 
-      # +places+ are the build's (Places).
-      def initialize(places)
+      # Ruby's own methods that read no field of the object they are asked of.
+      READ_NO_FIELD = %i[class nil? is_a? kind_of? instance_of? === == != ! equal? eql? hash object_id __id__ respond_to? frozen?
+                         itself initialize singleton_class respond_to_missing? method_missing].freeze
+
+      # +places+ are the build's (Places), and +place+ is where the once is. The fields make-onces set that it
+      # reads, each [object, name], go in +read+.
+      def initialize(places, place, read)
         @places = places
+        @place = place
+        @read = read
+        # The fields, each [object, name], that a once may read while Ruby has nil in them.
+        @watched = places.watched_fields
         @trees = {}
       end
 
       # What +node+ reads (Reads): every local, instance variable, constant, global and class
       # variable its tree names.
-      def self.reads_of(node, found = { locals: [], fields: [], looked_up: [], self_named: false, by_name: false })
+      def self.reads_of(node, found = { locals: [], fields: [], read_fields: [], looked_up: [], self_named: false, by_name: false })
         case node
         when Prism::LocalVariableReadNode, Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode,
              Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode, Prism::LocalVariableTargetNode
@@ -51,6 +65,7 @@ module VBlank
         when Prism::InstanceVariableReadNode, Prism::InstanceVariableWriteNode, Prism::InstanceVariableOperatorWriteNode,
              Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableTargetNode
           found[:fields] << node.name
+          found[:read_fields] << node.name unless [Prism::InstanceVariableWriteNode, Prism::InstanceVariableTargetNode].any? { |kind| node.is_a?(kind) }
         when Prism::ConstantReadNode, Prism::ConstantPathNode
           found[:looked_up] << node.slice
           found[:by_name] ||= BY_VALUE.include?(node.name)
@@ -63,17 +78,22 @@ module VBlank
         when Prism::CallNode then found[:by_name] ||= BY_NAME.include?(node.name)
         end
         node.compact_child_nodes.each { |child| reads_of(child, found) }
-        Reads.new(locals: found[:locals].uniq, fields: found[:fields].uniq, looked_up: found[:looked_up].uniq,
+        Reads.new(locals: found[:locals].uniq, fields: found[:fields].uniq, read_fields: found[:read_fields].uniq, looked_up: found[:looked_up].uniq,
                   self_named: found[:self_named], by_name: found[:by_name])
       end
 
       # Runs the block, raising Once::ReachesPlayed where the code it runs reaches a played place or
       # asks a verb what the game works out.
-      def watching(&) = TracePoint.new(:call, :b_call, :return) { |point| refuse_played_event!(point) }.enable(target_thread: Thread.current, &)
+      def watching(&)
+        # Ruby's own methods are many, so they are watched only where one may read a watched field.
+        events = @watched.empty? ? %i[call b_call return] : %i[call b_call return c_call]
+        TracePoint.new(*events) { |point| refuse_played_event!(point) }.enable(target_thread: Thread.current, &)
+      end
 
       private
 
       def refuse_played_event!(point)
+        return refuse_watched_read!(point) if point.event == :c_call
         return if NOT_THE_GAMES.any? { |folder| point.path.start_with?(folder) } && point.event != :return
 
         point.event == :return ? refuse_played_verb_answer!(point) : refuse_played_frame!(point)
@@ -86,14 +106,43 @@ module VBlank
         reached = reads.locals.find { |name| @places.played_local_named?(point.path, name) }
         reached ||= reads.fields.find { |name| @places.played_field?(receiver, name) }
         raise Once::ReachesPlayed, "reads `#{reached}`, which the game changes as it plays" if reached
+
+        # An `initialize` sets the fields of an object no line holds yet.
+        reads.read_fields.each { |name| note_read!(receiver, name) } unless point.method_id == :initialize
         raise Once::ReachesPlayed, "reaches places by a name given as a value" if reads.by_name
 
         binding = point.binding
         roots = reads.looked_up.filter_map { |written| SetupWatch.looked_up_root(binding, written) }
         reads.locals.each { |name| roots << [binding.local_variable_get(name), [name]] if binding.local_variable_defined?(name) }
         reads.fields.each { |name| roots << [Places.field_start(receiver, name), [name]] }
-        found = @places.played_in(@places.reach(roots))
+        reached = @places.reach(roots)
+        @places.note_once_reach(reached, @place)
+        found = @places.played_in(reached)
         raise Once::ReachesPlayed, "reaches #{found}, which the game changes as it plays" if found
+      end
+
+      # A method of Ruby's own asked of an object with a watched field: the reader of one, or one that may read
+      # them all (`dup`, `inspect`).
+      def refuse_watched_read!(point)
+        names = @watched.filter_map { |object, name| name if object.equal?(point.self) }
+        return if names.empty? || READ_NO_FIELD.include?(point.method_id) || point.method_id.end_with?("=")
+
+        read = :"@#{point.method_id}"
+        names.each { |name| note_read!(point.self, name) if name == read || !reader?(point) }
+      end
+
+      # Is +point+ a call of a reader `attr_reader` and its relatives made?
+      def reader?(point) = !point.defined_class.instance_method(point.method_id).source_location.nil?
+
+      # The once reads +object+'s field +name+.
+      def note_read!(object, name)
+        return @places.note_field_use(object, name, @place) unless @places.setup_made?(object, name)
+
+        @read << [object, name]
+        return unless @places.unmade_here?(object, name)
+
+        @places.share_make_once(object, name, @place)
+        raise Once::ReachesPlayed, "reads `#{name}`, which the game sets as it plays"
       end
 
       public
@@ -130,7 +179,7 @@ module VBlank
       end
 
       def merged(one, other)
-        Reads.new(locals: one.locals | other.locals, fields: one.fields | other.fields,
+        Reads.new(locals: one.locals | other.locals, fields: one.fields | other.fields, read_fields: one.read_fields | other.read_fields,
                   looked_up: one.looked_up | other.looked_up, self_named: one.self_named || other.self_named,
                   by_name: one.by_name || other.by_name)
       end

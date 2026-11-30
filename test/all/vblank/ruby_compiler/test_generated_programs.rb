@@ -85,6 +85,9 @@ class GeneratedMover
   end
 
   def limit(amount) = @lim ||= amount
+  def lazy(amount) = @lazy ||= amount
+  def lazy_now = @lazy
+  def worked = @worked ||= @lazy ? 3 : 8
   def first_of(one, other) = one || other || @lim
   def all_of(one, other) = one && other && @mark
 
@@ -214,7 +217,8 @@ end
 # `==` and `case`, used where it was tested and written there, handed to a method and given by one,
 # and read from locals of the pass that only some paths set. `||`, `&&`, `||=`, `&&=` and `&.` are asked of
 # each, for their value and as tests, chained and joined with flags, numbers and calls, their right sides
-# writing, changing and jumping, on locals, instance variables, attributes and a part's own writer.
+# writing, changing and jumping, on locals, instance variables, attributes and a part's own writer. A few
+# fields are set by several make-onces each, on some paths, in routines and from one another.
 #
 # The programs are drawn from a seed, printed first and carried in every failure's message (the
 # native run's test processes keep what a test prints), so a failure is played again with
@@ -288,7 +292,7 @@ class TestGeneratedPrograms < Minitest::Test
   class ProgramMaker
     WHOLE = %w[a b c t].freeze
     POINTS = %w[pt pt2].freeze
-    CONTROL_KINDS = %i[chosen if_present if unless case_state case_number times while loop pass_next jump array_loop].freeze
+    CONTROL_KINDS = %i[chosen make_once if_present if unless case_state case_number times while loop pass_next jump array_loop].freeze
     STATES = %i[idle run jump].freeze
     MOST_DEPTH = 3
 
@@ -303,6 +307,7 @@ class TestGeneratedPrograms < Minitest::Test
       @indent += 2
       setup
       line("game_loop do")
+      @in_game = true
       @indent += 2
       line("t = a")
       line("i0 = i1 = i2 = 0")
@@ -358,6 +363,9 @@ class TestGeneratedPrograms < Minitest::Test
       line("@nk = #{pick(%w[nil nil 4])}")
       line("@aim = #{pick(%w[nil keep])}")
       line("aim = nil")
+      line("func(:lazy_early) { #{make_once_line([])} }")
+      line("func(:lazy_late) { #{make_once_line([])}; #{make_once_line([])} }")
+      @reads_lazy = chance(0.4)
       line("ln = fl = sn = px = py = mn = fn = vx = vy = sw = kn = cn = nv = 0")
     end
 
@@ -465,6 +473,7 @@ class TestGeneratedPrograms < Minitest::Test
       line("nv = ((nv * 3) + (nn ? nn + 2000 : 1) + (nm.nil? ? 2 : nm * 5) + (case ns when nil then 3 when :idle then 4 else 5 end) + (nf ? 6 : (nf.nil? ? 7 : 8))) % 100_003")
       line("nv = (nv + (@aim ? @aim.n * 3 : 9) + (aim.nil? ? 10 : aim.n * 7) + (aim == @aim ? 11 : 12) + (aim.equal?(keep) ? 13 : 14)) % 100_003")
       line("nv = (nv + (@nk || 15) + (mover.lim || 16) + (mover.mark || 17) + mover.marked) % 100_003")
+      line("nv = (nv + (@w0 || 21) + (@w1 || 22) * 3 + (mover.lazy_now || 23) + (@g0 ? @g0.n : 24) + (@g1.nil? ? 25 : @g1.n)) % 100_003") if @reads_lazy
       line("@nk = @nk&.clamp(-1000, 1000)")
       line("mover.lim &&= mover.lim.clamp(-1000, 1000)")
       line("cn = @cell.n + (cell.n * 3) + (@cell.other.n * 5) + (cell.beyond.n * 7) + (box.cell.n * 11) + (box.cell.equal?(cell) ? 100_000 : 0)")
@@ -483,6 +492,7 @@ class TestGeneratedPrograms < Minitest::Test
       kinds += %i[kept kept tally] if loops.size <= 1
       kinds += %i[cells cells] if loops.size <= 1
       kinds += %i[nils nils nils chosen chosen chosen]
+      kinds += %i[make_once make_once]
       kinds += %i[if_present] if depth < MOST_DEPTH
       kinds += %i[if if unless case_state case_number times while loop] if depth < MOST_DEPTH
       kinds += loops.empty? ? %i[pass_next] : %i[jump]
@@ -511,6 +521,7 @@ class TestGeneratedPrograms < Minitest::Test
       when :tally then tally(loops)
       when :nils then nils(loops)
       when :chosen then chosen(loops)
+      when :make_once then line(make_once_line(loops))
       when :if_present then if_present(depth, loops)
       when :cells then cells(loops)
       when :field then field(loops)
@@ -749,6 +760,23 @@ class TestGeneratedPrograms < Minitest::Test
                  "@mk#{at} ||= #{maybe_number(loops, 1)}; #{name} = @mk#{at} || 4", "#{name} += once { #{maybe_number(loops, 1)} } || 2", "@mf#{at} ||= #{test}; #{name} = @mf#{at} ? 1 : 2",
                  "#{name} = case #{maybe_number(loops, 1)} when nil then 1 when ..3 then 2 else 3 end", "if #{maybe_number(loops, 1)} && #{test} then #{name} += 1 else #{name} -= 1 end"]))
       line("#{name} = #{name}.clamp(-1000, 1000)") unless loops.empty?
+    end
+
+    # A line on the few fields make-onces set, several lines each: made while building, or as the game plays,
+    # on some paths, in a routine, from another such field, read before and after, and kept in other places.
+    def make_once_line(loops)
+      name = pick(%w[a b c])
+      # A routine reads no Array of the pass.
+      test = @in_game ? condition(1, loops) : "#{pick(WHOLE)} > #{rand(0..6)}"
+      number = pick(%w[@w0 @w1])
+      part = pick(%w[@g0 @g1])
+      pick(["#{number} ||= #{rand(1..4)}", "#{number} ||= #{rand(1..4)} if #{test}", "#{number} ||= 3", "@w1 ||= (@w0 ? 4 : 5)", "@w1 ||= (@w0 || 6) + 1", "#{number} ||= #{pick(WHOLE)}",
+            "#{name} = #{number} || 7", "#{name} = (#{number} ||= #{rand(1..4)})", "#{name} = #{number}.nil? ? 1 : 2", "nn = #{number}", "nm = #{number} if #{test}", "#{number} = nil if #{test}",
+            "#{name} += once { @w0 || 6 }", "#{name} += once { mover.lazy_now ? 1 : 2 }", "#{name} = mover.lazy(#{rand(1..4)})", "mover.lazy(#{rand(1..4)}) if #{test}", "#{name} = mover.lazy_now || 8",
+            "#{name} = mover.worked", "2.times { |lz| #{name} = mover.lazy(lz + 1) if lz == 1 || #{test} }", "2.times { |lz| #{name} = once { lz } if lz == 1 || #{test} }",
+            "#{part} ||= GeneratedKept.new(#{rand(1..4)})", "#{part} ||= GeneratedKept.new(#{rand(1..4)}) if #{test}", "#{part} ||= keep", "@g1 ||= @g0", "@g0 ||= @kept_tally if #{test}",
+            "#{name} = #{part} ? 1 : 2", "#{name} = #{part}&.n || 4", "(#{part} || keep).add(1)", "@aim = #{part}", "aim = #{part} if #{test}", "#{name} = #{part} == keep ? 1 : 2", "gk = #{part}; #{name} = gk.nil? ? 3 : gk.n",
+            *(loops == [] ? ["call :lazy_early", "call :lazy_late", "call :lazy_late if #{test}"] : [])].then { |lines| @in_game ? lines : lines.grep_v(/call :/) })
     end
 
     # A place that may hold nil tested, and used as it is on the side where it holds something, then

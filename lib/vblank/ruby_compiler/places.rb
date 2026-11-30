@@ -60,8 +60,12 @@ module VBlank
       RoomFields = Data.define(:kind_name, :fields)
 
       # A field of an object setup made whose `||=` is a test of it and a write as the game plays
-      # (#share_make_once!).
+      # (#share_make_once).
       SharedMakeOnceKey = Data.define(:path, :name)
+
+      # A field of an object setup made that a make-once sets while building, which a once may read before
+      # (#note_once_reach).
+      WatchedFieldKey = Data.define(:path, :name)
 
       # How many objects the search for a path looks at before it gives up.
       MOST_OBJECTS_SEARCHED = 20_000
@@ -79,7 +83,9 @@ module VBlank
         @once_fields = []
         @field_uses = {}
         @setup_make_onces = {}
-        @unmade = {}.compare_by_identity
+        @routine_reads = []
+        @routine_calls = {}.compare_by_identity
+        @once_reached = {}.compare_by_identity
         @owned_fields = {}
         @reached = {}
         @value_starts = {}.compare_by_identity
@@ -91,7 +97,7 @@ module VBlank
 
       # +name+, for a variable that is no setup local's, or a name like it where one of a game block's is
       # named that: a place of setup keeps the name the game gave it, whichever the walk meets first.
-      def name_beside_setup(name) = @roots.any? { |root| root.local_variable_defined?(name) } ? :"#{name}_here" : name
+      def name_beside_setup(name) = @roots.any? { |root| root.local_variables.include?(name) } ? :"#{name}_here" : name
 
       # Each room this build made for an Array (ArrayRoom).
       def array_rooms = @array_rooms.values
@@ -143,11 +149,16 @@ module VBlank
         @once_fields.clear
       end
 
-      # A read or a write of +object+'s field +name+ by per-frame code at +place+, which no make-once of it
-      # made as the game plays knows of (Once#played_make_once).
+      # A make-once of a field that ran while building: the field's object, the +marks+ of where it was
+      # reached (Builder#statement_mark), and what its right side was worked out from (Once::AnswerKey).
+      SetupMakeOnce = Data.define(:object, :marks, :answer_key)
+
+      # A read or a write of +object+'s field +name+ by per-frame code at +place+. Beside a make-once of it
+      # made as the game plays (Once#played_make_once), or ahead of one that runs while building, the field
+      # is shared (#share_make_once).
       def note_field_use(object, name, place)
         key = [object.__id__, name]
-        share_make_once!(object, name, place) if @owned_fields.key?(key) && !shared_make_once?(object, name)
+        share_make_once(object, name, place) if @owned_fields.key?(key) && !shared_make_once?(object, name)
 
         @field_uses[key] = true
       end
@@ -155,57 +166,149 @@ module VBlank
       # +object+'s field +name+ set by a make-once at +place+ made as the game plays. It is noted as
       # written, so the next build knows it played from the start: a once that can reach it is
       # made as the game plays, since Ruby reads nil there before the make-once runs and its
-      # answer after, which only the game knows.
+      # answer after, which only the game knows. False where the field is shared instead.
       def note_make_once_field(object, name, place)
         key = [object.__id__, name]
-        share_make_once!(object, name, place) if @field_uses.key?(key) || ![nil, place.offset].include?(@owned_fields[key])
+        if @field_uses.key?(key) || ![nil, place.offset].include?(@owned_fields[key])
+          share_make_once(object, name, place)
+          return false
+        end
 
         @owned_fields[key] = place.offset
         @written << field_key(object, name, place)
+        true
       end
 
-      # A make-once of +object+'s field +name+ at +place+ ran as setup code, or gave what one did, where the
-      # build stands at +mark+: on this path the field is never nil from here. Ruby has nil there until
-      # then, so a line walked before it that uses the field is wrong about it.
-      def note_setup_make_once(object, name, place, mark)
+      # A make-once of +object+'s field +name+ at +place+ ran as setup code, its right side worked out from
+      # +answer_key+: on the paths from +mark+, where the build stands, the field holds its answer. Ruby
+      # has nil there until then, so a line or a once walked before it that reads the field is wrong.
+      def note_setup_make_once(object, name, place, mark, answer_key)
         key = [object.__id__, name]
-        share_make_once!(object, name, place) if @field_uses.key?(key) && !@setup_make_onces.key?(key)
+        share_make_once(object, name, place) if @field_uses.key?(key)
+        watch_field(object, name, place) if @once_reached.key?(object)
 
-        marks = (@setup_make_onces[key] ||= [])
-        marks << mark unless @builder.asking_open?
+        @setup_make_onces[key] = SetupMakeOnce.new(object: object, marks: [], answer_key: answer_key)
+        note_made_here(object, name, mark)
       end
 
-      # Did a make-once of +object+'s field +name+ run as setup code in this build?
-      def setup_make_once?(object, name) = @setup_make_onces.key?([object.__id__, name])
+      # A make-once of +object+'s field +name+ at +place+ is reached, its right side worked out from
+      # +answer_key+, where one ran while building before. Ruby keeps the answer of whichever runs first:
+      # the one before where it is on this path, and otherwise either, which must be the same.
+      def note_setup_make_once_again(object, name, place, mark, answer_key)
+        made = @setup_make_onces[[object.__id__, name]] or return
+        share_make_once(object, name, place) unless made_on_path?(made) || same_answer_here?(made.answer_key, answer_key)
 
-      # +value+, read at +place+ from +object+'s field +name+, on a path no make-once of it is on: Ruby may
-      # have nil there. A number or a Symbol is a place from the next build on. A part setup made is taken
-      # as made, since only a game that has made it can ask anything of it, until a line asks whether it is
-      # nil (#note_nil_question).
-      def note_unmade_read(object, name, value, place)
-        marks = @setup_make_onces[[object.__id__, name]]
-        return if marks.nil? || marks.any? { |mark| @builder.recorded_after(mark) }
-
-        share_make_once!(object, name, place) if Kinds.of(value) || !Kinds::MadeVariable.keepable?(value)
-        @unmade[value] = [object, name]
+        note_made_here(object, name, mark)
       end
 
-      # The line at +place+ asks whether +value+ is nil, which Ruby may have where a make-once gave it.
-      def note_nil_question(value, place)
-        object, name = @unmade[value]
-        share_make_once!(object, name, place) if name
+      # Does setup code worked out from +made+ give here what it does from +given+ (Once::AnswerKey)? Not where
+      # Ruby may have nil here in a field that it read.
+      def same_answer_here?(made, given)
+        Once.same_answer?(made, given) && made.reads.none? { |object, name| unmade_here?(object, name) }
+      end
+
+      # +object+'s field +name+ is read at +place+ by per-frame code, where a make-once that ran while building
+      # may have set it. On a path that none of them is on, Ruby may have nil there, so it is shared. In a
+      # `func`, +routine+, the paths are those of the calls of it, which are known once all is recorded
+      # (#share_unproven_reads).
+      def note_unmade_read(object, name, place, routine = nil)
+        return unless unmade_here?(object, name)
+        return share_make_once(object, name, place) unless routine
+
+        @routine_reads << RoutineRead.new(object: object, name: name, place: place, routine: routine)
+      end
+
+      # A read in a `func` of a field that a make-once outside it sets.
+      RoutineRead = Data.define(:object, :name, :place, :routine)
+
+      # A `call` per-frame code makes in +routine+ (nil outside one), and the fields, as keys of
+      # @setup_make_onces, that a make-once on its path sets.
+      RoutineCall = Data.define(:routine, :made)
+
+      # +call+, the statement of a `call` in +routine+, was recorded here.
+      def note_call(call, routine)
+        made = @setup_make_onces.select { |_, each| made_on_path?(each) }.keys
+        @routine_calls[call] = RoutineCall.new(routine: routine, made: made)
+      end
+
+      # Each field read in a `func` that +program+ may call on a path no make-once of it is on, shared.
+      def share_unproven_reads(program)
+        return if @routine_reads.empty?
+
+        calls = program.walk.select { |node| IR::Reach.routines_named([node]).any? }
+        functions = program.walk.filter_map { |node| node.name if node.kind == :func }.to_set
+        @routine_reads.each do |read|
+          key = [read.object.__id__, read.name]
+          share_make_once(read.object, read.name, read.place) unless made_at_calls?(read.routine, key, calls, functions)
+        end
+      end
+
+      # Does a make-once that ran while building set +object+'s field +name+?
+      def setup_made?(object, name) = @setup_make_onces.key?([object.__id__, name])
+
+      # May Ruby still have nil in +object+'s field +name+ here, where a make-once that ran while building set it?
+      def unmade_here?(object, name)
+        made = @setup_make_onces[[object.__id__, name]]
+        !made.nil? && !made_on_path?(made)
+      end
+
+      # A once or a make-once that runs while building can reach the objects of +snapshot+ (#reach), and with
+      # one a field that a make-once sets, met before or later. Whether it reads the field, the next build
+      # watches for (SetupWatch).
+      def note_once_reach(snapshot, place)
+        snapshot.each_key { |object| @once_reached[object] = true }
+        @setup_make_onces.each { |(_, name), made| watch_field(made.object, name, place) if snapshot.key?(made.object) }
+      end
+
+      # The fields the onces of this build are watched for, each [object, name].
+      def watched_fields
+        @watched_fields ||= @known.grep(WatchedFieldKey)
+        @watched_fields.filter_map { |key| (object = object_at(key.path)) && [object, key.name] }
       end
 
       # Is `||=` of +object+'s field +name+ a test of it and a write in this build?
-      def shared_make_once?(object, name) = !path_of(object).nil? && @known.include?(SharedMakeOnceKey.new(path: path_of(object), name: name))
+      def shared_make_once?(object, name)
+        path = path_of(object) or return false
+        key = SharedMakeOnceKey.new(path: path, name: name)
+        @known.include?(key) || @written.include?(key)
+      end
 
-      # The build ends here, and starts again with each `||=` of +object+'s field +name+, met at +place+, a
-      # test of it and a write.
-      def share_make_once!(object, name, place)
+      # Each `||=` of +object+'s field +name+, met at +place+, is a test of it and a write from the next
+      # build on: this one goes on, to find the others.
+      def share_make_once(object, name, place)
         key = field_key(object, name, place)
         @written << key << SharedMakeOnceKey.new(path: key.path, name: key.name)
-        raise Once::SharedMakeOnce, @builder
       end
+
+      private
+
+      # Is a make-once of the field +key+ on the path of every one of +calls+ that calls +routine+, or of every
+      # call of the `func` one is in? Those +seen+ are being asked already. A scene is called by no name a
+      # `func` has, and runs from a dispatch.
+      def made_at_calls?(routine, key, calls, functions, seen = [])
+        return true if seen.include?(routine)
+        return false unless functions.include?(routine) && !functions.include?(:"_scene_#{routine}")
+
+        calls.select { |call| IR::Reach.routines_named([call]).include?(routine) }.all? do |call|
+          noted = @routine_calls[call]
+          noted && (noted.made.include?(key) || (noted.routine && made_at_calls?(noted.routine, key, calls, functions, [*seen, routine])))
+        end
+      end
+
+      def made_on_path?(made) = made.marks.any? { |mark| @builder.recorded_after(mark) }
+
+      # Code Ruby runs on some passes, recorded where every pass runs it, has the field set on none of the
+      # paths after it.
+      def note_made_here(object, name, mark)
+        @setup_make_onces.fetch([object.__id__, name]).marks << mark unless @builder.asking_open?
+      end
+
+      def watch_field(object, name, place)
+        key = field_key(object, name, place)
+        @written << WatchedFieldKey.new(path: key.path, name: key.name)
+      end
+
+      public
 
       # May the place at +site+ hold nil, as far as the build has seen?
       def or_nil?(site) = (key = OrNilPlace.new(site: site)) && (@known.include?(key) || @written.include?(key))

@@ -46,6 +46,31 @@ class TestNilOperatorsCost < Minitest::Test
                     "m += n after n ||= k emits more than m += n"
   end
 
+  # A part made by `||=` where it is used is one made while building, as one made above the game loop is.
+  def test_a_part_made_by_lines_written_alike_in_two_routines_costs_what_one_made_above_costs
+    above = emitted_size do
+      k = 0
+      @field = OperatorCostFoe.new(3)
+      func(:one) { @field.move(1) }
+      func(:two) { @field.move(2) }
+      game_loop do
+        k += 1
+        k.odd? ? call(:one) : call(:two)
+      end
+    end
+    lazily = emitted_size do
+      k = 0
+      func(:one) { f = (@field ||= OperatorCostFoe.new(3)); f.move(1) }
+      func(:two) { f = (@field ||= OperatorCostFoe.new(3)); f.move(2) }
+      game_loop do
+        k += 1
+        k.odd? ? call(:one) : call(:two)
+      end
+    end
+
+    assert_equal above, lazily
+  end
+
   private
 
   def assert_costs_no_more(work, message, more = 0)
