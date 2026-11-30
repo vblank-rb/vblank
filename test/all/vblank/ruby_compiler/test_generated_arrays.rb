@@ -6,9 +6,16 @@ require "tmpdir"
 
 # A part the generated programs give an Array, which another name may hold too.
 class GeneratedArrayKeeper
-  def initialize(items) = @items = items
+  def initialize(items)
+    @items = items
+    @best = 1
+  end
 
   attr_reader :items
+  attr_accessor :best
+
+  def item(at) = @items[at]
+  def take = @items.pop
 
   def bump(at, amount) = @items[at % @items.size] += amount
   def total = @items.sum
@@ -33,7 +40,9 @@ end
 # test of the size), inside tests, loops, walks of the Array itself and of another, expressions that
 # read an item and change it, and the right sides of `&&` and `||`.
 #
-# A place Ruby would give nil at is never drawn, since the game stops there (test_arrays.rb). Seeds,
+# Items past either end, and those an empty Array has none of, are read where the program tells nil from
+# a number: kept in numbers of the game, a part's field and locals, tested, compared, chosen by `||`, and
+# the test of a loop. A nil used as a number is never drawn, since Ruby raises there. Seeds,
 # counts and kept programs are as in test_generated_programs.rb: GENERATED_SEED, GENERATED_PROGRAMS,
 # GENERATED_KEEP.
 class TestGeneratedArrays < Minitest::Test
@@ -41,7 +50,7 @@ class TestGeneratedArrays < Minitest::Test
 
   PROGRAMS_DRAWN = 12
   PASSES = 4
-  READS = %i[a b c xs q sx sq sk sf sr].freeze
+  READS = %i[a b c xs q sx sq sk sf sr sm].freeze
 
   def test_generated_array_programs_answer_as_ruby_does
     seed = Integer(ENV.fetch("GENERATED_SEED", Random.new_seed % 1_000_000))
@@ -130,7 +139,14 @@ class TestGeneratedArrays < Minitest::Test
       line("keeper = GeneratedArrayKeeper.new(#{pick(['q', 'Array.new(1, 4, capacity: 8)'])})")
       line("fs = [0.5, 1.25, -0.75]")
       line("rows = [[1, 2, 3], [4, 5, 6]]")
-      line("sx = sq = sk = sf = sr = 0")
+      line("ns = #{pick(['Array.new(4)', '[nil, 3, nil, -1]', '[2, 1, 0, 5]'])}")
+      line("@ns = ns")
+      line("nq = Array.new(capacity: 8)")
+      line("nq << #{pick(%w[nil 2])}") if rand(0..1).zero?
+      line("gaps = GeneratedArrayKeeper.new(nq)")
+      line("mb = #{pick(%w[2 nil])}")
+      line("@mb = 4")
+      line("sx = sq = sk = sf = sr = sm = 0")
     end
 
     # What every pass ends with: each number held near nought, every Array changed and read into a
@@ -150,12 +166,24 @@ class TestGeneratedArrays < Minitest::Test
       line("q.each_with_index { |x, at| sq += x * (at + 1) }")
       line("sk = keeper.items.size + keeper.total + (fixed_keeper.total * 3)")
       line("sf = (fs.sum > 1.0 ? 1 : 0) + (fs.max == 1.25 ? 2 : 0) + (fs.include?(0.5) ? 4 : 0)")
+      line("mb = mb.clamp(-500, 500) if mb")
+      line("@mb &&= @mb.clamp(-500, 500)")
+      line("keeper.best = keeper.best.clamp(-500, 500) unless keeper.best.nil?")
+      line("sm = ((sm * 3) + (mb || 11) + ((@mb || 12) * 3) + (keeper.best.nil? ? 13 : keeper.best * 5) + (q[4] || 14) + (xs[a] || 15)) % 100_003")
+      line("ns.each_with_index { |x, at| ns[at] = x.clamp(-500, 500) if x }")
+      line("ns.each { |x| sm = ((sm * 3) + (x || 21)) % 100_003 }")
+      line("nq.shift if nq.size > 5")
+      line("nq.each_with_index { |x, at| nq[at] = x&.clamp(-500, 500) }")
+      line("nq.each_with_index { |x, at| sm = ((sm * 3) + (x.nil? ? 22 : x * (at + 1))) % 100_003 }")
+      line("ns[0] = nil if a == -7")
+      line("nq << nil if a == -8")
+      line("sm = (sm + nq.size + (ns.count(nil) * 5) + (nq.index(nil) || 31) + (nq.include?(nil) ? 7 : 8)) % 100_003")
       line("rows.each { |row| row[0] += 1 }")
       line("sr = rows[0].sum + (rows[1].sum * 10)")
     end
 
     def statement(depth, loops)
-      kinds = %i[fixed fixed fixed queue queue queue part fraction row answer answer]
+      kinds = %i[fixed fixed fixed queue queue queue part fraction row answer answer maybe maybe maybe gaps gaps gaps]
       kinds += %i[if if walk walk while times] if depth < MOST_DEPTH
       kinds << :jump unless loops.empty?
       case pick(kinds)
@@ -172,6 +200,8 @@ class TestGeneratedArrays < Minitest::Test
         line("fs[2] = -0.75 if fs[2] > 3.0")
       when :row then line("rows[#{rand(0..1)}][#{place(3, loops)}] #{pick(%w[+= =])} #{small}")
       when :answer then answer(loops)
+      when :maybe then maybe(loops)
+      when :gaps then gaps(loops)
       when :if
         line("if #{condition(loops)}")
         block(depth + 1, loops)
@@ -247,6 +277,57 @@ class TestGeneratedArrays < Minitest::Test
                  "#{condition(loops)} and xs[#{place(@fixed, loops)}] = #{small}", "#{condition(loops)} && q.shift",
                  "#{name} = q[-1] + q[q.size - 1] - q.first unless q.empty?"]))
       line("#{name} = #{name}.clamp(-1000, 1000)")
+    end
+
+    # What an Array may give nil for.
+    def maybe_item(loops)
+      pick(["xs[#{number(loops)}]", "ys[#{number(loops)}]", "q[#{number(loops)}]", "@gq[#{small}]", "q[q.size]", "xs[#{@fixed}]", "xs[-#{@fixed + 1}]", "q.first", "q.last", "q.max", "q.min",
+            "q.pop", "q.shift", "@gq.shift", "keeper.item(#{number(loops)})", "keeper.take", "rows[1][#{number(loops)}]", "fixed_keeper.item(#{number(loops)})"])
+    end
+
+    # Arrays that hold nil beside numbers, given both, moved, walked and asked.
+    def gaps(loops)
+      name = pick(NAMES)
+      held = pick(%w[mb @mb keeper.best])
+      at = place(4, loops)
+      row = pick(%w[ns @ns])
+      queue = pick(%w[nq nq gaps.items])
+      test = condition(loops)
+      local = fresh("z")
+      given = pick(["nil", number(loops), held, "#{row}[#{place(4, loops)}]", "#{queue}[#{small}]", "xs[#{number(loops)}]", "q.first", "(#{test} ? nil : #{small})", "(#{held} || #{small})"])
+      line(pick(["#{row}[#{at}] = #{given}", "#{row}[#{at}] = #{given}", "#{row}[#{at}] = nil if #{test}", "#{row}[#{at}] ||= #{given}", "#{row}[#{at}] &&= #{given}", "#{name} = (#{row}[#{at}] ||= #{number(loops)}).clamp(-9, 9)",
+                 "#{name} = #{row}[#{at}] || #{small}", "#{name} = #{row}[#{number(loops)}].nil? ? 1 : 2", "#{held} = #{row}[#{at}]", "#{name} += #{row}[#{at}].clamp(-9, 9) if #{row}[#{at}]",
+                 "#{row}[0] += 1 if #{row}[0]", "#{row}[-1] -= #{small} unless ns[3].nil?", "if ns[0] then @ns[0] = nil if #{test}; #{name} = ns[0] || 7 end", "#{local} = ns[0]; ns[0] = ns[1]; ns[1] = #{local}",
+                 "ns[0] = ns[(ns[0] || 2) & 3]", "#{queue} << #{given} if #{queue}.size < 8", "#{queue} << #{given} if #{queue}.size < 8", "#{queue} << #{queue}[-1] if nq.size.between?(1, 6)", "#{queue}.push(nil).push(#{small}) if nq.size < 6",
+                 "#{queue}.compact!", "#{queue}.compact! if #{test}", "#{queue}.shift", "#{queue}.pop", "#{name} = #{queue}.pop || 4", "#{local} = #{queue}.shift; #{name} = #{local} ? #{local} : 9", "#{queue}.clear if #{test}",
+                 "#{name} = #{queue}.first || 3", "#{name} = #{queue}.last.nil? ? 5 : 6", "#{name} = gaps.take || 8", "#{name} = gaps.item(#{number(loops)}) || 2", "#{held} = #{queue}.shift", "q << #{queue}.first if #{queue}.first && q.size < 8",
+                 "#{row}.each { |#{local}| #{name} += #{local} ? #{local}.clamp(-2, 2) : 1 }", "#{queue}.each_with_index { |#{local}, n#{local}| next unless #{local}; #{name} += n#{local}; nq[n#{local}] = nil if #{test} }",
+                 "#{row}.each { |#{local}| break if #{local}.nil?; #{name} += 1 }", "#{name} = ns.include?(#{pick(['nil', small, held, number(loops)])}) ? 1 : 2", "#{name} = nq.include?(#{pick(['nil', small])}) ? 3 : 4",
+                 "#{name} = ns.count(nil)", "#{name} = nq.index(nil) || 5", "#{name} = case #{row}[#{at}] when nil then 1 when ns[0] then 2 when 1..3 then 3 else 4 end", "#{name} = ns[#{at}] == #{row}[#{place(4, loops)}] ? 1 : 2",
+                 "#{name} = ns.sum.clamp(-50, 50) unless ns.include?(nil)", "#{name} = nq.max || 2 unless nq.include?(nil)", "while (#{local} = nq.pop); #{name} += 1; end"]))
+      line("#{name} = #{name}.clamp(-1000, 1000)")
+      line("#{held} = #{held}.clamp(-500, 500) if #{held}")
+      line("ns.each_with_index { |x, at| ns[at] = x.clamp(-500, 500) if x }") unless loops.empty?
+    end
+
+    # A nil from an Array, told from a number.
+    def maybe(loops)
+      name = pick(NAMES)
+      one = maybe_item(loops)
+      held = pick(%w[mb @mb keeper.best])
+      local = fresh("y")
+      test = condition(loops)
+      line(pick(["#{name} = #{one} || #{small}", "#{name} = #{one}.nil? ? 1 : 2", "#{name} += 1 if #{one} == #{number(loops)}", "#{name} += 2 unless #{one} != #{small}", "#{held} = #{one}", "#{held} = #{one} if #{test}",
+                 "#{local} = #{one}; #{name} = #{local} ? #{local} + 1 : 5", "#{local} = #{one}; #{name} = #{local}.nil? ? 7 : #{local}", "#{local} = #{test} ? #{one} : #{small}; #{name} = #{local} || 6",
+                 "#{name} = case #{one} when nil then 1 when 0..3 then 2 else 3 end", "#{name} = case #{one} when Integer then 4 else 5 end", "#{held} ||= #{one}", "#{held} &&= #{one}",
+                 "#{name} = #{one}&.abs || 8", "#{name} = (#{one} && 3) || 4", "#{name} = #{one} || #{one} || 9", "#{name} += 1 if #{held} == #{one}", "#{name} = #{held} ? #{held} + 1 : 2", "#{held} = nil if #{test}",
+                 "#{held} = #{number(loops)}", "#{name} += #{held} if #{held} && #{held} > #{small}", "#{local} = #{held}; #{held} = #{one}; #{name} = #{local} || 3",
+                 "while (#{local} = q.shift); #{name} += #{local}.clamp(-3, 3); end", "#{local} = q.pop; while #{local}; #{name} += #{local}.clamp(-3, 3); #{local} = q.pop; end",
+                 "loop do; #{local} = q.shift; break unless #{local}; #{name} += #{local}.clamp(-3, 3); end", "until (#{local} = @gq.pop).nil?; #{name} += 1; end",
+                 "#{name} += 1 if #{one} && #{test}", "#{name} += 2 if #{test} && #{one}", "#{name} = !#{one} ? 1 : 2", "#{local}a, #{local}b = #{one}, #{held}; #{name} = (#{local}a || 1) + (#{local}b || 2)",
+                 "#{name} = [#{held} || 3, #{small}].max", "#{name} = xs.include?(#{held}) ? 1 : 2", "#{local} = #{one}; q << #{local} if #{local} && q.size < 8"]))
+      line("#{name} = #{name}.clamp(-1000, 1000)")
+      line("#{held} = #{held}.clamp(-500, 500) if #{held}")
     end
 
     def walk(depth, loops)

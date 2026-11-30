@@ -7,6 +7,7 @@ require_relative "ruby_compiler/constants"        # The rule for a constant name
 require_relative "ruby_compiler/core_effects"     # Which core methods are pure
 require_relative "ruby_compiler/kinds"            # The kinds of value a played place holds
 require_relative "ruby_compiler/nil_places"       # What a place that may hold nil is on the console
+require_relative "ruby_compiler/nil_answers"      # The reads of an Array whose nil the game can tell
 require_relative "ruby_compiler/array_settings"   # What `Array.new` takes in setup for an Array the game keeps
 require_relative "ruby_compiler/array_room"       # What an Array per-frame code changes is on the console
 require_relative "ruby_compiler/places"           # The places per-frame code writes
@@ -135,6 +136,7 @@ module VBlank
       builder.refuse_parts_with_rooms!
       builder.refuse_rooms_between_lines!
       builder.compiled_places.share_unproven_reads(builder.program)
+      builder.note_nil_answers_found
       written = builder.compiled_places.written | builder.room_fields_learnt(block.known)
       if written.subset?(block.known)
         builder.compiled_places.refuse_unplaceable!

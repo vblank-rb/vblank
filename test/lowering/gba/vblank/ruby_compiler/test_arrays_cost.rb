@@ -145,6 +145,83 @@ class TestArraysCost < Minitest::Test
     assert_operator (array.last - array.first) - (by_hand.last - by_hand.first), :<=, CHECKED_PLACE_BYTES
   end
 
+  # A read whose nil the game tells from a number (xs[k] == 3, nil past the end): a place kept and tested
+  # at both ends, the item kept, and what says it is there. By hand a game tests the place itself.
+  TOLD_READ_BYTES = 96
+
+  def test_a_read_whose_nil_the_game_tells_is_this_long
+    array = [1, 2].map do |reads|
+      emitted_size do
+        xs = Array.new(3, 1)
+        k = 0
+        m = 0
+        game_loop do
+          k += 1
+          xs[2] = k
+          m += 1 if xs[k - 1] == 3
+          m += 2 if xs[k - 2] == 3 && reads > 1
+        end
+      end
+    end
+    by_hand = [1, 2].map do |reads|
+      emitted_size do
+        xs = list :xs, capacity: 3, full_of: 1
+        k = 0
+        m = 0
+        game_loop do
+          k += 1
+          xs[2] = k
+          m += 1 if k - 1 >= 0 && k - 1 < 3 && xs[k - 1] == 3
+          m += 2 if k - 2 >= 0 && k - 2 < 3 && xs[k - 2] == 3 && reads > 1
+        end
+      end
+    end
+
+    assert_operator (array.last - array.first) - (by_hand.last - by_hand.first), :<=, TOLD_READ_BYTES
+  end
+
+  # A nil item at a known place: a byte beside the item, written beside the number, and read for a test, which
+  # takes an instruction or two more than a word of a list does.
+  NIL_ITEM_WRITE_BYTES = 40
+  NIL_ITEM_TEST_BYTES = 16
+
+  def test_an_item_that_may_be_nil_costs_a_byte_beside_it
+    array, by_hand = %i[nothing test give].then do |works|
+      [works.to_h { |work| [work, nil_items(work)] }, works.to_h { |work| [work, sentinel_items(work)] }]
+    end
+
+    assert_operator array[:test] - array[:nothing], :<=, by_hand[:test] - by_hand[:nothing] + NIL_ITEM_TEST_BYTES, "m += 1 if xs[1] emits more than by hand"
+    assert_operator array[:give] - array[:nothing], :<=, by_hand[:give] - by_hand[:nothing] + NIL_ITEM_WRITE_BYTES, "xs[1] = k emits more than its two writes"
+  end
+
+  private def nil_items(work)
+    emitted_size do
+      xs = [1, nil, 3]
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        xs[2] = nil if k == 5
+        m += 1 if work == :test && xs[1]
+        xs[1] = k if work == :give
+      end
+    end
+  end
+
+  private def sentinel_items(work)
+    emitted_size do
+      xs = list :xs, capacity: 3, full_of: 1
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        xs[2] = -1 if k == 5
+        m += 1 if work == :test && xs[1] != -1
+        xs[1] = k if work == :give
+      end
+    end
+  end
+
   # What a walk keeps each item in, a store and a load a round past a list read where it is used: a
   # gap to mend where the block reads the item before the Array can change.
   WALKED_ITEM_INSTRUCTIONS = 2

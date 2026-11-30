@@ -1,0 +1,87 @@
+# frozen_string_literal: true
+
+require "set"
+
+module VBlank
+  module RubyCompiler
+    # The reads of an Array where Ruby may give nil (an item past the end, `pop` of an empty one), and what a
+    # game does with what they give.
+    #
+    # A read whose answer is used as a number and nothing else needs no nil: Ruby raises where it is nil, so
+    # the game stops there and goes on with a number on every other path, at the cost of one check. A read
+    # whose nil the game can tell (asked `nil?`, held against something, the left of `||`, kept in a place that
+    # is, or that may be nil) gives nil as Ruby does (Kinds::OrNil), at the cost of keeping whether it is.
+    # Which it is, the walk knows only after it met the read, so a build notes where each answer goes and what
+    # is asked of it (#flow, #note_asked), and the game is built again with the reads found to give nil
+    # (Places::NilAnswerSite).
+    #
+    # What an answer goes into is a variable or a room's list, and it is followed through those whatever order
+    # the lines run in. So a place given the answer of one read and asked anything anywhere has all its
+    # reads give nil. An answer put in an Array is followed no further, unless that Array holds nil already.
+    #
+    # Held against a number (`x == 3`, `when 3`), nil is false. That is asked by many games that never read past
+    # an end, and some use the number where nothing but a number is built yet (an end of a Range). So a
+    # read that is only compared keeps its stop where its answer reaches such a use (#note_number_use).
+    #
+    # One that is missed stops the game where Ruby has nil, in plain words, and never goes on with a
+    # wrong number.
+    class NilAnswers
+      def initialize
+        @sites = {}.compare_by_identity
+        @flows = Hash.new { |hash, from| hash[from] = Set.new }
+        @asked = Set.new
+        @compared = Set.new
+        @number_uses = Set.new
+      end
+
+      # +value+ is what the read known by +site+ gives.
+      def note(value, site) = value.handle? ? @flows[site] << spot_of(value) : @sites[value] = site
+
+      # +value+ was put in +target+: a variable's handle, or the name of a list.
+      def flow(value, target)
+        from = spot_of(value)
+        @flows[from] << spot_of(target) if from
+      end
+
+      # +value+ is read from the list named +list+.
+      def note_list_read(value, list) = @sites[value] = spot_of(list)
+
+      # +value+, or the place of it, was asked what tells nil from a number.
+      def note_asked(value) = note_in(@asked, value)
+
+      # +value+ was held against another, which nil is not equal to.
+      def note_compared(value) = note_in(@compared, value)
+
+      # +value+ was used where what may be nil is not built.
+      def note_number_use(value) = note_in(@number_uses, value)
+
+      # The sites of the reads whose nil the game can tell.
+      def sites_asked
+        sites = [*@flows.keys, *@asked, *@compared].select { |spot| spot.first == :nil_answer }.to_set
+        sites.select { |site| reaches?(site, @asked) || (reaches?(site, @compared) && !reaches?(site, @number_uses)) }
+      end
+
+      private
+
+      def spot_of(value)
+        case value
+        when Symbol then [:list, value].freeze
+        when DSL::Value then @sites[value] || (value.handle? ? [:variable, value.name].freeze : nil)
+        end
+      end
+
+      def note_in(spots, value)
+        spot = spot_of(value)
+        spots << spot if spot
+      end
+
+      # Does what +from+ gives go into one of +spots+, through any number of places?
+      def reaches?(from, spots, seen = Set.new)
+        return true if spots.include?(from)
+        return false unless seen.add?(from) && @flows.key?(from)
+
+        @flows[from].any? { |target| reaches?(target, spots, seen) }
+      end
+    end
+  end
+end

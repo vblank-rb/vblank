@@ -119,7 +119,7 @@ module VBlank
 
       # The kinds of node that make less of an answer nothing uses (#unused?).
       ANSWERS_LEFT_UNUSED = [Prism::CallNode, Prism::ForNode, Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode,
-                             Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode,
+                             Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode,
                              Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode].freeze
 
       # +node+ walked for what it does, its value unused.
@@ -191,6 +191,7 @@ module VBlank
         when Prism::CallOperatorWriteNode then change_by_call(node)
         when Prism::IndexOperatorWriteNode then change_array_item(node)
         when Prism::CallOrWriteNode, Prism::CallAndWriteNode then logical_write_by_call(node)
+        when Prism::IndexOrWriteNode, Prism::IndexAndWriteNode then logical_write_item(node)
         when Prism::ReturnNode then return_from(node)
         when Prism::RangeNode then range(node)
         when Prism::ArrayNode then known_array(node)
@@ -453,6 +454,7 @@ module VBlank
         if [low, high].any? { |each_end| each_end.is_a?(Taken) && or_nil?(each_end.value) }
           refuse_not_built!(node, "A Range with an end that may be nil")
         end
+        [low, high].each { |each_end| @builder.nil_answers.note_number_use(each_end.value) if each_end.is_a?(Taken) && each_end.value.is_a?(DSL::Value) }
         return PlayedRange.new(low, high, node.exclude_end?) if [low, high].any?(Taken)
 
         Range.new(low, high, node.exclude_end?)
@@ -489,6 +491,9 @@ module VBlank
 
       def played_array_call(node, array, name, arguments)
         items = array.items.map { |item| settled(item, node) }
+        if %i[max min].include?(name) && items.any? { |item| or_nil?(item) } && items.size > 1
+          items = items.map { |item| or_stop(item, "#{place(node)}: comparison of Integer with nil failed (ArgumentError)") }
+        end
         unless %i[max min].include?(name) && arguments.empty? && items.all? { |item| Kinds.of(item) == :number }
           refuse_not_built!(node, "`#{name}` on an Array of values the game works out")
         end
@@ -548,7 +553,7 @@ module VBlank
         end
         return @builder.stop_here!(nil_operand_message(node, receiver, name)) if nil_operand?(receiver, name, arguments)
 
-        refuse_nil_test!(receiver, name, arguments)
+        note_compared(receiver, name, arguments)
         return nil_and_value(name, arguments.first) if receiver.nil? && VALUE_COMPARES.include?(name) && arguments.one? && played?(arguments.first)
         if receiver.is_a?(ArrayRoom) || receiver.instance_of?(Array)
           answer = array_call(node, receiver, name, arguments, keywords)
@@ -623,10 +628,33 @@ module VBlank
         !made?(receiver) && !(name == :new && game_class?(receiver))
       end
 
-      # Refuses `name` on +receiver+ where it tests a value that Ruby may have as nil for nil.
-      def refuse_nil_test!(receiver, name, arguments)
-        @builder.refuse_nil_test!(receiver) if name == :nil? || (VALUE_COMPARES.include?(name) && arguments.size == 1 && arguments.first.nil?)
-        @builder.refuse_nil_test!(arguments.first) if receiver.nil? && VALUE_COMPARES.include?(name)
+      # +given+ is asked what nil answers otherwise than a number (NilAnswers).
+      def note_nil_asked(given)
+        @builder.nil_answers.note_asked(given) if given.is_a?(DSL::Value)
+      end
+
+      # `name` on +receiver+ given +arguments+ is a test that nil answers otherwise than a number.
+      def note_compared(receiver, name, arguments)
+        note_nil_asked(receiver) if name == :nil?
+        return note_number_uses(receiver, name, arguments) unless VALUE_COMPARES.include?(name) && arguments.size == 1
+
+        [receiver, arguments.first].each do |side|
+          next unless side.is_a?(DSL::Value)
+
+          [receiver, arguments.first].any?(&:nil?) ? note_nil_asked(side) : @builder.nil_answers.note_compared(side)
+        end
+      end
+
+      # `name` on +receiver+ given +arguments+ is one that a value that may be nil is not built for, if nil answers
+      # it too, or it takes what is no operator's number.
+      def note_number_uses(receiver, name, arguments)
+        return if receiver.nil? || name == :! || NilCalls::NIL_BITS.include?(name)
+
+        @builder.nil_answers.note_number_use(receiver) if receiver.is_a?(DSL::Value) && nil.respond_to?(name)
+        return unless receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value)
+        return if NilCalls::COERCING.include?(name) || NilCalls::ORDERING.include?(name)
+
+        arguments.each { |given| @builder.nil_answers.note_number_use(given) if given.is_a?(DSL::Value) }
       end
 
       # Is +name+ `true == flag` or its relatives: true or false compared with a flag the game works
@@ -820,7 +848,7 @@ module VBlank
         return or_nil_call(node, given, :!, [], {}) if or_nil?(given)
         return apply(node, given, :!, [], {}) unless played?(given) || core_method?(given, :!, BasicObject)
 
-        @builder.refuse_nil_test!(given)
+        note_nil_asked(given)
         case given
         when DSL::Condition then opposite(given)
         when DSL::Value then given.boolean? ? !Kinds::Variable.new(@builder, given, :flag).read : false
