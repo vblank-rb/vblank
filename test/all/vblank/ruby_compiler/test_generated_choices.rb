@@ -215,6 +215,7 @@ class TestGeneratedChoices < Minitest::Test
       line("game_loop do")
       @indent += 2
       line("a += 1")
+      line("log = ((log * 3) + (only ? only.hp : 3) + (@held ? @held.worth : 4)) % 100_003")
       rand(3..8).times { statement(0, []) }
       churn if @tight
       settle
@@ -253,6 +254,8 @@ class TestGeneratedChoices < Minitest::Test
       line("b = #{rand(0..9)}")
       line("n = nil")
       line("log = 0")
+      line("only = nil")
+      line("@held = #{pick(['nil', 'GeneratedWall.new(1, nil, 1)'])}")
       line("func(:shuffle) { #{pick(['@p, q = q, @p', '@r = @p', 's = @r', 'keeper.flip', '@r = nil'])} }")
     end
 
@@ -312,13 +315,18 @@ class TestGeneratedChoices < Minitest::Test
 
     def statement(depth, loops)
       @line += 1
-      kinds = %i[give give give hurt hurt number number value value local keep swap one_kind]
+      kinds = %i[give give give hurt hurt number number value value local keep swap one_kind left]
       kinds += %i[mates mates] unless @tight
       kinds += %i[if if case case_object times while] if depth < 3
       kinds << :func if loops.empty? && depth.zero?
       kinds << (loops.empty? ? :pass_next : :jump)
       case pick(kinds)
       when :one_kind then one_of_kind(loops)
+      when :left
+        one = pick([*SURE, *MAYBE])
+        line(pick(["#{pick(%w[only @held])} = #{one} unless #{one}.is_a?(#{pick(CLASSES.first(3))})", "#{pick(%w[only @held])} = #{one} if #{one}.is_a?(#{pick(CLASSES.first(3))})",
+                   "#{pick(%w[only @held])} = nil if #{test}", "only&.hurt(1)", "@held&.hp += 1", "@once ||= #{pick(['GeneratedBat.new(3)', 'GeneratedWall.new(2, nil, 4)', pick(SURE)])}",
+                   "#{pick([*SURE, *MAYBE])} = @once || #{pick(SURE)}", "b = @once ? @once.hp.clamp(-50, 50) : 5", "@once&.hurt(1)"]))
       when :give then give(loops)
       when :hurt
         at = @line

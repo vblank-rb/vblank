@@ -66,6 +66,7 @@ module VBlank
         @rooms_wanted = []
         @unmade = []
         @found_choices = []
+        @first_asked = {}
         @parts = {}.compare_by_identity
         @slots = {}.compare_by_identity
         @next = 0
@@ -110,7 +111,9 @@ module VBlank
 
       # The members the place at +site+ may hold, as far as the builds before and this one have seen, by number.
       def members_at(site)
-        held_at(site).filter_map { |known| member(known) }.uniq(&:first).sort_by(&:first)
+        members = held_at(site).filter_map { |known| member(known) }.uniq(&:first).sort_by(&:first)
+        @first_asked[site] ||= members
+        members
       end
 
       # +value+ is given to the place at +site+, at +place+.
@@ -158,12 +161,11 @@ module VBlank
         @rooms_wanted.each { |site, kind| note_room_class(kind.name) unless (choice?(site) || @found.key?(site)) && @found.fetch(site, []).none?(ByValue) }
       end
 
-      # A build that settles has left out nothing: each write it would have left out, and each place it would have taken as
-      # nil, is known of from the start by then.
+      # A build that settles has left out nothing: each write it would have left out, each place it would have taken as
+      # nil, and all that each place may hold, is known of from the start by then.
       def refuse_writes_left_out!
-        return if @found_choices.all? { |site| choice?(site) } && @rooms_wanted.empty?
-
-        raise IR::InvariantError, "a build settled that left out a write of #{[*@found_choices, *@rooms_wanted].first.inspect}"
+        left_out = [*@found_choices.reject { |site| choice?(site) }, *@rooms_wanted, *@first_asked.reject { |site, members| members.size == members_at(site).size }.keys]
+        raise IR::InvariantError, "a build settled that did not know of #{left_out.first.inspect}" if left_out.any?
       end
 
       # --- tests of which member a number is ---
