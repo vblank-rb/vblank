@@ -1033,8 +1033,14 @@ class TestSNESSoundProgramCost < Minitest::Test
       assert_operator spans.reverse.find { |spent| spent < spans[-1] - 100 }, :<=, ended.call(count), "an end of #{count} lanes walked, against its terms"
     end
 
-    frame = lanes_frames(lane_wakes(effect_lanes_game(sounding, { m: [35, 600], n: [35, 600] }), frames: 130)).select { |spent| spent < 1_000 }.max
-    assert_term frame - cost::LANES_FRAME - (2 * cost::LANE_EFFECT) - cost::LANE_NOTE - cost::LANE_PLACE, cost::LANES_SHARED, "the effects' turns begun and ended"
+    # The song's lanes take their turn inside the effects' where the song outranks one, which is dearer
+    # than after them all: the lane's note in the first place and then the effect's in the second.
+    [[1, 10], [10, 1]].map { |song, effect| tune_beside_an_effect_game(song, effect) }.each_with_index do |game, under|
+      frame = lanes_frames(lane_wakes(game, frames: 120)).max
+      played = cost::LANES_FRAME + cost::LANE_NOTE + note + (3 * cost::LANE_PLACE)
+      under.zero? ? assert_operator(frame - played, :<=, cost::LANES_SHARED) : assert_term(frame - played, cost::LANES_SHARED, "the effects' turns begun and ended, the song's among them")
+      assert_sums_hold(game, 120, "a lane beside an effect")
+    end
   end
 
   # A recorded note of an effect, where the lanes are more than the places and every place is held by one
@@ -1393,6 +1399,26 @@ class TestSNESSoundProgramCost < Minitest::Test
         tick += 1
         play_song :tune
         asked.each { |name, (at, every)| sfx.play(name) if tick % every == at }
+      end
+    end
+  end
+
+  # A song of one lane at rank +song+, a note every other frame, and an effect of one recorded part at rank
+  # +effect+, three notes of which fall on the lane's.
+  def tune_beside_an_effect_game(song, effect)
+    every_other = ->(count) { Array.new(count) { |at| Score::Note.new(at: at * 2, key: at.even? ? :C4 : :E4, length: 2) } }
+    part = ->(count) { [Score::Part.new(plays: :organ, notes: every_other.call(count))] }
+    VBlank.game("BESIDE", consoles: %i[gba snes]) do
+      enable_sound
+      sfx = sound_effects :sfx, { m: Score.new(tempo: 225, priority: effect, parts: part.call(3)) }
+      instrument :organ, pcm: [40, -40] * 20, rate: 8000, note: :C4
+      songs(:tune, { run: Score.new(tempo: 225, length: 40, priority: song, parts: part.call(20)) })
+      n = 0
+      play_song :"tune.run"
+      game_loop do
+        n += 1
+        n = 0 if n == 13
+        sfx.play :m if n == 5
       end
     end
   end
