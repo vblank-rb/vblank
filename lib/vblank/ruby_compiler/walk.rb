@@ -590,6 +590,7 @@ module VBlank
           [receiver, *opened].each { |given| unused_until_asked(given) } if [true, false].include?(answer)
           return answer unless answer.equal?(Arithmetic::NONE)
         end
+        return call_scene_named(node, arguments.first) if name == :call && receiver.equal?(@builder) && arguments.one? && keywords.empty? && arguments.first.is_a?(Kinds::State)
         return verb_call(node, receiver, name, arguments, keywords) if Calls.verb?(receiver, name)
         return mirrored(node, receiver, name, arguments) if mirrorable?(receiver, name, arguments)
 
@@ -612,6 +613,20 @@ module VBlank
         answer = @builder.noting_verb_error { Calls.apply(receiver, name, arguments, keywords) }
         @places.note_call(@builder.statement_mark.last, @routine) if calls_routine
         answer
+      end
+
+      # `call mode` at +node+, +state+ being a Symbol the game keeps: the one dispatch that runs scenes, over every
+      # scene declared. The game stops where the Symbol names none, as Ruby would.
+      def call_scene_named(node, state)
+        names = @builder.scenes_declared
+        arms = names.map { |scene| [[@builder.state_number(scene, place(node))], scene] }
+        refuse_not_built!(node, "`call` of a Symbol the game works out, in a game with no scene") if names.empty?
+
+        tests = arms.map { |numbers, _| state.handle != numbers.first }
+        tests.reduce { |one, other| both_tests(one, other) }.record_branch { @builder.record_stop("#{place(node)}: `call` is given a name that is no scene of the game.") }
+        refuse_not_built!(node, "`call` of a Symbol that no place of the game keeps") unless @builder.record_scene_dispatch(state.handle, arms)
+        @builder.note_routine_call(@routine, names, live_locals?, place(node))
+        nil
       end
 
       # Is +name+ a number or a flag the game works out asked whether it is of a class?

@@ -125,6 +125,9 @@ module VBlank
       # Is +name+ a scene declared by now, that no `func` shares?
       def scene_named?(name) = declared_scene?(name)
 
+      # The names of the scenes declared by now that no `func` shares.
+      def scenes_declared = @functions.keys.filter_map { |name| name.to_s[/\A_scene_(.+)/, 1]&.to_sym }.select { |name| declared_scene?(name) }
+
       # Runs the block, the walk of code Ruby runs on some passes, recorded where every pass runs it: the
       # right side of `&&` or `||` that only answers.
       def asking_open
