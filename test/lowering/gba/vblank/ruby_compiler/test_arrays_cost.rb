@@ -206,6 +206,67 @@ class TestArraysCost < Minitest::Test
     assert_operator compared, :<=, added
   end
 
+  # A read kept in a local, compared and used: Ruby's local may be nil, so the game keeps beside it whether it is,
+  # and tests that where the number is used. Compared alone, or used alone, it costs a check.
+  COMPARED_AND_USED_BYTES = { used_where_equal: 44, used_after: 80 }.freeze
+
+  def test_a_read_compared_and_used_as_a_number
+    used_where_equal = emitted_size do
+      xs = [1, 2, 3, 4]
+      @j = 0
+      k = m = 0
+      game_loop do
+        k += 1
+        xs[0] = k
+        @j = k & 3
+        x = xs[@j]
+        m += x if x == 2
+      end
+    end
+    used_after = emitted_size do
+      xs = [1, 2, 3, 4]
+      @j = 0
+      k = m = 0
+      game_loop do
+        k += 1
+        xs[0] = k
+        @j = k & 3
+        x = xs[@j]
+        m += 1 if x == 2
+        m += x
+      end
+    end
+    # The same with the number held to a comparison nil has not, so the read keeps its stop.
+    used_where_bigger = emitted_size do
+      xs = [1, 2, 3, 4]
+      @j = 0
+      k = m = 0
+      game_loop do
+        k += 1
+        xs[0] = k
+        @j = k & 3
+        x = xs[@j]
+        m += x if x > 2
+      end
+    end
+    used_after_bigger = emitted_size do
+      xs = [1, 2, 3, 4]
+      @j = 0
+      k = m = 0
+      game_loop do
+        k += 1
+        xs[0] = k
+        @j = k & 3
+        x = xs[@j]
+        m += 1 if x > 2
+        m += x
+      end
+    end
+
+    assert_operator used_where_equal - used_where_bigger, :<=, COMPARED_AND_USED_BYTES.fetch(:used_where_equal)
+    assert_operator used_after - used_after_bigger, :<=, COMPARED_AND_USED_BYTES.fetch(:used_after)
+  end
+
   # Held against a number the game works out, it keeps whether there is an item beside it, in place of the stop.
   LAST_COMPARED_BYTES = 32
 

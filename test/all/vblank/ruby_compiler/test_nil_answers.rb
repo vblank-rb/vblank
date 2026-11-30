@@ -208,6 +208,69 @@ class TestNilAnswers < Minitest::Test
     end
   end
 
+  # The order of two reads is a number where both are there, and is told of nil only where its answer is.
+  def test_the_order_of_two_reads
+    agrees("2 <=> xs[j], xs[j] <=> ys[j], its to_i, a clamp by it", reads: %i[m], passes: 9, on: COMPILER) do
+      xs = [1, 2, 3]
+      ys = [3, 1, 2]
+      j = k = m = 0
+      game_loop do
+        k += 1
+        xs[0] = k & 3
+        ys[0] = k & 1
+        j = k % 3
+        m += 2 <=> xs[j]
+        m += xs[j] <=> ys[j]
+        m += case xs[j] <=> ys[j] when 1 then 10 when 0 then 20 else 30 end
+        m += (xs[j] <=> 2).to_i
+        y = xs[j] <=> 2
+        m += k.clamp(y, 3)
+        m += 100 if (xs[0] <=> xs[j]) == 1
+      end
+    end
+    agrees("xs[k] <=> 2, 2 <=> xs[k] and xs[k] <=> ys[k], asked of nil", reads: %i[m], passes: 9, on: COMPILER) do
+      xs = [1, 2, 3]
+      ys = [3, 1, 2, 5]
+      k = m = 0
+      game_loop do
+        k += 1
+        xs[0] = ys[0] = k & 3
+        m += (xs[k] <=> 2) || 5
+        m += (2 <=> xs[k]) ? 10 : 20
+        m += (xs[k] <=> ys[k]).nil? ? 100 : 200
+        m += (xs[k + 1] <=> ys[k + 1]) || 50
+        m = (m * 3) % 100_003
+      end
+    end
+  end
+
+  # A read only compared keeps its stop where it goes into an Array, whose items are numbers alone.
+  def test_a_compared_read_put_in_an_array_used_as_numbers
+    agrees("x == 2; q << x; (0..q.last), clamp, between?, step, through a second Array", reads: %i[m], passes: 9, on: COMPILER) do
+      xs = [1, 2, 3]
+      q = [1]
+      r = [1]
+      j = k = m = 0
+      game_loop do
+        k += 1
+        xs[0] = k & 3
+        j = k % 3
+        x = xs[j]
+        m += 1 if x == 2
+        q << x
+        (0..q.last).each { |i| m += i }
+        m += k.clamp(0, q.last)
+        m += q.first.to_i
+        m += 10 if k.between?(0, q.last)
+        0.step(q.last, 2) { |i| m += i }
+        q.each { |item| (0..item).each { |i| m += i } }
+        r << q.shift
+        m += k.clamp(0, r.last)
+        r.shift
+      end
+    end
+  end
+
   # The reads a build finds are found together, however many, one after another or one inside another.
   def test_a_game_of_many_reads_is_built_again_once
     in_a_row = built_times do

@@ -598,6 +598,7 @@ module VBlank
           answer = Arithmetic.answer(@builder, @settings, receiver, name, opened, place(node))
           # An answer known whatever the numbers are: nothing works them out.
           [receiver, *opened].each { |given| unused_until_asked(given) } if [true, false].include?(answer)
+          note_order_answer(name, [receiver, *arguments], answer)
           return answer unless answer.equal?(Arithmetic::NONE)
         end
         return call_scene_named(node, arguments.first) if name == :call && receiver.equal?(@builder) && arguments.one? && keywords.empty? && arguments.first.is_a?(Kinds::State)
@@ -633,6 +634,13 @@ module VBlank
 
         @builder.record_scene_by_name(state.handle, @routine, live_locals?, place(node))
         nil
+      end
+
+      # `<=>` of two numbers gave +answer+, which is nil where one of them is.
+      def note_order_answer(name, sides, answer)
+        return unless name == :<=> && answer.is_a?(DSL::Value)
+
+        sides.each { |side| @builder.nil_answers.flow_to_answer(side, answer) if side.is_a?(DSL::Value) }
       end
 
       # Is +name+ a number or a flag the game works out asked whether it is of a class?
@@ -682,12 +690,8 @@ module VBlank
       # `name` on +receiver+ given +arguments+ is one that a value that may be nil is not built for, if nil answers
       # it too, or it takes what is no operator's number.
       def note_number_uses(receiver, name, arguments)
-        return if receiver.nil? || ASKED_OF_NIL.include?(name) || NilCalls::NIL_BITS.include?(name)
-
-        if name == :<=>
-          [receiver, *arguments].each { |side| @builder.nil_answers.note_compared(side) if side.is_a?(DSL::Value) }
-          return
-        end
+        # An order is nil where a side is, and what is asked of it says what the side is (#note_order_answer).
+        return if receiver.nil? || name == :<=> || ASKED_OF_NIL.include?(name) || NilCalls::NIL_BITS.include?(name)
 
         @builder.nil_answers.note_number_use(receiver) if receiver.is_a?(DSL::Value) && nil.respond_to?(name)
         return unless receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value)
