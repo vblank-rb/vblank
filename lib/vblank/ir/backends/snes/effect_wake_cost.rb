@@ -208,7 +208,7 @@ module VBlank
           # takes its turn in the lanes' frame in rank order, and the walk logs what it did. The places
           # are one for each lane, the songs' and the effects', as far as the mixer goes
           # (CompactSongs::places_for).
-          LANES_SHARED = 30          # The effects' turns begun and ended, and the song's lanes called among them
+          LANES_SHARED = 38          # The effects' turns begun and ended, and the song's lanes called among them
           EVENT_SHARED = 4           # Each event of an effect's step there, looked at for a recorded part's
           LANE_EFFECT = 117          # Each effect with a recorded part, its turn taken and nothing to do
           LANE_EFFECT_STEP = 40      # ...its step found
