@@ -7,6 +7,7 @@ require_relative "ruby_compiler/constants"        # The rule for a constant name
 require_relative "ruby_compiler/core_effects"     # Which core methods are pure
 require_relative "ruby_compiler/kinds"            # The kinds of value a played place holds
 require_relative "ruby_compiler/nil_places"       # What a place that may hold nil is on the console
+require_relative "ruby_compiler/choices"          # The places that hold one of several objects
 require_relative "ruby_compiler/nil_answers"      # The reads of an Array whose nil the game can tell
 require_relative "ruby_compiler/state_names"      # The Symbols each variable of a Symbol may hold
 require_relative "ruby_compiler/array_settings"   # What `Array.new` takes in setup for an Array the game keeps
@@ -29,7 +30,8 @@ require_relative "ruby_compiler/room_search"      # What a room does when every 
 require_relative "ruby_compiler/array_calls"      # What per-frame code asks of an Array
 require_relative "ruby_compiler/nil_calls"        # What per-frame code asks of a value that may be nil
 require_relative "ruby_compiler/nil_operators"    # The operators that choose by nil and false: || && ||= &&= &.
-# Must load after branches, loops, methods, once, order, exits, making, array_calls, nil_calls and nil_operators: the walk includes them.
+require_relative "ruby_compiler/choice_calls"     # What per-frame code asks of one of several objects
+# Must load after branches, loops, methods, once, order, exits, making, array_calls, nil_calls, nil_operators and choice_calls: the walk includes them.
 require_relative "ruby_compiler/walk"             # Per-frame code compiled from its tree
 
 module VBlank
@@ -111,7 +113,8 @@ module VBlank
       # This game built again from the start, knowing more: +known+ places, +played_onces+,
       # +changing_sites+ and +room_classes+ (names of classes), each this block's where not given.
       def rebuilt_with(known: @known, played_onces: @played_onces, changing_sites: @changing_sites, room_classes: @room_classes)
-        GameBlock.made(@setup, @settings, known, played_onces, changing_sites, room_classes)
+        rooms = known.grep(Places::RoomClass).to_set(&:kind_name)
+        GameBlock.made(@setup, @settings, known.freeze, played_onces, changing_sites, (room_classes | rooms).freeze)
       end
     end
 
@@ -139,16 +142,17 @@ module VBlank
       builder.refuse_funcs_called_as_scenes!
       builder.compiled_places.share_unproven_reads(builder.program)
       builder.nil_answers_found?
+      builder.choices.decide!
       written = builder.compiled_places.written | builder.room_fields_learnt(block.known)
       if written.subset?(block.known)
         # Which reads that are only compared give nil is asked of a walk that knows all else.
-        return block.rebuilt_with(known: (block.known | builder.compiled_places.written).freeze) if builder.compared_nil_answers_found?
+        return block.rebuilt_with(known: block.known | builder.compiled_places.written) if builder.compared_nil_answers_found?
 
         builder.compiled_places.refuse_unplaceable!
         return builder.refuse_unchanged_array_reads!
       end
 
-      block.rebuilt_with(known: (block.known | written).freeze)
+      block.rebuilt_with(known: block.known | written)
     end
 
     # Builds +block+ by yielding, and gives the block to build the game with again from the start
@@ -169,27 +173,37 @@ module VBlank
       raise unless builder && (e.is_a?(Refused) || builder.verb_error?(e))
 
       builder.nil_answers_found?
+      builder.choices.decide!
       written = builder.compiled_places.written
       raise if written.subset?(block.known)
 
-      block.rebuilt_with(known: (block.known | written).freeze)
+      block.rebuilt_with(known: block.known | written)
     rescue Once::MadeAsPlayed => e
       raise IR::InvariantError, "#{e.site.inspect} was made as the game plays already" if block.played_onces.include?(e.site)
 
-      block.rebuilt_with(known: (block.known | e.builder.compiled_places.written).freeze,
+      block.rebuilt_with(known: block.known | found_by(e.builder),
                         played_onces: block.played_onces.merge(e.site => e.note).freeze)
     rescue Making::ChangedAfterMade => e
       raise IR::InvariantError, "#{e.sites.inspect} change after they are made already" if e.sites.all? { |site| block.changing_sites.include?(site) }
 
-      block.rebuilt_with(known: (block.known | e.builder.compiled_places.written).freeze,
+      block.rebuilt_with(known: block.known | found_by(e.builder),
                         changing_sites: (block.changing_sites | e.sites).freeze)
     rescue Making::NeedsRoom => e
       name = e.kind.name
       raise Refused, "An object of a class with no name, made as the game plays and kept past the pass, is not built yet." unless name
       raise IR::InvariantError, "#{name} has a room of many slots already" if block.room_classes.include?(name)
 
-      block.rebuilt_with(known: (block.known | e.builder.compiled_places.written).freeze,
-                        room_classes: (block.room_classes | [name]).freeze)
+      known = block.known | found_by(e.builder)
+      # A part of the class was kept by value in a place the build found to be a choice, where it is the part itself.
+      return block.rebuilt_with(known: known) if e.builder.choices.new_choice_of_part?(e.kind, block.known)
+
+      block.rebuilt_with(known: known, room_classes: block.room_classes | [name])
+    end
+
+    # What a build that stopped part way on +builder+ found, for the next.
+    def found_by(builder)
+      builder.choices.decide!
+      builder.compiled_places.written
     end
 
     # Puts back the fields of the parts setup made that make-once `||=` lines set while +builder+

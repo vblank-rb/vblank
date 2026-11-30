@@ -90,7 +90,16 @@ module VBlank
         return given.copy if given.copy
         return given.value unless written_since?(given)
 
-        given.copy = @builder.record_at(given.mark) { Kinds::Variable.made(@builder, :taken, given.value, place(node)).read }
+        given.copy = @builder.record_at(given.mark) { copy_read(Kinds::Variable.made(@builder, :taken, given.value, place(node)), given.value) }
+      end
+
+      # What +variable+, a copy of +value+, gives: one of several objects, where +value+ is known to be one of fewer than
+      # the variable may hold, is one of those.
+      def copy_read(variable, value)
+        choice = choice_of(value) or return variable.read
+
+        held = Kinds::Choice.new(variable.handle, choice.members, source: choice.source)
+        or_nil?(value) ? Kinds::OrNil.new(:choice, variable.handle, choice: held) : held
       end
 
       # May a statement recorded since +taken+ was taken have changed what it reads?
@@ -109,7 +118,7 @@ module VBlank
       def played_nodes(value)
         case value
         when Kinds::OrNil then value.nodes
-        when Kinds::State then [value.handle.node]
+        when Kinds::State, Kinds::Choice then [value.handle.node]
         else [value.node]
         end
       end
@@ -118,13 +127,14 @@ module VBlank
       # is what the place holds now, and the written tree may read the place itself), and +given+
       # where it is known. A place that may hold nil does not, from here, where +given+ is not nil.
       def assigned(variable, given)
-        note_written(variable) unless given.nil? || or_nil?(given)
+        note_written(variable, given) unless given.nil? || or_nil?(given)
         played?(given) ? narrowed(variable.read) : given
       end
 
-      # +variable+ was given a value that is not nil.
-      def note_written(variable)
-        note_present(variable.read) if variable.or_nil?
+      # +variable+ was given +given+, a value that is not nil.
+      def note_written(variable, given = nil)
+        held = variable.read_after(given)
+        note_present(held) if held
         variable
       end
     end

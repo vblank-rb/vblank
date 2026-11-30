@@ -57,6 +57,13 @@ module VBlank
       # A read of an Array that gives nil where Ruby does, in place of stopping the game (NilAnswers).
       NilAnswerSite = Data.define(:site)
 
+      # A place that holds one of several objects, and one it may hold (Choices).
+      ChoicePlace = Data.define(:site)
+      ChoiceMember = Data.define(:site, :member)
+
+      # The class named +kind_name+ lives in a room of many slots, since a place holds several parts of it.
+      RoomClass = Data.define(:kind_name)
+
       # The fields the objects of the class named +kind_name+ have, in the room an earlier build made
       # for them: each [name, its kind], the class of what it holds where that is an object. For a
       # place that starts nil and holds one, read before a line of this build makes any.
@@ -96,6 +103,7 @@ module VBlank
         @owned_fields = {}
         @reached = {}
         @value_starts = {}.compare_by_identity
+        @constant_parts = {}.compare_by_identity
         @array_rooms = {}.compare_by_identity
         @array_keys = known.grep(ArrayKey)
         # What the builder holds before the game's setup runs is VBlank's own.
@@ -351,8 +359,47 @@ module VBlank
 
       def note_held_kind(site, kind) = @written << HeldKind.new(site: site, kind: kind)
 
-      # Does a place that holds nil first hold objects of a class, as far as the build has seen?
-      def nil_or_object?(known) = [*known, *@written].grep(HeldKind).any? { |key| key.kind.is_a?(String) }
+      # Does a place that holds nil first, or one of several objects, hold one of a class, as far as the build has seen?
+      def nil_or_object?(known)
+        found = [*known, *@written]
+        found.grep(HeldKind).any? { |key| key.kind.is_a?(String) } || found.any?(ChoicePlace)
+      end
+
+      # Does the place at +site+ hold one of several objects, as far as the builds before found?
+      def choice?(site) = @known.include?(ChoicePlace.new(site: site))
+
+      # What it may hold (Choices::InRoom, Choices::APart), as far as they found.
+      def choice_members(site) = (@choice_members ||= @known.grep(ChoiceMember).group_by(&:site)).fetch(site, []).map(&:member)
+
+      def note_choice(site) = @written << ChoicePlace.new(site: site)
+      def note_choice_member(site, member) = @written << ChoiceMember.new(site: site, member: member)
+      def note_room_class(kind_name) = @written << RoomClass.new(kind_name: kind_name)
+
+      # What +object+, a part setup made, is known by from one build of the game to the next, and the object known by +key+:
+      # the path setup's locals reach it by, or the name of the constant that holds it.
+      def part_key(object) = path_of(object) || @constant_parts[object]
+
+      def part_at(key) = key.first == :constant ? Object.const_get(key.last) : object_at(key)
+
+      # +object+ is read from the constant +name+ of +owner+.
+      def note_constant_part(object, owner, name)
+        @constant_parts[object] ||= [:constant, owner.equal?(Object) ? name.to_s : "#{owner.name}::#{name}"].freeze
+      end
+
+      # Can no room hold +object+, a part setup made?
+      def in_no_room?(object) = !unplaceable_words(object).nil?
+
+      # Can no place keep +object+ by value (Kinds::MadeVariable): does it hold what no variable does?
+      def in_no_place_by_value?(object, within = [])
+        return false if within.any? { |each| each.equal?(object) }
+
+        Kinds::MadeVariable.fields_of(object).each_value.any? do |held|
+          next false if held.nil?
+          next in_no_place_by_value?(held, [*within, object]) if Kinds::MadeVariable.keepable?(held)
+
+          held.is_a?(DSL::Value) || Kinds.of(held).nil?
+        end
+      end
 
       # The fields of the room an earlier build made for the class named +kind_name+, or nil.
       def room_fields(kind_name) = @known.grep(RoomFields).reverse.find { |key| key.kind_name == kind_name }&.fields
@@ -413,7 +460,7 @@ module VBlank
 
       # The variable a write of +object+'s field +name+ goes into.
       def write_field(object, name, place)
-        refuse_kept_by_value!(object, place) if @value_starts.key?(object)
+        needs_no_copy!(object, place, @value_starts.fetch(object)) if @value_starts.key?(object)
         key = field_key(object, name, place)
         note_field_use(object, name, place)
         @written << key
@@ -493,7 +540,7 @@ module VBlank
           raise Refused.not_built_yet(place, "A field that holds a `var` line's number, and that the game changes,")
         end
 
-        @variables[key] ||= kept_start(Kinds::Variable.started(@builder, label, start, place, site: [key].freeze), start, place)
+        @variables[key] ||= kept_start(Kinds::Variable.started(@builder, label, start, place, site: [key].freeze), start, place, [key].freeze)
       end
 
       # +variable+, the place setup left holding +start+, noted where it keeps +start+ by value
@@ -501,23 +548,24 @@ module VBlank
       # to +start+'s own fields through another name, which Ruby would show through this place
       # too, is refused, whichever the walk meets first. So is one to an object +start+ holds that
       # the place keeps by value inside it.
-      def kept_start(variable, start, place)
+      def kept_start(variable, start, place, site)
         return variable unless variable.is_a?(Kinds::MadeVariable)
 
-        variable.fields.each { |name, field| kept_start(field, Places.field_start(start, name), place) }
+        variable.fields.each { |name, field| kept_start(field, Places.field_start(start, name), place, [*site, name].freeze) }
 
         path = path_of(start)
         written = path && [*@known, *@variables.keys].grep(FieldKey).any? { |key| key.path == path }
-        refuse_kept_by_value!(start, place) if written
-        @value_starts[start] = place
+        needs_no_copy!(start, place, site) if written
+        @value_starts[start] = site
         variable
       end
 
-      # A change to the fields of +object+, an object setup made, where a place the game changes
+      # A change to the fields of +object+, an object setup made, where the place at +site+, which the game changes,
       # keeps a copy of it, which Ruby would show through the place too: the object's class needs a
-      # room of many slots (ObjectRoom), where the place holds the object itself.
-      def refuse_kept_by_value!(object, place)
-        raise Making::NeedsRoom.new(object.class, @builder) if object.class.name && !@builder.room_class?(object.class)
+      # room of many slots (ObjectRoom), where the place holds the object itself. Where the place is found to be one
+      # that holds one of several (Choices), it holds the part itself already, so that is decided when the build ends.
+      def needs_no_copy!(object, place, site)
+        return @builder.choices.note_copied_part(site, object) if object.class.name && !@builder.room_class?(object.class)
 
         raise Refused.not_built_yet(place, "A change to the fields of #{Kinds::Variable.kind_words(object.class)} that setup made, " \
                                            "where a place the game changes keeps a copy of it,")
@@ -906,7 +954,7 @@ module VBlank
         # `var` line gave. Any other is a variable named as the local is, or `name_2` where a
         # variable has that name already (Kinds::Variable.started).
         start = binding.local_variable_get(key.name)
-        @variables[key] ||= kept_start(Kinds::Variable.started(@builder, key.name, start, place, site: [key].freeze), start, place)
+        @variables[key] ||= kept_start(Kinds::Variable.started(@builder, key.name, start, place, site: [key].freeze), start, place, [key].freeze)
       end
 
       def refuse_second_run!(key, binding, place)
