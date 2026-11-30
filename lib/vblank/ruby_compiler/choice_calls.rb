@@ -92,7 +92,7 @@ module VBlank
           member, *rest = left
           if rest.empty?
             given = in_choice_arm(choice, member, &block)
-            wanted ? answer = keep_answer(spot, answer, given, :chosen_answer) : unused_until_asked(given.is_a?(Kinds::State) ? given.handle : given)
+            wanted ? answer = keep_chosen(spot, answer, given) : unused_until_asked(given.is_a?(Kinds::State) ? given.handle : given)
             next
           end
           played_branch(spot, one_of_test(choice.among(left), [member]), [], wanted: false) do |holds|
@@ -100,7 +100,19 @@ module VBlank
           end
         end
         sides.call(choice.members)
-        wanted ? answer&.read : nil
+        wanted ? (answer.is_a?(OneAnswer) ? answer.given : answer&.read) : nil
+      end
+
+      # What each object a choice may be gives, which no place holds (the game, an Array), where it is one and the same.
+      OneAnswer = Data.define(:given)
+
+      # +answer+, what keeps the answers of the sides before, given +given+, this side's.
+      def keep_chosen(spot, answer, given)
+        return answer if answer.is_a?(OneAnswer) && answer.given.equal?(given)
+        return OneAnswer.new(given: given) if answer.nil? && !given.nil? && Kinds.of(given).nil? && !Kinds::Variable.object?(given) && !or_nil?(given) && !given.equal?(Loops::ENDS_BY_LEAVING)
+
+        Kinds::Variable.refuse_unknown_kind!(answer.given, place(spot)) if answer.is_a?(OneAnswer)
+        keep_answer(spot, answer, given, :chosen_answer)
       end
 
       # Where the call at +node+ names its method, which a chain of calls has one of each.
@@ -253,6 +265,7 @@ module VBlank
         one = arguments.one? && keywords.empty?
         return ArrayCalls::NOT_ANSWERED if class_question?(receiver, name, arguments) || (name == :with && data_with?(receiver))
 
+        return choice_test(node, arguments.first) { |object| apply(node, receiver, name, [object], {}) } if one && comparable?(receiver, name)
         if one && Walk::VALUE_COMPARES.include?(name) && !game_method?(receiver, name)
           return same_as_choice(node, receiver, name, arguments.first) if made_or_setup?(receiver)
           return choice_test(node, arguments.first) { |object| apply(node, receiver, name, [object], {}) } unless array?(receiver) || receiver.is_a?(Walk::PlayedArray)
@@ -261,6 +274,9 @@ module VBlank
 
         refuse_not_built!(node, "One of several objects (#{choice_of(arguments.find { |each| choice?(each) } || keywords.values.find { |each| choice?(each) }).words}), handed to `#{name}`,")
       end
+
+      # Is +name+ on +receiver+ one Comparable gives it, which asks its `<=>`?
+      def comparable?(receiver, name) = made_or_setup?(receiver) && method_of(receiver, name)&.owner.equal?(Comparable)
 
       # Is +name+ on +receiver+ a method the game wrote, which is handed what it is given?
       def game_method?(receiver, name)

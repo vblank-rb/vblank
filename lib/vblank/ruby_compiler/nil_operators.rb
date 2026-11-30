@@ -416,7 +416,7 @@ module VBlank
         present = present_test(receiver)
         call = -> { call_on(node, taken(taken_held(receiver))) }
         if test && [node.arguments, node.block].compact.none? { |each| acts?(each) }
-          return test_where(node, present, false, slot_tested: receiver.slots?) { |_in_branch| call.call }
+          return test_where(node, present, false, slot_tested: receiver.slots?) { |_in_branch| call.call.tap { |given| refuse_own_not!(node, given) if @negated } }
         end
 
         answer = played_branch(spot_of(node.call_operator_loc), present, [node.arguments, node.block], wanted: !unused?(node)) do |holds|

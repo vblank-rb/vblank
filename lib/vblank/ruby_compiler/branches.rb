@@ -61,10 +61,11 @@ module VBlank
           return safe_call(node, test: true) if node.safe_navigation? && node.block.nil? && !node.receiver.is_a?(Prism::SelfNode) && !Walk::REFLECTION.include?(node.name)
         end
         negated = @negated
-        @negated = false
+        @negated = nil
         given = value(node)
         @negated = negated
-        refuse_own_not!(node, given) if negated
+        # One object's own `!` is asked of it (Walk#not_of), where it is not nil for sure.
+        refuse_own_not!(node, given) if negated == :chain || (negated && or_nil?(given))
         truth(given)
       end
 
@@ -479,6 +480,7 @@ module VBlank
         refuse_changed_contents!(condition, subject, given)
         return made_when_test(condition, subject, given) if holds_made?(subject) || holds_made?(given)
         return truth(apply(condition, given, :===, [subject], {})) if object_with_own_test?(given)
+        return part_when_test(condition, subject, given) if Kinds::MadeVariable.keepable?(subject)
         return given === subject unless played?(subject) || played?(given) # rubocop:disable Style/CaseEquality -- Ruby's own test of a `when`
 
         case given
@@ -488,6 +490,16 @@ module VBlank
           range_test(condition, subject, given.low, given.high, given.exclusive)
         else truth(apply(condition, subject, :==, [given], {}))
         end
+      end
+
+      # `when given` on +part+, one setup made, +given+ being no object of the game's: a number asks the part's own `==`,
+      # and nothing else of Ruby's is equal to it.
+      def part_when_test(condition, part, given)
+        return truth(apply(condition, part, :==, [given], {})) if given.is_a?(Numeric) || (given.is_a?(DSL::Value) && !given.boolean?)
+        return false unless given.is_a?(Range) || given.is_a?(Walk::PlayedRange)
+
+        refuse_not_built!(condition, "A Range in a `when` on #{Kinds::Variable.class_words(part)}") if method_of(part, :coerce)
+        false
       end
 
       # Refuses `when given` on +subject+, collections Ruby holds, where Ruby's own test would read what

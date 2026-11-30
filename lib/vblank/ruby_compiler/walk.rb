@@ -101,7 +101,7 @@ module VBlank
         @exit = nil
         @unused_calls = {}.compare_by_identity
         @leaving_lines = 0
-        @negated = false
+        @negated = nil
         @receiver_read = nil
         @asked_open = false
         @answer_wanted = true
@@ -611,7 +611,8 @@ module VBlank
         return made unless made.equal?(NOT_MADE)
         return made_argument_call(node, receiver, name, arguments, keywords) if [*arguments, *keywords.values].any? { |given| holds_made?(given) }
 
-        if [receiver, *arguments].any? { |given| played?(given) } || Arithmetic.rounds_toward_zero?(@settings, name)
+        # A part's own operators are its class's.
+        if (!made_or_setup?(receiver) && [receiver, *arguments].any? { |given| played?(given) }) || Arithmetic.rounds_toward_zero?(@settings, name)
           opened = arguments.map { |given| given.is_a?(PlayedRange) ? settled_range(given, node) : given }
           answer = Arithmetic.answer(@builder, @settings, receiver, name, opened, place(node))
           # An answer known whatever the numbers are: nothing works them out.
@@ -905,7 +906,9 @@ module VBlank
       # `!x`: Ruby's truth turned round. A played number is a number, so true to Ruby, and its `!`
       # is false.
       def not_of(node, test: false)
-        given = chain?(node.receiver) ? negated_test(node.receiver) : (test ? test_of(node.receiver) : value(node.receiver))
+        given = if chain?(node.receiver) then negated_test(node.receiver)
+                else test ? negated_test(node.receiver, chain: false) : value(node.receiver)
+                end
         return or_nil_call(node, given, :!, [], {}) if or_nil?(given)
         return apply(node, given, :!, [], {}) if choice?(given)
         return apply(node, given, :!, [], {}) unless played?(given) || core_method?(given, :!, BasicObject)
@@ -921,10 +924,10 @@ module VBlank
       # Is +node+ `a && b` or `a || b`, in parentheses or not?
       def chain?(node) = [Prism::AndNode, Prism::OrNode].any? { |kind| written_in(node).is_a?(kind) }
 
-      # The test the chain at +node+ is, which `!` is asked of.
-      def negated_test(node)
+      # The test +node+ is, a chain or where not +chain+ any other, which `!` is asked of.
+      def negated_test(node, chain: true)
         negated = @negated
-        @negated = true
+        @negated = chain ? :chain : :one
         test_of(node)
       ensure
         @negated = negated
