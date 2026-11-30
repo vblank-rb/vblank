@@ -115,14 +115,17 @@ module VBlank
           note_given(site, held, place) if held
           note_flow(site, value.source) if value.source
         when Kinds::Choice
-          value.source ? note_flow(site, value.source) : value.members.each { |each| add(site, each.room ? InRoom.new(kind_name: each.kind.name) : a_part(each.object, place)) }
+          value.source ? note_flow(site, value.source) : value.members.each { |each| add(site, each.room ? InRoom.new(kind_name: each.kind.name) : known_part(each.object, place)) }
         when ObjectRoom then add(site, InRoom.new(kind_name: value.kind.name))
         when Kinds::Made
           note_flow(site, value.source) if value.source
+          # One of a class with no name is in no room, and so is in no choice.
+          return if value.kind.name.nil?
+
           add(site, value.in_room? ? InRoom.new(kind_name: value.kind.name) : ByValue.new(kind_name: value.kind.name))
         when nil then nil
         else
-          add(site, @builder.room_class?(value.class) ? InRoom.new(kind_name: value.class.name) : a_part(value, place))
+          add(site, @builder.room_class?(value.class) ? InRoom.new(kind_name: value.class.name) : known_part(value, place))
         end
       end
 
@@ -141,8 +144,8 @@ module VBlank
       end
 
       # The classes whose objects are in a room because a place holds several, noted for the next build. Asked once a
-      # build found nothing else: a part that one places' name was known to hold may be a place the game changes, kept by
-      # value, which no room needs.
+      # build found nothing else: what a build took as a part may be a place the game changes, which keeps its object by
+      # value and needs no room.
       def decide_rooms!
         @undecided.each { |site| needs_room(held_at(site)) unless choice?(site) || @found.key?(site) }
         @rooms_wanted.each { |site, kind| note_room_class(kind.name) unless (choice?(site) || @found.key?(site)) && @found.fetch(site, []).none?(ByValue) }
@@ -237,7 +240,7 @@ module VBlank
         @given[site] << known unless @given[site].include?(known)
       end
 
-      def a_part(object, place)
+      def known_part(object, place)
         key = @places.part_key(object)
         unless key
           raise Refused.at(place, "#{Kinds::Variable.class_words(object).sub(/\Aa/, 'A')} in a place that holds one of several objects",
@@ -270,15 +273,16 @@ module VBlank
       end
 
       def choice_needed?(site, held)
-        kinds = held.map { |known| kind_of(known) }.uniq
+        kinds = held.filter_map { |known| kind_of(known) }.uniq
         return true if kinds.size > 1
 
         @undecided.include?(site) && parts_among(held).any? { |object| @places.in_no_room?(object) }
       end
 
-      def kind_of(known) = known.is_a?(APart) ? @places.part_at(known.key).class : Object.const_get(known.kind_name)
+      # The class of +known+, or nil for a part that a build stopped part way has not made.
+      def kind_of(known) = known.is_a?(APart) ? @places.part_at(known.key)&.class : Object.const_get(known.kind_name)
 
-      def parts_among(held) = held.grep(APart).map { |known| @places.part_at(known.key) }
+      def parts_among(held) = held.grep(APart).filter_map { |known| @places.part_at(known.key) }
 
       def note_choice(site, held)
         @places.note_choice(site)
