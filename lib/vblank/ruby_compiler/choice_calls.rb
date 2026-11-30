@@ -82,8 +82,8 @@ module VBlank
 
       # What the block gives for +choice+, handed each object it may be, on a side of a branch the game takes
       # for each. The variable its answer is kept in, where it is +wanted+, is known by where +node+ names the
-      # method.
-      def choice_dispatch(node, choice, wanted:, &block)
+      # method, and by +answer_name+.
+      def choice_dispatch(node, choice, wanted:, answer_name: :chosen_answer, &block)
         return in_choice_arm(choice, choice.members.first, &block) if choice.members.one?
 
         spot = choice_spot(node)
@@ -92,7 +92,7 @@ module VBlank
           member, *rest = left
           if rest.empty?
             given = in_choice_arm(choice, member, &block)
-            wanted ? answer = keep_chosen(spot, answer, given) : unused_until_asked(given.is_a?(Kinds::State) ? given.handle : given)
+            wanted ? answer = keep_chosen(spot, answer, given, answer_name) : unused_until_asked(given.is_a?(Kinds::State) ? given.handle : given)
             next
           end
           played_branch(spot, one_of_test(choice.among(left), [member]), [], wanted: false) do |holds|
@@ -107,12 +107,12 @@ module VBlank
       OneAnswer = Data.define(:given)
 
       # +answer+, what keeps the answers of the sides before, given +given+, this side's.
-      def keep_chosen(spot, answer, given)
+      def keep_chosen(spot, answer, given, answer_name)
         return answer if answer.is_a?(OneAnswer) && answer.given.equal?(given)
         return OneAnswer.new(given: given) if answer.nil? && !given.nil? && Kinds.of(given).nil? && !Kinds::Variable.object?(given) && !or_nil?(given) && !given.equal?(Loops::ENDS_BY_LEAVING)
 
         Kinds::Variable.refuse_unknown_kind!(answer.given, place(spot)) if answer.is_a?(OneAnswer)
-        keep_answer(spot, answer, given, :chosen_answer)
+        keep_answer(spot, answer, given, answer_name)
       end
 
       # Where the call at +node+ names its method, which a chain of calls has one of each.
@@ -142,7 +142,7 @@ module VBlank
           nil # each is asked again on its own side, where it stops or is refused
         end
         @builder.undo_to(mark)
-        truth(choice_dispatch(node, choice, wanted: true) do |object|
+        truth(choice_dispatch(node, choice, wanted: true, answer_name: :chosen_test) do |object|
           given = truth(yield(object))
           given.is_a?(DSL::Condition) ? given : (given ? true : false)
         end)

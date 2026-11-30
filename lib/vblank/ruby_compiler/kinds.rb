@@ -545,8 +545,8 @@ module VBlank
       end
 
       # A local of the pass, or a test's answer, that holds one slot of a making site's room
-      # (Made#roomed?): a name for that one object. Given another object, it would be a choice
-      # between two, which is not built yet.
+      # (Made#roomed?): a name for that one object. Given another object, its class is in a room of many
+      # slots from the next build on.
       class HeldObject < Variable
         attr_reader :object
 
@@ -563,7 +563,8 @@ module VBlank
         def write(value, place)
           return self if value.equal?(@object)
           return become_or_nil!(place) if value.nil? || value.is_a?(OrNil)
-          raise Making::NeedsRoom.new(@object.kind, @builder) if value.is_a?(Made) && value.kind.equal?(@object.kind)
+          # Another object: its class needs a room, where each has a number to keep.
+          raise Making::NeedsRoom.new(@object.kind, @builder) if Variable.object?(value) && @object.kind.name
 
           raise Refused.not_built_yet(place, "A place that holds #{Variable.kind_words(@object.kind)} made as the game plays, " \
                                              "then is given #{Variable.class_words(value)} as well,")

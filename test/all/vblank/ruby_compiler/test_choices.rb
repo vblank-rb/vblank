@@ -719,6 +719,47 @@ class TestChoices < Minitest::Test
     end
   end
 
+  def test_a_make_once_of_a_part_setup_made
+    agrees("@one ||= @menu, read on another path", reads: %i[log], passes: 8, on: COMPILER) do
+      @menu = ChoiceMenu.new(self)
+      @play = ChoicePlay.new(self)
+      @one = nil
+      k = log = 0
+      game_loop do
+        k += 1
+        log += @one ? @one.steps : 7
+        @one ||= @menu if k == 3
+        @one ||= @play if k == 2
+        @menu.step(1)
+      end
+    end
+  end
+
+  # The answers of a call and of a test of it, on one line, are each kept in a place of their own.
+  def test_a_when_of_what_a_call_gives
+    agrees("when @menu, owner.now.me", reads: %i[log], passes: 9, on: COMPILER) do
+      @menu = ChoiceMenu.new(self)
+      @play = ChoicePlay.new(self)
+      @over = ChoiceOver.new(self)
+      @left = ChoiceSide.new(self, 1)
+      @right = ChoiceSide.new(self, 1)
+      owner = ChoiceOwner.new(@left, @over)
+      @one = nil
+      k = log = 0
+      game_loop do
+        k += 1
+        owner.now = k % 3 == 0 ? @over : (k.even? ? @left : @right)
+        @one = k % 4 == 0 ? @right : @play
+        @one = nil if k == 7
+        @right.x = k
+        case @one
+        when @menu, owner.pick(owner.now) then log += 1
+        else log += 10
+        end
+      end
+    end
+  end
+
   def test_a_number_given_to_one_is_refused
     refused("@scene = @menu, then 3", /another kind|holds a ChoiceMenu/, on: :compiled) do
       @menu = ChoiceMenu.new(self)
