@@ -153,10 +153,34 @@ class TestNilItems < Minitest::Test
   end
 
   # What the write gives is what was given, though the place is worked out from the item written.
+  # Both what an Array holds nothing but, and Ruby's words for which comes first.
+  def test_the_biggest_of_nothing_but_nil
+    agrees("[nil, nil].max, [nil].min", reads: %i[m], passes: 4, on: COMPILER) do
+      xs = [nil, nil]
+      ys = [nil]
+      m = 0
+      game_loop do
+        m += (xs.max || 4) + (ys.min || 5)
+        xs << nil
+        xs.pop
+        ys[0] = nil
+      end
+    end
+    stops("[k, nil].max", /comparison of Integer with nil failed/, passes: 4, on: COMPILER) do
+      xs = [1, nil]
+      m = 0
+      game_loop do
+        xs[0] += 1
+        m = xs.max
+      end
+    end
+  end
+
   def test_the_answer_of_a_write_at_a_place_worked_out_from_the_items
     agrees("m += (xs[xs[0] & 3] = k)", reads: %i[m], passes: 6, on: COMPILER) do
       xs = [0, 5, 6, 7]
       ys = [0, 5, nil, 7]
+      zs = [0, 5, nil, 7]
       k = m = 0
       game_loop do
         k += 1
@@ -164,6 +188,11 @@ class TestNilItems < Minitest::Test
         m += (xs[xs[0] & 3] += k)
         ys[0] ||= 1
         m += (ys[ys[0] & 3] = k) + (xs[0] * 10)
+        zs[zs[0] & 3] = 6 if zs[0] && k == 1
+        m += zs[2] || 50
+        zs[zs[0] & 3] = k.even? ? nil : k if zs[0]
+        zs.each { |z| m = ((m * 3) + (z || 9)) % 10_007 }
+        zs[0] ||= k & 1
         ys[k & 3] = nil if k == 3
       end
     end
@@ -187,11 +216,11 @@ class TestNilItems < Minitest::Test
         m = xs.sum
       end
     end
-    stops("xs.max", /comparison of NilClass with Integer failed \(ArgumentError\)/, passes: 4, on: COMPILER) do
-      xs = [1, nil]
+    stops("xs.max", /comparison of NilClass with a number failed \(ArgumentError\)/, passes: 4, on: COMPILER) do
+      xs = [nil, 1]
       m = 0
       game_loop do
-        xs[0] += 1
+        xs[1] += 1
         m = xs.max
       end
     end

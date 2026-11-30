@@ -180,6 +180,58 @@ class TestArraysCost < Minitest::Test
     assert_operator (array.last - array.first) - (by_hand.last - by_hand.first), :<=, TOLD_READ_BYTES
   end
 
+  # A read held against a number in the code answers as nil does where there is no item: no more than the
+  # check of a read used as a number.
+  def test_a_read_held_against_a_number_costs_no_more_than_its_check
+    compared = emitted_size do
+      xs = [1, 2, 3, 4]
+      k = m = 0
+      game_loop do
+        k += 1
+        xs[2] = k
+        m += 1 if xs[k] == 3
+      end
+    end
+    added = emitted_size do
+      xs = [1, 2, 3, 4]
+      k = m = 0
+      game_loop do
+        k += 1
+        xs[2] = k
+        x = xs[k]
+        m += 1 if x > 3
+      end
+    end
+
+    assert_operator compared, :<=, added
+  end
+
+  # Held against a number the game works out, it keeps whether there is an item beside it, in place of the stop.
+  LAST_COMPARED_BYTES = 32
+
+  def test_the_last_item_held_against_a_number_worked_out
+    compared = emitted_size do
+      q = [1]
+      k = m = 0
+      game_loop do
+        k += 1
+        q << k if q.size < 5
+        m += 1 if q.last == k
+      end
+    end
+    used = emitted_size do
+      q = [1]
+      k = m = 0
+      game_loop do
+        k += 1
+        q << k if q.size < 5
+        m += 1 if q.last > k
+      end
+    end
+
+    assert_operator compared - used, :<=, LAST_COMPARED_BYTES
+  end
+
   # A nil item at a known place: a byte beside the item, written beside the number, and read for a test, which
   # takes an instruction or two more than a word of a list does.
   NIL_ITEM_WRITE_BYTES = 40

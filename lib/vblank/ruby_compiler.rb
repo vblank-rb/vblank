@@ -8,6 +8,7 @@ require_relative "ruby_compiler/core_effects"     # Which core methods are pure
 require_relative "ruby_compiler/kinds"            # The kinds of value a played place holds
 require_relative "ruby_compiler/nil_places"       # What a place that may hold nil is on the console
 require_relative "ruby_compiler/nil_answers"      # The reads of an Array whose nil the game can tell
+require_relative "ruby_compiler/state_names"      # The Symbols each variable of a Symbol may hold
 require_relative "ruby_compiler/array_settings"   # What `Array.new` takes in setup for an Array the game keeps
 require_relative "ruby_compiler/array_room"       # What an Array per-frame code changes is on the console
 require_relative "ruby_compiler/places"           # The places per-frame code writes
@@ -135,10 +136,14 @@ module VBlank
       builder.refuse_recursive_calls!
       builder.refuse_parts_with_rooms!
       builder.refuse_rooms_between_lines!
+      builder.refuse_funcs_called_as_scenes!
       builder.compiled_places.share_unproven_reads(builder.program)
-      builder.note_nil_answers_found
+      builder.nil_answers_found?
       written = builder.compiled_places.written | builder.room_fields_learnt(block.known)
       if written.subset?(block.known)
+        # Which reads that are only compared give nil is asked of a walk that knows all else.
+        return block.rebuilt_with(known: (block.known | builder.compiled_places.written).freeze) if builder.compared_nil_answers_found?
+
         builder.compiled_places.refuse_unplaceable!
         return builder.refuse_unchanged_array_reads!
       end
@@ -163,6 +168,7 @@ module VBlank
       builder = block.is_a?(GameBlock) ? block.builder : nil
       raise unless builder && (e.is_a?(Refused) || builder.verb_error?(e))
 
+      builder.nil_answers_found?
       written = builder.compiled_places.written
       raise if written.subset?(block.known)
 

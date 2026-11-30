@@ -284,7 +284,8 @@ module VBlank
           kind = Kinds.of(start) or refuse_unknown_kind!(start, place)
           handle =
             case kind
-            when :state then state_variable(builder, name, builder.state_number(start, place), place)
+            when :state
+              state_variable(builder, name, builder.state_number(start, place), place).tap { |made| builder.state_names.note(made.name, start) }
             else builder.var(builder.reserve_free_variable_name(name), start)
             end
           new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if site && builder.or_nil?(site) }
@@ -326,6 +327,8 @@ module VBlank
 
         # +value+ goes into the place (NilAnswers). One that may hold nil tells what it is given.
         private def note_given(value)
+          return @builder.state_names.note(@handle.name, value) if @kind == :state
+
           @builder.nil_answers.flow(value, @handle)
           @builder.nil_answers.note_asked(@handle) if or_nil?
           # A `var` line's number holds no nil.
@@ -358,10 +361,9 @@ module VBlank
         private def write_or_nil(value, place)
           refuse_other_kind!(value, place) unless value.kind == @kind
           become_or_nil!(place)
-          note_given(value.handle)
-          # What says it is nil first: the number may be worked out from what the place holds now.
-          @absent&.store!(value.absent)
+          note_given(@kind == :state ? State.new(handle: value.handle) : value.handle)
           @handle.store!(value.handle)
+          @absent&.store!(value.absent)
           self
         end
 

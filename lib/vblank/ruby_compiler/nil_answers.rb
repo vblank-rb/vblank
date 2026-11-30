@@ -17,7 +17,8 @@ module VBlank
     #
     # What an answer goes into is a variable or a room's list, and it is followed through those whatever order
     # the lines run in. So a place given the answer of one read and asked anything anywhere has all its
-    # reads give nil. An answer put in an Array is followed no further, unless that Array holds nil already.
+    # reads give nil. An answer put in an Array is followed to the reads of the Array that are asked for nil,
+    # and no further where they are only compared, so no Array is made to hold nil for that.
     #
     # Held against a number (`x == 3`, `when 3`), nil is false. That is asked by many games that never read past
     # an end, and some use the number where nothing but a number is built yet (an end of a Range). So a
@@ -43,6 +44,17 @@ module VBlank
         @flows[from] << spot_of(target) if from
       end
 
+      # +value+ is put in +array+, Ruby's own, and what a read known by +site+ gives is from it.
+      def flow_into_array(value, array)
+        from = spot_of(value)
+        @flows[from] << [:array, array.__id__].freeze if from
+      end
+
+      def flow_from_array(array, site) = @flows[[:array, array.__id__].freeze] << site
+
+      # +value+ is read from +array+ at a place that has an item.
+      def note_array_read(value, array) = @sites[value] ||= [:array, array.__id__].freeze
+
       # +value+ is read from the list named +list+.
       def note_list_read(value, list) = @sites[value] = spot_of(list)
 
@@ -55,13 +67,23 @@ module VBlank
       # +value+ was used where what may be nil is not built.
       def note_number_use(value) = note_in(@number_uses, value)
 
-      # The sites of the reads whose nil the game can tell.
-      def sites_asked
-        sites = [*@flows.keys, *@asked, *@compared].select { |spot| spot.first == :nil_answer }.to_set
-        sites.select { |site| reaches?(site, @asked) || (reaches?(site, @compared) && !reaches?(site, @number_uses)) }
+      # The sites of the reads asked what tells nil from a number, as far as the walk has come.
+      def sites_told = sites.select { |site| reaches?(site, @asked) }
+
+      # The sites of the reads whose answer +value+ may be.
+      def sites_of(value)
+        spot = spot_of(value)
+        spot ? sites.select { |site| reaches?(site, [spot]) } : []
+      end
+
+      # The sites of those only compared, and used nowhere that takes no nil.
+      def sites_compared
+        sites.select { |site| reaches?(site, @compared, through_arrays: false) && !reaches?(site, @number_uses, through_arrays: false) }
       end
 
       private
+
+      def sites = [*@flows.keys, *@asked, *@compared].select { |spot| spot.first == :nil_answer }.uniq
 
       def spot_of(value)
         case value
@@ -76,11 +98,12 @@ module VBlank
       end
 
       # Does what +from+ gives go into one of +spots+, through any number of places?
-      def reaches?(from, spots, seen = Set.new)
+      def reaches?(from, spots, seen = Set.new, through_arrays: true)
         return true if spots.include?(from)
+        return false if from.first == :array && !through_arrays
         return false unless seen.add?(from) && @flows.key?(from)
 
-        @flows[from].any? { |target| reaches?(target, spots, seen) }
+        @flows[from].any? { |target| reaches?(target, spots, seen, through_arrays: through_arrays) }
       end
     end
   end

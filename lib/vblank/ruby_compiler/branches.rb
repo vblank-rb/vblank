@@ -41,6 +41,8 @@ module VBlank
           # A number is true whatever it is, so nothing works it out.
           note_nil_asked(given)
           unused_until_asked(given)
+          return undecided_test if @builder.nil_unknown_yet?(given)
+
           true
         when Kinds::State then true
         else given
@@ -373,7 +375,16 @@ module VBlank
         return "it has no number to pick by" if subject.equal?(NO_SUBJECT)
         return "it has an `else`" if node.else_clause&.statements
 
-        node.conditions.lazy.filter_map { |clause| scene_clause_fault(clause) }.first
+        node.conditions.lazy.filter_map { |clause| scene_clause_fault(clause) || scene_kind_fault(clause, subject) }.first
+      end
+
+      # Why a `when` of +clause+ is never what +subject+ holds, the one a Symbol and the other a whole number, or nil.
+      def scene_kind_fault(clause, subject)
+        kind = Kinds.of(subject.is_a?(Order::Taken) ? subject.value : subject)
+        other = { number: Symbol, state: Integer }[kind] or return nil
+        each = clause.conditions.find { |condition| value(condition).is_a?(other) } or return nil
+
+        "`when #{each.slice}` is not #{kind == :state ? 'a Symbol, and it picks by one' : 'a whole number, and it picks by one'}"
       end
 
       def scene_clause_fault(clause)
@@ -435,8 +446,7 @@ module VBlank
         subject = settled(subject, condition)
         note_when(subject, given)
         refuse_not_built!(condition, "A lambda in a `when`") if [Proc, Method].any? { |kind| given.is_a?(kind) }
-        return or_nil_when_test(condition, subject, given) if or_nil?(subject)
-        return truth(compared_with_or_nil(condition, subject, :==, given)) if or_nil?(given)
+        return or_nil_when_test(condition, subject, given) if or_nil?(subject) || or_nil?(given)
 
         given_matches(condition, subject, given)
       end

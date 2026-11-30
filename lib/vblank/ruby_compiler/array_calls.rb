@@ -161,8 +161,14 @@ module VBlank
         return item if room.or_nil?
 
         sure = room.known_size && (given.is_a?(Integer) || at.equal?(given))
-        @builder.nil_answers.note(item, site) unless sure
+        note_array_answer(room, item, site) unless sure
         item
+      end
+
+      # +answer+ is what the read of +room+'s Array known by +site+ gives.
+      def note_array_answer(room, answer, site)
+        @builder.nil_answers.note(answer, site)
+        @builder.nil_answers.flow_from_array(room.array, site)
       end
 
       # What the read of an Array at +node+ by +name+ is known by from one build of the game to the next.
@@ -181,34 +187,44 @@ module VBlank
       # The item of +room+'s Array at +given+, or nil where there is none.
       def read_or_nil(node, room, given)
         refuse_place_kind!(node, given)
+        return item_at_known_place(node, room, given) if given.is_a?(Integer)
         at = @builder.hidden_variable(:copy)
         at.store!(given)
-        unless given.is_a?(Integer) || @builder.place_below(given)
+        below = @builder.place_below(given)
+        unless below
           (at < 0).open_branch # rubocop:disable Style/NumericPredicate -- the game's test
           at.increase!(room.size)
           @builder.close_branch
         end
-        at.increase!(room.size) if given.is_a?(Integer) && given.negative?
-        inside = at < room.size
-        inside = (at >= 0) & inside unless (given.is_a?(Integer) && !given.negative?) || (given.is_a?(DSL::Value) && @builder.place_below(given)) # rubocop:disable Style/NumericPredicate -- the game's test
-        item_where(room, inside) { |value, absent| take_item(room, at, value, absent) }
+        inside = below ? at < room.size : (at >= 0) & (at < room.size) # rubocop:disable Style/NumericPredicate -- the game's test
+        item_where(node, room, inside) { |value, absent| store_item(room, at, value, absent) }
+      end
+
+      # The item at +given+, a known place in an Array whose size the game changes.
+      def item_at_known_place(node, room, given)
+        inside = room.size >= (given.negative? ? -given : given + 1)
+        item_where(node, room, inside) { |value, absent| store_item(room, given.negative? ? room.size + given : given, value, absent) }
       end
 
       # The item of +room+'s Array at +at+ put in +value+, and whether it is nil in +absent+.
-      def take_item(room, at, value, absent)
+      def store_item(room, at, value, absent)
         value.store!(room.read_number(at))
-        absent.store!(room.or_nil? ? room.absent_at(at) : 0)
+        absent&.store!(room.or_nil? ? room.absent_at(at) : 0)
       end
 
       # An item of +room+'s Array where +test+ holds, put by the block in the variables it is handed, and nil
-      # where it does not.
-      def item_where(room, test)
+      # where it does not: the call at +node+ gives it. One held against a known number and nothing else needs no
+      # nil: a number that is not that one answers as nil does.
+      def item_where(node, room, test)
         value = @builder.hidden_variable(:taken, like: room.kind == :fraction ? 0.0 : nil)
-        absent = @builder.hidden_variable(:copy)
-        absent.store!(1)
+        other = room.kind == :number && !room.or_nil? ? @held_against&.fetch(node, nil) : nil
+        absent = other ? nil : @builder.hidden_variable(:copy)
+        other ? value.store!(other.zero? ? 1 : 0) : absent.store!(1)
         test.open_branch
         yield value, absent
         @builder.close_branch
+        return value if other
+
         Kinds::OrNil.new(room.kind, value, absent: absent)
       end
 
@@ -287,25 +303,27 @@ module VBlank
         return room.extreme(name) if room.known_size
 
         site = nil_answer_site(node, name)
-        return extreme_or_nil(room, name, !array_empty(room)) if @builder.nil_answer_site?(site)
+        return extreme_or_nil(node, room, name, !array_empty(room)) if @builder.nil_answer_site?(site)
 
         stop_where(array_empty(room)) { no_item_message(node, room, name) }
-        room.extreme(name).tap { |answer| @builder.nil_answers.note(answer, site) }
+        room.extreme(name).tap { |answer| note_array_answer(room, answer, site) }
       end
 
-      def extreme_or_nil(room, name, test)
-        item_where(room, test) do |value, absent|
+      def extreme_or_nil(node, room, name, test)
+        item_where(node, room, test) do |value, absent|
           value.store!(room.extreme(name))
-          absent.store!(0)
+          absent&.store!(0)
         end
       end
 
       # The same of an Array that may hold nil: Ruby holds no number against nil, so the game stops where it
-      # has both. A nil alone is the answer, there being nothing to hold it against.
+      # has both, in the words for the one that comes first. nil is the answer of nothing but nil.
       def extreme_beside_nil(node, room, name)
-        beside = both_tests(room.any_nil?, room.size > 1)
-        beside && stop_where(beside) { "#{place(node)}: comparison of NilClass with Integer failed (ArgumentError)" }
-        extreme_or_nil(room, name, both_tests(!room.any_nil?, room.size > 0)) # rubocop:disable Style/NumericPredicate -- the game's test
+        (room.any_nil? & room.any_number?).record_branch do
+          stop_where(room.nil_at(0)) { "#{place(node)}: comparison of NilClass with a number failed (ArgumentError)" }
+          @builder.record_stop("#{place(node)}: comparison of #{room.kind == :fraction ? 'Float' : 'Integer'} with nil failed (ArgumentError)", checked: true)
+        end
+        extreme_or_nil(node, room, name, both_tests(!room.any_nil?, room.size > 0)) # rubocop:disable Style/NumericPredicate -- the game's test
       end
 
       # The items of +room+'s Array added up. Ruby adds no nil.
@@ -347,6 +365,7 @@ module VBlank
       # Is +value+ an item of +room+'s Array, each item asked `==` as Ruby asks it?
       def array_includes(node, room, name, value)
         kind = Kinds.of(value)
+        @builder.nil_answers.note_compared(value) if value.is_a?(DSL::Value)
         if or_nil?(value)
           return false if room.empty_for_good?
 
@@ -418,6 +437,7 @@ module VBlank
         room.note_or_nil! if value.nil? || or_nil?(value)
         # An Array that holds nil tells it from a number.
         note_nil_asked(value) if room.or_nil?
+        @builder.nil_answers.flow_into_array(value, room.array) if value.is_a?(DSL::Value)
         return if value.nil?
 
         return if room.kind_proven?
@@ -453,8 +473,8 @@ module VBlank
 
         site = nil_answer_site(node, name)
         if @builder.nil_answer_site?(site) || room.or_nil?
-          return item_where(room, !array_empty(room)) do |value, absent|
-            take_item(room, from == :back ? room.size - 1 : 0, value, absent)
+          return item_where(node, room, !array_empty(room)) do |value, absent|
+            store_item(room, from == :back ? room.size - 1 : 0, value, absent)
             room.drop(from)
           end
         end
@@ -463,7 +483,7 @@ module VBlank
         kept = @builder.hidden_variable(:taken, like: item)
         kept.store!(item)
         room.drop(from)
-        @builder.nil_answers.note(kept, site)
+        note_array_answer(room, kept, site)
         kept
       end
 
@@ -474,7 +494,7 @@ module VBlank
 
         accept_item(node, room, value)
         at = array_place(node, room, given) { no_place_message(node, room) } || refuse_write_past_end!(node)
-        at = stepped_place(at) if room.or_nil? || worked_out_from_items?(room, at)
+        at = stepped_place(at) if worked_out_from_items?(room, at) && !unused?(node)
         room.write(at, value)
         answer_of_write(room, at, value)
       end

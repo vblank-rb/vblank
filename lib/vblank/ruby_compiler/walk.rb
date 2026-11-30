@@ -519,9 +519,18 @@ module VBlank
         refuse_not_built!(node, "A block given to `#{node.name}`") if node.block
 
         return not_of(node) if node.name == :! && node.receiver
+        note_held_against(node)
         receiver = node.receiver ? taken(receiver_value(node, node.name)) : @self
         arguments, keywords = arguments(node)
         apply(node, settled(receiver, node), node.name, arguments, keywords)
+      end
+
+      # The receiver of the call at +node+ is held against a whole number written out, and goes nowhere else
+      # (ArrayCalls#item_where).
+      def note_held_against(node)
+        return unless %i[== !=].include?(node.name) && node.arguments&.arguments&.one? && node.arguments.arguments.first.is_a?(Prism::IntegerNode)
+
+        (@held_against ||= {}.compare_by_identity)[written_in(node.receiver)] = node.arguments.arguments.first.value
       end
 
       # The receiver of the call of +name+ at +node+. Where nil has no such method, it is read for nothing that
@@ -554,6 +563,7 @@ module VBlank
         return @builder.stop_here!(nil_operand_message(node, receiver, name)) if nil_operand?(receiver, name, arguments)
 
         note_compared(receiver, name, arguments)
+        return undecided_test if asked_for_nil?(receiver, name, arguments)
         return nil_and_value(name, arguments.first) if receiver.nil? && VALUE_COMPARES.include?(name) && arguments.one? && played?(arguments.first)
         if receiver.is_a?(ArrayRoom) || receiver.instance_of?(Array)
           answer = array_call(node, receiver, name, arguments, keywords)
@@ -615,17 +625,13 @@ module VBlank
         answer
       end
 
-      # `call mode` at +node+, +state+ being a Symbol the game keeps: the one dispatch that runs scenes, over every
-      # scene declared. The game stops where the Symbol names none, as Ruby would.
+      # `call mode` at +node+, +state+ being a Symbol the game keeps: the dispatch that runs scenes, over every
+      # scene the game declares. The game stops where the Symbol names none, as Ruby would.
       def call_scene_named(node, state)
-        names = @builder.scenes_declared
-        arms = names.map { |scene| [[@builder.state_number(scene, place(node))], scene] }
-        refuse_not_built!(node, "`call` of a Symbol the game works out, in a game with no scene") if names.empty?
+        refuse_not_built!(node, "`call` of a Symbol that no place of the game keeps") unless state.handle.handle?
+        refuse_not_built!(node, "The answer of `call` of a Symbol the game works out") unless unused?(node)
 
-        tests = arms.map { |numbers, _| state.handle != numbers.first }
-        tests.reduce { |one, other| both_tests(one, other) }.record_branch { @builder.record_stop("#{place(node)}: `call` is given a name that is no scene of the game.") }
-        refuse_not_built!(node, "`call` of a Symbol that no place of the game keeps") unless @builder.record_scene_dispatch(state.handle, arms)
-        @builder.note_routine_call(@routine, names, live_locals?, place(node))
+        @builder.record_scene_by_name(state.handle, @routine, live_locals?, place(node))
         nil
       end
 
@@ -648,6 +654,16 @@ module VBlank
         @builder.nil_answers.note_asked(given) if given.is_a?(DSL::Value)
       end
 
+      # Is +name+ asked whether a number is nil, where the next build knows the number may be?
+      def asked_for_nil?(receiver, name, arguments)
+        sides = VALUE_COMPARES.include?(name) && arguments.one? ? [receiver, arguments.first] : []
+        given = name == :nil? ? receiver : (sides.find { |side| side.is_a?(DSL::Value) } if sides.any?(&:nil?))
+        given.is_a?(DSL::Value) && @builder.nil_unknown_yet?(given)
+      end
+
+      # A test of which this build walks both sides: the build after knows which the game takes.
+      def undecided_test = DSL::Condition.new(@builder, IR::Build.int(1))
+
       # `name` on +receiver+ given +arguments+ is a test that nil answers otherwise than a number.
       def note_compared(receiver, name, arguments)
         note_nil_asked(receiver) if name == :nil?
@@ -660,10 +676,18 @@ module VBlank
         end
       end
 
+      # What a value that may be nil is asked as it is (NilCalls#or_nil_call).
+      ASKED_OF_NIL = %i[! nil? is_a? kind_of?].freeze
+
       # `name` on +receiver+ given +arguments+ is one that a value that may be nil is not built for, if nil answers
       # it too, or it takes what is no operator's number.
       def note_number_uses(receiver, name, arguments)
-        return if receiver.nil? || name == :! || NilCalls::NIL_BITS.include?(name)
+        return if receiver.nil? || ASKED_OF_NIL.include?(name) || NilCalls::NIL_BITS.include?(name)
+
+        if name == :<=>
+          [receiver, *arguments].each { |side| @builder.nil_answers.note_compared(side) if side.is_a?(DSL::Value) }
+          return
+        end
 
         @builder.nil_answers.note_number_use(receiver) if receiver.is_a?(DSL::Value) && nil.respond_to?(name)
         return unless receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value)

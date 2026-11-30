@@ -239,11 +239,12 @@ module VBlank
       #
       # Where the read is the +receiver+ of a call of a method nil has not got (`@field.step`), Ruby stops the
       # game there if it is nil, so in every game that goes on it is the part. A place that may hold nil stops
-      # it too, and it is one where it can be. Where it cannot (#placeable?), the part is the part
-      # made while building, and no game that Ruby plays can tell.
+      # it too, and it is one where it can be and holds no nil. Where it cannot (#placeable?), or a field of
+      # the part holds nil, the part is the part made while building, and no game that Ruby plays can
+      # tell: a room for it would cost its slots and the search of them, and nothing needs one.
       def note_unmade_read(object, name, place, routine: nil, receiver: false)
         return unless unmade_here?(object, name)
-        return if receiver && !placeable?(object, name)
+        return if receiver && !placeable?(object, name, with_nil: false)
         return share_make_once(object, name, place, UNMADE_READ) unless routine
 
         @routine_reads << RoutineRead.new(object: object, name: name, place: place, routine: routine)
@@ -754,27 +755,26 @@ module VBlank
       end
 
       # Can a place of the game's that may hold nil hold what the make-once of +object+'s field +name+ made?
-      def placeable?(object, name)
-        !path_of(object).nil? && unplaceable_words(@setup_make_onces.fetch([object.__id__, name]).made).nil?
+      # One with a nil in a field is not, unless +with_nil+.
+      def placeable?(object, name, with_nil: true)
+        !path_of(object).nil? && unplaceable_words(@setup_make_onces.fetch([object.__id__, name]).made, with_nil: with_nil).nil?
       end
 
       # Why no room can hold +value+, in words that follow "because", or nil where one can. No room holds an
       # object with a field that a collection or one of VBlank's own is in. Those in +within+ are
-      # being asked already.
-      def unplaceable_words(value, within = [])
+      # being asked already. A field that holds nil is one a room has, where +with_nil+.
+      def unplaceable_words(value, within = [], with_nil: true)
         return nil if Kinds.of(value) || within.any? { |each| each.equal?(value) }
         return "it is not a number, a name or a part" unless Kinds::MadeVariable.keepable?(value)
         return "its class has no name" if value.class.name.nil?
 
         Kinds::MadeVariable.fields_of(value).each do |field, held|
-          next if held.nil?
+          next if held.nil? && with_nil
 
-          return "its `#{field}` holds #{held_words(held)}" if unplaceable_words(held, [*within, value])
+          return "its `#{field}` holds #{Kinds::Variable.class_words(held)}" if unplaceable_words(held, [*within, value], with_nil: with_nil)
         end
         nil
       end
-
-      def held_words(value) = Kinds::Variable.class_words(value)
 
       def unplaceable_message(object, name, place, reason)
         made = @setup_make_onces.fetch([object.__id__, name])

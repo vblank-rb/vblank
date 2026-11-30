@@ -279,6 +279,7 @@ module VBlank
             end
             break unless stops_when ? !test : test
 
+            make_played_where_nil_ends_it!
             refuse_endless_build_loop!(node, rounds += 1)
             break if round_of_statements(round, node.statements) == :break
           end
@@ -337,6 +338,7 @@ module VBlank
         known_loop(played) do |round|
           rounds = 0
           loop do
+            make_played_where_nil_ends_it!
             refuse_endless_build_loop!(node, rounds += 1)
             break if round.call { in_scope(block_locals(block, [])) { block.body && statement(block.body) } } == :break
           end
@@ -358,10 +360,15 @@ module VBlank
         played_loop_answer(node, answer)
       end
 
-      # Refuses a loop gone round +rounds+ times while building, that no Ruby would leave. One whose test may
-      # be nil, which this build took as a number, is gone round in the next build knowing it.
+      # The known loop being gone round is the game's in this build where the build found a read of an Array
+      # to give nil that it took as a number: that nil may be what ends the loop. The next build knows it, so
+      # this one only goes on to find the others.
+      def make_played_where_nil_ends_it!
+        raise PlayedJump, @loops.last if @builder.nil_answers_found?
+      end
+
+      # Refuses a loop gone round +rounds+ times while building, that no Ruby would leave.
       def refuse_endless_build_loop!(node, rounds)
-        refuse_not_built!(node, "A loop that ends where its test is nil") if rounds > MOST_ROUNDS_WRITTEN_OUT && @builder.note_nil_answers_found
         return unless rounds > MOST_BUILD_ROUNDS
 
         raise Refused.at(place(node), "A loop that never stops", why: "This loop went round a million times while the game was built.",

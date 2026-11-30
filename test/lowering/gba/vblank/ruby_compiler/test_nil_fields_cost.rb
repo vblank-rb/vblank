@@ -13,6 +13,18 @@ class CostLink
   attr_accessor :n, :after, :hp
 end
 
+# A part that counts, and holds nothing beside.
+class CostHolder
+  def initialize(x)
+    @x = x
+    @target = nil
+  end
+
+  attr_reader :x
+
+  def move(by) = @x += by
+end
+
 # What nil in a field of an object costs on the Advance, in the bytes of ARM the GBA lowering emits for a
 # line, against lists of numbers kept by hand with a number of the game's own for "none". A straight run of
 # instructions, so its size is its cost (.claude/testing/costs.md).
@@ -52,7 +64,48 @@ class TestNilFieldsCost < Minitest::Test
     assert_operator link(:clear) - link(:nothing), :<=, by_hand(:clear) - by_hand(:nothing) + FIELD_LET_GO, "@at.after = nil emits more than its let-go past the write"
   end
 
+  # The call of the func that makes it, and its return.
+  MAKING_FUNC_BYTES = 32
+
+  # A part made once and only called on in another func is one part, in no room, though a field of it holds nil.
+  def test_a_part_made_once_that_holds_nil_costs_what_one_made_above_the_loop_does
+    assert_operator made_once, :<=, made_above + MAKING_FUNC_BYTES, "a make-once part with a nil field emits more than its func past one made above the loop"
+  end
+
   private
+
+  def made_once
+    emitted_size do
+      k = 0
+      m = 0
+      func(:init) { @foe ||= CostHolder.new(3) }
+      func(:play) do
+        @foe.move(k)
+        m += @foe.x
+      end
+      game_loop do
+        k += 1
+        call :init
+        call :play
+      end
+    end
+  end
+
+  def made_above
+    emitted_size do
+      k = 0
+      m = 0
+      @foe = CostHolder.new(3)
+      func(:play) do
+        @foe.move(k)
+        m += @foe.x
+      end
+      game_loop do
+        k += 1
+        call :play
+      end
+    end
+  end
 
   def link(work)
     emitted_size do
