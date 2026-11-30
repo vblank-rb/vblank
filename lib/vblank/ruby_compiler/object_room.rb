@@ -469,7 +469,14 @@ module VBlank
       def note_choice(name, value, place)
         @builder.choices.note_given(field_site(name), held_room(name), place) if room_named?(@held_kinds.fetch(name).name)
         @builder.choices.note_given(field_site(name), value, place)
+        note_left_out(name)
         nil
+      end
+
+      # A write of the field +name+ was left out of this build.
+      def note_left_out(name)
+        @builder.choices.note_undecided(field_site(name))
+        @builder.choices.note_choice_found(field_site(name))
       end
 
       # +value+, of kind +field+ or nil, put in +list+ at +slot+. A number that is nil leaves the list as it is.
@@ -566,7 +573,7 @@ module VBlank
         end
         unless value.nil? || @field_kinds.fetch(name)
           kind = kind_given(name, value, place)
-          @builder.note_held_kind(field_site(name), kind) unless kind == :choice
+          kind == :choice ? @builder.choices.note_choice_found(field_site(name)) : @builder.note_held_kind(field_site(name), kind)
           # What was made before held nil in it.
           @builder.note_or_nil(field_site(name))
           set_kind(name, kind, place)

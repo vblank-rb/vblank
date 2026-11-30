@@ -442,6 +442,101 @@ class TestChoicesInRooms < Minitest::Test
     assert_operator built, :<=, 4
   end
 
+  # A place given only what a test leaves of another: a place of one class, which a build before took as nil, or as the class
+  # it was given first.
+  def test_a_place_given_what_a_test_leaves
+    agrees("@one = @any unless @any.is_a?(ChosenWall)", reads: %i[log], passes: 60, on: COMPILER, rooms: { ChosenBat => 8, ChosenWall => 8, ChosenHook => 8 }) do
+      @any = nil
+      @one = nil
+      @two = ChosenBat.new(50)
+      @hook = ChosenHook.new(1, nil)
+      keeper = ChosenKeeper.new
+      k = log = 0
+      game_loop do
+        k += 1
+        log += (@one ? @one.hp : 3) + (@two ? @two.hp : 4) + (@hook.after ? @hook.after.hp : 5) + (keeper.now ? keeper.now.hp : 6)
+        @two = ChosenBat.new(k) if k == 7
+        @any = k.even? ? ChosenBat.new(k) : ChosenWall.new(k, 1)
+        @any = nil if k % 5 == 0
+        @one = @any unless @any.is_a?(ChosenWall)
+        @two = @any unless @any.is_a?(ChosenWall)
+        @hook.after = @any unless @any.is_a?(ChosenBat)
+        keeper.now = @any unless @any.is_a?(ChosenBat)
+        last = nil
+        3.times do
+          log += last ? last.hp : 7
+          next if @any.is_a?(ChosenBat)
+
+          last = @any
+        end
+        log %= 100_003
+      end
+    end
+  end
+
+  def test_a_part_made_once_below_the_first_read_of_its_place
+    agrees("@one.hp, then @bat ||= ..., then @one = @bat", reads: %i[log], passes: 30, on: COMPILER, rooms: SMALL) do
+      @one = ChosenWall.new(1, 2)
+      @wall = ChosenWall.new(4, 2)
+      @kept = @one
+      k = log = 0
+      game_loop do
+        k += 1
+        log += @one.hp + @one.worth
+        @one = @wall if k % 3 == 0
+        @bat ||= ChosenBat.new(3)
+        (k.clamp(0, 2)).times { @one = @bat || @wall }
+        @kept = @one if k.even?
+        log = ((log * 2) + @kept.hp) % 100_003
+      end
+    end
+    refused("@one.hp above @hero ||= ChosenHero.new(self)", /makes a ChosenHero, and a place that holds one of several objects can hold it before/, on: :compiled) do
+      @one = ChosenHero.new(self)
+      k = m = 0
+      game_loop do
+        k += 1
+        m += @one.hp
+        @hero ||= ChosenHero.new(self)
+        @one = @hero if k == 4
+      end
+    end
+  end
+
+  def test_what_each_side_of_a_test_leaves_is_either_after_it
+    agrees("if ... @foe = a bat else @foe = a wall end; @foe.worth", reads: %i[log], passes: 30, on: COMPILER, rooms: SMALL) do
+      @foe = nil
+      @other = nil
+      k = log = 0
+      game_loop do
+        k += 1
+        if k.even?
+          @foe = ChosenBat.new(k)
+          log += @foe.worth
+        else
+          @foe = ChosenWall.new(k, 3)
+          log += @foe.worth
+        end
+        log += @foe.worth
+        if @other.is_a?(ChosenBat)
+          log += 1
+        else
+          log += @other.nil? ? 2 : 4
+        end
+        unless @other.is_a?(ChosenWall)
+          log += @other ? @other.worth : 8
+        end
+        @other = k % 3 == 0 ? nil : @foe
+        if @other
+          @other.hurt(1)
+        else
+          @other = ChosenBat.new(1)
+        end
+        log += @other.worth
+        log %= 100_003
+      end
+    end
+  end
+
   def test_a_method_only_one_class_has
     stops("@foe.bat_only on a ChosenWall", /undefined method 'bat_only' for an instance of ChosenWall \(NoMethodError\)/, passes: 6, on: COMPILER) do
       @foe = ChosenBat.new(1)

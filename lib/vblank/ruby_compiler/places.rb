@@ -325,6 +325,18 @@ module VBlank
         @written << key << SharedMakeOnceKey.new(path: key.path, name: key.name)
       end
 
+      # +made+, a part that a line makes once while building, may be in a place that holds one of several objects where the
+      # line has not been walked yet: on the passes after it ran, the place holds it there. The field its make-once sets
+      # holds nil until then, from the next build on, and the part is one the game makes.
+      def note_held_before_made(made)
+        (object, name), record = @setup_make_onces.filter_map { |(_, field), each| [[each.object, field], each] if each.made.equal?(made) && !each.known_part }.first
+        return share_make_once(object, name, record.place) if record && placeable?(object, name)
+
+        line = record ? "The line `#{record.source}`" : "A `once`"
+        @unplaceable << "#{record ? "#{record.place}: " : ''}#{line} makes #{Kinds::Variable.class_words(made)}, and a place that holds one of several " \
+                        "objects can hold it before the line in a pass. The build does not have the object there. To fix this, make the part above the game loop."
+      end
+
       # Why a field a make-once set while building must be one that may hold nil: a line that reads it, or a
       # second one that sets it.
       UNMADE_READ = :unmade_read

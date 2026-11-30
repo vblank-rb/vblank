@@ -353,6 +353,14 @@ module VBlank
           @builder.nil_answers.note_number_use(@handle) if @site.nil?
         end
 
+        # A write was left out of this build, of an object of another class: the place is a choice, or its class's
+        # objects are in a room, from the next build on.
+        private def note_left_out
+          @builder.choices.note_undecided(@site)
+          @builder.choices.note_choice_found(@site)
+          self
+        end
+
         private def store(value, place)
           case value
           when DSL::Condition
@@ -520,7 +528,7 @@ module VBlank
         private def note_choice(value, place)
           @builder.choices.note_given(@site, @room, place)
           @builder.choices.note_given(@site, value, place)
-          self
+          note_left_out
         end
 
         # The number written for +value+. Read more than once where the place is counted: a number
@@ -828,7 +836,7 @@ module VBlank
 
           @builder.choices.note_given(@site, @start || Made.new(@made_kind, {}), place)
           @builder.choices.note_given(@site, value, place)
-          self
+          note_left_out
         end
 
         # +sites+, those of an object written into the place now. A write where the place was

@@ -148,6 +148,7 @@ module VBlank
         return block.rebuilt_with(known: block.known | builder.compiled_places.written) if builder.compared_nil_answers_found?
 
         builder.compiled_places.refuse_unplaceable!
+        builder.choices.refuse_writes_left_out!
         return builder.refuse_unchanged_array_reads!
       end
 
