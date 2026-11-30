@@ -9,16 +9,18 @@ require "tmpdir"
 # heard as it was given: the near side at the note's loudness, the far side less by how far off the
 # middle it sits (Audio::Pan), as a console game's own tunes set their recorded voices.
 #
-# The music's notes reach the chip three ways, each written apart in Runtime::Recordings: told a
-# register at a time, queued behind the frame's other writes, and in a game with sound effects told
-# whole to the sound unit's own program. A game of each is played here.
+# Such a song plays from the program on the sound unit (SNES::Runtime::SoundProgram), and in a game that
+# program does not cover from the console's processor, where its notes reach the chip three ways, each
+# written apart in Runtime::Recordings: told a register at a time, queued behind the frame's other
+# writes, and in a game with sound effects told whole to the sound unit. A game of each is played here.
 class TestSNESRecordedPan < Minitest::Test
   SNES = VBlank::IR::Backends::SNES
   RATE = 32_000 # the chip's own rate: pitch $1000 reads such a recording as recorded
   VOICES = 8
   PITCH = 0x1000
 
-  private def tune_game(pan:, note_pan: nil, effects: false, envelope: nil)
+  # A `beep`, never reached where +beeps+ is false, keeps a game on the console's player.
+  private def tune_game(pan:, note_pan: nil, effects: false, envelope: nil, beeps: false)
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     b.instance_eval do
       enable_sound
@@ -35,11 +37,14 @@ class TestSNESRecordedPan < Minitest::Test
         end
       end
       play_song :tune
-      if sfx
+      if sfx || beeps
         passes = var :passes, 0
         game_loop do
           passes += 1
-          sfx.play 0 if passes == 2
+          sfx.play 0 if passes == 2 && sfx
+          if beeps
+            beep :high if passes == 1_000
+          end
           wait_vblank
         end
       else
@@ -48,6 +53,14 @@ class TestSNESRecordedPan < Minitest::Test
     end
     b.finalize_program
     b.program
+  end
+
+  # #tune_game's volumes played from the sound unit's program and from the console's player, which agree.
+  private def tune_volumes(frames: 6, **settings)
+    program, console = [false, true].map { |beeps| tune_game(**settings, beeps: beeps) }
+    assert SNES::Lowering::Sound.sound_program?(program)
+    refute SNES::Lowering::Sound.sound_program?(console)
+    volumes(program, frames: frames).tap { |played| assert_equal played, volumes(console, frames: frames) }
   end
 
   # The [left, right] volume of the voice sounding the recording at its own pitch, after +frames+.
@@ -59,29 +72,29 @@ class TestSNESRecordedPan < Minitest::Test
   end
 
   # The loudness a note of this tune is heard at from the middle, on both sides.
-  private def whole = volumes(tune_game(pan: nil)).first
+  private def whole = tune_volumes(pan: nil).first
 
   def test_a_part_in_the_middle_is_heard_alike_from_both_sides
-    left, right = volumes(tune_game(pan: nil))
+    left, right = tune_volumes(pan: nil)
 
     assert_operator left, :>, 0
     assert_equal left, right
   end
 
   def test_a_shade_to_the_left_turns_the_right_side_down
-    assert_equal [whole, (whole * 19 / 64.0).round], volumes(tune_game(pan: -0.7))
+    assert_equal [whole, (whole * 19 / 64.0).round], tune_volumes(pan: -0.7)
   end
 
   def test_a_shade_to_the_right_turns_the_left_side_down
-    assert_equal [(whole * 16 / 64.0).round, whole], volumes(tune_game(pan: 0.75))
+    assert_equal [(whole * 16 / 64.0).round, whole], tune_volumes(pan: 0.75)
   end
 
   def test_a_note_sits_where_it_says_in_a_part_that_sits_elsewhere
-    assert_equal [0, whole], volumes(tune_game(pan: :left, note_pan: :right))
+    assert_equal [0, whole], tune_volumes(pan: :left, note_pan: :right)
   end
 
   def test_a_shaded_part_is_heard_where_it_sits_in_a_game_with_sound_effects
-    assert_equal [whole, (whole * 19 / 64.0).round], volumes(tune_game(pan: -0.7, effects: true), frames: 8)
+    assert_equal [whole, (whole * 19 / 64.0).round], tune_volumes(pan: -0.7, effects: true, frames: 8)
   end
 
   # A square part beside it at a shade plays from the nearest side, as on every console: its voice
@@ -151,8 +164,8 @@ class TestSNESRecordedPan < Minitest::Test
   # side keeps its share of it.
   def test_a_shaped_note_keeps_its_shade_as_it_climbs
     envelope = { attack: 0.5, decay: 0.5, sustain: 0.5 }
-    centred = volumes(tune_game(pan: nil, envelope: envelope), frames: 4).first
-    left, right = volumes(tune_game(pan: -0.5, envelope: envelope), frames: 4)
+    centred = tune_volumes(pan: nil, envelope: envelope, frames: 4).first
+    left, right = tune_volumes(pan: -0.5, envelope: envelope, frames: 4)
 
     assert_equal centred, left
     assert_equal (centred * 32 / 64.0).round, right

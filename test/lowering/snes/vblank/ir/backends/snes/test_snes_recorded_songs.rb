@@ -243,21 +243,22 @@ class TestSNESRecordedSongs < Minitest::Test
     end
   end
 
-  # Two songs of +lanes+ lanes, each on one of the instruments shaped by +shapes+ in turn, a note every few
-  # frames and a rest, one song's lanes a frame apart.
-  private def shaped_songs_game(lanes, shapes)
+  # Two songs of +lanes+ lanes, each on one of the instruments shaped by +shapes+ in turn and panned to one
+  # of +pans+ where given, a note every few frames and a rest, one song's lanes a frame apart.
+  private def shaped_songs_game(lanes, shapes, pans: nil)
     VBlank.game("SHAPED SONGS", consoles: %i[gba snes]) do
       enable_sound
       swing = [40, -40] * 200
       shapes.each_with_index { |shape, at| instrument :"organ#{at}", pcm: swing, rate: 8000, note: :C4, holds_from: 0, envelope: shape }
       song :chords do
         tempo 900
-        lanes.times { |lane| voice(:"l#{lane}", plays: :"organ#{lane % shapes.size}") { %i[C4 E4 G4].each { |key| note key, :quarter } } }
+        lanes.times { |lane| voice(:"l#{lane}", plays: :"organ#{lane % shapes.size}") { pan(pans[lane % pans.size]) if pans; %i[C4 E4 G4].each { |key| note key, :quarter } } }
       end
       song :runs do
         tempo 900
         lanes.times do |lane|
           voice(:"l#{lane}", plays: :"organ#{(lane + 1) % shapes.size}") do
+            pan(pans[(lane + 1) % pans.size]) if pans
             lane.times { rest :sixteenth }
             %i[A4 C5 E4].each { |key| note key, :eighth }
             rest :quarter
@@ -513,6 +514,101 @@ class TestSNESRecordedSongs < Minitest::Test
         n += 1
         play_song :"tune.bend"
         sfx.play :swoop if n % 40 == 5
+      end
+    end
+  end
+
+  # Recorded notes panned between the speakers (Audio::Pan), in songs and effects: parts to the left, the
+  # right and shades between, with notes of their own sides among them, at a volume with a fraction, some
+  # gliding to a side or staying, some taking a place a note of another side held; flat, shaped, shaped by
+  # the chip, with the effects' notes fading out and cutting their own. Both volumes of every voice are
+  # the interpreter's at every pass.
+  def test_panned_recorded_notes_agree_with_the_interpreter
+    chip = VBlank::Audio::SNESEnvelope.new(adsr1: 0xAF, adsr2: 0x92, gain: 0x7F)
+    shaped = { pluck: { release: 0.3 }, organ: { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.2 } }
+    { "flat" => {}, "shaped" => { shapes: shaped }, "the chip's" => { shapes: shaped.merge(pluck: chip), note_fade_out: 0.01 },
+      "cutting" => { shapes: shaped, cuts_own_notes: true }, "gliding" => { glides: true }, "shaped, gliding" => { shapes: shaped, glides: true },
+      "the chip's, gliding" => { shapes: { pluck: chip, organ: chip }, glides: true } }.each do |named, settings|
+      program = panned_game(**settings).program(console: :snes)
+      run, volumes = SNES::EffectWakeCost.passing_over { run_reading_volumes(program, frames: 190) }
+
+      assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "#{named}: on the sound program"
+      assert_operator volumes.size, :>=, 8, "#{named}: sides apart, at different levels"
+    end
+  end
+
+  # Songs of panned recorded parts switched between, the switch's first notes panned from its opening; one
+  # the bound admits, played as it builds.
+  def test_songs_of_panned_shaped_recorded_parts_are_on_the_sound_program
+    shapes = [{ attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.4 }, VBlank::Audio::SNESEnvelope.new(adsr1: 0xAF, adsr2: 0x92, gain: 0x7F)]
+    program = shaped_songs_game(5, shapes, pans: [:left, 0.4, nil, :right, -0.7]).program(console: :snes)
+    assert SNES::Lowering::Sound.sound_program?(program), "within the bound"
+    run, volumes = run_reading_volumes(program, frames: 160)
+
+    assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS)
+    assert_operator volumes.size, :>=, 8
+  end
+
+  # A recorded part is not panned by naming the middle, so such a game builds as one naming nothing.
+  def test_recorded_parts_in_the_middle_build_the_same_cartridge_as_ones_naming_no_side
+    shapes = [{ release: 0.4 }]
+    none, middle = [nil, [:center]].map { |pans| SNES.new.build(shaped_songs_game(2, shapes, pans: pans).program(console: :snes)).bytes.hash }
+
+    assert_equal none, middle
+  end
+
+  # +program+ played and checked, and the different [left, right] volumes of its recordings' voices that
+  # differ side to side, as its passes left them.
+  private def run_reading_volumes(program, frames:)
+    read = []
+    reading = Class.new(SNES::CheckedRun) do
+      define_method(:dsp_registers_after_pass) { |pass| super(pass).tap { |registers| read << registers if registers } }
+    end
+    run = reading.new.run(program, frames: frames)
+    sides = read.product(SNES::Music.recording_voices(program)).map { |registers, voice| [registers.getbyte(voice << 4), registers.getbyte((voice << 4) | 1)] }
+    [run, sides.uniq.reject { |left, right| left == right }]
+  end
+
+  # Songs and effects of panned parts (#test_panned_recorded_notes_agree_with_the_interpreter): two songs of
+  # three parts switched between, a stop, and four effects, ranked over the songs and under them and more than
+  # the places together, so notes of different sides take each other's. +shapes+ gives an instrument its
+  # envelope, and +settings+ are the effects'.
+  private def panned_game(shapes: {}, glides: false, **settings)
+    score = VBlank::Audio::Score
+    note = ->(key, at, length, **given) { score::Note.new(at: at, key: key, length: length, **given) }
+    bend = ->(key, at, length, **given) { note.call(key, at, length, **(glides ? { glides: true, **given } : given.slice(:pan))) }
+    own = [note.call(:C4, 0, 4), note.call(:E4, 4, 3, pan: :right), note.call(:G4, 9, 4, pan: :center), bend.call(:A4, 13, 3, pan: -0.3),
+           bend.call(:C5, 16, 3), bend.call(:D5, 19, 3, volume: 6, pan: 0.9), bend.call(:E5, 22, 2, volume: 11), bend.call(:G5, 24, 2, pan: -0.8), note.call(:C4, 26, 3, pan: 0.5)]
+    part = ->(plays, notes, **given) { score::Part.new(plays: plays, notes: notes, **given) }
+    turn = [bend.call(:E4, 0, 2, pan: :left), note.call(:C4, 2, 3), bend.call(:G4, 5, 3, pan: 0.2)]
+    songs = { a: score.new(tempo: 150, priority: 5, length: 30, loop_from: 0,
+                           parts: [part.call(:pluck, own, pan: -0.7, volume: 12.5), part.call(:organ, own, pan: 0.45), part.call(:pluck, turn, pan: :right, volume: 7.25)]),
+              b: score.new(tempo: 150, priority: 5, length: 24, loop_from: 3,
+                           parts: [part.call(:organ, own.drop(2).first(4), pan: :left), part.call(:organ, turn, pan: 0.6), part.call(:organ, own.first(2))]) }
+    effects = { over: score.new(tempo: 150, priority: 10, **settings, parts: [part.call(:organ, own, pan: 0.25, volume: 9.5), part.call(:pluck, turn, pan: -0.5)]),
+                cut: score.new(tempo: 150, priority: 10, group: :g, **settings, parts: [part.call(:organ, own.first(4)), score::Part.new(notes: [note.call(:E5, 0, 6)])]),
+                under: score.new(tempo: 150, **settings, parts: [part.call(:organ, [note.call(:C3, 0, 25)], pan: :right), part.call(:organ, [note.call(:E3, 1, 25)])]),
+                least: score.new(tempo: 150, **settings, parts: [part.call(:pluck, own, pan: :left), part.call(:organ, [note.call(:G3, 0, 20)], pan: -1.0)]) }
+    VBlank.game("PANNED", consoles: %i[gba snes]) do
+      enable_sound
+      sfx = sound_effects :sfx, effects
+      instrument :pluck, pcm: [50, -50] * 700, rate: 8000, note: :C4, envelope: shapes[:pluck]
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: shapes[:organ]
+      songs(:tune, songs)
+      n = 0
+      game_loop do
+        n += 1
+        if n == 120
+          stop_music
+        elsif n % 80 < 45
+          play_song :"tune.a"
+        else
+          play_song :"tune.b"
+        end
+        sfx.play :least if n % 31 == 1
+        sfx.play :under if n % 23 == 2
+        sfx.play :over if n % 37 == 4
+        sfx.play :cut if n % 11 == 5
       end
     end
   end

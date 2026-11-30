@@ -112,10 +112,11 @@ module VBlank
 
             # A recorded part of #recorded_parts_played?'s: its own instrument (+recordings+ the game's,
             # by name) on every note, flat out or shaped by an envelope, its own or the chip's own bytes
-            # (CompactSongs::RecordedEnvelope), with no pan, each note at the part's volume, loud enough to
-            # hear, or gliding from the note before, at its own volume where it names one.
+            # (CompactSongs::RecordedEnvelope), each note at the part's volume, loud enough to hear, or
+            # gliding from the note before, at its own volume where it names one; and panned wherever the
+            # part or the note says (CompactSongs.lane_pan).
             def self.plain_recorded_part?(part, recordings)
-              return false unless [part.pan, part.from_file, part.slide, part.fade, part.duties, part.vibrato].all?(&:nil?)
+              return false unless [part.from_file, part.slide, part.fade, part.duties, part.vibrato].all?(&:nil?)
 
               return false unless recordings[part.instrument]
               return false unless IR::Tunes.mix_loudness(part.volume).positive?
@@ -125,6 +126,7 @@ module VBlank
                 said[2] = nil # the note's own envelope, and its bytes
                 said[VBlank::Audio::Music::Part::CHIP_ENVELOPE_SLOT - 2] = nil
                 said[VBlank::Audio::Music::Part::GLIDE_SLOT - 2] = nil
+                said[VBlank::Audio::Music::Part::PAN_SLOT - 2] = nil
                 said[1] = nil if IR::Tunes.glides?(event) && IR::Tunes.mix_loudness(event[3] || 1).positive? # a glide's own volume
                 said.all? { |given| given.nil? || given == false }
               end
@@ -353,8 +355,8 @@ module VBlank
               envelope = CompactSongs::RecordedEnvelope.of(part, event, info, declared, fade_out)
               glide = CompactSongs.glide_of(event)
               CompactSongs::EventSound.new(pitch: [step / RECORDING_STEP_TO_PITCH, 1].max, source: source_of_recording(declared, back),
-                                           level: (level unless glide == CompactSongs::GLIDE), frequency: frequency,
-                                           recording: @samples.keys.index(name) + 1, glide: glide, envelope_kept: envelope,
+                                           level: (level unless glide && event[3].nil?), frequency: frequency,
+                                           recording: @samples.keys.index(name) + 1, glide: glide, pan: CompactSongs.lane_pan(part, event), envelope_kept: envelope,
                                            frames: envelope&.walk ? CompactSongs::WALKED : Sound.recorded_frames(info, step, clock))
             end
 

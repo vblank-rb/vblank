@@ -169,14 +169,17 @@ module VBlank
           LANE_CHIP = 17             # ...and in a game where the chip shapes a note itself, its three bytes written
           LANE_VOICELESS = 4         # ...and in a game with a place no voice plays, whether its place is one
           LANE_CUTS = 6              # ...and where the effects' parts cut their own notes (Audio::Score's +cuts_own_notes+), whose it is looked at
+          LANE_PAN = 5               # ...and in a game whose recorded notes pan, its two sides' volumes written apart
           LANES_FINISH = 47          # The frame's notes' places set after the key-ons, begun and ended
           LANE_FINISH_NOTE = 214     # ...each lane that played, its log entry kept, and its note's frames and recording
           LANE_FINISH_SHARED = 6     # ...and where effects have recorded parts, whether it is one of theirs
           LANE_FINISH_ENVELOPE = 41  # ...and its envelope and the level it starts at
           LANE_FINISH_GLIDES = 7     # ...and in a game whose notes glide, whether it does
           LANE_FINISH_WALKED = 11    # ...and where one is walked to its end, each byte of what is left and of how far it reads a frame
+          LANE_FINISH_PAN = 15       # ...and where one pans and one has a shape, where it sits
           OPEN_LANES_REST = 9        # A song switched to: the rest of its lanes copied, begun and ended
           OPEN_LANE_REST = 90        # ...each lane's eight bytes
+          OPEN_LANE_REST_PAN = 11    # ...and where it sits
           LANES_COUNT = 27           # The places' frames counted off for the next wake, begun and ended
           LANE_COUNT = 93            # ...each place, its frames counted off, and given back where its recording has run out
           LANE_COUNT_SHAPED = 12     # ...and how loud what falls away there is
@@ -187,6 +190,8 @@ module VBlank
           PREPARE_SHAPED = 87        # ...and its volume on the first frame of its shape
           PREPARE_CHIP = 33          # ...and the chip's own bytes
           PREPARE_GLIDES = 52        # ...and whether it glides
+          PREPARE_PAN = 108          # ...and where it sits read, and its two sides' volumes worked out
+          PREPARE_GLIDES_PAN = 6     # ...and where one glides too, a glide looked at for a pan
           LANE_VOICE_PART = 808      # Each voice part of such a song, from its entry in the walk order to the next, as SONG_PART at its dearest
           LANE_ENTRY = 197           # ...and each lane's, its frame's log entry logged
           RELEASE_PLACES = 47        # A song switched to: the places let go of, begun and ended
@@ -197,12 +202,14 @@ module VBlank
           OPEN_LANE = 57             # ...each lane's first note made ready, five bytes
           OPEN_LANE_SHAPED = 11      # ...and whether it has a shape
           OPEN_LANE_CHIP = 33        # ...and the chip's own bytes
+          OPEN_LANE_PAN = 11         # ...and its right side's volume
           KEEP_RECORDINGS = 26       # The places' recordings kept for a reader at the wake's end
           KEEP_RECORDING = 19        # ...each place's, and whose it is
           KEEP_LEVEL = 13            # ...and its level, where a note has a shape
           STEP_PLACES = 13           # The places' shapes stepped, begun and ended
           STEP_PLACE = 219           # ...each place, its level moved on and its voice told
           STEP_PLACE_CHIP = 9        # ...and in a game where the chip shapes a note itself, whether the place's is one
+          STEP_PLACE_PAN = 46        # ...and in a game whose recorded notes pan, its two sides' volumes worked out
           # In a game whose sound effects have recorded parts (SoundProgram, "Recorded parts"), each
           # takes its turn in the lanes' frame in rank order, and the walk logs what it did. The places
           # are one for each lane, the songs' and the effects', as far as the mixer goes
@@ -214,6 +221,8 @@ module VBlank
           LANE_EVENT_PASSED = 36     # ...each voice's event of it passed over
           LANE_EVENT = 458           # ...each recorded event, a note made ready and its voice written, its places aside
           LANE_EVENT_GLIDES = 10     # ...and in a game whose notes glide, whether it does (its shape and the chip's bytes read as PREPARE_SHAPED and PREPARE_CHIP)
+          LANE_EVENT_PAN = 68        # ...and in a game whose notes pan, where it sits read, and its two sides' volumes worked out
+          LANE_EVENT_GLIDES_PAN = 7  # ...and where one glides too, its glide told from its row
           LANE_EVENT_OWNED = 10      # ...and in a game whose effects' parts cut their own notes, one of its part's looked for, falling away or not
           LANE_PLACE_OWNED = 8       # ...each place
           LANE_EFFECT_RELEASE = 54   # ...the places it holds given back, at its end or cut off, begun and ended
@@ -267,6 +276,7 @@ module VBlank
             @chip = chip
             @cuts = shaped && songs.any?(&:cuts_own_notes)
             @glides = CompactSongs.recorded_parts_glide?(songs)
+            @pans = CompactSongs.recorded_parts_pan?(songs)
             plan = EffectPlan.new(songs, lists)
             effect_names = lists.flat_map(&:effects)
             effect_songs = plan.effects.map { |effect| songs.fetch(effect.song_number - 1) }
@@ -330,7 +340,7 @@ module VBlank
             stepped = (steps ? STEPS : 0) + (slides ? SLIDE_STEP : 0) + (swelling.positive? ? SWELL_STEP + (swelling * SWELL_STEP_VOICE) : 0)
             read_ahead = READ_AHEAD + (song_parts.to_i * READ_AHEAD_PART) + (fades || alone ? square_parts(tunes) * READ_AHEAD_FADE : 0)
             read_ahead += places_ahead_cycles if @places.positive?
-            stepped += STEP_PLACES + (@places * (STEP_PLACE + (@chip ? STEP_PLACE_CHIP : 0))) if shaped
+            stepped += STEP_PLACES + (@places * (STEP_PLACE + (@chip ? STEP_PLACE_CHIP : 0) + (@pans ? STEP_PLACE_PAN : 0))) if shaped
             @wake_parts = [voices_keyed - free_decides.values.sum, song_parts ? SWITCH_LOGGED : 0, walk, stepped, read_ahead]
           end
 
@@ -338,7 +348,7 @@ module VBlank
           # every place let go of, and as many lanes copied in as the most a song has.
           def lane_switch_cycles
             place = RELEASE_PLACE + (@shaped ? RELEASE_PLACE_SHAPED : 0) + (@effects_recorded ? RELEASE_PLACE_SHARED : 0)
-            lane = OPEN_LANE + (@shaped ? OPEN_LANE_SHAPED : 0) + (@chip ? OPEN_LANE_CHIP : 0)
+            lane = OPEN_LANE + (@shaped ? OPEN_LANE_SHAPED : 0) + (@chip ? OPEN_LANE_CHIP : 0) + (@pans ? OPEN_LANE_PAN : 0)
             RELEASE_PLACES + OPEN_LANES + (@places * place) + (@lanes * lane)
           end
 
@@ -369,13 +379,13 @@ module VBlank
           def lane_note_cycles
             LANE_NOTE + (@places * LANE_PLACE) + (@shaped ? LANE_SHAPED + (@places * LANE_PLACE_SHAPED) : 0) +
               (@contended ? LANE_CONTENDED + (@places * LANE_PLACE_BELOW) + LANE_BELOW_TAKEN : 0) +
-              (@chip ? LANE_CHIP : 0) + (@voiceless ? LANE_VOICELESS : 0) + (@cuts ? LANE_CUTS : 0)
+              (@chip ? LANE_CHIP : 0) + (@voiceless ? LANE_VOICELESS : 0) + (@cuts ? LANE_CUTS : 0) + (@pans ? LANE_PAN : 0)
           end
 
           # An effect's recorded event playing a note, at its dearest.
           def lane_event_cycles
             LANE_EVENT + lane_note_cycles - LANE_NOTE - (@cuts ? LANE_CUTS : 0) + (@shaped ? PREPARE_SHAPED : 0) + (@chip ? PREPARE_CHIP : 0) +
-              (@glides ? LANE_EVENT_GLIDES : 0) + (@cuts ? LANE_EVENT_OWNED + (@places * LANE_PLACE_OWNED) : 0)
+              (@glides ? LANE_EVENT_GLIDES : 0) + (@pans ? LANE_EVENT_PAN : 0) + (@glides && @pans ? LANE_EVENT_GLIDES_PAN : 0) + (@cuts ? LANE_EVENT_OWNED + (@places * LANE_PLACE_OWNED) : 0)
           end
 
           # What follows the lanes' key-ons at once: each note's place set and its log entry kept, the song's
@@ -383,8 +393,8 @@ module VBlank
           def lanes_finish_cycles(lane_effects)
             notes = @lanes + lane_effects.sum { |_, song| steps_of(song).map { |step| step.events.count(&:nil?) }.max }
             note = LANE_FINISH_NOTE + (@effects_recorded ? LANE_FINISH_SHARED : 0) + (@enveloped ? LANE_FINISH_ENVELOPE : 0) + (@glides ? LANE_FINISH_GLIDES : 0) +
-                   (@walked ? (walked_bytes + Runtime::SoundProgram::ADVANCE_BYTES) * LANE_FINISH_WALKED : 0)
-            LANES_FINISH + (notes * note) + (@lanes.positive? ? OPEN_LANES_REST + (@lanes * OPEN_LANE_REST) : 0)
+                   (@pans && @shaped ? LANE_FINISH_PAN : 0) + (@walked ? (walked_bytes + Runtime::SoundProgram::ADVANCE_BYTES) * LANE_FINISH_WALKED : 0)
+            LANES_FINISH + (notes * note) + (@lanes.positive? ? OPEN_LANES_REST + (@lanes * (OPEN_LANE_REST + (@pans ? OPEN_LANE_REST_PAN : 0))) : 0)
           end
 
           # What ends a wake for the next one's lanes: the places kept for a reader and counted off, and
@@ -392,7 +402,8 @@ module VBlank
           def places_ahead_cycles
             counted = LANE_COUNT + (@shaped ? LANE_COUNT_SHAPED : 0) + (@walked ? LANE_COUNT_WALKED + (walked_bytes > 4 ? LANE_COUNT_WALKED_LONG : 0) : 0)
             kept = KEEP_RECORDING + (@shaped ? KEEP_LEVEL : 0)
-            ready = PREPARE_LANE + (@shaped ? PREPARE_SHAPED : 0) + (@chip ? PREPARE_CHIP : 0) + (@glides ? PREPARE_GLIDES : 0)
+            ready = PREPARE_LANE + (@shaped ? PREPARE_SHAPED : 0) + (@chip ? PREPARE_CHIP : 0) + (@glides ? PREPARE_GLIDES : 0) +
+                    (@pans ? PREPARE_PAN : 0) + (@glides && @pans ? PREPARE_GLIDES_PAN : 0)
             KEEP_RECORDINGS + LANES_COUNT + (@places * (kept + counted)) + (@lanes.positive? ? PREPARE_LANES + (@lanes * ready) : 0)
           end
 

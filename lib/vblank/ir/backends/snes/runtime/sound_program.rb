@@ -425,6 +425,12 @@ module VBlank
             # keeps the samples it has left and how far it reads a frame, and walks them
             # (count_places_off; CompactSongs::RecordedEnvelope's +walk+).
             #
+            # In a game whose recorded notes pan (Audio::Pan), each lane keeps where its notes sit and each place
+            # where its note does (lane_pan and place_pan, CompactSongs.lane_pan's byte), and the voice's volume
+            # registers are told each side's loudness apart, the side turned down worked out from the
+            # loudness at the note's level (#emit_far_side): for a note, as it is made ready; for one with a shape,
+            # each time its level moves; and for a glide that names a volume or a side.
+            #
             # A reader holds which recordings sound at each moment to the interpreter's mix, so at the end
             # of every wake the places' PLACES_HELD are copied into a ring, PLACES_KEPT wakes of
             # MOST_PLACES bytes (PLACES_KEPT_AT), by the wake's count. All three sit below the log, at
@@ -1176,8 +1182,9 @@ module VBlank
             # how many (+effects+, CompactSongs#effect_lanes), and whether the lanes are more than the
             # places, so a note can find none free (+contended+).
             # +envelopes+ are the recorded notes' (CompactSongs#recording_envelopes, nil first), and
-            # +cuts+ whether the effects' parts cut their own notes (Audio::Score's +cuts_own_notes+).
-            LanesAt = Data.define(:rows, :openings, :orders, :recorded_at, :voices, :most, :effects, :contended, :envelopes, :cuts, :glides) do
+            # +cuts+ whether the effects' parts cut their own notes (Audio::Score's +cuts_own_notes+), +glides+
+            # whether a recorded note glides and +pans+ whether one pans.
+            LanesAt = Data.define(:rows, :openings, :orders, :recorded_at, :voices, :most, :effects, :contended, :envelopes, :cuts, :glides, :pans) do
               # Whether a recorded note has an envelope, whether one has a shape, and whether one has
               # the chip's own bytes.
               def enveloped? = envelopes.size > 1
@@ -1212,7 +1219,7 @@ module VBlank
               LanesAt.new(rows: songs.rows, openings: songs.lane_openings_at(origin), orders: songs.walk_orders, recorded_at: songs.recorded_at(origin),
                           voices: Array.new(songs.places) { |place| songs.recording_voices[place] }, most: songs.most_lanes,
                           effects: songs.effect_lanes, contended: songs.contended?, envelopes: songs.recording_envelopes, cuts: songs.effects_cut_notes?,
-                          glides: songs.glides?)
+                          glides: songs.glides?, pans: songs.pans?)
             end
 
             # A game of more lanes than a script's event names, or of more envelopes than a byte numbers, is
@@ -1421,6 +1428,7 @@ module VBlank
                 mov :a, abs_x("lane_volume")
                 mov direct(Sound::DSP_DATA), :a
                 inc direct(Sound::DSP_ADDRESS)
+                mov :a, abs_x("lane_volume_right") if lanes.pans
                 mov direct(Sound::DSP_DATA), :a
                 %w[pitch_low pitch_high source].each do |field|
                   inc direct(Sound::DSP_ADDRESS)
@@ -1632,6 +1640,12 @@ module VBlank
                 mov :a, abs_x("lane_level")
                 mov direct(BITS), :a # its loudness
                 mov :a, abs_x("lane_place")
+                if lanes.pans && lanes.shaped? # and where it sits, for its shape
+                  mov :y, :a
+                  mov :a, abs_x("lane_pan")
+                  mov abs_y("place_pan"), :a
+                  mov :a, :y
+                end
                 mov :x, :a
                 SoundProgram.emit_recorded_row_found(self, lanes)
                 if lanes.glides
@@ -1754,7 +1768,70 @@ module VBlank
                 mov :a, abs_x("lane_level")
                 label "prepare_note_volume"
                 mov abs_x("lane_volume"), :a
+                if lanes.pans # its left side's, and its right's
+                  mov direct(BITS), :a
+                  mov :a, abs_x("lane_pan")
+                  beq "prepare_note_middle"
+                  SoundProgram.emit_far_scale(self)
+                  bcs "prepare_note_left"
+                  SoundProgram.emit_far_side(self, BITS)
+                  mov abs_x("lane_volume_right"), :a
+                  ret
+                  label "prepare_note_left"
+                  SoundProgram.emit_far_side(self, BITS)
+                  mov abs_x("lane_volume"), :a
+                  label "prepare_note_middle"
+                  mov :a, direct(BITS)
+                  mov abs_x("lane_volume_right"), :a
+                end
                 ret
+              end
+            end
+
+            # In the SPC700 assembler +spc+, A a pan that is not the middle's (CompactSongs.lane_pan): in Y what the
+            # far side's loudness is scaled by, four times its share of SHARE_FULL so out of 256, and the carry set
+            # where that side is the left.
+            def self.emit_far_scale(spc)
+              spc.instance_eval do
+                asl :a
+                and_ :a, imm(0xFC)
+                mov :y, :a
+              end
+            end
+
+            # ...and then in A the loudness in the direct page at +loudness+ as the far side hears it, to the
+            # nearest step (Audio::Pan); Y and the carry are lost.
+            def self.emit_far_side(spc, loudness)
+              spc.instance_eval do
+                mov :a, direct(loudness)
+                mul :ya
+                asl :a # the half that rounds up
+                mov :a, :y
+                adc :a, imm(0)
+              end
+            end
+
+            # In the SPC700 assembler +spc+, with DSP_ADDRESS at a voice's left volume and A its note's pan, not the
+            # middle's: both volumes written, of the loudness in the direct page at +loudness+. Y is kept.
+            # +left+ is a label of its own.
+            def self.emit_panned_sides(spc, loudness, left)
+              spc.instance_eval do
+                push :y
+                SoundProgram.emit_far_scale(self)
+                bcs left
+                SoundProgram.emit_far_side(self, loudness)
+                pop :y
+                mov direct(Sound::DSP_DATA), direct(loudness)
+                inc direct(Sound::DSP_ADDRESS)
+                mov direct(Sound::DSP_DATA), :a
+                bra "#{left}_told"
+                label left
+                SoundProgram.emit_far_side(self, loudness)
+                pop :y
+                mov direct(Sound::DSP_DATA), :a
+                inc direct(Sound::DSP_ADDRESS)
+                mov direct(Sound::DSP_DATA), direct(loudness)
+                label "#{left}_told"
               end
             end
 
@@ -1837,7 +1914,7 @@ module VBlank
 
             # lane_glide, X a lane, its note gliding (Reference::Mixer#glide_music_note): the place sounding
             # the lane's note reads on at the note's pitch, and where its lane_due is GLIDE_LOUD at its
-            # loudness (lane_level); where the lane has no note sounding, nothing is heard or logged.
+            # loudness (lane_level) from its side (lane_pan); where the lane has no note sounding, nothing is heard or logged.
             def emit_lane_glide(spc, lanes)
               spc.instance_eval do
                 label "lane_glide"
@@ -1868,6 +1945,10 @@ module VBlank
                 mov :a, abs_y("place_voice_registers")
                 bmi "lane_glide_heard" # a place with no voice
                 mov direct(Sound::DSP_ADDRESS), :a
+                if lanes.pans
+                  mov :a, abs_x("lane_pan")
+                  bne "lane_glide_panned"
+                end
                 mov direct(Sound::DSP_DATA), direct(BITS)
                 inc direct(Sound::DSP_ADDRESS)
                 mov direct(Sound::DSP_DATA), direct(BITS)
@@ -1885,6 +1966,11 @@ module VBlank
                 jmp "lane_listed"
                 label "lane_glide_unheard"
                 jmp "lane_unheard"
+                next unless lanes.pans
+
+                label "lane_glide_panned"
+                SoundProgram.emit_panned_sides(self, BITS, "lane_glide_left")
+                jmp "lane_glide_pitch"
               end
             end
 
@@ -2034,11 +2120,20 @@ module VBlank
                   bmi "step_place_told"
                 end
                 mov direct(Sound::DSP_ADDRESS), :a
+                if lanes.pans
+                  mov :a, abs_y("place_pan")
+                  bne "step_place_panned"
+                end
                 mov direct(Sound::DSP_DATA), direct(WORK)
                 inc direct(Sound::DSP_ADDRESS)
                 mov direct(Sound::DSP_DATA), direct(WORK)
                 label "step_place_told"
                 jmp "step_place_next"
+                if lanes.pans
+                  label "step_place_panned"
+                  SoundProgram.emit_panned_sides(self, WORK, "step_place_left")
+                  jmp "step_place_next"
+                end
 
                 label "step_place_key_off" # Y a place: its voice keyed off
                 mov :a, abs_y("place_voice_bits")
@@ -2066,6 +2161,7 @@ module VBlank
               compact = CompactSongs
               dsp = DSPWrites
               key = opening_key_fields(lanes)
+              rest = opening_rest_fields(lanes)
               spc.instance_eval do
                 label "release_places"
                 mov direct(BITS), imm(0) # the voices to key off
@@ -2125,7 +2221,7 @@ module VBlank
                 label "open_lanes_rest_one"
                 lanes.most.times do |lane|
                   mov :x, imm(lane)
-                  OPENING_REST_FIELDS.each do |field|
+                  rest.each do |field|
                     mov :a, abs_y("lane_opening_#{field}_#{lane}")
                     mov abs_x("lane_#{field}"), :a
                   end
@@ -2214,6 +2310,15 @@ module VBlank
                 mov abs_x("lane_level"), :a
                 bra "read_lane_one"
                 label "read_lane_not_volume"
+                if lanes.pans
+                  cmp :a, imm(compact::LANE_PAN)
+                  bne "read_lane_not_pan"
+                  mov :a, direct_ind_y(READ_AT)
+                  inc :y
+                  mov abs_x("lane_pan"), :a
+                  bra "read_lane_one"
+                  label "read_lane_not_pan"
+                end
                 cmp :a, imm(compact::LOOP)
                 bne "read_lane_not_loop"
                 mov :a, direct_ind_y(READ_AT)
@@ -2301,11 +2406,14 @@ module VBlank
             # The fields of a lane a switch copies before its notes are keyed (open_lanes): what it plays on
             # the song's first frame and, for a note, what its voice is told (#emit_note_prepared).
             def opening_key_fields(lanes)
-              %w[due volume pitch_low pitch_high source] + (lanes.shaped? ? %w[phase] : []) + (lanes.chip? ? %w[adsr1 adsr2 gain] : [])
+              %w[due volume pitch_low pitch_high source] + (lanes.pans ? %w[volume_right] : []) + (lanes.shaped? ? %w[phase] : []) + (lanes.chip? ? %w[adsr1 adsr2 gain] : [])
             end
 
             # ...and those copied after (open_lanes_rest).
-            OPENING_REST_FIELDS = %w[stream_low stream_high left_low left_high level stopped row_low row_high].freeze
+            def opening_rest_fields(lanes)
+              %w[stream_low stream_high left_low left_high level stopped row_low row_high] + (lanes.pans ? %w[pan] : [])
+            end
+
             NONE_OPENED = 0xFF # lanes_opened, where the wake switched to no song
 
             # The sound effects' recorded parts (### Recorded parts), +lanes+ a LanesAt:
@@ -2423,15 +2531,34 @@ module VBlank
                 lsr :a
                 bcc "effect_lanes_rest"
                 inc :y
-                [ROW, ROW + 1].each do |field|
-                  inc :y
-                  mov :a, direct_ind_y(SCRIPT_AT)
-                  mov direct(field), :a
+                inc :y
+                mov :a, direct_ind_y(SCRIPT_AT)
+                mov direct(ROW), :a
+                inc :y
+                mov :a, direct_ind_y(SCRIPT_AT)
+                if lanes.pans && lanes.glides # its glide's number above its row
+                  lsr :a
+                  mov direct(SOUNDS), :a
+                  mov :a, imm(0)
+                  rol :a
                 end
+                mov direct(ROW + 1), :a
                 inc :y
                 mov :a, direct_ind_y(SCRIPT_AT)
                 mov abs_x("lane_level"), :a
-                if lanes.glides # the glide its event's last byte names
+                if lanes.pans # where it sits, in its event's last byte
+                  inc :y
+                  mov :a, direct_ind_y(SCRIPT_AT)
+                  mov abs_x("lane_pan"), :a
+                  if lanes.glides
+                    mov :a, direct(SOUNDS)
+                    beq "effect_lanes_struck"
+                    clrc
+                    adc :a, imm(CompactSongs::GLIDE - CompactSongs::SCRIPT_GLIDES.index(CompactSongs::GLIDE))
+                    bra "effect_lanes_sounds"
+                    label "effect_lanes_struck"
+                  end
+                elsif lanes.glides # the glide its event's last byte names
                   inc :y
                   mov :a, direct_ind_y(SCRIPT_AT)
                   bne "effect_lanes_sounds"
@@ -2528,7 +2655,7 @@ module VBlank
             # #emit_lane_tables's of the songs' lanes: each lane's state, a byte a lane; each lane's
             # opening, a byte a song; each song's walk order, one after another, and where each starts.
             def song_lane_tables(lanes)
-              fields = opening_key_fields(lanes) + OPENING_REST_FIELDS
+              fields = opening_key_fields(lanes) + opening_rest_fields(lanes)
               columns = { "lanes_opened" => [NONE_OPENED] }
               %w[stream_low stream_high left_low left_high].each { |field| columns["lane_#{field}"] = Array.new(lanes.most, 0) }
               columns["lane_stopped"] = [1] * lanes.most
@@ -2552,7 +2679,7 @@ module VBlank
             end
 
             # What a switch copies of a lane whose +opening+ is a CompactSongs::LaneOpening, or nil for one its
-            # song does not have, by field (OPENING_REST_FIELDS, #opening_key_fields): its note made
+            # song does not have, by field (#opening_rest_fields, #opening_key_fields): its note made
             # ready as prepare_note makes one (#emit_note_prepared).
             def opening_fields(lanes, opening)
               return Hash.new(0).merge("stopped" => 1) unless opening
@@ -2567,7 +2694,9 @@ module VBlank
               fields.merge!("pitch_low" => pitch & 0xFF, "pitch_high" => pitch >> 8, "source" => source)
               tables = envelope_tables(lanes)
               first = tables.fetch("envelope_first", Hash.new(VBlank::Audio::Envelope::FULL))[envelope]
-              fields["volume"] = first == VBlank::Audio::Envelope::FULL ? opening.level : (opening.level * first) >> 8
+              volume = first == VBlank::Audio::Envelope::FULL ? opening.level : (opening.level * first) >> 8
+              fields["volume"], fields["volume_right"] = CompactSongs.lane_sides(volume, opening.pan)
+              fields["pan"] = opening.pan
               fields["phase"] = tables["envelope_shaped"][envelope] if lanes.shaped?
               %w[adsr1 adsr2 gain].each { |field| fields[field] = tables["envelope_#{field}"][envelope] } if lanes.chip?
               fields
@@ -2618,6 +2747,8 @@ module VBlank
               %w[lane_log_what lane_log_row lane_log_level lane_due lane_row_low lane_row_high lane_level lane_volume lane_pitch_low
                  lane_pitch_high lane_source lane_place lanes_listed].each { |table| columns[table] = Array.new(lanes.count, 0) }
               columns["lane_phase"] = [0] * lanes.count if lanes.shaped?
+              %w[lane_volume_right lane_pan].each { |table| columns[table] = Array.new(lanes.count, 0) } if lanes.pans
+              columns["place_pan"] = [0] * places if lanes.pans && lanes.shaped?
               %w[lane_adsr1 lane_adsr2 lane_gain].each { |table| columns[table] = Array.new(lanes.count, 0) } if lanes.chip?
               columns["place_frames_low"] = [0] * places
               columns["place_frames_high"] = [0] * places
