@@ -225,13 +225,13 @@ class TestSNESRecordedSongs < Minitest::Test
     end
   end
 
-  # A recorded voice told a wrong volume, pitch, envelope byte or key-off fails the checked run, which the
+  # A recorded voice told a wrong volume, pitch, recording, envelope byte or key-off fails the checked run, which the
   # sound log would not show: here each register of the pluck's voice in turn reads a bit wrong.
   def test_a_recorded_voice_told_a_wrong_register_fails_the_checked_run
     program = same_part_twice(nil, nil).program(console: :snes)
     voice = SNES::DSPWrites::RECORDING_VOICES.first
     dsp = SNES::DSPWrites
-    registers = [dsp::VOLUME_LEFT, dsp::VOLUME_RIGHT, dsp::PITCH_LOW, dsp::PITCH_HIGH, dsp::ADSR1, dsp::ADSR2, dsp::GAIN]
+    registers = [dsp::VOLUME_LEFT, dsp::VOLUME_RIGHT, dsp::PITCH_LOW, dsp::PITCH_HIGH, dsp::SOURCE, dsp::ADSR1, dsp::ADSR2, dsp::GAIN]
     flips = registers.to_h { |register| [(voice << 4) | register, 1] }.merge(dsp::KEY_OFF => 1 << voice)
     flips.each do |address, bit|
       misread = Class.new(SNES::CheckedRun) do
