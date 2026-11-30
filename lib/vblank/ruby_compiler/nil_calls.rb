@@ -128,7 +128,9 @@ module VBlank
         when :instance_of?
           refuse_not_built!(node, "`#{name}` given `#{node.arguments&.slice}`") unless arguments.one? && arguments.first.is_a?(Module)
           where_present(node, receiver, NilClass.equal?(arguments.first)) { apply(node, taken_held(receiver), name, arguments, keywords) }
-        when :<=> then or_nil_order(node, receiver, arguments)
+        when :<=>
+          refuse_argument_count!(node, name, arguments, 1)
+          or_nil_order(node, receiver, arguments.first)
         else
           return apply(node, or_stop(receiver, nil_bits_message(node, name)), name, arguments, keywords) if NIL_BITS.include?(name) && %i[number fraction].include?(receiver.kind)
           refuse_not_built!(node, "`#{name}` on a value that may be nil") if nil.respond_to?(name)
@@ -145,15 +147,28 @@ module VBlank
           "To fix this, test the value for nil before this line."
       end
 
-      # `<=>` of +receiver+, a number that may be nil: nil has an order with nil alone.
-      def or_nil_order(node, receiver, arguments)
-        refuse_not_built!(node, "`<=>` on a value that may be nil") unless arguments.one? && %i[number fraction].include?(receiver.kind) && !or_nil?(arguments.first)
-        other = arguments.first
-        played_branch(node, present_test(receiver), [], wanted: true, answer_name: :order) do |holds|
-          next (other.nil? ? 0 : nil) unless holds
+      # The kinds of value the walk orders.
+      ORDERED_KINDS = %i[number fraction].freeze
 
-          apply(node, taken_held(receiver), :<=>, [other], {}) unless other.nil?
+      # `<=>` of +one+ and +other+, numbers of which either may be nil: nil has an order with nil alone.
+      def or_nil_order(node, one, other)
+        refuse_not_built!(node, "`<=>` on a value that may be nil") unless [one, other].all? { |side| side.nil? || ORDERED_KINDS.include?(or_nil?(side) ? side.kind : Kinds.of(side)) }
+        if or_nil?(one)
+          return played_branch(node, present_test(one), [], wanted: true, answer_name: :order) do |holds|
+            holds ? or_nil_order(node, taken_held(one), other) : order_of_nil(node, other)
+          end
         end
+        return other.nil? ? nil : apply(node, one, :<=>, [other], {}) unless or_nil?(other)
+
+        played_branch(node, present_test(other), [], wanted: true, answer_name: :order_of_number) do |holds|
+          apply(node, one, :<=>, [taken_held(other)], {}) if holds
+        end
+      end
+
+      def order_of_nil(node, other)
+        return (other.nil? ? 0 : nil) unless or_nil?(other)
+
+        played_branch(node, nil_test(other), [], wanted: true, answer_name: :order_of_nil) { |holds| 0 if holds }
       end
 
       # A class whose objects answer `nil?` or `!` in their own way answers for themselves what the walk
@@ -232,6 +247,7 @@ module VBlank
         one_argument = arguments.size == 1 && keywords.empty?
         return ArrayCalls::NOT_ANSWERED if class_question?(receiver, name, arguments) || takes_nil?(receiver, name)
         return compared_with_or_nil(node, receiver, name, other) if one_argument && Walk::VALUE_COMPARES.include?(name) && !receiver.is_a?(ArrayRoom) && !receiver.is_a?(Array)
+        return or_nil_order(node, receiver, other) if one_argument && name == :<=> && (receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value))
         if one_argument && (message = nil_operand_message(node, receiver, name))
           return apply(node, receiver, name, [or_stop(other, message)], {})
         end

@@ -17,8 +17,8 @@ module VBlank
     #
     # What an answer goes into is a variable or a room's list, and it is followed through those whatever order
     # the lines run in. So a place given the answer of one read and asked anything anywhere has all its
-    # reads give nil. An answer put in an Array is followed to the reads of the Array that are asked for nil,
-    # and no further where they are only compared, so no Array is made to hold nil for that.
+    # reads give nil. An answer put in an Array is followed to the reads of the Array that are asked for nil.
+    # One only compared keeps its stop where it goes into an Array, so no Array is made to hold nil for that.
     #
     # Held against a number (`x == 3`, `when 3`), nil is false. That is asked by many games that never read past
     # an end, and some use the number where nothing but a number is built yet (an end of a Range). So a
@@ -52,6 +52,13 @@ module VBlank
 
       def flow_from_array(array, site) = @flows[[:array, array.__id__].freeze] << site
 
+      # +answer+ is worked out from +value+, and is nil where that is: what asks it of nil asks +value+ too.
+      def flow_to_answer(value, answer)
+        from = spot_of(value) or return
+        @sites[answer] ||= [:answer, answer.__id__].freeze unless answer.handle?
+        @flows[from] << spot_of(answer)
+      end
+
       # +value+ is read from +array+ at a place that has an item.
       def note_array_read(value, array) = @sites[value] ||= [:array, array.__id__].freeze
 
@@ -78,7 +85,7 @@ module VBlank
 
       # The sites of those only compared, and used nowhere that takes no nil.
       def sites_compared
-        sites.select { |site| reaches?(site, @compared, through_arrays: false) && !reaches?(site, @number_uses, through_arrays: false) }
+        sites.select { |site| reaches?(site, @compared, into_arrays: false) && !reaches?(site, @number_uses, into_arrays: false) && !reaches_array?(site) }
       end
 
       private
@@ -98,12 +105,19 @@ module VBlank
       end
 
       # Does what +from+ gives go into one of +spots+, through any number of places?
-      def reaches?(from, spots, seen = Set.new, through_arrays: true)
+      def reaches?(from, spots, seen = Set.new, into_arrays: true)
         return true if spots.include?(from)
-        return false if from.first == :array && !through_arrays
+        return false if from.first == :array && !into_arrays
         return false unless seen.add?(from) && @flows.key?(from)
 
-        @flows[from].any? { |target| reaches?(target, spots, seen, through_arrays: through_arrays) }
+        @flows[from].any? { |target| reaches?(target, spots, seen, into_arrays: into_arrays) }
+      end
+
+      def reaches_array?(from, seen = Set.new)
+        return true if from.first == :array
+        return false unless seen.add?(from) && @flows.key?(from)
+
+        @flows[from].any? { |target| reaches_array?(target, seen) }
       end
     end
   end
