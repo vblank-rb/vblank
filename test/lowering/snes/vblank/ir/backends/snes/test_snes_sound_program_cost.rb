@@ -1092,8 +1092,9 @@ class TestSNESSoundProgramCost < Minitest::Test
     finished = [alone, beside].map { |wakes| dearest_span(wakes, :lanes_keyed, :lanes_finished) }
     assert_term finished.last - finished.first, cost::LANE_FINISH_SHARED, "a lane's log entry kept"
     assert_term lane_turns(cuts).max - lane_turns(beside).max, cost::LANE_CUTS, "whose it is looked at"
+    both = [false, true]
     [1, 3].each do |count|
-      games = [false, true].map { |cut| full_places_game(count, SLOW, cuts: cut) }
+      games = both.map { |cut| full_places_game(count, SLOW, cuts: cut) }
       turns = games.map { |game| effect_lane_turns(lane_wakes(game, frames: 130)).max }
       assert_term turns.last - turns.first, count * (cost::LANE_EVENT_OWNED + (8 * cost::LANE_PLACE_OWNED)), "#{count} notes: one of its part's looked for"
       games.zip(turns).each do |game, turn|
@@ -1602,7 +1603,12 @@ class TestSNESSoundProgramCost < Minitest::Test
         song name do
           tempo 900
           squares.times { |square| voice(:"v#{square}") { [300 + (at * 10), 400].each { |hz| note hz, :sixteenth } } }
-          lanes.times { |lane| voice(:"l#{lane}", plays: :organ) { [700, 800].each { |hz| note hz + at, :eighth } } }
+          lanes.times do |lane|
+            voice(:"l#{lane}", plays: :organ) do
+              note 700 + at, :eighth
+              note 800 + at, :eighth
+            end
+          end
         end
       end
       n = 0
@@ -1775,9 +1781,10 @@ class TestSNESSoundProgramCost < Minitest::Test
   # entry its frame kept, logged (SoundProgram's write_lane_log), from its walk_entry mark to the next or
   # the walk's end, the song's first +voice_parts+ entries left out.
   def lane_log_entries(wakes, voice_parts: 1)
+    ends = %i[walk_entry walked]
     wakes.flat_map do |wake|
       marks = wake[:marks]
-      entries = marks.each_index.select { |at| marks[at].first == :walk_entry && %i[walk_entry walked].include?(marks[at + 1]&.first) }
+      entries = marks.each_index.select { |at| marks[at].first == :walk_entry && ends.include?(marks[at + 1]&.first) }
       entries.drop(voice_parts).map { |at| (marks[at + 1].last - marks[at].last - MARK_CYCLES).round }
     end
   end

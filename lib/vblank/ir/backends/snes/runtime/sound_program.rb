@@ -446,9 +446,9 @@ module VBlank
             # A lane's entry in the log: its number in the low bits (### What is logged, for a reader).
             LANE_LOGGED = 0x10
 
-            # Where the songs must end in the sound unit's memory: below the places, in a game whose
-            # songs have recorded parts (+lanes+), or below the log.
-            # +shaped+ where a recorded note has a shape.
+            # Where the songs must end in the sound unit's memory: below the places (and where a recorded
+            # note has a shape, +shaped+, below their levels' ring) in a game whose songs have recorded
+            # parts, +lanes+, and below the log in any other.
             def self.songs_end(lanes, shaped: false)
               return LOG_AT unless lanes
 
@@ -1327,13 +1327,19 @@ module VBlank
             # play_lanes and lane_play (#emit_lanes). Each note is keyed on as soon as its voice is written:
             # the voice can be sounding a note it takes over, which is heard at the new one's pitch until
             # then. KON is looked at every other sample (fullsnes, "KON"), far nearer than two notes' work
-            # is. LANES_OFF holds KOFF's bits through the frame, so a note's key-on clears its own in one write.
+            # is. KOFF's bits of the recordings' voices are clear through the frame, so a key-on is one
+            # write: a voice keyed off goes on releasing with its bit clear, as KOFF only starts that
+            # (fullsnes, "KOFF"). LANES_OFF holds what they are to be, the frame's own key-offs with them,
+            # and is written at its end.
             def emit_lane_playing(spc, lanes)
               dsp = DSPWrites
               spc.instance_eval do
                 label "play_lanes"
                 mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_OFF)
-                mov direct(LANES_OFF), direct(Sound::DSP_DATA)
+                mov :a, direct(Sound::DSP_DATA)
+                mov direct(LANES_OFF), :a
+                and_ :a, imm(~lanes.voices.compact.sum { |voice| 1 << voice } & 0xFF)
+                mov direct(Sound::DSP_DATA), :a
                 mov direct(LANES_LISTED), imm(0)
                 mov :a, abs("places_free")
                 mov direct(LANES_FREE), :a
@@ -1434,10 +1440,8 @@ module VBlank
                   inc direct(Sound::DSP_ADDRESS)
                   mov direct(Sound::DSP_DATA), imm(dsp::FIXED_TOP)
                 end
-                mov :a, abs_y("place_voice_bits") # key-off's bit cleared, then key-on (DSPWrites.key_on)
+                mov :a, abs_y("place_voice_bits") # its key-off's bit is clear already, then key-on (DSPWrites.key_on)
                 tclr1 abs(LANES_OFF) # the direct page is page 0
-                mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_OFF)
-                mov direct(Sound::DSP_DATA), direct(LANES_OFF)
                 mov direct(Sound::DSP_ADDRESS), imm(dsp::KEY_ON)
                 mov direct(Sound::DSP_DATA), :a
                 jmp "lane_listed"
@@ -1467,11 +1471,12 @@ module VBlank
               end
             end
 
-            # In lane_note, X the lane: the place its note takes, in Y at lane_note_placed. Its own place, still sounding its note, is taken over; where
-            # that note has a shape it falls away there instead, and the note takes the first free, or
-            # the quietest falling away, the first as quiet (Reference::Mixer#quietest_releasing_slot),
-            # or the place of the lowest rank below its own, the first of those that rank the same
-            # (Reference::Mixer#lowest_ranked_slot_below), or else is not heard, and is counted.
+            # In lane_note, X the lane: the place its note takes, in Y at lane_note_placed. Its own place,
+            # still sounding its note, is taken over; where that note has a shape it falls away there
+            # instead, and the note takes the first free, or the quietest falling away, the first as
+            # quiet (Reference::Mixer#quietest_releasing_slot), or the place of the lowest rank below its
+            # own, the first of those that rank the same (Reference::Mixer#lowest_ranked_slot_below), or
+            # else is not heard, and is counted.
             #
             # place_fall is each place's level where its note is falling away and $FF where not, set as
             # the wake before ends (count_places_off), so the quietest is found with one compare a
@@ -2525,7 +2530,7 @@ module VBlank
             def song_lane_tables(lanes)
               fields = opening_key_fields(lanes) + OPENING_REST_FIELDS
               columns = { "lanes_opened" => [NONE_OPENED] }
-              %w[stream_low stream_high left_low left_high].each { |field| columns["lane_#{field}"] = [0] * lanes.most }
+              %w[stream_low stream_high left_low left_high].each { |field| columns["lane_#{field}"] = Array.new(lanes.most, 0) }
               columns["lane_stopped"] = [1] * lanes.most
               lanes.most.times do |lane|
                 openings = lanes.openings.map { |opened| opening_fields(lanes, opened[lane]) }
@@ -2611,9 +2616,9 @@ module VBlank
               columns = {}
               columns.merge!(song_lane_tables(lanes)) if lanes.songs?
               %w[lane_log_what lane_log_row lane_log_level lane_due lane_row_low lane_row_high lane_level lane_volume lane_pitch_low
-                 lane_pitch_high lane_source lane_place lanes_listed].each { |table| columns[table] = [0] * lanes.count }
+                 lane_pitch_high lane_source lane_place lanes_listed].each { |table| columns[table] = Array.new(lanes.count, 0) }
               columns["lane_phase"] = [0] * lanes.count if lanes.shaped?
-              %w[lane_adsr1 lane_adsr2 lane_gain].each { |table| columns[table] = [0] * lanes.count } if lanes.chip?
+              %w[lane_adsr1 lane_adsr2 lane_gain].each { |table| columns[table] = Array.new(lanes.count, 0) } if lanes.chip?
               columns["place_frames_low"] = [0] * places
               columns["place_frames_high"] = [0] * places
               columns["place_voice_registers"] = lanes.voices.map { |voice| voice ? voice << 4 : 0xFF }
@@ -2627,7 +2632,7 @@ module VBlank
               lanes.walked_bytes.times { |byte| columns["place_left_#{byte}"] = [0] * places }
               ADVANCE_BYTES.times { |byte| columns["place_advance_#{byte}"] = [0] * places } if lanes.walks?
               columns.merge!(envelope_tables(lanes)) if lanes.enveloped?
-              columns.merge!("walk_from" => [0], "walk_at" => [0]) if lanes.songs?
+              %w[walk_from walk_at].each { |table| columns[table] = Array.new(1, 0) } if lanes.songs?
               columns.each do |label, bytes|
                 spc.label(label)
                 spc.data_bytes(bytes)
