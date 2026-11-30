@@ -124,6 +124,55 @@ class ChoicePicky
   def ===(other) = other.is_a?(ChoiceMenu)
 end
 
+# Parts in an order of their own.
+class ChoiceLow
+  include Comparable
+
+  def initialize(game, n)
+    @game = game
+    @n = n
+  end
+
+  attr_accessor :n
+
+  def <=>(other) = @n <=> other.n
+  def +(other) = other * 2
+  def after(k) = self + k
+end
+
+class ChoiceHigh < ChoiceLow
+  def <=>(other) = other.n <=> 4
+end
+
+class ChoiceThree
+  def initialize(game)
+    @game = game
+    @n = 0
+  end
+
+  attr_accessor :n
+
+  def ==(other) = other == @n
+end
+
+class ChoiceAlike
+  BOTH = [1, 2].freeze
+
+  def initialize(game, n)
+    @game = game
+    @n = n
+  end
+
+  attr_reader :n
+
+  def both = BOTH
+end
+
+class ChoiceOdd
+  def initialize(game) = @game = game
+  def ! = true
+end
+
 # The state pattern: an object each, held by constants.
 class ChoiceIdle
   def next_state(k) = k > 3 ? CHOICE_WALK : self
@@ -581,6 +630,91 @@ class TestChoices < Minitest::Test
         @b = @over if k == 5
         log = ((log * 2) + @a.worth + @b.steps + (@c ? @c.steps : 0) + (@d&.worth || 9)) % 10_000
         @a.step(1)
+      end
+    end
+  end
+
+  def test_comparable_and_a_parts_own_order
+    agrees("@one < @two, @one <=> k", reads: %i[log], passes: 10, on: COMPILER) do
+      @low = ChoiceLow.new(self, 1)
+      @high = ChoiceHigh.new(self, 6)
+      @one = @low
+      @two = @high
+      k = log = 0
+      game_loop do
+        k += 1
+        @one = k % 3 == 0 ? @high : @low
+        @two = k.even? ? @high : @low
+        @low.n += 1
+        log *= 2
+        log += 1 if @one < @two
+        log += 2 if @one == @two
+        log += 4 if @low >= @two
+        log += 8 if @two.between?(@low, @one)
+        log += (@one <=> @two) + (@high <=> @one) + @low.after(k)
+        log %= 100_003
+      end
+    end
+  end
+
+  def test_a_number_held_against_a_part_asks_its_own_equality
+    agrees("when 3 on a part whose == is its own", reads: %i[log], passes: 6, on: COMPILER) do
+      @right = ChoiceThree.new(self)
+      @menu = ChoiceMenu.new(self)
+      @one = @menu
+      k = log = 0
+      game_loop do
+        k += 1
+        @one = @right if k == 3
+        @right.n += 1
+        case @one
+        when k then log += 1
+        when 4 then log += 10
+        else log += 100
+        end
+        case @right
+        when 5 then log += 1000
+        end
+      end
+    end
+  end
+
+  def test_what_every_one_of_them_gives_alike
+    agrees("@scene.game.equal? and its block's numbers", reads: %i[log], passes: 4, on: COMPILER) do
+      @menu = ChoiceAlike.new(self, 3)
+      @play = ChoiceAlike.new(self, 5)
+      @scene = @menu
+      k = log = 0
+      game_loop do
+        k += 1
+        @scene = @play if k == 2
+        log += @scene.both[1] + @scene.n
+      end
+    end
+  end
+
+  def test_an_object_with_its_own_not_beside_nil_is_refused
+    refused("!@scene, where one has its own !", /its own `!`/, on: :compiled) do
+      @menu = ChoiceMenu.new(self)
+      @odd = ChoiceOdd.new(self)
+      @scene = nil
+      k = m = 0
+      game_loop do
+        k += 1
+        @scene = k.odd? ? @menu : @odd
+        @scene = nil if k == 5
+        m += 1 if !@scene
+      end
+    end
+  end
+
+  def test_a_change_to_a_frozen_part_is_refused
+    refused("@n += 1 on a frozen part", /A change to a field of a frozen ChoiceMenu/, on: :compiled) do
+      @menu = ChoiceMenu.new(self).freeze
+      k = 0
+      game_loop do
+        k += 1
+        @menu.step(1)
       end
     end
   end

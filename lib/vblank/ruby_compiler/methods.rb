@@ -327,8 +327,12 @@ module VBlank
         object = slot_of_setup_object(object, node) if room_object?(object)
         return write_made_field(node, object, name, given) if object.is_a?(Kinds::Made)
 
-        refuse_not_built!(node, "A change to a field of a frozen #{object.class}") if object.frozen? && !object.equal?(@builder)
+        refuse_frozen!(node, object)
         assigned(@places.write_field(object, name, place(node)).write(given, place(node)), given)
+      end
+
+      def refuse_frozen!(node, object)
+        refuse_not_built!(node, "A change to a field of a frozen #{object.class}") if object.frozen? && !object.equal?(@builder) && !made?(object)
       end
 
       def instance_variable(node) = field(node, @self, node.name, receiver: receiver_read?(node))
@@ -343,6 +347,7 @@ module VBlank
         now = taken(narrowed(field(node, @self, node.name)))
         given = value(node.value)
         now = settled(now, node)
+        refuse_frozen!(node, @self)
         variable = @self.is_a?(Kinds::Made) ? made_field_variable(@self, node.name) : @places.write_field(@self, node.name, place(node))
         if variable && %i[+ -].include?(operator) && variable.kind == :number && Kinds.of(given) == :number && now.equal?(variable.handle) && holds_value?(variable)
           operator == :+ ? variable.increase!(given) : variable.decrease!(given)
