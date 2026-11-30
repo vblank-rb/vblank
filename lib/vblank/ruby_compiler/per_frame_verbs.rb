@@ -89,7 +89,7 @@ module VBlank
         @ruby_compiler_part_resets = []
         @ruby_compiler_object_steps = {}
         @ruby_compiler_array_settings = {}.compare_by_identity
-        @ruby_compiler_nil_answers = {}.compare_by_identity
+        @nil_answers = NilAnswers.new
         @ruby_compiler_places_below = {}
         @ruby_compiler_calls = [].freeze
         @ruby_compiler_present = {}.compare_by_identity
@@ -194,22 +194,14 @@ module VBlank
       # (IR::Guardrails::Checks::ArrayRoomGuessed).
       def guessed_array_rooms = @ruby_compiler_places.array_rooms.select(&:guessed?)
 
-      # +value+ is what the call at +place+ named +name+ gives where Ruby may give nil: the game stops
-      # where it would, so +value+ is a number wherever the game goes on.
-      def note_nil_answer(value, name, place) = @ruby_compiler_nil_answers[value] = [name, place]
+      # The reads of an Array where Ruby may give nil, and what the game does with what they give (NilAnswers).
+      attr_reader :nil_answers
 
-      # +held+, a variable's handle, was given +value+.
-      def carry_nil_answer(value, held)
-        noted = @ruby_compiler_nil_answers[value]
-        @ruby_compiler_nil_answers[held] = noted if noted
-      end
+      # Does the read of an Array known by +site+ give nil, as far as the builds before this found?
+      def nil_answer_site?(site) = @ruby_compiler_places.nil_answer_site?(site)
 
-      # Refuses a test of whether +value+ is nil, where Ruby may have nil there: what the game would
-      # do on that side is not built yet.
-      def refuse_nil_test!(value)
-        name, place = @ruby_compiler_nil_answers[value]
-        raise Refused.not_built_yet(place, "`#{name}`, which can give nil, tested for nil") if name
-      end
+      # The reads found to give nil are noted for the next build. Gives whether this build took one otherwise.
+      def note_nil_answers_found = @ruby_compiler_places.note_nil_answer_sites(@nil_answers.sites_asked)
 
       # The number the game's loop named +name+ counts with is 0 or more and below +count+ while the
       # block runs.
@@ -287,7 +279,7 @@ module VBlank
       def object_room_list?(name) = @ruby_compiler_rooms.each_value.any? { |room| room.list?(name) }
 
       # Is +name+ a list of a room's, or an Array's, read only where it is known to hold the place?
-      def compiled_list?(name) = object_room_list?(name) || @ruby_compiler_places.array_rooms.any? { |room| room.list_name == name }
+      def compiled_list?(name) = object_room_list?(name) || @ruby_compiler_places.array_rooms.any? { |room| room.list_names.include?(name) }
 
       # A variable for a number one step of a room's keeps and reads back before it ends (the slot a
       # field held, as another is written there), one for each +role+ in the whole game: no step of a
@@ -338,7 +330,7 @@ module VBlank
         @program.walk do |block|
           words = BLOCKS_BETWEEN_LINES[block.kind] or next
           names = lists_used_in(block)
-          if (array = @ruby_compiler_places.array_rooms.find { |room| names.include?(room.list_name) })
+          if (array = @ruby_compiler_places.array_rooms.find { |room| (names & room.list_names).any? })
             raise Refused.not_built_yet(array.place, "#{words} that uses the Array `#{array.written}`, which the game changes,")
           end
           used = room_used_in(block) or next

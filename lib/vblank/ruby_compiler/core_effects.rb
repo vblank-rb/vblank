@@ -30,16 +30,16 @@ module VBlank
         NilClass => [*KIND_QUESTIONS, *SAMENESS, :==, :!=].freeze
       }.freeze
 
-      # The pure methods of an Array whose items are all numbers. Of any other Array they may call a
-      # game's own `<=>`, which is per-frame code.
-      ARRAY_OF_NUMBERS = %i[max min sum size length first last include?].freeze
+      # The pure methods of an Array whose items are all numbers or nil. Of any other Array they may call
+      # a game's own `<=>` or `==`, which is per-frame code.
+      ARRAY_OF_NUMBERS = %i[max min sum size length first last include? count index].freeze
 
       module_function
 
       # Is +name+ asked of +receiver+ a pure core method? `!` is, of every class here: a game's
       # object may have a `!` of its own, which is walked.
       def pure?(receiver, name)
-        return receiver.all?(Numeric) && ARRAY_OF_NUMBERS.include?(name) if receiver.instance_of?(Array)
+        return receiver.all? { |item| item.nil? || item.is_a?(Numeric) } && ARRAY_OF_NUMBERS.include?(name) if receiver.instance_of?(Array)
 
         kept = PURE[receiver.class] or return false
 

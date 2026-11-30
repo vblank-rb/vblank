@@ -393,7 +393,7 @@ module VBlank
         return nil if receiver.nil?
 
         unless or_nil?(receiver)
-          @builder.refuse_nil_test!(receiver) if played?(receiver)
+          note_nil_asked(receiver)
           return yield(taken(receiver))
         end
         played_branch(spot_of(node.call_operator_loc), present_test(receiver), [node], wanted: !unused?(node)) { |holds| yield(taken(taken_held(receiver))) if holds }
@@ -407,7 +407,7 @@ module VBlank
         return nil if receiver.nil?
 
         unless or_nil?(receiver)
-          @builder.refuse_nil_test!(receiver) if played?(receiver)
+          note_nil_asked(receiver)
           answer = call_on(node, taken(receiver))
           return test ? truth(answer) : answer
         end

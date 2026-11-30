@@ -320,6 +320,7 @@ module VBlank
       def read(name, slot)
         kind = @field_kinds.fetch(name) or return nil
         item = @lists.fetch(name)[slot]
+        @builder.nil_answers.note_list_read(item, @lists.fetch(name).name) if %i[number fraction].include?(kind)
         # A field read and not used is one Ruby reads for nothing too.
         item.discard! if kind == :object || or_nil?(name)
         return or_nil_read(name, kind, item, slot) if or_nil?(name)
@@ -347,8 +348,9 @@ module VBlank
                                              "is given #{Kinds::Variable::KIND_WORDS.fetch(given) { Kinds::Variable.class_words(value) }} (another kind),")
         end
 
-        write_number(@lists.fetch(name), field, slot, value, place)
+        @builder.nil_answers.note_asked(@lists.fetch(name).name) if or_nil?(name)
         @absent_lists[name]&.then { |absent| absent[slot] = absent_number(value) }
+        write_number(@lists.fetch(name), field, slot, value, place)
       end
 
       # +number+, the number of a slot read more than once in one step, kept in a variable where it is
@@ -404,6 +406,8 @@ module VBlank
         when Kinds::State, Kinds::OrNil then list[slot] = value.handle
         else list[slot] = value
         end
+        given = value.is_a?(Kinds::OrNil) ? value.handle : value
+        @builder.nil_answers.flow(given, list.name) if given.is_a?(DSL::Value)
       end
 
       # The number a field of +kind+ holds for nil, or nil for one that has none to spare.

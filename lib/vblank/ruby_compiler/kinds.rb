@@ -315,7 +315,7 @@ module VBlank
 
           MadeVariable.refuse_placed!(value, place) if value.is_a?(Made) && value.placed? && !value.in_room?
           refuse_other_kind!(value, place) unless Kinds.of(value) == @kind
-          @builder.carry_nil_answer(value, @handle)
+          note_given(value)
           store(value, place)
           @absent&.store!(0)
           self
@@ -323,6 +323,14 @@ module VBlank
 
         def increase!(amount) = @handle.increase!(amount)
         def decrease!(amount) = @handle.decrease!(amount)
+
+        # +value+ goes into the place (NilAnswers). One that may hold nil tells what it is given.
+        private def note_given(value)
+          @builder.nil_answers.flow(value, @handle)
+          @builder.nil_answers.note_asked(@handle) if or_nil?
+          # A `var` line's number holds no nil.
+          @builder.nil_answers.note_number_use(@handle) if @site.nil?
+        end
 
         private def store(value, place)
           case value
@@ -350,9 +358,10 @@ module VBlank
         private def write_or_nil(value, place)
           refuse_other_kind!(value, place) unless value.kind == @kind
           become_or_nil!(place)
-          @builder.carry_nil_answer(value.handle, @handle)
-          @handle.store!(value.handle)
+          note_given(value.handle)
+          # What says it is nil first: the number may be worked out from what the place holds now.
           @absent&.store!(value.absent)
+          @handle.store!(value.handle)
           self
         end
 

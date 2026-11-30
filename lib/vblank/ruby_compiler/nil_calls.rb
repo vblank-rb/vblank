@@ -126,10 +126,19 @@ module VBlank
           refuse_not_built!(node, "`#{name}` given `#{node.arguments&.slice}`") unless arguments.one? && arguments.first.is_a?(Module)
           or_nil_class_question(node, arguments.first, receiver)
         else
+          return apply(node, or_stop(receiver, nil_bits_message(node, name)), name, arguments, keywords) if NIL_BITS.include?(name) && %i[number fraction].include?(receiver.kind)
           refuse_not_built!(node, "`#{name}` on a value that may be nil") if nil.respond_to?(name)
 
           apply(node, receiver_or_stop(node, receiver, name), name, arguments, keywords)
         end
+      end
+
+      # What nil answers with true or false, and a number with its bits: two kinds no place holds together.
+      NIL_BITS = %i[& | ^].freeze
+
+      def nil_bits_message(node, name)
+        "#{place(node)}: `#{name}` of nil is true or false in Ruby, and the game uses it as a number here. " \
+          "To fix this, test the value for nil before this line."
       end
 
       # A class whose objects answer `nil?` or `!` in their own way answers for themselves what the walk
@@ -212,8 +221,37 @@ module VBlank
           return apply(node, receiver, name, [or_stop(other, message)], {})
         end
 
+        return apply(node, receiver, name, arguments.map { |given| given_or_stop(node, given, name) }, keywords.transform_values { |given| given_or_stop(node, given, name) }) if stops_given_nil?(receiver, name, arguments, keywords)
+        return ArrayCalls::NOT_ANSWERED if array?(receiver) && takes_nil_item?(name, arguments)
+        if array?(receiver) && %i[[] []=].include?(name) && or_nil?(other)
+          return apply(node, receiver, name, [or_stop(other, "#{place(node)}: no implicit conversion from nil to integer (TypeError)"), *arguments.drop(1)], {})
+        end
+        if one_argument && %i[include? member?].include?(name) && array?(receiver)
+          return array_includes(node, receiver.is_a?(ArrayRoom) ? receiver : array_to_read(node, receiver), name, other)
+        end
+
         refuse_not_built!(node, "`#{name}` given a value that may be nil")
       end
+
+      # Is `name` given +arguments+ a change that puts one item, which may be nil, in an Array?
+      def takes_nil_item?(name, arguments)
+        return arguments.size == 1 if %i[<< push append].include?(name)
+
+        name == :[]= && arguments.size == 2 && !or_nil?(arguments.first)
+      end
+
+      def array?(value) = value.is_a?(ArrayRoom) || value.instance_of?(Array)
+
+      # Is +name+ on +receiver+ a verb, or a method of a handle of the game's, given a number that may be nil?
+      # None takes nil for a number, so the game stops there where it is nil.
+      def stops_given_nil?(receiver, name, arguments, keywords)
+        return false if played?(receiver) || !Calls.verb?(receiver, name)
+
+        [*arguments, *keywords.values].all? { |given| !or_nil?(given) || %i[number fraction].include?(given.kind) }
+      end
+
+      # +given+, handed to the verb +name+ at +node+, as the plain number: the game stops where it is nil.
+      def given_or_stop(node, given, name) = or_stop(given, "#{place(node)}: `#{name}` is given nil, and it needs a number.")
 
       # Is +name+ on +receiver+ a method of the game's own, one of its fields, or a `new` of its class?
       def takes_nil?(receiver, name)
@@ -255,7 +293,7 @@ module VBlank
 
       # `when given` on +subject+, which may be nil.
       def or_nil_when_test(condition, subject, given)
-        refuse_not_built!(condition, "A `when` on two values that may be nil") if or_nil?(given)
+        return truth(two_or_nil_compare(condition, given, given.room ? :=== : :==, subject)) if or_nil?(given)
         return nil_test(subject) if given.nil?
         refuse_not_built!(condition, "A `when` of an object with its own `===` on a value that may be nil") if object_with_own_test?(given) && game_source?(method_of(given, :===))
 

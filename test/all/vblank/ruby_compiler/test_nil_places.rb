@@ -1120,18 +1120,22 @@ class TestNilPlaces < Minitest::Test
     end
   end
 
-  # --- what is refused for now ---
-
-  def test_what_may_be_nil_where_the_console_has_no_answer_yet_is_refused
-    refused("draw_number of a number or nil", /may be nil/, on: :compiled) do
-      n = nil
+  # A verb takes no nil for a number, so the game stops there where it is.
+  def test_a_verb_given_nil_stops_the_game
+    stops("draw_number n, n nil", /`draw_number` is given nil, and it needs a number/, passes: 6, on: COMPILER) do
+      n = 1
       k = 0
       game_loop do
         k += 1
-        n = k if k == 3
-        draw_number(n, 0, 0)
+        n = nil if k == 3
+        draw_number n, 0, 0, :white
       end
     end
+  end
+
+  # --- what is refused for now ---
+
+  def test_what_may_be_nil_where_the_console_has_no_answer_yet_is_refused
     refused("a number, then a Symbol, then nil", /another kind/, on: :compiled) do
       n = nil
       k = 0
@@ -1139,14 +1143,6 @@ class TestNilPlaces < Minitest::Test
         k += 1
         n = k if k == 2
         n = :idle if k == 3
-      end
-    end
-    refused("nil in an Array", /`<<` given a value that may be nil/, on: :compiled) do
-      xs = [1, 2]
-      n = nil
-      game_loop do
-        n = 3 if xs.size > 2
-        xs << n
       end
     end
     refused("to_i of what may be nil", /`to_i` on a value that may be nil/, on: :compiled) do

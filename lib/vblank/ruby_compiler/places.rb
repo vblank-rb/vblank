@@ -54,6 +54,9 @@ module VBlank
       # (Kinds.of), or the name of an object's class.
       HeldKind = Data.define(:site, :kind)
 
+      # A read of an Array that gives nil where Ruby does, in place of stopping the game (NilAnswers).
+      NilAnswerSite = Data.define(:site)
+
       # The fields the objects of the class named +kind_name+ have, in the room an earlier build made
       # for them: each [name, its kind], the class of what it holds where that is an object. For a
       # place that starts nil and holds one, read before a line of this build makes any.
@@ -327,6 +330,16 @@ module VBlank
 
       def note_or_nil(site) = @written << OrNilPlace.new(site: site)
 
+      # Does the read known by +site+ give nil in this build?
+      def nil_answer_site?(site) = @known.include?(NilAnswerSite.new(site: site))
+
+      # The reads known by +sites+ give nil from the next build on. Gives whether any did not in this one.
+      def note_nil_answer_sites(sites)
+        fresh = sites.map { |site| NilAnswerSite.new(site: site) }.reject { |key| @known.include?(key) }
+        @written.merge(fresh)
+        fresh.any?
+      end
+
       # The kind the place at +site+, which holds nil first, was found to be given, or nil.
       def held_kind(site, place)
         kinds = [*@known, *@written].grep(HeldKind).select { |key| key.site == site }.map(&:kind).uniq
@@ -444,7 +457,7 @@ module VBlank
       def make_array_room(array, path, place)
         learnt = @known.grep(ArrayKindKey).select { |key| key.path == path }.map(&:kind)
         @array_rooms[array] = ArrayRoom.new(@builder, array, label: place_label(path), written: written_place(path), settings: @builder.compiled_array_settings(array),
-                                                             learnt: learnt.one? ? learnt.first : nil,
+                                                             learnt: learnt.one? ? learnt.first : nil, site: [:array_item, path].freeze,
                                                              sized: @known.include?(ArraySizeKey.new(path: path)), place: place)
       end
 

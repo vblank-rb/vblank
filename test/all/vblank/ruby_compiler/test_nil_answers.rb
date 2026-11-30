@@ -1,0 +1,228 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "ruby_answers"
+
+# A part that reads an Array for the game.
+class NilAnswerKeeper
+  def initialize(items) = @items = items
+  attr_accessor :items
+
+  def take = @items.shift
+  def at(place) = @items[place]
+  def pick(number) = number ? number : 30
+end
+
+# A part that keeps what an Array gave it.
+class NilAnswerFoe
+  def initialize(x)
+    @x = x
+    @hp = 1
+  end
+
+  attr_accessor :x, :hp
+end
+
+# The nil an Array gives for an item past its end, and for pop, shift, first, last, max and min of nothing:
+# the game has it as Ruby does wherever it can tell it from a number (VBlank::RubyCompiler::NilAnswers).
+class TestNilAnswers < Minitest::Test
+  include RubyAnswers
+
+  def test_an_item_past_either_end_is_nil
+    agrees("xs[k].nil?, xs[k] || 50, xs[k] == 2, if x", reads: %i[m e t], passes: 12, on: COMPILER) do
+      xs = [1, 2, 3]
+      k = -6
+      m = e = t = 0
+      game_loop do
+        k += 1
+        xs[0] = k
+        m += xs[k].nil? ? 10 : 1
+        m += xs[k] || 50
+        m += 100 if xs[k] == 2
+        m += 200 if xs[k] != 3
+        m += 400 if 3 == xs[k] # rubocop:disable Style/YodaCondition -- the case
+        e += 1 if xs[k] && xs[k] > 1
+        e += 10 if k > 0 && xs[k]
+        e += (xs[k] && xs[k] + 1) || 3
+        x = xs[k]
+        e += x ? x + 1 : 7
+        t = xs[k]
+        e += 1000 if t == 2
+        e += 2000 unless t
+        e += t || 5
+        t = 0
+        e += case xs[k] when nil then 5 when 2 then 6 else 7 end
+        e += case xs[k] when 0..2 then 100 else 200 end
+        e += case xs[k] when Integer then 1000 else 2000 end
+      end
+    end
+  end
+
+  def test_loops_that_end_where_the_array_is_empty
+    agrees("while (x = q.shift), until (x = q.pop).nil?, break unless x", reads: %i[m], passes: 8, on: COMPILER) do
+      q = []
+      k = m = 0
+      game_loop do
+        k += 1
+        q << k if k.odd?
+        q << 3 * k
+        while (x = q.shift)
+          m += x
+        end
+        q << k << 2
+        until (x = q.pop).nil?
+          m += x * 10
+        end
+        q << k
+        loop do
+          y = q.pop
+          break unless y
+
+          m += y * 100
+        end
+        q << k << 4
+        z = q.shift
+        while z
+          m += z * 1000
+          z = q.shift
+        end
+      end
+    end
+  end
+
+  # The test stands above the line that gives the place nil, and the next pass runs it.
+  def test_a_place_tested_before_the_line_that_gives_it_nil
+    agrees("if x ... x = q.shift, x above", reads: %i[m], passes: 8, on: COMPILER) do
+      q = []
+      k = m = 0
+      x = 5
+      @foe = NilAnswerFoe.new(1)
+      foe = NilAnswerFoe.new(2)
+      game_loop do
+        k += 1
+        m += 1 if x
+        m += 10 if x.nil?
+        m += 5 if @foe.hp
+        m += 50 if foe.hp
+        @foe = NilAnswerFoe.new(k) if k == 3
+        q << k if k.even?
+        x = q.shift
+        q << k if k % 3 == 0
+        foe.hp = q.pop
+        q << k if k % 4 == 0
+        @foe.hp = q.pop
+      end
+    end
+  end
+
+  def test_first_last_max_and_min_of_nothing
+    agrees("q.first || 3, q.max.nil?, q.first&.abs", reads: %i[m], passes: 8, on: COMPILER) do
+      q = []
+      fs = [0.5]
+      k = m = 0
+      game_loop do
+        k += 1
+        m += q.first || 3
+        m += q.last.nil? ? 100 : q.last
+        m += q.max || 5
+        m += 1000 if q.min.nil?
+        m += q.first&.abs || 7
+        m += fs.last ? 10_000 : 20_000
+        fs << 1.5 if k.even?
+        f = fs.pop
+        m += f ? (f > 1.0 ? 1 : 2) : 5
+        q << -k if k % 3 == 1
+        q.pop if k == 5
+      end
+    end
+  end
+
+  def test_answers_given_through_methods_fields_and_several_names
+    agrees("p.take, p.at(i), a, b = q.shift, q.shift", reads: %i[m], passes: 8, on: COMPILER) do
+      q = []
+      p = NilAnswerKeeper.new(q)
+      k = m = 0
+      game_loop do
+        k += 1
+        q << k if k.even?
+        x = p.take
+        m += x ? x : 9
+        m += p.at(k - 3) || 5
+        m += p.pick(q.shift)
+        q << k << 2 if k == 4
+        a, b = q.shift, q.shift
+        m += a ? a : 10
+        m += b.nil? ? 20 : b
+        c = k.odd? ? q.shift : 4
+        m += c || 100
+        @made ||= q.pop
+        m += @made || 1000
+        q << 6 if k == 5
+      end
+    end
+  end
+
+  # What takes no nil stops the game as Ruby's error would, and takes the number on every other pass.
+  def test_an_answer_tested_and_handed_on
+    agrees("xs[x], [x, 2].max, 0.upto(x), draw_rect_at x", reads: %i[m], passes: 3, on: COMPILER) do
+      xs = [1, 2, 0]
+      ys = [4, 5, 6]
+      k = m = 0
+      game_loop do
+        k += 1
+        xs[0] = ys[0] = 1
+        x = xs[k - 1]
+        m += 1 if x
+        m += ys[x] + ys[xs[k - 1]]
+        m += [x, 2].max
+        0.upto(x) { |i| m += i }
+        x.times { m += 3 }
+        m += 10 if ys.include?(x)
+        draw_rect_at x, xs[k - 1], 2, 2, :white
+      end
+    end
+    stops("draw_rect_at x, x nil", /`draw_rect_at` is given nil/, passes: 5, on: COMPILER) do
+      xs = [1, 2, 0]
+      k = m = 0
+      game_loop do
+        k += 1
+        xs[0] = 1
+        x = xs[k - 1]
+        m += 1 if x
+        draw_rect_at x, 2, 2, 2, :white
+      end
+    end
+    stops("ys[x], x nil", /no implicit conversion from nil to integer \(TypeError\)/, passes: 5, on: COMPILER) do
+      xs = [1, 2, 0]
+      k = m = 0
+      game_loop do
+        k += 1
+        xs[0] = 1
+        x = xs[k - 1]
+        m += 1 if x
+        m += xs[x]
+      end
+    end
+  end
+
+  # A pop whose answer nothing uses is asked nothing, and one only added up stops.
+  def test_answers_nothing_asks_anything_of
+    agrees("q.pop, then a tested pop", reads: %i[m], passes: 6, on: COMPILER) do
+      q = [1, 2, 0]
+      k = m = 0
+      game_loop do
+        k += 1
+        q.pop
+        m += q.size
+        x = q.pop
+        m += 100 if x.nil?
+        q << k if k == 3
+      end
+    end
+    stops("m += q.pop", /has no such item, so `pop` gives nil in Ruby/, passes: 5, on: COMPILER) do
+      q = [1, 2, 0]
+      m = 0
+      game_loop { m += q.pop }
+    end
+  end
+end

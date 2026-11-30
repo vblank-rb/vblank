@@ -44,7 +44,6 @@ module VBlank
         def truth(builder)
           return present_test(builder) unless @kind == :flag
 
-          builder.refuse_nil_test!(@handle)
           condition(builder, :==, @handle, 1)
         end
 
@@ -61,7 +60,6 @@ module VBlank
         private
 
         def test(builder, holds_nil:)
-          builder.refuse_nil_test!(@handle)
           case @kind
           when :flag then condition(builder, holds_nil ? :== : :!=, @handle, NIL_FLAG)
           when :state then condition(builder, holds_nil ? :== : :!=, @handle, builder.nil_state_number)

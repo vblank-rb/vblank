@@ -267,7 +267,7 @@ module VBlank
             # A jump in the test: `break` ends the loop, and `next` asks the test again.
             jumped = round.call { test = test_of(node.predicate) }
             if jumped
-              refuse_endless_build_loop!(node) if (rounds += 1) > MOST_BUILD_ROUNDS
+              refuse_endless_build_loop!(node, rounds += 1)
               next if jumped == :next
 
               break
@@ -279,7 +279,7 @@ module VBlank
             end
             break unless stops_when ? !test : test
 
-            refuse_endless_build_loop!(node) if (rounds += 1) > MOST_BUILD_ROUNDS
+            refuse_endless_build_loop!(node, rounds += 1)
             break if round_of_statements(round, node.statements) == :break
           end
         end
@@ -337,7 +337,7 @@ module VBlank
         known_loop(played) do |round|
           rounds = 0
           loop do
-            refuse_endless_build_loop!(node) if (rounds += 1) > MOST_BUILD_ROUNDS
+            refuse_endless_build_loop!(node, rounds += 1)
             break if round.call { in_scope(block_locals(block, [])) { block.body && statement(block.body) } } == :break
           end
         end
@@ -358,7 +358,12 @@ module VBlank
         played_loop_answer(node, answer)
       end
 
-      def refuse_endless_build_loop!(node)
+      # Refuses a loop gone round +rounds+ times while building, that no Ruby would leave. One whose test may
+      # be nil, which this build took as a number, is gone round in the next build knowing it.
+      def refuse_endless_build_loop!(node, rounds)
+        refuse_not_built!(node, "A loop that ends where its test is nil") if rounds > MOST_ROUNDS_WRITTEN_OUT && @builder.note_nil_answers_found
+        return unless rounds > MOST_BUILD_ROUNDS
+
         raise Refused.at(place(node), "A loop that never stops", why: "This loop went round a million times while the game was built.",
                                                                   fix: "To fix this, compare a number in its test: write `n != 0` or `n > 0`.")
       end
@@ -381,7 +386,11 @@ module VBlank
 
         arguments, = arguments(node)
         receiver = receiver_or_stop(node, settled(receiver, node), node.name)
+        if %i[upto downto].include?(node.name) && Kinds.of(receiver) == :number
+          arguments = arguments.map { |given| or_stop(given, "#{place(node)}: comparison of Integer with nil failed (ArgumentError)") }
+        end
         refuse_not_built!(node, "`#{node.name}` given a value that may be nil") if arguments.any? { |given| or_nil?(given) }
+        arguments.each { |given| @builder.nil_answers.note_number_use(given) if given.is_a?(DSL::Value) } unless %i[upto downto].include?(node.name)
         if receiver.is_a?(ArrayRoom)
           refuse_array_call!(node, node.name) unless COUNTED.fetch(Array).include?(node.name) && arguments.empty?
           return walk_array(node, receiver, node.name, block)
@@ -404,7 +413,11 @@ module VBlank
       def verb_with_block(node, receiver, block)
         promote_written!(node, block)
         arguments, keywords = arguments(node)
-        refuse_not_built!(node, "`#{node.name}` given a value that may be nil") if [*arguments, *keywords.values].any? { |given| or_nil?(given) }
+        if [*arguments, *keywords.values].any? { |given| or_nil?(given) }
+          refuse_not_built!(node, "`#{node.name}` given a value that may be nil") unless stops_given_nil?(receiver, node.name, arguments, keywords)
+          arguments = arguments.map { |given| given_or_stop(node, given, node.name) }
+          keywords = keywords.transform_values { |given| given_or_stop(node, given, node.name) }
+        end
         walk = self
         inner = WalkedBlock.new do |*given|
           walk.walk_block_played(block, given)

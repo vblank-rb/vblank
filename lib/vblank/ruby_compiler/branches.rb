@@ -39,7 +39,7 @@ module VBlank
           return Kinds::Variable.new(@builder, given, :flag).read if given.boolean?
 
           # A number is true whatever it is, so nothing works it out.
-          @builder.refuse_nil_test!(given)
+          note_nil_asked(given)
           unused_until_asked(given)
           true
         when Kinds::State then true
@@ -423,11 +423,19 @@ module VBlank
 
         given = value(condition)
         subject = settled(subject, condition)
+        note_when(subject, given)
         refuse_not_built!(condition, "A lambda in a `when`") if [Proc, Method].any? { |kind| given.is_a?(kind) }
         return or_nil_when_test(condition, subject, given) if or_nil?(subject)
         return truth(compared_with_or_nil(condition, subject, :==, given)) if or_nil?(given)
 
         given_matches(condition, subject, given)
+      end
+
+      # +subject+ is held against +given+, a `when`'s: nil tells itself from a number, as a test of it does.
+      def note_when(subject, given)
+        return unless subject.is_a?(DSL::Value)
+
+        given.nil? ? note_nil_asked(subject) : @builder.nil_answers.note_compared(subject)
       end
 
       # Ruby's `given === subject`, +given+ being a `when`'s at +condition+.
@@ -542,6 +550,7 @@ module VBlank
 
       # `kind === value`: the kind of every value is known while building.
       def class_question(node, kind, value)
+        @builder.nil_answers.note_compared(value) if value.is_a?(DSL::Value)
         made_of =
           case value
           when Kinds::OrNil then return or_nil_class_question(node, kind, value)
