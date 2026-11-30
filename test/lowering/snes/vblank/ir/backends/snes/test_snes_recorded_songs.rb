@@ -537,6 +537,121 @@ class TestSNESRecordedSongs < Minitest::Test
     end
   end
 
+  # An effect of no group asked again while it sounds carries on the note its last run left sounding, so a part
+  # that opens with a glide moves that note, wherever in its last run it was: at the volume and the side it
+  # names, and where it names none at the note's own. Where that note has ended, or its place was taken, or
+  # the effect is of a group and so was cut off first, the glide has nothing to carry on.
+  def test_a_part_opening_with_a_glide_carries_on_the_note_of_its_last_run
+    openings = [{}, { pan: :right }, { pan: :center }, { pan: -0.4 }, { volume: 5 }, { volume: 5, pan: 0.6 }]
+    shape = { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.2 }
+    chip = VBlank::Audio::SNESEnvelope.new(adsr1: 0xAF, adsr2: 0x92, gain: 0x7F)
+    openings.product([nil, :left], [nil, shape, chip]) do |opening, pan, envelope|
+      program = opening_glide_game(opening, pan, envelope).program(console: :snes)
+      run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 115) }
+
+      assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+      assert_operator run.audio.count { |entry| entry.first == :note && entry[1] == :"sfx.bend" && entry[2] > 300 && entry[2] < 340 }, :>=, 4, "glides heard"
+    end
+  end
+
+  # ...and one effect of one such part alone, which the bound admits, played as it builds.
+  def test_an_admitted_effect_opening_with_a_glide_agrees_with_the_interpreter
+    [{ pan: :right }, { pan: :center }, { volume: 5 }].product([nil, :left]) do |opening, pan|
+      program = opening_glide_game(opening, pan, nil, alone: true).program(console: :snes)
+      assert SNES::Lowering::Sound.sound_program?(program), "within the bound"
+      run = SNES::CheckedRun.new.run(program, frames: 60)
+
+      assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS)
+    end
+  end
+
+  # Effects whose part opens with a glide that names +opening+, in a part panned to +pan+, asked again: as its struck
+  # note sounds, as its loud note gliding to another side sounds, after it ends; one as well of a group; with
+  # a second part that opens with a glide later; and one of higher rank beside it. With +alone+, the first effect's
+  # first part and nothing else, which pans only where +opening+ or +pan+ does.
+  private def opening_glide_game(opening, pan, envelope, alone: false)
+    score = VBlank::Audio::Score
+    note = ->(key, at, length, **given) { score::Note.new(at: at, key: key, length: length, **given) }
+    notes = [note.call(:E4, 0, 3, glides: true, **opening), note.call(:F4, 3, 2, glides: true, pan: opening[:pan]), note.call(:C4, 5, 8), note.call(:D4, 13, 8, glides: true, pan: (0.5 unless alone), volume: 9)]
+    later = [note.call(:G4, 2, 3, glides: true, **opening), note.call(:C4, 6, 20)]
+    bend = ->(**settings) { score.new(tempo: 150, **settings, parts: [score::Part.new(plays: :organ, pan: pan, volume: 11, notes: notes), score::Part.new(plays: :organ, pan: -0.25, notes: later)]) }
+    over = score.new(tempo: 150, priority: 9, parts: [score::Part.new(plays: :organ, notes: [note.call(:C5, 0, 9)])])
+    only = score.new(tempo: 150, parts: [score::Part.new(plays: :organ, pan: pan, volume: 11, notes: notes)])
+    effects = alone ? { bend: only } : { bend: bend.call, grouped: bend.call(group: :g), over: over }
+    asked = { bend: [10, 22, 27, 40, 41, 90, 99], grouped: [50, 58, 66] }.slice(*effects.keys)
+    VBlank.game("OPENING GLIDE", consoles: %i[gba snes]) do
+      enable_sound
+      sfx = sound_effects :sfx, effects
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
+      n = 0
+      game_loop do
+        n += 1
+        asked.each { |name, passes| passes.each { |pass| sfx.play name if n == pass } }
+        sfx.play :over if n == 95 && !alone
+      end
+    end
+  end
+
+  # A glide to the middle moves a note struck to one side there, in a song and in an effect: both volumes the
+  # same, at the loudness the note had.
+  def test_a_glide_to_the_middle_leaves_both_sides_alike
+    score = VBlank::Audio::Score
+    notes = [score::Note.new(at: 0, key: :C4, length: 10), score::Note.new(at: 10, key: :E4, length: 100, glides: true, pan: :center)]
+    [nil, { release: 0.2 }].product([false, true]) do |envelope, effect|
+      tune = score.new(tempo: 150, length: 120, parts: [score::Part.new(plays: :organ, pan: :left, volume: 11, notes: notes)])
+      game = VBlank.game("TO THE MIDDLE", consoles: %i[gba snes]) do
+        enable_sound
+        instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
+        songs(:tune, { bend: tune }) unless effect
+        sfx = sound_effects(:sfx, { bend: tune }) if effect
+        n = 0
+        game_loop do
+          n += 1
+          if effect
+            sfx.play :bend if n == 2
+          else
+            play_song :"tune.bend"
+          end
+        end
+      end
+      program = game.program(console: :snes)
+      assert SNES::Lowering::Sound.sound_program?(program)
+      struck, moved = [8, 30].map do |frames|
+        registers = SNES::CheckedRun.new.run(program, frames: frames).dsp_registers
+        left = SNES::Music.recording_voices(program).first << 4
+        [registers.getbyte(left), registers.getbyte(left | 1)]
+      end
+      assert_operator struck.first, :>, 0
+      assert_equal 0, struck.last
+      assert_equal [struck.first] * 2, moved
+    end
+  end
+
+  # An effect's panned notes, gliding too, on rows past a byte's count, as a game of many pitches has.
+  def test_an_effects_panned_notes_on_rows_past_a_byte_agree_with_the_interpreter
+    score = VBlank::Audio::Score
+    notes = [score::Note.new(at: 0, key: :C4, length: 4), score::Note.new(at: 4, key: :E4, length: 4, glides: true, pan: :right),
+             score::Note.new(at: 8, key: :G4, length: 6, glides: true), score::Note.new(at: 14, key: :A4, length: 6, pan: 0.3)]
+    game = VBlank.game("MANY ROWS", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+      song(:fill) do
+        tempo 900
+        voice(:run) { 270.times { |i| note 300 + i, :sixteenth } }
+      end
+      sfx = sound_effects :sfx, { turn: score.new(tempo: 150, parts: [score::Part.new(plays: :organ, pan: :left, notes: notes)]) }
+      n = 0
+      game_loop do
+        n += 1
+        play_song :fill
+        sfx.play :turn if n == 3
+      end
+    end
+    program = game.program(console: :snes)
+    assert SNES::Lowering::Sound.sound_program?(program)
+    SNES::CheckedRun.new.run(program, frames: 30)
+  end
+
   # Songs of panned recorded parts switched between, the switch's first notes panned from its opening; one
   # the bound admits, played as it builds.
   def test_songs_of_panned_shaped_recorded_parts_are_on_the_sound_program

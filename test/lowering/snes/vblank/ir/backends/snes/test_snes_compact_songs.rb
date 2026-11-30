@@ -89,12 +89,13 @@ class TestSNESCompactSongs < Minitest::Test
                 COMPACT::LANE_PAN, 0, 0, 2, 0, 2, *way_back]
     assert_equal expected, stream.first(expected.size)
 
-    # An effect's events name each one's side in their last byte, and a glide above its row's high byte.
+    # An effect's events name each one's side in their last byte, and above its row whether it glides, and
+    # whether its glide names a volume and a side.
     kind = COMPACT::EVENT_LANE | 1
     script = compact.bytes_at(0).drop(compact.scripts_at(0).first)
     sounds = Array.new(5) { SNES::Runtime::SoundProgram::EVENT_SOUNDS }
-    events = sounds.zip([0, 1, 1, 0, 0], [0, 1, 2, 0, 0], [half_right, half_right, all_left, 0, 0])
-    laid = events.map { |sound, row, glide, pan| [1, 0, sound, kind, row, glide << 1, 0, pan, 1, 0] }
+    events = sounds.zip([0, 1, 1, 0, 0], [0, COMPACT::SCRIPT_GLIDES, COMPACT::SCRIPT_GLIDES | COMPACT::SCRIPT_GLIDE_PAN, 0, 0], [half_right, half_right, all_left, 0, 0])
+    laid = events.map { |sound, row, glide, pan| [1, 0, sound, kind, row, glide, 0, pan, 1, 0] }
     assert_equal laid.flatten, script.first(50)
   end
 
