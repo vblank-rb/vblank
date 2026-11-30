@@ -222,7 +222,6 @@ module VBlank
           LANE_EVENT = 458           # ...each recorded event, a note made ready and its voice written, its places aside
           LANE_EVENT_GLIDES = 10     # ...and in a game whose notes glide, whether it does (its shape and the chip's bytes read as PREPARE_SHAPED and PREPARE_CHIP)
           LANE_EVENT_PAN = 68        # ...and in a game whose notes pan, where it sits read, and its two sides' volumes worked out
-          LANE_EVENT_GLIDES_PAN = 7  # ...and where one glides too, its glide told from its row
           LANE_EVENT_OWNED = 10      # ...and in a game whose effects' parts cut their own notes, one of its part's looked for, falling away or not
           LANE_PLACE_OWNED = 8       # ...each place
           LANE_EFFECT_RELEASE = 54   # ...the places it holds given back, at its end or cut off, begun and ended
@@ -385,7 +384,7 @@ module VBlank
           # An effect's recorded event playing a note, at its dearest.
           def lane_event_cycles
             LANE_EVENT + lane_note_cycles - LANE_NOTE - (@cuts ? LANE_CUTS : 0) + (@shaped ? PREPARE_SHAPED : 0) + (@chip ? PREPARE_CHIP : 0) +
-              (@glides ? LANE_EVENT_GLIDES : 0) + (@pans ? LANE_EVENT_PAN : 0) + (@glides && @pans ? LANE_EVENT_GLIDES_PAN : 0) + (@cuts ? LANE_EVENT_OWNED + (@places * LANE_PLACE_OWNED) : 0)
+              (@glides ? LANE_EVENT_GLIDES : 0) + (@pans ? LANE_EVENT_PAN : 0) + (@cuts ? LANE_EVENT_OWNED + (@places * LANE_PLACE_OWNED) : 0)
           end
 
           # What follows the lanes' key-ons at once: each note's place set and its log entry kept, the song's

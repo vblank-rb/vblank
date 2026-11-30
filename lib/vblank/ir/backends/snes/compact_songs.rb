@@ -121,7 +121,10 @@ module VBlank
         # notes of one pitch can each sit elsewhere. The near side is always whole, so one byte says it
         # (CompactSongs.lane_pan): nought for the middle, or the far side's share and which side that is. A
         # stream sets it with LANE_PAN, for the notes struck after it, and a song starts in the middle. A glide
-        # that names no side sets none, so what was last set is where the note it carries on sits.
+        # that names no side sets none, and one that names no volume no level, so what the program last set the
+        # lane to as it played is what the note it carries on has. That can be a note of an effect's last run,
+        # where one of no group is asked again while it sounds, at any point of it, so nothing of it is known
+        # when the game is built: an effect's event says which of the two its glide names (### Scripts).
         #
         # Such a part is a lane, numbered among its song's recorded parts, and a sound effect's past
         # the most a song has and the effects before it in rank order (#effect_lanes). Its stream is placed with
@@ -143,9 +146,9 @@ module VBlank
         # voice is EVENT_LANE and its lane's number (### Recorded parts). An event's kind holds whether it sounds (SoundProgram::EVENT_SOUNDS, a note; else a rest)
         # and its part's number above it, which its log entry names. Its level and noise fade are
         # what its part had last set, as the stream sets them. A recorded event has its glide in the noise
-        # fade's place; in a game whose recorded notes pan it has its pan there (CompactSongs.lane_pan), and its
-        # glide's number (SCRIPT_GLIDES) in the bits above its row's. The frames are those after the step
-        # on which nothing is due, before the next step or the effect's end, which the program only
+        # fade's place; in a game whose recorded notes pan it has its pan there (CompactSongs.lane_pan), and in
+        # the bits above its row's whether it glides and what its glide names (SCRIPT_GLIDES and the two after).
+        # The frames are those after the step on which nothing is due, before the next step or the effect's end, which the program only
         # counts. So an effect's frame reads none of its streams: the program plays a step's events,
         # and each event writes what the step holds.
         #
@@ -819,9 +822,19 @@ module VBlank
             event[3] || event[VBlank::Audio::Music::Part::PAN_SLOT] ? GLIDE_LOUD : GLIDE
           end
 
-          # A glide's number in a script's event, in a game whose recorded notes pan: its place here, nought
-          # for a note struck (### Scripts).
-          SCRIPT_GLIDES = [nil, GLIDE, GLIDE_LOUD].freeze
+          # A glide in a script's event, in a game whose recorded notes pan, above its row's high bit (### Scripts):
+          # set for one that glides, for one that names a volume, whose level the event holds, and for one
+          # that names a side, whose pan the event holds. All clear for a note struck.
+          SCRIPT_GLIDES = 0x02
+          SCRIPT_GLIDE_LEVEL = 0x04
+          SCRIPT_GLIDE_PAN = 0x08
+
+          # Those bits for +event+, whose sound is +sound+.
+          def self.script_glide(event, sound)
+            return 0 unless sound.glide
+
+            SCRIPT_GLIDES | (event[3] ? SCRIPT_GLIDE_LEVEL : 0) | (sound.pan ? SCRIPT_GLIDE_PAN : 0)
+          end
 
           # Where recorded +part+'s note +event+ sits, in a byte (### Recorded parts): nought for the middle;
           # else bit 0 set, the far side's share of the note above it (out of Audio::Pan::SHARE_FULL, less
@@ -1083,7 +1096,7 @@ module VBlank
                 row = sound.pitch ? @rows.fetch(sound.row) : 0
                 kind = (index << 1) | (sound.pitch ? program::EVENT_SOUNDS : 0)
                 above = row >> 8
-                above |= SCRIPT_GLIDES.index(sound.glide) << 1 if pans? && !channel
+                above |= CompactSongs.script_glide(event, sound) if pans? && !channel
                 due[frame] << [kind, plays_on, row & 0xFF, above, level, pans? && !channel ? pan : envelope]
               end
             end
@@ -1175,7 +1188,9 @@ module VBlank
             return CompactSongs.part_sound(part, event, @waves, follows_level: @follows_level) unless IR::Tunes.part_kind(part) == :recorded
             raise ArgumentError, "a recorded part's notes are worked out by the build" unless @recorded
 
-            @recorded.call(part, event, song.note_fade_out)
+            sound = @recorded.call(part, event, song.note_fade_out)
+            # In a game whose notes all sit in the middle a glide that names it, and no volume, moves nothing.
+            sound.glide == GLIDE_LOUD && event[3].nil? && !pans? ? sound.with(glide: GLIDE) : sound
           end
 
           # An event of +part+ of +song+'s bytes, and the LastSet after it, for an event that +lasts+ that

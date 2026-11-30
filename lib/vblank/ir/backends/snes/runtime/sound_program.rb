@@ -2429,6 +2429,7 @@ module VBlank
             #   for the walk to log (lane_released, effect_finish; Reference::Player#finish_effect).
             def emit_effect_lanes(spc, lanes)
               places = lanes.voices.size
+              compact = CompactSongs
               recorded = lanes.effects.each_index.select { |number| lanes.effects[number].last.positive? }
               spc.instance_eval do
                 label "play_effect_lanes"
@@ -2536,11 +2537,9 @@ module VBlank
                 mov direct(ROW), :a
                 inc :y
                 mov :a, direct_ind_y(SCRIPT_AT)
-                if lanes.pans && lanes.glides # its glide's number above its row
-                  lsr :a
-                  mov direct(SOUNDS), :a
-                  mov :a, imm(0)
-                  rol :a
+                if lanes.pans && lanes.glides # its glide above its row
+                  cmp :a, imm(compact::SCRIPT_GLIDES)
+                  bcs "effect_lanes_glide"
                 end
                 mov direct(ROW + 1), :a
                 inc :y
@@ -2550,14 +2549,6 @@ module VBlank
                   inc :y
                   mov :a, direct_ind_y(SCRIPT_AT)
                   mov abs_x("lane_pan"), :a
-                  if lanes.glides
-                    mov :a, direct(SOUNDS)
-                    beq "effect_lanes_struck"
-                    clrc
-                    adc :a, imm(CompactSongs::GLIDE - CompactSongs::SCRIPT_GLIDES.index(CompactSongs::GLIDE))
-                    bra "effect_lanes_sounds"
-                    label "effect_lanes_struck"
-                  end
                 elsif lanes.glides # the glide its event's last byte names
                   inc :y
                   mov :a, direct_ind_y(SCRIPT_AT)
@@ -2593,6 +2584,27 @@ module VBlank
                 jmp "effect_lanes_event"
                 label "effect_lanes_played"
                 ret
+                if lanes.pans && lanes.glides # a glide: its level and its side where it names them, else the lane's still
+                  label "effect_lanes_glide"
+                  mov direct(SOUNDS), :a
+                  and_ :a, imm(1)
+                  mov direct(ROW + 1), :a
+                  inc :y
+                  bbc direct_bit(SOUNDS, compact::SCRIPT_GLIDE_LEVEL.bit_length - 1), "effect_lanes_level_kept"
+                  mov :a, direct_ind_y(SCRIPT_AT)
+                  mov abs_x("lane_level"), :a
+                  label "effect_lanes_level_kept"
+                  inc :y
+                  bbc direct_bit(SOUNDS, compact::SCRIPT_GLIDE_PAN.bit_length - 1), "effect_lanes_pan_kept"
+                  mov :a, direct_ind_y(SCRIPT_AT)
+                  mov abs_x("lane_pan"), :a
+                  label "effect_lanes_pan_kept"
+                  mov :a, direct(SOUNDS)
+                  cmp :a, imm(compact::SCRIPT_GLIDE_LEVEL) # the carry set where it names either
+                  mov :a, imm(compact::GLIDE)
+                  adc :a, imm(0) # GLIDE_LOUD is the next number
+                  jmp "effect_lanes_sounds"
+                end
 
                 label "release_effect_lanes"
                 mov :y, direct(EFFECT)

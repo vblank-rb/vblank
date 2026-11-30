@@ -1074,7 +1074,31 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
     %i[organ flat].each do |plays|
       assert_term added[[plays, false]] - cost::LANE_PAN, cost::LANE_EVENT_PAN, "#{plays}: where it sits read and worked out"
-      assert_term added[[plays, true]] - added[[plays, false]], cost::LANE_EVENT_GLIDES_PAN, "#{plays}: its glide told from its row"
+      assert_operator added[[plays, true]], :<=, added[[plays, false]], "#{plays}: a glide looked for in the event's row, not its last byte"
+    end
+    [nil, FALLING, CHIP].product([-0.5, 0.5]) do |envelope, pan|
+      game = gliding_effect_game(envelope, pan)
+      note = cost::LANE_EFFECT + cost::LANE_EFFECT_STEP + cost.from_program(game.program(console: :snes)).lane_event_cycles
+      assert_operator effect_lane_turns(lane_wakes(game, frames: 130)).max, :<=, note, "a glide that names a volume and a side is no dearer than a note"
+      assert_sums_hold(game, 130, "an effect's glide")
+    end
+  end
+
+  # An effect of one part of an organ shaped by +envelope+, a note panned to +pan+, one that glides to it at a
+  # volume of its own, and one that glides naming neither.
+  def gliding_effect_game(envelope, pan)
+    notes = [Score::Note.new(at: 0, key: :C4, length: 5, pan: pan), Score::Note.new(at: 5, key: :E4, length: 4, glides: true, volume: 5, pan: pan),
+             Score::Note.new(at: 9, key: :G4, length: 3, glides: true)]
+    VBlank.game("GLIDING EFFECT", consoles: %i[gba snes]) do
+      enable_sound
+      sfx = sound_effects :sfx, { m: Score.new(tempo: 150, parts: [Score::Part.new(plays: :organ, notes: notes)]) }
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
+      n = 0
+      game_loop do
+        n += 1
+        n = 0 if n == 40
+        sfx.play :m if n == 10
+      end
     end
   end
 
@@ -1094,7 +1118,7 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_equal 4 * cost::OPEN_LANE_REST_PAN, flat_panned.lanes_finish_cycles([]) - flat.lanes_finish_cycles([])
     glides, glides_panned = [nil, :left].map { |pan| sums.call(gliding_lane_game(glides: true, holds: true, pan: pan)) }
     assert_equal cost::PREPARE_PAN + cost::PREPARE_GLIDES_PAN, glides_panned.places_ahead_cycles - glides.places_ahead_cycles
-    assert_equal cost::LANE_PAN + cost::LANE_EVENT_PAN + cost::LANE_EVENT_GLIDES_PAN, glides_panned.lane_event_cycles - glides.lane_event_cycles
+    assert_equal cost::LANE_PAN + cost::LANE_EVENT_PAN, glides_panned.lane_event_cycles - glides.lane_event_cycles
     assert_equal cost::LANE_PAN + cost::LANE_EVENT_PAN, flat_panned.lane_event_cycles - flat.lane_event_cycles
   end
 
