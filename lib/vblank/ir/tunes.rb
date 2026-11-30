@@ -159,6 +159,10 @@ module VBlank
       # nil for both whole — which a note that names :center is, in a part that pans.
       def note_pan(part, event) = event[Audio::Music::Part::PAN_SLOT] || part.pan
 
+      # Where recorded +part+'s note +event+ sits from its start (an Audio::Pan, nil for the middle), or,
+      # for one that glides, where it moves the sounding note to, nil where it names no side of its own.
+      def recorded_pan(part, event) = glides?(event) ? event[Audio::Music::Part::PAN_SLOT] : note_pan(part, event)
+
       # The speaker a note plays from on a voice that only switches between them: :left or :right,
       # or nil for both (Audio::Pan.side_of), a shade taken to the nearest of the three.
       def note_side(part, event) = Audio::Pan.side_of(note_pan(part, event))
