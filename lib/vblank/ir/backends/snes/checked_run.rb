@@ -33,7 +33,7 @@ module VBlank
             difference ||= unfinished_wakes_difference
             difference ||= late_marks_difference
             difference ||= dropped_writes_difference
-            difference ||= recorded_voices_difference
+            difference ||= recorded_voices_difference(program)
             difference ||= dsp_difference(strikes: !IR::Tunes.effect_clock_step(program, program.described_console).nil?)
             difference || (self.class.save_difference(before, @save) if SaveLayout.named_by?(program))
           end
@@ -111,14 +111,15 @@ module VBlank
           # (Runtime::SoundProgram, "Recorded parts"), which the sound log does not name. So each such
           # voice's registers as the program left them are held to the interpreter's voice in that place,
           # after every pass (HeadlessRun#dsp_registers_after_pass): a note told the wrong volume, pitch,
-          # envelope bytes or fade, or never keyed off, agrees in the log and in what sounds.
+          # recording, envelope bytes or fade, or never keyed off, agrees in the log and in what sounds.
           #
           # No pass may go unread: the program finishes a wake well inside its frame, and one that does not
           # fails the run by itself (#late_moments_difference). So a wake with no registers read is a
           # check that was not made, and fails the run too.
-          def recorded_voices_difference
+          def recorded_voices_difference(program)
             return unless sound_program? && compact_songs_played.lanes?
 
+            @recordings_laid = Hash.new { |laid, (name, back)| laid[[name, back]] = recording_as_laid(program, name, back) }
             voices = compact_songs_played.recording_voices
             @interpreter_places.slice(*@wakes_by_pass.keys).each do |frame, places|
               next if @wakes_by_pass[frame].zero? # no wake yet
@@ -139,7 +140,7 @@ module VBlank
                   got = registers.getbyte((voice << 4) | register)
                   format("$%<register>02X holds $%<got>02X, not $%<expected>02X", register: (voice << 4) | register, got: got, expected: expected) if got != expected
                 end
-                wrong = [*wrong, key_off_difference(registers, note, voice)].compact
+                wrong = [*wrong, source_difference(registers, note, voice), key_off_difference(registers, note, voice)].compact
                 next if wrong.empty?
 
                 return "the wake ending pass #{frame}: #{note.name.inspect} on voice #{voice}: #{wrong.join(', ')}"
@@ -165,6 +166,28 @@ module VBlank
                        else { dsp::ADSR1 => chip.adsr1, dsp::ADSR2 => chip.adsr2, dsp::GAIN => chip.gain }
                        end
             { dsp::VOLUME_LEFT => volume, dsp::VOLUME_RIGHT => volume, dsp::PITCH_LOW => pitch & 0xFF, dsp::PITCH_HIGH => pitch >> 8, **envelope }
+          end
+
+          # The voice playing +note+ reads its recording: the row of the directory its source register names
+          # (fullsnes, "SNES APU DSP BRR Samples": DIR's page, four bytes a source, where it starts and
+          # where it goes round) is where that recording's bytes are in the sound unit's memory, whatever
+          # number the build gave it. Nil where it is so, or what differs.
+          def source_difference(registers, note, voice)
+            source = registers.getbyte((voice << 4) | DSPWrites::SOURCE)
+            row = (registers.getbyte(DSPWrites::SAMPLE_TABLE) << 8) + (source * Samples::ROW)
+            start, round = [row, row + 2].map { |at| spc_word(at, apu_ram) }
+            bytes, loop_at = @recordings_laid[[note.name, note.back]]
+            return if apu_ram.byteslice(start, bytes.size) == bytes && round - start == loop_at
+
+            format("$%<register>02X holds $%<source>02X, which is not its recording", register: (voice << 4) | DSPWrites::SOURCE, source: source)
+          end
+
+          # Recording +name+ of +program+, read +back+ at its end, as the sound unit keeps it (Samples.recording,
+          # Samples.brr_as_given): its bytes, and how far into them it goes round.
+          def recording_as_laid(program, name, back)
+            declared = program.walk.find { |node| node.kind == :sample && node.name == name }
+            bytes, loop_at = declared.chip_recording ? Samples.brr_as_given(declared.chip_recording, back) : Samples.recording(declared.bytes, back)
+            [bytes.pack("C*"), loop_at]
           end
 
           # The voice playing +note+ is keyed off only once the note has ended, where the chip's own
