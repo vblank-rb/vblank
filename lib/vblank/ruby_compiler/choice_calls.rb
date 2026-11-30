@@ -138,8 +138,9 @@ module VBlank
             @builder.forget_present_since(mark)
             return joined_member_tests(choice, answers)
           end
-        rescue Stopped, Refused
-          nil # each is asked again on its own side, where it stops or is refused
+        rescue Stopped, Refused => e
+          raise if e.is_a?(Refused::TooDeep)
+          # Each is asked again on its own side, where it stops or is refused.
         end
         @builder.undo_to(mark)
         truth(choice_dispatch(node, choice, wanted: true, answer_name: :chosen_test) do |object|

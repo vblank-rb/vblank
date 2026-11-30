@@ -19,6 +19,10 @@ module VBlank
             "The plain Ruby compiler builds only part of Ruby so far, and this is not in that part.\n" \
             "To fix this, build the game with `plain_ruby: :rewritten` on `VBlank.game`.")
       end
+
+      # A method that calls itself, or calls too deep. A walk that takes back what another refusal stopped, and walks it
+      # another way, lets this one through: tried twice at every depth, it would never end.
+      class TooDeep < Refused; end
     end
 
     # The walk met a stop on the path it is walking (PerFrameVerbs#stop_here!): nothing after it on
