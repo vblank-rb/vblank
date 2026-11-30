@@ -248,7 +248,8 @@ class TestSNESRecordedSongs < Minitest::Test
   private def shaped_songs_game(lanes, shapes)
     VBlank.game("SHAPED SONGS", consoles: %i[gba snes]) do
       enable_sound
-      shapes.each_with_index { |shape, at| instrument :"organ#{at}", pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: shape }
+      swing = [40, -40] * 200
+      shapes.each_with_index { |shape, at| instrument :"organ#{at}", pcm: swing, rate: 8000, note: :C4, holds_from: 0, envelope: shape }
       song :chords do
         tempo 900
         lanes.times { |lane| voice(:"l#{lane}", plays: :"organ#{lane % shapes.size}") { %i[C4 E4 G4].each { |key| note key, :quarter } } }

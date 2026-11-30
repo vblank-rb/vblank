@@ -157,8 +157,8 @@ module VBlank
           # have shapes the quietest falling away. A note looks past the quiet ones for one falling
           # away at full only where every other held place is one the same wake let go of, which takes
           # more lanes than half the places (LANE_FULL, #lanes_finding_full).
-          LANES_FRAME = 74           # The lanes' frame begun and ended, the voices keyed off
-          LANE_NOTE = 230            # ...each of the song's lanes, a note's place found, its voice written and keyed on, each place aside
+          LANES_FRAME = 82           # The lanes' frame begun and ended, the voices keyed off
+          LANE_NOTE = 220            # ...each of the song's lanes, a note's place found, its voice written and keyed on, each place aside
           LANE_PLACE = 5             # ...each place, whether it is free
           LANE_SHAPED = 56           # ...and in a game where a recorded note has a shape, its own let go of and the quietest falling away taken
           LANE_PLACE_SHAPED = 12     # ...each place, whether it is quieter
@@ -212,7 +212,7 @@ module VBlank
           LANE_EFFECT = 117          # Each effect with a recorded part, its turn taken and nothing to do
           LANE_EFFECT_STEP = 40      # ...its step found
           LANE_EVENT_PASSED = 36     # ...each voice's event of it passed over
-          LANE_EVENT = 468           # ...each recorded event, a note made ready and its voice written, its places aside
+          LANE_EVENT = 458           # ...each recorded event, a note made ready and its voice written, its places aside
           LANE_EVENT_GLIDES = 10     # ...and in a game whose notes glide, whether it does (its shape and the chip's bytes read as PREPARE_SHAPED and PREPARE_CHIP)
           LANE_EVENT_OWNED = 10      # ...and in a game whose effects' parts cut their own notes, one of its part's looked for, falling away or not
           LANE_PLACE_OWNED = 8       # ...each place
