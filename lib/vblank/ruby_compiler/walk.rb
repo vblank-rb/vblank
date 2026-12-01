@@ -312,13 +312,43 @@ module VBlank
         return given unless played?(given)
         return Kinds::Variable.new(@builder, given, Kinds.of(given)) if given.is_a?(DSL::Value) && given.handle? && !changed
 
-        Kinds::Variable.made(@builder, choice_of(given) ? :local_object : :local, given, place(node)).tap do |made|
-          @builder.note_item_copy(made.handle.name) if made.is_a?(Kinds::Variable) && given.is_a?(DSL::Value) && ITEM_READS.include?(given.node.kind)
-        end
+        item_local(given, node) || Kinds::Variable.made(@builder, choice_of(given) ? :local_object : :local, given, place(node))
       end
 
       # What a read of an Array's item is, alone.
       ITEM_READS = %i[table_get list_get].freeze
+
+      # The variable a block's parameter is for +given+, where that is an item of an Array, read as the round begins
+      # and left in its place where that answers the same (Builder#note_item_copy). Nil where it is none.
+      def item_local(given, node)
+        number = item_number(given)
+        site = @builder.variable_site(:local, place(node))
+        return nil if number.nil? || @builder.or_nil?(site)
+
+        copy = @builder.hidden_variable(:copy, like: number)
+        @builder.note_item_copy(copy.name)
+        @builder.consume_condition(given) if given.is_a?(DSL::Condition)
+        @builder.state_names.note(copy.name, given) if given.is_a?(Kinds::State)
+        @builder.nil_answers.flow(number, copy) if given.is_a?(DSL::Value)
+        copy.store!(number)
+        Kinds::Variable.new(@builder, copy, Kinds.of(given), site: site)
+      end
+
+      # The number in an Array that +given+, a number, a flag or a Symbol, is, where it is one's item alone, or nil.
+      def item_number(given)
+        number =
+          case given
+          when Kinds::State then given.handle
+          when DSL::Condition then flag_number(given.node)
+          when DSL::Value then given
+          end
+        number if number && ITEM_READS.include?(number.node.kind)
+      end
+
+      # The number that +test+, a flag read from a table, asks whether it is 0.
+      def flag_number(test)
+        test.kind == :binop && test.op == :!= && test.rhs.kind == :int && test.rhs.value.zero? && test.lhs.kind == :table_get ? DSL::Value.new(@builder, test.lhs) : nil
+      end
 
       # The scope +depth+ scopes out from the innermost, where it is one of the pass's.
       def pass_scope(depth) = @scopes[-1 - depth]
