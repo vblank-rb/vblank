@@ -36,6 +36,11 @@ module VBlank
           raise Refused.not_built_yet(place, "`#{name}` of a whole number the game works out and a fraction, which Ruby answers as a fraction,")
         end
 
+        if number?(receiver)
+          refuse_no_number!(builder, receiver, name, arguments.first, place) if arguments.one? && TAKE_NUMBER.include?(name)
+          arguments.each { |each_end| refuse_no_number!(builder, receiver, :>=, each_end, place) } if name == :between?
+        end
+
         case name
         when :nil? then Kinds.played?(receiver) && arguments.empty? ? false : NONE
         when :==, :!= then arguments.size == 1 && number_and_other?(receiver, arguments.first) ? name == :!= : NONE
@@ -110,6 +115,8 @@ module VBlank
           in [Walk::PlayedRange => range] then range_ends(builder, range.low, range.high, range.exclusive, place)
           else raise Refused.not_built_yet(place, "`clamp` given #{arguments.size} arguments")
           end
+        other = [low, high].find { |each_end| !each_end.nil? && !each_end.is_a?(Numeric) && !number?(each_end) }
+        raise Refused.not_built_yet(place, "`clamp` given #{Kinds::Variable.class_words(other)}") if other
         stop_on_ends_out_of_order(builder, low, high, place)
         number.clamp(low.nil? ? IR::Int32::MIN : low, high.nil? ? IR::Int32::MAX : high)
       end
@@ -173,10 +180,33 @@ module VBlank
       end
 
       # Is one of +one+ and +other+ a number the game works out and the other a known value that is
-      # no number (true, false, nil, a Symbol, a String)? Ruby's `==` of the two is always false.
+      # no number (true, false, nil, a Symbol, an Array)? Ruby's `==` of the two is always false.
       def number_and_other?(one, other)
         [[one, other], [other, one]].any? do |number, known|
-          number.is_a?(DSL::Value) && !number.boolean? && (Kinds.of(known) == :flag || [true, false, nil].include?(known) || known.is_a?(Symbol) || known.is_a?(String))
+          number?(number) && (Kinds.of(known) == :flag || known.nil? || known.is_a?(Walk::PlayedRange) || NO_NUMBERS.any? { |kind| known.is_a?(kind) })
+        end
+      end
+
+      # The kinds of known value that are no number.
+      NO_NUMBERS = [Symbol, String, Array, Hash, Range, TrueClass, FalseClass].freeze
+
+      # The operators of Ruby's numbers that take a number alone.
+      TAKE_NUMBER = %i[+ - * / % ** & | ^ << >> div modulo remainder < <= > >=].freeze
+
+      # Is +given+ a number the game works out?
+      def number?(given) = given.is_a?(DSL::Value) && !given.boolean?
+
+      # A number the game works out, given what is no number: a name to the handle's own operators, and an error to
+      # Ruby's. The game stops with Ruby's words where Ruby knows them while building, and other values are refused.
+      def refuse_no_number!(builder, number, name, other, place)
+        raise Refused.not_built_yet(place, "`#{name}` of a number and true or false") if other.is_a?(DSL::Condition)
+        raise Refused.not_built_yet(place, "`#{name}` of a number and #{Kinds::Variable.class_words(other)}") if Kinds::MadeVariable.keepable?(other)
+        return unless NO_NUMBERS.any? { |kind| other.is_a?(kind) }
+
+        begin
+          Calls.apply(number.fraction? ? 0.0 : 0, name, [other], {})
+        rescue StandardError => e
+          builder.stop_here!("#{place}: #{e.message} (#{e.class})")
         end
       end
 

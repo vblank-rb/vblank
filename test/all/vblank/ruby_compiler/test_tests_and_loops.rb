@@ -972,6 +972,32 @@ class TestTestsAndLoops < Minitest::Test
     assert_equal({ a: -4, b: 1, c: -1, d: -4, e: 0 }, %i[a b c d e].to_h { |name| [name, played[name]] })
   end
 
+  def test_division_toward_zero_of_known_and_played_numbers
+    played = toward_zero(2) do
+      n = -7
+      a = b = c = d = 0
+      game_loop do
+        n += 0
+        a = n / 3
+        b = 7 / 2
+        c = -7 / 2
+        d = 7.remainder(2) + (-7 % 2)
+      end
+    end
+
+    assert_equal({ a: -2, b: 3, c: -3, d: 0 }, %i[a b c d].to_h { |name| [name, played[name]] })
+    error = assert_raises(VBlank::IR::ProgramError) do
+      toward_zero(3) do
+        n = 0
+        game_loop do
+          n += 1
+          n = 7 / 0 if n > 1
+        end
+      end
+    end
+    assert_match(/divided by 0 \(ZeroDivisionError\)/, error.message)
+  end
+
   def test_a_known_divide_by_zero_stops_where_the_line_runs
     stops("7 / 0 under a test", /divided by 0 \(ZeroDivisionError\)/, passes: 3, on: COMPILER) do
       n = 0

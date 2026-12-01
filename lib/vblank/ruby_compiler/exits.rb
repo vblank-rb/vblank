@@ -164,6 +164,9 @@ module VBlank
         taken = @exit&.taken
         answer = yield
         break_on_exit_flag if @exit && @exit.taken != taken && @places_in_expressions&.key?(node) && in_loop_to_leave?
+        # No path goes on to the rest of the line from a loop that ends only by leaving.
+        raise Stopped if answer.equal?(Loops::ENDS_BY_LEAVING) && @places_in_expressions.key?(node)
+
         answer
       end
 

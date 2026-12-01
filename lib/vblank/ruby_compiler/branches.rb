@@ -484,7 +484,7 @@ module VBlank
         return made_when_test(condition, subject, given) if holds_made?(subject) || holds_made?(given)
         return truth(apply(condition, given, :===, [subject], {})) if object_with_own_test?(given)
         return part_when_test(condition, subject, given) if Kinds::MadeVariable.keepable?(subject)
-        return given === subject unless played?(subject) || played?(given) # rubocop:disable Style/CaseEquality -- Ruby's own test of a `when`
+        return given === subject unless played?(subject) || played?(given) || given.is_a?(Walk::PlayedRange) # rubocop:disable Style/CaseEquality -- Ruby's own test of a `when`
 
         case given
         when Range then range_test(condition, subject, given.begin, given.end, given.exclude_end?)
@@ -584,6 +584,9 @@ module VBlank
 
           refuse_not_built!(node, "A Range of names tested on a Symbol the game works out")
         end
+
+        # A Range of names or Strings holds no number.
+        return false if [low, high].any? { |each_end| Arithmetic::NO_NUMBERS.any? { |kind| each_end.is_a?(kind) } }
 
         above = low.nil? || apply(node, subject, :>=, [low], {})
         below = high.nil? || apply(node, subject, exclusive ? :< : :<=, [high], {})

@@ -521,7 +521,7 @@ module VBlank
         items = node.elements.map do |element|
           refuse_not_built!(element, "`#{element.slice}`") if element.is_a?(Prism::SplatNode)
           item = taken(value(element))
-          refuse_not_built!(element, "A #{item.kind} made as the game plays, in a written-out Array,") if made?(item)
+          refuse_not_built!(element, "#{Kinds::Variable.kind_words(item.kind).sub(/\Aa/, 'A')} made as the game plays, in a written-out Array,") if made?(item)
           refuse_not_built!(element, "One of several objects, in a written-out Array,") if item.is_a?(Taken) && choice_of(item.value)
           refuse_not_built!(element, "An Array made in per-frame code that the game changes, in a written-out Array,") if item.is_a?(MadeArrayRoom) || item.is_a?(PooledArray) || (item.is_a?(Taken) && or_nil?(item.value) && item.value.array)
           item
@@ -887,7 +887,7 @@ module VBlank
           return apply(node, played, turned, [receiver], {})
         end
 
-        refuse_not_built!(node, "`#{name}` with a test") unless played.is_a?(DSL::Value)
+        refuse_not_built!(node, "`#{name}` given #{Kinds::Variable.class_words(played)}") unless played.is_a?(DSL::Value)
         left, right = played.coerce(receiver)
         apply(node, left, name, [right], {})
       end
