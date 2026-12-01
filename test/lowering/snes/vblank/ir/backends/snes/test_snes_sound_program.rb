@@ -427,6 +427,30 @@ class TestSNESSoundProgram < Minitest::Test
     assert_includes gains.values, 0, "the zap runs off the top and goes silent"
   end
 
+  # A note sliding off the top silences its voice by its gain, which the log cannot see; a note that
+  # fades after it is shaped by the envelope, and leaves the gain where the slide put it. The chip
+  # does not hear the gain while the envelope shapes the voice (fullsnes, "ADSR1"), so the checked
+  # run holds the note that fades to everything else.
+  def test_a_note_fading_after_a_slide_off_the_top_agrees_with_the_interpreter
+    program = VBlank.game("SLIDE THEN FADE", consoles: %i[gba snes]) do
+      enable_sound
+      song :tune do
+        tempo 150
+        voice :lead do |v|
+          v.note :C6, :quarter, slide_up: :fast
+          v.note :C5, :quarter, decay: :fast
+        end
+      end
+      play_song :tune
+      game_loop {}
+    end.program(console: :snes)
+
+    SNES::CheckedRun.new.run(program, frames: 60)
+
+    gains = register_writes(program, frames: 60, register: SNES::DSPWrites::GAIN)
+    assert_includes gains.values, 0, "the lead runs off the top and goes silent"
+  end
+
   # A note wobbling through a pass of about 30 frames: it moves on the frames the interpreter's
   # wobble moves it, a wake at each blank inside the pass.
   def test_a_note_wobbles_on_through_a_pass_thirty_frames_long

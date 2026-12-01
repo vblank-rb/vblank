@@ -658,8 +658,19 @@ module VBlank
                 held[register] = value.first
               end
             end
-            held.except(*slide_registers(entries))
+            held.except(*slide_registers(entries), *gains_unheard(held))
           end
+
+          # The GAIN registers of the voices whose envelope the ADSR shapes, in +held+: the chip reads a
+          # voice's GAIN only while its ADSR1's bit 7 is clear (fullsnes, "ADSR1"), so a note that sets
+          # its ADSR leaves GAIN as it was, and nothing heard depends on it. A slide that runs off the
+          # top writes it where the log cannot see (#slide_stop), so before such a note it has no
+          # expected value.
+          def gains_unheard(held)
+            (0...8).filter_map { |voice| (voice << 4) + GAIN if held.fetch((voice << 4) + ADSR1, ADSR_OFF).anybits?(ADSR_ON) }
+          end
+
+          ADSR_ON = 0x80 # ADSR1's bit 7: the envelope is the ADSR's
 
           # What the log cannot answer for. A slide logs nothing as it moves, on the interpreter as on
           # the Advance, whose voice does the moving. So while the last note of a channel slides,
