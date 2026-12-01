@@ -46,7 +46,7 @@ module VBlank
       def method_tree(method)
         file, line = method.source_location
         if file.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
-          raise Refused.not_built_yet("#{File.basename(file)}:#{line}", "`#{method.name}`, a method today's front end made for a file loaded with `VBlank.require_game_file`,")
+          raise Refused.not_built_yet("#{File.basename(file)}:#{line}", "`#{method.name}`, a method of VBlank's own,")
         end
 
         place = "#{File.basename(file)}:#{line}"

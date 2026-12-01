@@ -25,7 +25,7 @@ class TestExamplesOnTheCompiler < Minitest::Test
     buffered_bounce: "buffered_bounce.rb: `[]` on Hash cannot run on the console yet.",
     cave: "cave.rb: `iris_out` cannot run on the console yet.",
     chip_band: "chip_band.rb: `fade_music_in` cannot run on the console yet.",
-    clock: "redraw_on_change.rb: `changed`, a method today's front end made for a file loaded with `VBlank.require_game_file`, cannot run on the console yet.",
+    clock: "redraw_on_change.rb: `changed`, a method of VBlank's own, cannot run on the console yet.",
     corridor: "corridor.rb: A block given to `inside` cannot run on the console yet.",
     dive: "title.rb: A block given to `image` cannot run on the console yet.",
     everywhere: "everywhere.rb: A block given to `bounce!` cannot run on the console yet.",
