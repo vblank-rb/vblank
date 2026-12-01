@@ -384,6 +384,15 @@ module VBlank
           # Where the sound unit's program keeps each sound effect, and what it knows of each (EffectPlan).
           attr_reader :effects
 
+          # In a game where a song played with `play_song` plays once (IR::Tunes.plays_once?), the frames
+          # each song walks before its end, by song number less one: at least one, as a song of no frames
+          # still plays its first (Reference::Player#advance_song_frame); nought for a song that comes
+          # round, or is only a sound effect. Nil in a game where none ends.
+          def song_ends
+            ends = @songs.zip(@tunes).map { |song, tune| tune && IR::Tunes.plays_once?(song) ? [song.total_frames, 1].max : 0 }
+            ends if ends.any?(&:positive?)
+          end
+
           # The songs of +program+, in the order IR::Tunes.declared_songs numbers them.
           def self.of(program, waves: [], recorded: nil, &)
             lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)

@@ -303,7 +303,7 @@ module VBlank
                                                             wobbles: (0 if songs.wobbles?), shapes: (0 if songs.shapes?), openings: songs.openings_at(0),
                                                             fades: songs.fades?, slides: (0 if songs.slides?), alone: songs.changes_alone?,
                                                             swells: (0 if songs.swells?), drum_swells: songs.drum_swells?,
-                                                            lanes: SoundProgram.lanes_at(songs, 0)))
+                                                            lanes: SoundProgram.lanes_at(songs, 0), ends: songs.song_ends))
               table_at = [TABLE_AT, (DRIVER_AT + program.size + 0xFF) & ~0xFF].max
               padding = Array.new(table_at - DRIVER_AT - program.size, 0)
               unless scenes
@@ -321,7 +321,7 @@ module VBlank
                                               shapes: (songs.shapes_at(songs_at) if songs.shapes?), openings: songs.openings_at(songs_at),
                                               fades: songs.fades?, slides: (songs.slides_at(songs_at) if songs.slides?),
                                               alone: songs.changes_alone?, swells: (songs.swells_at(songs_at) if songs.swells?),
-                                              drum_swells: songs.drum_swells?, lanes: SoundProgram.lanes_at(songs, songs_at)))
+                                              drum_swells: songs.drum_swells?, lanes: SoundProgram.lanes_at(songs, songs_at), ends: songs.song_ends))
                 raise ArgumentError, "the sound program changed its length" unless placed.size == program.size
 
                 return Image.new(bytes: placed + padding + table + songs.bytes_at(songs_at), table_at: table_at, scene_area: nil,
@@ -404,11 +404,12 @@ module VBlank
             # first step leaves (+started+, CompactSongs#started_at); and how each song's parts stand
             # as it starts (+openings+, CompactSongs#openings_at). +alone+, +swells+ and +drum_swells+
             # are CompactSongs#changes_alone?, where the swell table is (#swells_at) and #drum_swells?.
-            # +lanes+ is the songs' recorded parts (SoundProgram::LanesAt), nil in a game with none.
+            # +lanes+ is the songs' recorded parts (SoundProgram::LanesAt), nil in a game with none, and +ends+
+            # CompactSongs#song_ends, nil in a game whose songs all come round.
             SongsAt = Data.define(:rows, :levels, :effects, :scripts, :first_voices, :started, :wobbles, :shapes, :openings, :fades, :slides,
-                                  :alone, :swells, :drum_swells, :lanes) do
+                                  :alone, :swells, :drum_swells, :lanes, :ends) do
               def initialize(rows:, levels:, effects:, scripts:, first_voices:, started:, wobbles:, shapes:, openings:, fades: false,
-                             slides: nil, alone: false, swells: nil, drum_swells: false, lanes: nil) = super
+                             slides: nil, alone: false, swells: nil, drum_swells: false, lanes: nil, ends: nil) = super
             end
 
             # A note told whole. The two chips talk a byte at a time, and a note is nine registers, so
@@ -524,7 +525,7 @@ module VBlank
               SoundProgram.emit_player(spc, rows_at: player.rows, levels: player.levels, plan: player.effects,
                                              scripts: player.scripts, first_voices: player.first_voices, started: player.started, wobbles_at: player.wobbles, shapes_at: player.shapes, openings: player.openings,
                                              fades: player.fades, slides_at: player.slides, alone: player.alone, swells_at: player.swells,
-                                             drum_swells: player.drum_swells, lanes: player.lanes) if player
+                                             drum_swells: player.drum_swells, lanes: player.lanes, ends: player.ends) if player
               emit_scene_load_commands(spc, scene_sources_from, returns: strikes, told: told) if scene_sources_from
               Strikes.emit_routines(spc) if strikes
               spc

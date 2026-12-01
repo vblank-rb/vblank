@@ -1018,4 +1018,58 @@ class TestSNESRecordedSongs < Minitest::Test
 
     assert_equal 0, run.writes_dropped
   end
+
+  # A song of recorded parts that plays once goes quiet at its end, as the interpreter's does
+  # (Reference::Player#advance_song_frame, #switch_to_wanted_song, Reference::Mixer#release_all_music):
+  # its held organ's last note sounding past the end, let go there, falling away where it has a shape or
+  # the song fades its notes out; started again after a stop, held across where its end was, switched to
+  # another song after its end and before it, beside a recorded sound effect, each held to the
+  # interpreter's log, the DSP's registers and the recordings sounding after every pass.
+  def test_a_recorded_song_that_plays_once_agrees_with_the_interpreter
+    shaped = { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.3 }
+    [{}, { shape: shaped }, { shape: shaped, note_fade_out: 0.004 }, { effects: true }].each do |settings|
+      program = recorded_once_game(**settings).program(console: :snes)
+      run = SNES::CheckedRun.new.run(program, frames: 230)
+
+      assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "#{settings}: on the sound program"
+      assert_equal 6, run.audio.count { |entry| entry.first == :stop_music }, "#{settings}: three ends and three switches"
+      assert_operator run.audio.count { |entry| entry.first == :note && entry[1] == :"music.once" }, :>=, 16, settings.to_s
+    end
+  end
+
+  # #test_a_recorded_song_that_plays_once_agrees_with_the_interpreter's game: :once plays once, 36
+  # frames, an organ shaped by +shape+ whose last note runs past the end, a pluck and a square; :tune
+  # comes round. Named from the first pass, :once ends and stays quiet; it is stopped and named again at
+  # 60, held from 70 to 100, across where it would have ended; :tune is named at 130, :once at 150,
+  # :tune at 165 (before :once ends) and :once at 170. With +effects+, a recorded effect is asked every 17 passes.
+  private def recorded_once_game(shape: nil, note_fade_out: nil, effects: false)
+    score = VBlank::Audio::Score
+    note = ->(key, at, length) { score::Note.new(at: at, key: key, length: length) }
+    plays = ->(kind, *notes) { score::Part.new(plays: kind, envelope: (shape if kind == :organ), notes: notes.map { |given| note.call(*given) }) }
+    once = score.new(tempo: 150, length: 36, plays_once: true, note_fade_out: note_fade_out,
+                     parts: [plays.call(:organ, [:C3, 0, 18], [:G3, 22, 40]), plays.call(:pluck, [:C4, 4, 3], [:E4, 12, 6]),
+                             score::Part.new(notes: [note.call(:A4, 0, 8), note.call(:C5, 30, 20)])])
+    tune = score.new(tempo: 150, length: 12, parts: [plays.call(:organ, [:D3, 0, 5]), plays.call(:pluck, [:F4, 6, 3])])
+    asked = recorded_effects.slice(:alone) if effects
+    VBlank.game("RECORDED ONCE", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+      songs :music, { once: once, tune: tune }
+      sfx = sound_effects :sfx, asked if effects
+      n = 0
+      game_loop do
+        n += 1
+        stop_music if n == 60
+        hold_music if n == 70
+        release_music if n == 100
+        if n < 130 || (n >= 150 && n < 165) || n >= 170
+          play_song :"music.once"
+        else
+          play_song :"music.tune"
+        end
+        sfx.play :alone if effects && n % 17 == 3
+      end
+    end
+  end
 end
