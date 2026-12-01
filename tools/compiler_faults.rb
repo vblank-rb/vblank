@@ -59,6 +59,8 @@ module CompilerFaults
     fault("a field a constant's part keeps a var line's number in is unseen", "methods", "@builder.var_copies.note_used(start, [object.__id__, name], name.to_s)", "", "var_copies"),
     fault("a subclass's number has no name of its parent's", "places", "if owner != chooser ||", "if owner != object.class ||", "chosen_names"),
     fault("an item that is a var line's number is another name unseen", "array_calls", ".tap { |item| note_item_used(item, receiver) } unless", " unless", "var_copies"),
+    fault("a var's number taken out of a Hash is another name unseen", "walk", "known_hash_call(node, receiver, name, arguments, keywords).tap { |item| note_item_used(item, receiver) }", "known_hash_call(node, receiver, name, arguments, keywords)", "var_copies"),
+    fault("a var's number a Hash's walk hands on is another name unseen", "known_hashes", "          note_item_used(pairs[at].last, hash)\n", "", "var_copies"),
     fault("a name a class gives its number is not used", "places", "label = chosen_name(object, name) || place_label", "label = place_label", "chosen_names"),
     fault("a number marked unsaved is asked for by a save", "places", "@builder.note_unsaved_variable(handle.name) if", "nil if", "chosen_names"),
     fault("a block a verb is handed runs as setup unseen", "../ruby_compiler", "return if block.nil? || !compiling?(builder)", "return if true || !compiling?(builder)", "block_takers"),

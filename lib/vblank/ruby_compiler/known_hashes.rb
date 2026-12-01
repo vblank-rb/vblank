@@ -47,6 +47,7 @@ module VBlank
         refuse_not_built!(node, "A walk of a Hash of more than #{Loops::MOST_ROUNDS_WRITTEN_OUT} items") if pairs.size > Loops::MOST_ROUNDS_WRITTEN_OUT
         item = lambda do |at|
           refuse_not_built!(node, "A walk of a Hash that the game leaves part way") if played?(at)
+          note_item_used(pairs[at].last, hash)
           { pair: pairs[at], key: pairs[at].first, value: pairs[at].last }.fetch(WALKS.fetch(name))
         end
         Loops::Rounds.new(count: pairs.size, values: ->(_at) { [] }, item: item)
