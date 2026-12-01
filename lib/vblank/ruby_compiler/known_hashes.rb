@@ -40,7 +40,8 @@ module VBlank
 
       # What a walk of +hash+ by +name+ goes round (Loops::Rounds), or nil where it is none.
       def hash_walk(node, name, hash, arguments)
-        return nil unless WALKS.key?(name) && arguments.empty? && known_hash?(hash)
+        # A walk looks no key up, so a key of any kind is handed on.
+        return nil unless WALKS.key?(name) && arguments.empty?
 
         pairs = hash.to_a
         refuse_not_built!(node, "A walk of a Hash of more than #{Loops::MOST_ROUNDS_WRITTEN_OUT} items") if pairs.size > Loops::MOST_ROUNDS_WRITTEN_OUT

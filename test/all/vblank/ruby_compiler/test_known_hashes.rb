@@ -47,6 +47,7 @@ class TestKnownHashes < Minitest::Test
     "each with one name" => proc { h = { 2 => 3, 4 => 5 }; m = 0; game_loop { h.each { |pair| m += pair[0] * 10 + pair[1] } } },
     "each_key and each_value" => proc { h = { 2 => 3, 4 => 5 }; m = 0; game_loop { h.each_key { |key| m += key }; h.each_value { |value| m += value * 10 } } },
     "each over parts" => proc { a = KnownHashPart.new; b = KnownHashPart.new; h = { a => 2, b => 3 }; m = 0; game_loop { h.each { |part, times| part.step; m += part.n * times } } },
+    "each over Arrays as keys" => proc { h = { [1, 2] => 3, [4, 5] => 6 }; m = 0; game_loop { h.each { |place, n| m += place[0] * 100 + place[1] * 10 + n } } },
     "a break known" => proc { h = { 2 => 3, 4 => 5 }; m = 0; game_loop { h.each { |key, value| break if key == 4; m += value } } },
     "an empty one" => proc { h = {}; m = 0; game_loop { h.each { m += 100 }; m += h.size + 1 } },
     "by identity" => proc { part = KnownHashPart.new; h = {}.compare_by_identity; h[part] = 6; m = 0; game_loop { m += h[part] } }
