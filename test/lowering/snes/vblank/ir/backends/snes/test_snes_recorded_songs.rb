@@ -169,7 +169,7 @@ class TestSNESRecordedSongs < Minitest::Test
   end
 
   # A song's recorded note that glides naming a side and no volume keeps the loudness its voice sounds at, which
-  # at a music volume only the running game knows (Lowering::Sound.glides_to_a_side_alone?): such a game keeps
+  # at a music volume only the running game knows (Lowering::Sound.glides_to_side_without_volume?): such a game keeps
   # the console's player, and the same game at no music volume is on the sound program.
   def test_a_glide_to_a_side_at_a_music_volume_keeps_the_console_player
     score = VBlank::Audio::Score
@@ -188,6 +188,35 @@ class TestSNESRecordedSongs < Minitest::Test
 
     refute played.call(true)
     assert played.call(false)
+  end
+
+  # A sound effect's recorded glide naming a side and no volume, beside a song's lanes at a music volume that
+  # moves: the effect's note keeps its own loudness (Reference::Player#play_effect_frame), which its script
+  # says, so the game is on the sound program and its glide is heard as the interpreter's.
+  def test_an_effects_glide_to_a_side_at_a_music_volume_is_on_the_sound_program
+    score = VBlank::Audio::Score
+    bend = [score::Note.new(at: 0, key: :C4, length: 3, volume: 7), score::Note.new(at: 3, key: :E4, length: 3, glides: true, pan: :left)]
+    swoop = score.new(tempo: 150, priority: 10, parts: [score::Part.new(plays: :organ, volume: 12, notes: bend)])
+    tune = score.new(tempo: 150, length: 8, loop_from: 0, parts: [score::Part.new(plays: :organ, volume: 9, notes: [score::Note.new(at: 0, key: :G3, length: 8)])])
+    game = VBlank.game("EFFECT SIDE GLIDE", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+      songs(:tn, { a: tune })
+      sfx = sound_effects :sfx, { swoop: swoop }
+      n = 0
+      game_loop do
+        n += 1
+        play_song :"tn.a"
+        sfx.play :swoop if n % 9 == 2
+        music_volume 30 + ((n * 23) % 70) if (n % 4).zero?
+      end
+    end
+    program = game.program(console: :snes)
+    assert SNES::Lowering::Sound.recorded_parts_played?(program), "an effect's side glide admitted"
+    run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 60) }
+
+    assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+    assert_operator run.audio.count { |entry| entry == [:note, :"sfx.swoop", 330] }, :>=, 3, "the glide heard"
   end
 
   # At a music volume the program looks a recorded note's volume up by its loudness and the level, in a row
@@ -211,6 +240,66 @@ class TestSNESRecordedSongs < Minitest::Test
 
     assert built.call(SNES::Runtime::SoundProgram::MOST_LOUDNESSES - 1)
     refute built.call(SNES::Runtime::SoundProgram::MOST_LOUDNESSES)
+  end
+
+  # A note with no shape in a game where another has one, at a music volume moved every third pass, through
+  # switches between two songs: each note due as the level moves, or as its song is switched to, is made ready
+  # again at full, not at a shape's first level (relevel_lanes, prepare_volume), so its voice's volume is
+  # the interpreter's at every pass.
+  def test_a_note_with_no_shape_beside_shaped_ones_takes_a_new_level_whole
+    score = VBlank::Audio::Score
+    every_other = ->(keys) { keys.each_with_index.map { |key, at| score::Note.new(at: at * 2, key: key, length: 2) } }
+    parts = ->(keys) { [score::Part.new(plays: :hum, volume: 13, notes: every_other.call(keys)), score::Part.new(plays: :organ, volume: 9, notes: every_other.call(keys.reverse))] }
+    songs = { a: score.new(tempo: 150, length: 8, loop_from: 0, parts: parts.call(%i[C4 E4 G4 C5])),
+              b: score.new(tempo: 150, length: 8, loop_from: 0, parts: parts.call(%i[D4 F4 A4 D5])) }
+    game = VBlank.game("HUM", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :hum, pcm: [30, -30] * 200, rate: 8000, note: :C4, holds_from: 0
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: { attack: 0.05, decay: 0.1, sustain: 0.5, release: 0.3 }
+      songs(:tn, songs)
+      n = 0
+      game_loop do
+        n += 1
+        if n % 20 < 10
+          play_song :"tn.a"
+        else
+          play_song :"tn.b"
+        end
+        music_volume 30 + ((n * 37) % 70) if (n % 3).zero?
+      end
+    end
+    program = game.program(console: :snes)
+    run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 90) }
+
+    assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+  end
+
+  # A recorded note the sound chip shapes itself, climbing slowly, held while the music volume moves: its voice is
+  # told its loudness whole, as the chip's envelope does the shaping (CheckedRun#recorded_voice_registers), whatever
+  # level its shape is counted at; beside it a note with a shape of its own is told its loudness at its shape's level.
+  def test_a_note_the_chip_shapes_takes_a_new_level_whole
+    chip = VBlank::Audio::SNESEnvelope.new(adsr1: 0x81, adsr2: 0x2A, gain: 0x7F)
+    score = VBlank::Audio::Score
+    notes = [score::Note.new(at: 0, key: :C4, length: 12), score::Note.new(at: 12, key: :E4, length: 12, volume: 6)]
+    tune = score.new(tempo: 150, length: 24, loop_from: 0, parts: [score::Part.new(plays: :organ, volume: 13, notes: notes),
+                                                                   score::Part.new(plays: :pad, volume: 9, notes: notes)])
+    game = VBlank.game("CHIP HELD", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: chip
+      instrument :pad, pcm: [30, -30] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: { attack: 0.05, decay: 0.1, sustain: 0.5, release: 0.3 }
+      songs(:tn, { a: tune })
+      n = 0
+      game_loop do
+        n += 1
+        play_song :"tn.a"
+        music_volume 20 + ((n * 29) % 80) if (n % 5).zero?
+      end
+    end
+    program = game.program(console: :snes)
+    assert SNES::CompactSongs.recorded_envelopes(program).any? { |envelope| envelope.chip && envelope.shape }, "the chip's note counted by a shape"
+    run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 90) }
+
+    assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
   end
 
   # The band beside sound effects of square and noise notes, each ranked over the tune, asked over
