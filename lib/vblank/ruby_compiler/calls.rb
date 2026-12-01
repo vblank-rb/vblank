@@ -13,11 +13,7 @@ module VBlank
     module Calls
       # The modules whose methods are the builder's verbs: Builder itself and the concern modules
       # written inside it that it includes, and the builder of a game on the compiler.
-      VERB_MODULES = [Builder, PerFrameVerbs,
-                      *Builder.constants(false).filter_map do |name|
-                        found = Builder.const_get(name, false)
-                        found if found.instance_of?(Module) && Builder.include?(found)
-                      end].freeze
+      VERB_MODULES = [*BlockTakers::VERB_MODULES, PerFrameVerbs].freeze
 
       # The classes and modules of the handles the DSL hands a game. Today's front end, which a
       # handle is not, is left out.

@@ -52,6 +52,13 @@ module CompilerFaults
     fault("locals keep what rounds taken back gave them", "loops",
           "        @builder.undo_to(mark)\n        @scopes.each_with_index { |scope, at| scope.replace(saved[at]) }\n        played.call",
           "        @builder.undo_to(mark)\n        played.call", "tests_and_loops"),
+    fault("a var line's number is assigned by one name and read by another", "var_copies", "_, other = @names[variable].find { |each_key, _| each_key != key }", "other = nil", "var_copies"),
+    fault("an item that is a var line's number is another name unseen", "array_calls", ".tap { |item| note_item_used(item, receiver) } unless", " unless", "var_copies"),
+    fault("a name a class gives its number is not used", "places", "label = chosen_name(object, name) || place_label", "label = place_label", "chosen_names"),
+    fault("a number marked unsaved is asked for by a save", "places", "@builder.note_unsaved_variable(handle.name) if", "nil if", "chosen_names"),
+    fault("a block a verb is handed runs as setup unseen", "../ruby_compiler", "return if block.nil? || !compiling?(builder)", "return if true || !compiling?(builder)", "block_takers"),
+    fault("a verb on no list takes a block", "block_takers", "taking.uniq - SETUP - GAME_CODE - LIBRARYS_OWN", "[]", "block_takers"),
+    fault("an unpacking routine runs as plain Ruby", "../ruby_compiler", "routine = routines.find { |each| !library_block?(each.block) && !read.key?(each.block.source_location&.first) } or return", "return", "block_takers"),
     # Nil beside a value.
     fault("a number given to a place that held nil leaves it nil", "kinds", "          store(value, place)\n          @absent&.store!(0)", "          store(value, place)", "nil_places"),
     fault("+= on a place its right side set to nil leaves it nil", "nil_calls",

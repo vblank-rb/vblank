@@ -120,6 +120,7 @@ module VBlank
         # Every slot copied as it is must lie inside the copy, whichever way the pack is made.
         copied = copy_release_slots.reject(&:filled_by_routine?).to_h { |slot| [slot.name, slot.cut_from(bytes)] }
         routines = slots.routines
+        RubyCompiler.refuse_unpacking_not_read!(self, routines)
         # The whole routine, built the first time something asks for it (Original::RoutineBuild):
         # a pack the cache keeps already needs none. Its build records the names it made, the
         # slots each part used, which the split for several workers is built from
@@ -213,6 +214,7 @@ module VBlank
         slots = DSL::PackSlots.new(platform: from.platform)
         yield slots
         refuse_unfilled_slots!(slots)
+        RubyCompiler.refuse_unpacking_not_read!(self, slots.routines)
         refuse_places_not_matching_releases!(slots, from, nil)
         layout = Original::Pack.layout(slots.list, build_version: version)
         @program.start_file = IR::StartFile.new(called: PACK_FILE_TITLE, size: layout.size, checks: layout.checks)

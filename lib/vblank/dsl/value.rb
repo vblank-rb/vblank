@@ -1015,6 +1015,7 @@ module VBlank
       # * `range` - the two walls, written with two dots so the high end is in it. Either end
       #   may be a number the game works out.
       def bounce!(velocity, range, &on_turn)
+        RubyCompiler.refuse_game_block!(@builder, :bounce!, on_turn)
         refuse_bounce_velocity!(velocity)
         refuse_bounce_range!(range)
 

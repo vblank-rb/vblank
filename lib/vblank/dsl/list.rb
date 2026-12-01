@@ -187,6 +187,7 @@ module VBlank
       # marks.each_with_index { |mark, at| draw_number mark, 10, at * 10, :white }
       # ```
       def each_with_index(&block)
+        RubyCompiler.refuse_game_block!(@builder, :each_with_index, block)
         list = self
         # Called as written, not with `yield`: see #each.
         @builder.repeat(length) { |index| block.call(list[index], index) } # rubocop:disable Performance/RedundantBlockCall
@@ -290,6 +291,7 @@ module VBlank
       # Sugar over Builder#repeat.
       #++
       def each(&block)
+        RubyCompiler.refuse_game_block!(@builder, :each, block)
         list = self # `repeat` runs its block in the builder's context; keep our ref
         # The block given `repeat` is read again from this file and run through `eval`
         # (PlainRuby.game_block), where `yield` would find no block to hand the item to.
@@ -312,6 +314,7 @@ module VBlank
       # and what it costs.
       #++
       def sort!(&block)
+        RubyCompiler.refuse_game_block!(@builder, :sort!, block)
         sort_routines.call(SortOrder.item_key(block ? SortOrder.descending_by_comparison?(block) : false),
                            SortOrder.author_line)
         self
@@ -320,6 +323,7 @@ module VBlank
       # Puts the items in order by what the block gives for each: the item itself, `{ |n| n }`, is
       # the smallest first, and minus the item, `{ |n| -n }`, the biggest first.
       def sort_by!(&block)
+        RubyCompiler.refuse_game_block!(@builder, :sort_by!, block)
         probe = Value.new(@builder, Build.var_ref(SORT_KEY_PROBE))
         key = @builder.with_expressions_untracked do
           SortOrder.key_from(probe, block) { |node| :item if node.kind == :var_ref && node.name == SORT_KEY_PROBE }

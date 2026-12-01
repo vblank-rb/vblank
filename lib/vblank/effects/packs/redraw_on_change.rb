@@ -97,6 +97,7 @@ module VBlank
         # * `name` - what to call the picture, as a symbol. Each picture needs its own name.
         # * The block - the drawing.
         def redraw_on_change(name, &drawing)
+          RubyCompiler.refuse_game_block!(self, :redraw_on_change, drawing)
           unless name.is_a?(Symbol)
             raise ArgumentError,
                   "redraw_on_change needs a name for the picture, as a symbol: " \

@@ -21,6 +21,7 @@ require_relative "ruby_compiler/array_table"      # What an Array per-frame code
 require_relative "ruby_compiler/places"           # The places per-frame code writes
 require_relative "ruby_compiler/arithmetic"       # Ruby's division, and what a played number answers
 # Must load before calls: its verbs are among the builder's.
+require_relative "ruby_compiler/block_takers"     # What each verb does with the block it takes
 require_relative "ruby_compiler/per_frame_verbs"  # The builder of a game built on the compiler
 require_relative "ruby_compiler/calls"            # A call per-frame code makes, run for real
 require_relative "ruby_compiler/branches"         # The tests of per-frame code
@@ -256,6 +257,30 @@ module VBlank
     # Is +builder+ building a game on the compiler? A test's game blocks are read by today's front
     # end (Testing::RewrittenBlocks), and a game on the compiler's are not.
     def compiling?(builder) = builder.is_a?(PerFrameVerbs)
+
+    # Refuses +block+, handed to +name+ in +builder+'s game, where it is the game's own and the game is on the compiler
+    # (BlockTakers): run as plain Ruby, what the cartridge must do would be done once, while building.
+    def refuse_game_block!(builder, name, block)
+      return if block.nil? || !compiling?(builder) || block.is_a?(WalkedBlock) || library_block?(block)
+
+      file, line = block.source_location
+      raise Refused.not_built_yet(file ? "#{File.basename(file)}:#{line}" : Messages::AuthorSource.author_file_and_line, "A block given to `#{name}`")
+    end
+
+    # Is +block+ VBlank's own? The library records its game code by hand.
+    def library_block?(block) = block.source_location&.first.to_s.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
+
+    # An unpacking routine is a program of its own, which the compiler does not build yet: run as plain Ruby, every
+    # test in it would be decided while building. One in a file that today's front end read
+    # (`VBlank.require_game_file`) is built by that.
+    def refuse_unpacking_not_read!(builder, routines)
+      return unless compiling?(builder)
+
+      read = DSL::PlainRuby::InstanceVariables.game_file_loaders
+      routine = routines.find { |each| !library_block?(each.block) && !read.key?(each.block.source_location&.first) } or return
+      file, line = routine.block.source_location
+      raise Refused.not_built_yet("#{File.basename(file)}:#{line}", "A block given to `fill_from_copy`")
+    end
 
     # A game read from standard input, given with `ruby -e` or made by `eval` has no file whose tree
     # the compiler can read, and nor has a block made from a method or a Symbol.
