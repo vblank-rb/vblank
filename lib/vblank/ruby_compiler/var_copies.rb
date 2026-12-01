@@ -10,6 +10,10 @@ module VBlank
     # change. So a word asked of a place that is ever given such a variable's number, straight or
     # through other places, is refused. Which places those are is read from the finished program:
     # what each store holds, whichever path it is on and whichever comes first.
+    #
+    # A `var` line's number kept in two of setup's places is one variable on the console. To Ruby an
+    # assignment gives the one place another number, and the other keeps what it had, so a number
+    # assigned through one name and used through another is refused as well.
     class VarCopies
       # What VBlank names the variables that no line of the game made.
       MADE_BY_VBLANK = /\A__/
@@ -19,6 +23,8 @@ module VBlank
       def initialize
         @own = Set.new
         @changes = []
+        @names = Hash.new { |all, variable| all[variable] = {} }
+        @assigned = {}
       end
 
       # The compiler made the variable +name+ for a place of the game's.
@@ -27,6 +33,33 @@ module VBlank
       # The changing +word+ was asked of +receiver+ at +place+.
       def note_change(receiver, word, place)
         @changes << Change.new(name: receiver.name, word: word, place: place) if receiver.is_a?(DSL::Value) && receiver.handle?
+      end
+
+      # Per-frame code used +value+, what setup left in the place +key+ (a local, a field or an item), which the
+      # game writes as +written+.
+      def note_used(value, key, written)
+        @names[value.name][key] = written if value.is_a?(DSL::Value) && value.handle?
+      end
+
+      # Per-frame code assigned, at +place+, the place +key+ that setup left +value+ in.
+      def note_assigned(value, key, written, place)
+        return unless value.is_a?(DSL::Value) && value.handle?
+
+        note_used(value, key, written)
+        @assigned[value.name] ||= [key, written, place]
+      end
+
+      # Refuses a `var` line's number that is assigned through one name and used through another.
+      def refuse_two_names!
+        @assigned.each do |variable, (key, written, place)|
+          _, other = @names[variable].find { |each_key, _| each_key != key }
+          next if other.nil? || !variable?(variable)
+
+          raise Refused.at(place, "`#{written}`, given a new number where `#{other}` holds the same `var` line's number,",
+                           why: "A `var` line makes one number on the console, so `#{other}` would change too, and Ruby changes `#{written}` alone.",
+                           fix: "To fix this, keep the number as a plain number (`hp = 3`), or change it with a word such as `store!`, " \
+                                "which changes it under each name.")
+        end
       end
 
       # Refuses a changing word asked of a place that takes a variable's number in +program+.

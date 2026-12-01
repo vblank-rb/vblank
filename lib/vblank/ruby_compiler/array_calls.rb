@@ -91,7 +91,7 @@ module VBlank
           refuse_array_call!(node, name, receiver) unless keywords.empty?
           return changing_array_call(node, changed_array(node, receiver, name), name, arguments)
         end
-        return known_array_call(node, receiver, name, arguments, keywords) unless receiver.is_a?(ArrayRoom)
+        return known_array_call(node, receiver, name, arguments, keywords).tap { |item| note_item_used(item, receiver) } unless receiver.is_a?(ArrayRoom)
 
         refuse_array_call!(node, name, receiver) unless keywords.empty?
         case [name, *arguments]
@@ -173,6 +173,9 @@ module VBlank
         else NOT_ANSWERED
         end
       end
+
+      # +item+, which per-frame code took out of +array+, may be a `var` line's number (VarCopies).
+      def note_item_used(item, array) = @builder.var_copies.note_used(item, [array.__id__, item.__id__], "an item of an Array")
 
       # Is +value+ one that only Ruby's own `==` compares?
       def plain_value?(value) = value.nil? || Kinds.of(value) ? !played?(value) : value.instance_of?(String)
@@ -259,7 +262,7 @@ module VBlank
 
       # The item of +array+, a known Array, on round +at+ of a walk of it.
       def walked_item(node, array, at)
-        return array.fetch(at) unless played?(at)
+        return array.fetch(at).tap { |item| note_item_used(item, array) } unless played?(at)
         return nil if array.all?(nil)
 
         array_to_read(node, array, "walked as the game plays because it is long or because the game decides where the walk ends").read(at)

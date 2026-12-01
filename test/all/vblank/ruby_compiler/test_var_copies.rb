@@ -69,6 +69,45 @@ class TestVarCopies < Minitest::Test
     assert_equal 9, player[:hp]
   end
 
+  # Each gives `hp` a new number through one name and uses it through another, which keeps its number in Ruby.
+  TWO_NAMES = {
+    "two locals" => proc { h = var(:hp, 5); copy = h; m = 0; game_loop { copy += 1; m = h } },
+    "the other is used first" => proc { h = var(:hp, 5); copy = h; m = 0; game_loop { m = copy; h = 9 } },
+    "both are given numbers" => proc { h = var(:hp, 5); copy = h; game_loop { copy += 1; h += 10 } },
+    "the name is used in a routine" => proc { h = var(:hp, 5); copy = h; m = 0; func(:a) { m = copy }; game_loop { h += 1; call :a } },
+    "an item at a place" => proc { h = var(:hp, 5); hs = [h]; m = 0; game_loop { h += 1; m = hs[0] } },
+    "an item fetched" => proc { h = var(:hp, 5); hs = [h]; m = 0; game_loop { h += 1; m = hs.fetch(0) } },
+    "the first item" => proc { h = var(:hp, 5); hs = [h]; m = 0; game_loop { h += 1; m = hs.first } },
+    "a walked item" => proc { h = var(:hp, 5); hs = [h]; m = 0; game_loop { h += 1; hs.each { |each_number| m = each_number } } },
+    "a field" => proc { h = var(:hp, 5); part = VarCopyPart.new; part.x = h; m = 0; game_loop { h += 1; m = part.x } }
+  }.freeze
+
+  TWO_NAMES.each do |name, game|
+    define_method(:"test_one_number_by_two_names_#{name.tr(' ', '_')}_is_refused") do
+      refused(name, /, given a new number where `.*` holds the same `var` line's number/, on: :compiled, &game)
+    end
+  end
+
+  # A number only one name of which per-frame code uses, or that is only read, or is changed by a word.
+  def test_a_number_held_twice_and_assigned_by_one_name
+    player = played_game(2, :compiled) do
+      h = var(:hp, 5)
+      given = h
+      part = VarCopyPart.new
+      part.x = given
+      n = var(:mp, 1)
+      other = n
+      m = 0
+      game_loop do
+        h += 1
+        n.store!(4)
+        m = n + other
+      end
+    end
+
+    assert_equal [7, 4, 8], %i[hp mp m].map { |name| player[name] }
+  end
+
   # A place given a plain number, a sum or a loop's number is a number of its own.
   def test_a_local_of_its_own_is_changed
     player = played_game(2, :compiled) do

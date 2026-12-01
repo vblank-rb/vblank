@@ -358,7 +358,9 @@ module VBlank
         return variable.read if variable
 
         @places.note_unmade_read(object, name, place(node), routine: @routine, receiver: receiver)
-        Places.field_start(object, name)
+        start = Places.field_start(object, name)
+        @builder.var_copies.note_used(start, [object.__id__, name], name.to_s)
+        start
       end
 
       def write_field(node, object, name, given)
