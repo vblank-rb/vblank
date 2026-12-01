@@ -680,6 +680,36 @@ class TestSNESSoundProgram < Minitest::Test
     assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 8
   end
 
+  # A side is read by its note's row, and a row past 255 is on the side table's second page
+  # (Runtime::SoundProgram.emit_side_read): a square and a wave part walking 49 keys, each key from
+  # the left, the right and both by turns, are 294 rows. Held to the interpreter's log and the DSP's
+  # registers after every pass, the notes past the 256th row among them.
+  def test_panned_notes_on_rows_past_255_agree_with_the_interpreter
+    keys = VBlank::Audio::Music::NOTE_FREQUENCIES.keys.first(49)
+    sides = %i[left right center]
+    program = VBlank.game("MANY ROWS", consoles: %i[gba snes]) do
+      enable_sound
+      song :walk do
+        tempo 900 # a sixteenth of a frame
+        [nil, :sine].each do |plays|
+          voice(:"walk_#{plays || :square}", plays: plays) do |v|
+            sides.each { |side| keys.each { |key| v.note(key, :sixteenth, pan: side) } }
+          end
+        end
+      end
+      play_song :walk
+      game_loop {}
+    end.program(console: :snes)
+
+    built = SNES.new.build(program).built
+    assert built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+    waves = built.sound_voicing.waves
+    assert_operator SNES::CompactSongs.of(program, waves: waves).rows.size, :>, 256
+    run = SNES::CheckedRun.new.run(program, frames: 300)
+
+    assert_operator run.audio.count { |entry| entry.first == :voice && entry[8] }, :>=, 400
+  end
+
   # Wave and noise notes at volumes of their own, in songs and effects: a wave note's waveform at its
   # own loudness, a drum hit's volume and fade worked out from its own volume (DSPWrites.noise), and
   # the note's [:voice ...] entry naming it, while the voice's own entry names its part's
