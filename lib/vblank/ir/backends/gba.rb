@@ -949,6 +949,8 @@ module VBlank
           @divide.reserve_divide_routine(at: @top.divide_at) if @top.divide_at
           @divide.reserve_divide_fix_routine(at: @top.divide_fix_at) if @top.divide_fix_at
           @faces.reserve_fill_face_routine(at: @top.fill_face_at)
+          # Must come before the definitions: what they read of the program asks each scene's screen mode.
+          resolve_modes(program)
           collect_definitions(program)
           register_frame_routine(program) # the game loop's body counts as a routine once it moves
           @mixer.prepare_direct_sound(program) # embed the program's samples as ROM data
@@ -969,7 +971,6 @@ module VBlank
           @audio.prepare_effect_strikes(timers: @timers, line_free: -> { !mixes_at_first_line? })
           @boundary_calls.prepare(program) # Which handlers wait, and what bends and ticks save
           prepare_pixel_masks(program) # solid-pixel tables for any per-pixel collision test
-          resolve_modes(program)
           # `screen :rotozoom` is tile hardware too — a different pair of layers (BG2/BG3,
           # rotate/scale rather than plain scroll) from `screen :tiled`'s four, but it
           # needs the same shared palette/character-block upload and background lowering,
