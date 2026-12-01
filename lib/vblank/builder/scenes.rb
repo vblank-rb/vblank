@@ -595,8 +595,8 @@ module VBlank
       # a missing target surfaces as a clear error at build time. Walking the whole
       # tree (not just statement children) reaches targets nested in else-branches.
       def verify_targets_defined!
-        refuse_unpicked_scene_setups!
         @program.walk { |node| node.callees.each { |target| check_target_defined!(target) } }
+        refuse_unpicked_scene_setups!
       end
 
       def check_target_defined!(name)

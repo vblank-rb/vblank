@@ -417,6 +417,7 @@ module VBlank
         return once(node) if node.receiver && once_on_builder?(node, receiver)
         return verb_with_block(node, receiver, block) if block_verb?(receiver, node.name)
 
+        refuse_in_scene!(node) if receiver.equal?(@builder) && node.name == :in_scene && Calls.verb?(receiver, :in_scene)
         if own_method(settled(receiver, node), node.name)
           return own_method_with_block(node, settled(receiver, node), own_block_at(block))
         end
@@ -440,6 +441,11 @@ module VBlank
         refuse_not_built!(node, "A block given to `#{node.name}`") unless walked
 
         known_or_counted(node, block, walked, receiver)
+      end
+
+      def refuse_in_scene!(node)
+        raise Refused.at(place(node), "`in_scene` in code that runs as the game plays", why: "`in_scene` is setup, and runs one time.",
+                                                                                          fix: "To fix this, write it above `game_loop`, outside every `scene` and `func`.")
       end
 
       # The verbs whose block runs where the verb is written, on some passes or some rounds: their
