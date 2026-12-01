@@ -1125,6 +1125,15 @@ class TestSNESSoundProgramCost < Minitest::Test
       assert_operator lane_turns(silent).max, :<, lane_turns(struck).max, "played as a rest"
       assert_operator dearest_span(silent, :lanes_keyed, :lanes_finished), :<, dearest_span(struck, :lanes_keyed, :lanes_finished), "finished as a rest"
     end
+    gliding = quiet_or_not.map { |quiet| gliding_lane_game(glides: true, holds: true, silent: quiet) }
+    sums = gliding.map { |game| cost.from_program(game.program(console: :snes)) }
+    timed = gliding.map { |game| lane_wakes(game, frames: 150) }
+    finished = timed.map { |wakes| dearest_span(wakes, :lanes_keyed, :lanes_finished) }
+    assert_term finished.last - finished.first, cost::LANE_FINISH_SILENT, "gliding: whether it is one told"
+    assert_equal cost::LANE_FINISH_SILENT, sums.last.lanes_finish_cycles([]) - sums.first.lanes_finish_cycles([])
+    ready = timed.map { |wakes| dearest_span(wakes, :lanes_preparing, :wake_ended) }
+    assert_predicate ready.last - ready.first, :positive?, "gliding: read past the glides"
+    assert_operator ready.last - ready.first, :<=, sums.last.places_ahead_cycles - sums.first.places_ahead_cycles, "gliding: within what the sum counts"
     [nil, FALLING, CHIP].each do |shape|
       glides = lane_turns(lane_wakes(gliding_lane_game(glides: true, holds: true, round: true, silent: true, shape: shape), frames: 150)).max
       assert_operator glides, :<=, cost::LANE_NOTE + cost::LANE_PLACE + (shape ? cost::LANE_SHAPED : 0), "a glide told from one is no dearer than a note"
@@ -1132,24 +1141,29 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_sums_hold(lanes_walking_game(4, envelope: FALLING, silent: true), 400, "walking, a note heard as a rest in the game")
   end
 
-  # ...to an effect's recorded event: in a game with no glide, whether it is one, read from its last byte; in one
-  # with glides, nothing more. An effect's note heard as a rest is no dearer than its note.
+  # ...to an effect's recorded event: in a game with no glide, whether it is one, read from its last byte, or in one
+  # whose notes pan, from the bits above its row, which the sum counts as the last byte; in one with glides,
+  # nothing more. An effect's note heard as a rest is no dearer than its note.
   def test_an_effects_note_heard_as_a_rest_comes_within_its_terms
     cost = SNES::EffectWakeCost
     bend = [Score::Note.new(at: 0, key: :C4, length: 2), Score::Note.new(at: 2, key: :E4, length: 2, glides: true)]
-    quiet = Score.new(tempo: 150, parts: [Score::Part.new(plays: :flat, notes: [Score::Note.new(at: 0, key: :D4, length: 2, volume: 0)])])
-    turns = lambda do |glides, kind|
-      first = kind == :heard_as_rest ? Score.new(tempo: 150, parts: [Score::Part.new(plays: :flat, notes: [Score::Note.new(at: 0, key: :C4, length: 3, volume: 0)])]) : organs(1, length: 3, plays: :flat)
-      effects = { m: first, b: Score.new(tempo: 150, parts: [Score::Part.new(plays: :flat, notes: glides ? bend : bend.first(1))]) }
-      effects[:q] = quiet unless kind == :none
+    quiet = Score::Note.new(at: 5, key: :D4, length: 2, volume: 0) # after the effect's notes, on no more places
+    turns = lambda do |glides, kind, pan = nil|
+      heard_as_rest = Score.new(tempo: 150, parts: [Score::Part.new(plays: :flat, pan: pan, notes: [Score::Note.new(at: 0, key: :C4, length: 3, volume: 0)])])
+      first = kind == :heard_as_rest ? heard_as_rest : organs(1, length: 3, plays: :flat, pan: pan)
+      notes = (glides ? bend : bend.first(1)) + (kind == :none ? [] : [quiet])
+      effects = { m: first, b: Score.new(tempo: 150, parts: [Score::Part.new(plays: :flat, pan: pan, notes: notes)]) }
       game = effect_lanes_game(effects, { m: [35, 60], b: [20, 60] })
       assert_sums_hold(game, 130, "an effect's note heard as a rest") unless kind == :none
-      effect_lane_turns(lane_wakes(game, frames: 130)).max
+      [effect_lane_turns(lane_wakes(game, frames: 130)).max, cost.from_program(game.program(console: :snes)).lane_event_cycles]
     end
-    none, silent, rested = %i[none in_game heard_as_rest].map { |kind| turns.call(false, kind) }
+    (none, _), (silent, _), (rested, _) = %i[none in_game heard_as_rest].map { |kind| turns.call(false, kind) }
     assert_term silent - none, cost::LANE_EVENT_SILENT, "whether it is one, read"
     assert_operator rested, :<=, silent, "heard as a rest, no dearer than a note"
-    gliding = %i[none in_game].map { |kind| turns.call(true, kind) }
+    (panned_none, counted_none), (panned, counted) = %i[none in_game].map { |kind| turns.call(false, kind, 0.5) }
+    assert_predicate panned - panned_none, :positive?, "panned: whether it is one, read above its row"
+    assert_operator panned - panned_none, :<=, counted - counted_none, "panned: within what the sum counts"
+    gliding = %i[none in_game].map { |kind| turns.call(true, kind).first }
     assert_equal gliding.first, gliding.last, "in a game whose notes glide, told from its glide"
   end
 
