@@ -191,16 +191,20 @@ module VBlank
           when :max then most(items, :>)
           when :min then most(items, :<)
           when :minmax then [most(items, :<), most(items, :>)]
-          when :include? then how_many(items.map { |item| item == given.first }) > 0
+          when :include? then how_many(items.map { |item| equal_to(item, given.first) }) > 0
           when :count
             return items.length if given.empty? && tested.nil?
 
-            how_many(given.empty? ? answers : items.map { |item| item == given.first })
+            how_many(given.empty? ? answers : items.map { |item| equal_to(item, given.first) })
           when :any? then how_many(answers) > 0
           when :all? then how_many(answers) == items.length
           when :none? then how_many(answers) == 0
           end
         end
+
+        # Is +item+ equal to +wanted+? A written number asked `==` of a number the game works out asks that one, and
+        # Ruby makes true of the test it gives, so the game's number is asked.
+        def equal_to(item, wanted) = item.is_a?(Numeric) && wanted.is_a?(Value) ? wanted == item : item == wanted
 
         # The item that wins every +compare+ (`:>` for the biggest), the first of those level, kept
         # in a hidden number: one compare and pick for each item after the first.
