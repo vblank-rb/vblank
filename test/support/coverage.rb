@@ -5,6 +5,7 @@
 # nothing to merge.
 module Coverage
   FILTERS = proc do
+    enable_coverage :branch
     add_filter "/test/"
     add_filter "/ruby-gba-emulator/" # a separate gem in this repo, with its own test suite
     add_filter "/tools/"      # dev tooling, not part of the shipped library
