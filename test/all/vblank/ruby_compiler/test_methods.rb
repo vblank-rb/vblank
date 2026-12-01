@@ -287,6 +287,16 @@ end
 
 class MethodFirstOnLine; def worth = 3; def same = 1; end; class MethodSecondOnLine; def worth = 4; def same = 2; end # rubocop:disable Style/Semicolon,Layout -- two methods of one name on one line
 
+# Members by another name, and one whose name is another member's code.
+MethodAliased = Struct.new(:a, :b, :c) do
+  alias_method :b, :a
+  alias_method :c=, :a=
+  alias_method :first, :c
+end
+MethodAliasedData = Data.define(:x, :y) do
+  alias_method :y, :x
+end
+
 class TestMethods < Minitest::Test
   include RubyAnswers
 
@@ -296,6 +306,23 @@ class TestMethods < Minitest::Test
       two = MethodSecondOnLine.new
       m = 0
       game_loop { m = (m * 2) + (one.worth * 100) + (two.worth * 10) + one.same + two.same }
+    end
+  end
+
+  def test_a_member_whose_name_is_an_alias_of_another
+    agrees("alias b a, of a Struct and a Data", reads: %i[m n], passes: 3, on: COMPILER) do
+      pair = MethodAliased.new(1, 7, 9)
+      point = MethodAliasedData.new(3, 4)
+      m = 0
+      n = 0
+      game_loop do
+        pair.a += 1
+        pair.b += 10
+        pair.c = pair.a + pair.b
+        m = (pair.a * 100) + (pair.b * 10) + pair.c + pair.first
+        made = MethodAliased.new(m % 5, 8, 2)
+        n = made.b + made.first + point.y + MethodAliasedData.new(m % 7, 1).y
+      end
     end
   end
 

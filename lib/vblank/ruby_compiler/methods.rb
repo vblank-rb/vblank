@@ -228,7 +228,7 @@ module VBlank
         kind = receiver.is_a?(Kinds::Made) ? receiver.kind : receiver.class
         return false unless kind <= Struct || kind <= Data
 
-        kind.members.include?(method.name.to_s.delete_suffix("=").to_sym)
+        kind.members.include?(member_named(method))
       end
 
       # Is +method+ written in a file of Ruby source the walk can read: not one of Ruby's own core
@@ -241,9 +241,12 @@ module VBlank
       # Is +method+ made by `attr_reader` and its relatives: written in a file, with no code of its own?
       def attribute?(method) = !method.source_location.nil? && RubyVM::InstructionSequence.of(method).nil?
 
+      # The member that +method+ reads or sets, by whatever name an alias gives it.
+      def member_named(method) = method.original_name.to_s.delete_suffix("=").to_sym
+
       def member_call(node, receiver, method, arguments)
-        member = method.name.to_s.delete_suffix("=").to_sym
-        return field(node, receiver, member, receiver: receiver_read?(node)) unless method.name.end_with?("=")
+        member = member_named(method)
+        return field(node, receiver, member, receiver: receiver_read?(node)) unless method.original_name.end_with?("=")
 
         refuse_not_built!(node, "A change to a field of a frozen #{receiver.class}") if receiver.frozen?
         write_field(node, receiver, member, arguments.first)
