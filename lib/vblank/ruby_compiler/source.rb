@@ -56,7 +56,8 @@ module VBlank
 
         refuse_refinements!(file)
         openings = openings_by_line(file).fetch(line, [])
-        found = openings.find { |opening| opening.node.is_a?(Prism::DefNode) && opening.node.name == method.original_name }
+        found = openings.select { |opening| opening.node.is_a?(Prism::DefNode) && opening.node.name == method.original_name }
+        found = found.size > 1 ? at_column(found, method) : found.first
         unless found
           if openings.any? { |opening| opening.node.is_a?(Prism::BlockNode) }
             raise Refused.not_built_yet(place, "`#{method.name}`, a method made from a block (`define_method`),")
@@ -84,7 +85,7 @@ module VBlank
       # The Place of +node+ in +file+.
       def place(file, node) = Place.new("#{File.basename(file)}:#{node.location.start_line}", node.location.start_offset)
 
-      # Of several blocks on one line, the last one that starts by the block's column, since Ruby
+      # Of several blocks, or methods of one name, on one line, the last one that starts by the column of +block+, since Ruby
       # counts a `->` from its body, not its arrow.
       def at_column(openings, block)
         column = block_start_column(block)
@@ -92,7 +93,7 @@ module VBlank
                 .max_by { |opening| opening.node.location.start_column }
       end
 
-      # Which column +block+ starts at. Asking Ruby from several Ractors at once crashes or hangs
+      # Which column +block+, a Proc or a method, starts at. Asking Ruby from several Ractors at once crashes or hangs
       # it, since they share the block's code, and a held file lock is the one lock Ractors share.
       def block_start_column(block)
         File.open(__FILE__) do |lock|

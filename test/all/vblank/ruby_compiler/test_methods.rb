@@ -285,8 +285,19 @@ class MethodHolder
   attr_accessor :near
 end
 
+class MethodFirstOnLine; def worth = 3; def same = 1; end; class MethodSecondOnLine; def worth = 4; def same = 2; end # rubocop:disable Style/Semicolon,Layout -- two methods of one name on one line
+
 class TestMethods < Minitest::Test
   include RubyAnswers
+
+  def test_two_methods_of_one_name_on_one_line
+    agrees("First#worth and Second#worth", reads: %i[m], passes: 2, on: COMPILER) do
+      one = MethodFirstOnLine.new
+      two = MethodSecondOnLine.new
+      m = 0
+      game_loop { m = (m * 2) + (one.worth * 100) + (two.worth * 10) + one.same + two.same }
+    end
+  end
 
   def test_a_method_that_changes_an_instance_variable
     agrees("lamp.switch", reads: %i[m], passes: 3, on: COMPILER) do
