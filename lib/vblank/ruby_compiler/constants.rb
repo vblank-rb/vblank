@@ -35,11 +35,11 @@ module VBlank
       module_function
 
       # The value of the constant +name+ read at +place+, looked up from +nesting+ as Ruby would,
-      # or the error that refuses it. +folder+ is the folder of the game's file, +allow+ the names
-      # the game allows.
-      def read(name, place:, nesting:, folder:, allow:)
+      # or the error that refuses it. +folders+ are those of the line's file and of the game's, +allow+ the
+      # names the game allows.
+      def read(name, place:, nesting:, folders:, allow:)
         refuse_with_own_words!(name, place)
-        if !NIL_TRUE_AND_FALSE.include?(name) && DSL::PlainRuby::BlockChecks.outside_constant?(name, nesting: nesting, folders: [folder], allow: allow)
+        if !NIL_TRUE_AND_FALSE.include?(name) && DSL::PlainRuby::BlockChecks.outside_constant?(name, nesting: nesting, folders: folders, allow: allow)
           raise Refused, DSL::PlainRuby::BlockChecks.outside_constant_message(name, place)
         end
 

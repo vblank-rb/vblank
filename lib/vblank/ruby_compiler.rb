@@ -97,6 +97,7 @@ module VBlank
           extend(PerFrameVerbs)
           block.note_builder(self)
           start_compiling(settings, known, played_onces, changing_sites, room_classes)
+          note_game_folder(File.dirname(File.expand_path(setup.source_location.first)))
           keeping_array_settings { instance_exec(&setup) }
         end
         block.keep(setup, settings, known, played_onces, changing_sites, room_classes)

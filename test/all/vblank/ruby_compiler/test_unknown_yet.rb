@@ -3,6 +3,16 @@
 require "test_helper"
 require "ruby_answers"
 
+# A part a scene keeps, which puts words on the scene's screen as it is made.
+class UnknownYetWords
+  def initialize(game, list)
+    list << 1
+    game.draw_text "A WORD", 0, 0, :white
+  end
+
+  def width = 3
+end
+
 # A build that does not know yet what the game changes reads it as setup left it, and a line of it can be refused,
 # or a verb raise, for that alone. The rest of the game is still walked for what it changes, whichever line comes
 # first (RubyCompiler.build_onces_known).
@@ -66,5 +76,33 @@ class TestUnknownYet < Minitest::Test
         call :late
       end
     end
+  end
+
+  # A scene's own words are refused in a build that does not know yet that its `case` picks scenes. What the
+  # part's `initialize` changed before that is put back for the next build.
+  def test_a_part_of_a_scene_the_build_does_not_know_yet
+    game = VBlank.game("WORDS", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :tiled
+      state = 0
+      made = []
+      m = 0
+      n = 0
+      scene(:title) do
+        words = (@words ||= UnknownYetWords.new(self, made))
+        n += words.width
+        m += 1
+        state = 1 if m > 2
+      end
+      scene(:play) { n += 100 }
+      game_loop do
+        case state
+        when 0 then call :title
+        when 1 then call :play
+        end
+      end
+    end
+
+    player = game_player.run(game.checked_program(err: StringIO.new, for_computer: false), frames: 4)
+    assert_equal [3, 109], [player[:m], player[:n]]
   end
 end

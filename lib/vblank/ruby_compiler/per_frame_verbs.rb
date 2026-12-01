@@ -106,6 +106,10 @@ module VBlank
         @ruby_compiler_scene_case_fault = nil
       end
 
+      # The folder of the game's own file, whose constants are the game's in each file it is split into.
+      def note_game_folder(folder) = @ruby_compiler_game_folder = folder
+      def game_folder = @ruby_compiler_game_folder
+
       # Runs the block, a verb given what per-frame code hands it. An error it raises may be of a place this
       # build reads as setup left it (RubyCompiler.build_onces_known).
       def noting_verb_error
@@ -118,24 +122,25 @@ module VBlank
       # Is +error+ one that a verb raised for what per-frame code handed it?
       def verb_error?(error) = !@ruby_compiler_verb_error.nil? && @ruby_compiler_verb_error.equal?(error)
 
-      # The first error that stopped the walk of a block of per-frame code, kept while the rest of the game is walked,
+      # The first error that stopped the walk of a line of per-frame code, kept while the rest of the game is walked,
       # or nil.
       def kept_error = @ruby_compiler_kept_error
 
-      # Runs the block, the walk of a block of per-frame code. What stops it may be what the build does not know yet,
-      # which a block not walked so far changes, so the error is kept, the block is left out, and the build goes on
-      # (RubyCompiler.build_onces_known raises the error where nothing more is learnt).
+      # Runs the block, the walk of a line or a block of per-frame code. What stops it may be what the build does not
+      # know yet, which a line not walked so far changes, so the error is kept, the line is left out, and the build goes
+      # on (RubyCompiler.build_onces_known raises the error where nothing more is learnt). Was it left out?
       def keeping_walk_error
         open = @container_stack.dup
         mark = undo_mark
         yield
+        false
       rescue StandardError => e
         raise unless e.is_a?(Refused) || verb_error?(e)
 
         @ruby_compiler_kept_error ||= e
         @container_stack.replace(open)
         undo_to(mark)
-        nil
+        true
       end
 
       # Records the dispatch that runs one scene of +arms+ ([[numbers], scene]) by +subject+, as today's front
@@ -703,6 +708,7 @@ module VBlank
           builder.keeping_walk_error do
             builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, routine: routine).compile(given) }
           end
+          nil
         end
       end
 
