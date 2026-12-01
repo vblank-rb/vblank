@@ -545,9 +545,8 @@ class TestGeneratedPrograms < Minitest::Test
     # [:while or :block, its counter or block name].
     def statement(depth, loops)
       kinds = %i[assign assign assign joined change flag state fraction call field swap once made made]
-      # The Array is made again only ahead of the pass's first test or loop: one changed under
-      # a test the game makes is the collections' work, not built yet.
-      kinds += %i[array array_loop] if @array_remade
+      kinds += %i[array items items]
+      kinds += %i[array_loop] if @array_remade
       # A Vec changed after it is made goes in a room with every Vec, so it is made outside loops
       # the game runs, whose sums would fill the room; a part kept past the pass, one loop deep.
       kinds += %i[changing changing] if loops.empty?
@@ -564,6 +563,9 @@ class TestGeneratedPrograms < Minitest::Test
       case kind
       when :assign then line("#{pick(WHOLE)} = #{pick([-> { whole(0, loops) }, -> { valued_test(loops) }]).call}")
       when :array then line("arr = [#{atom(loops, arrays: false)}, #{atom(loops, arrays: false)}]")
+      when :items
+        line(pick(["arr << #{atom(loops, arrays: false)} if arr.size < 8", "arr[#{rand(0..1)}] = #{atom(loops, arrays: false)} if arr.size > 1", "other = arr; other << 1 if other.size < 8", "arr.shift if arr.size > 1",
+                   "#{pick(WHOLE)} = arr.size + (arr[2] || #{rand(0..4)})", "arr = (#{condition(1, loops)} ? [#{pick(WHOLE)}] : arr)", "arr.each { |item| ln = (ln + (item & 7)) % 100_003 }"]))
       when :array_loop
         line("arr = [#{pick(WHOLE)}, #{atom(loops, arrays: false)}]")
         while_loop(depth, loops, reading: true)

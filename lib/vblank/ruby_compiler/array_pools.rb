@@ -278,7 +278,7 @@ module VBlank
       attr_reader :builder
 
       # How a message names its Arrays.
-      def written = @members.map { |member| member.is_a?(ArrayPools::Setup) ? @known.written_place(member.path) : member.site[2].to_s }.uniq.first(3).join("`, `")
+      def written = @members.map { |member| member.is_a?(ArrayPools::Setup) ? @known.written_place(member.path) : "the one made at #{member.site[2]}" }.uniq.first(3).join("` or `")
 
       # A line that needs it, or the words for an Array of setup's.
       def place = (made = @members.grep(ArrayPools::Made).first) ? made.site[2] : "The Array `#{written}`"
@@ -327,7 +327,11 @@ module VBlank
           base = next_static_row
           kinds = array.compact.map { |item| ArrayRoom.kind_of_item(item) }.uniq
           refuse_setup_items!(array, path, kinds, place)
-          @kind ||= kinds.first
+          if @kind.nil? && kinds.any?
+            @kind = kinds.first
+            # Lines walked before took its Arrays as empty.
+            @known.note_found(Places::ArrayKindKey.new(path: known_by, kind: @kind))
+          end
           note_or_nil! if array.any?(&:nil?) && !@or_nil
           note_start(ArrayPools::Setup.new(path: path), array.size, @builder.compiled_array_settings(array).capacity)
           @builder.record_at_boot { write_start(base, array) }
@@ -367,7 +371,7 @@ module VBlank
 
       # What the game's lines need, once all are recorded: the room of a row and how many there are. Where this build had
       # others, the next has these.
-      def settle_sizes(growth)
+      def note_sizes(growth)
         return if @members.empty?
 
         raise Refused.not_built_yet(@changed_at, "A change to an Array where it may be a frozen one, in a place that holds several,") if @changed_at && any_frozen?
@@ -495,7 +499,7 @@ module VBlank
         @rows_guessed = false
         return set if set
 
-        made = growth.most_made_in_a_pass(takers.map(&:first))
+        made = growth.most_made_per_pass(takers.map(&:first))
         @rows_guessed = made.nil?
         @places.count(&:counted) + (made || ObjectRoom::DEFAULT_SLOTS)
       end
@@ -682,7 +686,7 @@ module VBlank
         # A local of the pass, or a test's answer, holding +value+, a pool's Array, or nil where it may be.
         def self.made(builder, name, value, place, site)
           pool = builder.array_pools.pool_of_place(site) || pool_of(value)
-          new(builder, name, site, pool, counted: false).write(value, place)
+          new(builder, name, site, pool, counted: false, or_nil: value.is_a?(OrNil)).write(value, place)
         end
 
         # The place setup left holding +start+, an Array or nil.
@@ -702,9 +706,9 @@ module VBlank
         end
 
         # +pool+ is nil in a build that does not know the place yet.
-        def initialize(builder, name, site, pool, counted:, start: OrNil::NIL_SLOT)
+        def initialize(builder, name, site, pool, counted:, start: OrNil::NIL_SLOT, or_nil: false)
           name = builder.compiled_places.name_beside_setup(name) unless counted
-          super(builder, builder.var(builder.reserve_free_variable_name(name), start), :array, site: site, or_nil: builder.or_nil?(site))
+          super(builder, builder.var(builder.reserve_free_variable_name(name), start), :array, site: site, or_nil: or_nil || builder.or_nil?(site))
           @pool = pool
           @counted = counted
           @kind_given = nil

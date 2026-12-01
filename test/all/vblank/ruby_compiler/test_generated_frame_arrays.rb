@@ -55,6 +55,14 @@ class GeneratedArrayMaker
     true
   end
 
+  def filled(value, given = [])
+    given << value if given.size < 6
+    return given if value > 3 && given.size > 1
+
+    2.times { |at| return [at, value] if given[at] == at }
+    given
+  end
+
   def total(given)
     sum = 0
     given.each_with_index { |item, at| sum += item * (at + 1) }
@@ -206,12 +214,13 @@ class TestGeneratedFrameArrays < Minitest::Test
     def number(loops) = pick([*NAMES, *NAMES, *loops, small, small])
 
     def condition(loops)
-      pick(["#{number(loops)} > #{small}", "#{kept}.size > #{rand(0..3)}", "#{kept}.empty?", "#{number(loops)}.even?", "#{kept}.equal?(#{kept})", "#{pick(MAYBE)}.nil?", "#{pick(MAYBE)}", "#{kept}.include?(#{number(loops)})", "(#{kept}[0] || 0) > #{small}"])
+      pick(["#{number(loops)} > #{small}", "#{kept}.size > #{rand(0..3)}", "#{kept}.empty?", "#{number(loops)}.even?", "#{kept}.equal?(#{kept})", "#{pick(MAYBE)}.nil?", "#{pick(MAYBE)}", "#{kept}.include?(#{number(loops)})", "(#{kept}[0] || 0) > #{small}",
+            "(#{one = pick(MAYBE)} && #{one}.size > #{rand(0..2)})", "(#{one = pick(MAYBE)}.nil? || #{one}[0] == #{small})", "(#{one = pick(MAYBE)} && #{one}.include?(#{number(loops)}) && #{one}.size < 4)", "(#{number(loops)} > 1 && #{one = kept}.size > 1 && #{one}[1] > #{small})", "(#{pick(MAYBE)} == nil)"])
     end
 
     def statement(depth, loops)
       kinds = %i[give give give change change change read maybe maybe swap local local]
-      kinds += %i[if if loop loop walk while method] if depth < MOST_DEPTH
+      kinds += %i[if if loop loop walk while method outlive outlive] if depth < MOST_DEPTH
       kinds += %i[jump] unless loops.empty?
       case pick(kinds)
       when :give
@@ -273,6 +282,7 @@ class TestGeneratedFrameArrays < Minitest::Test
         line("#{x} = #{pick(["maker.keep(#{array(loops)})", "maker.found(#{array(loops)}, #{number(loops)})", "maker.grow(#{array(loops)}, #{number(loops)})", "maker.maybe(#{number(loops)})"])}")
         line("b = (b + (#{x} ? #{x}.sum : 3)).clamp(-200, 200)")
         line("#{x} << 2 if #{x} && #{x}.size < 6")
+      when :outlive then outlive(loops)
       when :jump then line(pick(["next if #{condition(loops)}", "break if #{condition(loops)}", "#{condition(loops)} && next"]))
       end
     end
@@ -288,7 +298,10 @@ class TestGeneratedFrameArrays < Minitest::Test
       n = number(loops)
       line(pick(["#{name} << #{n} if #{name}.size < 6", "#{name}.push(#{n}) if #{name}.size < 6", "#{name}.pop", "#{name}.shift", "#{name}.clear if #{condition(loops)}", "#{name}[0] = #{n} unless #{name}.empty?", "#{name}[-1] += #{small} if #{name}.size > 0",
                  "#{name}[#{n} % #{name}.size] = #{number(loops)} unless #{name}.empty?", "b = #{item(loops)}; #{name}[#{n} % #{name}.size] += b.clamp(-9, 9) unless #{name}.empty?", "#{name} << (#{name}.shift || 2) << 1 if #{name}.size < 5", "#{name} << #{item(loops)} if #{name}.size < 5", "#{name}.each_with_index { |x, at| #{name}[at] = (x + 1).clamp(-50, 50) }",
-                 "#{name}[0] = #{name}.size if #{name}.size > 1", "maker.grow(#{name}, #{n})", "#{name} << #{name}.size if #{name}.size < 6"]))
+                 "#{name}[0] = #{name}.size if #{name}.size > 1", "maker.grow(#{name}, #{n})", "#{name} << #{name}.size if #{name}.size < 6",
+                 "#{name}[0] ||= #{n} unless #{name}.empty?", "#{name}[-1] &&= #{n} unless #{name}.empty?", "maker.filled(#{n}, #{name})", "b = maker.filled(#{n}).size", "#{name}[0] += (#{pick(['a', name == 'xs' && @keeps ? "(xs = #{made(loops)}; 2)" : '1'])}).clamp(-3, 3) unless #{name}.empty?",
+                 "if (z = maker.maybe(#{n})) then z << 1; b += z.sum end", "while (z = maker.maybe(c)) do c += 1; t += z.size end"]))
+      line("b = b.clamp(-200, 200)")
     end
 
     def maybe(loops)
@@ -296,9 +309,33 @@ class TestGeneratedFrameArrays < Minitest::Test
       x = fresh("y")
       given = pick(["nil", array(loops), made(loops), kept, "maker.maybe(#{number(loops)})", pick(MAYBE)])
       line(pick(["#{name} = #{given}", "#{name} = #{given}", "#{name} = #{given} if #{condition(loops)}", "#{name} ||= #{array(loops)}", "#{name} << #{small} if #{name} && #{name}.size < 6", "b += #{name} ? #{name}.sum.clamp(-9, 9) : 1", "c += #{name}.nil? ? 2 : 3",
-                 "#{x} = #{name}; #{x} << 1 if #{x} && #{x}.size < 6; t += #{x}.size if #{x}", "#{x} = #{made(loops)} if #{condition(loops)}; t += #{x} ? #{x}.sum : 5", "b += 1 if #{name}.equal?(#{kept})", "#{name}&.pop", "if #{name} then #{name} = nil if #{condition(loops)}; t += #{name} ? 1 : 2 end",
+                 "#{x} = #{name}; #{x} << 1 if #{x} && #{x}.size < 6; t += #{x}.size if #{x}", "#{x} = #{made(loops)} if #{condition(loops)}; #{x} ||= #{array(loops)}; #{x} << 1 if #{x}.size < 6; t += #{x}.sum", "#{x} = case #{number(loops)} when 0, 1 then #{array(loops)} when 2 then #{made(loops)} else #{pick(['nil', kept])} end; t += #{x} ? #{x}.sum : 4",
+                 "t += maker.total(#{kept}) + (#{name} ? maker.total(#{name}) : 0)", "#{x} = #{name}; #{name} = #{given}; t += #{x} ? #{x}.sum : 2", "t += (#{name} || #{made(loops)}).size + (#{name} = #{given}; 1)", "#{x} = #{made(loops)} if #{condition(loops)}; t += #{x} ? #{x}.sum : 5", "b += 1 if #{name}.equal?(#{kept})", "#{name}&.pop", "if #{name} then #{name} = nil if #{condition(loops)}; t += #{name} ? 1 : 2 end",
                  "#{name}.each { |x| b += x.clamp(-5, 5) } if #{name}", "#{name} = nil if #{name} && #{name}.size > 3"]))
       line("b = b.clamp(-200, 200)")
+    end
+
+    # An Array made on each round of a loop, kept by a name outside it on some of them, and read there in the rounds after.
+    def outlive(loops)
+      best = fresh("o")
+      now = fresh("n")
+      at = fresh("i")
+      line("#{best} = #{pick(['nil', '[0]', made(loops), 'nil', "(#{condition(loops)} ? [1] : nil)"])}")
+      counted = rand(0..1).zero?
+      line(counted ? "#{pick(%w[3 4 (a&3)])}.times do |#{at}|" : "#{at} = 0")
+      line("while #{at} < #{rand(2..4)}") unless counted
+      @indent += 2
+      line("#{at} += 1") unless counted
+      inner = [*loops, at]
+      line("t = ((t * 3) + (#{best} ? #{best}.sum + #{best}.size : 7)) % 100_003") if rand(0..1).zero?
+      line("#{now} = #{pick(["[#{at}, #{number(loops)}]", "[#{at}]", "Array.new(2, #{at})", "maker.pair(#{at})", made(inner)])}")
+      line(pick(["#{now} << #{at} if #{now}.size < 5", "#{now}[0] = #{at} + 5 unless #{now}.empty?", "#{now}.pop"]))
+      line(pick(["#{best} = #{now} if #{condition(inner)}", "#{best} = #{now} if #{at} == 1", "#{best} = #{now}", "#{best} = #{now} unless #{best}", "#{best} = maker.longer(#{best} || [3], #{now})", "#{best}, #{now} = #{now}, #{best} || [#{at}]"]))
+      line("t = ((t * 3) + (#{best} ? #{best}.sum + (#{best}.equal?(#{now}) ? 1 : 0) : 5)) % 100_003") if rand(0..1).zero?
+      @indent -= 2
+      line("end")
+      line("t = ((t * 3) + (#{best} ? #{best}.sum + #{best}.size : 9)) % 100_003")
+      line("#{best} << 1 if #{best} && #{best}.size < 6")
     end
 
     # Locals of their own, made, shared and changed.

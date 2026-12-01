@@ -106,7 +106,8 @@ module VBlank
         in [:count | :index, nil] then nil_count_or_index(receiver, name)
         in [:max | :min] then array_extreme(node, receiver, name)
         in [:include? | :member?, value] then array_includes(node, receiver, name, value)
-        in [:nil? | :!] then false
+        in [:nil? | :!] | [:== | :eql? | :===, nil] then false
+        in [:!=, nil] then true
         in [:frozen?] then array_frozen(node, receiver)
         in [:class] then Array
         in [:itself] then receiver
@@ -162,7 +163,8 @@ module VBlank
         in [:include? | :member?, value] if [*array, value].all? { |each| plain_value?(each) } then array.include?(value)
         in [:frozen?] then known_frozen(node, array)
         in [:equal?, other] then same_known_array(array, other)
-        in [:nil? | :!] then false
+        in [:nil? | :!] | [:== | :eql? | :===, nil] then false
+        in [:!=, nil] then true
         in [each_name] if KNOWN.include?(each_name) then Calls.apply(array, name, [], {})
         else NOT_ANSWERED
         end
