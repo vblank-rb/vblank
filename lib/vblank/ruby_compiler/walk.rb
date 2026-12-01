@@ -363,7 +363,11 @@ module VBlank
       def pass_local?(depth) = depth < @scopes.size
 
       def pass_local(depth, name, node)
-        slot = pass_scope(depth)[name] || local_no_path_set(name, depth, node)
+        slot = pass_scope(depth)[name]
+        unless slot
+          refuse_local_left_out!(node, pass_scope(depth), name)
+          slot = local_no_path_set(name, depth, node)
+        end
         return unset_local(node, slot.value, depth) if slot.value.is_a?(Branches::Unset)
 
         slot.value.is_a?(Kinds::Variable) ? slot.value.read : slot.value
@@ -471,8 +475,8 @@ module VBlank
       # --- constants ---
 
       def constant(name, node)
-        found = Constants.read(name, place: place(node), nesting: @found.nesting, folder: "#{File.dirname(File.expand_path(@found.file))}/",
-                                     allow: @settings.allow)
+        found = Constants.read(name, place: place(node), nesting: @found.nesting, allow: @settings.allow,
+                                     folders: [File.dirname(File.expand_path(@found.file)), @builder.game_folder].map { |folder| "#{folder}/" })
         @builder.made_arrays.note_constant(found, name) if found.instance_of?(Array)
         note_constant_part(found, name)
         found

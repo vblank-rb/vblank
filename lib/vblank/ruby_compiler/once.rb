@@ -284,7 +284,9 @@ module VBlank
         made =
           begin
             # The game's own code, read from its file, run as setup runs it: what `once` means.
-            SetupWatch.new(@places, place(node), read).watching { @builder.keeping_array_settings { binding.eval(source, @found.file, line) } } # rubocop:disable Security/Eval -- setup code the game wrote
+            @builder.noting_verb_error do
+              SetupWatch.new(@places, place(node), read).watching { @builder.keeping_array_settings { binding.eval(source, @found.file, line) } } # rubocop:disable Security/Eval -- setup code the game wrote
+            end
           rescue ReachesPlayed => e
             reason = e.reason
           rescue FrozenError => e
@@ -298,6 +300,9 @@ module VBlank
             raise if e.backtrace_locations&.first&.path.to_s.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
 
             raised = e
+          rescue StandardError
+            @places.put_back(before)
+            raise
           ensure
             changed = restore.filter_map(&:call)
           end
