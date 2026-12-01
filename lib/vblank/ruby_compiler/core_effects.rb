@@ -19,12 +19,17 @@ module VBlank
       # one object wherever it is written.
       SAMENESS = %i[equal? eql? ===].freeze
 
+      # How a number is made whole, or a fraction.
+      ROUNDING = %i[to_i to_f floor ceil round truncate].freeze
+
       # The pure methods, by the class they are asked of.
       PURE = {
-        Integer => [*NUMBER_OPERATORS, *KIND_QUESTIONS, *SAMENESS, :&, :|, :^, :<<, :>>, :~, :even?, :odd?].freeze,
-        Float => [*NUMBER_OPERATORS, *KIND_QUESTIONS].freeze,
-        Symbol => [*KIND_QUESTIONS, *SAMENESS, :==, :!=].freeze,
-        String => [*KIND_QUESTIONS, :==, :!=, :size].freeze,
+        Integer => [*NUMBER_OPERATORS, *KIND_QUESTIONS, *SAMENESS, *ROUNDING, :&, :|, :^, :<<, :>>, :~, :even?, :odd?,
+                    :succ, :pred, :gcd, :lcm, :pow, :bit_length, :to_s, :ord, :chr].freeze,
+        Float => [*NUMBER_OPERATORS, *KIND_QUESTIONS, *ROUNDING, :nan?, :finite?, :infinite?].freeze,
+        Symbol => [*KIND_QUESTIONS, *SAMENESS, :==, :!=, :to_s, :to_sym, :size, :length].freeze,
+        String => [*KIND_QUESTIONS, :==, :!=, :size, :length, :+, :*, :upcase, :downcase, :include?, :start_with?, :end_with?, :empty?,
+                   :ord, :to_s, :to_sym, :to_i].freeze,
         TrueClass => [*KIND_QUESTIONS, *SAMENESS, :==, :!=, :&, :|, :^].freeze,
         FalseClass => [*KIND_QUESTIONS, *SAMENESS, :==, :!=, :&, :|, :^].freeze,
         NilClass => [*KIND_QUESTIONS, *SAMENESS, :==, :!=].freeze
@@ -34,6 +39,11 @@ module VBlank
       # a game's own `<=>` or `==`, which is per-frame code.
       ARRAY_OF_NUMBERS = %i[max min sum size length first last include? count index].freeze
 
+      # The pure methods of a Range from one whole number to another, or of one with an end left out where
+      # they count nothing: a count of those may never end, and other ends may call a game's own `<=>`.
+      RANGE_ENDS = %i[begin end min max first last include? member? cover? === == != eql? exclude_end?].freeze
+      RANGE_COUNTS = %i[size count sum].freeze
+
       module_function
 
       # Is +name+ asked of +receiver+ a pure core method? `!` is, of every class here: a game's
@@ -41,9 +51,19 @@ module VBlank
       def pure?(receiver, name)
         return receiver.all? { |item| item.nil? || item.is_a?(Numeric) } && ARRAY_OF_NUMBERS.include?(name) if receiver.instance_of?(Array)
 
+        return pure_of_range?(receiver, name) if receiver.instance_of?(Range)
+
         kept = PURE[receiver.class] or return false
 
         name == :! || kept.include?(name)
+      end
+
+      def pure_of_range?(range, name)
+        ends = [range.begin, range.end]
+        return true if KIND_QUESTIONS.include?(name) || name == :!
+        return false unless ends.all? { |each_end| each_end.nil? || each_end.is_a?(Integer) }
+
+        RANGE_ENDS.include?(name) || (RANGE_COUNTS.include?(name) && ends.none?(&:nil?))
       end
     end
   end
