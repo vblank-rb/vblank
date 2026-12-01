@@ -1492,7 +1492,79 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
+  # What a song that plays once adds (SoundProgram, "A song that plays once"), timed in bsnes against the
+  # same game whose songs come round: a switch looking at the end and reading the song's frames, at its
+  # dearest where a song is asked as the one playing ends (KEY_SWITCH_ENDS), and the song's frame counted
+  # off, at its dearest its end reached or its count's low byte run out (SONG_ENDS). Every other switch, a
+  # switch to no song at an end and a wake finding the ended song still named, comes within the switch's
+  # part of the sum.
+  def test_a_song_that_plays_once_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    round_and_once = [false, true]
+    [[nil], EVERY_VOICE].each do |kinds|
+      ending = round_and_once.map { |plays_once| lane_wakes(once_or_round_game(plays_once, length: 40, kinds: kinds), frames: 190) }
+      switches = ending.map { |wakes| lane_spans(wakes, :switching, :voices_planning) }
+      assert_term switches.last.max - switches.first.max, cost::KEY_SWITCH_ENDS, "#{kinds.size} parts: a song asked as another ends"
+      parts = cost.from_program(once_or_round_game(true, length: 40, kinds: kinds).program(console: :snes)).key_on_parts
+      assert_operator switches.last.max, :<=, parts[2], "#{kinds.size} parts: every switch against its part of the sum"
+      long = round_and_once.map { |plays_once| lane_wakes(once_or_round_game(plays_once, length: 300, kinds: kinds), frames: 330) }
+      ordinary = long.map { |wakes| lane_spans(wakes, :switching, :voices_planning).max }
+      assert_operator ordinary.last - ordinary.first, :<=, cost::KEY_SWITCH_ENDS, "#{kinds.size} parts: a switch from a song playing"
+      walks = long.map { |wakes| song_walks_from_first_switch(wakes) }
+      counted = walks.first.zip(walks.last).filter_map { |round, once| once - round if round && once }
+      assert_term counted.max, cost::SONG_ENDS, "#{kinds.size} parts: the song's frame counted off, past 256 frames"
+    end
+  end
+
+  # The sums count what a song that plays once adds, and hold a game of them.
+  def test_the_sums_count_what_a_song_that_plays_once_adds
+    cost = SNES::EffectWakeCost
+    round, once = [false, true].map { |plays_once| cost.from_program(once_or_round_game(plays_once, length: 40, kinds: EVERY_VOICE).program(console: :snes)) }
+    assert_equal cost::KEY_SWITCH_ENDS, once.key_on - round.key_on
+    assert_equal cost::KEY_SWITCH_ENDS + cost::SONG_ENDS, once.wake - round.wake
+    wakes = lane_wakes(once_or_round_game(true, length: 40, kinds: EVERY_VOICE), frames: 190)
+    assert_operator wakes.filter_map { |wake| wake[:keys].max }.max * cost::CYCLES_A_SAMPLE, :<=, once.key_on, "every voice: the latest key-on"
+    assert_operator wakes.filter_map { |wake| wake[:marks].find { |phase, _| phase == :wake_ended }&.last }.max, :<=, once.wake, "every voice: the wake's end"
+    assert_sums_hold(once_or_round_game(true, length: 40, kinds: [nil, :organ, :organ]), 190, "a square and two lanes, playing once")
+  end
+
   private
+
+  # Two songs of +kinds+ parts (nil a square, :organ a recorded one), +length+ frames of a note a frame,
+  # playing once where +plays_once+ and otherwise coming round, named in turn at passes 1, 60, 100 and 140
+  # and every pass between. Forty frames long, each ends just as the other is asked at 100 and 140.
+  def once_or_round_game(plays_once, length:, kinds:)
+    note = ->(key, at) { Score::Note.new(at: at, key: key, length: 1) }
+    part = ->(plays, keys) { Score::Part.new(plays: plays, notes: (0...length).map { |at| note.call(keys[at % 2], at) }) }
+    first = Score.new(tempo: 150, length: length, plays_once: plays_once, parts: kinds.map { |plays| part.call(plays, %i[C5 E5]) })
+    second = Score.new(tempo: 150, length: length, plays_once: plays_once, parts: kinds.reverse.map { |plays| part.call(plays, %i[D5 F5]) })
+    VBlank.game("ONCE OR ROUND", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0 if kinds.include?(:organ)
+      songs :music, { first: first, second: second }
+      n = 0
+      game_loop do
+        n += 1
+        if n < 60 || (n >= 100 && n < 140)
+          play_song :"music.first"
+        else
+          play_song :"music.second"
+        end
+      end
+    end
+  end
+
+  # The song's frame in each of +wakes+ of a game with no effects, from the voices written (or the switch
+  # logged) to the walk's end, in cycles, its marks taken off; from the first wake that switches songs, so
+  # two builds of one game line up wake for wake. Nil for a wake missing either.
+  def song_walks_from_first_switch(wakes)
+    wakes.drop(wakes.index { |wake| wake[:marks].any? { |phase, _| phase == :switching } }).map do |wake|
+      marks = wake[:marks]
+      to = marks.index { |phase, _| phase == :walked }
+      from = to && marks[0...to].rindex { |phase, _| %i[voices_written switch_logged].include?(phase) }
+      (marks[to].last - marks[from].last - (MARK_CYCLES * (to - from))).round if from
+    end
+  end
 
   # Two squares, the wave and the noise, each a note of 300 frames on a row past
   # CompactSongs::ROW_LIMIT (a song before it takes the first 230 pitches), the squares' at a volume

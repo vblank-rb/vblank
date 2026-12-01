@@ -49,6 +49,11 @@ module VBlank
         # voice an effect plays on is written at the dearer of an effect's note (KEY_WRITE) and a
         # song's, any other at a song's.
         #
+        # In a game with a song that plays once (SoundProgram, "A song that plays once") the switch
+        # looks at the song's end first and reads its frames (KEY_SWITCH_ENDS), and the song's frame
+        # counts them off (SONG_ENDS). A switch to no song as a song ends, and a wake that finds the
+        # ended song still named, do less than a switch to a song, so the switch's sum holds them.
+        #
         # ### A game with no effects
         #
         # Such a game works its voices out first too, from its song's parts alone (SoundProgram's
@@ -83,6 +88,7 @@ module VBlank
           RELEASE = 335          # A voice let go of and logged, once a voice effects play on, found among the four the walk has taken
           RELEASE_STEPS = 28     # ...and in a game whose notes wobble, step their shapes or slide, its steps stopped
           SONG = 55              # The song's frame, its parts aside
+          SONG_ENDS = 32         # ...and in a game with a song that plays once, its frame counted off toward its end, at the dearest its end reached
           SONG_PART = 785        # Each part of the song, its event read and heard: its voice taken, found last among the four first taken, its row and loudness, and its log entry, at its dearest its way back, volume, a row past ROW_LIMIT and a long wait
           SONG_PART_LEVEL = 253  # ...and in a game that sets the music volume, its note at its level
           STEPS = 1_600          # The voices' wobbles and shapes stepped at the end of a wake, both squares and the wave turning
@@ -120,6 +126,7 @@ module VBlank
           KEY_SWITCH_STEPS = 140     # ...and in a game whose notes wobble, step their shapes or slide, every voice's stopped
           KEY_SWITCH_SLIDE = 29      # ...and in a game whose notes slide, each stop looking for the slide's voice
           KEY_SWITCH_SWELL = 26      # ...and in a game that holds swelling notes under the music volume, each stop letting its swell go
+          KEY_SWITCH_ENDS = 40       # ...and in a game with a song that plays once, its end looked at and its frames read, at the dearest a song asked as the one playing ends
           KEY_VOICES = 140           # The voices' work begun, the song held or not
           KEY_LOOKS = 100            # The effects' looking begun and ended, the song's hold looked at
           KEY_SCAN_WORD = 120        # Each word of effects marked, looked through, and left
@@ -298,6 +305,7 @@ module VBlank
                                each_group + cut + (members.any? { |_, number| several_voices?(effect_songs[number]) } ? KEY_CUT_PARTS : 0)
                              end
             tunes = songs.reject { |song| effect_names.include?(song.name) }
+            ends = tunes.any? { |song| IR::Tunes.plays_once?(song) } # (Runtime::SoundProgram, "A song that plays once")
             slides = CompactSongs.first_squares_slide?(songs)
             fades = CompactSongs.squares_fade?(songs)
             drums_swell = CompactSongs.drums_swell?(songs)
@@ -316,7 +324,7 @@ module VBlank
             # An effect's event in a game whose effects have recorded parts (### Recorded parts)
             @event_shared = effect_songs.any? { |song| IR::Tunes.recorded_parts(song).positive? } ? EVENT_SHARED : 0
             @key_on_parts = key_on_parts_for(plan.effects.zip(effect_songs), tunes.zip(tune_places), [words, free_words, mixed_words, group_words, turns], groups,
-                                             [song_parts, levels, steps || swelling.positive?, slides, swelling.positive?], voices, effect_voices)
+                                             [song_parts, levels, steps || swelling.positive?, slides, swelling.positive?, ends], voices, effect_voices)
             @key_on_parts[-1] += fade_write_cycles(songs) if fades
             @key_on_parts[-1] += KEY_WRITE_DRUM_SWELL if drums_swell
             @lanes = tunes.map { |song| IR::Tunes.recorded_parts(song) }.max || 0
@@ -335,6 +343,7 @@ module VBlank
                          (alone ? CLAIM_ALONE : 0) + (steps ? HEARD_STEPS : 0)
             song_part = (@lanes.positive? ? LANE_VOICE_PART : SONG_PART) + (levels ? SONG_PART_LEVEL : 0)
             song_frame = @lanes.positive? ? song_walk_cycles(tunes, song_part) : SONG + (song_parts.to_i * song_part)
+            song_frame += SONG_ENDS if ends
             song_frame += lanes_finish_cycles(lane_effects) + effect_lanes_walk_cycles(lane_effects, plan.effects.size) if @places.positive?
             # The words of asks of no group decided at the mark, which the walk's sum takes up where
             # it counts their starts ("The asks and the walk together").
@@ -496,7 +505,7 @@ module VBlank
           # +effects+ are [EffectPlan::Effect, its song] pairs in rank order, +tunes+ [a song, its
           # rank place] for each song the game can play, +voices+ those the game plays on, and
           # +effect_voices+ those its effects play on.
-          def key_on_parts_for(effects, tunes, (words, free_words, mixed_words, group_words, turns), groups, (song_parts, levels, steps, slides, swells), voices, effect_voices)
+          def key_on_parts_for(effects, tunes, (words, free_words, mixed_words, group_words, turns), groups, (song_parts, levels, steps, slides, swells, ends), voices, effect_voices)
             effect_songs = effects.map(&:last)
             song_write = KEY_WRITE_SONG + (levels ? KEY_WRITE_LEVEL : 0)
             # A word looked through one by one weighs an effect of it, and an effect is weighed only
@@ -509,7 +518,7 @@ module VBlank
             [KEY_MARK + (turns * KEY_TURN),
              KEY_DECIDE + (words * KEY_DECIDE_WORD) + (free_words * KEY_FREE_WORD) + (mixed_words * KEY_FREE_WORD_MIXED) +
                (group_words * KEY_GROUP_WORD) + groups,
-             switch_cycles(song_parts, levels, steps, slides, swells),
+             switch_cycles(song_parts, levels, steps, slides, swells) + (ends ? KEY_SWITCH_ENDS : 0),
              KEY_VOICES,
              KEY_LOOKS + (words * KEY_SCAN_WORD) + (passed * KEY_PASS) + looked,
              KEY_WRITES + (effect_voices * [KEY_WRITE, song_write].max) + ((voices - effect_voices) * song_write)]
