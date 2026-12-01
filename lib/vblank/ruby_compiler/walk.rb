@@ -28,6 +28,7 @@ module VBlank
       include Branches
       include Loops
       include Methods
+      include Procs
       include Once
       include Order
       include Exits
@@ -99,7 +100,9 @@ module VBlank
         @repeating = repeating
         @routine = routine
         @outer_live = outer_live
-        @return = nil
+        @answered = nil
+        @returns = false
+        @next_answers = false
         @exit = nil
         @unused_calls = {}.compare_by_identity
         @leaving_lines = 0

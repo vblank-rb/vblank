@@ -26,6 +26,7 @@ require_relative "ruby_compiler/calls"            # A call per-frame code makes,
 require_relative "ruby_compiler/branches"         # The tests of per-frame code
 require_relative "ruby_compiler/loops"            # The loops of per-frame code
 require_relative "ruby_compiler/methods"          # The methods of the game's own objects
+require_relative "ruby_compiler/procs"            # A Proc setup made, called by per-frame code
 require_relative "ruby_compiler/setup_watch"      # What a once run while building is watched for
 require_relative "ruby_compiler/once"             # Parts made once in per-frame code
 require_relative "ruby_compiler/order"            # Ruby's order of evaluation, kept for values read later
@@ -38,7 +39,7 @@ require_relative "ruby_compiler/array_making"     # The lines of per-frame code 
 require_relative "ruby_compiler/nil_calls"        # What per-frame code asks of a value that may be nil
 require_relative "ruby_compiler/nil_operators"    # The operators that choose by nil and false: || && ||= &&= &.
 require_relative "ruby_compiler/choice_calls"     # What per-frame code asks of one of several objects
-# Must load after branches, loops, methods, once, order, exits, making, array_calls, array_making, nil_calls, nil_operators and choice_calls: the walk includes them.
+# Must load after branches, loops, methods, procs, once, order, exits, making, array_calls, array_making, nil_calls, nil_operators and choice_calls: the walk includes them.
 require_relative "ruby_compiler/walk"             # Per-frame code compiled from its tree
 
 module VBlank

@@ -29,6 +29,14 @@ module VBlank
       # is not +wanted+: nothing reads it, so the method's last line and what `return` gives are walked
       # for what they do.
       def call_method(arguments, node, wanted:)
+        answered_by(node, wanted, returns: true) { method_locals(@found.node.parameters, arguments, node) }
+      end
+
+      private
+
+      # Walks the method or Proc this walk was made for, whose locals the block gives, and gives its answer,
+      # or nil where it is not +wanted+. Its `return` gives the answer where +returns+.
+      def answered_by(node, wanted, returns:)
         definition = @found.node
         @answer_wanted = wanted
         @answer_lines = wanted ? nil : answer_lines(definition.body)
@@ -36,14 +44,13 @@ module VBlank
         # An object being made is the same object in every walk its `initialize` reaches: its
         # fields come in read, and are taken by this walk, and go back read.
         made_fields_taken!(@self) if @self.is_a?(Kinds::Made) && @self.building?
-        locals = method_locals(definition, arguments, node)
-        @return = Object.new
-        answer = leaving_on_played_tests(:method) { catch(@return) { in_scope(locals) { definition.body && answer_line(definition.body) } } }
+        locals = yield
+        @answered = Object.new
+        @returns = returns
+        answer = leaving_on_played_tests(:method) { catch(@answered) { in_scope(locals) { definition.body && answer_line(definition.body) } } }
         read_made_fields!(@self, node) if @self.is_a?(Kinds::Made) && @self.building?
         carried(answer)
       end
-
-      private
 
       # What +node+, a line that gives the method's answer, gives: nil where nothing reads the answer.
       def answer_line(node) = @answer_wanted ? value(node) : statement(node)
@@ -54,7 +61,7 @@ module VBlank
         return found if node.nil?
 
         found[node] = true if last
-        node.arguments&.arguments&.each { |given| found[given] = true } if node.is_a?(Prism::ReturnNode)
+        node.arguments&.arguments&.each { |given| found[given] = true } if node.is_a?(Prism::ReturnNode) || (@next_answers && node.is_a?(Prism::NextNode))
         sides = last ? answer_sides(node) : []
         node.compact_child_nodes.each { |child| answer_lines(child, found, last: sides.any? { |side| side.equal?(child) }) }
         found
@@ -108,8 +115,9 @@ module VBlank
         settled(given, node)
       end
 
-      # A call of +name+ on +receiver+, a game object, or NOT_A_PART.
+      # A call of +name+ on +receiver+, a game object or a Proc, or NOT_A_PART.
       def part_call(node, receiver, name, arguments, keywords)
+        return walk_proc(node, receiver, arguments, keywords) if proc_call?(receiver, name)
         return NOT_A_PART if receiver.equal?(@builder) || played?(receiver) || CORE.any? { |kind| receiver.is_a?(kind) }
 
         method = method_of(receiver, name) or return NOT_A_PART
@@ -230,38 +238,45 @@ module VBlank
       # Walks +method+ on +receiver+ given +arguments+, in a walk of its own whose `self` is the
       # receiver.
       def walk_method(node, receiver, method, arguments)
-        raise Refused::TooDeep.not_built_yet(place(node), "A method that calls itself, or calls more than #{MOST_CALLS_DEEP} deep,") if @calls_deep >= MOST_CALLS_DEEP
-
-        found = Source.method_tree(method)
-        being_made = arguments.find { |given| given.is_a?(Kinds::Made) && given.building? }
-        refuse_not_built!(node, "#{Kinds::Variable.kind_words(being_made.kind).sub(/\Aa/, 'A')} handed to `#{method.name}` while its `initialize` runs") if being_made
         building = receiver.is_a?(Kinds::Made) && receiver.building?
         read_made_fields!(receiver, node) if building
-        walk = Walk.new(@builder, found, nil, @places, @settings,
-                        self_object: carried(receiver), calls_deep: @calls_deep + 1, repeating: repeating_depth,
+        answer = in_called_walk(node, Source.method_tree(method), nil, carried(receiver), arguments) do |walk, given|
+          walk.call_method(given, node, wanted: answer_wanted?(node, method))
+        end
+        made_fields_taken!(receiver) if building
+        answer
+      end
+
+      # What the block gives of a new walk of +found+, code of the game's that the call at +node+ reaches, and of
+      # +arguments+ as that walk is handed them, taken by this walk. +binding+ and +self_object+ are the new walk's.
+      def in_called_walk(node, found, binding, self_object, arguments)
+        raise Refused::TooDeep.not_built_yet(place(node), "A method that calls itself, or calls more than #{MOST_CALLS_DEEP} deep,") if @calls_deep >= MOST_CALLS_DEEP
+
+        being_made = arguments.find { |given| given.is_a?(Kinds::Made) && given.building? }
+        refuse_not_built!(node, "#{Kinds::Variable.kind_words(being_made.kind).sub(/\Aa/, 'A')} handed to `#{node.name}` while its `initialize` runs") if being_made
+        walk = Walk.new(@builder, found, binding, @places, @settings,
+                        self_object: self_object, calls_deep: @calls_deep + 1, repeating: repeating_depth,
                         routine: @routine, outer_live: live_locals?)
         # An object kept by value goes to the method with its fields read now, and its answer comes
         # back to be taken here (Order#carried).
         answer = @builder.in_call_at(node.location.start_offset) do
-          walk.call_method(arguments.map { |given| carried(given) }, node, wanted: answer_wanted?(node, method))
+          yield walk, arguments.map { |given| carried(given) }
         end
-        made_fields_taken!(receiver) if building
         answer.is_a?(Kinds::Made) || answer.is_a?(PooledArray) ? taken(answer) : answer
       end
 
-      # The locals a method takes, given +arguments+: its required parameters, then its optional
-      # ones, which take their default where no argument is given.
-      def method_locals(definition, arguments, node)
-        parameters = definition.parameters
-        return refuse_arity!(node, definition, arguments) if parameters.nil? && !arguments.empty?
+      # The locals a method or lambda takes as +parameters+, given +arguments+: its required parameters, then
+      # its optional ones, which take their default where no argument is given.
+      def method_locals(parameters, arguments, node)
+        return refuse_arity!(node, arguments) if parameters.nil? && !arguments.empty?
         return {} if parameters.nil?
 
         unless parameters.rest.nil? && parameters.posts.empty? && parameters.keywords.empty? &&
                parameters.keyword_rest.nil? && parameters.block.nil? && parameters.requireds.all?(Prism::RequiredParameterNode)
-          refuse_not_built!(definition, "A method that takes `#{parameters.slice}`")
+          refuse_not_built!(parameters, "A #{@found.node.is_a?(Prism::DefNode) ? 'method' : 'lambda'} that takes `#{parameters.slice}`")
         end
         most = parameters.requireds.size + parameters.optionals.size
-        refuse_arity!(node, definition, arguments) unless arguments.size.between?(parameters.requireds.size, most)
+        refuse_arity!(node, arguments) unless arguments.size.between?(parameters.requireds.size, most)
 
         locals = parameters.requireds.each_with_index.to_h { |each, at| [each.name, parameter(each.name, arguments[at], node)] }
         parameters.optionals.each_with_index do |optional, at|
@@ -289,22 +304,27 @@ module VBlank
         Kinds::Variable.new(@builder, copy, Kinds.of(given), site: site).write(given, place(node))
       end
 
-      def refuse_arity!(node, definition, arguments)
-        refuse_not_built!(node, "`#{definition.name}` given #{arguments.size} arguments, which it does not take,")
+      def refuse_arity!(node, arguments)
+        refuse_not_built!(node, "`#{@found.node.is_a?(Prism::DefNode) ? @found.node.name : node.name}` given #{arguments.size} arguments, which it does not take,")
       end
 
       # `return` at +node+: the method's answer. Under a played test the game leaves the method
       # there on the passes the test holds (Exits).
       def return_from(node)
-        refuse_not_built!(node, "`return` out of a game block") unless @return
+        refuse_not_built!(node, "`return` out of a game block") unless @returns
 
+        give_answer(node, :return)
+      end
+
+      # What the `return` at +node+ gives, or a Proc's `next`, is the answer (+word+).
+      def give_answer(node, word)
         given = node.arguments&.arguments || []
-        refuse_not_built!(node, "`return` of more than one value") if given.size > 1
+        refuse_not_built!(node, "`#{word}` of more than one value") if given.size > 1
         answer = given.first && answer_line(given.first)
         # A path that left earlier in the line gave an answer of its own, so this one's is kept beside it.
-        return leave!(node, :return, answer) if @played_depth.positive? || @exit.taken.positive?
+        return leave!(node, word, answer) if @played_depth.positive? || @exit.taken.positive?
 
-        throw @return, answer
+        throw @answered, answer
       end
 
       # --- fields ---

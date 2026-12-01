@@ -350,7 +350,7 @@ module VBlank
 
       # Is +name+ on +receiver+ a method of the game's own, one of its fields, or a `new` of its class?
       def takes_nil?(receiver, name)
-        return true if name == :new && game_class?(receiver)
+        return true if (name == :new && game_class?(receiver)) || proc_call?(receiver, name)
         return false if receiver.equal?(@builder) || played?(receiver) || !(made?(receiver) || Kinds::MadeVariable.keepable?(receiver))
 
         method = method_of(receiver, name) or return false
