@@ -178,7 +178,7 @@ module VBlank
       end
 
       # +value+ added at the end, of the kind the Array holds, or is found to hold here, or nil.
-      def push(value)
+      def push(value, _place = nil)
         declare if @list.nil?
         @added_to = true
         @made.each { |made| made.set_operand(:capacity, capacity) }

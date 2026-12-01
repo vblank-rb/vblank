@@ -14,6 +14,8 @@ require_relative "ruby_compiler/array_settings"   # What `Array.new` takes in se
 require_relative "ruby_compiler/array_room"       # What an Array per-frame code changes is on the console
 # Must load after array_room and kinds: an Array made in per-frame code is an ArrayRoom, and its local a Kinds::Variable.
 require_relative "ruby_compiler/made_arrays"      # The Arrays that per-frame code makes
+# Must load after array_room and nil_places: an Array of a pool is an ArrayRoom, and its place a Kinds::Variable.
+require_relative "ruby_compiler/array_pools"      # The places that hold one of several Arrays
 require_relative "ruby_compiler/array_table"      # What an Array per-frame code never changes is on the console
 require_relative "ruby_compiler/places"           # The places per-frame code writes
 require_relative "ruby_compiler/arithmetic"       # Ruby's division, and what a played number answers
@@ -153,6 +155,7 @@ module VBlank
 
         builder.compiled_places.refuse_unplaceable!
         builder.choices.refuse_writes_left_out!
+        builder.array_pools.refuse_undecided!
         return builder.refuse_changed_tables!
       end
 
@@ -218,6 +221,7 @@ module VBlank
     # What a build on +builder+, which knew +known+, found for the next. One that stopped part way for a finding of its
     # own names none.
     def found_by(builder, known = nil)
+      builder.array_pools.decide!
       builder.choices.decide!
       found = builder.choices.found
       return found unless known && found.subset?(known)

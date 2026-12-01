@@ -461,7 +461,7 @@ module VBlank
           next unless first
 
           given = value(node.value)
-          if falsy_answer?(given) || choice_of(given)&.rooms? || (made?(given) && (given.in_room? || !given.fresh?))
+          if falsy_answer?(given) || made_here_array?(given) || given.is_a?(Walk::PlayedArray) || choice_of(given)&.rooms? || (made?(given) && (given.in_room? || !given.fresh?))
             @places.share_make_once(@self, name, place(node))
           else
             keep_once_answer(node, record, given)
@@ -488,7 +488,7 @@ module VBlank
         if given.is_a?(Walk::PlayedArray) || given.is_a?(Walk::PlayedRange)
           refuse_not_built!(node, "A `once` made as the game plays whose answer is an #{Kinds::Variable.class_written(given)}")
         end
-        if given.is_a?(MadeArrayRoom)
+        if given.is_a?(MadeArrayRoom) || given.is_a?(PooledArray) || (or_nil?(given) && given.array)
           refuse_not_built!(node, "A `once` made as the game plays whose answer is an Array that the game changes")
         end
         # A slot of a room is made again on every pass that meets its site, so the once keeps a

@@ -246,7 +246,7 @@ module VBlank
           walk.call_method(arguments.map { |given| carried(given) }, node, wanted: answer_wanted?(node, method))
         end
         made_fields_taken!(receiver) if building
-        answer.is_a?(Kinds::Made) ? taken(answer) : answer
+        answer.is_a?(Kinds::Made) || answer.is_a?(PooledArray) ? taken(answer) : answer
       end
 
       # The locals a method takes, given +arguments+: its required parameters, then its optional
@@ -278,6 +278,7 @@ module VBlank
       # anything the method changes while it reads `a`.
       def parameter(name, given, node)
         return taken(given).tap(&:escape!) if given.is_a?(Kinds::Made)
+        return taken(given) if given.is_a?(PooledArray)
         return given unless played?(given)
         site = @builder.variable_site(name, place(node))
         return Kinds::Variable.made(@builder, name, given, place(node)) if !given.is_a?(DSL::Value) || @builder.or_nil?(site)

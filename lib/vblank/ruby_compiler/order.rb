@@ -45,6 +45,7 @@ module VBlank
       def taken(value)
         return taken_made(value) if value.is_a?(Kinds::Made) && value.value?
         return with_slot_number_taken(value) if value.is_a?(Kinds::Made) && value.in_room?
+        return with_base_taken(value) if value.is_a?(PooledArray)
         return value unless played?(value)
 
         # It waits for a use, so it is no number thrown away, though the line may leave before the use.
@@ -74,10 +75,22 @@ module VBlank
         end
       end
 
+      # +array+, one of a pool's, held by this walk: where its row starts Taken as it is now, as a slot's number is.
+      def with_base_taken(array)
+        return array if array.base.is_a?(Integer)
+
+        base = array.base.is_a?(Taken) && array.settle_base.nil? ? array.base : taken(array.start)
+        array.with_base(base).tap do |held|
+          node = @found.node
+          held.settle_base = ->(number) { settled(number, node) }
+        end
+      end
+
       # +made+, an object kept by value, with every field read now: what is handed to another walk,
       # a method's, which takes it as its own (#taken_made).
       def carried(made)
         return made.with_index(made.slot_number) if made.is_a?(Kinds::Made) && made.in_room?
+        return made.with_base(made.start) if made.is_a?(PooledArray)
         return made unless made.is_a?(Kinds::Made) && made.value?
 
         made.copied(made.fields.keys.to_h { |field| [field, carried(made.value_of(field))] })

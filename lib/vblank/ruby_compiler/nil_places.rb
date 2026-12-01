@@ -22,22 +22,23 @@ module VBlank
         # What a place of an object of a room or nil holds for nil: the number of no slot.
         NIL_SLOT = -1
 
-        attr_reader :kind, :handle, :absent, :room, :choice, :made, :source
+        attr_reader :kind, :handle, :absent, :room, :choice, :made, :array, :source
 
         # +choice+ is the Choice it is where it is not nil, +made+ the object kept by value, and +source+ the place it
-        # was read from.
-        def initialize(kind, handle, absent: nil, room: nil, choice: nil, made: nil, source: nil)
+        # was read from. +array+ is the Array it is where it is not nil (PooledArray).
+        def initialize(kind, handle, absent: nil, room: nil, choice: nil, made: nil, array: nil, source: nil)
           @kind = kind
           @handle = handle
           @absent = absent
           @room = room
           @choice = choice
           @made = made
+          @array = array
           @source = source
         end
 
-        # Is the value kept as the number of a slot, or may it be?
-        def slots? = !@room.nil? || (!@choice.nil? && @choice.rooms?)
+        # Is the value kept as the number of a slot, or where a row starts, or may it be?
+        def slots? = !@room.nil? || !@array.nil? || (!@choice.nil? && @choice.rooms?)
 
         # The classes of the objects it may be.
         def object_kinds = @choice ? @choice.members.map(&:kind).uniq : [@room&.kind || @made&.kind].compact
@@ -79,6 +80,7 @@ module VBlank
           when :object then Made.in_room(@room, @handle).tap { |made| made.source = @source }
           when :choice then @choice
           when :made then @made
+          when :array then @array
           else @handle
           end
         end
@@ -89,7 +91,7 @@ module VBlank
           case @kind
           when :flag then condition(builder, holds_nil ? :== : :!=, @handle, NIL_FLAG)
           when :state then condition(builder, holds_nil ? :== : :!=, @handle, builder.nil_state_number)
-          when :object, :choice then condition(builder, holds_nil ? :< : :>=, @handle, 0)
+          when :object, :choice, :array then condition(builder, holds_nil ? :< : :>=, @handle, 0)
           else condition(builder, holds_nil ? :!= : :==, @absent, 0)
           end
         end
@@ -151,11 +153,20 @@ module VBlank
         private
 
         def learn(value, place)
+          return learn_array(value, place) if @builder.made_arrays.array?(value) || (value.is_a?(OrNil) && value.array)
+
           kind = kind_given(value, place)
           kind == :choice ? @builder.choices.note_choice_found(@site) : @builder.note_held_kind(@site, kind)
           @held = variable_of(kind)
           # It held nil before, as code walked again will read it.
           @held.become_or_nil!(place) if kind == :choice
+        end
+
+        # A place given an Array holds one of several or nil (ArrayPools) from the next build on.
+        def learn_array(value, _place)
+          @builder.note_or_nil(@site)
+          @builder.array_pools.note_counted(@site) if @counted
+          @held = ArrayReference.new(@builder, @name, @site, nil, counted: @counted)
         end
 
         # The kind of +value+, or the name of its class where it is an object.

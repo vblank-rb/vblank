@@ -169,7 +169,7 @@ module VBlank
         given = slot_of_setup_object(given, node) if room_object?(given)
         given = changing_array_room(given, node) || given
         given = narrowed(given)
-        given.is_a?(Kinds::Made) ? taken(given) : given
+        given.is_a?(Kinds::Made) || given.is_a?(PooledArray) ? taken(given) : given
       end
 
       def node_value(node)
@@ -244,7 +244,7 @@ module VBlank
 
       def live_local_value?(held)
         case held
-        when Kinds::Variable, Branches::Unset, Kinds::Made, PlayedArray, PlayedRange, MadeArrayRoom then true
+        when Kinds::Variable, Branches::Unset, Kinds::Made, PlayedArray, PlayedRange, MadeArrayRoom, PooledArray then true
         else played?(held)
         end
       end
@@ -389,7 +389,7 @@ module VBlank
         return assigned(setup_variable(node, depth, name).write(given, place(node)), given) unless pass_local?(depth)
 
         scope = pass_scope(depth)
-        note_array_kept(node, name, scope, given)
+        note_array_kept(node, name, depth, given)
         slot = scope[name]
         if slot && slot.value.is_a?(Kinds::Variable)
           return assigned(slot.value.write(given, place(node)), given)
@@ -520,7 +520,7 @@ module VBlank
           item = taken(value(element))
           refuse_not_built!(element, "A #{item.kind} made as the game plays, in a written-out Array,") if made?(item)
           refuse_not_built!(element, "One of several objects, in a written-out Array,") if item.is_a?(Taken) && choice_of(item.value)
-          refuse_not_built!(element, "An Array made in per-frame code that the game changes, in a written-out Array,") if item.is_a?(MadeArrayRoom)
+          refuse_not_built!(element, "An Array made in per-frame code that the game changes, in a written-out Array,") if item.is_a?(MadeArrayRoom) || item.is_a?(PooledArray) || (item.is_a?(Taken) && or_nil?(item.value) && item.value.array)
           item
         end
         make_array(node, items)
@@ -622,6 +622,8 @@ module VBlank
         note_compared(receiver, name, arguments)
         return undecided_test if asked_for_nil?(receiver, name, arguments)
         return nil_and_value(name, arguments.first) if receiver.nil? && VALUE_COMPARES.include?(name) && arguments.one? && played?(arguments.first)
+        return same_known_array(receiver, arguments.first) if name == :equal? && receiver.is_a?(PlayedArray) && arguments.one?
+        return value_compared_with_array(receiver, name) if name_compares_with_items?(receiver, name, arguments)
         if receiver.is_a?(ArrayRoom) || receiver.instance_of?(Array)
           answer = array_call(node, receiver, name, arguments, keywords)
           return answer unless answer.equal?(NOT_ANSWERED)
@@ -630,6 +632,7 @@ module VBlank
         return class_question(node, arguments.first, receiver) if number_or_flag_kind_asked?(receiver, name, arguments)
         return class_question(node, receiver, arguments.first) if class_question?(receiver, name, arguments) && keywords.empty?
         return array_argument_call(node, receiver, name, arguments, keywords) if array_handed?(receiver, name, arguments, keywords)
+        return make_array_by_call(node, receiver, name, arguments, keywords) if array_made_by?(receiver, name, arguments)
         if receiver.is_a?(PlayedArray)
           answer = played_array_call(node, receiver, name, arguments)
           return answer unless answer.equal?(NOT_ANSWERED)
@@ -637,7 +640,6 @@ module VBlank
 
           return apply(node, room_of_made(receiver), name, arguments, keywords)
         end
-        return make_array_by_call(node, receiver, name, arguments, keywords) if array_made_by?(receiver, name, arguments)
         if receiver.is_a?(Symbol) && arguments.first.is_a?(Kinds::State) && STATE_COMPARES.include?(name)
           return state_call(node, arguments.first, name, [receiver])
         end

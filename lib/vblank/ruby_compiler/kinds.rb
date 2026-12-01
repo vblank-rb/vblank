@@ -232,7 +232,8 @@ module VBlank
         # set to +value+ where it is written.
         def self.made(builder, name, value, place)
           site = builder.variable_site(name, place)
-          return HeldArray.new(builder, value, site) if builder.made_arrays.array?(value)
+          return ArrayReference.made(builder, name, value, place, site) if array_reference?(builder, value, site)
+          return HeldArray.new(builder, value, site, place) if builder.made_arrays.array?(value)
           return ChoiceVariable.made(builder, name, value, place, site) if choice_made?(builder, value, site)
           return NilVariable.made(builder, name, site, place) if value.nil?
           return made_or_nil(builder, name, value, place, site) if value.is_a?(OrNil)
@@ -251,6 +252,13 @@ module VBlank
             else builder.var(builder.reserve_free_variable_name(name), value)
             end
           new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if builder.or_nil?(site) }.write(value, place)
+        end
+
+        # Is a new variable at +site+ given +value+ one that holds one of several Arrays (ArrayPools)?
+        def self.array_reference?(builder, value, site)
+          return true if builder.array_pools.place?(site) || (value.is_a?(OrNil) && value.array)
+
+          value.is_a?(PooledArray) && !value.base.is_a?(Integer)
         end
 
         # Is a new variable at +site+ given +value+ a choice (Choices): known to be one, given one, or given a part setup
@@ -283,6 +291,7 @@ module VBlank
         def self.started(builder, name, start, place, within: [], site: nil)
           Refused.own_identity!(start.class, place) if Kinds.own_identity?(start.class)
           return new(builder, start, Kinds.of(start)) if start.is_a?(DSL::Value) && start.handle?
+          return ArrayReference.started(builder, name, start, place, site) if site && within.empty? && (start.instance_of?(Array) || builder.array_pools.place?(site))
           return ChoiceVariable.started(builder, name, start, place, site) if choice_started?(builder, start, site)
           return NilVariable.started(builder, name, site, place) if start.nil? && site
           if MadeVariable.keepable?(start)
@@ -452,7 +461,7 @@ module VBlank
         private
 
         # How a refusal names each kind of value.
-        KIND_WORDS = { number: "whole numbers", fraction: "a fraction", flag: "true or false", state: "a Symbol", choice: "one of several objects" }.freeze
+        KIND_WORDS = { number: "whole numbers", fraction: "a fraction", flag: "true or false", state: "a Symbol", choice: "one of several objects", array: "an Array" }.freeze
 
         def refuse_other_kind!(value, place)
           given = KIND_WORDS.fetch(value.is_a?(OrNil) ? value.kind : Kinds.of(value)) { Variable.class_words(value) }

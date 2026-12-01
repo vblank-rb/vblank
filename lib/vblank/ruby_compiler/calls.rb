@@ -32,7 +32,7 @@ module VBlank
                             refuse_recursive_calls! room_class? object_room_for object_room_holding object_rooms
                             room_pass_number record_at_boot guessed_object_rooms
                             refuse_parts_with_rooms! note_part_reset parameter_copy_variable
-                            keeping_array_settings compiled_array_settings compiled_array_name compiled_array_rooms made_arrays most_rounds guessed_array_rooms compiled_list? refuse_unchanged_array_reads!
+                            keeping_array_settings compiled_array_settings compiled_array_name compiled_array_rooms made_arrays array_pools room_size_set most_rounds guessed_array_rooms compiled_list? refuse_unchanged_array_reads!
                             choices nil_answers nil_answer_site? compared_nil_answers_found? nil_unknown_yet? nil_answers_found? counting_below place_below
                             variable_site in_call_at or_nil? note_or_nil held_kind note_held_kind nil_state_number object_room_named object_room_known? room_fields_learnt present_notes note_present
                             forget_present_since asking_open asking_open? noting_verb_error verb_error? record_scene_dispatch scene_named? record_scene_by_name refuse_funcs_called_as_scenes! state_names note_scene_case_fault].freeze
