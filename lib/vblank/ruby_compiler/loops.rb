@@ -484,8 +484,14 @@ module VBlank
       end
 
       # What a counted walk goes round: +count+ rounds, a number or a played one, and +values+,
-      # which makes a round's block values from the round's number.
-      Rounds = Data.define(:count, :values)
+      # which makes a round's block values from the round's number. +item+ makes the first of them where it is an
+      # Array's item, which a block that names it nowhere never reads.
+      Rounds = Data.define(:count, :values, :item) do
+        def initialize(count:, values:, item: nil) = super
+
+        # The values of round +at+: what a block is handed, its item left nil where it is not +item_read+.
+        def values_at(at, item_read: true) = item ? [(item.call(at) if item_read), *values.call(at)] : values.call(at)
+      end
 
       # What a counted walk of +receiver+ by +name+ goes round (Rounds), or nil where it is none.
       def counted_walk(node, name, receiver, arguments)
@@ -502,9 +508,8 @@ module VBlank
         in [:Integer, :step] then span(node, receiver, arguments[0], arguments[1] || 1)
         in [:Range, :step] then range_span(node, receiver, arguments.first)
         in [:Range, _] then range_span(node, receiver, 1, with_index: name == :each_with_index)
-        in [:Array, :each] then Rounds.new(count: receiver.size, values: ->(at) { [walked_item(node, receiver, at)] })
-        in [:Array, :each_with_index]
-          Rounds.new(count: receiver.size, values: ->(at) { [walked_item(node, receiver, at), at] })
+        in [:Array, :each] then Rounds.new(count: receiver.size, values: ->(_at) { [] }, item: ->(at) { walked_item(node, receiver, at) })
+        in [:Array, :each_with_index] then Rounds.new(count: receiver.size, values: ->(at) { [at] }, item: ->(at) { walked_item(node, receiver, at) })
         end
       end
 
@@ -549,7 +554,24 @@ module VBlank
 
       # The values a round of +rounds+ hands +block+ on round +at+: none where the block takes
       # none, so a round's value nothing reads is never worked out.
-      def round_values(block, rounds, at) = parameter_names(block).empty? ? [] : rounds.values.call(at)
+      def round_values(block, rounds, at)
+        names = parameter_names(block)
+        return [] if names.empty?
+        return rounds.values_at(at) unless rounds.item
+
+        # `each` hands the item alone, so more names than one are what it is taken apart into.
+        item_names = rounds.values.call(at).empty? ? names : names.first(1)
+        rounds.values_at(at, item_read: item_names.any? { |name| named_in?(block.body, name) })
+      end
+
+      # Is the local +name+ written or read anywhere in +node+, by whatever block?
+      def named_in?(node, name)
+        return false if node.nil?
+        return true if node.is_a?(Prism::ItLocalVariableReadNode) && name == :it
+        return true if node.class.name.start_with?("Prism::LocalVariable") && node.name == name
+
+        node.compact_child_nodes.any? { |child| named_in?(child, name) }
+      end
 
       # Goes round +rounds+ (Rounds): written out where the count is known and small, as a loop
       # the game runs otherwise. Gives what Ruby gives: +receiver+, or what a `break` out of a known
@@ -608,7 +630,7 @@ module VBlank
         refuse_not_built!(node, "`for` over #{Kinds::Variable.class_words(collection)}") unless rounds
 
         body = lambda do |at|
-          write_local(node, target.name, target.depth, rounds.values.call(at).first)
+          write_local(node, target.name, target.depth, rounds.values_at(at).first)
           node.statements && statement(node.statements)
         end
         played = lambda do

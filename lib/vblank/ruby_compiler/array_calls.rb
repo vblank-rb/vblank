@@ -139,25 +139,28 @@ module VBlank
 
       # What +array+, an Array that no line met so far changes and that holds more than nil, is read by at a place
       # the game works out: its table, or its room where a line is found to change it.
-      def array_to_read(node, array)
-        changing_array_room(array, node) || @builder.array_tables.of(array, written_array(node), place(node)) { kind_in_table(node, array) }
+      # +use+ says in a refusal how it is read.
+      def array_to_read(node, array, use = READ_AT_PLACE)
+        changing_array_room(array, node) || @builder.array_tables.of(array, written_array(node), place(node)) { kind_in_table(node, array, use) }
       end
+
+      READ_AT_PLACE = "read at a place the game works out"
 
       # How a message names the Array that the call at +node+ asks: as the line wrote it.
       def written_array(node) = (node.respond_to?(:receiver) && node.receiver ? node.receiver : node).slice.lines.first.strip
 
       # The kind of +array+'s items, nil aside, where a table holds them.
-      def kind_in_table(node, array)
+      def kind_in_table(node, array, use)
         items = array.compact
         other = items.find { |item| !ArrayTable::KINDS.key?(Kinds.of(item)) || played?(item) }
-        refuse_table!(node, Kinds::Variable.class_words(other)) if other || items.empty?
+        refuse_table!(node, Kinds::Variable.class_words(other), use) if other
 
         kinds = items.map { |item| Kinds.of(item) }.uniq
-        refuse_table!(node, kinds.map { |kind| ArrayTable::KINDS.fetch(kind) }.join(" and ")) if kinds.size > 1
+        refuse_table!(node, kinds.map { |kind| ArrayTable::KINDS.fetch(kind) }.join(" and "), use) if kinds.size > 1
         kinds.first
       end
 
-      def refuse_table!(node, held) = refuse_not_built!(node, "An Array that holds #{held}, read at a place the game works out,")
+      def refuse_table!(node, held, use) = refuse_not_built!(node, "An Array that holds #{held}, #{use},")
 
       # The item of +array+, an Array the game only reads, at +at+, a place it works out, asked by +name+.
       def read_known_array(node, array, at, name)
@@ -178,10 +181,26 @@ module VBlank
           nil_wherever(node, at)
           return otherwise.empty? ? @builder.stop_here!(no_index_message(node, 0, "index")) : otherwise.first
         end
-        refuse_table!(node, "nothing but nil") if array.all?(nil)
+        return fetch_nil(node, array, at, *otherwise) if array.all?(nil)
 
         table = array_to_read(node, array)
         otherwise.empty? ? fetch_array_item(node, table, at) : fetch_array_item_or(node, table, at, otherwise.first)
+      end
+
+      # `fetch` of +array+, which holds nothing but nil, at +at+: nil where it has an item, or +otherwise+.
+      def fetch_nil(node, array, at, *otherwise)
+        return nil_wherever(node, at) if otherwise == [nil]
+
+        inside, = place_in_array(node, array, at)
+        if otherwise.empty?
+          stop_where(!inside) { no_index_message(node, array.size, "index") }
+          return nil
+        end
+        fetched = Kinds::Variable.made(@builder, :fetched, otherwise.first, place(node))
+        inside.open_branch
+        fetched.write(nil, place(node))
+        @builder.close_branch
+        fetched.read
       end
 
       # +otherwise+ is worked out whether or not it is the answer.
@@ -195,8 +214,9 @@ module VBlank
       # The item of +array+, a known Array, on round +at+ of a walk of it.
       def walked_item(node, array, at)
         return array.fetch(at) unless played?(at)
+        return nil if array.all?(nil)
 
-        array.all?(nil) ? nil : array_to_read(node, array).read(at)
+        array_to_read(node, array, "walked as the game plays because it is long or because the game decides where the walk ends").read(at)
       end
 
       # Is +value+, which the game works out, an item of +array+, an Array it only reads? Its items are known, so the
@@ -224,17 +244,21 @@ module VBlank
 
       def note_compared_item(value) = value.is_a?(DSL::Value) && @builder.nil_answers.note_compared(value)
 
-      # The different items of +array+ that a value of +value+'s kind can equal, each as one of its kind.
+      # The different items of +array+ that a value of +value+'s kind can equal, each as one of its kind. No number the
+      # game keeps is equal to one past those it can hold.
       def items_equal_to_some(array, value)
+        numbers = array.grep(Numeric).select(&:finite?)
         items =
           case Kinds.of(value)
-          when :number then array.grep(Numeric).select { |item| item.finite? && item == item.floor }.map(&:to_i).select { |item| item.between?(IR::Int32::MIN, IR::Int32::MAX) }
-          when :fraction then array.grep(Numeric).map(&:to_f)
+          when :number then numbers.select { |item| item == item.floor && kept_in_word?(item.to_i) }.map(&:to_i)
+          when :fraction then numbers.select { |item| kept_in_word?(DSL::Fraction.scale(item, DSL::Fraction::DEFAULT_BITS)) }.map(&:to_f)
           when :state then array.grep(Symbol)
           else array.select { |item| [true, false].include?(item) }
           end
         items.uniq
       end
+
+      def kept_in_word?(number) = number.between?(IR::Int32::MIN, IR::Int32::MAX)
 
       def flag_among(wanted, flag)
         test = truth(flag)
@@ -751,7 +775,7 @@ module VBlank
       def stepped_place(at)
         return at unless at.is_a?(DSL::Value) && !at.handle?
 
-        @builder.hidden_variable(:copy).tap { |kept| kept.store!(at) }
+        @builder.hidden_variable(:copy, like: at).tap { |kept| kept.store!(at) }
       end
 
       # --- walking ---
