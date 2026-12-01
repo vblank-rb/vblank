@@ -48,6 +48,20 @@ class TestFractions < Minitest::Test
     end
   end
 
+  # `to_i` drops the fraction, toward zero, as `truncate` does. `floor` rounds down.
+  def test_a_fraction_made_whole
+    agrees("f.to_i", reads: %i[m n], passes: 6, on: COMPILER) do
+      f = -1.75
+      m = 0
+      n = 0
+      game_loop do
+        f += 0.5
+        m = (f.to_i * 100) + f.floor
+        n = (f.truncate * 10_000) + (f.ceil * 100) + f.round
+      end
+    end
+  end
+
   # An answer that fits is right however big the whole number is.
   def test_a_big_whole_number_whose_answer_fits
     agrees("n * 0.25, n / 4.0", reads: %i[m], passes: 4, on: COMPILER) do
