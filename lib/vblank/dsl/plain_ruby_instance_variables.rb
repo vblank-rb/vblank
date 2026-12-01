@@ -2639,7 +2639,12 @@ end
 
 # `game_variables` in a class body is rewritten into a call to InstanceVariables in every file VBlank
 # reads as game code, so the method itself is only ever reached from a file that came in some other
-# way. Without it that file stops with a NoMethodError naming no fix; this names the fix instead.
+# way. Without it that file stops with a NoMethodError naming no fix; this names the fix instead. The
+# compiler reads a file however it came in, and takes the names from the class (RubyCompiler::Places).
 class Module
-  private def game_variables(*, **) = VBlank::DSL::PlainRuby::InstanceVariables.refuse_unread_file!(caller_locations(1, 1).first)
+  private def game_variables(*names, **settings)
+    marks = VBlank::DSL::PlainRuby::InstanceVariables
+    marks.refuse_unread_file!(caller_locations(1, 1).first) unless VBlank.plain_ruby_front_end == :compiled
+    marks.name_game_variables(self, *names, **settings)
+  end
 end
