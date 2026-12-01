@@ -555,13 +555,13 @@ module VBlank
     #
     # +plain_ruby+ is how that Ruby is read: `:rewritten`, today's source rewrite and the default,
     # or `:compiled`, the compiler from plain Ruby to the IR (RubyCompiler), which runs setup as Ruby
-    # and compiles per-frame code from its tree. +division+, on the compiler alone, is how `/` and `%`
+    # and compiles per-frame code from its tree. Left out, it is VBlank.plain_ruby_front_end. +division+, on the compiler alone, is how `/` and `%`
     # round a whole number: `:floor`, Ruby's and the default, or `:toward_zero`. +rooms+, on the
     # compiler alone, is how many objects of each class made as the game plays it may keep at
     # once, `rooms: { Ball => 16 }` (RubyCompiler::ObjectRoom).
     def game(title, code: nil, maker: nil, frame_sync: :auto, fast_cartridge: nil, fast_code: nil,
              save_memory: nil, stack_room: nil, consoles: nil, menu: true, variants: {}, sprite_piece_size: {},
-             players: nil, features: {}, allow: [], plain_ruby: :rewritten, division: nil, rooms: nil, &block)
+             players: nil, features: {}, allow: [], plain_ruby: VBlank.plain_ruby_front_end, division: nil, rooms: nil, &block)
       unless block
         raise ArgumentError, %(VBlank.game needs a block: VBlank.game("NAME", consoles: %i[gba]) { ... })
       end
@@ -579,6 +579,11 @@ module VBlank
       handle.register
     end
 
+    # How a game that names no `plain_ruby:` is read: `:rewritten`, or what VBLANK_PLAIN_RUBY names, so
+    # that a game can be tried on the compiler as it stands
+    # (`VBLANK_PLAIN_RUBY=compiled vblank build game.rb`).
+    def plain_ruby_front_end = ENV.fetch("VBLANK_PLAIN_RUBY", "rewritten").to_sym
+
     # `require_relative` for a file of a game written in normal Ruby (see DSL::PlainRuby): a part
     # the game splits out, which the block given to #game does not reach. Returns false for a
     # file already brought in, as `require` does. Compiled on its own, the file's locals are its
@@ -588,9 +593,14 @@ module VBlank
     # A file of VBlank's own library has its rewritten text kept on disk (Cartridge::GameFileCache),
     # since the rewrite is most of what loading it costs. A game's file is checked as well as
     # rewritten, and that depends on the game, so it is always rewritten.
+    #
+    # Where games are read by the compiler (VBlank.plain_ruby_front_end), a game's file is Ruby's own
+    # `require`, since the compiler reads the file as it was written.
     def require_game_file(name)
       from = caller_locations(1, 1).first.path
       path = File.expand_path("#{name}.rb", File.dirname(from))
+      return require(path) if VBlank.plain_ruby_front_end == :compiled && !DSL::PlainRuby.library_file?(path)
+
       # Every file running now brought this one in: a game's writer names are those of the files
       # its own file brought in (DSL::PlainRuby::InstanceVariables.changing_attributes_loaded_by).
       loaders = caller_locations.filter_map { |at| at.absolute_path }.uniq
