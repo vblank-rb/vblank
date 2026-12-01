@@ -513,7 +513,8 @@ module VBlank
         Range.new(low, high, node.exclude_end?)
       end
 
-      # A written-out Array of known values, which per-frame code reads and walks while building.
+      # A written-out Array: its items, which per-frame code reads and walks while building, or a room where it is changed
+      # (ArrayMaking#make_array).
       def known_array(node)
         items = node.elements.map do |element|
           refuse_not_built!(element, "`#{element.slice}`") if element.is_a?(Prism::SplatNode)
