@@ -448,6 +448,9 @@ module VBlank
 
       # +variable+ set to nil at +start+ (a statement mark), once: where the walk took back the lines it
       # was set in, it is set again.
+      #
+      # RowLiveness relies on it: a variable that holds where an Array's row starts is set before any line of its
+      # scope reads it, so the lines that name the variable are the only ones that need its row.
       def set_nil_at_start(variable, start, node)
         @nil_set_at ||= {}.compare_by_identity
         set = @nil_set_at[variable]
