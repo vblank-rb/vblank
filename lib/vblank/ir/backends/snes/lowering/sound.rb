@@ -119,7 +119,7 @@ module VBlank
             # Whether +program+'s recorded parts are ones the sound program plays (#sound_program?): none,
             # or each a #plain_recorded_part? of a song or a sound effect, a song's at the music volume where the
             # game sets one (Runtime::SoundProgram, "Recorded parts"), but for a glide that names a side and no
-            # volume (#glides_to_a_side_alone?). One past the voices recordings play on is held in a place and
+            # volume (#glides_to_side_without_volume?). One past the voices recordings play on is held in a place and
             # heard by nobody (Runtime::SoundProgram, "Recorded parts").
             def self.recorded_parts_played?(program)
               songs = IR::Tunes.declared_songs(program)
@@ -128,11 +128,11 @@ module VBlank
 
               recordings = program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
               levels = SNES::Music.follows_level?(program)
-              effects = program.walk.select { |node| node.kind == :sound_effect_list }.flat_map(&:effects)
+              effects = IR::Tunes.effects(program)
               songs.all? do |song|
                 recorded = song.voices.select { |part| IR::Tunes.part_kind(part) == :recorded }
                 next true if recorded.empty?
-                next false if levels && !effects.include?(song.name) && recorded.any? { |part| glides_to_a_side_alone?(part) }
+                next false if levels && !effects.include?(song.name) && recorded.any? { |part| glides_to_side_without_volume?(part) }
 
                 # A part's events a frame apart at least, and a song of a frame or more: any other has a
                 # note that never plays, which a build refuses (Guardrails::Checks::NoteNeverPlays).
@@ -147,7 +147,7 @@ module VBlank
             # the sound program's lane knows the loudness its part holds, which a glide naming no volume moves to the
             # part's (CompactSongs, "Recorded parts"). So a song with one keeps the console's player in a game that
             # sets the music volume.
-            def self.glides_to_a_side_alone?(part)
+            def self.glides_to_side_without_volume?(part)
               part.events.any? { |event| IR::Tunes.glides?(event) && event[3].nil? && !event[VBlank::Audio::Music::Part::PAN_SLOT].nil? }
             end
 
