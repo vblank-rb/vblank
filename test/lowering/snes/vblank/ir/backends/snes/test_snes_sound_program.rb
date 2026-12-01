@@ -531,15 +531,29 @@ class TestSNESSoundProgram < Minitest::Test
   # song after its end and before it, and named again. Plain, at a music volume, and beside a sound
   # effect, each held to the interpreter's log and the DSP's registers after every pass.
   def test_a_song_that_plays_once_agrees_with_the_interpreter
-    [{}, { levels: true }, { effect: true }].each do |settings|
+    [{}, { levels: true }, { effect: true }, { from_list: true }].each do |settings|
       program = once_game(**settings).program(console: :snes)
       assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "#{settings}: on the sound program"
       run = SNES::CheckedRun.new.run(program, frames: 230)
 
       # Its three ends, and the three switches from a song playing; the stop and switch after an end silence nothing.
       assert_equal 6, run.audio.count { |entry| entry.first == :stop_music }, "#{settings}: its ends and switches"
-      assert_operator run.audio.count { |entry| entry.first == :note && entry[1] == :"music.once" }, :>=, 16, settings.to_s
+      once = settings[:from_list] ? :"music.0" : :"music.once"
+      assert_operator run.audio.count { |entry| entry.first == :note && entry[1] == once }, :>=, 16, settings.to_s
     end
+  end
+
+  # A song picked from a list plays on the sound program where the list's songs are numbered one after
+  # another, as `songs` declares them; a list of songs declared apart keeps the console's player.
+  def test_a_list_of_songs_declared_apart_keeps_the_console_player
+    build = VBlank::IR::Build
+    program = lambda do |members|
+      build.program(build.enable_sound, *%i[a b c].map { |name| build.song(name, events: [[0, 440]], total_frames: 4) },
+                    build.song_list(:picked, members), build.loop_(build.play_from_list(:picked, which: build.int(1)), build.wait_vblank))
+    end
+
+    assert SNES::Lowering::Sound.sound_program?(program.call(%i[b c]))
+    refute SNES::Lowering::Sound.sound_program?(program.call(%i[a c]))
   end
 
   # The square voices are let go at the song's end, and none is keyed again while the game names it.
@@ -557,8 +571,9 @@ class TestSNESSoundProgram < Minitest::Test
   # :once from the first pass, so it ends and stays quiet; stops it and names it again at 60, holds it
   # from 70 to 100, across where it would have ended; names :tune at 130, :once at 150 (from its start),
   # :tune at 165 (before :once ends) and :once at 170. With +levels+ the music volume is 60, and with
-  # +effect+ a two-note effect is asked every 23 passes.
-  def once_game(levels: false, effect: false)
+  # +effect+ a two-note effect is asked every 23 passes. With +from_list+ each is picked from the list by
+  # a number the game keeps, and at 120 by a number past the list's end, which changes nothing.
+  def once_game(levels: false, effect: false, from_list: false)
     score = VBlank::Audio::Score
     note = ->(key, at, length, **said) { score::Note.new(at: at, key: key, length: length, **said) }
     once = score.new(tempo: 150, length: 30, plays_once: true,
@@ -568,16 +583,25 @@ class TestSNESSoundProgram < Minitest::Test
     ping = score.new(tempo: 150, priority: 10, parts: [score::Part.new(notes: [note.call(:B5, 0, 3), note.call(:G5, 4, 3)])])
     VBlank.game("ONCE", consoles: %i[gba snes]) do
       enable_sound
-      songs :music, { once: once, tune: tune }
+      music = songs :music, from_list ? [once, tune] : { once: once, tune: tune }
       sfx = sound_effects :sfx, { ping: ping } if effect
       music_volume 60 if levels
+      past_end = from_list ? 5 : 0
       n = 0
+      pick = 0
       game_loop do
         n += 1
         stop_music if n == 60
         hold_music if n == 70
         release_music if n == 100
         if n < 130 || (n >= 150 && n < 165) || n >= 170
+          pick = n == 120 ? past_end : 0
+        else
+          pick = 1
+        end
+        if from_list
+          music.play pick
+        elsif pick.zero?
           play_song :"music.once"
         else
           play_song :"music.tune"

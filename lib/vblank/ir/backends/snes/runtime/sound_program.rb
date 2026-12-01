@@ -503,13 +503,15 @@ module VBlank
             # pass's requests made the next mark's, as the pass ends), and rt_spc_frame_mark, the blank's
             # interrupt's (a subroutine, A 16 bits wide). +level_at+ is where a game that sets the music
             # volume keeps it (IR::Tunes::LEVEL), which rt_spc_publish publishes beside the requests;
-            # +effects+ the EffectPlan of a game with sound effects.
-            def emit(asm, memory, level_at: nil, effects: nil)
+            # +effects+ the EffectPlan of a game with sound effects. With +from_lists+, rt_spc_play_from_list
+            # too, for a game that picks a song from a list.
+            def emit(asm, memory, level_at: nil, effects: nil, from_lists: false)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
               asm.label("rt_spc_play")
               asm.lda(asm.direct(Sound::R0))
               asm.sta(at.call(WANTED))
               asm.rtl
+              emit_play_from_list(asm, at) if from_lists
               asm.label("rt_spc_stop")
               asm.stz(at.call(WANTED))
               asm.inc(at.call(STOPS))
@@ -529,6 +531,24 @@ module VBlank
               emit_publish(asm, memory, level_at)
               emit_frame_mark(asm, memory)
               emit_asks_sent(asm, memory) if asks
+            end
+
+            # rt_spc_play_from_list(which, first, length): the song at place +which+ (32 bits) of a list whose
+            # songs are numbered one after another from +first+, +length+ of them
+            # (Lowering::Sound.list_span); a place outside the list leaves the music as it is
+            # (Reference::Player#request_song_at).
+            def emit_play_from_list(asm, at)
+              asm.label("rt_spc_play_from_list")
+              asm.lda(asm.direct(Sound::R0 + 2))
+              asm.bne("rt_spc_play_from_list_out") # below nought, or far past any list's end
+              asm.lda(asm.direct(Sound::R0))
+              asm.cmp(asm.direct(Sound::R2))
+              asm.bcs("rt_spc_play_from_list_out")
+              asm.clc
+              asm.adc(asm.direct(Sound::R1))
+              asm.sta(at.call(WANTED))
+              asm.label("rt_spc_play_from_list_out")
+              asm.rtl
             end
 
             # rt_spc_publish: the pass's requests made the word the next mark sends, and in a game that
