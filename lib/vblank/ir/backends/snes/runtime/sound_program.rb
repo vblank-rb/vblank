@@ -1187,7 +1187,7 @@ module VBlank
             # +envelopes+ are the recorded notes' (CompactSongs#recording_envelopes, nil first), and
             # +cuts+ whether the effects' parts cut their own notes (Audio::Score's +cuts_own_notes+), +glides+
             # whether a recorded note glides, +pans+ whether one pans and +silent+ whether one is heard as a rest
-            # (CompactSongs.silent?).
+            # (CompactSongs.note_silent?).
             LanesAt = Data.define(:rows, :openings, :orders, :recorded_at, :voices, :most, :effects, :contended, :envelopes, :cuts, :glides, :pans,
                                   :silent) do
               # Whether a recorded note has an envelope, whether one has a shape, and whether one has
@@ -1224,7 +1224,7 @@ module VBlank
               LanesAt.new(rows: songs.rows, openings: songs.lane_openings_at(origin), orders: songs.walk_orders, recorded_at: songs.recorded_at(origin),
                           voices: Array.new(songs.places) { |place| songs.recording_voices[place] }, most: songs.most_lanes,
                           effects: songs.effect_lanes, contended: songs.contended?, envelopes: songs.recording_envelopes, cuts: songs.effects_cut_notes?,
-                          glides: songs.glides?, pans: songs.pans?, silent: songs.silent?)
+                          glides: songs.glides?, pans: songs.pans?, silent: songs.any_silent_notes?)
             end
 
             # A game of more lanes than a script's event names, or of more envelopes than a byte numbers, is
@@ -2349,14 +2349,14 @@ module VBlank
                 unless prefixes.empty?
                   prefixes[0...-1].each do |prefix|
                     cmp :a, imm(prefix)
-                    beq "read_lane_glide"
+                    beq "read_lane_prefix"
                   end
                   cmp :a, imm(prefixes.last)
-                  bne "read_lane_not_glide"
-                  label "read_lane_glide" # the note's row follows, played as this says
+                  bne "read_lane_not_prefix"
+                  label "read_lane_prefix" # the note's row follows, played as this says
                   mov direct(SOUNDS), :a
                   bra "read_lane_one"
-                  label "read_lane_not_glide"
+                  label "read_lane_not_prefix"
                 end
                 cmp :a, imm(compact::STOP)
                 bne "read_lane_not_stop"
@@ -2556,7 +2556,7 @@ module VBlank
                 mov :a, direct_ind_y(SCRIPT_AT)
                 if lanes.pans && (lanes.glides || lanes.silent) # its glide above its row, or SCRIPT_SILENT
                   cmp :a, imm(compact::SCRIPT_GLIDES)
-                  bcs "effect_lanes_glide"
+                  bcs "effect_lanes_prefix"
                 end
                 mov direct(ROW + 1), :a
                 inc :y
@@ -2602,7 +2602,7 @@ module VBlank
                 label "effect_lanes_played"
                 ret
                 if lanes.pans && (lanes.glides || lanes.silent) # a glide: its level and its side where it names them, else the lane's still
-                  label "effect_lanes_glide"
+                  label "effect_lanes_prefix"
                   mov direct(SOUNDS), :a
                   and_ :a, imm(1)
                   mov direct(ROW + 1), :a

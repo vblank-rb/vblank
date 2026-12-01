@@ -113,7 +113,7 @@ module VBlank
             # A recorded part of #recorded_parts_played?'s: an instrument of the game's (+recordings+, by name)
             # on every note, its part's or one the note names, flat out or shaped by an envelope, its own or the
             # chip's own bytes (CompactSongs::RecordedEnvelope); each note at its part's volume or its own,
-            # fractions and nought among them (CompactSongs.silent?), or gliding from the note before; and panned
+            # fractions and nought among them (CompactSongs.note_silent?), or gliding from the note before; and panned
             # wherever the part or the note says (CompactSongs.lane_pan). A part that glides plays one recording
             # on every note a glide can carry on (#glides_carry_one_recording?).
             def self.plain_recorded_part?(part, recordings)
@@ -352,7 +352,7 @@ module VBlank
             # back to where it holds from at its end; the voice's volume registers at its written
             # volume as a mixer voice's loudness; and the frames it sounds before its recording runs
             # out (Runtime::Recordings.frames_left). A rest keeps the part's level. A note at a loudness
-            # of nought (CompactSongs.silent?) keeps its row, which the log names, and sets no level.
+            # of nought (CompactSongs.note_silent?) keeps its row, which the log names, and sets no level.
             def program_recorded_sound(part, event, fade_out)
               frequency = event[1]
               loudness = IR::Tunes.mix_loudness(event[3] || part.volume)
@@ -365,13 +365,16 @@ module VBlank
               clock = Console::SUPER_NINTENDO.sample_clock(declared.rate)
               back = info.loop_length
               step = IR::Mixing.step(info, frequency, clock.rate)
-              refuse_unreadable_play!(name, step, back)
+              prefix = CompactSongs.lane_prefix(part, event)
+              # Heard as a rest: never read, so any pitch will do, and no volume or side to set. Its row is only
+              # logged, by its frequency, and its pitch kept to what the register holds.
+              silent = prefix == CompactSongs::SILENT
+              refuse_unreadable_play!(name, step, back) unless silent
               envelope = CompactSongs::RecordedEnvelope.of(part, event, info, declared, fade_out)
-              glide = CompactSongs.lane_prefix(part, event)
-              silent = glide == CompactSongs::SILENT # heard as a rest: no volume or side to set
-              CompactSongs::EventSound.new(pitch: [step / RECORDING_STEP_TO_PITCH, 1].max, source: source_of_recording(declared, back),
-                                           level: (level unless silent || (glide && event[3].nil?)), frequency: frequency,
-                                           recording: @samples.keys.index(name) + 1, glide: glide,
+              pitch = [step / RECORDING_STEP_TO_PITCH, 1].max
+              CompactSongs::EventSound.new(pitch: silent ? [pitch, DSPWrites::PITCH_TOP].min : pitch, source: source_of_recording(declared, back),
+                                           level: (level unless silent || (prefix && event[3].nil?)), frequency: frequency,
+                                           recording: @samples.keys.index(name) + 1, prefix: prefix,
                                            pan: (CompactSongs.lane_pan(part, event) unless silent), envelope_kept: envelope,
                                            frames: envelope&.walk ? CompactSongs::WALKED : Sound.recorded_frames(info, step, clock))
             end

@@ -704,6 +704,47 @@ class TestSNESRecordedSongs < Minitest::Test
     assert_equal [[], [:organ]], [15, 25].map { |frame| run.moments.find { |moment| moment.frame == frame }.sounding.map(&:first) }
   end
 
+  # A note heard as a rest is never read, so a pitch its recording is too short to be read at is no mistake:
+  # a recording that holds from near its end, at a pitch where one step goes past what it holds, as a note at
+  # a volume of nought and as a note of a part at that volume. Each builds and agrees with the interpreter.
+  def test_a_note_heard_as_a_rest_at_a_pitch_too_fast_to_read_agrees_with_the_interpreter
+    score = VBlank::Audio::Score
+    own = [score::Note.new(at: 0, key: :C4, length: 4), score::Note.new(at: 4, hz: 1200, length: 4, volume: 0)]
+    parts = [score::Note.new(at: 0, key: :C4, length: 4, volume: 10), score::Note.new(at: 4, hz: 1200, length: 4)]
+    [[own, 10], [parts, 0]].each do |notes, volume|
+      game = VBlank.game("FAST", consoles: %i[gba snes]) do
+        enable_sound
+        instrument :tiny, pcm: Array.new(40) { |i| ((i % 2) * 80) - 40 }, rate: 16_000, note: :C4, holds_from: 38
+        songs(:tune, { a: score.new(tempo: 150, length: 8, loop_from: 0, parts: [score::Part.new(plays: :tiny, volume: volume, notes: notes)]) })
+        game_loop { play_song :"tune.a" }
+      end
+      program = game.program(console: :snes)
+      assert SNES::Lowering::Sound.sound_program?(program)
+      run = SNES::CheckedRun.new.run(program, frames: 30)
+
+      assert_operator run.audio.count { |entry| entry.first(2) == [:note, :"tune.a"] && entry.last == 1200 }, :>=, 2, "the note logged at its pitch"
+    end
+  end
+
+  # A note heard as a rest sounds from neither side, so one given a side sets none: its game builds the same
+  # cartridge as one whose note names no side.
+  def test_a_note_heard_as_a_rest_given_a_side_builds_as_one_given_none
+    score = VBlank::Audio::Score
+    organ = [40, -40] * 200
+    built = [nil, :right].map do |pan|
+      notes = [score::Note.new(at: 0, key: :C4, length: 4), score::Note.new(at: 4, key: :E4, length: 4, volume: 0, pan: pan), score::Note.new(at: 8, key: :G4, length: 4)]
+      game = VBlank.game("SIDES", consoles: %i[gba snes]) do
+        enable_sound
+        instrument :organ, pcm: organ, rate: 8000, note: :C4, holds_from: 0
+        songs(:tune, { a: score.new(tempo: 150, length: 12, loop_from: 0, parts: [score::Part.new(plays: :organ, pan: :left, notes: notes)]) })
+        game_loop { play_song :"tune.a" }
+      end
+      SNES.new.build(game.program(console: :snes)).bytes.hash
+    end
+
+    assert_equal built.first, built.last
+  end
+
   # A glide carries on whatever recording its part's note sounds, so its pitch can only be worked out where
   # every note it can carry on reads one recording. A part that glides with notes of two keeps the console's
   # player; one whose glides follow notes of one recording, named or not, is on the sound program. A part
