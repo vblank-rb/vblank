@@ -840,6 +840,20 @@ module VBlank
         nil
       end
 
+      # A place setup's locals reach, other than the local +key+, that holds the `var` line's number +variable+, as a
+      # message names it, or nil.
+      def other_place_holding(variable, key)
+        holds = ->(value) { value.is_a?(DSL::Value) && value.handle? && value.name == variable }
+        local = @roots.flat_map(&:local_variables).uniq.find { |name| name != key.name && objects_held_by(name).any?(&holds) }
+        return local.to_s if local
+
+        reached = reach_uncached([*root_objects, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made.map { |object, path| [object, path] }])
+        reached.each do |object, found|
+          each_part(object, found.held) { |step, part| return "#{step}" if holds.call(part) && !(object.is_a?(Proc) && step == key.name) }
+        end
+        nil
+      end
+
       # Does per-frame code change any Array, as far as this build has seen?
       def arrays_change? = @array_rooms.any? || @array_keys.any?
 

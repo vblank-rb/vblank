@@ -11,6 +11,8 @@ class VarCopyPart
   def set(number) = number.store!(9)
 end
 
+VarCopyStruct = Struct.new(:n)
+
 # A changing word (`store!`) asked of a place that takes the number of a `var` line's variable, which to Ruby is another
 # name for it (RubyCompiler::VarCopies). Changing the place alone would lose the change.
 class TestVarCopies < Minitest::Test
@@ -79,7 +81,14 @@ class TestVarCopies < Minitest::Test
     "an item fetched" => proc { h = var(:hp, 5); hs = [h]; m = 0; game_loop { h += 1; m = hs.fetch(0) } },
     "the first item" => proc { h = var(:hp, 5); hs = [h]; m = 0; game_loop { h += 1; m = hs.first } },
     "a walked item" => proc { h = var(:hp, 5); hs = [h]; m = 0; game_loop { h += 1; hs.each { |each_number| m = each_number } } },
-    "a field" => proc { h = var(:hp, 5); part = VarCopyPart.new; part.x = h; m = 0; game_loop { h += 1; m = part.x } }
+    "a field" => proc { h = var(:hp, 5); part = VarCopyPart.new; part.x = h; m = 0; game_loop { h += 1; m = part.x } },
+    "two names of an Array" => proc { h = var(:hp, 5); s = [1, h]; m = 0; game_loop { h += 1; a, b = s; m = a + b } },
+    "a block of two names" => proc { h = var(:hp, 5); s = [[h, 2]]; m = 0; game_loop { h += 1; s.each { |x, y| m = x + y } } },
+    "a splat" => proc { h = var(:hp, 5); s = [h]; m = 0; f = ->(x) { x }; game_loop { h += 1; m = f.call(*s) } },
+    "a once" => proc { h = var(:hp, 5); g = h; m = 0; game_loop { h += 1; m = once { g } } },
+    "a lambda" => proc { h = var(:hp, 5); g = h; m = 0; f = -> { g }; game_loop { h += 1; m = f.call } },
+    "a Struct" => proc { h = var(:hp, 5); s = VarCopyStruct.new(h); m = 0; game_loop { h += 1; m = s.n } },
+    "a name nothing uses" => proc { h = var(:hp, 5); given = h; game_loop { h += 1 } }
   }.freeze
 
   TWO_NAMES.each do |name, game|
@@ -88,24 +97,22 @@ class TestVarCopies < Minitest::Test
     end
   end
 
-  # A number only one name of which per-frame code uses, or that is only read, or is changed by a word.
-  def test_a_number_held_twice_and_assigned_by_one_name
+  # A number held twice and changed by a word alone, and one held once and captured by a block.
+  def test_a_number_held_twice_and_changed_by_a_word
     player = played_game(2, :compiled) do
       h = var(:hp, 5)
-      given = h
-      part = VarCopyPart.new
-      part.x = given
       n = var(:mp, 1)
       other = n
+      read = -> { h }
       m = 0
       game_loop do
         h += 1
         n.store!(4)
-        m = n + other
+        m = n + other + read.call
       end
     end
 
-    assert_equal [7, 4, 8], %i[hp mp m].map { |name| player[name] }
+    assert_equal [7, 4, 15], %i[hp mp m].map { |name| player[name] }
   end
 
   # A place given a plain number, a sum or a loop's number is a number of its own.
