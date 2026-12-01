@@ -36,6 +36,7 @@ module VBlank
         @counted = []
         @kept = []
         @depths = Hash.new(0)
+        @words = {}
         @pools = nil
         @stand_ins = {}
       end
@@ -67,7 +68,7 @@ module VBlank
           return Made.new(site: record.site) if record
 
           path = value.instance_of?(Array) ? @places.path_of(value) : nil
-          path ? Setup.new(path: path) : raise(Refused.not_built_yet(place, "An Array that no local of setup holds, in a place that holds several,"))
+          path ? Setup.new(path: path) : raise(Refused.not_built_yet(place, "#{@builder.made_arrays.unreached_words(value)}, in a place that holds several,"))
         end
       end
 
@@ -93,8 +94,12 @@ module VBlank
       # +record+ (MadeArray) was made here.
       def note_made(record)
         member = Made.new(site: record.site)
+        @words[member] = record.words
         @depths[member] = [@depths[member], record.depth].max
       end
+
+      # How a message names the Array +member+, one that per-frame code makes, between backticks.
+      def words_of(member) = @words.fetch(member, member.site[2].to_s)
 
       # +value+, an Array, is kept by a name (Kept).
       def note_kept(value, depth:, name:, alone:, place:)
@@ -103,7 +108,7 @@ module VBlank
       end
 
       # What the place at +site+ is read as in a build that does not know it yet: an Array of +kind+, its size unknown. That
-      # build is no game's.
+      # build is thrown away, and the game built again.
       def stand_in(kind, site)
         pool = @stand_ins[kind] ||= ArrayPool.new(self, @builder, @places, [], places: [], kind: kind || :number)
         PooledArray.new(pool, 0, source: site)
@@ -130,10 +135,25 @@ module VBlank
         item.is_a?(Kinds::OrNil) ? item.kind : Kinds.of(item)
       end
 
+      # Refuses +array+, as the walk holds it, where its items are no numbers of one kind, which a place that holds several keeps.
+      def self.refuse_unkept_items!(builder, array, place)
+        items = array.is_a?(Walk::PlayedArray) ? array.items.map { |item| item.is_a?(Order::Taken) ? item.value : item } : (array if array.instance_of?(Array))
+        return if items.nil?
+
+        kinds = items.compact.map { |item| item.is_a?(Kinds::OrNil) ? item.kind : Kinds.of(item) }.uniq
+        return if kinds.size < 2 && kinds.all? { |kind| ArrayRoom::KINDS.key?(kind) }
+
+        unkept = kinds.find { |kind| !ArrayRoom::KINDS.key?(kind) }
+        words = kinds.index(nil) ? Kinds::Variable.class_words(items.compact.find { |item| Kinds.of(item).nil? && !item.is_a?(Kinds::OrNil) }) : nil
+        words ||= unkept ? Kinds::Variable::KIND_WORDS.fetch(unkept, "values") : "whole numbers and fractions"
+        raise Refused.not_built_yet(place, "An Array that holds #{words}, in a place that holds several Arrays,")
+      end
+
       # A build that settles took no place for what it is not.
       def refuse_undecided!
         left = @undecided.uniq.reject { |site| place?(site) }
-        raise IR::InvariantError, "a build settled that did not know of #{left.first.inspect}" if left.any? || @stand_ins.any?
+        raise IR::InvariantError, "a build settled that did not know the place #{left.first.inspect} holds several Arrays" if left.any?
+        raise IR::InvariantError, "a build settled in which a place known to hold several Arrays was given another" if @stand_ins.any?
       end
 
       # All that the place at +site+ may hold, through any number of places.
@@ -281,7 +301,10 @@ module VBlank
       attr_reader :builder
 
       # How a message names its Arrays.
-      def written = @members.map { |member| member.is_a?(ArrayPools::Setup) ? @known.written_place(member.path) : "the one made at #{member.site[2]}" }.uniq.first(3).join("` or `")
+      def written
+        setup, made = @members.partition { |member| member.is_a?(ArrayPools::Setup) }
+        [*setup.map { |member| @known.written_place(member.path) }, *made.map { |member| @pools.words_of(member) }].uniq.first(3).join("` or `")
+      end
 
       # A line that needs it, or the words for an Array of setup's.
       def place = (made = @members.grep(ArrayPools::Made).first) ? made.site[2] : "The Array `#{written}`"
@@ -679,6 +702,7 @@ module VBlank
         def note_start(start, place)
           return become_or_nil!(place) if start.nil?
 
+          ArrayPools.refuse_unkept_items!(@builder, start, place)
           @builder.array_pools.note_given(@site, start, place)
           note_kind(start)
         end
@@ -693,6 +717,7 @@ module VBlank
           held = value.is_a?(OrNil) ? value.array : value
           become_or_nil!(place) if value.nil? || (value.is_a?(OrNil) && held)
           refuse_other_kind!(value, place) unless value.nil? || @builder.made_arrays.array?(held)
+          ArrayPools.refuse_unkept_items!(@builder, held, place)
 
           @builder.array_pools.note_given(@site, value, place)
           note_kind(held)
@@ -715,8 +740,8 @@ module VBlank
 
         private
 
-        # The build does not know all the place holds: what is left of it is no game's. The place is written, as code walked after
-        # takes it to be.
+        # The build does not know all the place holds, so it is thrown away when it ends, and the game built again. The place is
+        # written, as code walked after takes it to be.
         def undecide(held)
           @builder.array_pools.note_undecided(@site)
           @pool = nil

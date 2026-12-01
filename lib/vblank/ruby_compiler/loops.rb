@@ -428,7 +428,7 @@ module VBlank
         end
         receiver = room_of_made(receiver) if receiver.is_a?(Walk::PlayedArray) && made_array?(receiver)
         if receiver.is_a?(ArrayRoom)
-          refuse_array_call!(node, node.name) unless COUNTED.fetch(Array).include?(node.name) && arguments.empty?
+          refuse_array_call!(node, node.name, receiver) unless COUNTED.fetch(Array).include?(node.name) && arguments.empty?
           return walk_array(node, receiver, node.name, block)
         end
         walked = counted_walk(node, node.name, receiver, arguments)
@@ -449,6 +449,7 @@ module VBlank
       def verb_with_block(node, receiver, block)
         promote_written!(node, block)
         arguments, keywords = arguments(node)
+        refuse_not_built!(node, "An Array, handed to `#{node.name}`,") if [*arguments, *keywords.values].any? { |given| @builder.made_arrays.array?(given) }
         if [*arguments, *keywords.values].any? { |given| or_nil?(given) }
           refuse_not_built!(node, "`#{node.name}` given a value that may be nil") unless stops_given_nil?(receiver, node.name, arguments, keywords)
           arguments = arguments.map { |given| given_or_stop(node, given, node.name) }

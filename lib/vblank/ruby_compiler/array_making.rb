@@ -150,10 +150,10 @@ module VBlank
         refuse_changed_times!(node, array)
         array = array.items if array.is_a?(Walk::PlayedArray)
         return make_array(node, array * count) if count.is_a?(Integer) && count >= 0
-        return @builder.stop_here!("#{place(node)}: argument must be non-negative (ArgumentError)") if count.is_a?(Integer)
+        return @builder.stop_here!("#{place(node)}: negative argument (ArgumentError)") if count.is_a?(Integer)
 
         refuse_not_built!(node, "`*` of an Array of #{array.size} items by a number the game works out") unless array.size == 1
-        make_array_as_played(node, count, ArraySettings::NONE, "argument must be non-negative") { settled(array.first, node) }
+        make_array_as_played(node, count, ArraySettings::NONE, "negative argument") { settled(array.first, node) }
       end
 
       def refuse_changed_times!(node, array)
