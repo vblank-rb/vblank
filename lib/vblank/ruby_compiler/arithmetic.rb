@@ -48,6 +48,8 @@ module VBlank
         case name
         when :nil? then Kinds.played?(receiver) && arguments.empty? ? false : NONE
         when :==, :!= then arguments.size == 1 && number_and_other?(receiver, arguments.first) ? name == :!= : NONE
+        # The handle's own rounds down, one instruction, and `floor` is that.
+        when :to_i then arguments.empty? && Fractions.fraction?(receiver) ? receiver.truncate : NONE
         when :/ then whole?(receiver, arguments) ? divide(builder, settings.division, receiver, arguments.first, place) : NONE
         when :div then whole?(receiver, arguments) ? divide(builder, :floor, receiver, arguments.first, place) : NONE
         when :%
