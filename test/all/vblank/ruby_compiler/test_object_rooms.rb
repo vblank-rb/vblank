@@ -1148,6 +1148,23 @@ class TestObjectRooms < Minitest::Test
   end
 
   # Every name for an object setup made reaches its one slot, a name the game never changes too.
+  # Both places count, so the one that keeps it alone keeps it from the next ball made.
+  def test_a_new_object_given_to_two_places_and_let_go_of_by_one
+    agrees("@first = ball; @second = ball; @first = nil", reads: %i[m], passes: 5, on: COMPILER, rooms: { RoomedBall => 4 }) do
+      k = m = 0
+      @first = @second = nil
+      game_loop do
+        k += 1
+        ball = RoomedBall.new(k)
+        ball.move(1)
+        m += @second ? @second.x : 0
+        @first = ball
+        @second = ball
+        @first = nil
+      end
+    end
+  end
+
   def test_a_setup_object_held_by_two_names
     agrees("ball = RoomedBall.new(1); @ball = ball; then @ball is given another", reads: %i[m n], passes: 5, on: COMPILER) do
       ball = RoomedBall.new(1)

@@ -1,0 +1,165 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Faults put in the plain Ruby compiler on purpose, one at a time, to see that its tests catch each:
+#
+#   ruby tools/compiler_faults.rb          every fault
+#   ruby tools/compiler_faults.rb nil row  those whose words hold "nil" or "row"
+#
+# Each is a mistake that was made once while the compiler was written, or one like it. It is put in a copy of
+# the library (never in this checkout), and the test files expected to catch it are run there. A fault that
+# no test catches is printed, and the tool fails.
+
+require "bundler/setup"
+require "etc"
+require "fileutils"
+require "tmpdir"
+
+module CompilerFaults
+  COMPILER = "lib/vblank/ruby_compiler"
+  TESTS = "test/all/vblank/ruby_compiler"
+  COSTS = "test/lowering/gba/vblank/ruby_compiler"
+
+  # How long the tests of one fault may take, in seconds: a fault can make a loop that never ends.
+  LIMIT = 60
+
+  # One fault: what is wrong, +from+ in +file+ (once, and no more) made +to+, and the +tests+ that catch it.
+  Fault = Data.define(:words, :file, :from, :to, :tests) do
+    def path = "#{COMPILER}/#{file}.rb"
+    def test_files = tests.map { |each| each.end_with?("_cost") ? "#{COSTS}/test_#{each}.rb" : "#{TESTS}/test_#{each}.rb" }
+  end
+
+  def self.fault(words, file, from, to, *tests) = Fault.new(words: words, file: file, from: from, to: to, tests: tests)
+
+  FAULTS = [
+    # A fact that outlives what made it true.
+    fault("a value read before a loop's round changes it is taken as it was", "order",
+          "return true if @loops.any? { |frame| frame.played && taken.loops.none? { |each| each.equal?(frame) } }", "", "order"),
+    fault("a value is read where it is used, and not where Ruby read it", "order",
+          "return given.value unless written_since?(given)", "return given.value", "order"),
+    fault("not nil is still known after the place tested is written", "nil_calls",
+          "held: known.held.reject { |asked| written_since?(asked) }", "held: known.held", "nil_places"),
+    fault("not nil is still known after the lines that proved it are taken back", "per_frame_verbs",
+          "@pending_conditions.replace(mark.conditions)\n        @ruby_compiler_present = mark.present.dup", "@pending_conditions.replace(mark.conditions)", "nil_places"),
+    fault("what one side of a branch proves is known after both", "branches",
+          "met_goes_on ? present_met.select { |given_value| known_here?(given_value) } : present_since(noted)", "present_since(noted)", "nil_operators"),
+    fault("the opposite of a test proves what the test does", "nil_calls",
+          "tested(!test, held: known.failed, failed: known.held)", "tested(!test, held: known.held, failed: known.failed)", "nil_places"),
+    fault("which of several objects a place holds is still known after it is written", "choice_calls",
+          "same_place?(each.value, given) && !written_since?(each)", "same_place?(each.value, given)", "choices"),
+    fault("a local that some paths do not set is not nil there", "nil_calls",
+          "variable.write(nil, place(node))\n          @nil_set_at", "@nil_set_at", "nil_places"),
+    fault("locals keep what rounds taken back gave them", "loops",
+          "        @builder.undo_to(mark)\n        @scopes.each_with_index { |scope, at| scope.replace(saved[at]) }\n        played.call",
+          "        @builder.undo_to(mark)\n        played.call", "tests_and_loops"),
+    # Nil beside a value.
+    fault("a number given to a place that held nil leaves it nil", "kinds", "          store(value, place)\n          @absent&.store!(0)", "          store(value, place)", "nil_places"),
+    fault("+= on a place its right side set to nil leaves it nil", "nil_calls",
+          "= !variable.or_nil? || known_present?(variable.read)", "= variable || true", "nil_places"),
+    fault("a break out of a walk gives what was walked", "loops",
+          "keep_nil_left(node, frame.answer) if frame.answer.otherwise", "", "nil_places"),
+    fault("an answer put in a place is not followed there", "kinds", "@builder.nil_answers.flow(value, @handle)", "", "nil_answers"),
+    # Order of evaluation.
+    fault("the right side of && runs whatever the left gave", "branches", "unless acts?(written) || (made?(@self) && @self.building?)", "unless made?(@self) && @self.building?",
+          "tests_and_loops", "nil_operators"),
+    fault("a multiple assignment reads its right side as it writes", "walk",
+          "values = node.value.elements.map { |element| taken(value(element)) }", "values = node.value.elements.map { |element| value(element) }", "order"),
+    fault("a case reads its subject again for each when", "branches", "subject = node.predicate ? taken(value(node.predicate)) : NO_SUBJECT",
+          "subject = node.predicate ? value(node.predicate) : NO_SUBJECT", "order"),
+    fault("a parameter is the caller's own place", "methods", "return given unless played?(given)\n        site", "return given unless choice?(given)\n        site", "methods"),
+    fault("a loop left by a return goes on", "exits", "break_on_exit_flag if left && @loops.last&.played == true", "", "leaving_mid_line"),
+    # Two names for one object.
+    fault("a second name's holder of a new object is not counted", "object_room", "@unheld.clear unless known", "", "object_rooms"),
+    fault("the second place given a new object counts as its only one", "object_room", "@unheld.delete(slot.name) : nil", "@unheld[slot.name] : nil", "object_rooms"),
+    fault("an object let go of is free in the same pass", "object_room", "        @holders[slot] = @holders[slot] - 1\n        @made_on[slot] = @pass", "        @holders[slot] = @holders[slot] - 1", "object_rooms"),
+    fault("a freed object keeps what its fields hold", "object_room", "let_go_of_freed_fields!(found) if holds_objects?", "", "object_rooms"),
+    fault("a row is free while a place holds it", "row_liveness", "(lasts || live_at?(name, search.statement))", "live_at?(name, search.statement)", "kept_arrays"),
+    fault("a row that a routine's caller reads is free in the routine", "row_liveness", "calls.empty? || calls.any? { |call| live_at?(name, call, [*seen, routine.name]) }", "false", "kept_arrays"),
+    fault("there is a row too few", "row_liveness", "        held.size + 1\n", "        held.size\n", "kept_arrays"),
+    fault("an Array that outlives what made it is filled again", "array_pools", "def takes_row?(member) = @pools.outlives?(member) || ", "def takes_row?(member) = ", "kept_arrays"),
+    # What a line is taken to say.
+    fault("two make-onces spelled alike are one whatever they read", "once",
+          "one.locals.all? { |name, held| same_value?(held, other.locals.fetch(name)) }", "true", "make_once"),
+    fault("a make-once is told from another by its text", "once", "source: Once.tree_of(node)", "source: node.slice", "make_once"),
+    fault("a table's entries are taken as smaller than they are", "array_table", "values.max + 1 unless", "values.max unless", "array_tables"),
+    fault("a division rounds toward zero", "arithmetic", "(number - (number % divisor)) / divisor", "number / divisor", "tests_and_loops"),
+    # A check a real build makes, a shape that built before, and bytes.
+    fault("a number asked only whether it is there is thrown away", "branches", "        # A number is true whatever it is, so nothing works it out.\n", "        return true\n", "tests_and_loops"),
+    fault("a place tested for nil is tested again where it is used", "nil_calls", "def note_present(given) = @builder.note_present(self, taken(given))", "def note_present(given) = given", "nil_places_cost"),
+    fault("a copy nothing needs is kept", "methods", "copy = @builder.parameter_copy_variable(like: given)", "copy = @builder.hidden_variable(:copy, like: given)", "made_objects_cost")
+  ].freeze
+
+  module_function
+
+  def run(chosen)
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    left = Thread::Queue.new(chosen).close
+    results = Dir.mktmpdir("compiler_faults") do |folder|
+      workers = Array.new([Etc.nprocessors / 2, chosen.size].min) do |at|
+        Thread.new { tried_in(copy_into(File.join(folder, at.to_s)), left) }
+      end
+      workers.flat_map(&:value)
+    end
+    results.sort_by { |fault, _| chosen.index(fault) }.each { |fault, outcome| puts "#{outcome.ljust(10)} #{fault.file}: #{fault.words}" }
+    missed = results.reject { |_, outcome| outcome == "caught" }
+    puts "#{results.size - missed.size} of #{results.size} caught in #{(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).round} s"
+    missed.empty?
+  end
+
+  # A copy of what the tests need, to put faults in. The emulators are not changed, so they are linked to.
+  def copy_into(folder)
+    FileUtils.mkdir_p(folder)
+    FileUtils.cp_r(%w[lib test bin Gemfile Gemfile.lock vblank.gemspec], folder)
+    Dir.glob("{ruby-*-emulator,examples}").each { |each| File.symlink(File.expand_path(each), File.join(folder, each)) }
+    folder
+  end
+
+  def tried_in(folder, left)
+    tried = []
+    while (fault = left.pop)
+      tried << [fault, outcome_of(fault, folder)]
+    end
+    tried
+  end
+
+  # "caught", "MISSED", or "OUT OF DATE" where the compiler has no such line any more.
+  def outcome_of(fault, folder)
+    path = File.join(folder, fault.path)
+    as_it_was = File.read(path)
+    return "OUT OF DATE" unless as_it_was.scan(fault.from).one?
+
+    File.write(path, as_it_was.sub(fault.from) { fault.to })
+    fault.test_files.any? { |file| fails?(file, folder) } ? "caught" : "MISSED"
+  ensure
+    File.write(path, as_it_was)
+  end
+
+  def fails?(file, folder)
+    log = File.join(folder, "log")
+    # Ruby's plain runner: a fault may break what the Ractors share.
+    pid = Process.spawn({ "BUNDLE_GEMFILE" => File.join(folder, "Gemfile"), "RUBYOPT" => nil }, "bundle", "exec", "ruby", "-W0", "-Itest", file, "--no-ractor", chdir: folder, out: log, err: log)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + LIMIT
+    until Process.wait(pid, Process::WNOHANG)
+      return end_process(pid) if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+      sleep 0.05
+    end
+    # A copy that does not load is no fault that a test caught.
+    abort "#{file} did not run:\n#{File.read(log)}" unless File.read(log).match?(/^\d+ runs, /)
+    !$CHILD_STATUS.success?
+  end
+
+  def end_process(pid)
+    Process.kill(:KILL, pid)
+    Process.wait(pid)
+    true
+  end
+end
+
+if $PROGRAM_NAME == __FILE__
+  require "English"
+
+  Dir.chdir(File.expand_path("..", __dir__))
+  chosen = CompilerFaults::FAULTS.select { |fault| ARGV.empty? || ARGV.any? { |word| "#{fault.file} #{fault.words}".include?(word) } }
+  exit CompilerFaults.run(chosen)
+end

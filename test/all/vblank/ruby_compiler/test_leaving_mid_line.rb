@@ -389,6 +389,29 @@ class LeavesMidLine
     n
   end
 
+  def nested_while_case(v)
+    i = 0
+    while i < v
+      i += 1
+      @n += 1
+      j = 0
+      while j < 3
+        j += 1
+        return 5 if j + i > 3
+      end
+      @n += 10
+    end
+    7
+  end
+
+  def nested_times_case(v)
+    v.times do |i|
+      @n += 1
+      v.times { |j| return 5 if j + i > 2 }
+    end
+    7
+  end
+
   def li_case(v)
     n = 0
     loop { n += 1; n > 20 && (return 77); n == v and (return n); n > 4 && break }
@@ -1467,6 +1490,18 @@ class TestLeavingMidLine < Minitest::Test
         part.li_case(tick)
         cnt = part.n
         m = part.m
+      end
+    end
+  end
+
+  def test_nested_loops
+    agrees("return out of two loops", reads: %i[m n], passes: 5, on: COMPILER) do
+      part = LeavesMidLine.new
+      tick = m = n = 0
+      game_loop do
+        tick += 1
+        m = (part.nested_while_case(tick) * 10) + part.nested_times_case(tick)
+        n = part.n
       end
     end
   end
