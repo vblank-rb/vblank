@@ -123,6 +123,9 @@ module CompilerFaults
     fault("the error of a build that learnt more is raised at once", "../ruby_compiler", "kept = block.is_a?(GameBlock) && block.builder.kept_error", "kept = nil", "unknown_yet"),
     # Procs and known values.
     fault("next in a lambda leaves the code around it", "procs", "@next_answers = true", "@next_answers = false", "procs"),
+    fault("a member by another name is the member of that name", "methods", "def member_named(method) = method.original_name", "def member_named(method) = method.name", "methods"),
+    fault("the first of two methods of one name on a line is the other", "source", "found.size > 1 ? at_column(found, method) : found.first", "found.first", "methods"),
+    fault("a Proc shared between Ractors is a raw error", "procs", "      rescue ArgumentError\n        nil\n", "      rescue TypeError\n        nil\n", "procs"),
     fault("a Proc's self is its caller's", "procs", "binding, binding.receiver, arguments", "binding, @self, arguments", "procs"),
     fault("a proc's parameter is its caller's place", "procs", "[name, parameter(name, arguments[at], node)]", "[name, arguments[at]]", "procs"),
     fault("an endless Range is counted", "core_effects", "(RANGE_COUNTS.include?(name) && ends.none?(&:nil?))", "RANGE_COUNTS.include?(name)", "known_core_methods"),
