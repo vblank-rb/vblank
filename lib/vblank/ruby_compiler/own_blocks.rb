@@ -1,0 +1,218 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # A block per-frame code gives one of the game's own methods, mixed into Walk: `yield`, `block_given?`, and a
+    # `&block` parameter that the method calls or hands on.
+    #
+    # The block is walked where the method runs it, with the locals and the `self` of where it is written, so it is
+    # code of the game's as a method is. How often the method runs it is the method's business, so a local the block
+    # writes is made a variable before the call. It reads what the code around it keeps in a variable or knows while
+    # building. What else a local can hold is refused, and so is every use of the block but running it, asking
+    # whether there is one, and handing it on: one kept past the call would be a Proc made in game code.
+    module OwnBlocks
+      # A block of per-frame code a method was given: where it is written, and the walk of the code around it.
+      OwnBlock = Data.define(:node, :walk)
+
+      # What a walk that is of no method has for a block.
+      NO_METHOD = Object.new.freeze
+
+      # What a method asks of a `&block` parameter.
+      ASKED_OF_BLOCK = %i[call === [] yield nil? !].freeze
+
+      public
+
+      # Walks the method this walk was made for, given +block+ (an OwnBlock, a Proc setup made, or nil).
+      def call_method_with_block(arguments, node, block, wanted:)
+        @own_block = block
+        call_method(arguments, node, wanted: wanted)
+      end
+
+      # Walks +written+, a block of the code this walk is of, run by a method's code (the walk +from+, at +node+), given
+      # +arguments+, and gives its answer.
+      def walk_own_block(written, from, arguments, node, wanted:)
+        raise Refused::TooDeep.not_built_yet(place(node), "A method that calls itself, or calls more than #{Methods::MOST_CALLS_DEEP} deep,") if from.calls_deep >= Methods::MOST_CALLS_DEEP
+
+        walk = Walk.new(@builder, @found.with(node: written), @binding, @places, @settings,
+                        self_object: @self, calls_deep: from.calls_deep + 1, repeating: from.repeating_depth,
+                        routine: @routine, outer_live: from.live_locals? || live_locals?)
+        walk.enter_own_block(@scopes, @scope_starts, @scope_depths, @own_block, @played_depth + from.played_depth)
+        @builder.in_call_at(node.location.start_offset) { walk.call_own_block(arguments, node, wanted: wanted) }
+      end
+
+      # This walk is of a block inside +scopes+, the locals around it, in a method given +own_block+.
+      def enter_own_block(scopes, starts, depths, own_block, played_depth)
+        @scopes = scopes.dup
+        @scope_starts = starts.dup
+        @scope_depths = depths.dup
+        @outer_scopes = scopes.size
+        @own_block = own_block
+        @played_depth = played_depth
+      end
+
+      def call_own_block(arguments, node, wanted:)
+        @next_answers = true
+        walk_body_for_answer(node, wanted, returns: false) { own_block_locals(arguments, node) }
+      end
+
+      protected
+
+      attr_reader :calls_deep, :played_depth, :own_block
+
+      private
+
+      # The call at +node+ of a method of the game's own on +receiver+, given the block +block+, or NOT_A_PART.
+      def own_method_with_block(node, receiver, block)
+        method = own_method(receiver, node.name) or return Methods::NOT_A_PART
+        return hidden_method_stop(node, receiver, method) if hidden_from?(node, receiver, method)
+
+        arguments, keywords = arguments(node)
+        refuse_not_built!(node, "Keywords given to `#{node.name}`") unless keywords.empty?
+        ready_locals_of!(node, block)
+        in_called_walk(node, Source.method_tree(method), nil, receiver, arguments) do |walk, given|
+          walk.call_method_with_block(given, node, block, wanted: answer_wanted?(node, method))
+        end
+      end
+
+      # The method +name+ of +receiver+, an object setup made, that the game wrote, or nil.
+      def own_method(receiver, name)
+        # `Array.new` is the walk's own, however a game's file changes it.
+        return nil if receiver.equal?(Array) || receiver.equal?(@builder) || played?(receiver) || made?(receiver) || receiver.class.name.to_s.start_with?("VBlank::")
+        return nil if Methods::CORE.any? { |kind| receiver.is_a?(kind) } && !module_function?(receiver, name)
+
+        method = method_of(receiver, name)
+        method if method && game_source?(method) && !attribute?(method) && !member?(receiver, method) &&
+                  !method.source_location.first.start_with?(Source::RUBY_LIBRARY)
+      end
+
+      # The block written at +node+, a call's BlockNode, to be given to a method.
+      def own_block_at(node)
+        refuse_not_built!(node, "A block in a method of an object made as the game plays") if made?(@self)
+
+        OwnBlock.new(node: node, walk: self)
+      end
+
+      # What `&block` at +node+, a call's last argument, hands on: an OwnBlock, a Proc setup made, or nil.
+      def block_handed_on(node)
+        given = node.expression ? value(node.expression) : @own_block
+        return given if given.nil? || given.is_a?(OwnBlock) || (given.instance_of?(Proc) && !RubyVM::InstructionSequence.of(given).nil?)
+
+        refuse_not_built!(node, "`#{node.slice}`")
+      end
+
+      # The locals of the code around that +block+, written here, writes are variables from here on: the method may run
+      # it on some passes, or many times.
+      def ready_locals_of!(node, block)
+        return unless block.is_a?(OwnBlock) && block.walk.equal?(self)
+
+        written = local_writes(block.node)
+        written.each do |depth, name|
+          next unless pass_local?(depth)
+
+          slot = pass_scope(depth)[name]
+          refuse_not_built!(node, "`#{name}`, which a block given to `#{node.name}` sets and no line before it does,") if slot.nil? || slot.value.is_a?(Branches::Unset)
+        end
+        promote_written!(node, block.node)
+        written.each { |depth, name| refuse_not_built!(node, "A block that writes `#{name}`, given to `#{node.name}`,") if pass_local?(depth) && !plain_local?(pass_scope(depth)[name].value) }
+      end
+
+      # What a block given to a method can read or give: what is known while building, or a number, a flag or a state
+      # that is always there.
+      def plain_local?(held)
+        return %i[number fraction flag state].include?(held.kind) && held.instance_of?(Kinds::Variable) && !held.or_nil? if held.is_a?(Kinds::Variable)
+
+        plain_given?(held) && !played?(held)
+      end
+
+      def plain_given?(given)
+        return !or_nil?(given) && %i[number fraction flag state].include?(Kinds.of(given)) if played?(given)
+
+        !given.class.name.to_s.start_with?("VBlank::RubyCompiler::")
+      end
+
+      # A local of the code around the block this walk is of.
+      def refuse_outer_local!(node, name, depth, held)
+        return if @outer_scopes.nil? || @scopes.size - 1 - depth >= @outer_scopes || plain_local?(held)
+
+        refuse_not_built!(node, "`#{name}`, which holds #{Kinds::Variable.class_words(held.is_a?(Kinds::Variable) ? held.read : held)}, read in a block given to a method,")
+      end
+
+      # `yield` at +node+.
+      def yield_block(node)
+        refuse_not_built!(node, "`yield` outside a method") if @own_block.equal?(NO_METHOD)
+        arguments, keywords = arguments(node)
+        refuse_not_built!(node, "Keywords given to `yield`") unless keywords.empty?
+        return @builder.stop_here!("#{place(node)}: no block given (yield) (LocalJumpError)") if @own_block.nil?
+
+        run_block(node, @own_block, arguments)
+      end
+
+      # `block_given?` at +node+.
+      def block_given_here?(node)
+        refuse_not_built!(node, "`block_given?` outside a method") if @own_block.equal?(NO_METHOD)
+
+        !@own_block.nil?
+      end
+
+      # Runs +block+ at +node+, given +arguments+, and gives its answer.
+      def run_block(node, block, arguments)
+        return walk_proc(node, block, arguments, {}) if block.is_a?(Proc)
+
+        refuse_not_built!(node, "A value of this kind given to a block") unless arguments.all? { |given| plain_given?(given) }
+        answer = block.walk.walk_own_block(block.node, self, arguments.map { |given| carried(given) }, node, wanted: !unused?(node))
+        refuse_not_built!(node, "A block given to a method that gives #{Kinds::Variable.class_words(answer)}") unless answer.nil? || plain_given?(answer)
+        answer
+      end
+
+      # +name+ asked of +block+, a method's `&block` parameter, at +node+.
+      def block_parameter_call(node, block, name, arguments, keywords)
+        refuse_not_built!(node, "Keywords given to `#{name}`") unless keywords.empty?
+        case name
+        when :nil?, :! then false
+        when *ASKED_OF_BLOCK then run_block(node, block, arguments)
+        else refuse_not_built!(node, "`#{name}` on a method's block")
+        end
+      end
+
+      # The locals of a block's body given +arguments+, as a proc takes them.
+      def own_block_locals(arguments, node)
+        names = parameter_names(@found.node)
+        refuse_not_built!(node, "An Array taken apart into a block's names") if names.size > 1 && arguments.size == 1 && array?(arguments.first)
+        names.each_with_index.to_h { |name, at| [name, parameter(name, arguments[at], node)] }
+      end
+
+      # A method's `&block` parameter read at +node+, where the read is none of those a block can answer.
+      def refuse_kept_block!(node)
+        @block_reads ||= reads_of_block(@found.node, {}.compare_by_identity)
+        return if @block_reads.key?(node)
+
+        refuse_not_built!(node, "`#{node.name}`, a method's block, kept or handed on as a value,")
+      end
+
+      # Each read of a local under +node+ that only runs a block, asks whether there is one, or hands it on as a block.
+      def reads_of_block(node, found)
+        case node
+        when Prism::CallNode
+          found[node.receiver] = true if ASKED_OF_BLOCK.include?(node.name) && !assigned_result?(node)
+          found[node.block.expression] = true if node.block.is_a?(Prism::BlockArgumentNode) && node.block.expression
+        when Prism::IfNode, Prism::UnlessNode then tested_reads(node.predicate, found)
+        end
+        node.compact_child_nodes.each { |child| reads_of_block(child, found) }
+        found
+      end
+
+      def assigned_result?(node) = node.attribute_write?
+
+      # The reads a test at +node+ asks for their truth alone.
+      def tested_reads(node, found)
+        case node
+        when Prism::LocalVariableReadNode then found[node] = true
+        when Prism::AndNode, Prism::OrNode
+          tested_reads(node.left, found)
+          tested_reads(node.right, found)
+        when Prism::ParenthesesNode then node.body.is_a?(Prism::StatementsNode) && node.body.body.size == 1 && tested_reads(node.body.body.first, found)
+        end
+      end
+    end
+  end
+end

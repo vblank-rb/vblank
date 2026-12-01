@@ -408,7 +408,7 @@ module VBlank
         return once(node) if once_call?(node)
         return loop_forever(node, node.block) if node.name == :loop && node.receiver.nil? && core_method?(@self, :loop, Kernel)
 
-        iterate(node, node.receiver ? taken(receiver_value(node, node.name)) : @builder)
+        iterate(node, node.receiver ? taken(receiver_value(node, node.name)) : @self)
       end
 
       # The call at +node+, given a block, made on +receiver+, Taken.
@@ -416,6 +416,10 @@ module VBlank
         block = node.block
         return once(node) if node.receiver && once_on_builder?(node, receiver)
         return verb_with_block(node, receiver, block) if block_verb?(receiver, node.name)
+
+        if own_method(settled(receiver, node), node.name)
+          return own_method_with_block(node, settled(receiver, node), own_block_at(block))
+        end
 
         arguments, keywords = arguments(node)
         receiver = receiver_or_stop(node, settled(receiver, node), node.name)
