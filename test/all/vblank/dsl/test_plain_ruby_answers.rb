@@ -119,6 +119,19 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_include_and_count_of_a_number_that_changes
+    agrees("[1, 3].include?(a) as a changes", reads: %i[m n o], passes: 6) do
+      a = -1
+      m = n = o = 0
+      game_loop do
+        a += 1
+        m = (m * 2) + ((2..3).include?(a) ? 1 : 0) # rubocop:disable Performance/RangeInclude -- the case
+        n = (n * 2) + ([1, 3].include?(a) ? 1 : 0)
+        o = (o * 2) + [1, a, 3, 3].count(a)
+      end
+    end
+  end
+
   def test_tests_on_a_number
     agrees("positive? and zero? as tests", reads: %i[m n o], on: BOTH) do
       a = 3
