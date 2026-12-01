@@ -88,6 +88,26 @@ module VBlank
       # program the author already knows is half a program.
       def debug_halted? = @builder.debug_halted?
 
+      # The checks a build makes of this game, told what the run learned: the default ones, the game's packs' own, and
+      # those that ask what is not in the tree. VBlank.build runs them, and this library's own tests of game code.
+      def checks
+        facts = IR::Guardrails::BuildFacts.new(variables_with_no_var_line: variables_with_no_var_line,
+                                               hidden_variable_notes: hidden_variable_notes,
+                                               collections_from_arrays: collections_from_arrays)
+        told_checks = IR::Guardrails.default_checks.map { |check| check.respond_to?(:told_of) ? check.told_of(facts) : check }
+        told_checks + game_pack_checks +
+          [IR::Guardrails::Checks::OrphanedCondition.new(unused_conditions),
+           IR::Guardrails::Checks::OrphanedExpression.new(expressions),
+           IR::Guardrails::Checks::DroppedFrameSync.new(dropped_syncs),
+           IR::Guardrails::Checks::HandedNameWritten.new(handed_name_writes),
+           IR::Guardrails::Checks::PressKeptFromSettingUp.new(kept_buttons),
+           IR::Guardrails::Checks::OnceMadeAsPlayed.new(onces_made_as_played),
+           IR::Guardrails::Checks::ObjectRoomGuessed.new(guessed_object_rooms),
+           IR::Guardrails::Checks::ArrayRoomGuessed.new(guessed_array_rooms),
+           IR::Guardrails::Checks::LayerHoldsNothing.new(sprites),
+           IR::Guardrails::Checks::StackNotHonored.new(sprites)]
+      end
+
       # Conditions built but never used — each one almost always handed to a native Ruby
       # `if`, which is truthy for a Condition, so the body ran unconditionally and the
       # comparison was silently ignored.

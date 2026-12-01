@@ -329,9 +329,9 @@ class TestMakeOnce < Minitest::Test
 
   # What Ruby raises as the line runs stops the game there, on the pass that runs it, and only there.
   def test_a_right_side_that_raises_stops_the_game_where_it_runs
-    stops("@p ||= @p.steps", /test_make_once\.rb:\d+: undefined method 'steps' for nil \(NoMethodError\)/, on: COMPILER) { k = 0; game_loop { k += 1; @p ||= @p.steps } }
-    stops("once { nil + 1 }", /undefined method '\+' for nil \(NoMethodError\)/, on: COMPILER) { k = 0; game_loop { k += 1; once { nil + 1 } } }
-    stops("@p ||= 3 / 0", /divided by 0 \(ZeroDivisionError\)/, on: COMPILER) { k = 0; game_loop { k += 1; @p ||= 3 / 0 } }
+    stops("@p ||= @p.steps", /test_make_once\.rb:\d+: undefined method 'steps' for nil \(NoMethodError\)/, on: COMPILER) { k = 0; game_loop { k += 1; @p ||= @p.steps if k == 2 } }
+    stops("once { nil + 1 }", /undefined method '\+' for nil \(NoMethodError\)/, on: COMPILER) { k = 0; game_loop { k += 1; once { nil + 1 } if k == 2 } }
+    stops("@p ||= 3 / 0", /divided by 0 \(ZeroDivisionError\)/, on: COMPILER) { k = 0; game_loop { k += 1; @p ||= 3 / 0 if k == 2 } }
     agrees("@p ||= @p.steps where it never runs", reads: %i[k m], passes: 4, on: COMPILER) do
       k = m = 0
       game_loop do

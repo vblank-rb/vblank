@@ -11,6 +11,58 @@ class TestTestsAndLoops < Minitest::Test
 
   # --- locals of the pass ---
 
+  # A test whose answer nothing uses is a line that does nothing, and no mistake: it builds, as each line's own answer.
+  def test_a_test_that_nothing_uses
+    agrees("k > 3", reads: %i[k m], passes: 6, on: COMPILER) do
+      flags = [true, false]
+      names = %i[fire ice]
+      q = [1]
+      f = false
+      @f = false
+      mode = :fire
+      o = nil
+      k = m = 0
+      game_loop do
+        k += 1
+        k > 3 # rubocop:disable Lint/Void -- the case
+        f = k > 3
+        @f = k > 3
+        f = !f
+        f && k > 2
+        f || !(k > 2)
+        k > 2 if f
+        f ? k > 1 : k < 1
+        (k > 2) & f # rubocop:disable Lint/Void -- the case
+        k.nil?
+        mode == :ice # rubocop:disable Lint/Void -- the case
+        o.nil?
+        o = k if k.odd?
+        o == 3 # rubocop:disable Lint/Void -- the case
+        f = flags[k & 1]
+        f = flags.fetch(k, true)
+        f = names.include?(mode)
+        flags.each { |each_flag| f = each_flag }
+        f = q.empty?
+        q.include?(k)
+        mode = names[k & 1]
+        [k > 2, f] # rubocop:disable Lint/Void -- the case
+        case k when 1 then f else k > 2 end
+        2.times { |at| k > at }
+        m += (f ? 1 : 2) + (@f ? 4 : 8)
+      end
+    end
+  end
+
+  # Setup's tests are Ruby's own, which takes one of the game's as true.
+  def test_a_test_in_setup_that_ruby_takes_as_true_stops_the_build
+    refused("if hp > 2 in setup", /You made a test like `x > 5`, but the game does not use it/, on: :compiled) do
+      hp = var :hp, 3
+      start = hp > 2 ? 1 : 0
+      m = 0
+      game_loop { m += start }
+    end
+  end
+
   # true and false compared with a flag the game changes: the flag's test, either way round.
   def test_true_or_false_compared_with_a_flag_the_game_changes
     agrees("true == flag, false != flag", reads: %i[m], passes: 4, on: COMPILER) do

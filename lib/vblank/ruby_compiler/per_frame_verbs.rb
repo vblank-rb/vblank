@@ -160,6 +160,18 @@ module VBlank
         end
       end
 
+      # Runs the block, the walk of a block of per-frame code, and forgets the tests it made that nothing uses. A test
+      # whose answer is dropped is a line of Ruby that does nothing (`k > 3` alone, what `f = k > 3` gives as a line),
+      # and the walk itself branches on every `if`, so it is no mistake of the author's
+      # (IR::Guardrails::Checks::OrphanedCondition): setup's tests are, which Ruby takes as true.
+      def with_unused_tests_dropped
+        before = {}.compare_by_identity
+        @pending_conditions.each { |test| before[test] = true }
+        yield
+      ensure
+        @pending_conditions.select! { |test| before.key?(test) }
+      end
+
       # Runs the block, the walk of code Ruby runs on some passes, recorded where every pass runs it: the
       # right side of `&&` or `||` that only answers.
       def asking_open
@@ -646,7 +658,9 @@ module VBlank
         settings = @ruby_compiler_settings
         places = @ruby_compiler_places
         places.note_root(binding)
-        proc { |*given| Walk.new(builder, found, binding, places, settings, routine: routine).compile(given) }
+        proc do |*given|
+          builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, routine: routine).compile(given) }
+        end
       end
 
       def library_block?(block) = block.source_location&.first.to_s.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
