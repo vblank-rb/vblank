@@ -12,6 +12,7 @@ rake test:lowering:js                                           # the JavaScript
 rake test:lowering:ruby                                         # the Ruby lowering's run alone (TEST= too)
 rake test:lowering:gbc                                          # the Game Boy Color lowering's run alone (TEST= too)
 rake test:playthroughs                                          # every test in test/lowering/gba/vblank/playthroughs/
+rake test:compiler                                              # every test in the ruby_compiler folders, on the interpreter
 bundle exec ruby -Itest test/all/vblank/dsl/test_thing.rb           # one file, plain minitest (needs bundle exec)
 ```
 
@@ -23,6 +24,7 @@ bundle exec ruby -Itest test/all/vblank/dsl/test_thing.rb           # one file, 
 | the statements the computer builds share (`Computer::Lowering`, `Picture`, `Sound`, `Saving`), which the JavaScript and Ruby lowerings print too | `rake test:lowering:native`, `rake test:lowering:js` and `rake test:lowering:ruby` |
 | the GBA lowering's own code: the ARM it emits | `rake test:lowering:gba` |
 | the Game Boy Color lowering's own code: the SM83 it emits, its runtime, its art | `rake test:lowering:gbc` |
+| the plain Ruby compiler, `lib/vblank/ruby_compiler/`, and nothing else | `rake test:compiler` |
 | anything every lowering reads: the DSL, the IR, the interpreter, the build checks, the test helpers | `rake test:all` |
 
 Every run checks its output against the interpreter, so a change inside one lowering can break
