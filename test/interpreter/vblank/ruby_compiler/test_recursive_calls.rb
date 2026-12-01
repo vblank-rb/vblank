@@ -28,4 +28,28 @@ class TestRecursiveCalls < Minitest::Test
       end
     end
   end
+
+  def test_a_row_added_to_by_routines_that_call_each_other
+    agrees("rounds recursive func", reads: %i[m], passes: 4, on: COMPILER) do
+      m = 0
+      func(:a) do
+        @q << 1 if @q.size < 9
+        m += 1
+        call :b if m < 20
+      end
+      func(:b) do
+        @q << 2 if @q.size < 9
+        call :a if m < 12
+      end
+      @q = [1]
+      game_loop do
+        m += 1
+        @r = [m]
+        @q = @r if m.even?
+        call :a
+        m += @q.size
+        m = m % 25
+      end
+    end
+  end
 end
