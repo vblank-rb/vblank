@@ -273,6 +273,34 @@ class TestSNESSoundProgram < Minitest::Test
     assert_equal 2, run.audio.count { |entry| entry.first == :sound_effect }
   end
 
+  # Under the music volume, a song's rest and then a sound effect's rest of a lower rank on the same voice in
+  # one wake: the song's rest is heard at nought (Reference::Player#record_note_volume), and the effect's,
+  # heard on the voice the rest gave back, lets it go again and leaves its volume at nought.
+  def test_an_effects_rest_after_a_songs_on_one_voice_leaves_it_at_nought
+    score = VBlank::Audio::Score
+    note = ->(at, key) { score::Note.new(at: at, key: key, length: 4) }
+    tune = score.new(tempo: 150, priority: 5, length: 12, loop_from: 0, parts: [score::Part.new(volume: 10, notes: [note.call(0, :C4), note.call(8, :E4)])])
+    blip = score.new(tempo: 150, parts: [score::Part.new(volume: 12, notes: [note.call(0, :G5), note.call(6, :A5)])])
+    game = VBlank.game("RESTS", consoles: %i[gba snes]) do
+      enable_sound
+      songs(:tn, { tune: tune })
+      sfx = sound_effects :sfx, { blip: blip }
+      music_volume 50
+      n = 0
+      game_loop do
+        n += 1
+        play_song :"tn.tune"
+        sfx.play :blip if n == 1
+      end
+    end
+    program = game.program(console: :snes)
+    assert SNES::Lowering::Sound.sound_program?(program), "on the sound program"
+    run = SNES::CheckedRun.new.run(program, frames: 30)
+
+    rests = run.audio.each_cons(2).count { |entry, after| entry == [:loudness, 1, 0] && after == [:note, :"sfx.blip", 0] }
+    assert_operator rests, :>=, 1, "the effect's rest heard after the song's"
+  end
+
   # Under the music volume, song notes that change by themselves (IR::Tunes.changes_by_itself?):
   # a lead whose long notes swell in, held at the music volume's ceiling and struck again as it
   # moves (Reference::Player#step_swells), and a note that swells and slides, which is left alone;

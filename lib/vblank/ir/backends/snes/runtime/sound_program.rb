@@ -3953,6 +3953,8 @@ module VBlank
                 ret
                 label "player_levels" # IR::Tunes.scaled_volume of each written volume, a row a level
                 (1..full).each { |level| data_bytes((0...CompactSongs::LOUDNESS_STEPS).map { |volume| IR::Tunes.scaled_volume(volume, level) }) }
+                label "voice_rested_part" # By voice, the song part whose rest the wake heard there at nought, or nought (voices_write)
+                data_bytes([0] * DSPWrites::CHANNEL_VOICES.size)
                 label "player_note_loudness"
                 call "player_written"
                 mov direct_x(WRITTEN), :a
@@ -4895,9 +4897,13 @@ module VBlank
                 mov :a, direct(Sound::DSP_DATA)
                 or_ :a, direct(BITS)
                 mov direct(Sound::DSP_DATA), :a
-                if levels # a song's rest heard at nought
-                  mov :a, direct_x(VOICE_FROM)
+                if levels # a song's rest heard at nought, whatever rest of an effect's let it go after
+                  mov :a, abs_x("voice_rested_part")
                   beq "voices_write_done"
+                  push :a
+                  mov :a, imm(0)
+                  mov abs_x("voice_rested_part"), :a
+                  pop :a
                   mov :x, :a
                   mov :a, imm(0)
                   call "player_table_value"
@@ -4906,6 +4912,10 @@ module VBlank
                 label "voices_write_done"
                 ret
                 label "voices_write_note"
+                if levels # no song's rest heard on it now
+                  mov :a, imm(0)
+                  mov abs_x("voice_rested_part"), :a
+                end
                 mov :a, direct_x(VOICE_LOW)
                 mov direct(ROW), :a
                 mov direct(SCRIPT_AT), :a
@@ -5128,6 +5138,11 @@ module VBlank
                 bra "voices_song_does"
                 label "voices_song_rest"
                 mov direct_x(VOICE_HOLDERS), :a
+                if levels # heard at nought: kept apart from VOICE_FROM, which a rest of an effect's after it clears
+                  mov :a, :y
+                  and_ :a, imm(SONG_SOUNDS ^ 0xFF)
+                  mov abs_x("voice_rested_part"), :a
+                end
                 mov :a, imm(VOICE_OFF)
                 label "voices_song_does"
                 mov direct_x(VOICE_DOES), :a
