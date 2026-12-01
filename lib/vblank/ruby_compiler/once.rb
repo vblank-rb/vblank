@@ -467,7 +467,8 @@ module VBlank
           next unless first
 
           given = value(node.value)
-          if falsy_answer?(given) || made_here_array?(given) || given.is_a?(Walk::PlayedArray) || choice_of(given)&.rooms? || (made?(given) && (given.in_room? || !given.fresh?))
+          if falsy_answer?(given) || made_here_array?(given) || given.is_a?(Walk::PlayedArray) ||
+             (made_array?(given) && record.answered && !record.known.equal?(given)) || choice_of(given)&.rooms? || (made?(given) && (given.in_room? || !given.fresh?))
             @places.share_make_once(@self, name, place(node))
           else
             keep_once_answer(node, record, given)

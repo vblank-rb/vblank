@@ -104,7 +104,7 @@ module VBlank
         return given.value unless written_since?(given)
 
         # What is copied for one line may be several kinds, and a place that holds one of several objects is known of by its name.
-        name = choice_of(given.value) ? :taken_object : :taken
+        name = choice_of(given.value) ? :taken_object : (or_nil?(given.value) && given.value.array ? :taken_array : :taken)
         given.copy = @builder.record_at(given.mark) { copy_read(Kinds::Variable.made(@builder, name, given.value, place(node)), given.value) }
       end
 

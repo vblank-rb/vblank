@@ -123,7 +123,7 @@ module VBlank
       # Was the line that makes it taken back?
       def taken_back? = @taken_back
 
-      # The most items it may hold: known once every line that adds to it is recorded (#settle_capacity!).
+      # The most items it may hold: known once every line that adds to it is recorded (#note_most_added).
       def capacity
         return @settings.capacity if @settings.capacity
         return @array.size unless @sized || @added_to
@@ -138,7 +138,7 @@ module VBlank
       def note_taken_back! = @taken_back = true
 
       # +most+ is the most items that lines add to it after it is made, or nil where the build cannot tell.
-      def settle_capacity!(most)
+      def note_most_added(most)
         @added_to = true if most.nil? || most.positive?
         @most_added = most
         @made.each { |made| made.set_operand(:capacity, [capacity, 1].max) }
@@ -236,21 +236,24 @@ module VBlank
         @program = program
       end
 
-      # Settles the room of each of +rooms+ (MadeArrayRoom), and the sizes of each of +pools+ (ArrayPool).
-      def settle(rooms, pools)
+      # Notes the room of each of +rooms+ (MadeArrayRoom), and the sizes of each of +pools+ (ArrayPool).
+      def note_growth(rooms, pools)
         return if rooms.empty? && pools.empty?
 
         @found = {}.compare_by_identity
         find(@program, [])
         rooms.each do |room|
           room.note_taken_back! unless room.made_by.nil? || @found.key?(room.made_by)
-          room.settle_capacity!(most_added(room))
+          room.note_most_added(most_added(room))
         end
-        pools.each { |pool| pool.settle_sizes(self) }
+        pools.each { |pool| pool.note_sizes(self) }
       end
 
       # The most items lines add to one Array of +pool+ (ArrayPool), none of which lasts past the pass, or nil.
       def most_added_to_pool(pool)
+        # One that outlives a round may be added to on each, and made on one of them.
+        return most_made_per_pass(pool.pushes) if pool.taking?
+
         made = pool.makings.filter_map { |statement, _| @found[statement] }
         counts = pool.pushes.filter_map { |push| @found[push] }.map do |around|
           each = made.map { |making| times(making, around) }
@@ -260,8 +263,8 @@ module VBlank
       end
 
       # The most times +statements+ run in a pass, all together, or nil where the build cannot tell.
-      def most_made_in_a_pass(statements)
-        counts = statements.filter_map { |statement| @found[statement] }.map { |around| runs_in_a_pass(around) }
+      def most_made_per_pass(statements)
+        counts = statements.filter_map { |statement| @found[statement] }.map { |around| runs_per_pass(around) }
         counts.any?(&:nil?) ? nil : counts.sum
       end
 
@@ -274,7 +277,7 @@ module VBlank
       end
 
       # The most times a statement in +around+ runs in a pass, or nil. +seen+ are the routines asked of already.
-      def runs_in_a_pass(around, seen = [])
+      def runs_per_pass(around, seen = [])
         around.drop(1).reduce(1) do |so_far, statement|
           rounds =
             case statement.kind
@@ -292,7 +295,7 @@ module VBlank
         return nil if seen.include?(name)
 
         calls = @found.keys.select { |statement| statement.callees.include?(name) }
-        counts = calls.map { |call| runs_in_a_pass(@found.fetch(call), [*seen, name]) }
+        counts = calls.map { |call| runs_per_pass(@found.fetch(call), [*seen, name]) }
         counts.empty? || counts.any?(&:nil?) ? nil : counts.sum
       end
 
@@ -326,27 +329,28 @@ module VBlank
       # A local of the pass, or a test's answer, that is a name for one Array, whatever path set it. Given another, or nil,
       # it is a place that holds several from the next build on (ArrayPools).
       class HeldArray < Variable
-        def initialize(builder, array, site, place)
+        def initialize(builder, array, site)
           super(builder, nil, :array, site: site)
           @array = array
-          @place = place
+          @several = nil
         end
 
-        def read = @array
+        def read = @several ? @several.read : @array
 
-        def become_or_nil!(_place)
-          @builder.note_or_nil(@site)
-          note_several
+        def or_nil? = @several ? @several.or_nil? : false
+
+        def become_or_nil!(place)
+          hold_several(place)
+          @several.become_or_nil!(place)
         end
 
         def write(value, place)
-          return self if value.equal?(@array)
+          return self if @several.nil? && value.equal?(@array)
 
           held = value.is_a?(OrNil) ? value.array : value
           refuse_other_kind!(value, place) unless value.nil? || @builder.made_arrays.array?(held)
-          become_or_nil!(place) if value.nil? || value.is_a?(OrNil)
-          @builder.array_pools.note_given(@site, value, place)
-          note_several
+          hold_several(place)
+          @several.write(value, place)
           self
         end
 
@@ -355,15 +359,9 @@ module VBlank
 
         private
 
-        # What is left of this build is no game's.
-        def note_several
-          return if @several
-
-          @several = true
-          pools = @builder.array_pools
-          pools.note_given(@site, @array, @place)
-          pools.note_undecided(@site)
-          @array = pools.stand_in(ArrayPools.kind_of(@builder, @array), @site)
+        # What is left of this build is no game's: the place is read as one that holds any.
+        def hold_several(place)
+          @several ||= ArrayReference.new(@builder, :array, @site, nil, counted: false).tap { |several| several.write(@array, place) }
         end
       end
     end

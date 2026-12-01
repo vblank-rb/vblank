@@ -566,7 +566,7 @@ module VBlank
 
       # The tables that the finished program reads are set aside before the game starts (ArrayTables).
       def emit_boot_inits
-        ArrayGrowth.new(self, @program).settle(@made_arrays.all_rooms, @array_pools.all_pools)
+        ArrayGrowth.new(self, @program).note_growth(@made_arrays.all_rooms, @array_pools.all_pools)
         dropped = @made_arrays.remove_taken_back!
         @boot_inits.reject! { |statement| dropped.any? { |each| each.equal?(statement) } } if dropped.any?
         read = [@program, *@boot_inits].flat_map { |statement| statement.walk.select { |node| node.kind == :table_get }.map(&:name) }.to_set

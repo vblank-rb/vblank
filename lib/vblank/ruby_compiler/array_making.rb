@@ -86,6 +86,8 @@ module VBlank
         case [name, *arguments]
         in [:size | :length] then items.size
         in [:empty?] then items.empty?
+        in [:nil? | :!] | [:== | :eql? | :===, nil] then false
+        in [:!=, nil] then true
         in [:[] | :at, Integer => at] then settled(items[at], node)
         in [:first] then settled(items.first, node)
         in [:last] then settled(items.last, node)

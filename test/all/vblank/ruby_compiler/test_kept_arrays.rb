@@ -235,6 +235,24 @@ class TestKeptArrays < Minitest::Test
     end
   end
 
+  # A `while` is no scope of its own, so a local made in it holds its Array in the rounds after.
+  def test_one_made_on_one_round_of_a_while_and_added_to_on_each
+    agrees("y ||= [1, 2]", reads: %i[a b], passes: 5, on: COMPILER) do
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        i = 0
+        while i < 4
+          i += 1
+          y ||= Array.new(2, a)
+          y << i if y.size < 6
+          b = ((b * 3) + y.sum) % 10_007
+        end
+      end
+    end
+  end
+
   def test_fractions_and_nil_items
     agrees("fs = [0.5, f]", reads: %i[a b], passes: 20, on: COMPILER) do
       fs = [0.25, 0.5]

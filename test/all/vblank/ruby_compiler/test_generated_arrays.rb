@@ -54,7 +54,7 @@ class TestGeneratedArrays < Minitest::Test
 
   PROGRAMS_DRAWN = 12
   PASSES = 4
-  READS = %i[a b c xs q sx sq sk sf sr sm st].freeze
+  READS = %i[a b c sx sq sk sf sr sm st].freeze
 
   def test_generated_array_programs_answer_as_ruby_does
     seed = Integer(ENV.fetch("GENERATED_SEED", Random.new_seed % 1_000_000))
@@ -197,6 +197,7 @@ class TestGeneratedArrays < Minitest::Test
       line("fs[2] += 0.0")
       line("fs[0] = 0.5 if fs[0] > 4.0 || fs[0] < -4.0")
       line("sx = xs.sum + (xs[0] * 3) + (xs[-1] * 5) + (xs.max * 7) + (xs.min * 11)")
+      line("xs.each_with_index { |x, at| sx = ((sx * 7) + (x * (at + 1))) % 1_000_003 }")
       line("sq = q.size * 1000")
       line("q.each_with_index { |x, at| sq += x * (at + 1) }")
       line("sk = keeper.items.size + keeper.total + (fixed_keeper.total * 3)")
@@ -315,7 +316,9 @@ class TestGeneratedArrays < Minitest::Test
                  "#{name} = rows[#{rand(0..1)}][#{place(3, loops)}] + rows[1].last",
                  "#{name} = case #{at} when xs[0], xs[#{place(@fixed, loops)}] then 5 else 6 end",
                  "#{condition(loops)} and xs[#{place(@fixed, loops)}] = #{small}", "#{condition(loops)} && q.shift",
-                 "#{name} = q[-1] + q[q.size - 1] - q.first unless q.empty?"]))
+                 "#{name} = q[-1] + q[q.size - 1] - q.first unless q.empty?",
+                 "z = [xs[0], #{at}]; z << q.size; z[0] += 1; #{name} = z.sum", "z = []; q.each { |x| z << x if x > #{small} }; #{name} = z.size + (z.max || 2)", "z = Array.new(3) { |i| xs[i % #{@fixed}] }; z[#{place(3, loops)}] = #{small}; #{name} = z.sum",
+                 "z = #{condition(loops)} ? xs : [#{small}, 1]; z[0] = #{small}; #{name} = z.sum", "z = [0] * (#{at} & 3); z << 1; #{name} = z.size", "z = (#{condition(loops)} ? q : keeper.items); #{name} = z.size + (z[0] || 7)"]))
       line("#{name} = #{name}.clamp(-1000, 1000)")
     end
 
