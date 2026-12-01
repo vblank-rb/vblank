@@ -152,6 +152,7 @@ rake test:lowering:gbc                                          # the Game Boy C
 rake test:lowering:ps1                                          # the PlayStation lowering's run alone (takes TEST= too)
 CONSOLE=gbc rake test:all                                       # only the runs that play games as one console (any task, TEST= too)
 rake test:playthroughs                                          # one module's tests: every file in test/lowering/gba/vblank/playthroughs/
+rake test:compiler                                              # the plain Ruby compiler's tests, on the interpreter
 VBLANK_SUITE_LOCK=checkout rake test                            # in a worktree: go ahead beside another checkout's run
 FAIL_FAST=1 rake test:all                                       # stop at the first failing test; no later run starts
 RESUME=1 rake test:all                                          # after a FAIL_FAST stop: the failed test alone, then what was left
