@@ -92,6 +92,9 @@ module VBlank
       # May an item be nil?
       def or_nil? = @builder.or_nil?(@site)
 
+      # A number's nil is kept beside it.
+      def nil_in_item? = false
+
       # Does the Array hold nothing on every pass, as far as this build has seen?
       def empty_for_good? = @kind.nil?
 

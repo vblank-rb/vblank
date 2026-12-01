@@ -54,6 +54,9 @@ module VBlank
         # What the loop gives where no `break` leaves it (Otherwise), where something uses what it gives.
         attr_accessor :otherwise
 
+        # Is the loop a counted walk, which gives what it walked where it ends on its own?
+        attr_accessor :walks
+
         # Is the loop's test being walked, where a jump is not built?
         attr_accessor :in_test
 
@@ -62,7 +65,7 @@ module VBlank
         def initialize(refusal: nil)
           @refusal = refusal
           @given = @variable = @set_at_jump = nil
-          @broke = @plain = @in_test = false
+          @broke = @plain = @in_test = @walks = false
         end
       end
 
@@ -125,13 +128,20 @@ module VBlank
         unless Kinds.of(otherwise.receiver)
           refuse_not_built!(node, "`break` out of a walk of #{Kinds::Variable.class_words(otherwise.receiver)}, whose value is kept,")
         end
+        keep_left(node, answer, nil)
+      end
+
+      # The walk that gives +answer+ gives +given+, where the `break` at +node+ leaves it.
+      def keep_left(node, answer, given)
+        otherwise = answer.otherwise
         answer.variable ||= @builder.record_at(otherwise.mark) { Kinds::Variable.made(@builder, :answer, otherwise.receiver, place(node)) }
-        answer.variable.write(nil, place(node))
+        answer.variable.write(given, place(node))
       end
 
       # The Answer of a walk of +receiver+ at +node+ the game runs, about to be recorded.
       def walk_answer(node, receiver)
         Answer.new(refusal: NO_LOOP_VALUE).tap do |answer|
+          answer.walks = true
           answer.otherwise = Otherwise.new(receiver: receiver, mark: @builder.statement_mark) unless unused?(node)
         end
       end
@@ -147,11 +157,26 @@ module VBlank
           answer.given = given
           throw frame, :break
         end
+        break_out_of_walk(node, frame, given) if answer.walks
         refuse_not_built!(node, answer.refusal) if answer.refusal
         if answer.variable
           answer.variable.write(given, place(node))
         else
           answer.variable = Kinds::Variable.made(@builder, :answer, given, place(node))
+        end
+        leave_round!(node, frame, :break)
+      end
+
+      # `break` with +given+ out of +frame+, a walk the game runs: what the walk gives, where something uses it
+      # and it is of the kind the walk gives where it ends on its own.
+      def break_out_of_walk(node, frame, given)
+        answer = frame.answer
+        if answer.otherwise.nil?
+          unused_until_asked(given.is_a?(Kinds::State) ? given.handle : given)
+        else
+          kind = Kinds.of(answer.otherwise.receiver)
+          refuse_not_built!(node, answer.refusal) unless kind && kind == Kinds.of(given)
+          keep_left(node, answer, given)
         end
         leave_round!(node, frame, :break)
       end

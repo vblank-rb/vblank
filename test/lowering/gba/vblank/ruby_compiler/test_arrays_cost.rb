@@ -335,11 +335,8 @@ class TestArraysCost < Minitest::Test
     end
   end
 
-  # What a walk keeps each item in, a store and a load a round past a list read where it is used: a
-  # gap to mend where the block reads the item before the Array can change.
-  WALKED_ITEM_INSTRUCTIONS = 2
-
-  def test_a_walk_costs_its_item_s_copy
+  # A walk's item is read where the block uses it, where that is once and nothing changes it before.
+  def test_a_walk_costs_what_a_list_read_by_hand_does
     array = profiled do
       xs = Array.new(200, 1)
       m = 0
@@ -357,7 +354,145 @@ class TestArraysCost < Minitest::Test
       end
     end
 
-    assert_in_delta WALKED_ITEM_INSTRUCTIONS, (array - by_hand) / 200.0, 0.2
+    assert_in_delta 0, (array - by_hand) / 200.0, 0.2
+  end
+
+  # --- an Array the game never changes, against a table by hand ---
+
+  # By hand a game reads a table the build made, which holds a place past the end inside it. Ruby's
+  # Array needs no such hold where the place is proven.
+  def test_an_item_of_a_table_at_a_known_place_costs_nothing
+    array = emitted_size do
+      xs = [3, 1, 4, 1]
+      k = 0
+      game_loop do
+        k += 1
+        k = xs[2]
+      end
+    end
+    number = emitted_size do
+      k = 0
+      game_loop do
+        k += 1
+        k = 4
+      end
+    end
+
+    assert_equal number, array
+  end
+
+  def test_an_item_of_a_table_at_a_masked_place_costs_what_a_table_s_does
+    array = emitted_size do
+      xs = [3, -1, 4, 1]
+      ys = [100, 200, 300]
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        m = xs[k & 3]
+        m += ys[k % 3]
+        2.times { |at| m += ys[(k & 1) + at] }
+      end
+    end
+    by_hand = emitted_size do
+      xs = table :xs, [3, -1, 4, 1], width: :byte
+      ys = table :ys, [100, 200, 300], width: :half
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        m = xs[k & 3]
+        m += ys[k % 3]
+        2.times { |at| m += ys[(k & 1) + at] }
+      end
+    end
+
+    assert_operator array, :<=, by_hand
+  end
+
+  # Past a table by hand, whose own hold of a place (a mask, or a compare and a move for each end) the check
+  # takes the place of: the store, its load, the compare and its branch, and after the two paths meet the
+  # place of the variables and the load again. A console's own game that trusts its places spends none.
+  TABLE_CHECK_INSTRUCTIONS = { 8 => 5, 7 => 2 }.freeze
+
+  def test_an_item_of_a_table_at_a_place_worked_out_costs_its_check
+    { 8 => [[1, 2, 3, 4, 5, 6, 7, 8]], 7 => [[1, 2, 3, 4, 5, 6, 7]] }.each do |size, (values)|
+      array = profiled do
+        xs = values
+        k = 0
+        m = 0
+        game_loop do
+          repeat(200) do |at|
+            k = at & 1
+            m += xs[k]
+          end
+        end
+      end
+      by_hand = profiled do
+        xs = table :xs, values, width: :byte
+        k = 0
+        m = 0
+        game_loop do
+          repeat(200) do |at|
+            k = at & 1
+            m += xs[k]
+          end
+        end
+      end
+
+      assert_in_delta TABLE_CHECK_INSTRUCTIONS.fetch(size), (array - by_hand) / 200.0, 0.2, "#{size} items"
+    end
+  end
+
+  # A walk of a hundred items reads each where the block uses it, and holds no place.
+  def test_a_walk_of_a_hundred_items_costs_no_more_than_a_loop_over_a_table
+    values = Array.new(100) { |at| at % 7 }
+    array = profiled do
+      xs = values
+      m = 0
+      game_loop { xs.each { |item| m += item } }
+    end
+    by_place = profiled do
+      xs = values
+      m = 0
+      game_loop { 100.times { |at| m += xs[at] } }
+    end
+    by_hand = profiled do
+      xs = table :xs, values, width: :byte
+      m = 0
+      game_loop { repeat(100) { |at| m += xs[at] } }
+    end
+
+    assert_operator array, :<=, by_hand
+    assert_operator by_place, :<=, by_hand
+  end
+
+  # A flag, and a Symbol, at a place that is proven, against a table of numbers tested by hand.
+  def test_a_flag_and_a_symbol_of_a_table_cost_what_numbers_do
+    array = emitted_size do
+      flags = [true, false, true, true]
+      kinds = %i[fire ice rock ice]
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        m += 1 if flags[k & 3]
+        m += 2 if kinds[k & 3] == :ice
+      end
+    end
+    by_hand = emitted_size do
+      flags = table :flags, [1, 0, 1, 1], width: :byte
+      kinds = table :kinds, [0, 1, 2, 1], width: :byte
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        m += 1 if flags[k & 3] != 0 # rubocop:disable Style/NumericPredicate -- the game's test
+        m += 2 if kinds[k & 3] == 1
+      end
+    end
+
+    assert_operator array, :<=, by_hand
   end
 
   # A `shift` whose answer nothing uses is nothing on an empty Array, which is tested: three

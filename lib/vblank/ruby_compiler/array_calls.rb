@@ -81,7 +81,9 @@ module VBlank
 
         refuse_array_call!(node, name) unless keywords.empty?
         case [name, *arguments]
-        in [:[], given] then read_array_item(node, receiver, given, :[])
+        in [:[] | :at | :slice | :dig, given] then read_array_item(node, receiver, given, name)
+        in [:fetch, given] then fetch_array_item(node, receiver, given)
+        in [:fetch, given, otherwise] then fetch_array_item_or(node, receiver, given, otherwise)
         in [:size | :length] then receiver.size
         in [:empty?] then array_empty(receiver)
         in [:first] then read_array_item(node, receiver, 0, :first)
@@ -111,10 +113,13 @@ module VBlank
         return NOT_ANSWERED unless keywords.empty?
 
         case [name, *arguments]
-        in [:[], Integer => at] then array[at]
-        in [:[], DSL::Value] if array.empty? then nil
-        in [:[], DSL::Value => at] then read_array_item(node, array_to_read(node, array), at, :[])
-        in [:include? | :member?, DSL::Value => value] then array_includes(node, array_to_read(node, array), name, value)
+        in [:[] | :at | :slice | :dig, Integer => at] then array[at]
+        in [:[] | :at | :slice | :dig, DSL::Value => at] then read_known_array(node, array, at, name)
+        in [:fetch, Integer => at] then array.fetch(at) { @builder.stop_here!(no_index_message(node, array.size, "index #{at}")) }
+        in [:fetch, Integer => at, otherwise] then fetch_known_place(array, at, otherwise)
+        in [:fetch, DSL::Value => at, *otherwise] if otherwise.size < 2 then fetch_known_array(node, array, at, *otherwise)
+        in [:values_at, *places] if places.all?(Integer) then array.values_at(*places)
+        in [:include? | :member?, DSL::Value | DSL::Condition | Kinds::State => value] then known_array_includes(node, array, name, value)
         in [:frozen?] then known_frozen(node, array)
         in [each_name] if KNOWN.include?(each_name) then Calls.apply(array, name, [], {})
         else NOT_ANSWERED
@@ -127,18 +132,144 @@ module VBlank
         array.frozen?
       end
 
-      # The room of +array+, one no line met so far changes, for a read at a place the game works out. A
-      # line met later may change it, so where none does it is refused when the build ends
-      # (PerFrameVerbs#refuse_unchanged_array_reads!).
+      # What +array+, an Array that no line met so far changes and that holds more than nil, is read by at a place
+      # the game works out: its table, or its room where a line is found to change it.
       def array_to_read(node, array)
-        kinds = array.compact.map { |item| ArrayRoom.kind_of_item(item) }.uniq
-        refuse_not_built!(node, "A read at a place the game works out, of an Array that is not all whole numbers or all fractions,") unless (kinds.one? && kinds.first) || (kinds.empty? && array.include?(nil))
+        changing_array_room(array, node) || @builder.array_tables.of(array, kind_in_table(node, array), written_array(node), place(node))
+      end
 
-        @places.array_room_at(array, place(node))
+      # How a message names the Array that the call at +node+ asks: as the line wrote it.
+      def written_array(node) = (node.respond_to?(:receiver) && node.receiver ? node.receiver : node).slice.lines.first.strip
+
+      # The kind of +array+'s items, nil aside, where a table holds them.
+      def kind_in_table(node, array)
+        items = array.compact
+        other = items.find { |item| !ArrayTable::KINDS.key?(Kinds.of(item)) || played?(item) }
+        refuse_table!(node, Kinds::Variable.class_words(other)) if other || items.empty?
+
+        kinds = items.map { |item| Kinds.of(item) }.uniq
+        refuse_table!(node, kinds.map { |kind| ArrayTable::KINDS.fetch(kind) }.join(" and ")) if kinds.size > 1
+        kinds.first
+      end
+
+      def refuse_table!(node, held) = refuse_not_built!(node, "An Array that holds #{held}, read at a place the game works out,")
+
+      # The item of +array+, an Array the game only reads, at +at+, a place it works out, asked by +name+.
+      def read_known_array(node, array, at, name)
+        return nil_wherever(node, at) if array.all?(nil)
+
+        read_array_item(node, array_to_read(node, array), at, name)
+      end
+
+      # nil, which is the item wherever +at+, a place the game works out, is.
+      def nil_wherever(node, at)
+        refuse_place_kind!(node, at)
+        unused_until_asked(at)
+        nil
+      end
+
+      def fetch_known_array(node, array, at, *otherwise)
+        if array.empty?
+          nil_wherever(node, at)
+          return otherwise.empty? ? @builder.stop_here!(no_index_message(node, 0, "index")) : otherwise.first
+        end
+        refuse_table!(node, "nothing but nil") if array.all?(nil)
+
+        table = array_to_read(node, array)
+        otherwise.empty? ? fetch_array_item(node, table, at) : fetch_array_item_or(node, table, at, otherwise.first)
+      end
+
+      # +otherwise+ is worked out whether or not it is the answer.
+      def fetch_known_place(array, at, otherwise)
+        return otherwise unless at.between?(-array.size, array.size - 1)
+
+        unused_until_asked(otherwise.is_a?(Kinds::State) ? otherwise.handle : otherwise)
+        array.fetch(at)
       end
 
       # The item of +array+, a known Array, on round +at+ of a walk of it.
-      def walked_item(node, array, at) = played?(at) ? array_to_read(node, array).read(at) : array.fetch(at)
+      def walked_item(node, array, at)
+        return array.fetch(at) unless played?(at)
+
+        array.all?(nil) ? nil : array_to_read(node, array).read(at)
+      end
+
+      # Is +value+, which the game works out, an item of +array+, an Array it only reads? Its items are known, so the
+      # answer is a test of the few numbers they are, or of a run of them, or a search of the table.
+      def known_array_includes(node, array, name, value)
+        other = array.find { |item| Kinds.of(item).nil? && !item.nil? && !item.is_a?(String) }
+        refuse_not_built!(node, "`#{name}` given #{Kinds::Variable.class_words(value)}, on an Array that holds #{Kinds::Variable.class_words(other)},") if other
+
+        note_compared_item(value)
+        wanted = items_equal_to_some(array, value)
+        if wanted.empty?
+          unused_until_asked(value.is_a?(Kinds::State) ? value.handle : value)
+          return false
+        end
+        return flag_among(wanted, value) if Kinds.of(value) == :flag
+
+        one_of_items(node, wanted, taken(value))
+      end
+
+      # The same of +value+ where it may be nil.
+      def known_array_includes_or_nil(node, array, name, value)
+        of_nil = array.any?(&:nil?) ? nil_test(value) : false
+        either_test(of_nil, where_present(node, value, false) { truth(known_array_includes(node, array, name, taken_held(value))) })
+      end
+
+      def note_compared_item(value) = value.is_a?(DSL::Value) && @builder.nil_answers.note_compared(value)
+
+      # The different items of +array+ that a value of +value+'s kind can equal, each as one of its kind.
+      def items_equal_to_some(array, value)
+        items =
+          case Kinds.of(value)
+          when :number then array.grep(Numeric).select { |item| item.finite? && item == item.floor }.map(&:to_i).select { |item| item.between?(IR::Int32::MIN, IR::Int32::MAX) }
+          when :fraction then array.grep(Numeric).map(&:to_f)
+          when :state then array.grep(Symbol)
+          else array.select { |item| [true, false].include?(item) }
+          end
+        items.uniq
+      end
+
+      def flag_among(wanted, flag)
+        test = truth(flag)
+        return opposite(test) if wanted == [false]
+        return test if wanted == [true]
+
+        unused_until_asked(test)
+        true
+      end
+
+      # The most different items a test of each is written for, one after another.
+      MOST_ITEMS_TESTED = 4
+
+      # A test of whether +value+ (Order::Taken) is one of +wanted+, known items of its kind.
+      def one_of_items(node, wanted, value)
+        run = wanted.all?(Integer) && wanted.size > 2 && wanted.max - wanted.min == wanted.size - 1
+        if run
+          number = stepped_place(settled(value, node))
+          return (number >= wanted.min) & (number <= wanted.max)
+        end
+        return found_in_table(node, wanted, value) if wanted.size > MOST_ITEMS_TESTED
+
+        now = settled(value, node)
+        now = stepped_place(now) if wanted.size > 1
+        wanted.map { |item| now.is_a?(Kinds::State) ? same_state(node, now, item) : now == item }.reduce { |one, other| one | other }
+      end
+
+      def found_in_table(node, wanted, value)
+        table = @builder.array_tables.of(wanted, Kinds.of(wanted.first), written_array(node), place(node))
+        now = settled(value, node)
+        number = stepped_place(now.is_a?(Kinds::State) ? now.handle : now)
+        found = @builder.hidden_variable(:copy)
+        found.store!(0)
+        @builder.repeat(wanted.size, stop_when: found == 1) do |at|
+          (table.read_number(at) == number).open_branch
+          found.store!(1)
+          @builder.close_branch
+        end
+        found == 1
+      end
 
       # --- reading ---
 
@@ -153,7 +284,7 @@ module VBlank
         return nil if room.empty_for_good?
 
         site = nil_answer_site(node, name)
-        return read_or_nil(node, room, given) if (@builder.nil_answer_site?(site) || room.or_nil?) && !sure_place?(room, given)
+        return read_or_nil(node, room, given) if (@builder.nil_answer_site?(site) || room.or_nil? || room.nil_in_item?) && !sure_place?(room, given)
 
         at = array_place(node, room, given) { no_item_message(node, room, name) } or return nil
         at = stepped_place(at) if room.or_nil?
@@ -184,26 +315,59 @@ module VBlank
         below && below <= room.known_size
       end
 
+      # `fetch` at +node+, of +room+'s Array at +given+: the item, or Ruby's IndexError, which stops the game.
+      def fetch_array_item(node, room, given)
+        index = given.is_a?(Integer) ? "index #{given}" : "index"
+        at = room.empty_for_good? ? nil : array_place(node, room, given) { no_index_message(node, room.known_size, index) }
+        at ? room.read(at) : @builder.stop_here!(no_index_message(node, room.known_size, index))
+      end
+
+      # +size+ is how many items the Array holds, or nil where the game changes that.
+      def no_index_message(node, size, index)
+        "#{place(node)}: #{index} outside of array bounds#{": -#{size}...#{size}" if size} (IndexError)"
+      end
+
+      # `fetch` at +node+, of +room+'s Array at +given+: the item, or +otherwise+ where there is none.
+      def fetch_array_item_or(node, room, given, otherwise)
+        return otherwise if room.empty_for_good?
+        return read_array_item(node, room, given, :[]) if sure_place?(room, given) && has_item?(room, given)
+        return otherwise if sure_place?(room, given)
+        return read_or_nil(node, room, given) if otherwise.nil?
+
+        unless (or_nil?(otherwise) ? otherwise.kind : Kinds.of(otherwise)) == room.kind
+          refuse_not_built!(node, "`fetch` given #{Kinds::Variable.class_words(otherwise)}, on an Array of #{ArrayTable::KINDS.fetch(room.kind)},")
+        end
+
+        fetched = Kinds::Variable.made(@builder, :fetched, otherwise, place(node))
+        inside, at = place_in_array(node, room, given)
+        inside.open_branch
+        fetched.write(room.read(at), place(node))
+        @builder.close_branch
+        fetched.read
+      end
+
+      # Is there an item at +given+, where the build knows (#sure_place?)?
+      def has_item?(room, given) = !given.is_a?(Integer) || given.between?(-room.known_size, room.known_size - 1)
+
       # The item of +room+'s Array at +given+, or nil where there is none.
       def read_or_nil(node, room, given)
-        refuse_place_kind!(node, given)
-        return item_at_known_place(node, room, given) if given.is_a?(Integer)
-        at = @builder.hidden_variable(:copy)
-        at.store!(given)
-        below = @builder.place_below(given)
-        unless below
-          (at < 0).open_branch # rubocop:disable Style/NumericPredicate -- the game's test
-          at.increase!(room.size)
-          @builder.close_branch
-        end
-        inside = below ? at < room.size : (at >= 0) & (at < room.size) # rubocop:disable Style/NumericPredicate -- the game's test
+        inside, at = place_in_array(node, room, given)
         item_where(node, room, inside) { |value, absent| store_item(room, at, value, absent) }
       end
 
-      # The item at +given+, a known place in an Array whose size the game changes.
-      def item_at_known_place(node, room, given)
-        inside = room.size >= (given.negative? ? -given : given + 1)
-        item_where(node, room, inside) { |value, absent| store_item(room, given.negative? ? room.size + given : given, value, absent) }
+      # A test of whether +room+'s Array has an item at +given+, and the item's place from the front.
+      def place_in_array(node, room, given)
+        refuse_place_kind!(node, given)
+        return [room.size >= (given.negative? ? -given : given + 1), given.negative? ? room.size + given : given] if given.is_a?(Integer)
+
+        at = @builder.hidden_variable(:copy)
+        at.store!(given)
+        return [at < room.size, at] if @builder.place_below(given)
+
+        (at < 0).open_branch # rubocop:disable Style/NumericPredicate -- the game's test
+        at.increase!(room.size)
+        @builder.close_branch
+        [(at >= 0) & (at < room.size), at] # rubocop:disable Style/NumericPredicate -- the game's test
       end
 
       # The item of +room+'s Array at +at+ put in +value+, and whether it is nil in +absent+.
@@ -218,8 +382,12 @@ module VBlank
       def item_where(node, room, test)
         value = @builder.hidden_variable(:taken, like: room.kind == :fraction ? 0.0 : nil)
         other = room.kind == :number && !room.or_nil? ? @held_against&.fetch(node, nil) : nil
-        absent = other ? nil : @builder.hidden_variable(:copy)
-        other ? value.store!(other.zero? ? 1 : 0) : absent.store!(1)
+        absent = other || room.nil_in_item? ? nil : @builder.hidden_variable(:copy)
+        if absent then absent.store!(1)
+        elsif other then value.store!(other.zero? ? 1 : 0)
+        else value.store!(room.nil_number)
+        end
+        room.names.each { |name| @builder.state_names.note(value.name, name) } if room.kind == :state
         test.open_branch
         yield value, absent
         @builder.close_branch

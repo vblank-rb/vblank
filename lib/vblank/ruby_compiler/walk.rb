@@ -312,8 +312,13 @@ module VBlank
         return given unless played?(given)
         return Kinds::Variable.new(@builder, given, Kinds.of(given)) if given.is_a?(DSL::Value) && given.handle? && !changed
 
-        Kinds::Variable.made(@builder, choice_of(given) ? :local_object : :local, given, place(node))
+        Kinds::Variable.made(@builder, choice_of(given) ? :local_object : :local, given, place(node)).tap do |made|
+          @builder.note_item_copy(made.handle.name) if made.is_a?(Kinds::Variable) && given.is_a?(DSL::Value) && ITEM_READS.include?(given.node.kind)
+        end
       end
+
+      # What a read of an Array's item is, alone.
+      ITEM_READS = %i[table_get list_get].freeze
 
       # The scope +depth+ scopes out from the innermost, where it is one of the pass's.
       def pass_scope(depth) = @scopes[-1 - depth]

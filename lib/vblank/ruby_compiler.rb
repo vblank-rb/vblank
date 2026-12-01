@@ -12,6 +12,7 @@ require_relative "ruby_compiler/nil_answers"      # The reads of an Array whose 
 require_relative "ruby_compiler/state_names"      # The Symbols each variable of a Symbol may hold
 require_relative "ruby_compiler/array_settings"   # What `Array.new` takes in setup for an Array the game keeps
 require_relative "ruby_compiler/array_room"       # What an Array per-frame code changes is on the console
+require_relative "ruby_compiler/array_table"      # What an Array per-frame code never changes is on the console
 require_relative "ruby_compiler/places"           # The places per-frame code writes
 require_relative "ruby_compiler/arithmetic"       # Ruby's division, and what a played number answers
 # Must load before calls: its verbs are among the builder's.
@@ -149,7 +150,7 @@ module VBlank
 
         builder.compiled_places.refuse_unplaceable!
         builder.choices.refuse_writes_left_out!
-        return builder.refuse_unchanged_array_reads!
+        return builder.refuse_changed_tables!
       end
 
       block.rebuilt_with(known: block.known | written)
