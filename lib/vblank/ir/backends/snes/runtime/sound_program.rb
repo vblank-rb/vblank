@@ -2369,21 +2369,27 @@ module VBlank
                 mov abs_x("lane_releveled"), :a
                 bne "lanes_unheld_one"
                 ret
+
+                # The held order with room for every voice and lane. Must stay one table with the byte before it:
+                # a claim reads held_order_before at X as held_order at X less one (#emit_claims).
+                label "held_order_before"
+                data_bytes([0])
+                label "held_order"
+                data_bytes([0] * (DSPWrites::CHANNEL_VOICES.size + lanes.most))
               end
             end
 
             # #emit_lane_tables's of the song's lanes at the music volume (#emit_lane_levels): what each lane's
-            # notes are written at, holds and has done, a byte a lane; the held order (### The music volume),
-            # with room for every voice and lane; and the loudness tables, a row a loudness, each a byte a level
-            # from nought to full: the volume register's level (as Music#recording_volume works it out) and the
-            # loudness at that level, low byte and high (IR::Tunes.scaled_volume).
+            # notes are written at, holds and has done, a byte a lane; and the loudness tables, a row a loudness,
+            # each a byte a level from nought to full: the volume register's level (as Music#recording_volume
+            # works it out) and the loudness at that level, low byte and high (IR::Tunes.scaled_volume).
             def lane_level_tables(lanes)
               levels = 0..IR::Tunes::FULL_LEVEL
               scaled = lanes.loudnesses.map { |loudness| levels.map { |level| IR::Tunes.scaled_volume(loudness, level) } }
               lane_bytes = [0] * lanes.most
               columns = %w[lane_loud lane_heard lane_in_held_order lane_releveled].to_h { |table| [table, lane_bytes.dup] }
               columns["lane_first"] = [0] * lanes.count if lanes.shaped?
-              columns.merge("lanes_level_moved" => [0], "held_order_before" => [0], "held_order" => [0] * (DSPWrites::CHANNEL_VOICES.size + lanes.most),
+              columns.merge("lanes_level_moved" => [0],
                             "lane_volumes" => scaled.flatten.map { |value| (value * DSPWrites::VOICE_VOLUME_LOUDEST / IR::Tunes::MIX_FULL.to_f).round },
                             "lane_loudness_low" => scaled.flatten.map { |value| value & 0xFF }, "lane_loudness_high" => scaled.flatten.map { |value| value >> 8 })
             end
@@ -5624,7 +5630,8 @@ module VBlank
             # and a song's event on a square or the wave voice puts it back in, last. X is kept.
             #
             # With +lane_levels+ the held order is a table of its own ("held_order"), with room for the song's lanes
-            # too (relevel_lanes), which no claim takes out.
+            # too (relevel_lanes), which no claim takes out, and held_order_before is the byte before it, as
+            # emit_lane_levels lays them out.
             def emit_claims(spc, levels, alone: false, lane_levels: false)
               held = ->(before = false) { lane_levels ? spc.abs_x(before ? "held_order_before" : "held_order") : spc.direct_x(before ? HELD_ORDER - 1 : HELD_ORDER) }
               spc.instance_eval do
