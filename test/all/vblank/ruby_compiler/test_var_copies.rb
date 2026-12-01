@@ -11,6 +11,13 @@ class VarCopyPart
   def set(number) = number.store!(9)
 end
 
+# What keeps a part where no local of setup reaches it.
+module VarCopyHolder
+  class << self
+    attr_accessor :part
+  end
+end
+
 VarCopyStruct = Struct.new(:n)
 
 # A changing word (`store!`) asked of a place that takes the number of a `var` line's variable, which to Ruby is another
@@ -88,6 +95,7 @@ class TestVarCopies < Minitest::Test
     "a once" => proc { h = var(:hp, 5); g = h; m = 0; game_loop { h += 1; m = once { g } } },
     "a lambda" => proc { h = var(:hp, 5); g = h; m = 0; f = -> { g }; game_loop { h += 1; m = f.call } },
     "a Struct" => proc { h = var(:hp, 5); s = VarCopyStruct.new(h); m = 0; game_loop { h += 1; m = s.n } },
+    "a sprite's number" => proc { screen :tiled; image(:dot, "#" => :red) { (["########"] * 8).join("\n") }; s = sprite(:dot, at: [8, 8]); a = s.x; b = s.x; game_loop { a += 1; b += 2 } },
     "a name nothing uses" => proc { h = var(:hp, 5); given = h; game_loop { h += 1 } }
   }.freeze
 
@@ -95,6 +103,12 @@ class TestVarCopies < Minitest::Test
     define_method(:"test_one_number_by_two_names_#{name.tr(' ', '_')}_is_refused") do
       refused(name, /, given a new number where `.*` holds the same `var` line's number/, on: :compiled, &game)
     end
+  end
+
+  # The message names the other place by the way setup reaches it.
+  def test_the_message_names_the_other_place
+    refused("an item", /where `s\[0\]` holds the same/, on: :compiled) { h = var(:hp, 5); s = [h]; game_loop { h += 1 } }
+    refused("a field", /where `part\.@x` holds the same/, on: :compiled) { h = var(:hp, 5); part = VarCopyPart.new; part.x = h; game_loop { h += 1 } }
   end
 
   # A number held twice and changed by a word alone, and one held once and captured by a block.
@@ -140,5 +154,39 @@ class TestVarCopies < Minitest::Test
     end
 
     assert_equal [5, 2444], %i[hp m].map { |name| player[name] }
+  end
+end
+
+# A number kept in a part that a module holds, which no local of setup reaches, so its use is what tells.
+class TestVarCopiesInAModule < Minitest::Test
+  include RubyAnswers
+
+  runs_on_the_main_ractor!
+
+  def test_a_field
+    refused("a field", /given a new number where `@x` holds/, on: :compiled) do
+      h = var(:hp, 5)
+      VarCopyHolder.part = VarCopyPart.new.tap { |part| part.x = h }
+      m = 0
+      game_loop { h += 1; m = VarCopyHolder.part.x }
+    end
+  end
+
+  def test_an_item
+    refused("an item", /given a new number where `an item of an Array` holds/, on: :compiled) do
+      h = var(:hp, 5)
+      VarCopyHolder.part = VarCopyPart.new.tap { |part| part.x = [h] }
+      m = 0
+      game_loop { h += 1; m = VarCopyHolder.part.x[0] }
+    end
+  end
+
+  def test_a_walked_item
+    refused("a walked item", /given a new number where `an item of an Array` holds/, on: :compiled) do
+      h = var(:hp, 5)
+      VarCopyHolder.part = VarCopyPart.new.tap { |part| part.x = [h] }
+      m = 0
+      game_loop { h += 1; VarCopyHolder.part.x.each { |each_number| m = each_number } }
+    end
   end
 end

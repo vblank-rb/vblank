@@ -54,8 +54,6 @@ module VBlank
       # Refuses a `var` line's number that is assigned through one name and kept under another.
       def refuse_two_names!(places)
         @assigned.each do |variable, (key, written, place)|
-          next unless variable?(variable)
-
           _, other = @names[variable].find { |each_key, _| each_key != key }
           other ||= places.other_place_holding(variable, key)
           next if other.nil?

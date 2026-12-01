@@ -308,7 +308,7 @@ module VBlank
       end
 
       # Can the walk give a method its `&block` parameter: is it of a method, and not of a lambda?
-      def takes_block?(parameter) = parameter.is_a?(Prism::BlockParameterNode) && @found.node.is_a?(Prism::DefNode) && !@own_block.equal?(OwnBlocks::NO_METHOD)
+      def takes_block?(parameter) = parameter.is_a?(Prism::BlockParameterNode) && @found.node.is_a?(Prism::DefNode)
 
       # What the parameter +name+ holds, given +given+: a known value as it is, and a played one
       # copied into a variable of the method's own. A parameter is a local of the method, never
@@ -328,8 +328,11 @@ module VBlank
       end
 
       def refuse_arity!(node, arguments)
-        refuse_not_built!(node, "`#{@found.node.is_a?(Prism::DefNode) ? @found.node.name : node.name}` given #{arguments.size} arguments, which it does not take,")
+        refuse_not_built!(node, "`#{@found.node.is_a?(Prism::DefNode) ? @found.node.name : call_word(node)}` given #{arguments.size} arguments, which it does not take,")
       end
+
+      # What the call at +node+ is written as.
+      def call_word(node) = node.is_a?(Prism::YieldNode) ? :yield : node.name
 
       # `return` at +node+: the method's answer. Under a played test the game leaves the method
       # there on the passes the test holds (Exits).

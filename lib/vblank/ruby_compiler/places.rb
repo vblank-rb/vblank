@@ -558,7 +558,6 @@ module VBlank
       # The game variable a read of the local +key+ reads, through +binding+ (a binding of the block
       # reading it), or nil where the local is not played, and reads as Ruby has it.
       def read(key, binding, place)
-        @builder.var_copies.note_used(binding.local_variable_get(key.name), key, key.name.to_s)
         return nil unless @known.include?(key) || @variables.key?(key)
 
         variable(key, binding, place)
@@ -618,10 +617,23 @@ module VBlank
         marks = DSL::PlainRuby::InstanceVariables
         @builder.note_unsaved_variable(handle.name) if marks.names_in_module(object.class, constant: marks::UNSAVED_NAMES_CONSTANT).include?(name)
         chosen = chosen_name(object, name) or return
-        owner = (@chosen_owners[chosen] ||= object.class)
-        marks.refuse_chosen_name_taken!(name, chosen) if owner != object.class || (handle.name != chosen && @chosen_made.add?(chosen))
+        chooser = object.class.ancestors.find { |each| marks.chosen_names_of(each)[name] == chosen && each.const_defined?(marks::CHOSEN_NAMES_CONSTANT, false) }
+        owner = (@chosen_owners[chosen] ||= chooser)
+        marks.refuse_chosen_name_taken!(name, chosen) if owner != chooser || (handle.name != chosen && @chosen_made.add?(chosen))
         @chosen_made << chosen
       end
+
+      public
+
+      # Refuses a name `game_variables` gives a field that a local of the game's has too: whichever the walk met first
+      # would have it.
+      def refuse_names_given_twice!
+        locals = @variables.keys.grep(Key).to_set(&:name)
+        taken = @chosen_owners.keys.find { |name| locals.include?(name) } or return
+        DSL::PlainRuby::InstanceVariables.refuse_chosen_name_taken!("a field of #{@chosen_owners.fetch(taken)}", taken)
+      end
+
+      private
 
       # +variable+, the place setup left holding +start+, noted where it keeps +start+ by value
       # (Kinds::MadeVariable): the place holds a copy of +start+'s fields from power-on, so a change
@@ -849,7 +861,9 @@ module VBlank
 
         reached = reach_uncached([*root_objects, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made.map { |object, path| [object, path] }])
         reached.each do |object, found|
-          each_part(object, found.held) { |step, part| return "#{step}" if holds.call(part) && !(object.is_a?(Proc) && step == key.name) }
+          each_part(object, found.held) do |step, part|
+            return written_place([*reached_path(reached, object), step]) if holds.call(part) && !(object.is_a?(Proc) && step == key.name)
+          end
         end
         nil
       end

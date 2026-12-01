@@ -26,7 +26,7 @@ module VBlank
 
       # The call of +block+ at +node+, in a walk of its own.
       def walk_proc(node, block, arguments, keywords)
-        refuse_not_built!(node, "Keywords given to `#{node.name}`") unless keywords.empty?
+        refuse_not_built!(node, "Keywords given to `#{call_word(node)}`") unless keywords.empty?
         # One made from a method or a Symbol has no code of its own.
         refuse_not_built!(node, "A Proc made from a method or a Symbol") if RubyVM::InstructionSequence.of(block).nil?
         refuse_not_built!(node, "A Proc of VBlank's own") if block.source_location.first.start_with?(DSL::PlainRuby::BlockChecks.library_folder)

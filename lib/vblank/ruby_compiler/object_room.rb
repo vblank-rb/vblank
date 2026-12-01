@@ -97,6 +97,10 @@ module VBlank
       # number (PerFrameVerbs#room_pass_number). +place+ is the line that needed it.
       def initialize(builder, kind, capacity, samples, pass, place)
         Refused.own_identity!(kind, place) if Kinds.own_identity?(kind)
+        named = DSL::PlainRuby::InstanceVariables.chosen_names_of(kind).keys.first
+        # Its objects' fields are items of lists, which have no names of their own.
+        raise Refused.not_built_yet(place, "A name that `game_variables` gives `#{named}` of #{Kinds::Variable.kind_words(kind)} made as the game plays") if named
+
         @builder = builder
         @kind = kind
         @made_at = place

@@ -31,12 +31,10 @@ module VBlank
       # Walks +written+, a block of the code this walk is of, run by a method's code (the walk +from+, at +node+), given
       # +arguments+, and gives its answer.
       def walk_own_block(written, from, arguments, node, wanted:)
-        raise Refused::TooDeep.not_built_yet(place(node), "A method that calls itself, or calls more than #{Methods::MOST_CALLS_DEEP} deep,") if from.calls_deep >= Methods::MOST_CALLS_DEEP
-
         walk = Walk.new(@builder, @found.with(node: written), @binding, @places, @settings,
-                        self_object: @self, calls_deep: from.calls_deep + 1, repeating: from.repeating_depth,
+                        self_object: @self, calls_deep: from.calls_deep, repeating: from.repeating_depth,
                         routine: @routine, outer_live: from.live_locals? || live_locals?)
-        walk.enter_own_block(@scopes, @scope_starts, @scope_depths, @own_block, @played_depth + from.played_depth)
+        walk.enter_own_block(@scopes, @scope_starts, @scope_depths, @own_block, @played_depth)
         @builder.in_call_at(node.location.start_offset) { walk.call_own_block(arguments, node, wanted: wanted) }
       end
 
@@ -57,7 +55,7 @@ module VBlank
 
       protected
 
-      attr_reader :calls_deep, :played_depth, :own_block
+      attr_reader :calls_deep, :own_block
 
       private
 
@@ -77,11 +75,11 @@ module VBlank
       # The method +name+ of +receiver+, an object setup made, that the game wrote, or nil.
       def own_method(receiver, name)
         # `Array.new` is the walk's own, however a game's file changes it.
-        return nil if receiver.equal?(Array) || receiver.equal?(@builder) || played?(receiver) || made?(receiver) || receiver.class.name.to_s.start_with?("VBlank::")
+        return nil if receiver.equal?(Array) || receiver.equal?(@builder) || played?(receiver) || receiver.class.name.to_s.start_with?("VBlank::")
         return nil if Methods::CORE.any? { |kind| receiver.is_a?(kind) } && !module_function?(receiver, name)
 
         method = method_of(receiver, name)
-        method if method && game_source?(method) && !attribute?(method) && !member?(receiver, method) &&
+        method if method && game_source?(method) && !attribute?(method) &&
                   !method.source_location.first.start_with?(Source::RUBY_LIBRARY)
       end
 
@@ -159,7 +157,7 @@ module VBlank
         return walk_proc(node, block, arguments, {}) if block.is_a?(Proc)
 
         refuse_not_built!(node, "A value of this kind given to a block") unless arguments.all? { |given| plain_given?(given) }
-        answer = block.walk.walk_own_block(block.node, self, arguments.map { |given| carried(given) }, node, wanted: !unused?(node))
+        answer = block.walk.walk_own_block(block.node, self, arguments, node, wanted: !unused?(node))
         refuse_not_built!(node, "A block given to a method that gives #{Kinds::Variable.class_words(answer)}") unless answer.nil? || plain_given?(answer)
         answer
       end
@@ -193,15 +191,13 @@ module VBlank
       def reads_of_block(node, found)
         case node
         when Prism::CallNode
-          found[node.receiver] = true if ASKED_OF_BLOCK.include?(node.name) && !assigned_result?(node)
+          found[node.receiver] = true if ASKED_OF_BLOCK.include?(node.name)
           found[node.block.expression] = true if node.block.is_a?(Prism::BlockArgumentNode) && node.block.expression
         when Prism::IfNode, Prism::UnlessNode then tested_reads(node.predicate, found)
         end
         node.compact_child_nodes.each { |child| reads_of_block(child, found) }
         found
       end
-
-      def assigned_result?(node) = node.attribute_write?
 
       # The reads a test at +node+ asks for their truth alone.
       def tested_reads(node, found)

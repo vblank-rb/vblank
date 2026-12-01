@@ -163,6 +163,7 @@ module VBlank
         return block.rebuilt_with(known: block.known | builder.compiled_places.written) if builder.compared_nil_answers_found?
 
         builder.compiled_places.refuse_unplaceable!
+        builder.compiled_places.refuse_names_given_twice!
         builder.choices.refuse_writes_left_out!
         builder.array_pools.refuse_undecided!
         builder.var_copies.refuse_lost_changes!(builder.program)

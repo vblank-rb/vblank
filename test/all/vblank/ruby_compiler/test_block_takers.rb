@@ -55,6 +55,7 @@ class TestBlockTakers < Minitest::Test
     "sort_by!" => proc { l = list(:l, capacity: 2); l.sort_by! { |item| -item }; game_loop { l.length } },
     "pressed" => proc { n = 0; pressed(:a) { n += 1 }; game_loop { n = 0 } },
     "draw_in_order" => proc { draw_in_order(1, 2) { |thing| thing }; game_loop { clear_screen :red } },
+    "drawing_for_local_player" => proc { n = 0; drawing_for_local_player { |me| n += me }; game_loop { n = 0 } },
     "redraw_on_change" => proc { n = 0; redraw_on_change(:hud) { n += 1 }; game_loop { n = 0 } }
   }.freeze
 
