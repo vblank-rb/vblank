@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
-require "test_helper"
-require "ruby_answers"
-require "tmpdir"
+require_relative "program"
 
 # What every object of the generated programs answers, in its own way.
 module GeneratedChosen
@@ -135,65 +133,16 @@ class GeneratedClose
   def ==(other) = other.is_a?(GeneratedClose) && (@n - other.n).abs < 2
 end
 
-# Programs made at random of places that hold one of several objects (Choices) and small values that may be nil:
-# locals of setup and of the pass, instance variables, a part's fields and fields of objects in rooms, parameters and
-# answers, given parts setup made and objects of two classes made as the game plays, and nil; called, compared,
-# tested by class, swapped, copied, walked in loops. Each is run as Ruby and as the game, as in TestGeneratedPrograms, with the
-# same settings (GENERATED_SEED, GENERATED_PROGRAMS, GENERATED_KEEP). Half of the programs are tight: no object holds
-# another, so nothing is in a loop that only Ruby frees, and they play many passes in rooms with little to spare,
-# where an object let go of too late fills the room and one let go of too soon changes an answer.
-class TestGeneratedChoices < Minitest::Test
-  include RubyAnswers
+module CompilerRandom
+  # Places that hold one of several objects, and small values that may be nil: called, compared, tested by class,
+  # swapped, copied and walked. Half of the programs play many passes in rooms with little to spare, where an object let
+  # go of too late fills the room and one let go of too soon changes an answer.
+  class Choices < Program
+    READS = %i[a b log].freeze
+    LOOSE_PASSES = 5
+    TIGHT_PASSES = 60
+    LOOSE_ROOMS = { GeneratedBat => 250, GeneratedWall => 250, GeneratedSpot => 250, GeneratedClose => 250 }.freeze
 
-  PROGRAMS_DRAWN = 8
-  READS = %i[a b log].freeze
-  LOOSE_PASSES = 5
-  TIGHT_PASSES = 60
-  LOOSE_ROOMS = { GeneratedBat => 250, GeneratedWall => 250, GeneratedSpot => 250, GeneratedClose => 250 }.freeze
-
-  def test_generated_choices_answer_as_ruby_does
-    seed = Integer(ENV.fetch("GENERATED_SEED", Random.new_seed % 1_000_000))
-    count = Integer(ENV.fetch("GENERATED_PROGRAMS", PROGRAMS_DRAWN))
-    puts "Generated choices: GENERATED_SEED=#{seed} GENERATED_PROGRAMS=#{count}"
-    random = Random.new(seed)
-    failures = in_folder do |folder|
-      Array.new(count) do |at|
-        maker = ProgramMaker.new(random)
-        source = maker.program
-        path = File.join(folder, "choices_#{at}.rb")
-        File.write(path, source)
-        failure(made_block(source, path), "program #{at} of GENERATED_SEED=#{seed}", source, maker)
-      end.compact
-    end
-    puts "Generated choices: GENERATED_SEED=#{seed}, #{count - failures.size} of #{count} answer as Ruby does"
-    assert_empty failures, [*failures.map { |each| each.lines.first }, *failures.first(2)].join("\n")
-  end
-
-  private def in_folder(&)
-    kept = ENV.fetch("GENERATED_KEEP", nil)
-    return Dir.mktmpdir("generated_choices", &) unless kept
-
-    Dir.mkdir(kept) unless Dir.exist?(kept)
-    yield kept
-  end
-
-  private def failure(game, name, source, maker)
-    agrees(name, reads: READS, passes: maker.passes, on: COMPILER, rooms: maker.rooms, &game)
-    nil
-  rescue Minitest::Assertion, StandardError => e
-    "#{name}: #{e.class}: #{e.message.lines.first(2).join.strip}\n#{source}"
-  end
-
-  private def made_block(source, path)
-    eval(source, empty_binding, path, 1) # rubocop:disable Security/Eval -- the program this test made
-  end
-
-  private def empty_binding = binding
-
-  private def answer_parts = [*super, *Object.constants.grep(/\AGenerated/).map(&:to_s)]
-
-  # Writes one program as Ruby source: `proc do ... end` holding setup and a `game_loop`.
-  class ProgramMaker
     SURE = %w[@p q].freeze
     MAYBE = %w[@r s keeper.one keeper.two].freeze
     # A place of one class or nil, and one of another.
@@ -201,47 +150,35 @@ class TestGeneratedChoices < Minitest::Test
     VALUES = %w[@v w].freeze
     CLASSES = %w[GeneratedBat GeneratedWall GeneratedHero GeneratedBoss GeneratedChosen].freeze
 
-    attr_reader :passes, :rooms
-
     def initialize(random)
-      @random = random
-      @lines = []
-      @indent = 2
+      super
       @line = 0
       @made = 0
     end
 
-    def program
+    def source
       @tight = chance(0.5)
       # With two classes of value in the value places, each is in a room; with one, none is.
       @two_values = chance(0.3)
       @bosses = chance(0.5)
       @spot = ->(x) { chance(0.5) && @two_values ? "GeneratedClose.new(#{x})" : "GeneratedSpot.new(#{x}, #{rand(0..3)})" }
-      setup
-      line("game_loop do")
-      @indent += 2
+      super
+    end
+
+    def passes = @tight ? TIGHT_PASSES : LOOSE_PASSES
+    def rooms = @tight ? LOOSE_ROOMS.transform_values { @made + 12 } : LOOSE_ROOMS
+
+    private
+
+    def pass
       line("a += 1")
       line("log = ((log * 3) + (only ? only.hp : 3) + (@held ? @held.worth : 4)) % 100_003")
       rand(3..8).times { statement(0, []) }
       churn if @tight
       settle
-      @indent -= 2
-      line("end")
-      line("end")
-      @passes = @tight ? TIGHT_PASSES : LOOSE_PASSES
-      @rooms = @tight ? LOOSE_ROOMS.transform_values { @made + 12 } : LOOSE_ROOMS
-      "#{@lines.join("\n")}\n"
     end
 
-    private
-
-    def rand(range) = @random.rand(range)
-    def pick(items) = items[rand(items.size)]
-    def chance(share) = @random.rand < share
-    def line(text) = @lines << "#{' ' * @indent}#{text}"
-
     def setup
-      @lines << "proc do"
       line("@hero = GeneratedHero.new(self, #{rand(1..9)})")
       line("@other = GeneratedHero.new(self, #{rand(1..9)})")
       line("boss = GeneratedBoss.new(self, #{rand(1..9)})")

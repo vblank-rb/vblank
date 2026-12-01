@@ -462,7 +462,9 @@ class TestRefusals < Minitest::Test
   def test_values_that_may_be_nil
     refused("missing", /`hit` on a RefusedMaybeMM, which answers methods it has not got,/, on: :compiled) { m = 0; a = RefusedMaybeA.new(1); b = RefusedMaybeMM.new(2); @c = a; game_loop { m += 1; @c = m.even? ? a : b; m += @c.hit } }
     refused("n.is_a?(3)", /`is_a\?` given `3`/, on: :compiled) { m = 0; n = nil; game_loop { m += 1; n = m if m == 2; n = nil if m == 3; m += 1 if n.is_a?(3) } }
+    refused("n.is_a?()", /`is_a\?` given ``/, on: :compiled) { m = 0; n = nil; game_loop { m += 1; n = m if m == 2; n = nil if m == 3; m += 1 if n.is_a? } }
     refused("n.instance_of?(3)", /`instance_of\?` given `3`/, on: :compiled) { m = 0; n = nil; game_loop { m += 1; n = m if m == 2; n = nil if m == 3; m += 1 if n.instance_of?(3) } }
+    refused("n.instance_of?()", /`instance_of\?` given ``/, on: :compiled) { m = 0; n = nil; game_loop { m += 1; n = m if m == 2; n = nil if m == 3; m += 1 if n.instance_of? } }
     refused("order of flag", /`<=>` on a value that may be nil/, on: :compiled) { m = 0; n = nil; game_loop { m += 1; n = m > 2 if m == 2; n = nil if m == 3; m += 1 if (n <=> true) == 0 } }
     refused("n == xs", /`==` of a value that may be nil and an Array/, on: :compiled) { m = 0; n = nil; xs = [1]; game_loop { m += 1; xs[0] = m; n = m if m == 2; n = nil if m == 3; m += 1 if n == xs } }
     refused("arr or nil ==", /`==` of two values that may be nil, one an Array,/, on: :compiled) { m = 0; @a = nil; @b = nil; game_loop { m += 1; @a = [m] if m == 2; @b = [m]; @b = nil if m == 4; m += 1 if @a == @b } }
