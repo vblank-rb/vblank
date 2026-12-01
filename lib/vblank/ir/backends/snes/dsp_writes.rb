@@ -508,7 +508,9 @@ module VBlank
           #   the log);
           # - a song's note on the wave or noise voice plays at the note's own volume, which its
           #   [:voice ...] entry carries, where the [:wave ...] or [:noise ...] entry after it carries
-          #   the part's (Reference::Player#log_wave_or_noise), as the Color's player plays it;
+          #   the part's (Reference::Player#log_wave_or_noise), as the Color's player plays it, and a
+          #   drum hit's fade, its own or its part's decay, is counted down from that volume, as the
+          #   Advance's noise voice counts it from the volume it starts at (GameBoySound.noise_note);
           # - that note's [:loudness ...], logged before the voice's own entry, is written there, and
           #   the voice's entry leaves out what it wrote, so the note starts at the music volume: the
           #   wave voice reads a new recording only from its loop point (fullsnes, "SRCN"), so one
@@ -517,9 +519,12 @@ module VBlank
             each_entry_writes(entries, voicing, song: song).flat_map { |_, writes| writes }
           end
 
-          # Each of +entries+ with the writes it means, as #writes works them out.
-          def each_entry_writes(entries, voicing = NO_VOICING, song: nil)
-            return enum_for(:each_entry_writes, entries, voicing, song: song) unless block_given?
+          # Each of +entries+ with the writes it means, as #writes works them out. With
+          # +hit_fades_from_part+, a drum hit that names a fade of its own fades from its part's volume
+          # rather than its own: the console's player (Music) was built that way, and is kept as it is
+          # until it is removed.
+          def each_entry_writes(entries, voicing = NO_VOICING, song: nil, hit_fades_from_part: false, &)
+            return enum_for(:each_entry_writes, entries, voicing, song: song, hit_fades_from_part: hit_fades_from_part) unless block_given?
 
             note_volume = nil
             loudness = [] # the registers a new note's loudness has just written
@@ -562,7 +567,7 @@ module VBlank
               end
               writes = for_entry(played, voicing, song: song, effect_voices: effect_voices)
               writes = writes.reject { |register, *| loudness.include?(register) } if voice_own_entry?(entry)
-              writes = hit_envelope(writes, entry.last[:volume], fade) if fade && noise_note?(entry)
+              writes = hit_envelope(writes, (hit_fades_from_part ? entry : played).last[:volume], fade) if fade && noise_note?(entry)
               writes = heard_from_one_side(writes, side) if side && (entry.first == :voice || voice_own_entry?(entry))
               writes = heard_from_one_side(writes, sides[entry[1]]) if entry.first == :loudness && sides[entry[1]]
               # A note's loudness follows its [:voice ...]; one that does not is a held note's, at a new level.

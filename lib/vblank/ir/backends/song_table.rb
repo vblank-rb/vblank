@@ -1010,11 +1010,14 @@ module VBlank
 
         # Each of +entries+' commands: its chip writes, then its entry into the sound log.
         def entry_commands(entries, voicing, song, patches: {}, skips_speakers: false, &number_of)
-          song_writes.each_entry_writes(entries, voicing, song: song, **patch_options(patches)).map do |entry, writes|
+          entry_writes(entries, voicing, song, patches: patches).map do |entry, writes|
             writes = writes.reject { |write| song_writes.speakers_write?(write) } if skips_speakers && entry.first == :voice
             commands_for(writes) + [[GROUP_LOG, yield(entry), 0]]
           end
         end
+
+        # Each of +entries+ with its chip writes, as the console's #song_writes works them out.
+        def entry_writes(entries, voicing, song, patches: {}) = song_writes.each_entry_writes(entries, voicing, song: song, **patch_options(patches))
 
         # +commands+ kept as a group of the table, once however often it is asked for.
         def keep_group(commands)
