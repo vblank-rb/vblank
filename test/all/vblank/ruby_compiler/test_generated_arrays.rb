@@ -40,6 +40,10 @@ end
 # test of the size), inside tests, loops, walks of the Array itself and of another, expressions that
 # read an item and change it, and the right sides of `&&` and `||`.
 #
+# Others the game only reads, at places it works out: numbers, flags, Symbols, fractions, some with nil beside
+# them, one of more than 64 items, held by locals, a part and written out. Some programs have a line, met after the
+# reads, that changes one of them through one of its names.
+#
 # Items past either end, and those an empty Array has none of, are read where the program tells nil from
 # a number: kept in numbers of the game, a part's field and locals, tested, compared, chosen by `||`, and
 # the test of a loop. A nil used as a number is never drawn, since Ruby raises there. Seeds,
@@ -50,7 +54,7 @@ class TestGeneratedArrays < Minitest::Test
 
   PROGRAMS_DRAWN = 12
   PASSES = 4
-  READS = %i[a b c xs q sx sq sk sf sr sm].freeze
+  READS = %i[a b c xs q sx sq sk sf sr sm st].freeze
 
   def test_generated_array_programs_answer_as_ruby_does
     seed = Integer(ENV.fetch("GENERATED_SEED", Random.new_seed % 1_000_000))
@@ -112,7 +116,7 @@ class TestGeneratedArrays < Minitest::Test
       line("game_loop do")
       @indent += 2
       line("a += 1")
-      rand(3..7).times { statement(0, []) }
+      rand(4..8).times { statement(0, []) }
       settle
       @indent -= 2
       line("end")
@@ -146,7 +150,38 @@ class TestGeneratedArrays < Minitest::Test
       line("gaps = GeneratedArrayKeeper.new(nq)")
       line("mb = #{pick(%w[2 nil])}")
       line("@mb = 4")
-      line("sx = sq = sk = sf = sr = sm = 0")
+      line("sx = sq = sk = sf = sr = sm = st = 0")
+      tables
+    end
+
+    # The Arrays that a program only reads, all but the one it changes.
+    def tables
+      @table_size = pick([2, 3, 4, 7, 8])
+      @long_size = pick([65, 70, 100])
+      line("ts = [#{Array.new(@table_size) { rand(0..9).zero? ? pick(%w[300 -129 40000]) : rand(-5..9) }.join(', ')}]")
+      line("us = ts")
+      line("tabled = GeneratedArrayKeeper.new(ts)")
+      line("flags = [#{Array.new(@table_size) { pick(%w[true false]) }.join(', ')}]")
+      line("kinds = [#{Array.new(@table_size) { pick(%w[:fire :ice :rock]) }.join(', ')}]")
+      line("gapped = [#{Array.new(@table_size) { pick(%w[nil 1 2 -4]) }.join(', ')}, 6]")
+      line("gapped_flags = [true, nil, false]")
+      line("gapped_kinds = [nil, :ice, :fire]")
+      line("slopes = [0.5, -1.25, 2.0]")
+      line("long = Array.new(#{@long_size}) { |n| ((n * #{rand(3..40)}) % 23) - 11 }")
+      line("long_flags = Array.new(#{@long_size}) { |n| n % #{rand(2..4)} == 0 }")
+      line("@mode = :ice")
+      line("@lit = false")
+      line("func(:change_late) { #{pick(%w[us tabled.items])}[0] += 1 }") if (@change = pick([nil, nil, nil, :call, :line, :long, :once])) == :call
+    end
+
+    # A line, walked after all that read it, that changes an Array the rest of the program reads.
+    def change_late
+      case @change
+      when :call then line("call :change_late")
+      when :line then line(pick(["us[a % #{@table_size}] += 1", "tabled.bump(a, 1)", "ts << 4 if ts.size < #{@table_size + 2} && a > 2", "gapped[a % 3] = nil"]))
+      when :long then line(pick(["long[a % 65] = b.clamp(-9, 9)", "long.each_with_index { |x, at| long[at] = (x + 1).clamp(-11, 11) if at.even? }"]))
+      when :once then line(pick(["once { us[1] = 7 }", "once { tabled.items[0] = 3 }"]))
+      end
     end
 
     # What every pass ends with: each number held near nought, every Array changed and read into a
@@ -178,13 +213,16 @@ class TestGeneratedArrays < Minitest::Test
       line("ns[0] = nil if a == -7")
       line("nq << nil if a == -8")
       line("sm = (sm + nq.size + (ns.count(nil) * 5) + (nq.index(nil) || 31) + (nq.include?(nil) ? 7 : 8)) % 100_003")
+      change_late
+      line("st = ((st * 3) + (ts[a % #{@table_size}] * 2) + (flags[b] ? 1 : 4) + (kinds[c] == :ice ? 5 : 7) + (long[a] || 9) + (@mode.nil? ? 1 : 2) + (@mode == :fire ? 3 : 6) + (@lit ? 8 : 10)) % 100_003")
       line("rows.each { |row| row[0] += 1 }")
       line("sr = rows[0].sum + (rows[1].sum * 10)")
     end
 
     def statement(depth, loops)
-      kinds = %i[fixed fixed fixed queue queue queue part fraction row answer answer maybe maybe maybe gaps gaps gaps]
+      kinds = %i[fixed fixed queue queue part fraction row answer maybe maybe gaps gaps table table table table]
       kinds += %i[if if walk walk while times] if depth < MOST_DEPTH
+      kinds << :long if depth < MOST_DEPTH && loops.size < 2
       kinds << :jump unless loops.empty?
       case pick(kinds)
       when :fixed then fixed(loops)
@@ -202,6 +240,8 @@ class TestGeneratedArrays < Minitest::Test
       when :answer then answer(loops)
       when :maybe then maybe(loops)
       when :gaps then gaps(loops)
+      when :table then table(loops)
+      when :long then long_walk(depth, loops)
       when :if
         line("if #{condition(loops)}")
         block(depth + 1, loops)
@@ -308,6 +348,62 @@ class TestGeneratedArrays < Minitest::Test
       line("#{name} = #{name}.clamp(-1000, 1000)")
       line("#{held} = #{held}.clamp(-500, 500) if #{held}")
       line("ns.each_with_index { |x, at| ns[at] = x.clamp(-500, 500) if x }") unless loops.empty?
+    end
+
+    # Where an Array the game only reads has an item, or one of them.
+    def table_item(loops)
+      known = place(@table_size, loops)
+      pick(["ts[#{known}]", "us[#{known}]", "tabled.item(#{known})", "tabled.items[#{known}]", "ts.fetch(#{known})", "ts.at(#{known})", "ts.dig(#{known})", "long[#{place(64, loops)}]",
+            "[4, 8, 1][#{place(3, loops)}]", "(ts[#{number(loops)}] || #{small})", "ts.fetch(#{number(loops)}, #{number(loops)})", "(gapped[#{number(loops)}] || 3)", "ts[(ts[#{known}] % 2)]",
+            "long[(#{number(loops)} & 7) + #{rand(0..3)}]", "ts[ts.size - 1 - (#{number(loops)} % #{@table_size})]", "(ts.fetch(#{number(loops)}, nil) || 4)", "xs.fetch(#{place(@fixed, loops)})", "q.fetch(#{number(loops)}, 6)"])
+    end
+
+    # The Arrays the game only reads, read into numbers, flags and Symbols.
+    def table(loops)
+      name = pick(NAMES)
+      at = number(loops)
+      known = place(@table_size, loops)
+      local = fresh("w")
+      test = condition(loops)
+      line(pick(["#{name} = #{table_item(loops)}", "#{name} += #{table_item(loops)} - #{table_item(loops)}", "#{name} = #{table_item(loops)} + (#{name} += #{small}) + #{table_item(loops)}",
+                 "#{local} = #{table_item(loops)}; #{name} += 1; #{name} = #{local} + #{name}", "xs[#{place(@fixed, loops)}] = #{table_item(loops)}.clamp(-400, 400)",
+                 "#{name} += 1 if flags[#{pick([known, at])}]", "#{name} = flags[#{at}].nil? ? 3 : (flags[#{known}] ? 4 : 5)", "@lit = flags[#{pick([known, at])}]", "@lit = !flags[#{at}]", "@lit = gapped_flags[#{at}] || #{test}", "#{name} += 2 if @lit == flags[#{known}]",
+                 "#{name} += 2 if flags[#{at}] && #{test}", "#{name} += 3 unless #{test} || flags[#{at}]", "#{name} = gapped_flags[#{place(3, loops)}].nil? ? 1 : 2", "@lit = flags.fetch(#{at}, #{test})", "#{name} += 1 if flags.fetch(#{known}) != @lit",
+                 "@mode = kinds[#{pick([known, at])}]", "@mode = gapped_kinds[#{at}]", "#{name} = case kinds[#{pick([known, at])}] when :fire then 1 when :ice, nil then 2 else 3 end", "#{name} += 1 if kinds[#{at}] == kinds[#{known}]", "#{name} += 2 if @mode != kinds[#{at}]",
+                 "#{local} = kinds[#{at}]; @mode = #{local} || :rock", "#{name} = kinds[#{known}] == :rock ? 1 : 2", "@mode = kinds.fetch(#{at}, :ice)", "#{name} = kinds[#{at}].nil? ? 6 : 7", "#{name} += 1 if kinds.include?(@mode)", "#{name} += 1 if %i[ice rock].include?(kinds[#{at}])",
+                 "#{name} += 1 if ts.include?(#{at})", "#{name} += 2 if [1, 2, 3].include?(#{at})", "#{name} += 2 if long.include?(#{table_item(loops)})", "#{name} += 2 if gapped.include?(ts[#{at}])", "#{name} += 1 if flags.include?(#{test})", "#{name} += 1 if [0, 2.5, nil, :fire].include?(#{at})",
+                 "#{name} = ts[#{at}] || 5", "#{name} = ts[#{at}].nil? ? 1 : 2", "#{name} += 1 if us[#{at}] == #{small}", "mb = ts[#{at}]", "@mb = gapped[#{at}]", "#{local} = #{test} ? ts[#{at}] : nil; #{name} = #{local} || 8", "nq << gapped[#{at}] if nq.size < 8",
+                 "#{name} = gapped[#{known}] ? 1 : 2", "#{name} += gapped[#{known}] || 4", "#{name} += 1 if slopes[#{place(3, loops)}] > 0.1", "fs[0] = slopes[#{place(3, loops)}]", "#{name} = slopes[#{at}].nil? ? 2 : 3", "#{name} += 1 if #{at} < ts.size && #{at} >= 0 && ts[#{at}] > 1",
+                 "#{name} = (ts[#{at}] || 1) + (ts[#{at}] || 2)", "#{local} = 0; while #{local} < ts.size && ts[#{local}] != #{small}; #{local} += 1; end; #{name} += #{local}", "keeper.best = us[#{at}]"]))
+      line("#{name} = #{name}.clamp(-1000, 1000)")
+      line("mb = mb.clamp(-500, 500) if mb")
+    end
+
+    # A walk of an Array of more than 64 items, which goes round as the game runs.
+    def long_walk(depth, loops)
+      item = fresh("x")
+      at = fresh("n")
+      name = pick(NAMES)
+      # A `for` over an Array the game changes is not built yet.
+      case @change == :long ? pick([0, 1, 2, 3, 4, 5, 7]) : rand(0..7)
+      when 0 then line("long.each { |#{item}| #{name} += #{item} }")
+      when 1 then line("long_flags.each_with_index { |#{item}, #{at}| #{name} += #{at} & 1 if #{item} }")
+      when 2 then line("#{name} = #{@long_size}.times { |#{at}| break #{at} if long[#{at}] == #{number(loops)} }")
+      when 3 then line("#{name} = #{@long_size}.times { |#{at}| break #{at} + 1 if #{condition(loops)} && long[#{at}] > #{small} }")
+      when 4 then line("long.each_with_index { |#{item}, #{at}| break #{item} if #{item} == #{number(loops)}; #{name} += long[-1 - #{at}] - #{item} if #{at} > #{number(loops)} }")
+      when 5 then line("ts.each { |#{item}| #{name} += #{item}; long.each { |#{item}| #{name} += 1 if #{item} > #{small} } }")
+      when 6 then line("for #{item} in long do next if #{item} < #{small}; #{name} += #{item} & 3; end")
+      else
+        line("long.each_with_index do |#{item}, #{at}|")
+        @indent += 2
+        line("next if #{at} % 9 != #{rand(0..8)}")
+        block(depth + 2, [*loops, item, at])
+        line("#{name} = (#{name} + #{item}).clamp(-1000, 1000)")
+        line(pick(["break if #{item} == #{small}", "#{name} += long[#{at}]", "#{name} += #{at} & #{item}"]))
+        @indent -= 2
+        line("end")
+      end
+      line("#{name} = #{name}.clamp(-1000, 1000)")
     end
 
     # A nil from an Array, told from a number.

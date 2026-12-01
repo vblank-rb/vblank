@@ -504,7 +504,7 @@ module VBlank
           case node.kind
           when :int then node.value.negative? ? nil : node.value + 1
           when :var_ref then @ruby_compiler_places_below[node.name]
-          when :table_get then table_below(node.name)
+          when :table_get then @array_tables.entries_below(node.name)
           when :clamped then node.max.value + 1 if [node.min, node.max].all? { |each| each.kind == :int } && node.min.value.between?(0, node.max.value)
           when :binop then binop_below(node)
           end
@@ -529,11 +529,6 @@ module VBlank
 
       # Ruby's remainder takes the sign of what it is divided by.
       def remainder_below(divisor) = divisor.kind == :int && divisor.value.positive? ? divisor.value : nil
-
-      def table_below(name)
-        values = @array_tables.values(name) or return nil
-        values.min.negative? ? nil : values.max + 1
-      end
 
       def drop_unneeded_field_copies
         super

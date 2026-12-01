@@ -102,25 +102,30 @@ module VBlank
       def initialize(builder)
         @builder = builder
         @contents = {}
+        @below = {}
         @read = {}.compare_by_identity
+        @made = {}.compare_by_identity
       end
 
-      # The table of +array+, whose items are of +kind+ or nil, as the line at +place+ reads it, named there as
-      # +written+.
-      def of(array, kind, written, place)
+      # The table of +array+ as it is now, as the line at +place+ reads it, named there as +written+. The block
+      # gives the kind of its items, nil aside, or refuses them.
+      def of(array, written, place)
         @read[array] ||= place
-        label = written[/\w+/] || "items"
-        nil_beside = !ArrayTable::NIL_IN_ITEM.include?(kind) && array.any?(&:nil?)
-        items = contents(array.map { |item| number_of(item, kind, place) }, kind, label)
-        absent = nil_beside ? contents(array.map { |item| item.nil? ? 1 : 0 }, :number, label) : nil
-        ArrayTable.new(@builder, array, kind, items: items, absent: absent, written: written)
+        made = @made[array]
+        # Setup may have changed the Array since another line read it.
+        made = @made[array] = make(array, yield, written, place) unless made&.held.eql?(array)
+        ArrayTable.new(@builder, array, made.kind, items: made.items, absent: made.absent, written: written)
       end
+
+      # What was made of an Array: what it +held+, the +kind+ of that, and its tables.
+      Made = Data.define(:held, :kind, :items, :absent)
 
       # Each Array a line of this build reads as a table, with the first place that does.
       def arrays_read = @read
 
-      # The values of the table named +name+, where it is one of these, or nil.
-      def values(name) = (@by_name ||= {})[name]
+      # The number that every entry of the table named +name+ is below, where it is one of these and none is
+      # below 0, or nil.
+      def entries_below(name) = @below[name]
 
       # The statements that set aside each table that +read+, the names of the tables the program reads, names.
       def statements(read)
@@ -132,11 +137,18 @@ module VBlank
 
       private
 
+      def make(array, kind, written, place)
+        label = written[/\w+/] || "items"
+        nil_beside = !ArrayTable::NIL_IN_ITEM.include?(kind) && array.any?(&:nil?)
+        Made.new(held: array.dup.freeze, kind: kind, items: contents(array.map { |item| number_of(item, kind, place) }, kind, label),
+                 absent: nil_beside ? contents(array.map { |item| item.nil? ? 1 : 0 }, :number, label) : nil)
+      end
+
       def contents(values, kind, label)
         bits = kind == :fraction ? DSL::Fraction::DEFAULT_BITS : nil
         @contents.fetch([values, bits]) do |key|
           name = :"__array_#{label}_#{@contents.size + 1}"
-          (@by_name ||= {})[name] = values
+          @below[name] = values.max + 1 unless values.min.negative?
           @contents[key] = Contents.new(name: name, values: values.freeze, fraction_bits: bits)
         end
       end

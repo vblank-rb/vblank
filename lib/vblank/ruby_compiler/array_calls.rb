@@ -3,7 +3,8 @@
 module VBlank
   module RubyCompiler
     # What per-frame code asks of an Array, mixed into Walk: the methods of an Array that per-frame code
-    # changes (ArrayRoom), and those of one it only reads, whose answers are known.
+    # changes (ArrayRoom), and those of one it only reads, whose answers are known but at a place the game
+    # works out (ArrayTable).
     #
     # ### Which Arrays change
     #
@@ -120,11 +121,15 @@ module VBlank
         in [:fetch, DSL::Value => at, *otherwise] if otherwise.size < 2 then fetch_known_array(node, array, at, *otherwise)
         in [:values_at, *places] if places.all?(Integer) then array.values_at(*places)
         in [:include? | :member?, DSL::Value | DSL::Condition | Kinds::State => value] then known_array_includes(node, array, name, value)
+        in [:include? | :member?, value] if [*array, value].all? { |each| plain_value?(each) } then array.include?(value)
         in [:frozen?] then known_frozen(node, array)
         in [each_name] if KNOWN.include?(each_name) then Calls.apply(array, name, [], {})
         else NOT_ANSWERED
         end
       end
+
+      # Is +value+ one that only Ruby's own `==` compares?
+      def plain_value?(value) = value.nil? || Kinds.of(value) ? !played?(value) : value.instance_of?(String)
 
       # Is +array+ frozen? The walk freezes an Array it reads written out, which Ruby does not.
       def known_frozen(node, array)
@@ -135,7 +140,7 @@ module VBlank
       # What +array+, an Array that no line met so far changes and that holds more than nil, is read by at a place
       # the game works out: its table, or its room where a line is found to change it.
       def array_to_read(node, array)
-        changing_array_room(array, node) || @builder.array_tables.of(array, kind_in_table(node, array), written_array(node), place(node))
+        changing_array_room(array, node) || @builder.array_tables.of(array, written_array(node), place(node)) { kind_in_table(node, array) }
       end
 
       # How a message names the Array that the call at +node+ asks: as the line wrote it.
@@ -197,7 +202,7 @@ module VBlank
       # Is +value+, which the game works out, an item of +array+, an Array it only reads? Its items are known, so the
       # answer is a test of the few numbers they are, or of a run of them, or a search of the table.
       def known_array_includes(node, array, name, value)
-        other = array.find { |item| Kinds.of(item).nil? && !item.nil? && !item.is_a?(String) }
+        other = array.find { |item| Kinds.of(item).nil? && !item.nil? && !item.instance_of?(String) }
         refuse_not_built!(node, "`#{name}` given #{Kinds::Variable.class_words(value)}, on an Array that holds #{Kinds::Variable.class_words(other)},") if other
 
         note_compared_item(value)
@@ -208,7 +213,7 @@ module VBlank
         end
         return flag_among(wanted, value) if Kinds.of(value) == :flag
 
-        one_of_items(node, wanted, taken(value))
+        one_of_items(node, wanted, value)
       end
 
       # The same of +value+ where it may be nil.
@@ -243,24 +248,22 @@ module VBlank
       # The most different items a test of each is written for, one after another.
       MOST_ITEMS_TESTED = 4
 
-      # A test of whether +value+ (Order::Taken) is one of +wanted+, known items of its kind.
+      # A test of whether +value+ is one of +wanted+, known items of its kind.
       def one_of_items(node, wanted, value)
         run = wanted.all?(Integer) && wanted.size > 2 && wanted.max - wanted.min == wanted.size - 1
         if run
-          number = stepped_place(settled(value, node))
+          number = stepped_place(value)
           return (number >= wanted.min) & (number <= wanted.max)
         end
         return found_in_table(node, wanted, value) if wanted.size > MOST_ITEMS_TESTED
 
-        now = settled(value, node)
-        now = stepped_place(now) if wanted.size > 1
+        now = wanted.size > 1 ? stepped_place(value) : value
         wanted.map { |item| now.is_a?(Kinds::State) ? same_state(node, now, item) : now == item }.reduce { |one, other| one | other }
       end
 
       def found_in_table(node, wanted, value)
-        table = @builder.array_tables.of(wanted, Kinds.of(wanted.first), written_array(node), place(node))
-        now = settled(value, node)
-        number = stepped_place(now.is_a?(Kinds::State) ? now.handle : now)
+        table = @builder.array_tables.of(wanted, written_array(node), place(node)) { Kinds.of(wanted.first) }
+        number = stepped_place(value.is_a?(Kinds::State) ? value.handle : value)
         found = @builder.hidden_variable(:copy)
         found.store!(0)
         @builder.repeat(wanted.size, stop_when: found == 1) do |at|
