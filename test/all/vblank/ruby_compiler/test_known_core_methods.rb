@@ -12,7 +12,8 @@ end
 # A part that takes positions and names.
 class KnownCorePart
   def initialize = @x = @y = 0
-  attr_reader :x, :y
+  attr_reader :y
+  attr_accessor :x
 
   def move_to(x, y)
     @x = x
@@ -144,6 +145,34 @@ class TestKnownCoreMethods < Minitest::Test
 
   def test_a_splat_of_what_is_no_array_is_refused
     refused("*number", /`\*m`/, on: :compiled) { part = KnownCorePart.new; m = 0; game_loop { m += 1; part.move_to(*m, 1) } }
+  end
+
+  # An Array is taken apart into names: nil for an item it has not.
+  def test_an_array_taken_apart
+    agrees("a, b = known", reads: %i[m n], passes: 4, on: COMPILER) do
+      layout = KnownCoreLayout.new(100)
+      spots = [[1, 2], [3, 4, 5], [6]].freeze
+      part = KnownCorePart.new
+      m = 0
+      n = 0
+      game_loop do
+        col, row = layout.start
+        spots.each do |spot|
+          one, two = spot
+          n += one
+          n += 100 if two.nil?
+        end
+        pair = [m, m + 1]
+        m += 5
+        before, after = pair
+        part.x, n = pair if m > 10
+        m += col + row + before + after
+      end
+    end
+  end
+
+  def test_an_array_the_game_changes_taken_apart_is_refused
+    refused("a, b = changed", /`one, two = xs`/, on: :compiled) { m = 0; xs = [1, 2]; game_loop { m += 1; xs[0] = m; one, two = xs; m += one + two } }
   end
 
   # A String is a keyword's name in an image's letters.
