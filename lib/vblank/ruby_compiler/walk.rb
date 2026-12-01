@@ -36,6 +36,7 @@ module VBlank
       include Making
       include ArrayCalls
       include ArrayMaking
+      include KnownHashes
       include NilCalls
       include NilOperators
       include ChoiceCalls
@@ -689,6 +690,10 @@ module VBlank
         return value_compared_with_array(receiver, name) if name_compares_with_items?(receiver, name, arguments)
         if receiver.is_a?(ArrayRoom) || receiver.instance_of?(Array)
           answer = array_call(node, receiver, name, arguments, keywords)
+          return answer unless answer.equal?(NOT_ANSWERED)
+        end
+        if receiver.instance_of?(Hash)
+          answer = known_hash_call(node, receiver, name, arguments, keywords)
           return answer unless answer.equal?(NOT_ANSWERED)
         end
         return state_call(node, receiver, name, arguments) if receiver.is_a?(Kinds::State)

@@ -506,6 +506,7 @@ module VBlank
       # What a counted walk of +receiver+ by +name+ goes round (Rounds), or nil where it is none.
       def counted_walk(node, name, receiver, arguments)
         return played_range_walk(node, receiver) if receiver.is_a?(Walk::PlayedRange) && name == :each
+        return hash_walk(node, name, receiver, arguments) if receiver.instance_of?(Hash)
         return nil if receiver.is_a?(DSL::Value) && receiver.fraction?
 
         kind = receiver.is_a?(DSL::Value) ? Integer : COUNTED.keys.find { |each_kind| receiver.is_a?(each_kind) }
