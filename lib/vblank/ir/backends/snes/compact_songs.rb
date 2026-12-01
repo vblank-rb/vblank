@@ -44,6 +44,7 @@ module VBlank
         #                    second where it names a volume or a side of its own
         #   [LANE_PAN][pan]  before a recorded part's note that sits elsewhere than the one before
         #                    (CompactSongs.lane_pan)
+        #   [SILENT]         before a recorded part's note at a loudness of nought (CompactSongs.silent?)
         #
         # A noise part's row is the S-DSP's noise generator where its pitch's high byte has
         # GENERATOR_ROW set: its low byte is then the generator's clock, FLG's low five bits (DSPWrites,
@@ -126,6 +127,12 @@ module VBlank
         # where one of no group is asked again while it sounds, at any point of it, so nothing of it is known
         # when the game is built: an effect's event says which of the two its glide names (### Scripts).
         #
+        # A recorded note names its own instrument, or plays its part's, and its row is that recording's, read
+        # at the note's pitch. A note at a loudness of nought, its own or its part's, sounds nothing: the
+        # interpreter's player hears it as a rest that names its pitch in the log
+        # (Reference::Player#play_recorded_note). So the stream has SILENT before its row, which the program
+        # plays as a rest and logs as a note, and it sets no volume or side, as nothing sounds at them.
+        #
         # Such a part is a lane, numbered among its song's recorded parts, and a sound effect's past
         # the most a song has and the effects before it in rank order (#effect_lanes). Its stream is placed with
         # the rest, and its opening is copied in as a song starts (#lane_openings_at); each song's
@@ -145,9 +152,10 @@ module VBlank
         # can change without reading its events. A recorded part's event plays on none of them: its
         # voice is EVENT_LANE and its lane's number (### Recorded parts). An event's kind holds whether it sounds (SoundProgram::EVENT_SOUNDS, a note; else a rest)
         # and its part's number above it, which its log entry names. Its level and noise fade are
-        # what its part had last set, as the stream sets them. A recorded event has its glide in the noise
+        # what its part had last set, as the stream sets them. A recorded event has its glide, or SILENT, in the noise
         # fade's place; in a game whose recorded notes pan it has its pan there (CompactSongs.lane_pan), and in
-        # the bits above its row's whether it glides and what its glide names (SCRIPT_GLIDES and the two after).
+        # the bits above its row's whether it glides and what its glide names (SCRIPT_GLIDES and the two after),
+        # or SCRIPT_SILENT.
         # The frames are those after the step on which nothing is due, before the next step or the effect's end, which the program only
         # counts. So an effect's frame reads none of its streams: the program plays a step's events,
         # and each event writes what the step holds.
@@ -171,6 +179,7 @@ module VBlank
           GLIDE = 0xE7
           GLIDE_LOUD = 0xE8
           LANE_PAN = 0xE9
+          SILENT = 0xEA
           LONG_WAIT = 0xFF
 
           # The most rows the pitch table holds, a byte of LONG_ROW's past ROW_LIMIT.
@@ -192,7 +201,8 @@ module VBlank
           # moves it on, where it moves (### Slides, below). The row carries what it said of them.
           # A recorded note's +recording+ and +frames+ are its row of the recorded table, and
           # +envelope_kept+ its RecordedEnvelope, nil for a note that sounds flat out (### Recorded
-          # parts, above); +glide+ is GLIDE or GLIDE_LOUD for one that glides, nil for one struck; and +pan+
+          # parts, above); +glide+ is GLIDE or GLIDE_LOUD for one that glides, SILENT for one heard as a rest
+          # (CompactSongs.silent?), nil for one struck; and +pan+
           # is where it sits (CompactSongs.lane_pan), nil for a glide that stays where its note sat.
           # What a pitch table row holds, in order (EventSound#row); CompactSongs.row_field reads one.
           ROW_FIELDS = %i[pitch source frequency vibrato wobble duty fade slide steps recording frames envelope_kept].freeze
@@ -397,7 +407,7 @@ module VBlank
               next EventSound.new(pitch: nil, source: nil, level: 0) unless event[1].positive?
 
               node = nodes.fetch(struck_instrument(part, event))
-              EventSound.new(pitch: 0, source: 0, level: 0, glide: glide_of(event), pan: lane_pan(part, event), frequency: event[1], recording: names.index(node.name) + 1, frames: 0,
+              EventSound.new(pitch: 0, source: 0, level: 0, glide: lane_prefix(part, event), pan: lane_pan(part, event), frequency: event[1], recording: names.index(node.name) + 1, frames: 0,
                              envelope_kept: RecordedEnvelope.of(part, event, Assets::Sample.of(node), node, fade_out))
             end
           end
@@ -822,15 +832,26 @@ module VBlank
             event[3] || event[VBlank::Audio::Music::Part::PAN_SLOT] ? GLIDE_LOUD : GLIDE
           end
 
+          # Whether recorded +part+'s note +event+ sounds nothing, at a loudness of nought, its own or its
+          # part's (IR::Tunes.note_sounds?): the interpreter plays it as a rest and logs its pitch.
+          def self.silent?(part, event) = event[1].positive? && !IR::Tunes.mix_loudness(event[3] || part.volume).positive?
+
+          # What comes before recorded +part+'s note +event+ in its stream: SILENT for one heard as a rest
+          # (CompactSongs.silent?), GLIDE or GLIDE_LOUD for one that glides, nil for one struck.
+          def self.lane_prefix(part, event) = silent?(part, event) ? SILENT : glide_of(event)
+
           # A glide in a script's event, in a game whose recorded notes pan, above its row's high bit (### Scripts):
           # set for one that glides, for one that names a volume, whose level the event holds, and for one
-          # that names a side, whose pan the event holds. All clear for a note struck.
+          # that names a side, whose pan the event holds. All clear for a note struck. SCRIPT_SILENT alone, for a
+          # note heard as a rest, which names neither.
           SCRIPT_GLIDES = 0x02
           SCRIPT_GLIDE_LEVEL = 0x04
           SCRIPT_GLIDE_PAN = 0x08
+          SCRIPT_SILENT = 0x10
 
           # Those bits for +event+, whose sound is +sound+.
           def self.script_glide(event, sound)
+            return SCRIPT_SILENT if sound.glide == SILENT
             return 0 unless sound.glide
 
             SCRIPT_GLIDES | (event[3] ? SCRIPT_GLIDE_LEVEL : 0) | (sound.pan ? SCRIPT_GLIDE_PAN : 0)
@@ -876,6 +897,14 @@ module VBlank
           # Whether +part+ plays a recording and a note of it sits off the middle.
           def self.part_pans?(part)
             IR::Tunes.part_kind(part) == :recorded && part.events.any? { |event| !lane_pan(part, event).to_i.zero? }
+          end
+
+          # Whether a recorded part has a note heard as a rest (CompactSongs.silent?), so the program knows one.
+          def silent? = CompactSongs.recorded_parts_silent?(@songs)
+
+          # Whether a recorded part of +songs+ has a note heard as a rest (#silent?).
+          def self.recorded_parts_silent?(songs)
+            songs.any? { |song| song.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded && part.events.any? { |event| silent?(part, event) } } }
           end
 
           # Whether a recorded part glides, so the program has what moves one.
@@ -1045,8 +1074,8 @@ module VBlank
               when LANE_PAN then pan = bytes[read + 1]
                                  read += 2
               when LOOP then read = bytes[read + 1] + (bytes[read + 2] << 8) - at
-              when GLIDE, GLIDE_LOUD then due = bytes[read]
-                                          read += 1
+              when GLIDE, GLIDE_LOUD, SILENT then due = bytes[read]
+                                                  read += 1
               else break
               end
             end

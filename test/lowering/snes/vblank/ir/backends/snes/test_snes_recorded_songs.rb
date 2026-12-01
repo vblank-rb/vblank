@@ -664,6 +664,117 @@ class TestSNESRecordedSongs < Minitest::Test
     assert_operator volumes.size, :>=, 8
   end
 
+  # Recorded notes that name their own instrument and set their own volume, in songs and effects (#named_game):
+  # each note reads the recording it names, with that recording's length, loop and tuning, at its own
+  # loudness, fractions among them; and a note at a volume of nought, or one too small to hear, is a rest
+  # that still names its pitch in the log (Reference::Player#play_recorded_note). Flat, shaped, shaped by the
+  # chip, panned, gliding, cutting their own notes: the log, the recordings sounding and every voice's
+  # registers are the interpreter's at every pass.
+  def test_notes_naming_their_instrument_and_volume_agree_with_the_interpreter
+    chip = VBlank::Audio::SNESEnvelope.new(adsr1: 0xAF, adsr2: 0x92, gain: 0x7F)
+    shaped = { pluck: { release: 0.3 }, organ: { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.2 } }
+    { "flat" => {}, "shaped" => { shapes: shaped }, "the chip's" => { shapes: shaped.merge(bell: chip), note_fade_out: 0.01 },
+      "cutting" => { shapes: shaped, cuts_own_notes: true }, "panned" => { pans: true }, "gliding" => { glides: true },
+      "panned, shaped, gliding" => { shapes: shaped, pans: true, glides: true } }.each do |named, settings|
+      program = named_game(**settings).program(console: :snes)
+      run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 150) }
+
+      assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "#{named}: on the sound program"
+      assert_operator run.moments.flat_map(&:sounding).uniq.size, :>=, 3, "#{named}: every instrument heard"
+    end
+  end
+
+  # A note at a volume of nought sounds nothing, gives its part's voice back as a rest does, and is logged
+  # at its own pitch: the log names E4 where the recording stops.
+  def test_a_note_at_a_volume_of_nought_rests_and_logs_its_pitch
+    score = VBlank::Audio::Score
+    notes = [score::Note.new(at: 0, key: :C4, length: 10), score::Note.new(at: 10, key: :E4, length: 10, volume: 0), score::Note.new(at: 20, key: :G4, length: 10)]
+    game = VBlank.game("NOUGHT", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+      songs(:tune, { quiet: score.new(tempo: 150, length: 30, loop_from: 0, parts: [score::Part.new(plays: :organ, volume: 11, notes: notes)]) })
+      game_loop { play_song :"tune.quiet" }
+    end
+    program = game.program(console: :snes)
+    assert SNES::Lowering::Sound.sound_program?(program)
+    run = SNES::CheckedRun.new.run(program, frames: 40)
+    logged = run.audio.select { |entry| entry.first(2) == [:note, :"tune.quiet"] }.map(&:last)
+
+    assert(logged.any? { |frequency| (frequency - notes[1].frequency).abs < 1 }, "E4 logged")
+    assert_equal [[], [:organ]], [15, 25].map { |frame| run.moments.find { |moment| moment.frame == frame }.sounding.map(&:first) }
+  end
+
+  # A glide carries on whatever recording its part's note sounds, so its pitch can only be worked out where
+  # every note it can carry on reads one recording. A part that glides with notes of two keeps the console's
+  # player; one whose glides follow notes of one recording, named or not, is on the sound program.
+  def test_a_gliding_part_of_two_recordings_keeps_the_console_player
+    score = VBlank::Audio::Score
+    sound_program = lambda do |named|
+      notes = [score::Note.new(at: 0, key: :C4, length: 4, instrument: named), score::Note.new(at: 4, key: :E4, length: 4, glides: true),
+               score::Note.new(at: 8, key: :G4, length: 4)]
+      game = VBlank.game("GLIDES", consoles: %i[gba snes]) do
+        enable_sound
+        instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+        instrument :pluck, pcm: [50, -50] * 300, rate: 16_000, note: :E4
+        songs(:tune, { bend: score.new(tempo: 150, length: 12, loop_from: 0, parts: [score::Part.new(plays: :organ, notes: notes)]) })
+        game_loop { play_song :"tune.bend" }
+      end
+      SNES::Lowering::Sound.sound_program?(game.program(console: :snes))
+    end
+
+    assert sound_program.call(:organ)
+    refute sound_program.call(:pluck)
+  end
+
+  # Songs and effects whose recorded notes name their instrument and volume (#test_notes_naming_their_instrument_and_volume_agree_with_the_interpreter):
+  # two songs switched between, a stop, and three effects ranked over the songs and under them, so notes of
+  # different recordings take each other's places. A part at a volume of nought sounds only its notes that
+  # set one. +shapes+ gives an instrument its envelope, +pans+ sets parts and notes off the middle, +glides+
+  # adds parts that glide, and +settings+ are the effects'.
+  private def named_game(shapes: {}, pans: false, glides: false, **settings)
+    score = VBlank::Audio::Score
+    note = ->(key, at, length, **given) { score::Note.new(at: at, key: key, length: length, **given) }
+    side = ->(pan) { pans ? { pan: pan } : {} }
+    named = [note.call(:C4, 0, 4, instrument: :pluck), note.call(:E4, 4, 3, instrument: :bell, volume: 6), note.call(:G4, 7, 2, volume: 0),
+             note.call(:A4, 9, 4, instrument: :pluck, volume: 12.5, **side.call(:right)), note.call(:C5, 13, 3, volume: 0.01, instrument: :bell),
+             note.call(:D5, 16, 3, volume: 3.25), note.call(:E5, 19, 3, instrument: :organ, volume: 15, **side.call(-0.4)), note.call(:G3, 22, 4, instrument: :bell)]
+    quiet = [note.call(:C3, 0, 5), note.call(:E3, 5, 5, volume: 9), note.call(:G3, 10, 5, instrument: :pluck), note.call(:A3, 15, 5, instrument: :bell, volume: 4)]
+    bends = [note.call(:C4, 0, 3, instrument: :bell), note.call(:E4, 3, 3, glides: true, volume: 7), note.call(:F4, 6, 2, glides: true, volume: 0),
+             note.call(:G4, 8, 3, glides: true), note.call(:A4, 11, 3, instrument: :bell, volume: 0), note.call(:B4, 14, 3, glides: true, **side.call(:left)),
+             note.call(:C5, 17, 4, instrument: :bell, volume: 10), note.call(:D5, 21, 3, glides: true, volume: 2.5)]
+    part = ->(plays, notes, **given) { score::Part.new(plays: plays, notes: notes, **given) }
+    gliding = glides ? [part.call(:organ, bends, volume: 11)] : []
+    songs = { a: score.new(tempo: 150, priority: 5, length: 28, loop_from: 0,
+                           parts: [part.call(:organ, named, volume: 10, **side.call(0.6)), part.call(:organ, quiet, volume: 0), *gliding]),
+              b: score.new(tempo: 150, priority: 5, length: 24, loop_from: 4,
+                           parts: [part.call(:bell, named.drop(3), **side.call(:left)), part.call(:pluck, quiet.reverse.each_with_index.map { |each, at| each.with(at: at * 5) })]) }
+    effects = { over: score.new(tempo: 150, priority: 10, **settings, parts: [part.call(:bell, named, volume: 8), *gliding]),
+                cut: score.new(tempo: 150, priority: 10, group: :g, **settings, parts: [part.call(:organ, quiet, volume: 0), score::Part.new(notes: [note.call(:E5, 0, 6)])]),
+                under: score.new(tempo: 150, **settings, parts: [part.call(:pluck, named.first(5), **side.call(-1.0)), part.call(:organ, [note.call(:C3, 0, 20, instrument: :bell, volume: 13)])]) }
+    VBlank.game("NAMED", consoles: %i[gba snes]) do
+      enable_sound
+      sfx = sound_effects :sfx, effects
+      instrument :pluck, pcm: [50, -50] * 700, rate: 8000, note: :C4, envelope: shapes[:pluck]
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: shapes[:organ]
+      instrument :bell, pcm: Array.new(600) { |i| ((i * 7) % 40) - 20 }, rate: 16_000, note: :G3, holds_from: 120, envelope: shapes[:bell]
+      songs(:tune, songs)
+      n = 0
+      game_loop do
+        n += 1
+        if n == 120
+          stop_music
+        elsif n % 80 < 45
+          play_song :"tune.a"
+        else
+          play_song :"tune.b"
+        end
+        sfx.play :under if n % 23 == 2
+        sfx.play :over if n % 37 == 4
+        sfx.play :cut if n % 11 == 5
+      end
+    end
+  end
+
   # A recorded part is not panned by naming the middle, so such a game builds as one naming nothing.
   def test_recorded_parts_in_the_middle_build_the_same_cartridge_as_ones_naming_no_side
     shapes = [{ release: 0.4 }]

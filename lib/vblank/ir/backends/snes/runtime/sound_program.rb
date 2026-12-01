@@ -425,6 +425,9 @@ module VBlank
             # keeps the samples it has left and how far it reads a frame, and walks them
             # (count_places_off; CompactSongs::RecordedEnvelope's +walk+).
             #
+            # A note at a loudness of nought (CompactSongs::SILENT) is played as a rest, its place given back, and
+            # logged as a note, by its row, as the interpreter's player logs its pitch.
+            #
             # In a game whose recorded notes pan (Audio::Pan), each lane keeps where its notes sit and each place
             # where its note does (lane_pan and place_pan, CompactSongs.lane_pan's byte), and the voice's volume
             # registers are told each side's loudness apart, the side turned down worked out from the
@@ -1183,8 +1186,10 @@ module VBlank
             # places, so a note can find none free (+contended+).
             # +envelopes+ are the recorded notes' (CompactSongs#recording_envelopes, nil first), and
             # +cuts+ whether the effects' parts cut their own notes (Audio::Score's +cuts_own_notes+), +glides+
-            # whether a recorded note glides and +pans+ whether one pans.
-            LanesAt = Data.define(:rows, :openings, :orders, :recorded_at, :voices, :most, :effects, :contended, :envelopes, :cuts, :glides, :pans) do
+            # whether a recorded note glides, +pans+ whether one pans and +silent+ whether one is heard as a rest
+            # (CompactSongs.silent?).
+            LanesAt = Data.define(:rows, :openings, :orders, :recorded_at, :voices, :most, :effects, :contended, :envelopes, :cuts, :glides, :pans,
+                                  :silent) do
               # Whether a recorded note has an envelope, whether one has a shape, and whether one has
               # the chip's own bytes.
               def enveloped? = envelopes.size > 1
@@ -1219,7 +1224,7 @@ module VBlank
               LanesAt.new(rows: songs.rows, openings: songs.lane_openings_at(origin), orders: songs.walk_orders, recorded_at: songs.recorded_at(origin),
                           voices: Array.new(songs.places) { |place| songs.recording_voices[place] }, most: songs.most_lanes,
                           effects: songs.effect_lanes, contended: songs.contended?, envelopes: songs.recording_envelopes, cuts: songs.effects_cut_notes?,
-                          glides: songs.glides?, pans: songs.pans?)
+                          glides: songs.glides?, pans: songs.pans?, silent: songs.silent?)
             end
 
             # A game of more lanes than a script's event names, or of more envelopes than a byte numbers, is
@@ -1326,8 +1331,8 @@ module VBlank
               raise ArgumentError, "no song" if lanes.songs? && lanes.openings.empty?
             end
 
-            # What a lane plays at a wake, in lane_due: nought for nothing, or CompactSongs::GLIDE or
-            # GLIDE_LOUD for a note that glides.
+            # What a lane plays at a wake, in lane_due: nought for nothing, CompactSongs::GLIDE or
+            # GLIDE_LOUD for a note that glides, or CompactSongs::SILENT for one heard as a rest.
             LANE_PLAYS_NOTE = 1
             LANE_PLAYS_REST = 2
 
@@ -1367,6 +1372,10 @@ module VBlank
                 beq "lane_note"
                 cmp :a, imm(LANE_PLAYS_REST)
                 beq "lane_rest"
+                if lanes.silent # a note heard as a rest gives its place back as one does
+                  cmp :a, imm(CompactSongs::SILENT)
+                  beq "lane_rest"
+                end
                 lanes.glides ? jmp("lane_glide") : ret
 
                 label "lane_rest"
@@ -1634,7 +1643,12 @@ module VBlank
                 mov abs_x("lane_log_what"), :a
                 mov :a, direct(SOUNDS)
                 cmp :a, imm(LANE_PLAYS_REST)
+                if lanes.silent # a note heard as a rest is logged as a note and has no place
+                  beq "finish_lane_rested"
+                  cmp :a, imm(CompactSongs::SILENT)
+                end
                 bne "finish_lane_place"
+                label "finish_lane_rested"
                 jmp "finish_lanes"
                 label "finish_lane_place"
                 mov :a, abs_x("lane_level")
@@ -2331,12 +2345,15 @@ module VBlank
                 mov :y, imm(0)
                 bra "read_lane_one"
                 label "read_lane_not_loop"
-                if lanes.glides
-                  cmp :a, imm(compact::GLIDE)
-                  beq "read_lane_glide"
-                  cmp :a, imm(compact::GLIDE_LOUD)
+                prefixes = (lanes.glides ? [compact::GLIDE, compact::GLIDE_LOUD] : []) + (lanes.silent ? [compact::SILENT] : [])
+                unless prefixes.empty?
+                  prefixes[0...-1].each do |prefix|
+                    cmp :a, imm(prefix)
+                    beq "read_lane_glide"
+                  end
+                  cmp :a, imm(prefixes.last)
                   bne "read_lane_not_glide"
-                  label "read_lane_glide" # the note's row follows
+                  label "read_lane_glide" # the note's row follows, played as this says
                   mov direct(SOUNDS), :a
                   bra "read_lane_one"
                   label "read_lane_not_glide"
@@ -2537,7 +2554,7 @@ module VBlank
                 mov direct(ROW), :a
                 inc :y
                 mov :a, direct_ind_y(SCRIPT_AT)
-                if lanes.pans && lanes.glides # its glide above its row
+                if lanes.pans && (lanes.glides || lanes.silent) # its glide above its row, or SCRIPT_SILENT
                   cmp :a, imm(compact::SCRIPT_GLIDES)
                   bcs "effect_lanes_glide"
                 end
@@ -2549,7 +2566,7 @@ module VBlank
                   inc :y
                   mov :a, direct_ind_y(SCRIPT_AT)
                   mov abs_x("lane_pan"), :a
-                elsif lanes.glides # the glide its event's last byte names
+                elsif lanes.glides || lanes.silent # the glide its event's last byte names, or SILENT
                   inc :y
                   mov :a, direct_ind_y(SCRIPT_AT)
                   bne "effect_lanes_sounds"
@@ -2584,11 +2601,17 @@ module VBlank
                 jmp "effect_lanes_event"
                 label "effect_lanes_played"
                 ret
-                if lanes.pans && lanes.glides # a glide: its level and its side where it names them, else the lane's still
+                if lanes.pans && (lanes.glides || lanes.silent) # a glide: its level and its side where it names them, else the lane's still
                   label "effect_lanes_glide"
                   mov direct(SOUNDS), :a
                   and_ :a, imm(1)
                   mov direct(ROW + 1), :a
+                  if lanes.silent # a note heard as a rest: neither
+                    bbc direct_bit(SOUNDS, compact::SCRIPT_SILENT.bit_length - 1), "effect_lanes_not_silent"
+                    mov :a, imm(compact::SILENT)
+                    jmp "effect_lanes_sounds"
+                    label "effect_lanes_not_silent"
+                  end
                   inc :y
                   bbc direct_bit(SOUNDS, compact::SCRIPT_GLIDE_LEVEL.bit_length - 1), "effect_lanes_level_kept"
                   mov :a, direct_ind_y(SCRIPT_AT)

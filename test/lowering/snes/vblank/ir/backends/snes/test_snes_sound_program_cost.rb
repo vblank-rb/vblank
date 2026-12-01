@@ -1102,6 +1102,71 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
+  # What a game with a note at a volume of nought (CompactSongs::SILENT) adds to each piece, over one with
+  # none: every lane's note told apart from one as its frame finishes, and every read past the rows told it
+  # too, the dearest a note heard as a rest itself, read where a note at its own volume reads its volume. A note
+  # heard as a rest plays and finishes as a rest does, cheaper than a note. And the sum counts each.
+  def test_each_piece_of_notes_heard_as_rests_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    quiet_or_not = [false, true]
+    volumes = [9, 0]
+    { 1 => nil, 4 => FALLING }.each do |lanes, envelope|
+      none, silent = quiet_or_not.map { |quiet| lane_wakes(lanes_walking_game(lanes, envelope: envelope, silent: quiet), frames: 680) }
+      assert_equal lane_turns(none).max, lane_turns(silent).max, "#{lanes} lanes: a note keys as before"
+      finished = [none, silent].map { |wakes| dearest_span(wakes, :lanes_keyed, :lanes_finished) }
+      assert_term finished.last - finished.first, lanes * cost::LANE_FINISH_SILENT, "#{lanes} lanes: whether each is one told"
+      ready = [none, silent].map { |wakes| dearest_span(wakes, :lanes_preparing, :wake_ended) }
+      assert_operator ready.last - ready.first, :<=, lanes * cost::PREPARE_SILENT, "#{lanes} lanes: read past the rows"
+    end
+    [nil, FALLING].each do |envelope|
+      struck, silent = volumes.map { |volume| lane_wakes(lone_lane_game(envelope, volume: volume), frames: 120) }
+      ready = [struck, silent].map { |wakes| dearest_span(wakes, :lanes_preparing, :wake_ended) }
+      assert_term ready.last - ready.first, cost::PREPARE_SILENT, "a note heard as a rest read, against one at its own volume"
+      assert_operator lane_turns(silent).max, :<, lane_turns(struck).max, "played as a rest"
+      assert_operator dearest_span(silent, :lanes_keyed, :lanes_finished), :<, dearest_span(struck, :lanes_keyed, :lanes_finished), "finished as a rest"
+    end
+    [nil, FALLING, CHIP].each do |shape|
+      glides = lane_turns(lane_wakes(gliding_lane_game(glides: true, holds: true, round: true, silent: true, shape: shape), frames: 150)).max
+      assert_operator glides, :<=, cost::LANE_NOTE + cost::LANE_PLACE + (shape ? cost::LANE_SHAPED : 0), "a glide told from one is no dearer than a note"
+    end
+    assert_sums_hold(lanes_walking_game(4, envelope: FALLING, silent: true), 400, "walking, a note heard as a rest in the game")
+  end
+
+  # ...to an effect's recorded event: in a game with no glide, whether it is one, read from its last byte; in one
+  # with glides, nothing more. An effect's note heard as a rest is no dearer than its note.
+  def test_an_effects_note_heard_as_a_rest_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    bend = [Score::Note.new(at: 0, key: :C4, length: 2), Score::Note.new(at: 2, key: :E4, length: 2, glides: true)]
+    quiet = Score.new(tempo: 150, parts: [Score::Part.new(plays: :flat, notes: [Score::Note.new(at: 0, key: :D4, length: 2, volume: 0)])])
+    turns = lambda do |glides, kind|
+      first = kind == :heard_as_rest ? Score.new(tempo: 150, parts: [Score::Part.new(plays: :flat, notes: [Score::Note.new(at: 0, key: :C4, length: 3, volume: 0)])]) : organs(1, length: 3, plays: :flat)
+      effects = { m: first, b: Score.new(tempo: 150, parts: [Score::Part.new(plays: :flat, notes: glides ? bend : bend.first(1))]) }
+      effects[:q] = quiet unless kind == :none
+      game = effect_lanes_game(effects, { m: [35, 60], b: [20, 60] })
+      assert_sums_hold(game, 130, "an effect's note heard as a rest") unless kind == :none
+      effect_lane_turns(lane_wakes(game, frames: 130)).max
+    end
+    none, silent, rested = %i[none in_game heard_as_rest].map { |kind| turns.call(false, kind) }
+    assert_term silent - none, cost::LANE_EVENT_SILENT, "whether it is one, read"
+    assert_operator rested, :<=, silent, "heard as a rest, no dearer than a note"
+    gliding = %i[none in_game].map { |kind| turns.call(true, kind) }
+    assert_equal gliding.first, gliding.last, "in a game whose notes glide, told from its glide"
+  end
+
+  # The sum counts what a note heard as a rest adds, each piece of it.
+  def test_the_sums_count_what_notes_heard_as_rests_add
+    cost = SNES::EffectWakeCost
+    sums = ->(game) { cost.from_program(game.program(console: :snes)) }
+    none, silent = [false, true].map { |quiet| sums.call(lanes_walking_game(4, envelope: FALLING, silent: quiet)) }
+    assert_equal none.key_on, silent.key_on
+    assert_equal 4 * cost::LANE_FINISH_SILENT, silent.lanes_finish_cycles([]) - none.lanes_finish_cycles([])
+    assert_equal 4 * cost::PREPARE_SILENT, silent.places_ahead_cycles - none.places_ahead_cycles
+    assert_equal cost::LANE_EVENT_SILENT, silent.lane_event_cycles - none.lane_event_cycles
+    glides, glides_silent = [false, true].map { |quiet| sums.call(gliding_lane_game(glides: true, holds: true, silent: quiet)) }
+    assert_equal glides.lane_event_cycles, glides_silent.lane_event_cycles
+    assert_equal cost::PREPARE_SILENT, glides_silent.places_ahead_cycles - glides.places_ahead_cycles
+  end
+
   # The sum counts what panned notes add, each piece of it, and a game whose notes sit in the middle, named or
   # not, costs what it did.
   def test_the_sums_count_what_panned_recorded_notes_add
@@ -1490,8 +1555,9 @@ class TestSNESSoundProgramCost < Minitest::Test
   # +lanes+ lanes each a note of 300 frames of a recording that runs out in a few, on one pitch, so at
   # each way back every place is free and every lane looks through the places, the last finding the
   # last; and each place runs out on the same frame. With +effects+ (a Score each, by name), each is
-  # asked on every pass; +envelope+ is the recording's, and +pan+ the lanes'.
-  def lanes_walking_game(lanes, effects: nil, envelope: nil, pan: nil)
+  # asked on every pass; +envelope+ is the recording's, and +pan+ the lanes'. With +silent+, a song never
+  # played has a note at a volume of nought.
+  def lanes_walking_game(lanes, effects: nil, envelope: nil, pan: nil, silent: false)
     VBlank.game("LANES WALKING", consoles: %i[gba snes]) do
       enable_sound
       sfx = sound_effects :sfx, effects if effects
@@ -1504,6 +1570,7 @@ class TestSNESSoundProgramCost < Minitest::Test
         end
         lanes.times { |lane| voice(:"lane#{lane}", plays: :short) { pan(pan) if pan; note :C4, :sixteenth } }
       end
+      song(:quiet) { voice(:hushed, plays: :short) { note :D4, :sixteenth, volume: 0 } } if silent
       game_loop do
         play_song :walk
         effects&.each_key { |name| sfx.play name }
@@ -1642,8 +1709,8 @@ class TestSNESSoundProgramCost < Minitest::Test
   # back, its volume and a row past CompactSongs::ROW_LIMIT, and every other place holds a note of it
   # falling away. With +chip+, a recording the sound chip shapes by those bytes plays in the other song,
   # and with +beside+ a part on each voice of the console's, which leaves recordings four; +effects+ (a Score each, by name) are never asked,
-  # and +pan+ is the lane's.
-  def lone_lane_game(envelope, chip: nil, beside: false, effects: {}, pan: nil)
+  # and +pan+ is the lane's, and +volume+ its note's own.
+  def lone_lane_game(envelope, chip: nil, beside: false, effects: {}, pan: nil, volume: nil)
     VBlank.game("LONE LANE", consoles: %i[gba snes]) do
       enable_sound
       sound_effects :sfx, effects unless effects.empty?
@@ -1657,7 +1724,7 @@ class TestSNESSoundProgramCost < Minitest::Test
       end
       song :walk do
         tempo 900
-        voice(:lane, plays: :organ) { pan(pan) if pan; note 700, :sixteenth }
+        voice(:lane, plays: :organ) { pan(pan) if pan; note 700, :sixteenth, volume: volume }
       end
       game_loop { play_song :walk }
     end
@@ -1667,8 +1734,8 @@ class TestSNESSoundProgramCost < Minitest::Test
   # every place holds a note of it falling away; its recording goes round where it +holds+ and else
   # plays once, and is +samples+ long. With +round+, the time round is the second note alone, at a volume
   # of its own where it glides. +pan+ is the lane's, and a glide's own with
-  # +round+; +shape+ is the organ's.
-  def gliding_lane_game(glides:, holds:, round: false, samples: 6000, pan: nil, shape: { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.6 })
+  # +round+; +shape+ is the organ's. With +silent+, a song never played has a note at a volume of nought.
+  def gliding_lane_game(glides:, holds:, round: false, samples: 6000, pan: nil, silent: false, shape: { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.6 })
     note = ->(at, hz, **settings) { Score::Note.new(at: at, hz: hz, length: 1, **settings) }
     second = note.call(1, 720, **(glides ? { glides: true, **(round ? { volume: 6, pan: pan } : {}) } : {}))
     tune = Score.new(tempo: 150, length: 2, loop_from: round ? 1 : 0, parts: [Score::Part.new(plays: :organ, pan: pan, notes: [note.call(0, 700), second])])
@@ -1680,6 +1747,7 @@ class TestSNESSoundProgramCost < Minitest::Test
         voice(:run, plays: :organ) { 230.times { |i| note 300 + i, :sixteenth } }
       end
       songs(:tune, { bend: tune })
+      song(:quiet) { voice(:hushed, plays: :organ) { |hushed| hushed.note :D4, :sixteenth, volume: 0 } } if silent
       game_loop { play_song :"tune.bend" }
     end
   end
