@@ -43,6 +43,7 @@ module VBlank
       # end
       # ```
       def shell_screen(&block)
+        refuse_verb_in_scene_setup!(:shell_screen, :game)
         unless block
           raise ArgumentError, "shell_screen needs a block: `shell_screen do |first| first.title \"...\" end`."
         end

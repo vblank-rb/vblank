@@ -102,6 +102,7 @@ module VBlank
       #   so a later build with the same copy and routine reads it back instead of running the
       #   routine again.
       def data_pack(from:, version: nil, formats: [], cache: nil, &declare)
+        refuse_verb_in_scene_setup!(:data_pack, :game)
         refuse_second_data_pack!
         refuse_missing_pack_version!(version)
         @data_pack_platform = from.platform

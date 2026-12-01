@@ -180,6 +180,7 @@ module VBlank
       # routine that plays the music included.
       #++
       def save_data(name, copies: 1, when_busy: :wait, fast: nil, &block)
+        refuse_verb_in_scene_setup!(:save_data, :game)
         saves.declare(name, copies: copies, when_busy: when_busy, fast: fast, &block)
       end
 
@@ -206,6 +207,7 @@ module VBlank
       # What the framework keeps for itself (named with two underscores) is its own business.
       #++
       def saves_keep_everything(except: [])
+        refuse_verb_in_scene_setup!(:saves_keep_everything, :game)
         if @saves_keep_everything
           raise ArgumentError, "saves_keep_everything is written two times. Write it one time, " \
                                "with every name to leave out in its except:."

@@ -161,6 +161,23 @@ game_loop do
 end
 ```
 
+A scene's parts can also be made above the game loop, with `in_scene`. Its block is run at once, as the lines around it are, and what it declares (sprites, backgrounds, text) is on screen only while that scene is. The part is given the numbers that the game starts with.
+
+```ruby
+# A ship made above the game loop, which is on screen while the scene :play is
+class ShownShip
+  def initialize(build) = @sprite = build.sprite(:ship, at: [120, 80])
+  def step = @sprite.move(1, 0)
+end
+
+screen :tiled
+image(:ship, "#" => :white) { "########\n" * 8 }
+mode = :play
+ship = in_scene(:play) { ShownShip.new(self) }
+scene(:play) { ship.step }
+game_loop { call mode }
+```
+
 Limits: see [Refused › Parts and instance variables](#parts-and-instance-variables), [Builds, but surprises you](#builds-but-surprises-you) and [What costs more](#what-costs-more).
 
 ## Structs

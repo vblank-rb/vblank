@@ -117,7 +117,7 @@ module VBlank
         # the first picture would be put back every time. A scene's screen copies a run in as it
         # comes up, so only a group declared outside any scene has its first copy to ask for.
         at_boot(Build.list_copy(list_name, table: held.name, at: Build.int(0), count: bytes_shown)) unless shown_in
-        run.changed(now: true) unless recording_game_code?
+        run.changed(now: true) unless recording_game_code? || declaring_scene
         TilePictureRun.new(list: list, held: held, run: run, bytes_shown: bytes_shown)
       end
 

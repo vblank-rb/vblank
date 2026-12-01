@@ -42,6 +42,7 @@ module VBlank
       # end
       # ```
       def drawing_for_local_player
+        refuse_verb_in_scene_setup!(:drawing_for_local_player, :frames)
         unless block_given?
           raise ArgumentError, "`drawing_for_local_player` needs a block. To fix this, write the drawing in it: " \
                                "`drawing_for_local_player { |me| draw_text \"YOU\", 8, 8, :white if me == 1 }`."

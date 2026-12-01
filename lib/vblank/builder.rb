@@ -31,6 +31,7 @@ VBlank.require_game_file "builder/spotlights"  # The circle a spotlight lights, 
 require_relative "builder/variables"
 VBlank.require_game_file "builder/control_flow"
 require_relative "builder/scenes"
+require_relative "builder/scene_parts"         # in_scene: a scene's parts, made in setup
 VBlank.require_game_file "builder/collision"
 require_relative "builder/tiled"
 require_relative "builder/tile_runs"
@@ -107,6 +108,7 @@ module VBlank
     include Variables  # set/var, add, sub, negate/flip, copy, abs, negate_abs, clamp, variables
     include ControlFlow # game_loop, wait_vblank, repeat, every, after, halt, debug_halt
     include Scenes     # func, call, scene, dump_func
+    include SceneParts # in_scene (a scene's parts, made in setup)
     include Collision  # box (overlaps? lives on the shape — Box/Sprite via Bounds)
     include Tiled      # tiles, background (tiled-graphics surface; hardware lowering to follow)
     include TileRuns   # tiles from: a list — tiles the game paints as it runs
@@ -742,6 +744,7 @@ module VBlank
       resolve_hash_dispatches! # a Hash given to `call` is a scene dispatch or a call by number
       convert_scene_name_dispatches # `call mode` over scene names is a scene dispatch over them
       @scene_gates = scan_scene_gates # which state value each scene is shown for (from the scene dispatch)
+      fill_in_scene_gates! # ...which what `in_scene` declared is held to
 
       # The program's default display mode — whatever the top-level `screen` left set.
       # Each scene starts from this, so one scene's `screen` (a tiled game) can't leak
@@ -820,6 +823,7 @@ module VBlank
       refuse_local_player_outside_views!
       finalize_start_file_colors # last: a walk named in a routine built above makes colours too
       finalize_pack_frames
+      refuse_unfilled_scene_gates!
     end
 
     # A routine the framework writes whose body depends on every line of the game, built only
@@ -856,11 +860,14 @@ module VBlank
           @screen_size_read = nil
           @scene_screen_line_written = false
           @scene_laid_out = @scene_routines&.[](name) # the scene this body is, by its name, or nil
+          setup = begin_body_with_scene_setup(name, default_screen_mode)
           push_container(Build.func(name, fast: @func_fast[name], loads_first: @scene_loads_first[name],
                                           on_chip: @func_on_chip[name],
                                           measure_holding: @scene_measure_holding[name])) do
+            add_scene_setup_to_body(setup) if setup
             with_part_owners_of_routine(name) { run_block(&block) }
           end
+          refuse_other_screen_in_body!(setup) if setup
           @scene_screens[name] = @screen_mode if @building_scene
           (@scenes_without_screen_line ||= []) << @scene_laid_out if @scene_laid_out && !@scene_screen_line_written
         ensure
@@ -2733,6 +2740,7 @@ module VBlank
     # (unless it already carries one), so a later guardrail finding can point the
     # author straight at the line.
     def attach(node)
+      refuse_statement_in_scene_setup!(node)
       node.source ||= caller_source_location
       @container_stack.last.add_child(node)
       node
