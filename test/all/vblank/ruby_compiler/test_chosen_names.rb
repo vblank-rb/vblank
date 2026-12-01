@@ -21,6 +21,20 @@ class ChosenNamePart
   end
 end
 
+# A kind of that part, which has the names of its parent's fields.
+class ChosenNameChild < ChosenNamePart
+end
+
+# One made as the game plays.
+class ChosenNameBall
+  VBlank::DSL::PlainRuby::InstanceVariables.name_game_variables(self, n: :ball_n)
+
+  attr_reader :n
+
+  def initialize(number) = @n = number
+  def step = @n += 1
+end
+
 # Another class that gives a number of its own the same name.
 class ChosenNameTwin
   VBlank::DSL::PlainRuby::InstanceVariables.name_game_variables(self, other: :part_speed)
@@ -55,6 +69,41 @@ class TestChosenNames < Minitest::Test
     end
 
     assert_equal [5, 9], %i[part_speed part_speed_2].map { |name| player[name] }
+  end
+
+  def test_an_object_of_a_subclass_takes_the_next_name
+    player = played_game(2, :compiled) do
+      first = ChosenNamePart.new
+      second = ChosenNameChild.new
+      game_loop do
+        first.step
+        second.step
+        second.step
+      end
+    end
+
+    assert_equal [5, 9], %i[part_speed part_speed_2].map { |name| player[name] }
+  end
+
+  def test_a_name_a_local_of_the_game_has_is_refused_whichever_is_met_first
+    words = /gives `(?:@speed|a field of ChosenNamePart)` the variable name :part_speed, and another variable/
+    refused("the local last", words, on: :compiled) { part_speed = 0; part = ChosenNamePart.new; game_loop { part.step; part_speed += 1 } }
+    refused("the local first", words, on: :compiled) { part_speed = 0; part = ChosenNamePart.new; game_loop { part_speed += 1; part.step } }
+  end
+
+  def test_a_name_for_objects_made_as_the_game_plays_is_refused
+    refused("a room", /A name that `game_variables` gives `@n` of a ChosenNameBall made as the game plays/, on: :compiled) do
+      ball = ChosenNameBall.new(1)
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        old = ball
+        ball = ChosenNameBall.new(k) if k > 2
+        ball.step
+        m = old.n + (old.equal?(ball) ? 1 : 2)
+      end
+    end
   end
 
   def test_a_name_another_variable_has_is_refused

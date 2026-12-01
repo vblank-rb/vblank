@@ -204,6 +204,12 @@ class TestOwnBlocks < Minitest::Test
     "a hidden method" => [/private method 'hide' called/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; m += part.hide { 1 } } }],
     "a method that hands its block round" => [/deep/, proc { part = OwnBlockPart.new; m = 0; game_loop { part.deep { m += 1 } } }],
     "block_given in a lambda" => [/`block_given\?`/, proc { m = 0; f = -> { block_given? ? 1 : 2 }; game_loop { m = f.call } }],
+    "a lambda given too many" => [/`yield` given 1 arguments/, proc { part = OwnBlockPart.new; f = -> { 3 }; m = 0; game_loop { m += part.with_one(6, &f) } }],
+    "a lambda given too few" => [/`yield` given 1 arguments/, proc { part = OwnBlockPart.new; f = ->(a, b) { a + b }; m = 0; game_loop { m += part.with_one(6, &f) } }],
+    "a local that may be nil" => [/`x`, which holds/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; x = nil; x = 3 if m > 2; m += part.once_each { x.nil? ? 1 : 2 } } }],
+    "a block that may give nil" => [/that gives|cannot run/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; n = part.once_each { m > 2 ? nil : m }; m += n.nil? ? 1 : 2 } }],
+    "a reader" => [/A block given to `n`/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.n { 2 } } }],
+    "a routine that comes back while a local lives" => [/can come back to the routine it is in/, proc { part = OwnBlockPart.new; m = 0; func(:a) { x = m + 1; part.once_each { call :b }; m += x }; func(:b) { call :a if m < 3 }; game_loop { call :a } }],
     "a Symbol" => [/`&:succ`/, proc { part = OwnBlockPart.new; m = 0; game_loop { m = part.with_one(1, &:succ) } }],
     "an Array to take apart" => [/taken apart/, proc { part = OwnBlockPart.new; m = 0; game_loop { m = part.with_one([1, 2]) { |a, b| a + b } } }]
   }.freeze

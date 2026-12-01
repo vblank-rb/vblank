@@ -16,12 +16,12 @@ module VBlank
       GAME_CODE = %i[game_loop scene func once_a_frame every after repeat each_pass].freeze
 
       # The verbs whose block is game code that the compiler does not build yet, or that take none.
-      NOT_BUILT = %i[draw_in_order pressed pulled held].freeze
+      NOT_BUILT = %i[draw_in_order pressed pulled held drawing_for_local_player].freeze
 
       # What the library itself hands a block of its own, and no game calls.
       LIBRARYS_OWN = %i[record_at register_statements_for_value once_for_part record_conditional record_else with_expressions_untracked
                         record_container drop_unneeded_item_copies recording_at_boot making_part keeping_in_part_made_every_pass
-                        keeping_part record_light_shape drawing_for_local_player record_row_bend with_test declare_instance_routine
+                        keeping_part record_light_shape record_row_bend with_test declare_instance_routine
                         declare_routine_once].freeze
 
       # The methods of handles whose block is game code that the compiler does not build yet: each refuses the game's
@@ -49,7 +49,8 @@ module VBlank
       # The verbs that refuse a block of the game's: each that takes one and is on no list of those that run it right.
       def self.refusing
         taking = VERB_MODULES.flat_map { |each| each.public_instance_methods(false).select { |name| takes_block?(each.instance_method(name)) } }
-        taking.uniq - SETUP - GAME_CODE - LIBRARYS_OWN
+        # One that uses `yield` alone names no block, so those of NOT_BUILT are added.
+        (taking | NOT_BUILT) - SETUP - GAME_CODE - LIBRARYS_OWN
       end
 
       def self.takes_block?(method) = method.parameters.any? { |kind, _name| kind == :block }
