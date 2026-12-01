@@ -559,6 +559,20 @@ class TestSNESSoundProgram < Minitest::Test
     assert_includes playing.last.each_cons(2).to_a, [:"music.0", nil], "a song's end"
   end
 
+  # A stop and the same song named again in the pass that ends as the song ends: the stop forgets the
+  # end, so the song starts over rather than going quiet (Reference::Player#switch_to_wanted_song), on
+  # square voices, every voice, and beside a recorded part, held to the interpreter's log, DSP
+  # registers and recordings after every pass.
+  def test_a_song_stopped_and_named_again_as_it_ends_starts_over
+    [[nil], [nil, nil, :sine, :noise], [nil, :organ]].each do |kinds|
+      program = restart_at_end_game(kinds).program(console: :snes)
+      assert SNES::Lowering::Sound.sound_program?(program), "#{kinds}: on the sound program"
+      run = SNES::CheckedRun.new.run(program, frames: 190)
+
+      assert_operator run.audio.count { |entry| entry.first == :note && entry[1] == :"music.second" }, :>=, 100, kinds.to_s
+    end
+  end
+
   # A song that plays once keeps the one it ended in the last byte the groups of sound effects have
   # (SoundProgram::SONG_ENDED): a game with no such song has room for every group, one with it for a
   # group fewer.
@@ -599,6 +613,31 @@ class TestSNESSoundProgram < Minitest::Test
   end
 
   private
+
+  # #test_a_song_stopped_and_named_again_as_it_ends_starts_over's game: two songs of +kinds+ parts (nil a
+  # square, :organ a recorded one), forty frames of a note a frame, each playing once. :first is named
+  # from pass 1, :second from pass 60, which ends as pass 100 and pass 140 end, the passes that stop it
+  # and name it again.
+  def restart_at_end_game(kinds)
+    note = ->(key, at) { VBlank::Audio::Score::Note.new(at: at, key: key, length: 1) }
+    part = ->(plays, keys) { VBlank::Audio::Score::Part.new(plays: plays, notes: (0...40).map { |at| note.call(keys[at % 2], at) }) }
+    first, second = [%i[C5 E5], %i[D5 F5]].map { |keys| VBlank::Audio::Score.new(tempo: 150, length: 40, plays_once: true, parts: kinds.map { |plays| part.call(plays, keys) }) }
+    VBlank.game("RESTART AT END", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0 if kinds.include?(:organ)
+      songs :music, { first: first, second: second }
+      n = 0
+      game_loop do
+        n += 1
+        if n < 60
+          play_song :"music.first"
+        else
+          stop_music if n == 100 || n == 140
+          play_song :"music.second"
+        end
+      end
+    end
+  end
 
   # #test_a_song_that_plays_once_agrees_with_the_interpreter's game: :once plays once, 30 frames, its
   # lead's last note held past its end and its second part fading; :tune comes round. The game names
