@@ -103,6 +103,7 @@ module VBlank
         @ruby_compiler_asking_open = false
         @ruby_compiler_verb_error = nil
         @ruby_compiler_kept_error = nil
+        @ruby_compiler_var_copies = VarCopies.new
         @ruby_compiler_scene_case_fault = nil
       end
 
@@ -121,6 +122,9 @@ module VBlank
 
       # Is +error+ one that a verb raised for what per-frame code handed it?
       def verb_error?(error) = !@ruby_compiler_verb_error.nil? && @ruby_compiler_verb_error.equal?(error)
+
+      # The locals that took a variable's number.
+      def var_copies = @ruby_compiler_var_copies
 
       # The first error that stopped the walk of a line of per-frame code, kept while the rest of the game is walked,
       # or nil.

@@ -207,6 +207,7 @@ module VBlank
           @site = site
           @or_nil = or_nil
           @absent = absent
+          builder.var_copies.note_own(handle) if site && handle.is_a?(DSL::Value)
         end
 
         # May the place hold nil?
@@ -252,6 +253,7 @@ module VBlank
             else builder.var(builder.reserve_free_variable_name(name), value)
             end
           new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if builder.or_nil?(site) }.write(value, place)
+                                          .tap { builder.var_copies.note_copy(handle, value) }
         end
 
         # Is a new variable at +site+ given +value+ one that holds one of several Arrays (ArrayPools)?
@@ -351,11 +353,19 @@ module VBlank
           note_given(value)
           store(value, place)
           @absent&.store!(0)
+          @builder.var_copies.note_written(@handle)
           self
         end
 
-        def increase!(amount) = @handle.increase!(amount)
-        def decrease!(amount) = @handle.decrease!(amount)
+        def increase!(amount)
+          @builder.var_copies.note_written(@handle)
+          @handle.increase!(amount)
+        end
+
+        def decrease!(amount)
+          @builder.var_copies.note_written(@handle)
+          @handle.decrease!(amount)
+        end
 
         # +value+ goes into the place (NilAnswers). One that may hold nil tells what it is given.
         private def note_given(value)
