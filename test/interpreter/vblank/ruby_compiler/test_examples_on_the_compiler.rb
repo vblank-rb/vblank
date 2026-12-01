@@ -52,29 +52,33 @@ class TestExamplesOnTheCompiler < Minitest::Test
   BATCH = 3
 
   class << self
-    # Each example's games on the compiler, and those of the ones that build on today's front end.
-    def compiled = @compiled ||= played(:compiled, EXAMPLES)
-    def rewritten = @rewritten ||= played(:rewritten, EXAMPLES.reject { |example| stopped(example) })
+    # Each example's games on the compiler, and those of the ones not on the list on today's front end.
+    def compiled = played.fetch(:compiled)
+    def rewritten = played.fetch(:rewritten)
 
     # What stopped the first game of +example+ that does not build, with its line's number, or nil.
     def stopped(example) = compiled.fetch(example).filter_map { |game| game["stopped"] }.first
 
     private
 
-    def played(front_end, examples)
-      batches = Queue.new
-      examples.each_slice(BATCH) { |batch| batches << batch }
-      batches.close
-      workers = Array.new([Etc.nprocessors - 2, 1].max) do
-        Thread.new do
-          found = []
-          while (batch = batches.pop)
-            found.concat(play(front_end, batch))
-          end
-          found
+    def played
+      @played ||= begin
+        batches = Queue.new
+        { compiled: EXAMPLES, rewritten: EXAMPLES - NOT_BUILT.keys }.each do |front_end, examples|
+          examples.each_slice(BATCH) { |batch| batches << [front_end, batch] }
         end
+        batches.close
+        found = Array.new([Etc.nprocessors - 2, 1].max) { Thread.new { play_batches(batches) } }.flat_map(&:value)
+        found.group_by(&:first).transform_values { |each_found| each_found.to_h { |_, example, games| [example, games] } }
       end
-      workers.flat_map(&:value).to_h
+    end
+
+    def play_batches(batches)
+      found = []
+      while (front_end, batch = batches.pop)
+        found.concat(play(front_end, batch).map { |example, games| [front_end, example, games] })
+      end
+      found
     end
 
     def play(front_end, batch)
