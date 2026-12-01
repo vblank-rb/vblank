@@ -574,15 +574,19 @@ module VBlank
       options = Cartridge::Options.new(frame_sync: frame_sync, fast_cartridge: fast_cartridge,
                                        fast_code: fast_code, save_memory: save_memory, stack_room: stack_room,
                                        sprite_piece_size: sprite_piece_size, players: players, features: features)
-      handle = Cartridge::Game.new(title, code: code, maker: maker, block: VBlank.game_block(block, plain_ruby: plain_ruby, allow: allow, division: division, rooms: rooms),
-                                          options: options, consoles: consoles, menu: menu, variants: variants)
+      block = VBlank.game_block(block, plain_ruby: plain_ruby, allow: allow, division: division, rooms: rooms)
+      handle = Cartridge::Game.new(title, code: code, maker: maker, block: block, options: options, consoles: consoles,
+                                          menu: menu, variants: variants)
       handle.register
     end
 
     # How a game that names no `plain_ruby:` is read: `:rewritten`, or what VBLANK_PLAIN_RUBY names, so
     # that a game can be tried on the compiler as it stands
     # (`VBLANK_PLAIN_RUBY=compiled vblank build game.rb`).
-    def plain_ruby_front_end = ENV.fetch("VBLANK_PLAIN_RUBY", "rewritten").to_sym
+    def plain_ruby_front_end
+      named = ENV.fetch("VBLANK_PLAIN_RUBY", "")
+      named.empty? ? :rewritten : named.to_sym
+    end
 
     # `require_relative` for a file of a game written in normal Ruby (see DSL::PlainRuby): a part
     # the game splits out, which the block given to #game does not reach. Returns false for a
@@ -595,11 +599,14 @@ module VBlank
     # rewritten, and that depends on the game, so it is always rewritten.
     #
     # Where games are read by the compiler (VBlank.plain_ruby_front_end), a game's file is Ruby's own
-    # `require`, since the compiler reads the file as it was written.
+    # `require`, since the compiler reads the file as it was written. A game that names
+    # `plain_ruby: :rewritten` in a file that brought this one in has its files rewritten all the same.
     def require_game_file(name)
       from = caller_locations(1, 1).first.path
       path = File.expand_path("#{name}.rb", File.dirname(from))
-      return require(path) if VBlank.plain_ruby_front_end == :compiled && !DSL::PlainRuby.library_file?(path)
+      if plain_ruby_front_end == :compiled && !DSL::PlainRuby.library_file?(path) && !game_rewritten?(from)
+        return require(path)
+      end
 
       # Every file running now brought this one in: a game's writer names are those of the files
       # its own file brought in (DSL::PlainRuby::InstanceVariables.changing_attributes_loaded_by).
@@ -613,6 +620,20 @@ module VBlank
     end
 
     private
+
+    # Does the file +from+, or one that brought it in, hold a game that names `plain_ruby: :rewritten`?
+    def game_rewritten?(from)
+      loaders = [from, *caller_locations.filter_map(&:absolute_path)].uniq
+      loaders.any? { |file| File.file?(file) && !DSL::PlainRuby.library_file?(file) && names_rewritten?(Prism.parse_file(file).value) }
+    end
+
+    def names_rewritten?(node)
+      if node.is_a?(Prism::CallNode) && node.name == :game && node.arguments
+        named = node.arguments.arguments.grep(Prism::KeywordHashNode).flat_map(&:elements).grep(Prism::AssocNode)
+        return true if named.any? { |each| each.slice.match?(/\Aplain_ruby:\s*:rewritten\z/) }
+      end
+      node.compact_child_nodes.any? { |child| names_rewritten?(child) }
+    end
 
     def rewritten_game_file(path, loaded_from)
       cache = game_file_cache if DSL::PlainRuby.library_file?(path)

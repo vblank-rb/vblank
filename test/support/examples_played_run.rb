@@ -7,8 +7,8 @@
 #
 #   VBLANK_PLAIN_RUBY=compiled ruby -Ilib test/support/examples_played_run.rb pong breakout
 #
-# Prints a line of JSON for each example: its games, each with what stopped its build, or digests of
-# the pictures and the sounds of its play.
+# Prints a line of JSON for each example: its games, each with what stopped its build, or a digest of
+# each frame's picture and of the sounds the frame added.
 
 require "vblank"
 require "digest"
@@ -23,9 +23,6 @@ module ExamplesPlayedRun
           [[], 2], [%i[up], 3], [%i[left], 4], [%i[b], 2], [%i[down], 7], [%i[start], 2], [[], 3]].freeze
   HELD = TAPE.flat_map { |buttons, frames| [buttons] * frames }.freeze
   FRAMES = HELD.size
-
-  # The frames whose picture is kept.
-  PICTURED = [2, 8, 17, 24, 33, 41, FRAMES].freeze
 
   # How long one game may take to build and play, in seconds.
   LIMIT = 60
@@ -42,14 +39,18 @@ module ExamplesPlayedRun
   def played(game)
     Timeout.timeout(LIMIT) do
       program = game.checked_program(err: StringIO.new, for_computer: false)
-      pictures = {}
+      frames = {}
+      heard = 0
       player = VBlank::IR::Backends::Reference.new
       player.input_each_frame { |frame| HELD[frame - 1] || [] }
-      player.each_vblank { |frame| pictures[frame] = digest(player.screen.shown.pack("l*")) if PICTURED.include?(frame) }
+      player.each_vblank do |frame|
+        frames[frame] = digest(player.screen.shown.pack("l*") + player.audio.drop(heard).inspect)
+        heard = player.audio.size
+      end
       player.run(program, frames: FRAMES)
       # A game with no loop ends before its first vblank.
-      pictures[:last] = digest(player.screen.shown.pack("l*"))
-      { pictures: pictures, sounds: digest(player.audio.inspect) }
+      frames[:last] = digest(player.screen.shown.pack("l*") + player.audio.drop(heard).inspect)
+      { frames: frames }
     end
   rescue StandardError => e
     { stopped: e.message.lines.first.to_s.strip, error: e.class.name }

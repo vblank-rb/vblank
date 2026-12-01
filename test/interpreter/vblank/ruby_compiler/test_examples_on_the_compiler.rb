@@ -13,6 +13,10 @@ require "rbconfig"
 # No example is changed for this: VBLANK_PLAIN_RUBY names the front end (VBlank.plain_ruby_front_end)
 # of the Rubies that build and play them (test/support/examples_played_run.rb).
 #
+# Every frame's picture and the sounds it adds are compared, over one tape of 50 frames, as the first
+# console an example names. What an example does on another console, later, or for another button is not
+# seen here, and nor is a difference that neither the screen nor the speaker shows.
+#
 # It is here, not in test/all/: whether a game builds and what the interpreter makes of it is one
 # answer, which no other run's player changes. `rake test:compiler` plays it too.
 class TestExamplesOnTheCompiler < Minitest::Test
@@ -51,6 +55,8 @@ class TestExamplesOnTheCompiler < Minitest::Test
   # How many examples one Ruby is given: starting one costs about what building an example does.
   BATCH = 3
 
+  @playing = Mutex.new
+
   class << self
     # Each example's games on the compiler, and those of the ones not on the list on today's front end.
     def compiled = played.fetch(:compiled)
@@ -61,16 +67,17 @@ class TestExamplesOnTheCompiler < Minitest::Test
 
     private
 
-    def played
-      @played ||= begin
-        batches = Queue.new
-        { compiled: EXAMPLES, rewritten: EXAMPLES - NOT_BUILT.keys }.each do |front_end, examples|
-          examples.each_slice(BATCH) { |batch| batches << [front_end, batch] }
-        end
-        batches.close
-        found = Array.new([Etc.nprocessors - 2, 1].max) { Thread.new { play_batches(batches) } }.flat_map(&:value)
-        found.group_by(&:first).transform_values { |each_found| each_found.to_h { |_, example, games| [example, games] } }
+    # Once, whichever test asks first: without Ractors the tests run in threads.
+    def played = @playing.synchronize { @played ||= play_examples }
+
+    def play_examples
+      batches = Queue.new
+      { compiled: EXAMPLES, rewritten: EXAMPLES - NOT_BUILT.keys }.each do |front_end, examples|
+        examples.each_slice(BATCH) { |batch| batches << [front_end, batch] }
       end
+      batches.close
+      found = Array.new([Etc.nprocessors - 2, 1].max) { Thread.new { play_batches(batches) } }.flat_map(&:value)
+      found.group_by(&:first).transform_values { |each_found| each_found.to_h { |_, example, games| [example, games] } }
     end
 
     def play_batches(batches)
@@ -99,7 +106,7 @@ class TestExamplesOnTheCompiler < Minitest::Test
       else
         assert_nil stopped, "#{example} does not build on the compiler."
         assert_equal self.class.rewritten.fetch(example), self.class.compiled.fetch(example),
-                     "#{example} does not play the same on the two front ends: the pictures are by frame."
+                     "#{example} does not play the same on the two front ends (by frame)."
       end
     end
   end
