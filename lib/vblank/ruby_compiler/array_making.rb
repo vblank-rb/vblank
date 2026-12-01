@@ -40,7 +40,7 @@ module VBlank
         kinds = items.compact.map { |item| item_kind(item) }
         refuse_kept_items!(record.node, items, kinds)
         items.each { |item| accept_item(record.node, pool.stand_for_all, item) }
-        taken(pool.made_row(record, items, place(record.node)))
+        taken(pool.made_row(record, items))
       end
 
       # The room of +record+, filled here.
@@ -187,7 +187,7 @@ module VBlank
       def room_as_played(record, kinds)
         refuse_kept_kinds!(record.node, kinds)
         if (pool = pool_of_made(record))
-          return pool.made_row(record, nil, place(record.node))
+          return pool.made_row(record, nil)
         end
         made = @builder.made_arrays
         room = made.make_room(record, kinds)

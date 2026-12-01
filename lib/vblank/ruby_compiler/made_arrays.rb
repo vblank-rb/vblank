@@ -246,6 +246,7 @@ module VBlank
           room.note_taken_back! unless room.made_by.nil? || @found.key?(room.made_by)
           room.note_most_added(most_added(room))
         end
+        RowLiveness.new(@found).complete_searches(pools)
         pools.each { |pool| pool.note_sizes(self) }
       end
 
@@ -254,7 +255,7 @@ module VBlank
         # One that outlives a round may be added to on each, and made on one of them.
         return most_made_per_pass(pool.pushes) if pool.taking?
 
-        made = pool.makings.filter_map { |statement, _| @found[statement] }
+        made = pool.makings.filter_map { |statement| @found[statement] }
         counts = pool.pushes.filter_map { |push| @found[push] }.map do |around|
           each = made.map { |making| times(making, around) }
           each.any?(&:nil?) ? nil : each.max || 0

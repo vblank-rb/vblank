@@ -239,9 +239,6 @@ module VBlank
       # Each room of an Array, setup's or made in per-frame code, and each pool of several.
       def compiled_array_rooms = [*@ruby_compiler_places.array_rooms.grep_v(PooledArray), *@made_arrays.all_rooms, *@array_pools.all_pools]
 
-      # How many objects of the class named +name+ the game set a room for, or nil.
-      def room_size_set(name) = @ruby_compiler_settings.rooms[name]
-
       # The most rounds a loop of +count+ (a node) goes, or nil where its tree does not say.
       def most_rounds(count) = count.kind == :int ? count.value : number_below(count)&.pred
 
@@ -416,7 +413,7 @@ module VBlank
 
       # Each room whose size the game's `rooms:` setting did not give, which the build warns of
       # (IR::Guardrails::Checks::ObjectRoomGuessed).
-      def guessed_object_rooms = [*object_rooms.reject { |room| @ruby_compiler_settings.rooms.key?(room.kind.name) }, *@array_pools.all_pools.filter_map(&:guessed_rows)]
+      def guessed_object_rooms = object_rooms.reject { |room| @ruby_compiler_settings.rooms.key?(room.kind.name) }
 
       # The number of the pass the game is on, which the rooms keep to tell an object made or let
       # go of in this pass (ObjectRoom): a variable that goes up by one at the top of each pass of

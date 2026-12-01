@@ -16,6 +16,7 @@ require_relative "ruby_compiler/array_room"       # What an Array per-frame code
 require_relative "ruby_compiler/made_arrays"      # The Arrays that per-frame code makes
 # Must load after array_room and nil_places: an Array of a pool is an ArrayRoom, and its place a Kinds::Variable.
 require_relative "ruby_compiler/array_pools"      # The places that hold one of several Arrays
+require_relative "ruby_compiler/row_liveness"     # Which rows of a pool hold Arrays the game can still reach
 require_relative "ruby_compiler/array_table"      # What an Array per-frame code never changes is on the console
 require_relative "ruby_compiler/places"           # The places per-frame code writes
 require_relative "ruby_compiler/arithmetic"       # Ruby's division, and what a played number answers

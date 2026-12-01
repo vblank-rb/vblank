@@ -106,7 +106,7 @@ class TestGeneratedFrameArrays < Minitest::Test
   end
 
   private def failure(game, name, source)
-    agrees(name, reads: READS, passes: 7, on: COMPILER, rooms: { Array => 80 }, &game)
+    agrees(name, reads: READS, passes: 7, on: COMPILER, &game)
     nil
   rescue Minitest::Assertion, StandardError => e
     "#{name}: #{e.class}: #{e.message.lines.first(2).join.strip}\n#{source}"
