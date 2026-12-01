@@ -253,6 +253,33 @@ class TestKeptArrays < Minitest::Test
     end
   end
 
+  # The rounds are one line each that the game runs, so each round needs a row of its own.
+  def test_one_made_in_a_loop_the_game_counts_and_kept_outside_it
+    agrees("(a & 3).times { best = [i] }", reads: %i[a b], passes: 12, on: COMPILER) do
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        best = [0, 0]
+        (a & 3).times do |i|
+          now = [i, (a * i) % 5]
+          now[0] += 1
+          best = now if i != 1
+        end
+        last = nil
+        i = 0
+        while i < (a & 3)
+          row = [i, a % 4]
+          row << 1
+          b += last[0] if last
+          last = row if i != 1
+          i += 1
+        end
+        b = ((b * 3) + best.sum + (last ? last.sum : 7)) % 10_007
+      end
+    end
+  end
+
   # A build that does not know the place yet takes it as written on each round, and goes on to the next build.
   def test_a_loop_s_test_that_gives_an_array_or_nil
     agrees("while (z = holder.unless_even(c))", reads: %i[a b], passes: 6, on: COMPILER) do
@@ -424,6 +451,25 @@ class TestKeptArrays < Minitest::Test
   end
 
   # A routine runs inside the lines that call it, whose locals still hold theirs.
+  def test_one_held_by_a_local_while_a_routine_makes_others
+    agrees("held = @xs; call :remake", reads: %i[m], passes: 5, on: COMPILER) do
+      a = 0
+      m = 0
+      @xs = [1]
+      func(:remake) do
+        @xs = [a]
+        @xs = [a, 1]
+      end
+      game_loop do
+        a += 1
+        held = @xs
+        call :remake
+        m = (m * 3) + held.sum + (held.size * 5)
+        held << 2 if held.size < 6
+      end
+    end
+  end
+
   def test_one_made_by_a_routine_called_from_many_lines
     agrees("func(:renew) { xs = [a] }", reads: %i[a b], passes: 150, on: COMPILER) do
       xs = [1]

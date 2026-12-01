@@ -89,6 +89,19 @@ class NilAimer
     1
   end
 
+  def clears
+    @best = nil
+    true
+  end
+
+  def keep(step) = @best = step
+
+  def cleared_in_test
+    return 1 if @best && clears && @best.nil?
+
+    2
+  end
+
   def learn(step)
     @state = :hot if step == 2
     @state = nil if step == 4
@@ -645,6 +658,40 @@ class TestNilPlaces < Minitest::Test
         next unless @t
 
         m += @t.x
+      end
+    end
+  end
+
+  def test_a_tested_place_written_by_the_rest_of_the_test
+    agrees("@best && clears && @best.nil?", reads: %i[m s], passes: 3, on: COMPILER) do
+      aimer = NilAimer.new
+      n = nil
+      m = s = 0
+      game_loop do
+        m += 1
+        aimer.keep(m) if m.odd?
+        s = aimer.cleared_in_test
+        n = m if m.even?
+        unless n.nil? || (n = nil)
+          s += n.nil? ? 10 : 100
+        end
+      end
+    end
+  end
+
+  # What a test says where it does not hold is what its opposite says where that does.
+  def test_the_opposite_of_a_test_of_nil
+    agrees("if !n.nil? ... else n.nil?", reads: %i[m], passes: 4, on: COMPILER) do
+      n = nil
+      k = m = 0
+      game_loop do
+        k += 1
+        if !n.nil? # rubocop:disable Style/IfUnlessModifier, Style/NegatedIfElseCondition -- the opposite is the case
+          m += n
+        else
+          m += n.nil? ? 70 : 2
+        end
+        n = k.even? ? nil : k
       end
     end
   end
