@@ -706,12 +706,15 @@ class TestSNESRecordedSongs < Minitest::Test
 
   # A glide carries on whatever recording its part's note sounds, so its pitch can only be worked out where
   # every note it can carry on reads one recording. A part that glides with notes of two keeps the console's
-  # player; one whose glides follow notes of one recording, named or not, is on the sound program.
+  # player; one whose glides follow notes of one recording, named or not, is on the sound program. A part
+  # opening with a glide carries on its last note each time round, so where every note it strikes names a
+  # recording other than the part's, it keeps the console's player too.
   def test_a_gliding_part_of_two_recordings_keeps_the_console_player
     score = VBlank::Audio::Score
-    sound_program = lambda do |named|
+    sound_program = lambda do |named, opening: false|
       notes = [score::Note.new(at: 0, key: :C4, length: 4, instrument: named), score::Note.new(at: 4, key: :E4, length: 4, glides: true),
                score::Note.new(at: 8, key: :G4, length: 4)]
+      notes = [score::Note.new(at: 0, key: :D4, length: 4, glides: true), score::Note.new(at: 4, key: :E4, length: 8, instrument: named)] if opening
       game = VBlank.game("GLIDES", consoles: %i[gba snes]) do
         enable_sound
         instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
@@ -724,6 +727,8 @@ class TestSNESRecordedSongs < Minitest::Test
 
     assert sound_program.call(:organ)
     refute sound_program.call(:pluck)
+    assert sound_program.call(:organ, opening: true)
+    refute sound_program.call(:pluck, opening: true)
   end
 
   # Songs and effects whose recorded notes name their instrument and volume (#test_notes_naming_their_instrument_and_volume_agree_with_the_interpreter):
