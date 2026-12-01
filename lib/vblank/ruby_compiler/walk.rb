@@ -439,17 +439,30 @@ module VBlank
       # `a, b = b, a` and its relatives: the receivers of the targets, then every value on the
       # right, each as it was when Ruby worked it out (Order), then each target written from the
       # left. Its answer is the right side's Array, as Ruby's is. The right side is a written-out
-      # list of values; anything else (an Array a method gives, a splat) is not built yet.
+      # list of values, or an Array the game does not change, with nil for an item it has not.
       def multiple_write(node)
-        unless node.rest.nil? && node.rights.empty? && node.value.is_a?(Prism::ArrayNode) &&
-               node.value.elements.size == node.lefts.size && node.value.elements.none?(Prism::SplatNode)
+        refuse_not_built!(node, "`#{node.slice}`") unless node.rest.nil? && node.rights.empty?
+
+        receivers = node.lefts.map { |target| target.is_a?(Prism::CallTargetNode) ? taken(value(target.receiver)) : nil }
+        array = node.value.is_a?(Prism::ArrayNode) ? written_out_array(node) : value(node.value)
+        node.lefts.zip(items_of_array(node, array), receivers) { |target, given, receiver| write_target(target, settled(given, target), receiver) }
+        array
+      end
+
+      def written_out_array(node)
+        unless node.value.elements.size == node.lefts.size && node.value.elements.none?(Prism::SplatNode)
           refuse_not_built!(node, "`#{node.slice}`")
         end
 
-        receivers = node.lefts.map { |target| target.is_a?(Prism::CallTargetNode) ? taken(value(target.receiver)) : nil }
-        values = node.value.elements.map { |element| taken(value(element)) }
-        node.lefts.zip(values, receivers) { |target, given, receiver| write_target(target, settled(given, target), receiver) }
-        values.any?(Taken) ? PlayedArray.new(items: values.freeze) : values.freeze
+        values = node.value.elements.map { |element| taken(value(element)) }.freeze
+        values.any?(Taken) ? PlayedArray.new(items: values) : values
+      end
+
+      def items_of_array(node, array)
+        return array.items if array.is_a?(PlayedArray)
+        return array if array.instance_of?(Array)
+
+        refuse_not_built!(node, "`#{node.slice}`")
       end
 
       # +given+ written into +target+, one target of a multiple assignment; +receiver+ is a call
@@ -728,9 +741,11 @@ module VBlank
         return given unless given.is_a?(PlayedArray)
 
         items = given.items.map { |item| settled(item, node) }
-        refuse_not_built!(node, "An Array of other than numbers, worked out by the game and handed to `#{name}`,") unless items.all? { |item| %i[number fraction].include?(Kinds.of(item)) }
+        refuse_not_built!(node, "An Array of other than numbers, worked out by the game and handed to `#{name}`,") unless items.all? { |item| NUMBER_KINDS.include?(Kinds.of(item)) }
         items
       end
+
+      NUMBER_KINDS = %i[number fraction].freeze
 
       # Refuses a changing word asked of a local that took the number of a variable (VarCopies).
       def refuse_change_of_copy!(node, receiver, name)
