@@ -330,6 +330,38 @@ class TestSNESSoundProgram < Minitest::Test
     assert_includes run.audio, [:voice, 1, :"sfx.blip", 0, 12], "and its rest"
   end
 
+  # Under the music volume, a song's rest at nought, then a switch to a song whose first part plays on the wave
+  # voice, and then a sound effect's rest on the square voice the rest left at nought: the effect's rest only
+  # lets the voice go, and touches neither it nor the wave voice the old part's place now names.
+  def test_an_effects_rest_after_a_switch_writes_nothing_for_an_old_songs_rest
+    score = VBlank::Audio::Score
+    note = ->(at, key, length) { score::Note.new(at: at, key: key, length: length) }
+    square = score.new(tempo: 150, length: 6, loop_from: 0, parts: [score::Part.new(volume: 10, notes: [note.call(0, :C4, 2), note.call(4, :E4, 2)])])
+    sine = score.new(tempo: 150, length: 30, loop_from: 0, parts: [score::Part.new(plays: :sine, volume: 12, notes: [note.call(0, :G4, 30)])])
+    blip = score.new(tempo: 150, parts: [score::Part.new(volume: 12, notes: [note.call(0, nil, 3), note.call(3, :A5, 2)])])
+    game = VBlank.game("REST THEN SWITCH", consoles: %i[gba snes]) do
+      enable_sound
+      songs(:tn, { square: square, sine: sine })
+      sfx = sound_effects :sfx, { blip: blip }
+      music_volume 50
+      n = 0
+      game_loop do
+        n += 1
+        if n < 4
+          play_song :"tn.square"
+        else
+          play_song :"tn.sine"
+        end
+        sfx.play :blip if n == 8
+      end
+    end
+    program = game.program(console: :snes)
+    assert SNES::Lowering::Sound.sound_program?(program), "on the sound program"
+    run = SNES::CheckedRun.new.run(program, frames: 20)
+
+    assert_equal [:note, :"sfx.blip", 0], run.audio[run.audio.index([:sound_effect, :"sfx.blip"]) + 1], "the effect's rest heard first"
+  end
+
   # Under the music volume, song notes that change by themselves (IR::Tunes.changes_by_itself?):
   # a lead whose long notes swell in, held at the music volume's ceiling and struck again as it
   # moves (Reference::Player#step_swells), and a note that swells and slides, which is left alone;

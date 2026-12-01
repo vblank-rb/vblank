@@ -5214,6 +5214,12 @@ module VBlank
                 if levels # a song's rest heard at nought, whatever rest of an effect's let it go after
                   mov :a, rested ? abs_x("voice_rested_part") : direct_x(VOICE_FROM)
                   beq "voices_write_done"
+                  if rested # and forgotten
+                    push :a
+                    mov :a, imm(0)
+                    mov abs_x("voice_rested_part"), :a
+                    pop :a
+                  end
                   mov :x, :a
                   mov :a, imm(0)
                   call "player_table_value"
@@ -5222,8 +5228,8 @@ module VBlank
                 label "voices_write_done"
                 ret
                 if rested
-                  # By voice, the song part whose rest a wake heard there at nought, until a note is written on
-                  # it. One left from a wake before is harmless: the voice is at nought until a note is written.
+                  # By voice, the song part whose rest the wake heard there at nought, forgotten as it is written
+                  # or a note is: a part kept past a switch would name another song's part by its place.
                   label "voice_rested_part"
                   data_bytes([0] * voices)
                 end
