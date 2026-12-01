@@ -126,7 +126,7 @@ module VBlank
           KEY_SWITCH_STEPS = 140     # ...and in a game whose notes wobble, step their shapes or slide, every voice's stopped
           KEY_SWITCH_SLIDE = 29      # ...and in a game whose notes slide, each stop looking for the slide's voice
           KEY_SWITCH_SWELL = 26      # ...and in a game that holds swelling notes under the music volume, each stop letting its swell go
-          KEY_SWITCH_ENDS = 40       # ...and in a game with a song that plays once, its end looked at and its frames read, at the dearest a song asked as the one playing ends
+          KEY_SWITCH_ENDS = 50       # ...and in a game with a song that plays once, its end looked at and its frames read, at the dearest the song stopped and named again as it ends
           KEY_VOICES = 140           # The voices' work begun, the song held or not
           KEY_LOOKS = 100            # The effects' looking begun and ended, the song's hold looked at
           KEY_SCAN_WORD = 120        # Each word of effects marked, looked through, and left
