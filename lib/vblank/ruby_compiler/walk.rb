@@ -711,6 +711,8 @@ module VBlank
       # The verb, or a handle's method, +name+ asked of +receiver+ at +node+.
       def verb_call(node, receiver, name, arguments, keywords)
         refuse_not_built!(node, "A state handed to `#{name}`") if [*arguments, *keywords.values].any?(Kinds::State)
+        arguments = arguments.map { |given| numbers_handed(node, name, given) }
+        keywords = keywords.transform_values { |given| numbers_handed(node, name, given) }
         refuse_change_of_copy!(node, receiver, name) if name.end_with?("!")
         calls_routine = name == :call && receiver.equal?(@builder)
         note_routine_call(node, arguments) if calls_routine
@@ -718,6 +720,16 @@ module VBlank
         answer = @builder.noting_verb_error { Calls.apply(receiver, name, arguments, keywords) }
         @places.note_call(@builder.statement_mark.last, @routine) if calls_routine
         answer
+      end
+
+      # +given+, what the verb +name+ is handed: a written-out Array of numbers is the numbers, each as it was when
+      # the Array was made (PlayedArray).
+      def numbers_handed(node, name, given)
+        return given unless given.is_a?(PlayedArray)
+
+        items = given.items.map { |item| settled(item, node) }
+        refuse_not_built!(node, "An Array of other than numbers, worked out by the game and handed to `#{name}`,") unless items.all? { |item| %i[number fraction].include?(Kinds.of(item)) }
+        items
       end
 
       # Refuses a changing word asked of a local that took the number of a variable (VarCopies).
