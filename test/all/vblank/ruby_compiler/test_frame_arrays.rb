@@ -150,6 +150,24 @@ class TestFrameArrays < Minitest::Test
     end
   end
 
+  def test_one_made_in_a_branch
+    agrees("if a.odd?; q = [a]", reads: %i[a b], passes: 4, on: COMPILER) do
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        if a.odd?
+          q = [a, 1]
+          q << 2
+          b += q.sum
+        else
+          q = [5, 6]
+          b += q[1]
+        end
+      end
+    end
+  end
+
   def test_one_made_on_each_round_is_a_fresh_one
     agrees("3.times { q = [] }", reads: %i[a b c d], passes: 4, on: COMPILER) do
       a = 0
@@ -258,13 +276,19 @@ class TestFrameArrays < Minitest::Test
         q << q.pop
         q << q.size
         q[0] = q.size
-        q[q.size - 1] = q.shift
+        q[0] = q.shift
         b = q.sum + (q[0] * 100) + q.size
         a += 1
         r = [a, (a += 1), a]
         r << a
         c = r[0] + (r[1] * 10) + (r[2] * 100) + (r[3] * 1000)
         a -= 2
+        i = 0
+        while i < 3
+          s = [i, s ? s.size : 0] if i.zero?
+          i += 1
+        end
+        c += s.sum
       end
     end
   end

@@ -115,7 +115,7 @@ module VBlank
       # +answer+, what keeps the answers of the sides before, given +given+, this side's.
       def keep_chosen(spot, answer, given, answer_name)
         return answer if answer.is_a?(OneAnswer) && answer.given.equal?(given)
-        return OneAnswer.new(given: given) if answer.nil? && !given.nil? && Kinds.of(given).nil? && !Kinds::Variable.object?(given) && !or_nil?(given) && !given.equal?(Loops::ENDS_BY_LEAVING)
+        return OneAnswer.new(given: given) if answer.nil? && !given.nil? && Kinds.of(given).nil? && !Kinds::Variable.object?(given) && !or_nil?(given) && !@builder.made_arrays.array?(given) && !given.equal?(Loops::ENDS_BY_LEAVING)
 
         Kinds::Variable.refuse_unknown_kind!(answer.given, place(spot)) if answer.is_a?(OneAnswer)
         keep_answer(spot, answer, given, answer_name)
@@ -242,7 +242,7 @@ module VBlank
         case other
         when Kinds::Choice then return false unless shares_members?(choice, other.members)
         when Kinds::OrNil
-          return false unless other.slots? || other.choice
+          return false unless other.room || other.choice
           return false unless shares_members?(choice, other.choice ? other.choice.members : [@builder.choices.slots(other.room)])
         when Kinds::Made
           return same_as_made(choice, other) unless other.in_room?

@@ -91,6 +91,7 @@ module VBlank
         @ruby_compiler_array_settings = {}.compare_by_identity
         @array_tables = ArrayTables.new(self)
         @made_arrays = MadeArrays.new(self, @ruby_compiler_places)
+        @array_pools = ArrayPools.new(self, @ruby_compiler_places)
         @nil_answers = NilAnswers.new
         @choices = Choices.new(self, @ruby_compiler_places)
         @state_names = StateNames.new
@@ -232,8 +233,14 @@ module VBlank
       # The Arrays that per-frame code makes (MadeArrays).
       attr_reader :made_arrays
 
-      # Each room of an Array, setup's or made in per-frame code.
-      def compiled_array_rooms = [*@ruby_compiler_places.array_rooms, *@made_arrays.all_rooms]
+      # The places that hold one of several Arrays (ArrayPools).
+      attr_reader :array_pools
+
+      # Each room of an Array, setup's or made in per-frame code, and each pool of several.
+      def compiled_array_rooms = [*@ruby_compiler_places.array_rooms.grep_v(PooledArray), *@made_arrays.all_rooms, *@array_pools.all_pools]
+
+      # How many objects of the class named +name+ the game set a room for, or nil.
+      def room_size_set(name) = @ruby_compiler_settings.rooms[name]
 
       # The most rounds a loop of +count+ (a node) goes, or nil where its tree does not say.
       def most_rounds(count) = count.kind == :int ? count.value : number_below(count)&.pred
@@ -559,7 +566,7 @@ module VBlank
 
       # The tables that the finished program reads are set aside before the game starts (ArrayTables).
       def emit_boot_inits
-        ArrayGrowth.new(self, @program).settle(@made_arrays.all_rooms)
+        ArrayGrowth.new(self, @program).settle(@made_arrays.all_rooms, @array_pools.all_pools)
         read = [@program, *@boot_inits].flat_map { |statement| statement.walk.select { |node| node.kind == :table_get }.map(&:name) }.to_set
         @array_tables.statements(read).each { |table| at_boot(table) }
         super

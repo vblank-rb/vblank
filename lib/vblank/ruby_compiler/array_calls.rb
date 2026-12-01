@@ -61,17 +61,26 @@ module VBlank
       # +name+ on +receiver+, a game object or a value, given an Array the game changes: a method of the
       # game's own is walked with it, and a value is never equal to it.
       def array_argument_call(node, receiver, name, arguments, keywords)
-        scalar = played?(receiver) || [Numeric, Symbol, String, NilClass, TrueClass, FalseClass].any? { |kind| receiver.is_a?(kind) }
-        if scalar && Walk::VALUE_COMPARES.include?(name) && arguments.size == 1
-          unused_until_asked(receiver)
-          return name == :!=
-        end
+        return value_compared_with_array(receiver, name) if scalar?(receiver) && Walk::VALUE_COMPARES.include?(name) && arguments.size == 1
         unless played?(receiver)
           answer = part_call(node, receiver, name, arguments, keywords)
           return answer unless answer.equal?(Methods::NOT_A_PART)
         end
 
         refuse_not_built!(node, "An Array that the game changes, handed to `#{name}`,")
+      end
+
+      def scalar?(value) = played?(value) || [Numeric, Symbol, String, NilClass, TrueClass, FalseClass].any? { |kind| value.is_a?(kind) }
+
+      # +value+, no Array, compared by +name+ with one.
+      def value_compared_with_array(value, name)
+        unused_until_asked(value.is_a?(Kinds::State) ? value.handle : value)
+        name == :!=
+      end
+
+      # Is +name+ a value compared with an Array of values the game works out?
+      def name_compares_with_items?(receiver, name, arguments)
+        Walk::VALUE_COMPARES.include?(name) && arguments.one? && arguments.first.is_a?(Walk::PlayedArray) && scalar?(receiver)
       end
 
       # +name+ asked of +receiver+, an Array, or NOT_ANSWERED.
@@ -98,14 +107,39 @@ module VBlank
         in [:max | :min] then array_extreme(node, receiver, name)
         in [:include? | :member?, value] then array_includes(node, receiver, name, value)
         in [:nil? | :!] then false
-        in [:frozen?] then receiver.array.frozen?
+        in [:frozen?] then array_frozen(node, receiver)
         in [:class] then Array
         in [:itself] then receiver
-        in [:equal?, other] then other.equal?(receiver)
+        in [:equal?, other] then same_array(receiver, other)
         in [:is_a? | :kind_of?, Module => kind] then Array <= kind || false
         in [:instance_of?, Module => kind] then kind.equal?(Array)
         else refuse_array_call!(node, name)
         end
+      end
+
+      # Is +array+, one the game only reads, the Array +other+? Two that per-frame code makes are one only as the game plays.
+      def same_known_array(array, other)
+        return same_array(room_of_made(array), other) if made_array?(array) && made_array?(other)
+
+        unused_until_asked(other.is_a?(Kinds::State) ? other.handle : other) if played?(other)
+        array.equal?(other)
+      end
+
+      # Are +room+ and +other+ one Array?
+      def same_array(room, other)
+        other = @builder.made_arrays.room_of(other) || other
+        return other.equal?(room) unless room.is_a?(PooledArray) && other.is_a?(PooledArray)
+        return false unless room.pool.equal?(other.pool)
+
+        starts = [room.start, other.start]
+        starts.all?(Integer) ? starts.uniq.one? : room.same_row(other)
+      end
+
+      def array_frozen(node, room)
+        return room.array.frozen? unless room.is_a?(PooledArray)
+
+        refuse_not_built!(node, "`frozen?` of one of several Arrays") if room.pool.any_frozen?
+        false
       end
 
       def refuse_array_call!(node, name) = refuse_not_built!(node, "`#{name}` on an Array that the game changes, written this way,")
@@ -127,7 +161,8 @@ module VBlank
         in [:include? | :member?, DSL::Value | DSL::Condition | Kinds::State => value] then known_array_includes(node, array, name, value)
         in [:include? | :member?, value] if [*array, value].all? { |each| plain_value?(each) } then array.include?(value)
         in [:frozen?] then known_frozen(node, array)
-        in [:equal?, other] if made_array?(array) then apply(node, room_of_made(array), name, arguments, keywords)
+        in [:equal?, other] then same_known_array(array, other)
+        in [:nil? | :!] then false
         in [each_name] if KNOWN.include?(each_name) then Calls.apply(array, name, [], {})
         else NOT_ANSWERED
         end
@@ -597,6 +632,8 @@ module VBlank
       # The room of +receiver+, an Array or its room, which `name` at +node+ changes. Ruby's FrozenError
       # is a stop.
       def changed_array(node, receiver, name)
+        return changed_pooled_array(receiver, name, place(node)) if receiver.is_a?(PooledArray)
+
         made = receiver.is_a?(MadeArrayRoom) ? receiver : (made_array?(receiver) && room_of_made(receiver))
         return changed_made_array(made, name) if made
 
@@ -616,6 +653,13 @@ module VBlank
         room
       end
 
+      # The same of +array+, one of a pool's.
+      def changed_pooled_array(array, name, place)
+        array.pool.note_changed(place)
+        array.note_sized! if SIZING.include?(name)
+        array
+      end
+
       def changing_array_call(node, room, name, arguments)
         case [name, *arguments]
         in [:<< | :push | :append, value] then push_array_item(node, room, value)
@@ -631,7 +675,7 @@ module VBlank
 
       def push_array_item(node, room, value)
         accept_item(node, room, value)
-        room.push(value)
+        room.push(value, place(node))
         room
       end
 
@@ -812,7 +856,7 @@ module VBlank
 
         walked = nil
         counted_loop(node, block, rounds, answer) { walked = @builder.statement_mark.container }
-        walk_to_size_now(room, walked) unless leaves_size_alone?(walked)
+        walk_to_size_now(room, walked) unless leaves_size_alone?(walked, room)
         room
       end
 
@@ -825,9 +869,14 @@ module VBlank
         walked.set_operand(:stop_when, done.node)
       end
 
-      # Does nothing in the loop +walked+ change any list's size? Proven as IR::Unchanging proves it.
-      def leaves_size_alone?(walked)
-        walked.walk.all? { |node| %i[break_repeat next_repeat].include?(node.kind) || IR::Unchanging.leaves_variables?(node, []) }
+      # Does nothing in the loop +walked+ change any list's size? Proven as IR::Unchanging proves it. The size of one of a
+      # pool's Arrays (+room+) is an item of the pool's list.
+      def leaves_size_alone?(walked, room)
+        walked.walk.all? do |node|
+          next false if node.kind == :list_set && room.is_a?(PooledArray) && room.list_names.include?(node.name)
+
+          %i[break_repeat next_repeat].include?(node.kind) || IR::Unchanging.leaves_variables?(node, [])
+        end
       end
     end
   end

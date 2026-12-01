@@ -311,6 +311,7 @@ module VBlank
       def joined_kind(given)
         return nil if given.nil? || given.equal?(Loops::ENDS_BY_LEAVING)
         return :object if Kinds::Variable.object?(given)
+        return :array if @builder.made_arrays.array?(given)
         return given.kind if or_nil?(given)
 
         Kinds.of(given) || Kinds::Variable.class_written(given)

@@ -259,10 +259,13 @@ module VBlank
       def refuse_made_items!(node, arguments, keywords)
         given = [*arguments, *keywords.values].find { |each| each.is_a?(Walk::PlayedArray) || each.is_a?(Walk::PlayedRange) }
         refuse_not_built!(node, "An object made from #{Kinds::Variable.class_words(given)} of values the game works out") if given
-        refuse_not_built!(node, "An object made from an Array made in per-frame code that the game changes") if [*arguments, *keywords.values].any?(MadeArrayRoom)
+        refuse_not_built!(node, "An object made from an Array made in per-frame code that the game changes") if [*arguments, *keywords.values].any? { |each| made_here_array?(each) }
         being_made = [*arguments, *keywords.values].find { |each| made?(each) && each.building? }
         Kinds::MadeVariable.refuse_building!(being_made, place(node)) if being_made
       end
+
+      # Is +value+ an Array made in per-frame code that the game changes, one of several, or one or nil?
+      def made_here_array?(value) = value.is_a?(MadeArrayRoom) || value.is_a?(PooledArray) || (or_nil?(value) && !value.array.nil?)
 
       # Is +name+ on +receiver+ Ruby's own copy of an object the walk can keep by value?
       def copyable?(receiver, name)
@@ -674,7 +677,7 @@ module VBlank
         end
 
         Kinds::MadeVariable.refuse_building!(given, place(node)) if made?(given) && given.building?
-        refuse_not_built!(node, "An object made as the game plays that holds an Array made in per-frame code that the game changes") if given.is_a?(MadeArrayRoom)
+        refuse_not_built!(node, "An object made as the game plays that holds an Array made in per-frame code that the game changes") if made_here_array?(given)
         # A field is a value the walk holds, never a variable, so a write the game makes on some
         # passes or rounds alone, inside a played test or loop, would be taken as made on all.
         unless @builder.statement_mark.container.equal?(made.built_in)

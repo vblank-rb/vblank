@@ -129,7 +129,7 @@ module VBlank
       # What +given+, known not to be nil, holds, as this walk holds it.
       def taken_held(given)
         held = given.held(@builder)
-        made?(held) ? taken(held) : held
+        made?(held) || held.is_a?(PooledArray) ? taken(held) : held
       end
 
       # +receiver+ for a call of +name+: Ruby's NoMethodError where it is nil.
@@ -222,7 +222,7 @@ module VBlank
         differs = name == :!=
         return differs ? present_test(receiver) : nil_test(receiver) if other.nil? && !own_compare?(receiver)
         return two_or_nil_compare(node, receiver, name, other) if or_nil?(other)
-        return refuse_not_built!(node, "`#{name}` of a value that may be nil and an Array") if other.is_a?(ArrayRoom) || other.is_a?(Walk::PlayedArray)
+        return refuse_not_built!(node, "`#{name}` of a value that may be nil and an Array") if (other.is_a?(ArrayRoom) && name != :equal?) || other.is_a?(Walk::PlayedArray)
 
         # nil is equal to nothing but nil.
         unused_until_asked(other) unless made?(other)
@@ -240,6 +240,8 @@ module VBlank
       # +name+, `==` or a relative, of +one+ and +other+, both of which may be nil. A kind that keeps nil
       # as a number of its own compares the two numbers, nil or not.
       def two_or_nil_compare(node, one, name, other)
+        return two_arrays_compare(node, one, name, other) if one.array || other.array
+
         unless one.kind == other.kind && one.room.equal?(other.room)
           refuse_not_built!(node, "`#{name}` of two values that may be nil, of two kinds,") unless [one, other].all? { |each| each.object_kinds.any? }
           return compare_of_two_objects(node, one, name, other)
@@ -258,6 +260,14 @@ module VBlank
         return equal unless name == :!=
 
         equal.is_a?(DSL::Condition) ? opposite(equal) : !equal
+      end
+
+      # The same where one or both are Arrays or nil: `equal?` asks whether they are one, and the others what they hold.
+      def two_arrays_compare(node, one, name, other)
+        refuse_not_built!(node, "`#{name}` of two values that may be nil, one an Array,") unless name == :equal?
+        return one.handle == other.handle if one.array && other.array && one.array.pool.equal?(other.array.pool)
+
+        both_tests(nil_test(one), nil_test(other))
       end
 
       # +name+ of +one+ and +other+, both of which may be nil, each an object of other classes than the other is.
@@ -290,6 +300,7 @@ module VBlank
         one_argument = arguments.size == 1 && keywords.empty?
         return ArrayCalls::NOT_ANSWERED if class_question?(receiver, name, arguments) || takes_nil?(receiver, name)
         return compared_with_or_nil(node, receiver, name, other) if one_argument && Walk::VALUE_COMPARES.include?(name) && !receiver.is_a?(ArrayRoom) && !receiver.is_a?(Array)
+        return where_present(node, other, false) { apply(node, receiver, name, [taken_held(other)], {}) } if one_argument && name == :equal? && @builder.made_arrays.array?(receiver)
         return or_nil_order(node, receiver, other) if one_argument && name == :<=> && (receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value))
         if one_argument && (message = nil_operand_message(node, receiver, name))
           return apply(node, receiver, name, [or_stop(other, message)], {})

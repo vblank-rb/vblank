@@ -146,16 +146,10 @@ module VBlank
         @made_by = @builder.statement_mark.last
       end
 
-      def push(value)
+      def push(value, _place = nil)
         declare if @list.nil?
         add(value)
         @pushes << @builder.statement_mark.last
-      end
-
-      # Is the local +name+ of +scope+ the one name that keeps it past the round of the loop that makes it?
-      def kept_by?(scope, name)
-        @kept_by ||= [scope, name]
-        @kept_by.first.equal?(scope) && @kept_by.last == name
       end
 
       # +item+, kept in a variable where it is worked out from the items the Array held before.
@@ -221,23 +215,61 @@ module VBlank
         @program = program
       end
 
-      # Settles the room of each of +rooms+ (MadeArrayRoom).
-      def settle(rooms)
-        wanted = rooms.flat_map { |room| [*room.pushes, *room.made_by] }
-        return if wanted.empty?
+      # Settles the room of each of +rooms+ (MadeArrayRoom), and the sizes of each of +pools+ (ArrayPool).
+      def settle(rooms, pools)
+        return if rooms.empty? && pools.empty?
 
         @found = {}.compare_by_identity
-        wanted_here = {}.compare_by_identity
-        wanted.each { |statement| wanted_here[statement] = true }
-        find(@program, [], wanted_here)
+        find(@program, [])
         rooms.each { |room| room.settle_capacity!(most_added(room)) }
+        pools.each { |pool| pool.settle_sizes(self) }
+      end
+
+      # The most items lines add to one Array of +pool+ (ArrayPool), none of which lasts past the pass, or nil.
+      def most_added_to_pool(pool)
+        made = pool.makings.filter_map { |statement, _| @found[statement] }
+        counts = pool.pushes.filter_map { |push| @found[push] }.map do |around|
+          each = made.map { |making| times(making, around) }
+          each.any?(&:nil?) ? nil : each.max || 0
+        end
+        counts.any?(&:nil?) ? nil : counts.sum
+      end
+
+      # The most times +statements+ run in a pass, all together, or nil where the build cannot tell.
+      def most_made_in_a_pass(statements)
+        counts = statements.filter_map { |statement| @found[statement] }.map { |around| runs_in_a_pass(around) }
+        counts.any?(&:nil?) ? nil : counts.sum
       end
 
       private
 
-      def find(node, around, wanted)
-        @found[node] = around if wanted.key?(node)
-        node.statement_bodies.each { |child| find(child, [*around, node], wanted) }
+      def find(node, around)
+        @found[node] = around
+        inside = [*around, node]
+        node.statement_bodies.each { |child| find(child, inside) }
+      end
+
+      # The most times a statement in +around+ runs in a pass, or nil. +seen+ are the routines asked of already.
+      def runs_in_a_pass(around, seen = [])
+        around.drop(1).reduce(1) do |so_far, statement|
+          rounds =
+            case statement.kind
+            when :loop then 1
+            when :func then runs_of_routine(statement.name, seen)
+            else rounds_of(statement)
+            end
+          return nil if rounds.nil?
+
+          so_far * rounds
+        end
+      end
+
+      def runs_of_routine(name, seen)
+        return nil if seen.include?(name)
+
+        calls = @found.keys.select { |statement| statement.callees.include?(name) }
+        counts = calls.map { |call| runs_in_a_pass(@found.fetch(call), [*seen, name]) }
+        counts.empty? || counts.any?(&:nil?) ? nil : counts.sum
       end
 
       # The most items lines add to the Array of +room+ after it is made each time, or nil where the build cannot tell.
@@ -267,28 +299,48 @@ module VBlank
     end
 
     module Kinds
-      # A local of the pass, or a test's answer, that is a name for one Array, whatever path set it.
+      # A local of the pass, or a test's answer, that is a name for one Array, whatever path set it. Given another, or nil,
+      # it is a place that holds several from the next build on (ArrayPools).
       class HeldArray < Variable
-        attr_reader :array
-
-        def initialize(builder, array, site)
+        def initialize(builder, array, site, place)
           super(builder, nil, :array, site: site)
           @array = array
+          @place = place
         end
 
         def read = @array
 
-        def become_or_nil!(place) = raise(Refused.not_built_yet(place, "A local that holds an Array on some paths and nil on others"))
+        def become_or_nil!(_place)
+          @builder.note_or_nil(@site)
+          note_several
+        end
 
         def write(value, place)
           return self if value.equal?(@array)
-          return become_or_nil!(place) if value.nil? || value.is_a?(OrNil)
 
-          raise Refused.not_built_yet(place, "A local that holds one Array, then is given #{@builder.made_arrays.array?(value) ? 'another' : Variable.class_words(value)} on some paths,")
+          held = value.is_a?(OrNil) ? value.array : value
+          refuse_other_kind!(value, place) unless value.nil? || @builder.made_arrays.array?(held)
+          become_or_nil!(place) if value.nil? || value.is_a?(OrNil)
+          @builder.array_pools.note_given(@site, value, place)
+          note_several
+          self
         end
 
         def increase!(_amount) = raise(IR::InvariantError, "an Array has no number to increase")
         def decrease!(_amount) = raise(IR::InvariantError, "an Array has no number to decrease")
+
+        private
+
+        # What is left of this build is no game's.
+        def note_several
+          return if @several
+
+          @several = true
+          pools = @builder.array_pools
+          pools.note_given(@site, @array, @place)
+          pools.note_undecided(@site)
+          @array = pools.stand_in(ArrayPools.kind_of(@builder, @array), @site)
+        end
       end
     end
   end

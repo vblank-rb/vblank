@@ -49,6 +49,15 @@ module VBlank
       # its kind are known by the site as a path.
       MadeArrayKey = Data.define(:site)
 
+      # A place that holds one of several Arrays, +counted+ where it lasts past the pass, and an Array it may hold
+      # (ArrayPools). An Array made in per-frame code that takes a row of its pool each time it is made, the size an Array of a
+      # pool starts with, and the sizes of the pool of +members+, the newest of +generation+s.
+      ArrayPlace = Data.define(:site, :counted)
+      ArrayMember = Data.define(:site, :member)
+      ArrayOutlives = Data.define(:member)
+      ArrayStart = Data.define(:member, :size)
+      ArrayPoolSize = Data.define(:members, :capacity, :static_rows, :taken_rows, :generation)
+
       # A place the game gives nil, beside values of one kind: +site+ is what it is known by from one
       # build of the game to the next (Kinds::Variable), a Key or a FieldKey and the fields of an
       # object kept by value there, or a variable the walk makes (#variable_site).
@@ -162,6 +171,9 @@ module VBlank
       def known?(key) = @known.include?(key)
 
       def note_found(key) = @written << key
+
+      # What the builds before found of the kind +kind+, a class of key.
+      def known_of(kind) = (@known_of ||= {})[kind] ||= @known.grep(kind)
 
       # A field of a part setup made that a make-once `||=` set while building, and what it held,
       # which #put_back_once_fields puts back when the build ends: the build never changes a part
@@ -515,6 +527,18 @@ module VBlank
       # have changed.
       def self.members_of(data) = Data.instance_method(:to_h).bind_call(data) # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
 
+      # How a message names the place +path+ leads to: `trail`, `@xs`, `keeper.@items`, `rows[0]`.
+      def written_place(path)
+        path.reduce("") do |written, step|
+          name = step.is_a?(Array) ? step.first : step
+          if step == :self then written
+          elsif written.empty? then name.to_s
+          elsif name.is_a?(Integer) then "#{written}[#{name}]"
+          else "#{written}.#{name}"
+          end
+        end
+      end
+
       # The Keys per-frame code wrote in this build.
       attr_reader :written
 
@@ -538,6 +562,9 @@ module VBlank
       private
 
       def make_array_room(array, path, place)
+        pool = @builder.array_pools.pool_of(ArrayPools::Setup.new(path: path))
+        return @array_rooms[array] = pool.setup_row(array, path) if pool
+
         @array_rooms[array] = ArrayRoom.new(@builder, array, label: place_label(path), written: written_place(path), settings: @builder.compiled_array_settings(array),
                                                              learnt: array_kind_learnt(path), site: [:array_item, path].freeze,
                                                              sized: @known.include?(ArraySizeKey.new(path: path)), place: place)
@@ -545,18 +572,6 @@ module VBlank
 
       # The name on the console of the place +steps+ (a path, and a field's name) lead to.
       def place_label(steps) = steps.flatten.join("_").delete("@").to_sym
-
-      # How a message names the place +path+ leads to: `trail`, `@xs`, `keeper.@items`, `rows[0]`.
-      def written_place(path)
-        path.reduce("") do |written, step|
-          name = step.is_a?(Array) ? step.first : step
-          if step == :self then written
-          elsif written.empty? then name.to_s
-          elsif name.is_a?(Integer) then "#{written}[#{name}]"
-          else "#{written}.#{name}"
-          end
-        end
-      end
 
       def field_key(object, name, place)
         path = (@paths[object] ||= path_to(object))
