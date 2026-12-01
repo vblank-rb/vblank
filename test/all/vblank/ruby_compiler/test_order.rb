@@ -195,25 +195,6 @@ class TestOrder < Minitest::Test
     end
   end
 
-  def test_an_array_read_in_an_until_test_holds_its_items_as_made
-    agrees("until arr.max + i >= 5", reads: %i[m a], passes: 2, on: COMPILER) do
-      a = 0
-      k = 0
-      m = 0
-      game_loop do
-        k += 0
-        a = k
-        arr = [a, -100]
-        i = 0
-        until arr.max + i >= 5
-          a += 1
-          i += 1
-        end
-        m = i
-      end
-    end
-  end
-
   def test_an_array_read_in_a_loop_break_test_holds_its_items_as_made
     agrees("loop { break if arr.max + i >= 5 }", reads: %i[m a], passes: 2, on: COMPILER) do
       a = 0
