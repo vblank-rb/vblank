@@ -26,7 +26,7 @@ require_relative "ruby_compiler/calls"            # A call per-frame code makes,
 require_relative "ruby_compiler/branches"         # The tests of per-frame code
 require_relative "ruby_compiler/loops"            # The loops of per-frame code
 require_relative "ruby_compiler/methods"          # The methods of the game's own objects
-require_relative "ruby_compiler/var_copies"       # The locals that took a `var` line's number
+require_relative "ruby_compiler/var_copies"       # The places that take a `var` line's number
 require_relative "ruby_compiler/fractions"        # A whole number and a fraction worked out together
 require_relative "ruby_compiler/procs"            # A Proc setup made, called by per-frame code
 require_relative "ruby_compiler/setup_watch"      # What a once run while building is watched for
@@ -99,7 +99,7 @@ module VBlank
           block.note_builder(self)
           start_compiling(settings, known, played_onces, changing_sites, room_classes)
           note_game_folder(File.dirname(File.expand_path(setup.source_location.first)))
-          keeping_array_settings { instance_exec(&setup) }
+          keeping_array_settings { running_setup { instance_exec(&setup) } }
         end
         block.keep(setup, settings, known, played_onces, changing_sites, room_classes)
       end
@@ -161,6 +161,7 @@ module VBlank
         builder.compiled_places.refuse_unplaceable!
         builder.choices.refuse_writes_left_out!
         builder.array_pools.refuse_undecided!
+        builder.var_copies.refuse_lost_changes!(builder.program)
         return builder.refuse_changed_tables!
       end
 
@@ -183,11 +184,12 @@ module VBlank
     rescue StandardError => e
       # A build that does not know each played place yet reads one as setup left it, and may refuse, or hand
       # a verb, what no build that knows does. The last one is the one whose error stands. Any other error is
-      # setup's own, or a fault here, and stands at once.
+      # setup's own, or a fault here, and stands at once, but one that finishing the game raised for the lines
+      # this build left out.
       builder = block.is_a?(GameBlock) ? block.builder : nil
-      # What a build that left a block out raises after it may be for that block alone.
-      error = builder&.kept_error || e
-      raise error unless builder && (error.is_a?(Refused) || builder.kept_error || builder.verb_error?(error))
+      raise unless builder && (e.is_a?(Refused) || builder.verb_error?(e) || builder.error_for_lines_left_out?(e))
+
+      error = builder.kept_error || e
 
       builder.nil_answers_found?
       written = found_by(builder, block.known)

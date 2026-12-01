@@ -58,6 +58,27 @@ class TestUnknownYet < Minitest::Test
     assert_equal "a fault", error.message
   end
 
+  # ...and one after a line left out as much.
+  def test_an_error_of_setup_after_a_line_left_out_stands
+    error = assert_raises(ZeroDivisionError) do
+      built_program(:compiled) do
+        name = "ab"
+        game_loop { name.reverse }
+        7 / 0 # rubocop:disable Lint/Void -- setup's own error
+      end
+    end
+
+    assert_match(/divided by 0/, error.message)
+    assert_raises(VBlank::IR::InvariantError) do
+      built_program(:compiled) do
+        name = "ab"
+        game_loop { name.reverse }
+        func(:late) { screen }
+        define_singleton_method(:finalize_program) { raise VBlank::IR::InvariantError, "a fault" }
+      end
+    end
+  end
+
   # The first line refused is the one named, whatever the rest of the game raises.
   def test_the_first_line_is_the_one_named
     refused("the first of two", /`reverse` on String/, on: :compiled) do

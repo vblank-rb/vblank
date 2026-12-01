@@ -128,7 +128,7 @@ class TestFractions < Minitest::Test
         m += 100 if f.between?(-40_000, 0.5) && f.between?(-40_000, 40_000) && !f.between?(40_000, 50_000)
         m += 1000 if f.between?(0, 40_000) && (f + 1.0).between?(-40_000, 1.0)
         m += 10_000 if f.between?(0.5, -40_000) || f.between?(40_000, 1.5)
-        m += 100_000 if (f <=> Float::NAN).nil? && (50_000 <=> m) == 1
+        m += 100_000 if (f <=> Float::NAN).nil? && (Float::NAN <=> f).nil? && (50_000 <=> m) == 1
         n = ((f <=> 40_000) * 100) + ((40_000 <=> f) * 10) + ((f + 1.0) <=> -40_000)
         k = f.clamp(-40_000, 40_000) + f.clamp(0, 99_999) + f.clamp(-99_999.5, 1.0) + f.clamp(1..) + f.clamp(..1) + (f / 40_000 * 0)
         k += 0.001953125 * 40_000
