@@ -149,6 +149,9 @@ module VBlank
           KEY_WRITE_FADE = 64        # ...and in a game whose square notes fade or swell, each square voice's note swelling in, its gain fixed at its loudness
           KEY_WRITE_FADE_LOOKED = 12 # ...and the wave voice's note, its envelope looked at
           KEY_WRITE_DRUM_SWELL = 86  # ...and in a game whose drum hits swell, the noise voice's hit swelling in, its gain worked out from its level
+          KEY_WRITE_SIDES = 39       # ...and in a game whose square, wave or noise notes pan, each voice's note's side read and its two volumes written from it
+          KEY_WRITE_FADE_SIDES = 16  # ...and each square voice's note swelling in, its two volumes at the top written from its side
+          KEY_WRITE_DRUM_SWELL_SIDES = 16 # ...and the noise voice's hit swelling in, the same
 
           # ### Recorded parts
           #
@@ -325,8 +328,10 @@ module VBlank
             @event_shared = effect_songs.any? { |song| IR::Tunes.recorded_parts(song).positive? } ? EVENT_SHARED : 0
             @key_on_parts = key_on_parts_for(plan.effects.zip(effect_songs), tunes.zip(tune_places), [words, free_words, mixed_words, group_words, turns], groups,
                                              [song_parts, levels, steps || swelling.positive?, slides, swelling.positive?, ends], voices, effect_voices)
-            @key_on_parts[-1] += fade_write_cycles(songs) if fades
-            @key_on_parts[-1] += KEY_WRITE_DRUM_SWELL if drums_swell
+            sides = CompactSongs.voice_parts_pan?(songs) # (CompactSongs, "Sides and volumes of the console's voices")
+            @key_on_parts[-1] += fade_write_cycles(songs, sides: sides) if fades
+            @key_on_parts[-1] += KEY_WRITE_DRUM_SWELL + (sides ? KEY_WRITE_DRUM_SWELL_SIDES : 0) if drums_swell
+            @key_on_parts[-1] += voices * KEY_WRITE_SIDES if sides
             @lanes = tunes.map { |song| IR::Tunes.recorded_parts(song) }.max || 0
             lane_effects = plan.effects.zip(effect_songs).select { |_, song| IR::Tunes.recorded_parts(song).positive? }
             @effects_recorded = !lane_effects.empty?
@@ -693,10 +698,11 @@ module VBlank
           end
 
           # What looking at a note's envelope adds to the voices written (KEY_WRITE_FADE): a swell on
-          # each square voice +songs+ play on, and the look on the wave voice.
-          def fade_write_cycles(songs)
+          # each square voice +songs+ play on, from its side where the notes pan (+sides+), and the look on
+          # the wave voice.
+          def fade_write_cycles(songs, sides: false)
             kinds = songs.flat_map { |song| song.voices.map { |part| IR::Tunes.part_kind(part) } }
-            (square_parts(songs) * KEY_WRITE_FADE) + (kinds.include?(:wave) ? KEY_WRITE_FADE_LOOKED : 0)
+            (square_parts(songs) * (KEY_WRITE_FADE + (sides ? KEY_WRITE_FADE_SIDES : 0))) + (kinds.include?(:wave) ? KEY_WRITE_FADE_LOOKED : 0)
           end
 
           # The most square voices one of +songs+ plays on.

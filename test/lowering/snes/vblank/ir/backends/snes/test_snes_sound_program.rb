@@ -636,7 +636,152 @@ class TestSNESSoundProgram < Minitest::Test
     assert_equal [0, 0], [dsp.getbyte(LEAD_ENVX), dsp.getbyte(LEAD_ENVX + 0x10)]
   end
 
+  # Square, wave and noise parts panned, by the part and by the note, in songs and effects: each note
+  # plays from the nearest of the left, the right and both (Audio::Pan.side_of), its far side's volume
+  # nought, as the interpreter logs it (IR::Tunes.note_side) and DSPWrites writes it. Held to the
+  # interpreter's log and the DSP's registers after every pass, swelling notes and drum hits among them.
+  def test_panned_square_wave_and_noise_parts_agree_with_the_interpreter
+    program = panned_band.program(console: :snes)
+    run = SNES::CheckedRun.new.run(program, frames: 120)
+
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+    sides = run.audio.select { |entry| entry.first == :voice }.map { |entry| [entry[1], entry[8]] }.uniq
+    [[1, :left], [1, :right], [1, nil], [2, :right], [3, :right], [3, :left], [4, :left], [4, :right]].each do |side|
+      assert_includes sides, side, "channel #{side.first} from #{side.last || 'both'}"
+    end
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 8
+  end
+
+  # Wave and noise notes at volumes of their own, in songs and effects: a wave note's waveform at its
+  # own loudness, a drum hit's volume and fade worked out from its own volume (DSPWrites.noise), and
+  # the note's [:voice ...] entry naming it, while the voice's own entry names its part's
+  # (Reference::Player#log_wave_or_noise). Held to the interpreter's log and the DSP's registers.
+  def test_wave_and_noise_notes_at_their_own_volumes_agree_with_the_interpreter
+    program = own_volumes_band.program(console: :snes)
+    run = SNES::CheckedRun.new.run(program, frames: 120)
+
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+    volumes = run.audio.select { |entry| entry.first == :voice && entry[3].positive? }.map { |entry| [entry[1], entry[4]] }.uniq
+    [[3, 4], [3, 15], [3, 10], [4, 3], [4, 9], [4, 12], [4, 6]].each do |said|
+      assert_includes volumes, said, "channel #{said.first} at #{said.last}"
+    end
+  end
+
+  # A game that sets the music volume plays a note's pan and a wave or noise note's own volume on the
+  # console's player, as the sound program does not hold them at a level yet.
+  def test_pans_and_wave_volumes_at_a_music_volume_keep_the_console_player
+    [panned_band(levels: true), own_volumes_band(levels: true)].each do |game|
+      refute SNES::Lowering::Sound.sound_program?(game.program(console: :snes)), game.title
+    end
+  end
+
   private
+
+  # #test_panned_square_wave_and_noise_parts_agree_with_the_interpreter's game: a lead panned left
+  # whose notes move right, back to both and to shades of either; a bass in a shade of the right that
+  # swells; a wave pad on the right with a note on the left; and a drum on the left with hits on the
+  # right that swell or fade. Then a song of rattles on the right, and two effects, a square and a
+  # drum, panned against the song's parts and asked every 17 and 23 passes. With +levels+ the music
+  # volume is 70.
+  def panned_band(levels: false)
+    score = VBlank::Audio::Score
+    zap = score.new(tempo: 150, priority: 10, parts: [score::Part.new(pan: :right, notes: [score::Note.new(at: 0, key: :B5, length: 3),
+                                                                                         score::Note.new(at: 4, key: :G5, length: 3, pan: :left)])])
+    boom = score.new(tempo: 150, priority: 10, parts: [score::Part.new(plays: :noise, pan: :right, notes: [score::Note.new(at: 0, key: :C3, length: 6)])])
+    VBlank.game("PANNED", consoles: %i[gba snes]) do
+      enable_sound
+      song :band do
+        tempo 450 # an eighth of four frames
+        voice :lead do |v|
+          v.pan :left
+          sides = [nil, :right, :center, -0.9, 0.95, nil, 0.3, :right]
+          sides.each_with_index { |side, i| v.note(i.even? ? :C5 : :E5, :eighth, **(side.nil? ? {} : { pan: side })) }
+        end
+        voice :bass do |v|
+          v.duty :quarter
+          v.volume 8
+          v.pan 0.8
+          v.note :A3, :half, swell: :fast
+          v.note :E3, :half
+        end
+        voice :pad, plays: :sine do |v|
+          v.volume 10
+          v.pan :right
+          v.note :A3, :quarter
+          v.note :C4, :quarter, pan: :left
+          v.note :E3, :half
+        end
+        voice :drum, plays: :noise do |v|
+          v.decay :medium
+          v.pan(-0.7)
+          v.note :C2, :eighth
+          v.note :A5, :eighth, pan: :right, swell: :fast
+          v.note :C6, :eighth, decay: :fast
+          v.note :C4, :eighth, pan: :right
+        end
+      end
+      song :rattle do
+        tempo 450
+        voice :hat, plays: :noise do |v|
+          v.metallic true
+          v.pan :right
+          4.times { |i| v.note(i.even? ? :C6 : :C4, :eighth) }
+        end
+      end
+      sfx = sound_effects :sfx, { zap: zap, boom: boom }
+      music_volume 70 if levels
+      n = 0
+      game_loop do
+        n += 1
+        if n < 70 || n >= 95
+          play_song :band
+        else
+          play_song :rattle
+        end
+        sfx.play :zap if n % 17 == 3
+        sfx.play :boom if n % 23 == 7
+      end
+    end
+  end
+
+  # #test_wave_and_noise_notes_at_their_own_volumes_agree_with_the_interpreter's game: a wave pad at
+  # volume 10 whose notes are at 4, 15 and its own, beside a drum at 12 whose hits are at 3 and 9, one
+  # fading fast; and an effect of a wave note at 7 and a drum hit at 6, asked every 19 passes. With
+  # +levels+ the music volume is 70.
+  def own_volumes_band(levels: false)
+    score = VBlank::Audio::Score
+    thud = score.new(tempo: 150, priority: 10, parts: [score::Part.new(plays: :sine, volume: 12, notes: [score::Note.new(at: 0, key: :E4, length: 5, volume: 7)]),
+                                                       score::Part.new(plays: :noise, notes: [score::Note.new(at: 2, key: :C3, length: 6, volume: 6)])])
+    VBlank.game("OWN VOLUMES", consoles: %i[gba snes]) do
+      enable_sound
+      song :band do
+        tempo 450
+        voice(:lead) { |v| 8.times { |i| v.note(i.even? ? :C5 : :E5, :eighth) } }
+        voice :pad, plays: :sine do |v|
+          v.volume 10
+          v.note :A3, :quarter, volume: 4
+          v.note :C4, :quarter, volume: 15
+          v.note :E3, :half
+        end
+        voice :drum, plays: :noise do |v|
+          v.volume 12
+          v.decay :medium
+          v.note :C2, :eighth, volume: 3
+          v.note :A5, :eighth
+          v.note :C6, :eighth, volume: 9, decay: :fast
+          v.note :C4, :eighth, volume: 9
+        end
+      end
+      sfx = sound_effects :sfx, { thud: thud }
+      music_volume 70 if levels
+      play_song :band
+      n = 0
+      game_loop do
+        n += 1
+        sfx.play :thud if n % 19 == 4
+      end
+    end
+  end
 
   # #test_a_song_stopped_and_named_again_as_it_ends_starts_over's game: two songs of +kinds+ parts (nil a
   # square, :organ a recorded one), forty frames of a note a frame, each playing once. :first is named

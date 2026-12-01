@@ -22,6 +22,8 @@ module VBlank
         #   in a game whose notes slide, the slide table, SLIDE_BYTES a row, then each slide's steps
         #   in a game that holds a swelling note under the music volume, the swell table: a byte a row
         #   in a game with a recorded part, the recorded table: RECORDED_BYTES a row (### Recorded parts)
+        #   in a game whose square, wave or noise notes pan, the side table: a byte a row (### Sides and
+        #     volumes of the console's voices)
         #   in a game with sound effects, each effect's script (### Scripts, below), in rank order
         #
         # Nothing names a song's parts there: a switch copies the song's opening in, where each part
@@ -139,6 +141,23 @@ module VBlank
         # walk order (#walk_orders) says which of its parts is a lane, so the program walks them all
         # in the order the song wrote them, as the interpreter does.
         #
+        # ### Sides and volumes of the console's voices
+        #
+        # A square, wave or noise voice only switches between the speakers: a note there plays from
+        # the nearest of the left, the right and both to its pan (Audio::Pan.side_of), its far side's
+        # volume register at nought (DSPWrites.heard_from_one_side). The side is kept with the note's
+        # row, so a row is a pitch, a source and a side together, and the program finds a note's side
+        # where it finds its pitch, whether a stream or an effect's script names the row. In a game
+        # where such a note pans, the side table has a byte a row of the pitch table, Audio::Pan's
+        # bits for its side: nought for both, LEFT_BITS for the left alone, RIGHT_BITS for the right.
+        #
+        # A wave or noise note that names a volume of its own plays at it, as DSPWrites plays the
+        # [:voice ...] entry's volume: a wave note in its waveform recorded at that loudness, a drum
+        # hit at its volume register's level and its fade's rate for that volume. Its row keeps the
+        # volume too, as its log entry names it ([:voice ...], Reference::Player#set_voice) and the
+        # volume register's level cannot say it back on the wave voice. No byte of the cartridge
+        # holds that: it is for a reader (HeadlessRun).
+        #
         # ### Scripts
         #
         # A sound effect plays once from its first frame, the same every time, so every frame it plays
@@ -204,16 +223,20 @@ module VBlank
           # parts, above); +prefix+ is what comes before its row in a stream: GLIDE or GLIDE_LOUD for one that glides, SILENT for one heard as a rest
           # (CompactSongs.note_silent?), nil for one struck; and +pan+
           # is where it sits (CompactSongs.lane_pan), nil for a glide that stays where its note sat.
+          # A square, wave or noise note's +side+ is the speaker it plays from (IR::Tunes.note_side), nil
+          # for both, and a wave or noise note's +named_volume+ the volume it names of its own, nil where
+          # it names none (### Sides and volumes of the console's voices).
           # What a pitch table row holds, in order (EventSound#row); CompactSongs.row_field reads one.
-          ROW_FIELDS = %i[pitch source frequency vibrato wobble duty fade slide steps recording frames envelope_kept].freeze
+          ROW_FIELDS = %i[pitch source frequency vibrato wobble duty fade slide steps recording frames envelope_kept side named_volume].freeze
 
           # The field +name+ (one of ROW_FIELDS) of a pitch table +row+, nil where the row stops short.
           def self.row_field(row, name) = row[ROW_FIELDS.index(name)]
 
           EventSound = Data.define(:pitch, :source, :level, :sides, :frequency, :envelope, :vibrato, :wobble, :duty, :fade, :slide,
-                                   :steps, :recording, :frames, :envelope_kept, :prefix, :pan) do
+                                   :steps, :recording, :frames, :envelope_kept, :prefix, :pan, :side, :named_volume) do
             def initialize(pitch:, source:, level:, sides: nil, frequency: nil, envelope: nil, vibrato: nil, wobble: nil, duty: nil,
-                           fade: nil, slide: nil, steps: nil, recording: nil, frames: nil, envelope_kept: nil, prefix: nil, pan: nil) = super
+                           fade: nil, slide: nil, steps: nil, recording: nil, frames: nil, envelope_kept: nil, prefix: nil, pan: nil,
+                           side: nil, named_volume: nil) = super
 
             def row
               said = to_h.values_at(*ROW_FIELDS)
@@ -457,44 +480,58 @@ module VBlank
             end
           end
 
-          # A wave note as DSPWrites.wave plays it: the part's waveform at the part's volume, its
-          # recording read on the long wave length, and the voice at the loudness of a beep at 15,
-          # since the waveform holds the loudness.
+          # A wave note as DSPWrites.wave plays it: the part's waveform at the note's volume (its own, or
+          # its part's), its recording read on the long wave length, and the voice at the loudness of a
+          # beep at 15, since the waveform holds the loudness.
           def self.wave_sound(part, event, waves)
             frequency = event[1]
             level = VBlank::Audio::Sound::WAVE_STEP_MAX * DSPWrites::VOLUME_STEP
             return EventSound.new(pitch: nil, source: nil, level: level) unless frequency.positive?
 
-            steps = DSPWrites.wave_steps({ shape: IR::Tunes.said_wave(part, event), volume: part.volume })
+            steps = DSPWrites.wave_steps({ shape: IR::Tunes.said_wave(part, event), volume: event[3] || part.volume })
             index = waves.index(steps) or raise ArgumentError, "the waveform #{steps.inspect} was not recorded for this game"
             EventSound.new(pitch: DSPWrites.pitch_for(frequency, Samples::LONG_WAVE), source: Samples::FIRST_WAVE + index,
-                           level: level, frequency: frequency, **wobble_of(part, event, Reference::Player::WAVE_CHANNEL))
+                           level: level, frequency: frequency, **wobble_of(part, event, Reference::Player::WAVE_CHANNEL),
+                           **voice_row_extras(part, event))
+          end
+
+          # A note's side and the volume it names of its own, kept in its row (### Sides and volumes of
+          # the console's voices): nothing for a note that plays from both and names no volume, so its
+          # row is the one it always was. A square note's volume is its level's, so only a wave or noise
+          # note keeps one.
+          def self.voice_row_extras(part, event)
+            named = event[3] unless IR::Tunes.part_kind(part) == :square
+            { side: IR::Tunes.note_side(part, event), named_volume: named }.compact
           end
 
           # A noise hit as DSPWrites.noise plays it: the generator at the clock nearest the note's (a
           # GENERATOR_ROW pitch), or the metallic recording read at that clock; the volume registers
           # scaled for the generator's swing; the fade the hit names (DSPWrites.hit_envelope), or its
-          # part's decay where it names none.
+          # part's decay where it names none. The volume registers and the decay's rate are worked out
+          # from the hit's volume, its own or its part's; a fade the hit names from its part's, as
+          # DSPWrites.hit_envelope is handed the voice's own entry's volume, which is the part's.
           def self.noise_sound(part, event)
             frequency = event[1]
             metallic = IR::Tunes.said_metallic(part, event)
-            level = part.volume * DSPWrites::VOLUME_STEP
+            volume = event[3] || part.volume
+            level = volume * DSPWrites::VOLUME_STEP
             level = (level * DSPWrites::HISS_SCALE).round unless metallic
             fade = IR::Tunes.said_fade(part, event)
             envelope = if fade&.swells_by_itself? then DSPWrites::GAIN_RISES | DSPWrites.swell_rate(fade)
                        elsif fade then DSPWrites::SUSTAIN_AT_TOP | DSPWrites.hit_fade_rate(part.volume, fade)
-                       else DSPWrites::SUSTAIN_AT_TOP | DSPWrites.fade_rate(part.volume, part.decay)
+                       else DSPWrites::SUSTAIN_AT_TOP | DSPWrites.fade_rate(volume, part.decay)
                        end
             return EventSound.new(pitch: nil, source: nil, level: level, envelope: envelope) unless frequency.positive?
 
             clock = DSPWrites.noise_clock(frequency)
+            extras = voice_row_extras(part, event)
             if metallic
               pitch = (clock * DSPWrites::PITCH_ONE / DSPWrites::DSP_RATE.to_f).round.clamp(1, DSPWrites::PITCH_TOP)
-              return EventSound.new(pitch: pitch, source: Samples::METALLIC, level: level, frequency: frequency, envelope: envelope, fade: fade)
+              return EventSound.new(pitch: pitch, source: Samples::METALLIC, level: level, frequency: frequency, envelope: envelope, fade: fade, **extras)
             end
 
             EventSound.new(pitch: GENERATOR_ROW | DSPWrites.noise_rate(clock), source: Samples.source(:half, Samples::LONG_WAVE),
-                           level: level, frequency: frequency, envelope: envelope, fade: fade)
+                           level: level, frequency: frequency, envelope: envelope, fade: fade, **extras)
           end
 
           # The channel each voice part of song +number+ (from 1) plays on, in the song's order: its
@@ -590,7 +627,7 @@ module VBlank
             envelope = alone_mark if alone && envelope.zero?
             EventSound.new(pitch: DSPWrites.pitch_for(frequency, wave), source: Samples.source(duty&.at(0) || part.duty, wave),
                            level: level, frequency: frequency, duty: duty, fade: fade, envelope: envelope,
-                           slide: IR::Tunes.said_slide(part, event), **wobble_of(part, event, 1))
+                           slide: IR::Tunes.said_slide(part, event), **wobble_of(part, event, 1), **voice_row_extras(part, event))
           end
 
           # Whether a square +part+ has a note or rest that changes by itself (IR::Tunes.changes_by_itself?),
@@ -782,7 +819,7 @@ module VBlank
             rows = @rows.keys.flat_map { |pitch, source, _| [pitch & 0xFF, pitch >> 8, source] }
             streams = layout(origin).parts.flatten.flat_map { |placed| placed_stream(placed.part, placed.at) }
             [*rows, *streams, *@tables.keys.flatten, *wobble_bytes, *shape_bytes, *slide_bytes(layout(origin).slides_at),
-             *swell_bytes, *recorded_bytes, *@scripts.flatten].tap do |laid|
+             *swell_bytes, *recorded_bytes, *side_bytes, *@scripts.flatten].tap do |laid|
               next if origin + laid.size <= 0x10000
 
               raise ArgumentError, "the songs run past the end of the sound unit's memory"
@@ -791,8 +828,8 @@ module VBlank
 
           # Where each piece of the songs is, laid out from an origin (### The layout, above): the
           # pitch table, each song's parts (PlacedParts), the loudness tables, the wobble table, the
-          # shape table, the slide table, the swell table, the recorded table and the effects' scripts.
-          Layout = Data.define(:rows_at, :parts, :tables_at, :wobbles_at, :shapes_at, :slides_at, :swells_at, :recorded_at, :scripts_at)
+          # shape table, the slide table, the swell table, the recorded table, the side table and the effects' scripts.
+          Layout = Data.define(:rows_at, :parts, :tables_at, :wobbles_at, :shapes_at, :slides_at, :swells_at, :recorded_at, :sides_at, :scripts_at)
 
           # A song's +part+ placed: where its stream is (+at+), and in a game that sets the music
           # volume where its loudness table is (+loudness_at+, nil in any other).
@@ -813,9 +850,26 @@ module VBlank
             slides_at = shapes_at + shape_bytes.size
             swells_at = slides_at + slide_bytes(0).size
             recorded_at = swells_at + swell_bytes.size
+            sides_at = recorded_at + recorded_bytes.size
             Layout.new(rows_at: origin, parts: parts, tables_at: tables_at, wobbles_at: wobbles_at, shapes_at: shapes_at,
-                       slides_at: slides_at, swells_at: swells_at, recorded_at: recorded_at, scripts_at: recorded_at + recorded_bytes.size)
+                       slides_at: slides_at, swells_at: swells_at, recorded_at: recorded_at, sides_at: sides_at,
+                       scripts_at: sides_at + side_bytes.size)
           end
+
+          # Whether a square, wave or noise note plays from one speaker alone, so the program reads each
+          # note's side from the side table (### Sides and volumes of the console's voices).
+          def voice_sides? = @rows.keys.any? { |row| CompactSongs.row_field(row, :side) }
+
+          # The side table's bytes, a row's side as Audio::Pan keeps it in bits; none in a game where no
+          # such note plays from one speaker.
+          def side_bytes
+            return [] unless voice_sides?
+
+            @rows.keys.map { |row| VBlank::Audio::Pan.bits_of(CompactSongs.row_field(row, :side)) }
+          end
+
+          # Where the side table is, laid out from +origin+.
+          def sides_at(origin) = layout(origin).sides_at
 
           # The recorded table's bytes (### Recorded parts), in a game with a recorded part.
           def recorded_bytes
@@ -908,6 +962,16 @@ module VBlank
           # Whether a recorded part of +songs+ pans (#pans?).
           def self.recorded_parts_pan?(songs)
             songs.any? { |song| song.voices.any? { |part| part_pans?(part) } }
+          end
+
+          # Whether a note of a square, wave or noise part of +songs+ plays from one speaker alone, so the
+          # program reads each note's side (### Sides and volumes of the console's voices).
+          def self.voice_parts_pan?(songs)
+            songs.any? do |song|
+              song.voices.any? do |part|
+                IR::Tunes.part_kind(part) != :recorded && part.events.any? { |event| event[1].positive? && IR::Tunes.note_side(part, event) }
+              end
+            end
           end
 
           # Whether +part+ plays a recording and a note of it sits off the middle.
