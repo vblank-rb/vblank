@@ -207,6 +207,7 @@ class TestArrayTables < Minitest::Test
     agrees("fetch, dig, at, slice", reads: %i[a b c d], passes: 6, on: COMPILER) do
       xs = [10, 20, 30]
       q = [1, 2]
+      ys = [1, 2]
       flags = [true, false, true]
       a = -1
       b = 0
@@ -219,6 +220,8 @@ class TestArrayTables < Minitest::Test
         q[0] += 1
         q << a if q.size < 4
         d = (d * 2) + q.fetch(a % 2) + q.fetch(a, 8) + (q.at(a) || 9) + q.dig(0) + q.fetch(-1) + xs.values_at(0, 2).sum
+        ys[0] += 1
+        d += ys.fetch(9, a) + ys.fetch(-2, a)
         d += 100 if flags.fetch(a % 3) && flags.fetch(a, false)
         c %= 10_007
       end
@@ -486,6 +489,7 @@ class TestArrayTables < Minitest::Test
         a += 1
         b = 100.times { |at| break at if LONG[at] == a }
         c = 100.times { |at| c += 1 if at == a }
+        b += 80.times { |at| break at if at == 70 + a && a < 3 }
         LONG.each { |x| break x if x == a }
         c += LONG.each { |x| c += 1 if x == a }.size
       end
@@ -518,6 +522,53 @@ class TestArrayTables < Minitest::Test
         d += 100 if SLOPES.include?(a)
         d += 1000 if mixed.include?(a)
         d += 10_000 if mixed.include?(LONG[a])
+        d += 1_000_000 if [false, false].include?(a > 2)
+        d += 100_000 if mixed.include?(:fire) && kinds.include?(:ice) && !flags.include?(false) && mixed.include?(1.0) && !mixed.include?("x")
+      end
+    end
+  end
+
+  # --- places that are proven, and facts that end ---
+
+  # A place whose tree proves it is in the Array is read with no test of it: none of these games stops.
+  def test_a_place_that_is_proven_is_not_tested
+    program = built_program(:compiled) do
+      map = Array.new(64) { |n| n }
+      order = [2, 0, 1]
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        b += map[((a & 7) * 8) + (a % 8)] + map[a.clamp(0, 63)] + map[(a & 255) >> 2] + map[63 & a] + order[order[a % 3]]
+        8.times { |y| 8.times { |x| b += map[(y * 8) + x] if x == a } }
+        70.times { |n| b += map[n] if n < 64 && a == n }
+      end
+    end
+
+    assert_equal 1, program.walk.count { |node| node.kind == :stop }, "only map[n] of the 70 rounds is tested"
+  end
+
+  # One that is not: a number one past the last, a loop's number kept past the loop or changed in it, a product
+  # past 32 bits.
+  def test_a_place_that_is_not_proven_is_tested
+    agrees("map[(a & 3) + 1]", reads: %i[a b], passes: 9, on: COMPILER) do
+      map = [5, 6, 7, 8]
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        b = (b * 2) + (map[(a & 3) + 1] || 50) + (map[(a & 3) * 2] || 60) + (map[a.clamp(0, 4)] || 70) + (map[a.clamp(-5, 3)] || 80) + (map[(a & 7) >> 0] || 90)
+        b += (map[(a & 1) * 4] || 130) + (map[[4, 0][a & 1]] || 140) + (map[a.clamp(-9, 2)] || 150)
+        last = nil
+        4.times { |n| last = n }
+        70.times { |n| last = n if n == a * 2 }
+        b += map[last] || 100
+        6.times do |n|
+          n += 1
+          b += map[n] || 110
+        end
+        b += map[(a & 65_535) * 65_536 * 4] || 120
+        b %= 10_007
       end
     end
   end
