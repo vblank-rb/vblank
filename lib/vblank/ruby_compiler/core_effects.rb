@@ -58,6 +58,29 @@ module VBlank
         name == :! || kept.include?(name)
       end
 
+      # The methods that ask their arguments nothing.
+      ASK_NOTHING = [:equal?, *KIND_QUESTIONS, :!].freeze
+
+      # What any other may ask one for: itself as a number or text, or how it compares.
+      ASKED_OF_ARGUMENTS = %i[respond_to? respond_to_missing? method_missing coerce to_int to_f to_r to_str to_ary == eql? === <=>].freeze
+
+      # The owners of the methods that are no game's.
+      RUBYS_OWN = [BasicObject, Object, Kernel, Module, Struct, Data, Comparable].freeze
+
+      def asks_nothing?(name) = ASK_NOTHING.include?(name)
+
+      # May a core method handed +given+, a value known while building, be answered by a method of the game's own?
+      def answers_its_own_way?(given)
+        return false if [*PURE.keys, Array, Hash, Range].any? { |kind| given.instance_of?(kind) }
+
+        ASKED_OF_ARGUMENTS.any? do |name|
+          owner = Kernel.instance_method(:method).bind_call(given, name).owner # rubocop:disable VBlank/ReachAround -- whose method an object has
+          !RUBYS_OWN.include?(owner)
+        rescue NameError
+          false
+        end
+      end
+
       def pure_of_range?(range, name)
         ends = [range.begin, range.end]
         return true if KIND_QUESTIONS.include?(name) || name == :!

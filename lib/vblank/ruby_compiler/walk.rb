@@ -742,7 +742,7 @@ module VBlank
         return mirrored(node, receiver, name, arguments) if mirrorable?(receiver, name, arguments)
 
         known = [*arguments, *keywords.values].none? { |given| played?(given) || given.is_a?(PlayedRange) || given.is_a?(PlayedArray) }
-        return pure_call(node, receiver, name, arguments, keywords) if known && CoreEffects.pure?(receiver, name)
+        return core_call(node, receiver, name, arguments, keywords) if known && CoreEffects.pure?(receiver, name)
 
         answer = part_call(node, receiver, name, arguments, keywords)
         return answer unless answer.equal?(NOT_A_PART)
@@ -966,6 +966,30 @@ module VBlank
 
       # A pure core method on known inputs, run while building. Where Ruby raises (`7 / 0`), the
       # game stops there with Ruby's words, on the pass the line runs, as Ruby would.
+      # A pure core method asked of a known value. One of its arguments may answer for itself, with the game's own code
+      # (`1 + part` asks part's `coerce`): that is run while building only where nothing it reaches is played, and where it
+      # changes nothing.
+      def core_call(node, receiver, name, arguments, keywords)
+        asked = CoreEffects.asks_nothing?(name) ? [] : [*arguments, *keywords.values].select { |given| CoreEffects.answers_its_own_way?(given) }
+        return pure_call(node, receiver, name, arguments, keywords) if asked.empty?
+
+        reached = @places.reach(asked.map { |given| [given, [:self]] })
+        refuse_own_answer!(node, name, asked) if @places.played_in(reached)
+        begin
+          answer = SetupWatch.new(@places, place(node), []).watching { pure_call(node, receiver, name, arguments, keywords) }
+        rescue Once::ReachesPlayed
+          refuse_own_answer!(node, name, asked)
+        end
+        return answer unless @places.changed_part(reached)
+
+        @places.put_back(reached)
+        refuse_own_answer!(node, name, asked)
+      end
+
+      def refuse_own_answer!(node, name, asked)
+        refuse_not_built!(node, "`#{name}` handed #{Kinds::Variable.class_words(asked.first)}, whose own method answers for it with what the game can change,")
+      end
+
       def pure_call(node, receiver, name, arguments, keywords)
         Calls.apply(receiver, name, arguments, keywords)
       rescue StandardError => e

@@ -21,6 +21,55 @@ class KnownCorePart
   end
 end
 
+# A part that Ruby's core methods ask: for a number, for how it compares, for what to add it to.
+class KnownCoreAsked
+  attr_reader :n, :step_by
+
+  def initialize
+    @n = 1
+    @step_by = 2
+  end
+
+  def step = @n += 1
+  def to_int = @n
+  def to_str = "a" * @n
+  def coerce(other) = [other, @n]
+  def ==(other) = @n == other
+end
+
+# The same, answered from a number the game never changes.
+class KnownCoreFixed
+  def initialize = @n = 2
+  def to_int = @n
+  def coerce(other) = [other, @n]
+  def ==(other) = @n == other
+end
+
+# One whose method reads a part that a constant holds, and one that counts as it is asked.
+class KnownCoreCell
+  attr_accessor :n
+
+  def initialize = @n = 1
+end
+
+class KnownCoreCounter
+  def initialize(cell) = @cell = cell
+  def coerce(other) = [other, @cell.n += 1]
+end
+
+class KnownCoreByReader
+  attr_reader :to_int
+
+  def initialize = @to_int = 1
+  def step = @to_int += 1
+end
+
+class KnownCoreByMaker
+  attr_reader :to_int
+
+  def size = @to_int ||= 4
+end
+
 # Core methods of values known while building (RubyCompiler::CoreEffects): run while building, so
 # the cartridge holds the answer. And the ways of writing such values and handing them on: a splat,
 # text with a known value in it, a keyword with a String for its name.
@@ -180,6 +229,57 @@ class TestKnownCoreMethods < Minitest::Test
 
   def test_an_array_the_game_changes_taken_apart_is_refused
     refused("a, b = changed", /`one, two = xs`/, on: :compiled) { m = 0; xs = [1, 2]; game_loop { m += 1; xs[0] = m; one, two = xs; m += one + two } }
+  end
+
+  # Each asks the part a question that its own method answers, with a number the game changes.
+  ASKED = {
+    "a count" => proc { a = KnownCoreAsked.new; m = 0; game_loop { a.step; m = [1, 2, 3, 4].first(a).size } },
+    "a shift" => proc { a = KnownCoreAsked.new; m = 0; game_loop { a.step; m = 1 << a } },
+    "a sum" => proc { a = KnownCoreAsked.new; m = 0; game_loop { a.step; m = 1 + a } },
+    "text made longer" => proc { a = KnownCoreAsked.new; m = 0; game_loop { a.step; m = ("a" * a).size } },
+    "text joined" => proc { a = KnownCoreAsked.new; m = 0; game_loop { a.step; m = ("b" + a).size } },
+    "an item looked for" => proc { a = KnownCoreAsked.new; m = 0; game_loop { a.step; m = [2].include?(a) ? 5 : 6 } },
+    "a place looked for" => proc { a = KnownCoreAsked.new; m = 0; game_loop { a.step; m = [3, 2].index(a) || 7 } },
+    "a Range" => proc { a = KnownCoreAsked.new; m = 0; game_loop { a.step; m = (1..3).cover?(a) ? 5 : 6 } },
+    "a reader's answer" => proc { a = KnownCoreByReader.new; m = 0; game_loop { a.step; m = [1, 2, 3, 4].first(a).size } },
+    "changed below" => proc { a = KnownCoreAsked.new; m = 0; game_loop { m = 1 + a; a.step } },
+    "changed as it is asked" => proc { c = KnownCoreCell.new; a = KnownCoreCounter.new(c); m = 0; game_loop { m += 1 + a } }
+  }.freeze
+
+  ASKED.each do |name, game|
+    define_method(:"test_a_core_method_that_asks_a_part_#{name.tr(' ', '_')}_is_refused") do
+      refused(name, /handed a KnownCore(Asked|Counter|ByReader), whose own method answers/, on: :compiled, &game)
+    end
+  end
+
+  # A number no line changes is asked while building, as the same line is above the game block.
+  def test_a_core_method_that_asks_a_part_nothing_changes
+    agrees("1 + fixed and its relatives", reads: %i[m n], passes: 3, on: COMPILER) do
+      fixed = KnownCoreFixed.new
+      other = KnownCorePart.new
+      asked = KnownCoreAsked.new
+      m = 0
+      n = 0
+      game_loop do
+        asked.step
+        m += 1 + fixed + [1, 2, 3].first(fixed).size + ([2].include?(fixed) ? 5 : 6) + (1 << fixed)
+        n = (2 == asked ? 10 : 20) + (3 == other ? 1 : 2) + (3.equal?(asked) ? 1 : 2) + (3.is_a?(KnownCoreAsked) ? 1 : 2) + ([1].include?(other) ? 1 : 2)
+      end
+    end
+  end
+
+  # A make-once sets the field its method reads: refused, and never worked out as if it ran first.
+  def test_a_core_method_that_asks_a_part_for_what_a_make_once_sets
+    refused("[1, 2].first(maker)", /handed a KnownCoreByMaker, whose own method answers/, on: :compiled) do
+      maker = KnownCoreByMaker.new
+      m = 0
+      k = 0
+      game_loop do
+        k += 1
+        m = [1, 2, 3, 4, 5].first(maker).size if k > 2
+        maker.size
+      end
+    end
   end
 
   # A String is a keyword's name in an image's letters.
