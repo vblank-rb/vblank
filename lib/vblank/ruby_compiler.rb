@@ -173,17 +173,22 @@ module VBlank
     # carried on, since they are played in every build.
     def build_onces_known(block)
       yield
+      kept = block.is_a?(GameBlock) && block.builder.kept_error
+      raise kept if kept
+
       nil
     rescue StandardError => e
       # A build that does not know each played place yet reads one as setup left it, and may refuse, or hand
       # a verb, what no build that knows does. The last one is the one whose error stands. Any other error is
       # setup's own, or a fault here, and stands at once.
       builder = block.is_a?(GameBlock) ? block.builder : nil
-      raise unless builder && (e.is_a?(Refused) || builder.verb_error?(e))
+      # What a build that left a block out raises after it may be for that block alone.
+      error = builder&.kept_error || e
+      raise error unless builder && (error.is_a?(Refused) || builder.kept_error || builder.verb_error?(error))
 
       builder.nil_answers_found?
       written = found_by(builder, block.known)
-      raise if written.subset?(block.known)
+      raise error if written.subset?(block.known)
 
       block.rebuilt_with(known: block.known | written)
     rescue Once::MadeAsPlayed => e
