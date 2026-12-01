@@ -211,7 +211,7 @@ module VBlank
             { waves: lowering.sound_waves, music: (lowering.songs_laid_out if carries.songs),
               level_at: (lowering.variables.fetch(IR::Tunes::LEVEL) if carries.follows_level),
               # Must come before the recordings: its recorded parts' notes keep theirs as they are worked out.
-              compact_songs: lowering.compact_songs,
+              compact_songs: lowering.compact_songs, songs_from_lists: lowering.songs_from_lists?,
               recordings: lowering.sound_recordings, scene_recordings: lowering.scene_recording_loads,
               opening_recordings: lowering.opening_scene_recordings_label,
               plays: (lowering.recordings_section if carries.samples),
@@ -227,7 +227,10 @@ module VBlank
                                       songs: !lowered[:music].nil?, samples: !lowered[:plays].nil?, counted: counted,
                                       compact_songs: lowered[:compact_songs])
             end
-            SoundProgram.emit(asm, memory, level_at: lowered[:level_at], effects: lowered[:compact_songs]&.effects) if carries.sound_program
+            if carries.sound_program
+              SoundProgram.emit(asm, memory, level_at: lowered[:level_at], effects: lowered[:compact_songs]&.effects,
+                                             from_lists: lowered[:songs_from_lists])
+            end
             if lowered[:music]
               Music.emit(asm, memory, level_at: lowered[:level_at], effects: carries.effects, recorded: lowered[:recorded_parts],
                                       notes_apart: lowered[:music].notes_apart?, effect_clock_step: carries.effect_clock_step,

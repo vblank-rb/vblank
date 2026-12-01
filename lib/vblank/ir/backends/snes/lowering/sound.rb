@@ -72,7 +72,7 @@ module VBlank
               return false if chip
 
               nodes = program.walk.to_a
-              return false unless nodes.any? { |node| %i[play_song play_sound_effect].include?(node.kind) }
+              return false unless nodes.any? { |node| %i[play_song play_from_list play_sound_effect].include?(node.kind) }
               return false unless effects_fit?(program)
               return false if IR::Tunes.keeps_last_request?(program) || IR::SoundTimeline.of(program, program.described_console).timer?
               return false unless recorded_parts_played?(program)
@@ -82,12 +82,29 @@ module VBlank
                 case node.kind
                 when :enable_sound, :stop_music, :hold_music, :sound_effect_list then true
                 when :play_song, :play_sound_effect then !node.sent_after_rows && !node.this_frame
+                when :play_from_list then !node.sent_after_rows && !node.this_frame && !list_span(program, node.name).nil?
                 when :song then plain_song?(node)
                 when :define_sound then false
                 else !STATEMENT_KINDS.include?(node.kind)
                 end
               end
             end
+
+            # The number the first song of +program+'s song list +name+ is played by (SongTable#number) and how
+            # many the list holds, where its songs are numbered one after another, as `songs` declares them, so
+            # a place in the list is a song's number with no table (Runtime::SoundProgram's
+            # rt_spc_play_from_list); nil for any other list.
+            def self.list_span(program, name)
+              numbers = IR::Tunes.declared_songs(program).each_with_index.to_h { |song, index| [song.name, index + 1] }
+              list = program.walk.find { |node| node.kind == :song_list && node.name == name } or return
+              members = list.songs.map { |member| numbers.fetch(member) }
+              [members.first, members.size] if members.each_cons(2).all? { |one, other| other == one + 1 }
+            end
+
+            # Whether +program+ picks a song from a list on the sound program, which then carries
+            # rt_spc_play_from_list.
+            def songs_from_lists? = sound_program? && @program.walk.any? { |node| node.kind == :play_from_list }
+            public :songs_from_lists?
 
             # Whether the sound program counts each of +program+'s songs that plays once to its end
             # (Runtime::SoundProgram, "A song that plays once"): its frames in two bytes, and every song's
@@ -811,8 +828,14 @@ module VBlank
               runtime_call(node.held ? "rt_music_hold_tune" : "rt_music_release_tune", [])
             end
 
-            # Reference#exec_play_from_list: the song at the place the game works out, of the list.
+            # Reference#exec_play_from_list: the song at the place the game works out, of the list. On the sound
+            # program, the song's number is worked out from the list's first (#list_span).
             def emit_play_from_list(node)
+              if sound_program?
+                first, length = Sound.list_span(@program, node.name)
+                return runtime_call("rt_spc_play_from_list", [node.which, Build.int(first), Build.int(length)])
+              end
+
               list = [node.which, Build.int(@music.list_number(node.name))]
               return runtime_call("rt_music_play_from_list_at_row", [*list, row_share(node)]) if node.sent_after_rows
 
