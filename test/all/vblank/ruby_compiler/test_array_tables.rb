@@ -34,6 +34,18 @@ class TestArrayTables < Minitest::Test
   STARTS = [4, 5, 6] # rubocop:disable Style/MutableConstant -- an Array the game could change, and does not
   LONG = Array.new(100) { |at| ((at * 37) % 101) - 50 }.freeze
 
+  def test_a_symbol_read_for_its_truth_alone
+    agrees("m += 1 if kinds[k % 2]", reads: %i[m], passes: 3, on: COMPILER) do
+      kinds = %i[fire ice]
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        m += 1 if kinds[k % 2]
+      end
+    end
+  end
+
   def test_whole_numbers_at_a_place_worked_out
     agrees("xs[a % 3]", reads: %i[a b], passes: 7, on: COMPILER) do
       xs = [10, 20, 30]

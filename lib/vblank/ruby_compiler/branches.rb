@@ -44,7 +44,10 @@ module VBlank
           return undecided_test if @builder.nil_unknown_yet?(given)
 
           true
-        when Kinds::State then true
+        when Kinds::State
+          # True whatever it holds, as a number is.
+          unused_until_asked(given.handle)
+          true
         else given
         end
       end
