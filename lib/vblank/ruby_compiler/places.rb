@@ -1031,7 +1031,7 @@ module VBlank
           # The compiler reading the class-level parts setup made.
           object.instance_variables.map { |name| [name, object.instance_variable_get(name)] } # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
         when Proc
-          captured = object.binding
+          captured = Procs.binding_of(object) or return []
           captured.local_variables.map { |name| [name, captured.local_variable_get(name)] }
         else parts(object)
         end

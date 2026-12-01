@@ -3,6 +3,17 @@
 require "test_helper"
 require "ruby_answers"
 
+# A part that holds what it is given.
+class ProcHolder
+  attr_reader :held
+  attr_accessor :count
+
+  def initialize(held)
+    @held = held
+    @count = 0
+  end
+end
+
 # A part that makes a Proc in its initialize, whose self is the part.
 class ProcPart
   attr_reader :total, :adder
@@ -24,6 +35,39 @@ ProcPoint = Struct.new(:x, :y)
 # A Proc that setup made, called by per-frame code (RubyCompiler::Procs).
 class TestProcs < Minitest::Test
   include RubyAnswers
+
+  # One shared between Ractors has no binding, and one of a Symbol no code.
+  def test_a_proc_with_no_binding
+    refused("a shareable block called", /A Proc made to be shared between Ractors/, on: :compiled) do
+      step = Ractor.shareable_proc { 4 }
+      m = 0
+      game_loop { m += step.call }
+    end
+    agrees("a once beside both, held by a part", reads: %i[m n], passes: 3, on: COMPILER) do
+      held = [Ractor.shareable_proc { 4 }, :size.to_proc]
+      part = ProcPart.new
+      m = 0
+      n = 0
+      game_loop do
+        m += once { held.size + 1 }
+        n = once { ProcHolder.new(held) }.held.size + part.total
+      end
+    end
+    agrees("a once that changes what holds them", reads: %i[m], passes: 3, on: COMPILER) do
+      holder = ProcHolder.new([Ractor.shareable_proc { 4 }, :size.to_proc])
+      m = 0
+      game_loop do
+        once { holder.count += 1 }
+        m = holder.count + holder.held.size
+      end
+    end
+    agrees("a var's number beside both", reads: %i[m], passes: 3, on: COMPILER) do
+      hp = var :hp, 3
+      held = [Ractor.shareable_proc { 4 }, :size.to_proc]
+      m = 0
+      game_loop { hp += 1; m = hp + held.size }
+    end
+  end
 
   def test_a_lambda_changes_the_locals_around_it
     agrees("lambda", reads: %i[m n], passes: 4, on: COMPILER) do

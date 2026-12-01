@@ -12,6 +12,14 @@ module VBlank
       # What calls a Proc.
       CALLS = %i[call [] yield].freeze
 
+      # The binding of +block+, or nil where it has none: one made from a method or a Symbol, or made to be shared between
+      # Ractors, holds no local of where it was made.
+      def self.binding_of(block)
+        block.binding
+      rescue ArgumentError
+        nil
+      end
+
       # Is +name+ on +receiver+ a call of a Proc?
       def proc_call?(receiver, name) = receiver.instance_of?(Proc) && CALLS.include?(name)
 
@@ -31,7 +39,7 @@ module VBlank
         refuse_not_built!(node, "A Proc made from a method or a Symbol") if RubyVM::InstructionSequence.of(block).nil?
         refuse_not_built!(node, "A Proc of VBlank's own") if block.source_location.first.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
 
-        binding = block.binding
+        binding = Procs.binding_of(block) or refuse_not_built!(node, "A Proc made to be shared between Ractors")
         in_called_walk(node, Source.tree_of(block), binding, binding.receiver, arguments) do |walk, given|
           walk.call_proc(block, given, node, wanted: !unused?(node))
         end
