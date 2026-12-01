@@ -273,6 +273,7 @@ module VBlank
       # The kind setup's items are, nil where there is none. Refused where they are two kinds, or no
       # numbers.
       def kind_of_items
+        @array.each { |item| Fractions.refuse_unkept_place!(item, @place) }
         kinds = @array.compact.map { |item| ArrayRoom.kind_of_item(item) }.uniq
         refuse!("An Array that holds #{Kinds::Variable.class_words(@array.compact.find { |item| ArrayRoom.kind_of_item(item).nil? })}, and that the game changes,") if kinds.include?(nil)
         refuse!("An Array that holds whole numbers and fractions, and that the game changes,") if kinds.size > 1

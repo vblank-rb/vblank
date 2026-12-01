@@ -714,6 +714,7 @@ module VBlank
 
       # +value+ refused where +room+'s Array cannot keep it: a number of its own kind, whole or a fraction, or nil.
       def refuse_item!(node, room, value)
+        Fractions.refuse_unkept_place!(value, place(node))
         kind = or_nil?(value) ? value.kind : Kinds.of(value)
         return if value.nil? || (kind && room.holds?(kind))
 

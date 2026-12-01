@@ -37,6 +37,8 @@ module VBlank
           raise Refused.not_built_yet(place, "`#{name}` of a whole number the game works out and a fraction, which Ruby answers as a fraction,")
         end
 
+        past = Fractions.past_answer(builder, receiver, name, arguments, place)
+        return past unless past.equal?(NONE)
         return Fractions.answer(builder, receiver, name, arguments.first, place) if Fractions.mixed?(receiver, name, arguments)
         return Fractions.to_f(builder, receiver, place) if name == :to_f && arguments.empty? && number?(receiver) && !receiver.fraction?
 
@@ -88,7 +90,7 @@ module VBlank
           raise Refused.not_built_yet(place, "`#{name}` between a whole number and a fraction, one of them worked out as the game plays,")
         end
 
-        return beyond_every_whole(name, other.positive?) if other > IR::Int32::MAX || other < IR::Int32::MIN
+        return beyond_every_number(name, other.positive?) if other > IR::Int32::MAX || other < IR::Int32::MIN
 
         whole = other == other.floor ? other.to_i : nil
         case name
@@ -101,14 +103,14 @@ module VBlank
         end
       end
 
-      # A whole number the game keeps compared by +name+ with a fraction past every one it can hold,
+      # A number the game keeps compared by +name+ with one past every one it can hold,
       # +above+ them or below: the same answer whatever the number, and never a number past 32 bits
       # handed to the game, where it would wrap.
-      def beyond_every_whole(name, above)
+      def beyond_every_number(name, above)
         case name
         when :<, :<= then above
         when :>, :>= then !above
-        when :== then false
+        when :==, :===, :eql?, :equal? then false
         else true
         end
       end
@@ -132,6 +134,7 @@ module VBlank
         other = [low, high].find { |each_end| !each_end.nil? && !each_end.is_a?(Numeric) && !number?(each_end) }
         raise Refused.not_built_yet(place, "`clamp` given #{Kinds::Variable.class_words(other)}") if other
         stop_on_ends_out_of_order(builder, low, high, place)
+        low, high = Fractions.clamp_ends(low, high, place) if Fractions.fraction?(number)
         number.clamp(low.nil? ? IR::Int32::MIN : low, high.nil? ? IR::Int32::MAX : high)
       end
 
