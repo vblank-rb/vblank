@@ -36,7 +36,7 @@ module RubyAnswers
 
   # The game's verbs a case may use, as plain Ruby has them with nothing on screen and no button
   # down: a button is never pressed, drawing does nothing, `var` answers its start, and `func` and `call` keep and run a
-  # block. `game_loop` runs its body once for each pass and keeps where it was written, which is
+  # block, and `in_scene` runs its block. `game_loop` runs its body once for each pass and keeps where it was written, which is
   # where the names a case reads are found.
   class Stage
     # Runs the block as each pass ends, where it is given one.
@@ -67,6 +67,7 @@ module RubyAnswers
     def var(_name, start, **) = start
     def func(name, &body) = @funcs[name] = body
     def scene(name, &body) = @funcs[name] = body
+    def in_scene(_name) = yield
     def call(name) = @funcs.fetch(name).call
     def repeat(count) = count.times { |at| yield at }
 

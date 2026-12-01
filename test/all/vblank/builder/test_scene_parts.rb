@@ -70,14 +70,14 @@ class TestSceneParts < Minitest::Test
         step = 0
         state = 0
         if how == :in_scene
-          in_scene(:title) { background :sky, tiles: :sea, map: "~~~~~~~~" }
+          in_scene(:title) { background :sky, tiles: :sea, map: "~~~~~~~~\n~~~~~~~~" }
           in_scene(:play) do
             background :floor, tiles: :ground, map: "########\n########"
             draw_text "I", 80, 40, :white
           end
         end
         scene(:title) do
-          background :sky, tiles: :sea, map: "~~~~~~~~" if how == :body
+          background :sky, tiles: :sea, map: "~~~~~~~~\n~~~~~~~~" if how == :body
           state = 1 if step == 3
         end
         scene(:play) do
@@ -307,6 +307,48 @@ class TestSceneParts < Minitest::Test
     assert_nil floor.scene
   end
 
+  # What an error or a block's own screen line leaves behind it: the game's screen, and no test open.
+  def test_a_block_leaves_the_game_its_own_screen
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap
+      TestSceneParts.block_picture(self)
+      in_scene(:play) { screen :tiled }
+      in_scene(:play) { sprite :block, at: [40, 40] } # the second block goes on with the scene's screen
+      sprite :block, at: [80, 40]
+      in_scene(:other) { screen :bitmap, tear_free: true }
+    end
+    kinds = builder.sprites.map(&:class)
+
+    assert_equal [VBlank::DSL::Sprite], kinds # the block's own is the console's
+    assert_equal 1, builder.screen_pages
+    error = assert_raises(ArgumentError) { builder.instance_eval { screen :bitmap, pixel_size: 2 } }
+    assert_match(/must be on the game's first `screen` line/, error.message)
+  end
+
+  def test_an_error_under_a_test_leaves_none_open
+    seen = pictures(:rewritten, 4, (80..87).map { |x| [x, 43] }) do
+      screen :tiled
+      TestSceneParts.block_picture(self)
+      step = 0
+      mode = :play
+      begin
+        in_scene(:play) do
+          if step > 90
+            step += 1
+            raise "stop"
+          end
+        end
+      rescue RuntimeError
+        nil
+      end
+      draw_text "I", 80, 40, :white
+      scene(:play) { step += 1 }
+      game_loop { call mode; mode = :play }
+    end
+    assert_includes seen.last, VBlank::Graphics::Color.resolve(:white)
+  end
+
   # A part made in a block is given what one made above the game loop is given: the number setup holds, which today's front end
   # reads as it is later. Never the number of the scene's first pass.
   def test_a_part_is_given_what_a_part_made_above_the_game_loop_is
@@ -438,6 +480,26 @@ class TestSceneParts < Minitest::Test
       end
       assert seen.drop(2).all? { |floor, _| floor == RED }, "the floor is not scrolled, #{front_end}"
       assert_equal [false, true], seen.drop(2).map { |_, spot| spot == RED }.uniq, front_end
+    end
+  end
+
+  # A sprite painted into the picture is hidden, and shown, as a block sets it.
+  def test_a_painted_sprite_starts_as_the_block_sets_it
+    both do |front_end|
+      seen = pictures(front_end, 8, [SPOT, OTHER]) do
+        screen :bitmap
+        TestSceneParts.block_picture(self)
+        step = 0
+        mode = :play
+        in_scene(:play) do
+          sprite(:block, at: [40, 40]).hide
+          sprite(:block, at: [80, 40], shown: false).show
+        end
+        clear_screen :blue
+        scene(:play) { step += 1 }
+        game_loop { call mode; mode = :play }
+      end
+      assert_equal [VBlank::Graphics::Color.resolve(:blue), RED], seen.last, front_end
     end
   end
 
@@ -600,19 +662,22 @@ class TestSceneParts < Minitest::Test
     end
   end
 
-  # Tiles the block paints, shown while the scene is.
+  # Tiles the block paints are shown while its scene is, and the title's own picture stays as it is until then.
   def test_tiles_painted_in_a_block_are_shown_with_their_scene
     both do |front_end|
       seen = pictures(front_end, 10, [[4, 4]]) do
         screen :tiled
-        TestSceneParts.block_picture(self)
+        TestSceneParts.block_picture(self, :blue, :water)
+        tiles :sea, "~" => :water
         colors :ink, %i[transparent red]
         step = 0
         mode = :title
+        in_scene(:title) { background :sky, tiles: :sea, map: "~" }
         in_scene(:play) do
           paper = canvas :paper, width: 8, height: 8, colors: :ink
           paper.clear :red
           paper.changed
+          paper.changed now: true
           background :page, tiles: :paper, map: paper.cells
         end
         scene(:title) { mode = :play if step == 3 }
@@ -622,7 +687,8 @@ class TestSceneParts < Minitest::Test
           step += 1
         end
       end
-      assert_equal [false, true], seen.drop(1).map { |colors| colors.first == RED }.uniq.sort_by(&:to_s), front_end
+      blue = VBlank::Graphics::Color.resolve(:blue)
+      assert_equal [[blue], [RED], [blue]], seen.drop(1).chunk_while { |one, other| one == other }.map(&:first), front_end
     end
   end
 
@@ -739,6 +805,37 @@ class TestSceneParts < Minitest::Test
       end
       assert_match(/`scene :play` has a `screen :bitmap` line, and.*put the `screen` line first in the `in_scene` block/, in_body.message, front_end)
     end
+  end
+
+  # A computer's build of a game whose scene asks a size of screen: the block's line is the scene's, each time it runs.
+  def test_a_scenes_own_size_is_asked_in_its_block
+    sized = lambda do |&block|
+      builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(for_computer: true), screen_as_asked: true)
+      builder.instance_eval do
+        screen :bitmap, size: [320, 200]
+        var :state, 0
+        instance_exec(&block)
+        scene(:other) { screen :bitmap }
+        game_loop { call({ 0 => :play, 1 => :other }, number: :state) }
+      end
+      builder.finalize_program
+      builder.program
+    end
+    program = sized.call do
+      in_scene(:play) { screen :bitmap, size: [240, 160] }
+      scene(:play) { clear_screen :blue }
+    end
+    play = program.children.find { |node| node.kind == :func && node.name == :_scene_play }
+    assert_equal [[240, 160]], play.children.select { |node| node.kind == :screen }.map(&:shown_size)
+    assert(play.children.any? { |node| node.kind == :set && node.var == VBlank::IR::Nodes::Program::SHOWN_SCREEN_VARIABLE })
+
+    error = assert_raises(ArgumentError) do
+      sized.call do
+        in_scene(:play) { screen_width }
+        scene(:play) { screen :bitmap, size: [240, 160] }
+      end
+    end
+    assert_match(/The scene reads the screen's size \(`screen_width`\) before/, error.message)
   end
 
   # A test the game makes holds what it shows each pass, and what it sets one time, so it holds one or the other.
