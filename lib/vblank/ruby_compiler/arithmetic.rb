@@ -30,6 +30,9 @@ module VBlank
       # What +name+ on +receiver+ given +arguments+ answers, one or more of them played, or NONE.
       # +place+ is where the line is ("game.rb:42"), for the words a stop gives.
       def answer(builder, settings, receiver, name, arguments, place)
+        past = PastNumbers.answer(builder, receiver, name, arguments, place)
+        return past unless past.equal?(NONE)
+
         if whole_with_fraction?(receiver, arguments)
           return compared_with_fraction(receiver, name, arguments.first, place) if COMPARISONS.key?(name)
           return Fractions.answer(builder, known_side(receiver), name, known_side(arguments.first), place) if Fractions.mixed?(receiver, name, arguments)
@@ -37,8 +40,6 @@ module VBlank
           raise Refused.not_built_yet(place, "`#{name}` of a whole number the game works out and a fraction, which Ruby answers as a fraction,")
         end
 
-        past = Fractions.past_answer(builder, receiver, name, arguments, place)
-        return past unless past.equal?(NONE)
         return Fractions.answer(builder, receiver, name, arguments.first, place) if Fractions.mixed?(receiver, name, arguments)
         return Fractions.to_f(builder, receiver, place) if name == :to_f && arguments.empty? && number?(receiver) && !receiver.fraction?
 
@@ -134,8 +135,7 @@ module VBlank
         other = [low, high].find { |each_end| !each_end.nil? && !each_end.is_a?(Numeric) && !number?(each_end) }
         raise Refused.not_built_yet(place, "`clamp` given #{Kinds::Variable.class_words(other)}") if other
         stop_on_ends_out_of_order(builder, low, high, place)
-        low, high = Fractions.clamp_ends(low, high, place) if Fractions.fraction?(number)
-        number.clamp(low.nil? ? IR::Int32::MIN : low, high.nil? ? IR::Int32::MAX : high)
+        number.clamp(*PastNumbers.clamp_ends(number, low, high, place))
       end
 
       # Ruby's ArgumentError for a clamp whose low end is above its high end: a stop where the line
@@ -167,6 +167,8 @@ module VBlank
         return name == :max ? [one, other].max : [one, other].min unless Kinds.played?(one) || Kinds.played?(other)
 
         number, bound = one.is_a?(DSL::Value) ? [one, other] : [other, one]
+        return PastNumbers.extreme(number, bound, name) if PastNumbers.past?(bound, number)
+
         name == :max ? number.clamp(bound, IR::Int32::MAX) : number.clamp(IR::Int32::MIN, bound)
       end
 
