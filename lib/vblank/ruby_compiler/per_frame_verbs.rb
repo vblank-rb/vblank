@@ -89,6 +89,7 @@ module VBlank
         @ruby_compiler_part_resets = []
         @ruby_compiler_object_steps = {}
         @ruby_compiler_array_settings = {}.compare_by_identity
+        @array_tables = ArrayTables.new(self)
         @nil_answers = NilAnswers.new
         @choices = Choices.new(self, @ruby_compiler_places)
         @state_names = StateNames.new
@@ -215,13 +216,17 @@ module VBlank
         end
       end
 
-      # Refuses a read of an Array that no per-frame code changes at a place the game works out: the
-      # Array as a table in the cartridge, which is not built yet. Asked once the build is settled, since
-      # a line met later may change the Array.
-      def refuse_unchanged_array_reads!
-        room = @ruby_compiler_places.unchanged_array_room or return nil
+      # The tables of the Arrays that per-frame code never changes, read at a place the game works out (ArrayTables).
+      attr_reader :array_tables
 
-        raise Refused.not_built_yet(room.place, "A read at a place the game works out, of an Array that the game never changes,")
+      # Refuses a read of an Array as a table where the game changes the Array. Once the build is settled, every
+      # line that reads an Array known to change reads its room, but one walked as setup ran, before the place
+      # the Array is known by held it.
+      def refuse_changed_tables!
+        _, place = @array_tables.arrays_read.find { |array, _| @ruby_compiler_places.changed_array?(array) }
+        return unless place
+
+        raise Refused.not_built_yet(place, "A read at a place the game works out, of an Array that the game changes and that setup moved to another place after this line,")
       end
 
       # Each Array whose room the game did not set and that it adds to, which the build warns of
@@ -259,18 +264,10 @@ module VBlank
         @ruby_compiler_places_below[name] = outside
       end
 
-      # The number +value+, a played whole number, is always below, and 0 or more, as its tree proves:
-      # a loop's number, a mask, a remainder of a known number. Nil where it proves nothing.
-      def place_below(value)
-        node = value.node
-        return @ruby_compiler_places_below[node.name] if node.kind == :var_ref
-        return nil unless node.kind == :binop && node.rhs.kind == :int && node.rhs.value >= 0
-
-        case node.op
-        when :& then node.rhs.value + 1
-        when :% then node.rhs.value.positive? ? node.rhs.value : nil
-        end
-      end
+      # The number +value+, a played whole number, is always below, and 0 or more, as its tree proves: a
+      # loop's number, a mask, a remainder of a known number, a number held to known ends, an entry of a
+      # table, and what any of them comes to added, multiplied or shifted down. Nil where it proves nothing.
+      def place_below(value) = number_below(value.node)
 
       # Do the objects made at +site+ (Making::Site) change after they are made, in this build?
       def changing_site?(site) = @ruby_compiler_changing_sites.include?(site)
@@ -497,6 +494,58 @@ module VBlank
       end
 
       private
+
+      # One past the biggest number that a place of 32 bits holds: no sum below it has wrapped.
+      MOST_PLACES = IR::Int32::MAX + 1
+
+      # #place_below, of the working-out +node+.
+      def number_below(node)
+        below =
+          case node.kind
+          when :int then node.value.negative? ? nil : node.value + 1
+          when :var_ref then @ruby_compiler_places_below[node.name]
+          when :table_get then table_below(node.name)
+          when :clamped then node.max.value + 1 if [node.min, node.max].all? { |each| each.kind == :int } && node.min.value.between?(0, node.max.value)
+          when :binop then binop_below(node)
+          end
+        below if below && below <= MOST_PLACES
+      end
+
+      def binop_below(node)
+        return masked_below(node) if node.op == :&
+        return remainder_below(node.rhs) if node.op == :%
+
+        one = number_below(node.lhs)
+        other = one && number_below(node.rhs) or return nil
+        case node.op
+        when :+ then one + other - 1
+        when :* then ((one - 1) * (other - 1)) + 1
+        when :>> then node.rhs.kind == :int && other <= IR::Int32::BITS ? ((one - 1) >> node.rhs.value) + 1 : nil
+        end
+      end
+
+      # A number with no bits but those of one that is not below 0 is none bigger.
+      def masked_below(node) = [number_below(node.lhs), number_below(node.rhs)].compact.min
+
+      # Ruby's remainder takes the sign of what it is divided by.
+      def remainder_below(divisor) = divisor.kind == :int && divisor.value.positive? ? divisor.value : nil
+
+      def table_below(name)
+        values = @array_tables.values(name) or return nil
+        values.min.negative? ? nil : values.max + 1
+      end
+
+      def drop_unneeded_field_copies
+        super
+        drop_unneeded_item_copies { |list| compiled_list?(list) }
+      end
+
+      # The tables that the finished program reads are set aside before the game starts (ArrayTables).
+      def emit_boot_inits
+        read = [@program, *@boot_inits].flat_map { |statement| statement.walk.select { |node| node.kind == :table_get }.map(&:name) }.to_set
+        @array_tables.statements(read).each { |table| at_boot(table) }
+        super
+      end
 
       # Every scene of the game's setup is declared by now.
       def convert_scene_name_dispatches

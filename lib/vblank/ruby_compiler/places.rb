@@ -135,29 +135,18 @@ module VBlank
 
       # The room of +array+, which the line at +place+ changes; +sized+ where it changes the size.
       def changed_array_room(array, place, sized:)
-        room = array_room_at(array, place)
         path = path_of(array)
+        raise Refused.not_built_yet(place, "An Array made in per-frame code, or that no local of setup holds, and changed,") unless path
+
+        room = @array_rooms[array] || make_array_room(array, path, place)
         @written << ArrayKey.new(path: path)
         @written << ArraySizeKey.new(path: path) if sized
         room.note_sized! if sized
         room
       end
 
-      # The room of +array+, which the line at +place+ needs, whether or not per-frame code changes it.
-      def array_room_at(array, place)
-        path = path_of(array)
-        raise Refused.not_built_yet(place, "An Array made in per-frame code, or that no local of setup holds, and changed or read at a place the game works out,") unless path
-
-        @array_rooms[array] || make_array_room(array, path, place)
-      end
-
       # The game was found to give +room+'s Array, which setup left empty, an item of the room's kind.
       def note_array_kind(room) = @written << ArrayKindKey.new(path: path_of(room.array), kind: room.kind)
-
-      # A room this build made for an Array that no per-frame code changes, or nil.
-      def unchanged_array_room
-        array_rooms.find { |room| (key = ArrayKey.new(path: path_of(room.array))) && !@known.include?(key) && !@written.include?(key) }
-      end
 
       # A field of a part setup made that a make-once `||=` set while building, and what it held,
       # which #put_back_once_fields puts back when the build ends: the build never changes a part

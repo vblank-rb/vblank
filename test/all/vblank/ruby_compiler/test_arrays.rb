@@ -736,8 +736,6 @@ class TestCompiledArrays < Minitest::Test
     "==" => [/`==` on an Array/, proc { a = 0; q = [1]; game_loop { q[0] = 1; a = 1 if q == [1] } }],
     "for" => [/`for` over an Array/, proc { a = 0; q = [1]; game_loop { q[0] = 1; for x in q do a += x end } }],
     "a verb given one" => [/An Array that the game changes, handed to `draw_number`/, proc { q = [1]; game_loop { q[0] = 1; draw_number q, 0, 0, :white } }],
-    "an Array never changed, at a place worked out" => [/A read at a place the game works out, of an Array that the game never changes/,
-                                                        proc { a = 0; q = [1, 2]; game_loop { a = q[a & 1] } }],
     "a constant's Array" => [/that no local of setup holds/, proc { game_loop { REFUSED_HOLDER << 1 } }]
   }.freeze
   REFUSED_HOLDER = [] # rubocop:disable Style/MutableConstant -- an Array a game changes

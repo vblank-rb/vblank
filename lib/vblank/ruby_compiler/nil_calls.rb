@@ -297,21 +297,25 @@ module VBlank
 
         return apply(node, receiver, name, arguments.map { |given| given_or_stop(node, given, name) }, keywords.transform_values { |given| given_or_stop(node, given, name) }) if stops_given_nil?(receiver, name, arguments, keywords)
         return ArrayCalls::NOT_ANSWERED if array?(receiver) && takes_nil_item?(name, arguments)
-        if array?(receiver) && %i[[] []=].include?(name) && or_nil?(other)
+        if array?(receiver) && ITEM_AT_PLACE.include?(name) && or_nil?(other)
           return apply(node, receiver, name, [or_stop(other, "#{place(node)}: no implicit conversion from nil to integer (TypeError)"), *arguments.drop(1)], {})
         end
         if one_argument && %i[include? member?].include?(name) && array?(receiver)
-          return array_includes(node, receiver.is_a?(ArrayRoom) ? receiver : array_to_read(node, receiver), name, other)
+          return receiver.is_a?(ArrayRoom) ? array_includes(node, receiver, name, other) : known_array_includes_or_nil(node, receiver, name, other)
         end
 
         refuse_not_built!(node, "`#{name}` given a value that may be nil")
       end
 
-      # Is `name` given +arguments+ a change that puts one item, which may be nil, in an Array?
+      # The calls of an Array whose first argument is a place in it.
+      ITEM_AT_PLACE = %i[[] []= at slice dig fetch].freeze
+
+      # Is `name` given +arguments+ a change that puts one item, which may be nil, in an Array, or a read that
+      # gives one where there is no item?
       def takes_nil_item?(name, arguments)
         return arguments.size == 1 if %i[<< push append].include?(name)
 
-        name == :[]= && arguments.size == 2 && !or_nil?(arguments.first)
+        %i[[]= fetch].include?(name) && arguments.size == 2 && !or_nil?(arguments.first)
       end
 
       def array?(value) = value.is_a?(ArrayRoom) || value.instance_of?(Array)
