@@ -482,7 +482,7 @@ class TestArraysCost < Minitest::Test
     end
     by_hand = profiled do
       flags = table :flags, lit.map { |flag| flag ? 1 : 0 }, width: :byte
-      names = table :names, kinds.map { |name| %i[fire ice rock].index(name) }, width: :byte
+      names = table :names, kinds.each_index.map { |at| at % 3 }, width: :byte
       m = 0
       game_loop do
         repeat(100) { |at| m += 1 if flags[at] != 0 } # rubocop:disable Style/NumericPredicate -- the game's test

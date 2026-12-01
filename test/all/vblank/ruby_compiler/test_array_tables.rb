@@ -240,8 +240,12 @@ class TestArrayTables < Minitest::Test
     end
     stops("xs.fetch(3)", /index 3 outside of array bounds: -3\.\.\.3 \(IndexError\)/, on: COMPILER) do
       xs = [1, 2, 3]
+      a = 0
       b = 0
-      game_loop { b = xs.fetch(3) }
+      game_loop do
+        a += 1
+        b = xs.fetch(3) if a == 2
+      end
     end
   end
 
@@ -573,12 +577,79 @@ class TestArrayTables < Minitest::Test
     end
   end
 
+  def test_include_of_a_fraction_worked_out
+    agrees("[1.0, 2.5].include?(g + 1.0)", reads: %i[b], passes: 8, on: COMPILER) do
+      many = [0.5, 1.5, 2.5, 3.5, 9.0, Float::INFINITY, -Float::INFINITY, 1e9, Float::NAN]
+      slopes = [0.5, 2.5, 4.0, 1.0, 3.5]
+      a = 0
+      b = 0
+      g = 0.0
+      game_loop do
+        a += 1
+        g += 0.5
+        b = (b * 2) + ([1.0, 2.5].include?(g + 1.0) ? 1 : 0) + ([1, 2, 3].include?(g * 2.0) ? 2 : 0) + ([1, 2].include?(g) ? 4 : 0)
+        b = (b * 2) + (slopes.include?(slopes[a % 5]) ? 1 : 0) + (many.include?(g) ? 2 : 0) + (many.include?(slopes[a % 5] + 1.0) ? 4 : 0) + (many.include?(a) ? 8 : 0)
+        b += 16 if [Float::INFINITY, 2.0].include?(g) || [1e9].include?(g + 0.5)
+        b %= 10_007
+      end
+    end
+  end
+
+  def test_a_walk_that_never_reads_its_item
+    agrees("names.each_with_index { |_, at| }", reads: %i[b c], passes: 3, on: COMPILER) do
+      names = Array.new(70, &:to_s)
+      mixed = [1, :fire, "a", nil] * 20
+      pair = [1, 2]
+      b = 0
+      c = 0
+      game_loop do
+        names.each_with_index { |_, at| b += at }
+        mixed.each { |_| c += 1 }
+        mixed.each { c += 2 }
+        LONG.each_with_index { |it, _| b += it }
+        LONG.each { b += it }
+        LONG.each { b += _1 }
+        names.each_with_index { |_name, at| pair.each { |x| c += x * at } }
+      end
+    end
+  end
+
+  def test_fetch_of_an_array_of_nothing_but_nil
+    agrees("gaps.fetch(a, 7)", reads: %i[b c d], passes: 7, on: COMPILER) do
+      gaps = [nil, nil, nil]
+      later = [nil, nil, nil]
+      a = -5
+      b = 0
+      c = 0
+      d = 0
+      game_loop do
+        a += 1
+        b = (b * 2) + (gaps.fetch(a, 7) || 1) + (gaps.fetch(a, nil).nil? ? 4 : 8)
+        c = (c * 2) + (gaps.fetch(a % 3).nil? ? 1 : 2)
+        d = (d * 2) + (later.fetch(a, 7) || 1) + (later.fetch(a % 3) || 5)
+        later[a % 3] = a
+      end
+    end
+    stops("gaps.fetch(a)", /index outside of array bounds: -2\.\.\.2 \(IndexError\)/, passes: 4, on: COMPILER) do
+      gaps = [nil, nil]
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        b += 1 if gaps.fetch(a).nil?
+      end
+    end
+  end
+
   # --- what is refused ---
 
   REFUSED = {
     "Strings" => [/An Array that holds a String, read at a place the game works out,/, proc { a = 0; xs = %w[a b]; game_loop { a += 1; draw_text xs[a & 1], 0, 0, :white } }],
     "Arrays" => [/An Array that holds an Array, read at a place/, proc { a = 0; b = 0; xs = [[1], [2]]; game_loop { a += 1; b = xs[a & 1][0] } }],
     "objects" => [/An Array that holds a TableBox, read at a place/, proc { a = 0; b = 0; xs = [TableBox.new(1), TableBox.new(2)]; game_loop { a += 1; b = xs[a & 1].items } }],
+    "a long walk of Strings" => [/An Array that holds a String, walked as the game plays/, proc { b = 0; xs = Array.new(70, "a"); game_loop { xs.each { |x| b += x.size } } }],
+    "a long walk of objects" => [/An Array that holds a TableBox, walked as the game plays/, proc { b = 0; xs = Array.new(70) { TableBox.new(1) }; game_loop { xs.each { |x| b += x.items } } }],
+    "a long walk of two kinds" => [/An Array that holds whole numbers and Symbols, walked as the game plays/, proc { b = 0; xs = [1, :a] * 40; game_loop { xs.each { |x| b += 1 if x == :a } } }],
     "whole numbers and fractions" => [/An Array that holds whole numbers and fractions, read at a place/, proc { a = 0; b = 0; xs = [1, 2.5]; game_loop { a += 1; b = 1 if xs[a & 1] > 1 } }],
     "numbers and Symbols" => [/An Array that holds whole numbers and Symbols, read at a place/, proc { a = 0; b = 0; xs = [1, :a]; game_loop { a += 1; b = 1 if xs[a & 1] == :a } }],
     "a number too big" => [/An Array that holds 4294967296, a number past the biggest the console keeps,/, proc { a = 0; b = 0; xs = [1, 2**32]; game_loop { a += 1; b = xs[a & 1] } }],
