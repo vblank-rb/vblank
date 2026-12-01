@@ -86,6 +86,17 @@ class TestUnneededCopies < Minitest::Test
     assert_equal 6, game_player.run(tree)[:y]
   end
 
+  # A loop sets its index before it asks its stop test, so a test that reads an item by the index's number reads it after.
+  def test_a_copy_of_a_list_s_item_read_by_the_stop_test_of_a_loop_counting_in_its_place_is_kept
+    tree = program(list_new(:xs, 4, full_of: 0), list_set(:xs, int(1), int(9)), set(:b, int(1)),
+                   set(:t, list_get(:xs, binop(:&, var_ref(:b), int(3)))),
+                   repeat(int(3), :b, stop_when: binop(:>, var_ref(:t), int(2))), set(:y, var_ref(:b)), halt)
+    played = game_player.run(tree)[:y]
+
+    refute VBlank::IR::UnneededCopies.drop!(tree, :t, Set.new) { true }
+    assert_equal played, game_player.run(tree)[:y]
+  end
+
   # What costs more than a variable's read is worked out where its copy is read once, and not in a loop.
   def test_a_copy_worked_out_once_is_kept_where_it_is_read_again
     twice = program(*item_copied(set(:z, var_ref(:t))), halt)
