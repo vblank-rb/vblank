@@ -51,6 +51,13 @@ class TestUnknownYet < Minitest::Test
     end
   end
 
+  # An error of the compiler's own, or of the game's setup, is no line to leave out.
+  def test_any_other_error_stands_at_once
+    error = assert_raises(VBlank::IR::InvariantError) { built_program(:compiled) { keeping_walk_error { raise VBlank::IR::InvariantError, "a fault" } } }
+
+    assert_equal "a fault", error.message
+  end
+
   # The first line refused is the one named, whatever the rest of the game raises.
   def test_the_first_line_is_the_one_named
     refused("the first of two", /`reverse` on String/, on: :compiled) do
@@ -81,10 +88,10 @@ class TestUnknownYet < Minitest::Test
   # A scene's own words are refused in a build that does not know yet that its `case` picks scenes. What the
   # part's `initialize` changed before that is put back for the next build.
   def test_a_part_of_a_scene_the_build_does_not_know_yet
+    made = []
     game = VBlank.game("WORDS", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       state = 0
-      made = []
       m = 0
       n = 0
       scene(:title) do
@@ -93,7 +100,7 @@ class TestUnknownYet < Minitest::Test
         m += 1
         state = 1 if m > 2
       end
-      scene(:play) { n += 100 }
+      scene(:play) { n += 100 * made.size }
       game_loop do
         case state
         when 0 then call :title
@@ -104,5 +111,6 @@ class TestUnknownYet < Minitest::Test
 
     player = game_player.run(game.checked_program(err: StringIO.new, for_computer: false), frames: 4)
     assert_equal [3, 109], [player[:m], player[:n]]
+    assert_empty made
   end
 end

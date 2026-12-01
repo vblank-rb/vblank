@@ -103,6 +103,7 @@ module VBlank
         @answered = nil
         @returns = false
         @next_answers = false
+        @locals_left_out = {}.compare_by_identity
         @exit = nil
         @unused_calls = {}.compare_by_identity
         @leaving_lines = 0
@@ -584,7 +585,8 @@ module VBlank
       end
 
       def known_part(part)
-        given = part.is_a?(Prism::EmbeddedStatementsNode) && part.statements ? value(part.statements) : value(part)
+        written = part.is_a?(Prism::EmbeddedVariableNode) ? part.variable : part.statements
+        given = written && value(written)
         unless IN_TEXT.any? { |kind| given.instance_of?(kind) }
           what = played?(given) ? "#{Kinds::Variable.class_words(given)} the game works out" : Kinds::Variable.class_words(given)
           refuse_not_built!(part, "A String with #{what} in it")
@@ -1078,7 +1080,6 @@ module VBlank
 
       # What `*items` at +node+ hands on: the items of an Array the game does not change, or none for nil.
       def splat_items(node)
-        refuse_not_built!(node, "`#{node.slice}`") unless node.expression
         case (given = value(node.expression))
         when nil then []
         when PlayedArray then given.items

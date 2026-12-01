@@ -17,7 +17,7 @@ class TestFractions < Minitest::Test
         m = (n * 0.75) + (0.25 * n) + (n + 1.5) - (2.5 - n) - (n - 0.5) + (1.5 + n)
         m += (n / 0.25) + (n % 0.75) + (-7.5 % n) if n != 0
         m += (0.5 / n) if n == 2 || n == 8
-        m += n.to_f
+        m += n.to_f + (n * 0.0)
       end
     end
   end
@@ -101,6 +101,12 @@ class TestFractions < Minitest::Test
     end
   end
 
+  # Ruby answers Infinity or NaN, which no console holds.
+  def test_dividing_by_a_number_that_comes_to_0
+    stops("0.5 / n", /divides a fraction by 0/, passes: 3, on: COMPILER) { n = -2; m = 0.0; game_loop { n += 1; m = 0.5 / n } }
+    stops("n % f", /divides a fraction by 0/, passes: 3, on: COMPILER) { n = 5; f = -1.0; m = 0.0; game_loop { f += 0.5; n += 1; m = n % f } }
+  end
+
   REFUSED = {
     "a fraction past the most" => [/A fraction of 40000.5/, proc { n = 0; m = 0.0; game_loop { n += 1; m = n + 40_000.5 } }],
     "a whole number past the most" => [/A fraction of 40000.0/, proc { f = 0.5; m = 0.0; game_loop { f += 1.0; m = f % 40_000 } }],
@@ -119,7 +125,7 @@ class TestFractions < Minitest::Test
   def test_a_number_known_to_fit_is_not_checked
     program = built_program(:compiled) do
       m = 0.0
-      game_loop { 20.times { |at| m = (at * 0.25) + (at + 0.5) } }
+      n = 0; game_loop { n += 1; m = ((n & 15) * 0.25) + ((n & 15) + 0.5) }
     end
 
     assert_empty(program.walk.select { |each_node| each_node.kind == :stop })

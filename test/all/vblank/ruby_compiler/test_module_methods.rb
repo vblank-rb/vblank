@@ -42,6 +42,9 @@ class FunctionsOfAClass
 
   def initialize(at) = @at = at
   def move(by) = @at += by
+
+  def self.hidden = 1
+  private_class_method :hidden
 end
 
 # A module that keeps a number of its own.
@@ -119,6 +122,13 @@ class TestModuleMethods < Minitest::Test
         m += FunctionsOfAModule.step_of(m) if m > 1
       end
     end
+    stops("a private one of a class", /private method 'hidden' called for class FunctionsOfAClass \(NoMethodError\)/, passes: 3, on: COMPILER) do
+      m = 0
+      game_loop do
+        m += 1
+        m += FunctionsOfAClass.hidden if m > 1
+      end
+    end
   end
 
   def test_a_field_of_a_module_that_the_game_changes_is_refused
@@ -133,6 +143,10 @@ class TestModuleMethods < Minitest::Test
       m = 1
       game_loop { m += FunctionsWithAField.seen + FunctionsWithAField.count }
     end
+  end
+
+  def test_vblank_s_own_are_refused
+    refused("VBlank's", /`resolve`, a method of VBlank's own,/, on: :compiled) { m = 0; game_loop { m += VBlank::Graphics::Color.resolve(:red) } }
   end
 
   def test_ruby_s_own_are_refused

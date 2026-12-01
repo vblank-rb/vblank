@@ -86,7 +86,25 @@ module CompilerFaults
     # A check a real build makes, a shape that built before, and bytes.
     fault("a number asked only whether it is there is thrown away", "branches", "        # A number is true whatever it is, so nothing works it out.\n", "        return true\n", "tests_and_loops"),
     fault("a place tested for nil is tested again where it is used", "nil_calls", "def note_present(given) = @builder.note_present(self, taken(given))", "def note_present(given) = given", "nil_places_cost"),
-    fault("a copy nothing needs is kept", "methods", "copy = @builder.parameter_copy_variable(like: given)", "copy = @builder.hidden_variable(:copy, like: given)", "made_objects_cost")
+    fault("a copy nothing needs is kept", "methods", "copy = @builder.parameter_copy_variable(like: given)", "copy = @builder.hidden_variable(:copy, like: given)", "made_objects_cost"),
+    # What stops a walk that knows too little.
+    fault("a local set by a line left out reads as nil", "walk", "          refuse_local_left_out!(node, pass_scope(depth), name)\n", "", "unknown_yet"),
+    fault("what a once's setup changed stays where its verb raised", "once", "            @places.put_back(before)\n            raise\n", "            raise\n", "unknown_yet"),
+    fault("the error of a build that learnt more is raised at once", "../ruby_compiler", "kept = block.is_a?(GameBlock) && block.builder.kept_error", "kept = nil", "unknown_yet"),
+    # Procs and known values.
+    fault("next in a lambda leaves the code around it", "procs", "@next_answers = true", "@next_answers = false", "procs"),
+    fault("a Proc's self is its caller's", "procs", "binding, binding.receiver, arguments", "binding, @self, arguments", "procs"),
+    fault("a proc's parameter is its caller's place", "procs", "[name, parameter(name, arguments[at], node)]", "[name, arguments[at]]", "procs"),
+    fault("an endless Range is counted", "core_effects", "(RANGE_COUNTS.include?(name) && ends.none?(&:nil?))", "RANGE_COUNTS.include?(name)", "known_core_methods"),
+    fault("a method a once calls reaches a part by name unseen", "setup_watch", 'raise Once::ReachesPlayed, "reaches places by a name given as a value" if reads.by_name', "", "once"),
+    fault("a changing word changes a local that another number was given and not", "var_copies", "def note_written(handle) = @copies.delete(handle.name)", "def note_written(_handle) = nil", "var_copies"),
+    fault("a changing word changes the copy of a variable", "walk", "refuse_change_of_copy!(node, receiver, name) if", "refuse_change_of_copy!(node, receiver, name) if false &&", "var_copies"),
+    # A whole number with a fraction.
+    fault("what is taken away is held to what is added", "fractions", "known.equal?(right) ? -scaled(known) : scaled(known)", "scaled(known)", "fractions"),
+    fault("a quotient past a fraction is held at its end", "fractions", "        stop_outside(builder, left, *ends_of_quotient(scaled(right)), :/, place) if right.is_a?(Float)\n", "", "fractions"),
+    fault("a fraction divided by a number that comes to 0 goes on", "fractions", "(divisor == 0).record_branch do", "(divisor == 0x7fffffff).record_branch do", "fractions"),
+    fault("a remainder by a whole number is taken of the 65536ths", "fractions", "(arguments.first.is_a?(Integer) || name == :modulo)", "name == :modulo", "fractions"),
+    fault("to_i rounds down", "arithmetic", "? receiver.truncate : NONE", "? receiver.floor : NONE", "fractions")
   ].freeze
 
   module_function

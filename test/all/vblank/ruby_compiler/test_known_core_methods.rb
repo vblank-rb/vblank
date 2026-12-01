@@ -38,6 +38,7 @@ class TestKnownCoreMethods < Minitest::Test
         n += 1 if (1...4).include?(4) # rubocop:disable Performance/RangeInclude -- the method tried
         n += 10 if (1..4).cover?(4) && (2..3).member?(3) && (1..9) === 3 # rubocop:disable Style/CaseEquality, Performance/RangeInclude -- the methods tried
         k += (1...9).size + (1..9).count + (1..4).sum + (3..5).first + (3..5).last
+        k += 1000 if (1..2).is_a?(Range) && !(1..2).nil?
         k += 100 if (1...9).exclude_end? && (1..2) == (1..2) && (1..2).eql?(1..2)
       end
     end
@@ -95,8 +96,10 @@ class TestKnownCoreMethods < Minitest::Test
     agrees("known interpolation", reads: %i[m], on: COMPILER) do
       m = 0
       number = 4
+      @word = "w"
       game_loop do
-        m += 1 if "n#{number}#{:x}#{nil}" == "n4x"
+        m += 1000 if "a#@word" == "aw" # rubocop:disable Style/VariableInterpolation -- the spelling tried
+        m += 1 if "n#{number}#{:x}#{nil}#{}" == "n4x"
         m += 10 if :"n#{number}" == :n4
         m += 100 if <<~ART == "..\n##\n"
           ..
@@ -169,6 +172,10 @@ class TestKnownCoreMethods < Minitest::Test
         m += col + row + before + after
       end
     end
+  end
+
+  def test_names_and_the_rest_are_refused
+    refused("one, *rest", /`one, \*rest = xs`/, on: :compiled) { m = 0; xs = [1, 2]; game_loop { one, *rest = xs; m += one + rest.size } }
   end
 
   def test_an_array_the_game_changes_taken_apart_is_refused

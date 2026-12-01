@@ -134,7 +134,6 @@ module VBlank
       # know yet, which a line not walked so far changes, so the error is kept, the line is left out, and the build goes
       # on (RubyCompiler.build_onces_known raises the error where nothing more is learnt). Was it left out?
       def keeping_walk_error
-        open = @container_stack.dup
         mark = undo_mark
         yield
         false
@@ -142,7 +141,6 @@ module VBlank
         raise unless e.is_a?(Refused) || verb_error?(e)
 
         @ruby_compiler_kept_error ||= e
-        @container_stack.replace(open)
         undo_to(mark)
         true
       end
