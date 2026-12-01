@@ -86,7 +86,7 @@ module VBlank
       # number the framework keeps and shows from, whenever the scene comes up.
       SETUP_LINES = %i[set copy add sub abs negate negate_abs clamp list_new list_push list_set list_fill list_copy
                        list_drop list_sort list_pack if else repeat break_repeat next_repeat stop_full enable_sound
-                       scroll_background background_colors place_bar color_list_holds copy_tiles].freeze # :nodoc:
+                       scroll_background background_colors place_bar color_list_holds copy_tiles load_sprite_tiles].freeze # :nodoc:
 
       HOLDERS = %i[if else repeat].freeze # :nodoc: The statements that hold others
 
@@ -115,13 +115,16 @@ module VBlank
         @scene_laid_out = setup.name
         @container_stack = [setup.node]
         open_scene_screen(setup.screen || screen.with(size_read: nil, line_written: false))
-        yield.tap { refuse_mixed_test!(setup, shown) }
+        error_around = $!
+        yield
       ensure
         if around
           setup.screen = scene_screen_now
           @scene_setup, @building_scene, @current_scene_gate, @scene_laid_out, @container_stack = around
           open_scene_screen(screen)
           @shown_while.slice!(tests_open..) # an error leaves open the test it is under
+          # However the block was left, but for an error of its own, which says what is wrong first.
+          refuse_mixed_test!(setup, shown) if $!.equal?(error_around)
           move_setup_lines_out(setup, shown)
         end
       end
@@ -193,8 +196,8 @@ module VBlank
         case node.kind
         when :set_tile, :set_tile_block, :show_map, :show_held_tiles, :box_background
           "changes a background that the scene puts up as declared each time it starts, so the change is lost"
-        when :load_sprite_tiles, :show_picture_group, :load_table_group
-          "changes tiles or pictures that are on screen"
+        when :show_picture_group, :load_table_group
+          "changes which pictures or tables are loaded"
         when :case then "picks a scene"
         when :call, :call_one_of then "runs a routine"
         else

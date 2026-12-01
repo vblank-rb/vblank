@@ -52,4 +52,38 @@ class TestScenePartsCartridge < Minitest::Test
     assert_equal [{ r: 0, g: 0, b: 255 }, { r: 255, g: 0, b: 0 }], [up.pixel(4, 4), up.pixel(44, 44)]
     assert_equal [{ r: 0, g: 0, b: 0 }] * 2, [away.pixel(4, 4), away.pixel(44, 44)]
   end
+
+  # Sprite tiles loaded as the game starts are still the set's when the scene that declared it comes up, after another whose
+  # sprites were copied in before it.
+  def test_sprite_tiles_loaded_in_a_block_are_there_when_the_scene_comes_up
+    rom = VBlank.build("SCNTILES", console: :gba, code: "BSCT", maker: "01", validate: false, out: nil, err: nil) do
+      screen :tiled
+      colors :ink, %i[transparent red]
+      colors_shown = %i[blue green white yellow]
+      colors_shown.each { |color| image(color, "#" => color) { "########\n" * 8 } }
+      image(:art, colors: :ink, "#" => :red) { "################\n" * 8 }
+      step = 0
+      state = 0
+      in_scene(:title) { colors_shown.each_with_index { |color, n| sprite color, at: [80, 40 + (n * 8)] } }
+      in_scene(:play) do
+        walker = sprite_tiles :walker_tiles, count: 2, colors: :ink
+        image :walker, tiles_from: :walker_tiles, pieces: [[0, 0, 0], [8, 0, 1]]
+        walker.copy_from :art, at: 0, count: 2, to: 0
+        sprite :walker, at: [40, 40]
+      end
+      scene(:title) { state = 1 if step == 20 }
+      scene(:play) { state = 1 }
+      game_loop do
+        case state
+        when 0 then call :title
+        when 1 then call :play
+        end
+        step += 1
+      end
+    end
+    title, play = [10, 60].map { |frames| assert_emulator_loads_rom(rom, frames: frames) }
+
+    assert_equal [{ r: 0, g: 0, b: 0 }, { r: 0, g: 0, b: 255 }], [title.pixel(44, 44), title.pixel(84, 44)]
+    assert_equal [{ r: 255, g: 0, b: 0 }, { r: 0, g: 0, b: 0 }], [play.pixel(44, 44), play.pixel(84, 44)]
+  end
 end

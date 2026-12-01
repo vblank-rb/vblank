@@ -379,7 +379,6 @@ module VBlank
       #
       # Returns the job, which answers `start` and `stop`.
       def each_pass(name = nil, &block)
-        refuse_verb_in_scene_setup!(:each_pass, :frames)
         return pass_job_named(name) unless block
 
         if name && @pass_jobs.key?(name)

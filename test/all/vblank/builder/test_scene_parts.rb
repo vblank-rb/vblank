@@ -692,6 +692,36 @@ class TestSceneParts < Minitest::Test
     end
   end
 
+  # Sprite tiles the block loads as the game starts are the sprite's when its scene comes up, whatever a scene before it showed.
+  def test_sprite_tiles_loaded_in_a_block_are_there_when_their_scene_comes_up
+    both do |front_end|
+      seen = pictures(front_end, 12, [SPOT, OTHER]) do
+        screen :tiled
+        colors :ink, %i[transparent red]
+        %i[blue green white yellow].each { |color| TestSceneParts.block_picture(self, color, color) }
+        image(:art, colors: :ink, "#" => :red) { "################\n" * 8 }
+        step = 0
+        mode = :title
+        in_scene(:title) { %i[blue green white yellow].each_with_index { |color, n| sprite color, at: [80, 40 + (n * 8)] } }
+        in_scene(:play) do
+          walker = sprite_tiles :walker_tiles, count: 2, colors: :ink
+          image :walker, tiles_from: :walker_tiles, pieces: [[0, 0, 0], [8, 0, 1]]
+          walker.copy_from :art, at: 0, count: 2, to: 0
+          sprite :walker, at: [40, 40]
+        end
+        scene(:title) { mode = :play if step == 3 || step == 8 }
+        scene(:play) { mode = :title if step == 6 }
+        game_loop do
+          call mode
+          step += 1
+        end
+      end
+      assert_equal [[false, true], [true, false], [false, true], [true, false]],
+                   seen.drop(2).map { |walker, title| [walker == RED, title == VBlank::Graphics::Color.resolve(:blue)] }
+                       .chunk_while { |one, other| one == other }.map(&:first), front_end
+    end
+  end
+
   # --- what is refused ---
 
   # Each is a game that is complete but for +block+, run where its setup is, and what else it is told to write.
@@ -862,6 +892,7 @@ class TestSceneParts < Minitest::Test
             draw_text "I", 80, 40, :white
             size = 4
           end
+          break # the block is asked about however it is left
         end
         scene(:play) { step += 1 + size }
         game_loop { call mode; mode = :play }
