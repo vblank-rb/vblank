@@ -70,6 +70,7 @@ module VBlank
       # variable of the game's, read a list or the buttons, call a routine, play a sound or draw.
       # That is what lets the console skip the rows on a frame nothing they read has changed.
       def shape(&block)
+        RubyCompiler.refuse_game_block!(@builder, :shape, block)
         @builder.record_light_shape(self, &block)
         self
       end

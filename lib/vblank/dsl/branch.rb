@@ -12,6 +12,7 @@ module VBlank
 
       # Statements to run when the test was false.
       def else(&block)
+        RubyCompiler.refuse_game_block!(@builder, :else, block)
         @builder.record_else(@if_node, &block)
         nil
       end

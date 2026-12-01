@@ -819,6 +819,7 @@ module VBlank
       # Rows only bend sideways. A row shows the same part of the map vertically as it
       # always did, which is what a reflection or a haze wants.
       def scroll_each_row(&block)
+        RubyCompiler.refuse_game_block!(@builder, :scroll_each_row, block)
         unless block
           raise ArgumentError,
                 "scroll_each_row needs a block that gives back how far across a row sits: " \

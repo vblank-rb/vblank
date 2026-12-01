@@ -737,7 +737,7 @@ class TestObjectRooms < Minitest::Test
   # writes an object of a room, so none may use one, through a routine it calls either.
   def test_a_room_used_by_a_routine_a_timer_s_handler_calls_is_refused
     refused("tick.on_tick { call :fresh }; func(:fresh) { @ball = RoomedBall.new(k) }",
-            /A timer's `on_tick` block that uses the RoomedBall objects/, on: :compiled) do
+            /A block given to `on_tick` cannot run/, on: :compiled) do
       tick = timer :tick, per_second: 120
       @ball = RoomedBall.new(0)
       k = 0

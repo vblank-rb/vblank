@@ -242,6 +242,7 @@ module VBlank
         def menu(name, at:, spacing: nil, color: :gray, picked: :white,
                  disabled: DISABLED_COLOR, cursor: CURSOR, font: :default,
                  press: :a, repeat_every: HELD_REPEAT_FRAMES, starts_on: nil, &block)
+          RubyCompiler.refuse_game_block!(self, :menu, block)
           items = menu_items!(name, block)
           refuse_menu_outside_frame!
           check_button!(press)

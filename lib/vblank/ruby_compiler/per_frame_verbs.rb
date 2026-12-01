@@ -34,6 +34,17 @@ module VBlank
       def repeat(*, **, &) = super(*, **, &per_frame_block(&))
       def each_pass(*, &) = super(*, &per_frame_block(&))
 
+      # A block of the game's, handed to any other verb that takes one (BlockTakers), is refused. Made of text, since a
+      # method made from a block cannot run in another Ractor.
+      BlockTakers.refusing.each do |name|
+        class_eval(<<~RUBY, __FILE__, __LINE__ + 1)
+          def #{name}(*, **, &block)
+            RubyCompiler.refuse_game_block!(self, :#{name}, block)
+            super
+          end
+        RUBY
+      end
+
       # A save record's `keep part:`, noted where it is written: a game whose objects live in a
       # room refuses it (#refuse_parts_with_rooms!), as it refuses `start_over` (#note_part_reset).
       def save_data_keep(name, things)
@@ -720,7 +731,7 @@ module VBlank
       # own: the library records its game code by hand, and none of it is a game's. +routine+ is
       # the `func` or `scene` the block is the body of.
       def per_frame_block(routine: nil, &block)
-        return block if block.nil? || block.is_a?(WalkedBlock) || library_block?(block)
+        return block if block.nil? || block.is_a?(WalkedBlock) || RubyCompiler.library_block?(block)
 
         found = Source.tree_of(block)
         binding = block.binding
@@ -735,8 +746,6 @@ module VBlank
           nil
         end
       end
-
-      def library_block?(block) = block.source_location&.first.to_s.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
     end
   end
 end

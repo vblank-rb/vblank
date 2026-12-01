@@ -662,6 +662,7 @@ module VBlank
       # when it began.
       #++
       def each(newest_first: false, &block)
+        RubyCompiler.refuse_game_block!(@builder, :each, block)
         refuse_unknown_walk_order!(newest_first)
         pool = self
         active = List.new(@builder, active_list)
@@ -732,6 +733,7 @@ module VBlank
       # Builder#verify_instance_routines!.
       #++
       def func(name, &block)
+        RubyCompiler.refuse_game_block!(@builder, :func, block)
         raise ArgumentError, "`pool :#{@name}` needs a block to make a routine out of." unless block
 
         @builder.declare_instance_routine(self, name, &block)
