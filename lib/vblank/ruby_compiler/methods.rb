@@ -318,7 +318,7 @@ module VBlank
         # A copy the build leaves out once it proves the method reads it before the number it was
         # given from can change (IR::UnneededCopies).
         copy = @builder.parameter_copy_variable(like: given)
-        Kinds::Variable.new(@builder, copy, Kinds.of(given), site: site).write(given, place(node))
+        Kinds::Variable.new(@builder, copy, Kinds.of(given), site: site).write(given, place(node)).tap { @builder.var_copies.note_copy(copy, given) }
       end
 
       def refuse_arity!(node, arguments)

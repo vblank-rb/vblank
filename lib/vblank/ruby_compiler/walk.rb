@@ -711,12 +711,22 @@ module VBlank
       # The verb, or a handle's method, +name+ asked of +receiver+ at +node+.
       def verb_call(node, receiver, name, arguments, keywords)
         refuse_not_built!(node, "A state handed to `#{name}`") if [*arguments, *keywords.values].any?(Kinds::State)
+        refuse_change_of_copy!(node, receiver, name) if name.end_with?("!")
         calls_routine = name == :call && receiver.equal?(@builder)
         note_routine_call(node, arguments) if calls_routine
         @builder.note_part_reset(place(node)) if name == :start_over && receiver.equal?(@builder)
         answer = @builder.noting_verb_error { Calls.apply(receiver, name, arguments, keywords) }
         @places.note_call(@builder.statement_mark.last, @routine) if calls_routine
         answer
+      end
+
+      # Refuses a changing word asked of a local that took the number of a variable (VarCopies).
+      def refuse_change_of_copy!(node, receiver, name)
+        variable = @builder.var_copies.copied(receiver) or return
+
+        raise Refused.at(place(node), "`#{name}` on a local that took the number of `#{variable}`",
+                         why: "The local holds a copy of the number, so `#{name}` would not change `#{variable}`.",
+                         fix: "To fix this, call `#{name}` on the variable itself.")
       end
 
       # `call mode` at +node+, +state+ being a Symbol the game keeps: the dispatch that runs scenes, over every
