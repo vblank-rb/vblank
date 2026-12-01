@@ -3,8 +3,9 @@
 # Plain Ruby game code held to Ruby's own answers. A case is a block of game code: names set
 # above `game_loop`, and the loop's body. It is run twice: once as plain Ruby, nothing rewritten,
 # the body called once for each pass with no button down (RubyAnswers::Stage), and once as a game
-# on the run's own player (`game_player`), for as many passes. The names the case reads are then
-# compared, and a difference fails naming the case and each name.
+# on the run's own player (`game_player`), for as many passes. The names the case reads are
+# compared as each pass ends, so a wrong answer that a later pass writes over is seen. A difference
+# fails naming the case, the first pass that differs and each name.
 #
 # A name holding a number is read as the game's number; one holding an Array of numbers as the
 # list of that name, and one holding an Array of Structs as the pool of that name, each thing as
@@ -38,17 +39,22 @@ module RubyAnswers
   # block. `game_loop` runs its body once for each pass and keeps where it was written, which is
   # where the names a case reads are found.
   class Stage
-    def initialize(passes)
+    # Runs the block as each pass ends, where it is given one.
+    def initialize(passes, &at_pass_end)
       @passes = passes
+      @at_pass_end = at_pass_end
       @funcs = {}
     end
 
     def game_loop(&body)
       @body = body
-      @passes.times { yield }
+      @passes.times do
+        yield
+        @at_pass_end&.call(self)
+      end
     end
 
-    # What +name+ held when the last pass ended.
+    # What +name+ holds now.
     def read(name) = @body.binding.local_variable_get(name)
 
     def pressed(*) = false
@@ -96,17 +102,35 @@ module RubyAnswers
     end
   end
 
-  # The case named +name+ answers as Ruby does after +passes+ passes, for each of +reads+, on
+  # The case named +name+ answers as Ruby does as each of +passes+ passes ends, for each of +reads+, on
   # each front end +on+ names.
   private def agrees(name, reads:, passes: 2, on: REWRITE, rooms: {}, &game)
-    ruby = ruby_answers(passes, reads, &game)
+    ruby = ruby_answers_by_pass(passes, reads, &game)
+    start = ruby_answers(0, reads, &game)
     on.each do |front_end|
-      played = played_game(passes, front_end, rooms: rooms, &game)
-      differences = reads.filter_map do |read|
-        got = game_answer(played, read, ruby.fetch(read)) { ruby_answers(0, [read], &game).fetch(read) }
-        "#{read}: Ruby #{ruby.fetch(read).inspect}, the game #{got.inspect}" unless got == comparable(ruby.fetch(read))
-      end
+      differences = differences_by_pass(built_program(front_end, rooms: rooms, &game), ruby, start)
       assert_empty differences, "#{name}: the game built #{front_end} does not answer as Ruby does"
+    end
+  end
+
+  # What +program+ answers otherwise than +ruby+, a Hash of answers for each pass, in words, as the first pass that
+  # differs ends. +start+ are Ruby's answers before any pass.
+  private def differences_by_pass(program, ruby, start)
+    player = game_player
+    found = []
+    ended = -1 # the game waits for a vblank before each pass, the first too
+    player.each_vblank do
+      found = differences(player, ruby[ended], start, ended) if found.empty? && ended >= 0
+      ended += 1
+    end
+    player.run(program, frames: ruby.size)
+    found.empty? ? differences(player, ruby.last, start, ruby.size - 1) : found
+  end
+
+  private def differences(player, answers, start, at)
+    answers.filter_map do |read, answer|
+      got = game_answer(player, read, answer) { start.fetch(read) }
+      "#{read} after pass #{at + 1}: Ruby #{answer.inspect}, the game #{got.inspect}" unless got == comparable(answer)
     end
   end
 
@@ -150,8 +174,20 @@ module RubyAnswers
   # Errors Ruby raises by itself, which a friendly refusal never is.
   RAW_ERRORS = [NoMethodError, NameError, TypeError, ZeroDivisionError, FrozenError, KeyError, LocalJumpError].freeze
 
+  # Ruby's answers for +reads+ after +passes+ passes, once the last has ended.
   private def ruby_answers(passes, reads, &game)
-    stage = Stage.new(passes)
+    stage = run_as_ruby(Stage.new(passes), &game)
+    reads.to_h { |read| [read, as_it_is_now(stage.read(read))] }
+  end
+
+  # The same as each pass ends.
+  private def ruby_answers_by_pass(passes, reads, &game)
+    [].tap do |answers|
+      run_as_ruby(Stage.new(passes) { |stage| answers << reads.to_h { |read| [read, as_it_is_now(stage.read(read))] } }, &game)
+    end
+  end
+
+  private def run_as_ruby(stage, &game)
     Thread.current[:ruby_answers_stage] = true
     # Plain Ruby, with no game being built: a builder an earlier test made by hand on this thread
     # would take the parts' instance variables for game code's, and a part's Array is Ruby's.
@@ -160,7 +196,7 @@ module RubyAnswers
     ensure
       Thread.current[:ruby_answers_stage] = nil
     end
-    reads.to_h { |read| [read, stage.read(read)] }
+    stage
   end
 
   # Built as a game is built (Cartridge::EvaluatedGame), which may build it again where game code
@@ -209,6 +245,11 @@ module RubyAnswers
 
       player[read]
     end
+  end
+
+  # +answer+, kept whatever a later pass changes in it.
+  private def as_it_is_now(answer)
+    answer.is_a?(Array) ? answer.map { |item| item.is_a?(Struct) ? item.dup : item } : answer
   end
 
   # A Ruby answer as the game's is compared with it: an Array of Structs as each thing's fields, sorted.
