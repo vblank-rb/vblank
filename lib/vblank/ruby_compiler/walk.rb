@@ -577,7 +577,7 @@ module VBlank
       end
 
       # The classes whose `to_s` is Ruby's own and known while building.
-      IN_TEXT = [Integer, Float, Symbol, String, NilClass, TrueClass, FalseClass].freeze
+      TEXT_PART_CLASSES = [Integer, Float, Symbol, String, NilClass, TrueClass, FalseClass].freeze
 
       # The text at +node+, whose every part is known while building.
       def known_text(node)
@@ -587,7 +587,7 @@ module VBlank
       def known_part(part)
         written = part.is_a?(Prism::EmbeddedVariableNode) ? part.variable : part.statements
         given = written && value(written)
-        unless IN_TEXT.any? { |kind| given.instance_of?(kind) }
+        unless TEXT_PART_CLASSES.any? { |kind| given.instance_of?(kind) }
           what = played?(given) ? "#{Kinds::Variable.class_words(given)} the game works out" : Kinds::Variable.class_words(given)
           refuse_not_built!(part, "A String with #{what} in it")
         end
@@ -613,10 +613,14 @@ module VBlank
 
         return not_of(node) if node.name == :! && node.receiver
         note_held_against(node)
-        receiver = node.receiver ? taken(receiver_value(node, node.name)) : @self
+        receiver = node.receiver ? receiver_value(node, node.name) : @self
+        # A changing word changes the variable, whatever its arguments did to the number.
+        receiver = taken(receiver) unless changed_by_word?(receiver, node.name)
         arguments, keywords = arguments(node)
         apply(node, settled(receiver, node), node.name, arguments, keywords)
       end
+
+      def changed_by_word?(receiver, name) = name.end_with?("!") && receiver.is_a?(DSL::Value) && receiver.handle?
 
       # The receiver of the call at +node+ is held against a whole number written out, and goes nowhere else
       # (ArrayCalls#item_where).
@@ -705,7 +709,7 @@ module VBlank
           opened = arguments.map { |given| given.is_a?(PlayedRange) ? settled_range(given, node) : given }
           answer = Arithmetic.answer(@builder, @settings, receiver, name, opened, place(node))
           # An answer known whatever the numbers are: nothing works them out.
-          [receiver, *opened].each { |given| unused_until_asked(given) } if [true, false].include?(answer)
+          [receiver, *opened].each { |given| unused_until_asked(given) } if known_answer?(answer)
           note_order_answer(name, [receiver, *arguments], answer)
           return answer unless answer.equal?(Arithmetic::NONE)
         end
@@ -723,12 +727,14 @@ module VBlank
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
       end
 
+      def known_answer?(answer) = [true, false].include?(answer) || answer.is_a?(Integer)
+
       # The verb, or a handle's method, +name+ asked of +receiver+ at +node+.
       def verb_call(node, receiver, name, arguments, keywords)
         refuse_not_built!(node, "A state handed to `#{name}`") if [*arguments, *keywords.values].any?(Kinds::State)
-        arguments = arguments.map { |given| numbers_handed(node, name, given) }
-        keywords = keywords.transform_values { |given| numbers_handed(node, name, given) }
-        refuse_change_of_copy!(node, receiver, name) if name.end_with?("!")
+        arguments = arguments.map { |given| verb_argument(node, name, given) }
+        keywords = keywords.transform_values { |given| verb_argument(node, name, given) }
+        @builder.var_copies.note_change(receiver, name, place(node)) if name.end_with?("!")
         calls_routine = name == :call && receiver.equal?(@builder)
         note_routine_call(node, arguments) if calls_routine
         @builder.note_part_reset(place(node)) if name == :start_over && receiver.equal?(@builder)
@@ -739,7 +745,7 @@ module VBlank
 
       # +given+, what the verb +name+ is handed: a written-out Array of numbers is the numbers, each as it was when
       # the Array was made (PlayedArray).
-      def numbers_handed(node, name, given)
+      def verb_argument(node, name, given)
         return given unless given.is_a?(PlayedArray)
 
         items = given.items.map { |item| settled(item, node) }
@@ -748,15 +754,6 @@ module VBlank
       end
 
       NUMBER_KINDS = %i[number fraction].freeze
-
-      # Refuses a changing word asked of a local that took the number of a variable (VarCopies).
-      def refuse_change_of_copy!(node, receiver, name)
-        variable = @builder.var_copies.copied(receiver) or return
-
-        raise Refused.at(place(node), "`#{name}` on a local that took the number of `#{variable}`",
-                         why: "The local holds a copy of the number, so `#{name}` would not change `#{variable}`.",
-                         fix: "To fix this, call `#{name}` on the variable itself.")
-      end
 
       # `call mode` at +node+, +state+ being a Symbol the game keeps: the dispatch that runs scenes, over every
       # scene the game declares. The game stops where the Symbol names none, as Ruby would.
@@ -950,6 +947,7 @@ module VBlank
         end
 
         refuse_not_built!(node, "`#{name}` given #{Kinds::Variable.class_words(played)}") unless played.is_a?(DSL::Value)
+        Fractions.refuse_unkept_place!(receiver, place(node)) if played.fraction?
         left, right = played.coerce(receiver)
         apply(node, left, name, [right], {})
       end

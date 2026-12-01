@@ -207,7 +207,6 @@ module VBlank
           @site = site
           @or_nil = or_nil
           @absent = absent
-          builder.var_copies.note_own(handle) if site && handle.is_a?(DSL::Value)
         end
 
         # May the place hold nil?
@@ -244,6 +243,7 @@ module VBlank
           end
 
           kind = Kinds.of(value) or refuse_unknown_kind!(value, place)
+          Fractions.refuse_unkept_place!(value, place)
           name = builder.compiled_places.name_beside_setup(name)
           handle =
             case value
@@ -253,7 +253,6 @@ module VBlank
             else builder.var(builder.reserve_free_variable_name(name), value)
             end
           new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if builder.or_nil?(site) }.write(value, place)
-                                          .tap { builder.var_copies.note_copy(handle, value) }
         end
 
         # Is a new variable at +site+ given +value+ one that holds one of several Arrays (ArrayPools)?
@@ -304,6 +303,7 @@ module VBlank
           end
 
           kind = Kinds.of(start) or refuse_unknown_kind!(start, place)
+          Fractions.refuse_unkept_place!(start, place)
           handle =
             case kind
             when :state
@@ -350,22 +350,15 @@ module VBlank
 
           MadeVariable.refuse_placed!(value, place) if value.is_a?(Made) && value.placed? && !value.in_room?
           refuse_other_kind!(value, place) unless Kinds.of(value) == @kind
+          Fractions.refuse_unkept_place!(value, place)
           note_given(value)
           store(value, place)
           @absent&.store!(0)
-          @builder.var_copies.note_written(@handle)
           self
         end
 
-        def increase!(amount)
-          @builder.var_copies.note_written(@handle)
-          @handle.increase!(amount)
-        end
-
-        def decrease!(amount)
-          @builder.var_copies.note_written(@handle)
-          @handle.decrease!(amount)
-        end
+        def increase!(amount) = @handle.increase!(amount)
+        def decrease!(amount) = @handle.decrease!(amount)
 
         # +value+ goes into the place (NilAnswers). One that may hold nil tells what it is given.
         private def note_given(value)

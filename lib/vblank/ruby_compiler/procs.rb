@@ -19,7 +19,7 @@ module VBlank
       # answer, or nil where it is not +wanted+ (#call_method).
       def call_proc(block, arguments, node, wanted:)
         @next_answers = true
-        answered_by(node, wanted, returns: block.lambda?) { proc_locals(block, arguments, node) }
+        walk_body_for_answer(node, wanted, returns: block.lambda?) { proc_locals(block, arguments, node) }
       end
 
       private
