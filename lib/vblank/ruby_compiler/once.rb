@@ -287,6 +287,12 @@ module VBlank
             SetupWatch.new(@places, place(node), read).watching { @builder.keeping_array_settings { binding.eval(source, @found.file, line) } } # rubocop:disable Security/Eval -- setup code the game wrote
           rescue ReachesPlayed => e
             reason = e.reason
+          rescue FrozenError => e
+            # One that per-frame code makes is its items while nothing changes it (MadeArrays).
+            raise unless made_array?(e.receiver)
+
+            @builder.made_arrays.note_needed(e.receiver)
+            reason = "changes an Array that the game makes as it plays"
           rescue NoMethodError, TypeError, ZeroDivisionError => e
             # Ruby's own error, of a line of the game's. One that VBlank's code raises is a fault here.
             raise if e.backtrace_locations&.first&.path.to_s.start_with?(DSL::PlainRuby::BlockChecks.library_folder)

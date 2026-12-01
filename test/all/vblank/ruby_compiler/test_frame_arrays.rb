@@ -27,11 +27,14 @@ class FrameArrayMaker
   end
 end
 
+# A Struct a game makes as it plays.
+FrameArrayBox = Struct.new(:items, :n)
+
 # The Arrays of numbers that per-frame code makes and changes, as locals of the pass, on the plain Ruby compiler.
 class TestFrameArrays < Minitest::Test
   include RubyAnswers
 
-  private def answer_parts = [*super, "FrameArrayMaker"]
+  private def answer_parts = [*super, "FrameArrayMaker", "FrameArrayBox"]
 
   def test_an_empty_array_is_made_on_every_pass_and_added_to
     agrees("q = []; q << a", reads: %i[a b c], passes: 5, on: COMPILER) do
@@ -344,6 +347,49 @@ class TestFrameArrays < Minitest::Test
         a.times { q << 1 }
         a += q.size - a
       end
+    end
+  end
+
+  # Every line is found in the first build, which is none of the game's.
+  def test_many_lines_are_found_in_one_build
+    lines = Array.new(20) { |at| "    x#{at} = [a, #{at}]\n    x#{at} << 1 if a > #{at}\n    a += x#{at}.size\n" }
+    source = "proc do\n  a = 0\n  game_loop do\n    a += 1\n#{lines.join}  end\nend\n"
+    path = File.join(Dir.mktmpdir, "many_lines.rb")
+    File.write(path, source)
+    game = eval(source, binding, path, 1) # rubocop:disable Security/Eval -- the program this test made
+    builds = 0
+    built_program(:compiled) do
+      builds += 1
+      instance_exec(&game)
+    end
+    assert_equal 2, builds
+  end
+
+  REFUSED = {
+    "Arrays in an Array" => [/An Array made in per-frame code that the game changes, in a written-out Array/, proc { a = 0; game_loop { a += 1; g = [[a], [2]]; g[0] << 1 } }],
+    "an Array in an Array" => [/then is given an Array/, proc { a = 0; xs = [1]; game_loop { a += 1; q = [a]; q << xs } }],
+    "an Array in an object" => [/An object made from an Array made in per-frame code that the game changes/, proc { a = 0; game_loop { a += 1; q = [a]; q << 1; b = FrameArrayBox.new(q, 1); a += b.n } }],
+    "Symbols" => [/An Array made in per-frame code that holds a Symbol/, proc { a = 0; game_loop { a += 1; q = [:a]; q << :b } }],
+    "flags" => [/An Array made in per-frame code that holds true or false/, proc { a = 0; game_loop { a += 1; q = [a > 2]; q << true } }],
+    "two kinds" => [/holds whole numbers and fractions/, proc { a = 0; game_loop { a += 1; q = [a, 1.5]; q << 1 } }],
+    "two kinds in one place" => [/then is given a fraction/, proc { a = 0; q = [1]; game_loop { a += 1; q = [0.5]; a += q.size } }],
+    "two kinds of setup's in one place" => [/The Array `r`, in a place that holds several Arrays that are not all/, proc { a = 0; q = [1]; r = [0.5]; game_loop { a += 1; q = r if a > 2; a += q.size } }],
+    "a narrow one among several" => [/The Array `q`, with `width: :byte`, in a place that holds several/, proc { a = 0; q = Array.new(2, 0, width: :byte); game_loop { a += 1; q = [1, 2] if a > 2; a += q[0] } }],
+    "an Array in a number's place" => [/holds whole numbers, then is given an Array/, proc { a = 0; q = 3; game_loop { a += 1; q = [1] if a > 2 } }],
+    "a number in an Array's place" => [/holds an Array, then is given whole numbers/, proc { a = 0; q = [3]; game_loop { a += 1; q = 1 if a > 2 } }],
+    "things" => [/then is given a FrameArrayBox/, proc { a = 0; b = FrameArrayBox.new(1, 2); game_loop { a += 1; q = []; q << b } }],
+    "a copy" => [/`dup` on an Array/, proc { a = 0; game_loop { a += 1; q = [1]; q << 2; r = q.dup; a += r.size } }],
+    "insert" => [/`insert` on Array/, proc { a = 0; game_loop { a += 1; q = [1]; q.insert(0, 2) } }],
+    "a once's" => [/A `once` made as the game plays whose answer is an Array/, proc { a = 0; game_loop { a += 1; y = once { [a, 1] }; y << 2 } }],
+    "next in the block of Array.new" => [/`next` out of the block of `Array\.new`/, proc { a = 0; game_loop { a += 1; q = Array.new(3) { |i| next 2 if i == a; i }; q << 1 } }],
+    "more than its capacity" => [/`Array.new` makes 3 items, and `capacity: 2` is less/, proc { a = 0; game_loop { a += 1; q = Array.new(3, 0, capacity: 2); q << 1 } }],
+    "a frozen one among several changed" => [/A change to an Array where it may be a frozen one/, proc { a = 0; q = [1].freeze; r = [2]; game_loop { a += 1; r = q if a > 2; r[0] += 1 } }]
+  }.freeze
+
+  def test_what_is_not_built_is_refused_naming_it
+    REFUSED.each do |name, (words, game)|
+      error = assert_raises(VBlank::RubyCompiler::Refused, name) { built_program(:compiled, &game) }
+      assert_match words, error.message, name
     end
   end
 end

@@ -375,6 +375,19 @@ class TestMakeOnce < Minitest::Test
       m = 0
       game_loop do
         k += 1
+        @xs ||= %i[a b] if k > 2
+        @xs ||= %i[c d]
+        m += 1 if @xs[0] == :a
+      end
+    end
+  end
+
+  def test_two_lines_that_make_an_array_of_numbers
+    agrees("an Array two ways", reads: %i[m], passes: 5, on: COMPILER) do
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
         @xs ||= [4, 5] if k > 2
         @xs ||= [6, 7]
         m += @xs[0]
