@@ -234,7 +234,7 @@ module VBlank
 
         found = Source.method_tree(method)
         being_made = arguments.find { |given| given.is_a?(Kinds::Made) && given.building? }
-        refuse_not_built!(node, "A #{being_made.kind} handed to `#{method.name}` while its `initialize` runs") if being_made
+        refuse_not_built!(node, "#{Kinds::Variable.kind_words(being_made.kind).sub(/\Aa/, 'A')} handed to `#{method.name}` while its `initialize` runs") if being_made
         building = receiver.is_a?(Kinds::Made) && receiver.building?
         read_made_fields!(receiver, node) if building
         walk = Walk.new(@builder, found, nil, @places, @settings,

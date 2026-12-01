@@ -174,7 +174,7 @@ module VBlank
       # as per-frame code behind a flag where it is made as the game plays.
       def once(node)
         refuse_not_built!(node, "`once` given arguments") if node.arguments
-        refuse_not_built!(node, "`once` in a method of a #{@self.kind} made as the game plays") if made?(@self)
+        refuse_not_built!(node, "`once` in a method of #{Kinds::Variable.kind_words(@self.kind)} made as the game plays") if made?(@self)
 
         block = node.block
         site = Site.new(file: @found.file, offset: block.location.start_offset)

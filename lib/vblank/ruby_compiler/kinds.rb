@@ -452,6 +452,7 @@ module VBlank
           when Walk::PlayedRange then Range
           when ArrayRoom then Array
           when DSL::Value then value.fraction? ? Float : Integer
+          when DSL::Condition then TrueClass
           when State then Symbol
           when Made then value.kind
           else value.class
