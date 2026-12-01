@@ -110,6 +110,8 @@ module CompilerFaults
     fault("a clamp past a fraction wraps", "arithmetic", "number.clamp(*PastNumbers.clamp_ends(number, low, high, place))", "number.clamp(low || IR::Int32::MIN, high || IR::Int32::MAX)", "fractions"),
     fault("a whole number past 32 bits is compared as it wraps", "past_numbers", "number.is_a?(Integer) && !number.between?(IR::Int32::MIN, IR::Int32::MAX)", "false", "past_numbers"),
     fault("the bits of a negative number are taken for a big one", "past_numbers", "refuse_bits!(number, place) if EQUALITY.include?(name) && !beside.fraction?", "", "past_numbers"),
+    fault("an Array of fractions holds one that wraps", "array_calls", "return Fractions.past?(value) if room.kind == :fraction", "return false if room.kind == :fraction", "past_numbers"),
+    fault("an Array of whole numbers holds one that wraps", "array_calls", "PastNumbers.refuse_bits!(value, place(node))\n        !kept_in_word?(value)", "PastNumbers.refuse_bits!(value, place(node))\n        false", "past_numbers"),
     fault("a place keeps a fraction that wraps", "fractions", "refuse_unkept!(value, place) if value.is_a?(Float)", "nil", "fractions"),
     fault("what is taken away is held to what is added", "fractions", "known.equal?(right) ? -scaled(known) : scaled(known)", "scaled(known)", "fractions"),
     fault("a quotient past a fraction is held at its end", "fractions", "        stop_outside(builder, left, *ends_of_quotient(scaled(right)), :/, place) if right.is_a?(Float)\n", "", "fractions"),

@@ -619,11 +619,21 @@ module VBlank
           unused_until_asked(value) if played?(value) && !value.is_a?(Kinds::State)
           return false
         end
+        return false if past_items?(node, room, value)
         return room.include?(value) if kind == room.kind
         return includes_number(room, value) if value.is_a?(Numeric)
         return false if value.nil? || (!played?(value) && (kind || value.is_a?(String)))
 
         refuse_not_built!(node, "`#{name}` given #{Kinds::Variable.class_words(value)}, on an Array of #{ArrayRoom::KINDS.fetch(room.kind)} that the game changes,")
+      end
+
+      # Is +value+ a known number past every one that +room+'s Array can hold?
+      def past_items?(node, room, value)
+        return Fractions.past?(value) if room.kind == :fraction
+        return value.is_a?(Float) && (!value.finite? || !kept_in_word?(value.to_i)) unless value.is_a?(Integer)
+
+        PastNumbers.refuse_bits!(value, place(node))
+        !kept_in_word?(value)
       end
 
       # Is +number+, a known one of the other kind, an item of +room+'s Array?
