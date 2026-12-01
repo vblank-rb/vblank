@@ -108,6 +108,7 @@ module VBlank
         @bindings = {}
         @written = Set.new
         @roots = []
+        @block_selves = []
         @made = []
         @paths = {}.compare_by_identity
         @once_fields = []
@@ -451,6 +452,13 @@ module VBlank
       # A binding of a game block, whose locals are where the paths to setup's objects start.
       def note_root(binding)
         @roots << binding unless @roots.any? { |root| root.equal?(binding) }
+        note_block_self(binding.receiver)
+      end
+
+      # A part that is the `self` of a game block, a method of its own having declared it: a path to its fields
+      # starts there where nothing else leads to it.
+      def note_block_self(part)
+        @block_selves << part if game_part?(part) && @block_selves.none? { |each| Places.same?(each, part) }
       end
 
       # An object a part of per-frame code made once (Once), where paths to its fields start too:
@@ -650,7 +658,17 @@ module VBlank
         queue = root_objects
         queue.concat(builder_parts.map { |name, part| [part, [:self, name]] })
         queue.concat(@made.map { |object, path| [object, path] })
-        search_path(target, queue)
+        search_path(target, queue) || search_path(target, block_self_objects)
+      end
+
+      # Each part that is the `self` of a game block, as [part, path]: its class's name, which no local has, and
+      # which one of them it is, in the order of their first blocks.
+      def block_self_objects
+        counts = Hash.new(0)
+        @block_selves.map do |part|
+          name = (part.class.name || "Part").tr(":", "_").to_sym
+          [part, [[name, counts[name] += 1]]]
+        end
       end
 
       # The steps from a local of a game block to +target+, as #path_to has it, by which setup reaches it: through no
@@ -661,7 +679,8 @@ module VBlank
         set_here = @setup_make_onces.to_h { |(_, name), record| [[record.object.__id__, name], true] }
         queue = root_objects
         queue.concat(builder_parts.reject { |name, _| set_here.key?([@builder.__id__, name]) }.map { |name, part| [part, [:self, name]] })
-        @setup_paths[target] = search_path(target, queue) { |object, step| set_here.key?([object.__id__, step]) }
+        passed_by = ->(object, step) { set_here.key?([object.__id__, step]) }
+        @setup_paths[target] = search_path(target, queue, &passed_by) || search_path(target, block_self_objects, &passed_by)
       end
 
       # The steps to +target+ through the objects of +queue+, each [object, path], nearest first, or nil. The block answers
@@ -701,6 +720,8 @@ module VBlank
 
       # The object the first step of a path (#root_objects) names, or nil.
       def root_object(step)
+        self_held = block_self_objects.find { |_part, path| path == [step] }
+        return self_held.first if self_held
         return objects_held_by(step.first)[step.last - 1] if step.is_a?(Array)
 
         root = @roots.find { |each_root| each_root.local_variable_defined?(step) }
