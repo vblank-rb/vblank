@@ -119,7 +119,6 @@ module VBlank
         case value
         when Kinds::Made then true
         when Array then value.any? { |item| holds_made?(item) }
-        when Hash then value.any? { |key, item| holds_made?(key) || holds_made?(item) }
         when Walk::PlayedArray then value.items.any? { |item| holds_made?(item) }
         else false
         end
@@ -234,7 +233,7 @@ module VBlank
           return members.each_with_index.to_h { |member, at| [member, arguments[at]] }
         end
         unless arguments.empty? && kind.keyword_init? != false && (keywords.keys - members).empty?
-          refuse_not_built!(node, "`#{kind}.new` given `#{node.arguments&.slice}`")
+          refuse_not_built!(node, "`#{kind}.new` given `#{node.arguments.slice}`")
         end
         members.to_h { |member| [member, keywords[member]] }
       end
@@ -276,7 +275,7 @@ module VBlank
 
       # `receiver.dup` or `receiver.clone`: a new object holding what each field holds now.
       def copy_object(node, receiver, name, arguments, keywords)
-        refuse_not_built!(node, "`#{name}` given `#{node.arguments&.slice}`") unless arguments.empty? && keywords.empty?
+        refuse_not_built!(node, "`#{name}` given `#{node.arguments.slice}`") unless arguments.empty? && keywords.empty?
         refuse_not_built!(node, "`#{name}` of an object still being made") if made?(receiver) && receiver.building?
         kind = made_kind(receiver)
         if COPY_HOOKS.any? { |hook| !RUBY_COPY_OWNERS.include?(kind.instance_method(hook).owner) }
@@ -299,7 +298,7 @@ module VBlank
       def copy_data_with(node, receiver, arguments, keywords)
         kind = made_kind(receiver)
         refuse_made_items!(node, arguments, keywords)
-        refuse_not_built!(node, "`with` given `#{node.arguments&.slice}`") unless arguments.empty? && (keywords.keys - kind.members).empty?
+        refuse_not_built!(node, "`with` given `#{node.arguments.slice}`") unless arguments.empty? && (keywords.keys - kind.members).empty?
         refuse_not_built!(node, "`with` on #{kind}, which has an `initialize` of its own,") unless kind.instance_method(:initialize).owner.equal?(Data)
         return receiver if keywords.empty?
 
@@ -642,7 +641,6 @@ module VBlank
         case value
         when Kinds::Made then value
         when Array then made_in(value.find { |item| holds_made?(item) })
-        when Hash then made_in(value.to_a.flatten(1).find { |item| holds_made?(item) })
         when Walk::PlayedArray then made_in(value.items)
         end
       end

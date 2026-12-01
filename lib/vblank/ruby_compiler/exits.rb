@@ -59,7 +59,6 @@ module VBlank
         return answer unless @exit.flag && kind == :method
         return nil unless @answer_wanted
 
-        refuse_not_built!(@found.node, "A method that leaves early without a value") unless @exit.answer
         @exit.answer.read
       end
 
@@ -132,7 +131,6 @@ module VBlank
           return guarded_answer(node, line, given) if left && wanted
           return given if last
         end
-        nil
       end
 
       # +lines+ inside an expression, walked in turn: the loop or line around them is broken out of where
@@ -163,7 +161,7 @@ module VBlank
       def leaving_loop(node)
         taken = @exit&.taken
         answer = yield
-        break_on_exit_flag if @exit && @exit.taken != taken && @places_in_expressions&.key?(node) && in_loop_to_leave?
+        break_on_exit_flag if @exit && @exit.taken != taken && @places_in_expressions.key?(node) && in_loop_to_leave?
         # No path goes on to the rest of the line from a loop that ends only by leaving.
         raise Stopped if answer.equal?(Loops::ENDS_BY_LEAVING) && @places_in_expressions.key?(node)
 

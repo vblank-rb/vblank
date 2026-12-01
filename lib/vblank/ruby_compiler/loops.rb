@@ -97,7 +97,7 @@ module VBlank
         given = jump_value(node, word)
         frame = @loops.last
         return break_with_value(node, frame, given) if node.arguments && word == :break && frame && frame.played != :verb
-        return leave!(node, word) if frame.nil? && word == :next && @exit&.kind == :block
+        return leave!(node, word) if frame.nil? && word == :next && @exit.kind == :block
         refuse_not_built!(node, "`#{word}` out of a game block") unless frame
         refuse_not_built!(node, "`#{word}` out of a verb's block") if frame.played == :verb
         if frame.played && word == :break
@@ -206,7 +206,7 @@ module VBlank
         return true unless answer.set_at_jump
 
         _, names = answer.set_at_jump.find { |each_scope, _| each_scope.equal?(scope) }
-        names&.include?(name) || false
+        names.include?(name)
       end
 
       # What a loop the game runs that broke through +answer+ gives: the variable its breaks wrote,
@@ -221,8 +221,7 @@ module VBlank
       # Takes +frame+ off the loops open. By identity: two loops open at once can be equal Frames,
       # and the outer one stays open.
       def leave_loop(frame)
-        at = @loops.rindex { |each| each.equal?(frame) }
-        @loops.delete_at(at) if at
+        @loops.delete_at(@loops.rindex { |each| each.equal?(frame) })
       end
 
       # Runs +body+ as one round of the known loop +frame+: what a jump in it does to the loop, nil
@@ -506,6 +505,7 @@ module VBlank
         kind = receiver.is_a?(DSL::Value) ? Integer : COUNTED.keys.find { |each_kind| receiver.is_a?(each_kind) }
         return nil unless kind && COUNTED[kind].include?(name)
 
+        # The last is Array's `each_with_index`.
         case [kind.name.to_sym, name]
         in [:Integer, :times] then Rounds.new(count: receiver, values: ->(at) { [at] })
         in [:Integer, :upto] then span(node, receiver, arguments.first, 1)
@@ -514,7 +514,7 @@ module VBlank
         in [:Range, :step] then range_span(node, receiver, arguments.first)
         in [:Range, _] then range_span(node, receiver, 1, with_index: name == :each_with_index)
         in [:Array, :each] then Rounds.new(count: receiver.size, values: ->(_at) { [] }, item: ->(at) { walked_item(node, receiver, at) })
-        in [:Array, :each_with_index] then Rounds.new(count: receiver.size, values: ->(at) { [at] }, item: ->(at) { walked_item(node, receiver, at) })
+        else Rounds.new(count: receiver.size, values: ->(at) { [at] }, item: ->(at) { walked_item(node, receiver, at) })
         end
       end
 
