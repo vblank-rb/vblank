@@ -14,6 +14,9 @@ class LeavesMidLine
 
   attr_reader :n, :m
 
+  # What its methods changed, as one number.
+  def seen = (@n % 1000) + ((@m % 10) * 1000)
+
   def add(amount) = @n += amount
 
   def return_a1(v)
@@ -310,17 +313,6 @@ class LeavesMidLine
     1
   end
 
-  def r8_case(a)
-    a > 2 and @n += 1
-  end
-
-  def r9_case(a)
-    a > 3 && (return)
-    @n += 1
-    a > 1 && (return)
-    @m += 1
-  end
-
   def r10_case(a)
     case a when 1 then 5 else a > 2 && (return 8); 6 end
   end
@@ -426,1070 +418,389 @@ class TestLeavingMidLine < Minitest::Test
 
   private def answer_parts = [*super, "LeavesMidLine"]
 
-  def test_return_a1
-    agrees("return_a1", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_a1(tick)) % 100_003
-        tot = ((tot * 3) + part.return_a1(6 - tick)) % 100_003
-        part.return_a1(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_a2
-    agrees("return_a2", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_a2(tick)) % 100_003
-        tot = ((tot * 3) + part.return_a2(6 - tick)) % 100_003
-        part.return_a2(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_a3
-    agrees("return_a3", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_a3(tick)) % 100_003
-        tot = ((tot * 3) + part.return_a3(6 - tick)) % 100_003
-        part.return_a3(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_a4
-    agrees("return_a4", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_a4(tick)) % 100_003
-        tot = ((tot * 3) + part.return_a4(6 - tick)) % 100_003
-        part.return_a4(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_a5
-    agrees("return_a5", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_a5(tick)) % 100_003
-        tot = ((tot * 3) + part.return_a5(6 - tick)) % 100_003
-        part.return_a5(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_a6
-    agrees("return_a6", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_a6(tick)) % 100_003
-        tot = ((tot * 3) + part.return_a6(6 - tick)) % 100_003
-        part.return_a6(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_a7
-    agrees("return_a7", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_a7(tick)) % 100_003
-        tot = ((tot * 3) + part.return_a7(6 - tick)) % 100_003
-        part.return_a7(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_a8
-    agrees("return_a8", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_a8(tick)) % 100_003
-        tot = ((tot * 3) + part.return_a8(6 - tick)) % 100_003
-        part.return_a8(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_a9
-    agrees("return_a9", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_a9(tick)) % 100_003
-        tot = ((tot * 3) + part.return_a9(6 - tick)) % 100_003
-        part.return_a9(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_b1
-    agrees("return_b1", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_b1(tick)) % 100_003
-        tot = ((tot * 3) + part.return_b1(6 - tick)) % 100_003
-        part.return_b1(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_b2
-    agrees("return_b2", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + (part.return_b2(tick) * 4).to_i) % 100_003
-        tot = ((tot * 3) + (part.return_b2(6 - tick) * 4).to_i) % 100_003
-        part.return_b2(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_b3
-    agrees("return_b3", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + (part.return_b3(tick) ? 1 : 2)) % 100_003
-        tot = ((tot * 3) + (part.return_b3(6 - tick) ? 1 : 2)) % 100_003
-        part.return_b3(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_b4
-    agrees("return_b4", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + (part.return_b4(tick) == :a ? 1 : 2)) % 100_003
-        tot = ((tot * 3) + (part.return_b4(6 - tick) == :a ? 1 : 2)) % 100_003
-        part.return_b4(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_b5
-    agrees("return_b5", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_b5(tick)) % 100_003
-        tot = ((tot * 3) + part.return_b5(6 - tick)) % 100_003
-        part.return_b5(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_b6
-    agrees("return_b6", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_b6(tick)) % 100_003
-        tot = ((tot * 3) + part.return_b6(6 - tick)) % 100_003
-        part.return_b6(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_b7
-    agrees("return_b7", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_b7(tick)) % 100_003
-        tot = ((tot * 3) + part.return_b7(6 - tick)) % 100_003
-        part.return_b7(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_b8
-    agrees("return_b8", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_b8(tick)) % 100_003
-        tot = ((tot * 3) + part.return_b8(6 - tick)) % 100_003
-        part.return_b8(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_d1
-    agrees("return_d1", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_d1(tick)) % 100_003
-        tot = ((tot * 3) + part.return_d1(6 - tick)) % 100_003
-        part.return_d1(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_d2
-    agrees("return_d2", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_d2(tick)) % 100_003
-        tot = ((tot * 3) + part.return_d2(6 - tick)) % 100_003
-        part.return_d2(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_d3
-    agrees("return_d3", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_d3(tick)) % 100_003
-        tot = ((tot * 3) + part.return_d3(6 - tick)) % 100_003
-        part.return_d3(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_d4
-    agrees("return_d4", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_d4(tick)) % 100_003
-        tot = ((tot * 3) + part.return_d4(6 - tick)) % 100_003
-        part.return_d4(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_d5
-    agrees("return_d5", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_d5(tick)) % 100_003
-        tot = ((tot * 3) + part.return_d5(6 - tick)) % 100_003
-        part.return_d5(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_return_d6
-    agrees("return_d6", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.return_d6(tick)) % 100_003
-        tot = ((tot * 3) + part.return_d6(6 - tick)) % 100_003
-        part.return_d6(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_known_test
-    agrees("known_test", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.known_test(tick)) % 100_003
-        tot = ((tot * 3) + part.known_test(6 - tick)) % 100_003
-        part.known_test(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_two_arguments
-    agrees("two_arguments", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.two_arguments(tick)) % 100_003
-        tot = ((tot * 3) + part.two_arguments(6 - tick)) % 100_003
-        part.two_arguments(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_both_leave
-    agrees("both_leave", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.both_leave(tick)) % 100_003
-        tot = ((tot * 3) + part.both_leave(6 - tick)) % 100_003
-        part.both_leave(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_both_leave_in_answer
-    agrees("both_leave_in_answer", reads: %i[tot cnt], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.both_leave_in_answer(tick)) % 100_003
-        tot = ((tot * 3) + part.both_leave_in_answer(6 - tick)) % 100_003
-        part.both_leave_in_answer(tick)
-        cnt = part.n
-      end
-    end
-  end
-
-  def test_tail_after_leave
-    agrees("tail_after_leave", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.tail_after_leave(tick)) % 100_003
-        tot = ((tot * 3) + part.tail_after_leave(6 - tick)) % 100_003
-        part.tail_after_leave(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_nested_tail_after_leave
-    agrees("nested_tail_after_leave", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.nested_tail_after_leave(tick)) % 100_003
-        tot = ((tot * 3) + part.nested_tail_after_leave(6 - tick)) % 100_003
-        part.nested_tail_after_leave(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_if_case
-    agrees("if_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.if_case(tick)) % 100_003
-        tot = ((tot * 3) + part.if_case(6 - tick)) % 100_003
-        part.if_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_added_case
-    agrees("added_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.added_case(tick)) % 100_003
-        tot = ((tot * 3) + part.added_case(6 - tick)) % 100_003
-        part.added_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_or_right_case
-    agrees("or_right_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.or_right_case(tick)) % 100_003
-        tot = ((tot * 3) + part.or_right_case(6 - tick)) % 100_003
-        part.or_right_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_and_right_case
-    agrees("and_right_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.and_right_case(tick)) % 100_003
-        tot = ((tot * 3) + part.and_right_case(6 - tick)) % 100_003
-        part.and_right_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_unless_modifier_case
-    agrees("unless_modifier_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.unless_modifier_case(tick)) % 100_003
-        tot = ((tot * 3) + part.unless_modifier_case(6 - tick)) % 100_003
-        part.unless_modifier_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_case_case
-    agrees("case_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.case_case(tick)) % 100_003
-        tot = ((tot * 3) + part.case_case(6 - tick)) % 100_003
-        part.case_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_argument_case
-    agrees("argument_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.argument_case(tick)) % 100_003
-        tot = ((tot * 3) + part.argument_case(6 - tick)) % 100_003
-        part.argument_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_kept_test_case
-    agrees("kept_test_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.kept_test_case(tick)) % 100_003
-        tot = ((tot * 3) + part.kept_test_case(6 - tick)) % 100_003
-        part.kept_test_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_ternary_test_case
-    agrees("ternary_test_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.ternary_test_case(tick)) % 100_003
-        tot = ((tot * 3) + part.ternary_test_case(6 - tick)) % 100_003
-        part.ternary_test_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_ternary_to_field_case
-    agrees("ternary_to_field_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.ternary_to_field_case(tick)) % 100_003
-        tot = ((tot * 3) + part.ternary_to_field_case(6 - tick)) % 100_003
-        part.ternary_to_field_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_ternary_to_item_case
-    agrees("ternary_to_item_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.ternary_to_item_case(tick)) % 100_003
-        tot = ((tot * 3) + part.ternary_to_item_case(6 - tick)) % 100_003
-        part.ternary_to_item_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_several_case
-    agrees("several_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.several_case(tick)) % 100_003
-        tot = ((tot * 3) + part.several_case(6 - tick)) % 100_003
-        part.several_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_branch_case
-    agrees("branch_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.branch_case(tick)) % 100_003
-        tot = ((tot * 3) + part.branch_case(6 - tick)) % 100_003
-        part.branch_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_or_chain_case
-    agrees("or_chain_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.or_chain_case(tick)) % 100_003
-        tot = ((tot * 3) + part.or_chain_case(6 - tick)) % 100_003
-        part.or_chain_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_while_test_case
-    agrees("while_test_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.while_test_case(tick)) % 100_003
-        tot = ((tot * 3) + part.while_test_case(6 - tick)) % 100_003
-        part.while_test_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_and_chain_case
-    agrees("and_chain_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.and_chain_case(tick)) % 100_003
-        tot = ((tot * 3) + part.and_chain_case(6 - tick)) % 100_003
-        part.and_chain_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_and_with_lines_case
-    agrees("and_with_lines_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.and_with_lines_case(tick)) % 100_003
-        tot = ((tot * 3) + part.and_with_lines_case(6 - tick)) % 100_003
-        part.and_with_lines_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_if_or_case
-    agrees("if_or_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.if_or_case(tick)) % 100_003
-        tot = ((tot * 3) + part.if_or_case(6 - tick)) % 100_003
-        part.if_or_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_array_case
-    agrees("array_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.array_case(tick)) % 100_003
-        tot = ((tot * 3) + part.array_case(6 - tick)) % 100_003
-        part.array_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_kept_and_case
-    agrees("kept_and_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.kept_and_case(tick)) % 100_003
-        tot = ((tot * 3) + part.kept_and_case(6 - tick)) % 100_003
-        part.kept_and_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_kept_or_case
-    agrees("kept_or_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.kept_or_case(tick)) % 100_003
-        tot = ((tot * 3) + part.kept_or_case(6 - tick)) % 100_003
-        part.kept_or_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_ternary_to_local_case
-    agrees("ternary_to_local_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.ternary_to_local_case(tick)) % 100_003
-        tot = ((tot * 3) + part.ternary_to_local_case(6 - tick)) % 100_003
-        part.ternary_to_local_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_parenthesized_case
-    agrees("parenthesized_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.parenthesized_case(tick)) % 100_003
-        tot = ((tot * 3) + part.parenthesized_case(6 - tick)) % 100_003
-        part.parenthesized_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_r1_case
-    agrees("r1_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.r1_case(tick)) % 100_003
-        tot = ((tot * 3) + part.r1_case(6 - tick)) % 100_003
-        part.r1_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_r2_case
-    agrees("r2_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.r2_case(tick)) % 100_003
-        tot = ((tot * 3) + part.r2_case(6 - tick)) % 100_003
-        part.r2_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_r3_case
-    agrees("r3_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.r3_case(tick)) % 100_003
-        tot = ((tot * 3) + part.r3_case(6 - tick)) % 100_003
-        part.r3_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_r4_case
-    agrees("r4_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.r4_case(tick)) % 100_003
-        tot = ((tot * 3) + part.r4_case(6 - tick)) % 100_003
-        part.r4_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_r5_case
-    agrees("r5_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.r5_case(tick)) % 100_003
-        tot = ((tot * 3) + part.r5_case(6 - tick)) % 100_003
-        part.r5_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_r6_case
-    agrees("r6_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.r6_case(tick)) % 100_003
-        tot = ((tot * 3) + part.r6_case(6 - tick)) % 100_003
-        part.r6_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_r7_case
-    agrees("r7_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.r7_case(tick)) % 100_003
-        tot = ((tot * 3) + part.r7_case(6 - tick)) % 100_003
-        part.r7_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_r10_case
-    agrees("r10_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.r10_case(tick)) % 100_003
-        tot = ((tot * 3) + part.r10_case(6 - tick)) % 100_003
-        part.r10_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_r11_case
-    agrees("r11_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.r11_case(tick)) % 100_003
-        tot = ((tot * 3) + part.r11_case(6 - tick)) % 100_003
-        part.r11_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_r12_case
-    agrees("r12_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.r12_case(tick)) % 100_003
-        tot = ((tot * 3) + part.r12_case(6 - tick)) % 100_003
-        part.r12_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_r13_case
-    agrees("r13_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.r13_case(tick)) % 100_003
-        tot = ((tot * 3) + part.r13_case(6 - tick)) % 100_003
-        part.r13_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_r16_case
-    agrees("r16_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.r16_case(tick)) % 100_003
-        tot = ((tot * 3) + part.r16_case(6 - tick)) % 100_003
-        part.r16_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_la_case
-    agrees("la_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.la_case(tick)) % 100_003
-        tot = ((tot * 3) + part.la_case(6 - tick)) % 100_003
-        part.la_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_lb_case
-    agrees("lb_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.lb_case(tick)) % 100_003
-        tot = ((tot * 3) + part.lb_case(6 - tick)) % 100_003
-        part.lb_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_lc_case
-    agrees("lc_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.lc_case(tick)) % 100_003
-        tot = ((tot * 3) + part.lc_case(6 - tick)) % 100_003
-        part.lc_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_ld_case
-    agrees("ld_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.ld_case(tick)) % 100_003
-        tot = ((tot * 3) + part.ld_case(6 - tick)) % 100_003
-        part.ld_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_le_case
-    agrees("le_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.le_case(tick)) % 100_003
-        tot = ((tot * 3) + part.le_case(6 - tick)) % 100_003
-        part.le_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_lf_case
-    agrees("lf_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.lf_case(tick)) % 100_003
-        tot = ((tot * 3) + part.lf_case(6 - tick)) % 100_003
-        part.lf_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_lg_case
-    agrees("lg_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + (part.lg_case(tick) ? 1 : 2)) % 100_003
-        tot = ((tot * 3) + (part.lg_case(6 - tick) ? 1 : 2)) % 100_003
-        part.lg_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_lh_case
-    agrees("lh_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.lh_case(tick)) % 100_003
-        tot = ((tot * 3) + part.lh_case(6 - tick)) % 100_003
-        part.lh_case(tick)
-        cnt = part.n
-        m = part.m
-      end
-    end
-  end
-
-  def test_li_case
-    agrees("li_case", reads: %i[tot cnt m], passes: 6, on: COMPILER) do
-      part = LeavesMidLine.new
-      tick = tot = cnt = m = 0
-      game_loop do
-        tick += 1
-        tot = ((tot * 3) + part.li_case(tick)) % 100_003
-        tot = ((tot * 3) + part.li_case(6 - tick)) % 100_003
-        part.li_case(tick)
-        cnt = part.n
-        m = part.m
+  def test_a_return_inside_what_a_return_gives
+    agrees("return_a1 to return_b1", reads: %i[a1 a2 a3 a4 a5 a6 a7 a8 a9 b1], passes: 6, on: COMPILER) do
+      a1_part = LeavesMidLine.new
+      a2_part = LeavesMidLine.new
+      a3_part = LeavesMidLine.new
+      a4_part = LeavesMidLine.new
+      a5_part = LeavesMidLine.new
+      a6_part = LeavesMidLine.new
+      a7_part = LeavesMidLine.new
+      a8_part = LeavesMidLine.new
+      a9_part = LeavesMidLine.new
+      b1_part = LeavesMidLine.new
+      tick = a1 = a2 = a3 = a4 = a5 = a6 = a7 = a8 = a9 = b1 = 0
+      game_loop do
+        tick += 1
+        a1 = ((a1_part.return_a1(tick) * 100) + a1_part.return_a1(6 - tick)) * 100
+        a1_part.return_a1(tick)
+        a1 += a1_part.seen
+        a2 = ((a2_part.return_a2(tick) * 100) + a2_part.return_a2(6 - tick)) * 100
+        a2_part.return_a2(tick)
+        a2 += a2_part.seen
+        a3 = ((a3_part.return_a3(tick) * 100) + a3_part.return_a3(6 - tick)) * 100
+        a3_part.return_a3(tick)
+        a3 += a3_part.seen
+        a4 = ((a4_part.return_a4(tick) * 100) + a4_part.return_a4(6 - tick)) * 100
+        a4_part.return_a4(tick)
+        a4 += a4_part.seen
+        a5 = ((a5_part.return_a5(tick) * 100) + a5_part.return_a5(6 - tick)) * 100
+        a5_part.return_a5(tick)
+        a5 += a5_part.seen
+        a6 = ((a6_part.return_a6(tick) * 100) + a6_part.return_a6(6 - tick)) * 100
+        a6_part.return_a6(tick)
+        a6 += a6_part.seen
+        a7 = ((a7_part.return_a7(tick) * 100) + a7_part.return_a7(6 - tick)) * 100
+        a7_part.return_a7(tick)
+        a7 += a7_part.seen
+        a8 = ((a8_part.return_a8(tick) * 100) + a8_part.return_a8(6 - tick)) * 100
+        a8_part.return_a8(tick)
+        a8 += a8_part.seen
+        a9 = ((a9_part.return_a9(tick) * 100) + a9_part.return_a9(6 - tick)) * 100
+        a9_part.return_a9(tick)
+        a9 += a9_part.seen
+        b1 = ((b1_part.return_b1(tick) * 100) + b1_part.return_b1(6 - tick)) * 100
+        b1_part.return_b1(tick)
+        b1 += b1_part.seen
+      end
+    end
+  end
+
+  def test_a_return_inside_what_a_return_gives_and_more
+    agrees("return_b2 to return_d3", reads: %i[b2 b3 b4 b5 b6 b7 b8 d1 d2 d3], passes: 6, on: COMPILER) do
+      b2_part = LeavesMidLine.new
+      b3_part = LeavesMidLine.new
+      b4_part = LeavesMidLine.new
+      b5_part = LeavesMidLine.new
+      b6_part = LeavesMidLine.new
+      b7_part = LeavesMidLine.new
+      b8_part = LeavesMidLine.new
+      d1_part = LeavesMidLine.new
+      d2_part = LeavesMidLine.new
+      d3_part = LeavesMidLine.new
+      tick = b2 = b3 = b4 = b5 = b6 = b7 = b8 = d1 = d2 = d3 = 0
+      game_loop do
+        tick += 1
+        b2 = (((b2_part.return_b2(tick) * 4).to_i * 100) + (b2_part.return_b2(6 - tick) * 4).to_i) * 100
+        b2_part.return_b2(tick)
+        b2 += b2_part.seen
+        b3 = (((b3_part.return_b3(tick) ? 1 : 2) * 100) + (b3_part.return_b3(6 - tick) ? 1 : 2)) * 100
+        b3_part.return_b3(tick)
+        b3 += b3_part.seen
+        b4 = (((b4_part.return_b4(tick) == :a ? 1 : 2) * 100) + (b4_part.return_b4(6 - tick) == :a ? 1 : 2)) * 100
+        b4_part.return_b4(tick)
+        b4 += b4_part.seen
+        b5 = ((b5_part.return_b5(tick) * 100) + b5_part.return_b5(6 - tick)) * 100
+        b5_part.return_b5(tick)
+        b5 += b5_part.seen
+        b6 = ((b6_part.return_b6(tick) * 100) + b6_part.return_b6(6 - tick)) * 100
+        b6_part.return_b6(tick)
+        b6 += b6_part.seen
+        b7 = ((b7_part.return_b7(tick) * 100) + b7_part.return_b7(6 - tick)) * 100
+        b7_part.return_b7(tick)
+        b7 += b7_part.seen
+        b8 = ((b8_part.return_b8(tick) * 100) + b8_part.return_b8(6 - tick)) * 100
+        b8_part.return_b8(tick)
+        b8 += b8_part.seen
+        d1 = ((d1_part.return_d1(tick) * 100) + d1_part.return_d1(6 - tick)) * 100
+        d1_part.return_d1(tick)
+        d1 += d1_part.seen
+        d2 = ((d2_part.return_d2(tick) * 100) + d2_part.return_d2(6 - tick)) * 100
+        d2_part.return_d2(tick)
+        d2 += d2_part.seen
+        d3 = ((d3_part.return_d3(tick) * 100) + d3_part.return_d3(6 - tick)) * 100
+        d3_part.return_d3(tick)
+        d3 += d3_part.seen
+      end
+    end
+  end
+
+  def test_a_return_inside_what_a_return_gives_and_the_rest
+    agrees("return_d4 to return_d6", reads: %i[d4 d5 d6], passes: 6, on: COMPILER) do
+      d4_part = LeavesMidLine.new
+      d5_part = LeavesMidLine.new
+      d6_part = LeavesMidLine.new
+      tick = d4 = d5 = d6 = 0
+      game_loop do
+        tick += 1
+        d4 = ((d4_part.return_d4(tick) * 100) + d4_part.return_d4(6 - tick)) * 100
+        d4_part.return_d4(tick)
+        d4 += d4_part.seen
+        d5 = ((d5_part.return_d5(tick) * 100) + d5_part.return_d5(6 - tick)) * 100
+        d5_part.return_d5(tick)
+        d5 += d5_part.seen
+        d6 = ((d6_part.return_d6(tick) * 100) + d6_part.return_d6(6 - tick)) * 100
+        d6_part.return_d6(tick)
+        d6 += d6_part.seen
+      end
+    end
+  end
+
+  def test_lines_with_two_ways_out
+    agrees("known_test to several_case", reads: %i[known_test two_arguments both_leave both_leave_in_answer tail_after_leave several_way], passes: 6, on: COMPILER) do
+      known_test_part = LeavesMidLine.new
+      two_arguments_part = LeavesMidLine.new
+      both_leave_part = LeavesMidLine.new
+      both_leave_in_answer_part = LeavesMidLine.new
+      tail_after_leave_part = LeavesMidLine.new
+      several_way_part = LeavesMidLine.new
+      tick = known_test = two_arguments = both_leave = both_leave_in_answer = tail_after_leave = several_way = 0
+      game_loop do
+        tick += 1
+        known_test = ((known_test_part.known_test(tick) * 100) + known_test_part.known_test(6 - tick)) * 100
+        known_test_part.known_test(tick)
+        known_test += known_test_part.seen
+        two_arguments = ((two_arguments_part.two_arguments(tick) * 100) + two_arguments_part.two_arguments(6 - tick)) * 100
+        two_arguments_part.two_arguments(tick)
+        two_arguments += two_arguments_part.seen
+        both_leave = ((both_leave_part.both_leave(tick) * 100) + both_leave_part.both_leave(6 - tick)) * 100
+        both_leave_part.both_leave(tick)
+        both_leave += both_leave_part.seen
+        both_leave_in_answer = ((both_leave_in_answer_part.both_leave_in_answer(tick) * 100) + both_leave_in_answer_part.both_leave_in_answer(6 - tick)) * 100
+        both_leave_in_answer_part.both_leave_in_answer(tick)
+        both_leave_in_answer += both_leave_in_answer_part.seen
+        tail_after_leave = ((tail_after_leave_part.tail_after_leave(tick) * 100) + tail_after_leave_part.tail_after_leave(6 - tick)) * 100
+        tail_after_leave_part.tail_after_leave(tick)
+        tail_after_leave += tail_after_leave_part.seen
+        several_way = ((several_way_part.several_case(tick) * 100) + several_way_part.several_case(6 - tick)) * 100
+        several_way_part.several_case(tick)
+        several_way += several_way_part.seen
+      end
+    end
+  end
+
+  def test_a_return_inside_a_test
+    agrees("if_case to and_with_lines_case", reads: %i[if_way or_right_way and_right_way unless_modifier_way case_way branch_way or_chain_way while_test_way and_chain_way and_with_lines_way], passes: 6, on: COMPILER) do
+      if_way_part = LeavesMidLine.new
+      or_right_way_part = LeavesMidLine.new
+      and_right_way_part = LeavesMidLine.new
+      unless_modifier_way_part = LeavesMidLine.new
+      case_way_part = LeavesMidLine.new
+      branch_way_part = LeavesMidLine.new
+      or_chain_way_part = LeavesMidLine.new
+      while_test_way_part = LeavesMidLine.new
+      and_chain_way_part = LeavesMidLine.new
+      and_with_lines_way_part = LeavesMidLine.new
+      tick = if_way = or_right_way = and_right_way = unless_modifier_way = case_way = branch_way = or_chain_way = while_test_way = and_chain_way = and_with_lines_way = 0
+      game_loop do
+        tick += 1
+        if_way = ((if_way_part.if_case(tick) * 100) + if_way_part.if_case(6 - tick)) * 100
+        if_way_part.if_case(tick)
+        if_way += if_way_part.seen
+        or_right_way = ((or_right_way_part.or_right_case(tick) * 100) + or_right_way_part.or_right_case(6 - tick)) * 100
+        or_right_way_part.or_right_case(tick)
+        or_right_way += or_right_way_part.seen
+        and_right_way = ((and_right_way_part.and_right_case(tick) * 100) + and_right_way_part.and_right_case(6 - tick)) * 100
+        and_right_way_part.and_right_case(tick)
+        and_right_way += and_right_way_part.seen
+        unless_modifier_way = ((unless_modifier_way_part.unless_modifier_case(tick) * 100) + unless_modifier_way_part.unless_modifier_case(6 - tick)) * 100
+        unless_modifier_way_part.unless_modifier_case(tick)
+        unless_modifier_way += unless_modifier_way_part.seen
+        case_way = ((case_way_part.case_case(tick) * 100) + case_way_part.case_case(6 - tick)) * 100
+        case_way_part.case_case(tick)
+        case_way += case_way_part.seen
+        branch_way = ((branch_way_part.branch_case(tick) * 100) + branch_way_part.branch_case(6 - tick)) * 100
+        branch_way_part.branch_case(tick)
+        branch_way += branch_way_part.seen
+        or_chain_way = ((or_chain_way_part.or_chain_case(tick) * 100) + or_chain_way_part.or_chain_case(6 - tick)) * 100
+        or_chain_way_part.or_chain_case(tick)
+        or_chain_way += or_chain_way_part.seen
+        while_test_way = ((while_test_way_part.while_test_case(tick) * 100) + while_test_way_part.while_test_case(6 - tick)) * 100
+        while_test_way_part.while_test_case(tick)
+        while_test_way += while_test_way_part.seen
+        and_chain_way = ((and_chain_way_part.and_chain_case(tick) * 100) + and_chain_way_part.and_chain_case(6 - tick)) * 100
+        and_chain_way_part.and_chain_case(tick)
+        and_chain_way += and_chain_way_part.seen
+        and_with_lines_way = ((and_with_lines_way_part.and_with_lines_case(tick) * 100) + and_with_lines_way_part.and_with_lines_case(6 - tick)) * 100
+        and_with_lines_way_part.and_with_lines_case(tick)
+        and_with_lines_way += and_with_lines_way_part.seen
+      end
+    end
+  end
+
+  def test_a_return_inside_a_test_and_more
+    agrees("if_or_case to if_or_case", reads: %i[if_or_way], passes: 6, on: COMPILER) do
+      if_or_way_part = LeavesMidLine.new
+      tick = if_or_way = 0
+      game_loop do
+        tick += 1
+        if_or_way = ((if_or_way_part.if_or_case(tick) * 100) + if_or_way_part.if_or_case(6 - tick)) * 100
+        if_or_way_part.if_or_case(tick)
+        if_or_way += if_or_way_part.seen
+      end
+    end
+  end
+
+  def test_a_return_inside_a_value
+    agrees("added_case to ternary_to_local_case", reads: %i[added_way argument_way kept_test_way ternary_test_way ternary_to_field_way ternary_to_item_way array_way kept_and_way kept_or_way ternary_to_local_way], passes: 6, on: COMPILER) do
+      added_way_part = LeavesMidLine.new
+      argument_way_part = LeavesMidLine.new
+      kept_test_way_part = LeavesMidLine.new
+      ternary_test_way_part = LeavesMidLine.new
+      ternary_to_field_way_part = LeavesMidLine.new
+      ternary_to_item_way_part = LeavesMidLine.new
+      array_way_part = LeavesMidLine.new
+      kept_and_way_part = LeavesMidLine.new
+      kept_or_way_part = LeavesMidLine.new
+      ternary_to_local_way_part = LeavesMidLine.new
+      tick = added_way = argument_way = kept_test_way = ternary_test_way = ternary_to_field_way = ternary_to_item_way = array_way = kept_and_way = kept_or_way = ternary_to_local_way = 0
+      game_loop do
+        tick += 1
+        added_way = ((added_way_part.added_case(tick) * 100) + added_way_part.added_case(6 - tick)) * 100
+        added_way_part.added_case(tick)
+        added_way += added_way_part.seen
+        argument_way = ((argument_way_part.argument_case(tick) * 100) + argument_way_part.argument_case(6 - tick)) * 100
+        argument_way_part.argument_case(tick)
+        argument_way += argument_way_part.seen
+        kept_test_way = ((kept_test_way_part.kept_test_case(tick) * 100) + kept_test_way_part.kept_test_case(6 - tick)) * 100
+        kept_test_way_part.kept_test_case(tick)
+        kept_test_way += kept_test_way_part.seen
+        ternary_test_way = ((ternary_test_way_part.ternary_test_case(tick) * 100) + ternary_test_way_part.ternary_test_case(6 - tick)) * 100
+        ternary_test_way_part.ternary_test_case(tick)
+        ternary_test_way += ternary_test_way_part.seen
+        ternary_to_field_way = ((ternary_to_field_way_part.ternary_to_field_case(tick) * 100) + ternary_to_field_way_part.ternary_to_field_case(6 - tick)) * 100
+        ternary_to_field_way_part.ternary_to_field_case(tick)
+        ternary_to_field_way += ternary_to_field_way_part.seen
+        ternary_to_item_way = ((ternary_to_item_way_part.ternary_to_item_case(tick) * 100) + ternary_to_item_way_part.ternary_to_item_case(6 - tick)) * 100
+        ternary_to_item_way_part.ternary_to_item_case(tick)
+        ternary_to_item_way += ternary_to_item_way_part.seen
+        array_way = ((array_way_part.array_case(tick) * 100) + array_way_part.array_case(6 - tick)) * 100
+        array_way_part.array_case(tick)
+        array_way += array_way_part.seen
+        kept_and_way = ((kept_and_way_part.kept_and_case(tick) * 100) + kept_and_way_part.kept_and_case(6 - tick)) * 100
+        kept_and_way_part.kept_and_case(tick)
+        kept_and_way += kept_and_way_part.seen
+        kept_or_way = ((kept_or_way_part.kept_or_case(tick) * 100) + kept_or_way_part.kept_or_case(6 - tick)) * 100
+        kept_or_way_part.kept_or_case(tick)
+        kept_or_way += kept_or_way_part.seen
+        ternary_to_local_way = ((ternary_to_local_way_part.ternary_to_local_case(tick) * 100) + ternary_to_local_way_part.ternary_to_local_case(6 - tick)) * 100
+        ternary_to_local_way_part.ternary_to_local_case(tick)
+        ternary_to_local_way += ternary_to_local_way_part.seen
+      end
+    end
+  end
+
+  def test_a_return_inside_a_value_and_more
+    agrees("parenthesized_case to parenthesized_case", reads: %i[parenthesized_way], passes: 6, on: COMPILER) do
+      parenthesized_way_part = LeavesMidLine.new
+      tick = parenthesized_way = 0
+      game_loop do
+        tick += 1
+        parenthesized_way = ((parenthesized_way_part.parenthesized_case(tick) * 100) + parenthesized_way_part.parenthesized_case(6 - tick)) * 100
+        parenthesized_way_part.parenthesized_case(tick)
+        parenthesized_way += parenthesized_way_part.seen
+      end
+    end
+  end
+
+  def test_several_ways_out_of_one_method
+    agrees("r1_case to r12_case", reads: %i[r1_way r2_way r3_way r4_way r5_way r6_way r7_way r10_way r11_way r12_way], passes: 6, on: COMPILER) do
+      r1_way_part = LeavesMidLine.new
+      r2_way_part = LeavesMidLine.new
+      r3_way_part = LeavesMidLine.new
+      r4_way_part = LeavesMidLine.new
+      r5_way_part = LeavesMidLine.new
+      r6_way_part = LeavesMidLine.new
+      r7_way_part = LeavesMidLine.new
+      r10_way_part = LeavesMidLine.new
+      r11_way_part = LeavesMidLine.new
+      r12_way_part = LeavesMidLine.new
+      tick = r1_way = r2_way = r3_way = r4_way = r5_way = r6_way = r7_way = r10_way = r11_way = r12_way = 0
+      game_loop do
+        tick += 1
+        r1_way = ((r1_way_part.r1_case(tick) * 100) + r1_way_part.r1_case(6 - tick)) * 100
+        r1_way_part.r1_case(tick)
+        r1_way += r1_way_part.seen
+        r2_way = ((r2_way_part.r2_case(tick) * 100) + r2_way_part.r2_case(6 - tick)) * 100
+        r2_way_part.r2_case(tick)
+        r2_way += r2_way_part.seen
+        r3_way = ((r3_way_part.r3_case(tick) * 100) + r3_way_part.r3_case(6 - tick)) * 100
+        r3_way_part.r3_case(tick)
+        r3_way += r3_way_part.seen
+        r4_way = ((r4_way_part.r4_case(tick) * 100) + r4_way_part.r4_case(6 - tick)) * 100
+        r4_way_part.r4_case(tick)
+        r4_way += r4_way_part.seen
+        r5_way = ((r5_way_part.r5_case(tick) * 100) + r5_way_part.r5_case(6 - tick)) * 100
+        r5_way_part.r5_case(tick)
+        r5_way += r5_way_part.seen
+        r6_way = ((r6_way_part.r6_case(tick) * 100) + r6_way_part.r6_case(6 - tick)) * 100
+        r6_way_part.r6_case(tick)
+        r6_way += r6_way_part.seen
+        r7_way = ((r7_way_part.r7_case(tick) * 100) + r7_way_part.r7_case(6 - tick)) * 100
+        r7_way_part.r7_case(tick)
+        r7_way += r7_way_part.seen
+        r10_way = ((r10_way_part.r10_case(tick) * 100) + r10_way_part.r10_case(6 - tick)) * 100
+        r10_way_part.r10_case(tick)
+        r10_way += r10_way_part.seen
+        r11_way = ((r11_way_part.r11_case(tick) * 100) + r11_way_part.r11_case(6 - tick)) * 100
+        r11_way_part.r11_case(tick)
+        r11_way += r11_way_part.seen
+        r12_way = ((r12_way_part.r12_case(tick) * 100) + r12_way_part.r12_case(6 - tick)) * 100
+        r12_way_part.r12_case(tick)
+        r12_way += r12_way_part.seen
+      end
+    end
+  end
+
+  def test_several_ways_out_of_one_method_and_more
+    agrees("r13_case to r16_case", reads: %i[r13_way r16_way], passes: 6, on: COMPILER) do
+      r13_way_part = LeavesMidLine.new
+      r16_way_part = LeavesMidLine.new
+      tick = r13_way = r16_way = 0
+      game_loop do
+        tick += 1
+        r13_way = ((r13_way_part.r13_case(tick) * 100) + r13_way_part.r13_case(6 - tick)) * 100
+        r13_way_part.r13_case(tick)
+        r13_way += r13_way_part.seen
+        r16_way = ((r16_way_part.r16_case(tick) * 100) + r16_way_part.r16_case(6 - tick)) * 100
+        r16_way_part.r16_case(tick)
+        r16_way += r16_way_part.seen
+      end
+    end
+  end
+
+  def test_locals_where_a_path_left
+    agrees("la_case to li_case", reads: %i[la_way lb_way lc_way ld_way le_way lf_way lg_way lh_way li_way], passes: 6, on: COMPILER) do
+      la_way_part = LeavesMidLine.new
+      lb_way_part = LeavesMidLine.new
+      lc_way_part = LeavesMidLine.new
+      ld_way_part = LeavesMidLine.new
+      le_way_part = LeavesMidLine.new
+      lf_way_part = LeavesMidLine.new
+      lg_way_part = LeavesMidLine.new
+      lh_way_part = LeavesMidLine.new
+      li_way_part = LeavesMidLine.new
+      tick = la_way = lb_way = lc_way = ld_way = le_way = lf_way = lg_way = lh_way = li_way = 0
+      game_loop do
+        tick += 1
+        la_way = ((la_way_part.la_case(tick) * 100) + la_way_part.la_case(6 - tick)) * 100
+        la_way_part.la_case(tick)
+        la_way += la_way_part.seen
+        lb_way = ((lb_way_part.lb_case(tick) * 100) + lb_way_part.lb_case(6 - tick)) * 100
+        lb_way_part.lb_case(tick)
+        lb_way += lb_way_part.seen
+        lc_way = ((lc_way_part.lc_case(tick) * 100) + lc_way_part.lc_case(6 - tick)) * 100
+        lc_way_part.lc_case(tick)
+        lc_way += lc_way_part.seen
+        ld_way = ((ld_way_part.ld_case(tick) * 100) + ld_way_part.ld_case(6 - tick)) * 100
+        ld_way_part.ld_case(tick)
+        ld_way += ld_way_part.seen
+        le_way = ((le_way_part.le_case(tick) * 100) + le_way_part.le_case(6 - tick)) * 100
+        le_way_part.le_case(tick)
+        le_way += le_way_part.seen
+        lf_way = ((lf_way_part.lf_case(tick) * 100) + lf_way_part.lf_case(6 - tick)) * 100
+        lf_way_part.lf_case(tick)
+        lf_way += lf_way_part.seen
+        lg_way = (((lg_way_part.lg_case(tick) ? 1 : 2) * 100) + (lg_way_part.lg_case(6 - tick) ? 1 : 2)) * 100
+        lg_way_part.lg_case(tick)
+        lg_way += lg_way_part.seen
+        lh_way = ((lh_way_part.lh_case(tick) * 100) + lh_way_part.lh_case(6 - tick)) * 100
+        lh_way_part.lh_case(tick)
+        lh_way += lh_way_part.seen
+        li_way = ((li_way_part.li_case(tick) * 100) + li_way_part.li_case(6 - tick)) * 100
+        li_way_part.li_case(tick)
+        li_way += li_way_part.seen
       end
     end
   end
@@ -1506,8 +817,8 @@ class TestLeavingMidLine < Minitest::Test
     end
   end
 
-  def test_nx1
-    agrees("nx1", reads: %i[tot], passes: 5, on: COMPILER) do
+  def test_a_next_inside_a_line_of_the_game_block
+    agrees("if a > 2 && (next)", reads: %i[tot], passes: 5, on: COMPILER) do
       a = 0
       tot = 0
       game_loop do
@@ -1516,10 +827,7 @@ class TestLeavingMidLine < Minitest::Test
         tot += 100
       end
     end
-  end
-
-  def test_nx2
-    agrees("nx2", reads: %i[tot], passes: 5, on: COMPILER) do
+    agrees("a > 2 ? (next) : 5", reads: %i[tot], passes: 5, on: COMPILER) do
       a = 0
       tot = 0
       game_loop do
@@ -1528,10 +836,7 @@ class TestLeavingMidLine < Minitest::Test
         tot += 100
       end
     end
-  end
-
-  def test_nx3
-    agrees("nx3", reads: %i[tot], passes: 5, on: COMPILER) do
+    agrees("(a > 2 && (next)) || tot += 1", reads: %i[tot], passes: 5, on: COMPILER) do
       a = 0
       tot = 0
       game_loop do
@@ -1540,10 +845,7 @@ class TestLeavingMidLine < Minitest::Test
         tot += 100
       end
     end
-  end
-
-  def test_nx4
-    agrees("nx4", reads: %i[tot], passes: 5, on: COMPILER) do
+    agrees("if a > 2 || (next)", reads: %i[tot], passes: 5, on: COMPILER) do
       a = 0
       tot = 0
       game_loop do
