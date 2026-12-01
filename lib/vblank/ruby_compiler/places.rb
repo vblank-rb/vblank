@@ -556,6 +556,7 @@ module VBlank
       # The game variable a read of the local +key+ reads, through +binding+ (a binding of the block
       # reading it), or nil where the local is not played, and reads as Ruby has it.
       def read(key, binding, place)
+        @builder.var_copies.note_used(binding.local_variable_get(key.name), key, key.name.to_s)
         return nil unless @known.include?(key) || @variables.key?(key)
 
         variable(key, binding, place)
@@ -564,6 +565,7 @@ module VBlank
       # The game variable a write of the local +key+ goes into.
       def write(key, binding, place)
         @written << key
+        @builder.var_copies.note_assigned(binding.local_variable_get(key.name), key, key.name.to_s, place)
         variable(key, binding, place)
       end
 

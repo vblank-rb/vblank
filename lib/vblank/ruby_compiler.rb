@@ -163,6 +163,7 @@ module VBlank
         builder.choices.refuse_writes_left_out!
         builder.array_pools.refuse_undecided!
         builder.var_copies.refuse_lost_changes!(builder.program)
+        builder.var_copies.refuse_two_names!
         return builder.refuse_changed_tables!
       end
 
