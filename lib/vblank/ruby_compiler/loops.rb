@@ -416,13 +416,17 @@ module VBlank
         return once(node) if node.receiver && once_on_builder?(node, receiver)
         return verb_with_block(node, receiver, block) if block_verb?(receiver, node.name)
 
-        arguments, = arguments(node)
+        arguments, keywords = arguments(node)
         receiver = receiver_or_stop(node, settled(receiver, node), node.name)
         if %i[upto downto].include?(node.name) && Kinds.of(receiver) == :number
           arguments = arguments.map { |given| or_stop(given, "#{place(node)}: comparison of Integer with nil failed (ArgumentError)") }
         end
         refuse_not_built!(node, "`#{node.name}` given a value that may be nil") if arguments.any? { |given| or_nil?(given) }
         arguments.each { |given| @builder.nil_answers.note_number_use(given) if given.is_a?(DSL::Value) } unless %i[upto downto].include?(node.name)
+        if receiver.equal?(Array) && node.name == :new
+          return make_array_with_block(node, block, arguments, keywords)
+        end
+        receiver = room_of_made(receiver) if receiver.is_a?(Walk::PlayedArray) && made_array?(receiver)
         if receiver.is_a?(ArrayRoom)
           refuse_array_call!(node, node.name) unless COUNTED.fetch(Array).include?(node.name) && arguments.empty?
           return walk_array(node, receiver, node.name, block)

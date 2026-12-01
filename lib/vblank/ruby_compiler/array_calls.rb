@@ -38,17 +38,21 @@ module VBlank
       private
 
       # The room of +given+, where it is an Array that per-frame code changes, or nil.
-      def changing_array_room(given, node) = given.instance_of?(Array) ? @places.array_room(given, place(node)) : nil
+      def changing_array_room(given, node)
+        return nil unless given.instance_of?(Array) || given.is_a?(Walk::PlayedArray)
+
+        @builder.made_arrays.room_of(given) || (given.instance_of?(Array) ? @places.array_room(given, place(node)) : nil)
+      end
 
       # Is +value+ an Array the game changes, as its room or as Ruby's own, or an Array or a Hash holding
       # one at any depth? +seen+ are the collections looked at already.
       def holds_array_room?(value, seen = {}.compare_by_identity)
         return true if value.is_a?(ArrayRoom)
-        return false unless @places.arrays_change?
+        return false unless @places.arrays_change? || @builder.made_arrays.all_rooms.any?
         return false unless (value.is_a?(Array) || value.is_a?(Hash)) && !seen.key?(value)
 
         seen[value] = true
-        return true if value.is_a?(Array) && @places.changed_array?(value)
+        return true if value.is_a?(Array) && (@builder.made_arrays.room_of(value) || @places.changed_array?(value))
 
         held = value.is_a?(Hash) ? value.to_a.flatten(1) : value
         held.any? { |item| holds_array_room?(item, seen) }
@@ -123,6 +127,7 @@ module VBlank
         in [:include? | :member?, DSL::Value | DSL::Condition | Kinds::State => value] then known_array_includes(node, array, name, value)
         in [:include? | :member?, value] if [*array, value].all? { |each| plain_value?(each) } then array.include?(value)
         in [:frozen?] then known_frozen(node, array)
+        in [:equal?, other] if made_array?(array) then apply(node, room_of_made(array), name, arguments, keywords)
         in [each_name] if KNOWN.include?(each_name) then Calls.apply(array, name, [], {})
         else NOT_ANSWERED
         end
@@ -592,10 +597,22 @@ module VBlank
       # The room of +receiver+, an Array or its room, which `name` at +node+ changes. Ruby's FrozenError
       # is a stop.
       def changed_array(node, receiver, name)
+        made = receiver.is_a?(MadeArrayRoom) ? receiver : (made_array?(receiver) && room_of_made(receiver))
+        return changed_made_array(made, name) if made
+
         array = receiver.is_a?(ArrayRoom) ? receiver.array : receiver
         room = @places.changed_array_room(array, place(node), sized: SIZING.include?(name))
         @builder.stop_here!("#{place(node)}: can't modify frozen Array: #{array.inspect} (FrozenError)") if array.frozen?
 
+        room
+      end
+
+      # The same of +room+, an Array's that per-frame code makes.
+      def changed_made_array(room, name)
+        if SIZING.include?(name)
+          @places.note_found(Places::ArraySizeKey.new(path: room.known_by))
+          room.note_sized!
+        end
         room
       end
 

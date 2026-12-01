@@ -1,0 +1,229 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # The lines of per-frame code that make an Array, mixed into Walk: `[a, b]`, `Array.new` and `[0] * n`, and what is
+    # asked of one before it is known to need a room (MadeArrays).
+    module ArrayMaking
+      # The settings `Array.new` takes (ArraySettings).
+      ARRAY_SETTINGS = %i[capacity width fast].freeze
+
+      private
+
+      # What the walk holds for an Array made at +node+ holding +items+, the played ones Taken: its room where the build
+      # knows it needs one, and otherwise its items.
+      def make_array(node, items, settings = ArraySettings::NONE)
+        record = array_record(node, items, settings)
+        return array_in_room(record) if @builder.made_arrays.in_room?(record.site)
+
+        array = items.any?(Order::Taken) ? Walk::PlayedArray.new(items: items.freeze) : items.freeze
+        items.each { |item| unused_until_asked(item.value) if item.is_a?(Order::Taken) }
+        @builder.made_arrays.note(array, record)
+        array
+      end
+
+      # `[0] * 3` starts where `[0]` does, so the site names where the line ends too.
+      def array_record(node, items, settings)
+        site = @builder.variable_site([:made_array, node.location.end_offset].freeze, place(node))
+        MadeArray.new(site: site, place: place(node), written: node.slice.lines.first.strip, items: items, depth: repeating_depth, node: node, settings: settings)
+      end
+
+      # The room of +record+, filled here.
+      def array_in_room(record)
+        items = record.items.map { |item| settled(item, record.node) }
+        kinds = items.compact.map { |item| item_kind(item) }
+        refuse_kept_items!(record.node, items, kinds)
+        room = @builder.made_arrays.make_room(record, kinds.uniq)
+        items.each { |item| accept_item(record.node, room, item) }
+        room.fill(items)
+        room
+      end
+
+      def item_kind(item) = or_nil?(item) ? item.kind : Kinds.of(item)
+
+      # Refuses +items+, of +kinds+, where a changing Array cannot hold them together.
+      def refuse_kept_items!(node, items, kinds)
+        other = items.compact.zip(kinds).find { |_, kind| !ArrayRoom::KINDS.key?(kind) }
+        refuse_not_built!(node, "An Array made in per-frame code that holds #{Kinds::Variable.class_words(other.first)}, and that the game changes or keeps,") if other
+        refuse_kept_kinds!(node, kinds)
+        return if kinds.uniq.size < 2
+
+        refuse_not_built!(node, "An Array made in per-frame code that holds whole numbers and fractions, and that the game changes or keeps,")
+      end
+
+      def refuse_kept_kinds!(node, kinds)
+        other = kinds.find { |kind| !ArrayRoom::KINDS.key?(kind) } or return
+        refuse_not_built!(node, "An Array made in per-frame code that holds #{Kinds::Variable::KIND_WORDS.fetch(other, 'values')}, and that the game changes or keeps,")
+      end
+
+      # Is +value+ an Array per-frame code made, as the walk holds one with no room?
+      def made_array?(value) = !@builder.made_arrays.record_of(value).nil?
+
+      # The room of +array+ (#made_array?), which a line was found to need.
+      def room_of_made(array)
+        made = @builder.made_arrays
+        made.room_of(array) || made.note_room(array, array_in_room(made.record_of(array)))
+      end
+
+      # +name+ asked of +array+, a PlayedArray, or NOT_ANSWERED where its items do not say.
+      def played_items_call(node, array, name, arguments)
+        items = array.items
+        case [name, *arguments]
+        in [:size | :length] then items.size
+        in [:empty?] then items.empty?
+        in [:[] | :at, Integer => at] then settled(items[at], node)
+        in [:first] then settled(items.first, node)
+        in [:last] then settled(items.last, node)
+        in [:sum] if items.all? { |item| %i[number fraction].include?(Kinds.of(item.is_a?(Order::Taken) ? item.value : item)) }
+          items.reduce(0) { |total, item| apply(node, total, :+, [settled(item, node)], {}) }
+        else ArrayCalls::NOT_ANSWERED
+        end
+      end
+
+      # Is the call of +name+ on +receiver+ one that makes an Array here?
+      def array_made_by?(receiver, name, arguments)
+        return true if receiver.equal?(Array) && name == :new
+
+        name == :* && arguments.one? && receiver.instance_of?(Array) && (Kinds.of(arguments.first) == :number)
+      end
+
+      # `Array.new(count, item)` or `[0] * count` at +node+.
+      def make_array_by_call(node, receiver, name, arguments, keywords)
+        return times_array(node, receiver, arguments.first) if name == :*
+
+        settings = written_settings(node, keywords)
+        case arguments
+        in [] then make_array(node, [], settings)
+        in [Integer => count] then make_array_of(node, count, nil, settings)
+        in [Integer => count, item] then make_array_of(node, count, item, settings)
+        in [DSL::Value => count, *item] if item.size < 2 && Kinds.of(count) == :number then make_array_as_played(node, count, settings) { item.first }
+        else refuse_not_built!(node, "`#{node.slice.lines.first.strip}`")
+        end
+      end
+
+      def written_settings(node, keywords)
+        refuse_not_built!(node, "`Array.new` given #{(keywords.keys - ARRAY_SETTINGS).first.inspect}") unless (keywords.keys - ARRAY_SETTINGS).empty?
+        ArraySettings.checked(keywords, [])
+      rescue ArgumentError => e
+        raise Refused, "#{place(node)}: #{e.message}"
+      end
+
+      def make_array_of(node, count, item, settings)
+        return @builder.stop_here!("#{place(node)}: negative array size (ArgumentError)") if count.negative?
+
+        refuse_array_item!(node, item)
+        make_array(node, Array.new(count, taken(item)), settings)
+      end
+
+      # An item given once for every place: one object to Ruby, which a number or nil cannot tell.
+      def refuse_array_item!(node, item)
+        return if item.nil? || (Kinds.of(item) && !choice_of(item)) || (or_nil?(item) && Kinds::Variable::KIND_WORDS.key?(item.kind) && !choice_of(item))
+
+        refuse_not_built!(node, "`Array.new` of #{Kinds::Variable.class_words(item)}")
+      end
+
+      def times_array(node, array, count)
+        refuse_changed_times!(node, array)
+        return make_array(node, array * count) if count.is_a?(Integer) && count >= 0
+        return @builder.stop_here!("#{place(node)}: argument must be non-negative (ArgumentError)") if count.is_a?(Integer)
+
+        refuse_not_built!(node, "`*` of an Array of #{array.size} items by a number the game works out") unless array.size == 1
+        make_array_as_played(node, count, ArraySettings::NONE, "argument must be non-negative") { array.first }
+      end
+
+      def refuse_changed_times!(node, array)
+        refuse_not_built!(node, "`*` on an Array that the game changes, written this way,") if holds_array_room?(array)
+        refuse_not_built!(node, "`*` on an Array of things") unless array.all? { |item| item.nil? || Kinds.of(item) }
+      end
+
+      # An Array of as many items as +count+, which the game works out, each what the block gives, handed the number of
+      # it.
+      def make_array_as_played(node, count, settings, negative = "negative array size")
+        record = array_record(node, nil, settings)
+        count = stepped_place(count)
+        stop_where(count < 0) { "#{place(node)}: #{negative} (ArgumentError)" } unless @builder.place_below(count) # rubocop:disable Style/NumericPredicate -- the game's test
+        item = yield
+        refuse_array_item!(node, item)
+        room = room_as_played(record, [item_kind(item)].compact)
+        accept_item(node, room, item)
+        item = room.apart_from_items(item)
+        item = stepped_place(item) if item.is_a?(DSL::Value)
+        room.empty
+        @builder.repeat(count) { room.push(item) }
+        room
+      end
+
+      # The room of +record+, whose size only the game knows.
+      def room_as_played(record, kinds)
+        refuse_kept_kinds!(record.node, kinds)
+        made = @builder.made_arrays
+        room = made.make_room(record, kinds)
+        made.note_room([], room) unless made.in_room?(record.site)
+        room
+      end
+
+      # `Array.new(count) { |at| ... }` at +node+.
+      def make_array_with_block(node, block, arguments, keywords)
+        settings = written_settings(node, keywords)
+        refuse_not_built!(node, "`#{node.slice.lines.first.strip}`") unless arguments.one? && Kinds.of(arguments.first) == :number
+        count = arguments.first
+        jump = block.body && leaving_jump(block.body)
+        refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `Array.new`") if jump
+        return @builder.stop_here!("#{place(node)}: negative array size (ArgumentError)") if count.is_a?(Integer) && count.negative?
+        return make_array_in_loop(node, block, count, settings) if played?(count) || count > Loops::MOST_ROUNDS_WRITTEN_OUT
+
+        items = Array.new(count) do |at|
+          item = in_scope(block_locals(block, [at])) { block.body && value(block.body) }
+          refuse_array_item!(node, item)
+          taken(item)
+        end
+        make_array(node, items, settings)
+      end
+
+      # ...by a loop the game runs.
+      def make_array_in_loop(node, block, count, settings)
+        record = array_record(node, nil, settings)
+        count = stepped_place(count)
+        stop_where(count < 0) { "#{place(node)}: negative array size (ArgumentError)" } unless !played?(count) || @builder.place_below(count) # rubocop:disable Style/NumericPredicate -- the game's test
+        room = room_as_played(record, [])
+        room.empty
+        rounds = Loops::Rounds.new(count: count, values: ->(at) { [at] })
+        mark = @builder.statement_mark
+        fill_by_rounds(node, block, rounds, room)
+        if @builder.recorded_after(mark).any? { |statement| statement.walk.any? { |part| room.reads_items?(part) } }
+          refuse_not_built!(node, "`Array.new` with a block that reads the Array the line made before,")
+        end
+        room
+      end
+
+      def fill_by_rounds(node, block, rounds, room)
+        promote_written!(node, block)
+        @builder.repeat(rounds.count) do |at|
+          below_rounds(rounds, at) do
+            in_played_loop(Loops::Answer.new(refusal: Loops::NO_LOOP_VALUE), runs_once: known_rounds?(rounds)) do
+              item = in_scope(block_locals(block, round_values(block, rounds, at))) { block.body && value(block.body) }
+              refuse_array_item!(node, item)
+              accept_item(node, room, item)
+              room.push(item)
+            end
+          end
+        end
+      end
+
+      # --- where one is kept ---
+
+      # +given+ is put in the local +name+ of +scope+ by the line at +node+. An Array that a loop the game runs makes, kept in a
+      # name that outlives the round, is an Array of its own on each round, and the room would have to hold two. It
+      # holds one where that name is all that keeps it and the line that makes it puts it there.
+      def note_array_kept(node, name, scope, given)
+        return unless given.is_a?(MadeArrayRoom) && scope_depth(scope) < given.record.depth
+        return if node.respond_to?(:value) && node.is_a?(Prism::LocalVariableWriteNode) && written_in(node.value).equal?(given.record.node) && given.kept_by?(scope, name)
+
+        refuse_not_built!(node, "An Array made in a loop the game runs, kept by `#{name}` outside the loop,")
+      end
+
+      # How many loops the game runs were open where +scope+ began.
+      def scope_depth(scope) = @scope_depths.fetch(@scopes.index { |each_scope| each_scope.equal?(scope) })
+    end
+  end
+end

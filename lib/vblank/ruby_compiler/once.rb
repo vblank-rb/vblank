@@ -488,6 +488,9 @@ module VBlank
         if given.is_a?(Walk::PlayedArray) || given.is_a?(Walk::PlayedRange)
           refuse_not_built!(node, "A `once` made as the game plays whose answer is an #{Kinds::Variable.class_written(given)}")
         end
+        if given.is_a?(MadeArrayRoom)
+          refuse_not_built!(node, "A `once` made as the game plays whose answer is an Array that the game changes")
+        end
         # A slot of a room is made again on every pass that meets its site, so the once keeps a
         # copy of its own: the one object it gives.
         given = placed_once_answer(node, given, record.known) if made?(given) && (given.value? || given.roomed?)
