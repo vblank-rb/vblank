@@ -507,9 +507,8 @@ module VBlank
           # A noise hit as DSPWrites.noise plays it: the generator at the clock nearest the note's (a
           # GENERATOR_ROW pitch), or the metallic recording read at that clock; the volume registers
           # scaled for the generator's swing; the fade the hit names (DSPWrites.hit_envelope), or its
-          # part's decay where it names none. The volume registers and the decay's rate are worked out
-          # from the hit's volume, its own or its part's; a fade the hit names from its part's, as
-          # DSPWrites.hit_envelope is handed the voice's own entry's volume, which is the part's.
+          # part's decay where it names none; each worked out from the hit's volume, its own or its
+          # part's, as the Advance's noise voice counts a fade from the volume it starts at.
           def self.noise_sound(part, event)
             frequency = event[1]
             metallic = IR::Tunes.said_metallic(part, event)
@@ -518,7 +517,7 @@ module VBlank
             level = (level * DSPWrites::HISS_SCALE).round unless metallic
             fade = IR::Tunes.said_fade(part, event)
             envelope = if fade&.swells_by_itself? then DSPWrites::GAIN_RISES | DSPWrites.swell_rate(fade)
-                       elsif fade then DSPWrites::SUSTAIN_AT_TOP | DSPWrites.hit_fade_rate(part.volume, fade)
+                       elsif fade then DSPWrites::SUSTAIN_AT_TOP | DSPWrites.hit_fade_rate(volume, fade)
                        else DSPWrites::SUSTAIN_AT_TOP | DSPWrites.fade_rate(volume, part.decay)
                        end
             return EventSound.new(pitch: nil, source: nil, level: level, envelope: envelope) unless frequency.positive?

@@ -62,6 +62,10 @@ module VBlank
           private
 
           def song_writes = DSPWrites
+
+          # This player's writes: a drum hit naming a fade fades from its part's volume, as it always has
+          # here (DSPWrites#each_entry_writes), so a game it plays builds the bytes it always did.
+          def entry_writes(entries, voicing, song, **) = song_writes.each_entry_writes(entries, voicing, song: song, hit_fades_from_part: true)
           def sound_command(write) = Runtime::Sound.command_for(write)
 
           # A square or wave note's nine writes (DSPWrites#song_note, #wave) as two commands, in a game whose
