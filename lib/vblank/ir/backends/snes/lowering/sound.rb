@@ -110,26 +110,37 @@ module VBlank
               end
             end
 
-            # A recorded part of #recorded_parts_played?'s: its own instrument (+recordings+ the game's,
-            # by name) on every note, flat out or shaped by an envelope, its own or the chip's own bytes
-            # (CompactSongs::RecordedEnvelope), each note at the part's volume, loud enough to hear, or
-            # gliding from the note before, at its own volume where it names one; and panned wherever the
-            # part or the note says (CompactSongs.lane_pan).
+            # A recorded part of #recorded_parts_played?'s: an instrument of the game's (+recordings+, by name)
+            # on every note, its part's or one the note names, flat out or shaped by an envelope, its own or the
+            # chip's own bytes (CompactSongs::RecordedEnvelope); each note at its part's volume or its own,
+            # fractions and nought among them (CompactSongs.silent?), or gliding from the note before; and panned
+            # wherever the part or the note says (CompactSongs.lane_pan). A part that glides plays one recording
+            # on every note a glide can carry on (#glides_carry_one_recording?).
             def self.plain_recorded_part?(part, recordings)
               return false unless [part.from_file, part.slide, part.fade, part.duties, part.vibrato].all?(&:nil?)
-
               return false unless recordings[part.instrument]
-              return false unless IR::Tunes.mix_loudness(part.volume).positive?
+              return false unless part.events.all? { |event| event[2].nil? || recordings[event[2]] }
+              return false unless glides_carry_one_recording?(part)
 
               part.events.all? do |event|
-                said = event.drop(2)
-                said[2] = nil # the note's own envelope, and its bytes
-                said[VBlank::Audio::Music::Part::CHIP_ENVELOPE_SLOT - 2] = nil
-                said[VBlank::Audio::Music::Part::GLIDE_SLOT - 2] = nil
-                said[VBlank::Audio::Music::Part::PAN_SLOT - 2] = nil
-                said[1] = nil if IR::Tunes.glides?(event) && IR::Tunes.mix_loudness(event[3] || 1).positive? # a glide's own volume
+                said = event.drop(4) # past the note's own instrument and volume
+                said[0] = nil # the note's own envelope, and its bytes
+                said[VBlank::Audio::Music::Part::CHIP_ENVELOPE_SLOT - 4] = nil
+                said[VBlank::Audio::Music::Part::GLIDE_SLOT - 4] = nil
+                said[VBlank::Audio::Music::Part::PAN_SLOT - 4] = nil
                 said.all? { |given| given.nil? || given == false }
               end
+            end
+
+            # Whether every note of recorded +part+ a glide can carry on plays one recording, so a glide's pitch
+            # (IR::Mixing.step, of the recording the voice sounds; Reference::Mixer#glide_music_note) is worked out
+            # when the game is built. A part that glides carries on a note of the time round before, or of its
+            # effect's last run, as well as the note before it, so every note it strikes is held to one
+            # recording; a part with no glide is not.
+            def self.glides_carry_one_recording?(part)
+              return true unless part.events.any? { |event| IR::Tunes.glides?(event) }
+
+              part.events.reject { |event| event[1].zero? || IR::Tunes.glides?(event) }.map { |event| event[2] || part.instrument }.uniq.size <= 1
             end
 
             # The song settings the sound unit's program plays as the interpreter does (#sound_program?).
@@ -338,7 +349,8 @@ module VBlank
             # play it: the recording the note names, or its part's, read at its pitch from its start,
             # back to where it holds from at its end; the voice's volume registers at its written
             # volume as a mixer voice's loudness; and the frames it sounds before its recording runs
-            # out (Runtime::Recordings.frames_left). A rest keeps the part's level.
+            # out (Runtime::Recordings.frames_left). A rest keeps the part's level. A note at a loudness
+            # of nought (CompactSongs.silent?) keeps its row, which the log names, and sets no level.
             def program_recorded_sound(part, event, fade_out)
               frequency = event[1]
               loudness = IR::Tunes.mix_loudness(event[3] || part.volume)
@@ -353,10 +365,12 @@ module VBlank
               step = IR::Mixing.step(info, frequency, clock.rate)
               refuse_unreadable_play!(name, step, back)
               envelope = CompactSongs::RecordedEnvelope.of(part, event, info, declared, fade_out)
-              glide = CompactSongs.glide_of(event)
+              glide = CompactSongs.lane_prefix(part, event)
+              silent = glide == CompactSongs::SILENT # heard as a rest: no volume or side to set
               CompactSongs::EventSound.new(pitch: [step / RECORDING_STEP_TO_PITCH, 1].max, source: source_of_recording(declared, back),
-                                           level: (level unless glide && event[3].nil?), frequency: frequency,
-                                           recording: @samples.keys.index(name) + 1, glide: glide, pan: CompactSongs.lane_pan(part, event), envelope_kept: envelope,
+                                           level: (level unless silent || (glide && event[3].nil?)), frequency: frequency,
+                                           recording: @samples.keys.index(name) + 1, glide: glide,
+                                           pan: (CompactSongs.lane_pan(part, event) unless silent), envelope_kept: envelope,
                                            frames: envelope&.walk ? CompactSongs::WALKED : Sound.recorded_frames(info, step, clock))
             end
 
