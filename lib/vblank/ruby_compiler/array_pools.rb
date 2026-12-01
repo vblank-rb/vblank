@@ -191,17 +191,12 @@ module VBlank
 
     # The room of the Arrays that some places may hold any of: rows of one list, all of one length, a row for each Array.
     #
-    # An Array that setup made has a row of
-    # its own for the whole game, and so has one that per-frame code makes where nothing can keep it past the round or the
-    # pass that makes it: the row is filled again where the line runs.
-    #
-    # ### A row for each Array as it is made
+    # An Array that setup made has a row of its own for the whole game, and so has one that per-frame code makes where nothing
+    # can keep it past the round or the pass that makes it: the row is filled again where the line runs.
     #
     # An Array that outlives what made it, kept in a place that lasts past the pass or by a name outside the loop, takes
-    # a row that no Array holds. Which rows those are is counted as ObjectRoom counts its slots: the places that last past
-    # the pass are its holders, a local of the pass is not, and a row made or let go of in this pass waits for the next.
-    # So there are never more in use than the places that hold one as the pass starts, and those made in the pass: the build
-    # counts both, where it knows how often each line runs (ArrayGrowth).
+    # a row that no Array the game can reach is in (RowLiveness). There are as many rows as that can ever need, so no line
+    # finds none.
     class ArrayPool
       # The kind of a row's items, and whose rows they are.
       attr_reader :members, :kind
@@ -209,9 +204,14 @@ module VBlank
       # What ArrayRoom calls the Array in what it notes of it (NilAnswers).
       attr_reader :token
 
-      # Each line that adds an item, and each Array made, as [the statement that makes it, its record, whether it takes
-      # a row as it is made].
+      # Each line that adds an item, and each statement that makes an Array.
       attr_reader :pushes, :makings
+
+      # A search for a free row: the variable +found+ it sets, and the +statement+ it is.
+      Search = Data.define(:found, :statement)
+
+      # Each search for a free row, and each variable that holds where a row starts, with whether it lasts past the pass.
+      attr_reader :searches, :roots
 
       attr_reader :list
 
@@ -226,6 +226,9 @@ module VBlank
         @token = []
         @pushes = []
         @makings = []
+        @searches = []
+        @roots = {}
+        @rows_needed = 0
         @setup_rows = {}.compare_by_identity
         @rows_met = 0
         @starts = []
@@ -291,17 +294,14 @@ module VBlank
 
       # --- where things are in a row ---
 
-      # A row starts with its items, so that one is read where the row starts and its own place say. After them are
-      # how many there are, how many places that last past the pass hold the Array, and the pass it was last taken or let go
-      # of in. What says which items are nil is last.
+      # A row starts with its items, so that one is read where the row starts and its own place say. After them is how many
+      # there are, and what says which items are nil.
       def size_place(base) = base + @capacity
-      def holders_place(base) = base + (@capacity + 1)
-      def pass_place(base) = base + (@capacity + 2)
       def absent_place(base, at) = row_place(base, @capacity + AFTER_ITEMS, at)
       def item_place(base, at) = row_place(base, 0, at)
 
       # The numbers after a row's items, before what says which are nil.
-      AFTER_ITEMS = 3
+      AFTER_ITEMS = 1
 
       attr_reader :capacity
 
@@ -340,29 +340,24 @@ module VBlank
       end
 
       # The Array of +record+ (MadeArray), made here holding +items+, or nothing yet where they are nil.
-      def made_row(record, items, place)
+      def made_row(record, items)
         member = ArrayPools::Made.new(site: record.site)
-        takes = takes_row?(member)
-        base = takes ? take_row!(record, place) : next_static_row
+        base = takes_row?(member) ? take_row! : next_static_row
         note_start(member, record.items&.size, record.settings.capacity)
         array = PooledArray.new(self, base, member: member, record: record)
         array.fill(items)
-        @makings << [@builder.statement_mark.last, record, takes]
+        @makings << @builder.statement_mark.last
         array
       end
 
       # Does each Array of +member+ take a row as it is made?
       def takes_row?(member) = @pools.outlives?(member) || @places.any? { |key| key.counted && @pools.held_at(key.site).include?(member) }
 
-      # One more place that lasts past the pass holds the row that starts at +base+, and one fewer.
-      def hold!(base) = @list[holders_place(base)] = @list[holders_place(base)] + 1
+      # The variable named +name+ holds where a row of the pool starts; it +lasts+ past the pass, or does not.
+      def note_root(name, lasts: false) = @roots[name] = lasts || @roots.fetch(name, false)
 
-      def let_go!(base)
-        return unless taking?
-
-        @list[holders_place(base)] = @list[holders_place(base)] - 1
-        @list[pass_place(base)] = @builder.room_pass_number(place)
-      end
+      # How many rows the Arrays that take one need (RowLiveness).
+      def note_rows_taken(rows) = @rows_needed = rows
 
       # Is a row of this pool taken as an Array is made?
       def taking? = @members.grep(ArrayPools::Made).any? { |member| takes_row?(member) }
@@ -383,18 +378,12 @@ module VBlank
         given = @starts.filter_map(&:last).max
         @guessed = added.nil? && given.nil?
         capacity = [given || (added ? most + added : [ArrayRoom::DEFAULT_ROOM, most].max), most, 1].max
-        size = Places::ArrayPoolSize.new(members: @members, capacity: capacity, static_rows: @rows_met, taken_rows: rows_taken_needed(growth),
+        size = Places::ArrayPoolSize.new(members: @members, capacity: capacity, static_rows: @rows_met, taken_rows: @rows_needed,
                                          generation: @size_used&.generation || 0)
         @known.note_found(size.with(generation: size.generation + 1)) unless size == @size_used
       end
 
       def guessed? = @guessed && @pushes.any?
-
-      # The rows it takes as Arrays are made, where the build could not count them, as the build warns of a room of objects
-      # (IR::Guardrails::Checks::ObjectRoomGuessed), or nil.
-      GuessedRows = Data.define(:kind, :capacity, :memory_bytes)
-
-      def guessed_rows = @rows_guessed ? GuessedRows.new(kind: Array, capacity: @taken_rows, memory_bytes: @taken_rows * stride * ITEM_BYTES) : nil
 
       private
 
@@ -464,44 +453,15 @@ module VBlank
         end
       end
 
-      # A row that no Array holds, taken for one made at +place+: where it starts, a variable the game sets here.
-      def take_row!(record, place)
-        pass = @builder.room_pass_number(place)
+      # A row that no Array the game can reach is in, taken for one made here: where it starts, a variable the game sets
+      # here. Which variables hold those is known once every line is recorded (RowLiveness#complete_searches).
+      def take_row!
         found = @builder.hidden_variable(:copy)
-        found.store!(-1)
-        first = @static_rows * stride
-        @builder.repeat(@taken_rows, stop_when: found >= 0) do |at|
-          base = (at * stride) + first
-          ((@list[holders_place(base)] == 0) & (@list[pass_place(base)] != pass)).open_branch # rubocop:disable Style/NumericPredicate -- the game's test
-          found.store!(base)
-          @builder.close_branch
-        end
-        (found < 0).open_branch
-        @builder.record_stop(full_message(record, place), checked: true)
-        @builder.close_branch
-        @list[pass_place(found)] = pass
+        note_root(found.name)
+        found.store!(@static_rows * stride)
+        @builder.repeat(1, stop_when: found >= 0) { found.increase!(stride) }
+        @searches << Search.new(found: found.name, statement: @builder.statement_mark.last)
         found
-      end
-
-      def full_message(record, place)
-        "#{place}: The room for the Arrays that `#{record.written}` makes is full. It holds #{@taken_rows} of them, and this line makes one more. " \
-          "An Array keeps its place in the room while a variable or a field holds it. An Array made or let go of in a pass also keeps its " \
-          "place until the pass ends, because a local of the pass can still use it. To fix this, give Arrays a bigger room: " \
-          "`rooms: { Array => #{@taken_rows * 2} }` on `VBlank.game`. Or keep fewer of them at once."
-      end
-
-      # How many rows are taken as Arrays are made: those held as a pass starts, and those made in it.
-      def rows_taken_needed(growth)
-        takers = @makings.select(&:last)
-        return 0 if takers.empty?
-
-        set = @builder.room_size_set("Array")
-        @rows_guessed = false
-        return set if set
-
-        made = growth.most_made_per_pass(takers.map(&:first))
-        @rows_guessed = made.nil?
-        @places.count(&:counted) + (made || ObjectRoom::DEFAULT_SLOTS)
       end
     end
 
@@ -681,7 +641,7 @@ module VBlank
 
     module Kinds
       # A place that holds one of several Arrays, or nil where it may: where the row of the Array starts (ArrayPool). A place
-      # that lasts past the pass (+counted+) is one of the row's holders.
+      # that lasts past the pass (+counted+) keeps its row from one to the next.
       class ArrayReference < Variable
         # A local of the pass, or a test's answer, holding +value+, a pool's Array, or nil where it may be.
         def self.made(builder, name, value, place, site)
@@ -710,7 +670,7 @@ module VBlank
           name = builder.compiled_places.name_beside_setup(name) unless counted
           super(builder, builder.var(builder.reserve_free_variable_name(name), start), :array, site: site, or_nil: or_nil || builder.or_nil?(site))
           @pool = pool
-          @counted = counted
+          pool&.note_root(@handle.name, lasts: counted)
           @kind_given = nil
           builder.array_pools.note_undecided(site) unless pool
         end
@@ -776,19 +736,7 @@ module VBlank
         # The number of the row +value+ has goes into the place. The new one is held first, since they may be one.
         def store_row(value)
           base = value.nil? ? OrNil::NIL_SLOT : (value.is_a?(OrNil) ? value.handle : value.start)
-          return @handle.store!(base) unless @counted && @pool.taking?
-
-          where_row(base, value.is_a?(OrNil)) { @pool.hold!(base) } unless value.nil?
-          where_row(@handle, or_nil?) { @pool.let_go!(@handle) }
           @handle.store!(base)
-        end
-
-        def where_row(base, may_be_nil)
-          return yield unless may_be_nil
-
-          (base >= 0).open_branch
-          yield
-          @builder.close_branch
         end
       end
     end

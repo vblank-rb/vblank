@@ -22,6 +22,15 @@ class ArrayHolder
     old
   end
 
+  def pair(value) = [value, @items.size]
+
+  def both(one, other, third)
+    last = @items
+    @items = [one.sum, other.sum]
+    @items = [third[0]] if third[0] == 1
+    one.sum + (other.sum * 3) + (third.sum * 5) + (last.sum * 7)
+  end
+
   def unless_even(value)
     return nil if value.even?
 
@@ -371,7 +380,7 @@ class TestKeptArrays < Minitest::Test
     end
   end
 
-  # The rows are counted: the places that keep one, and each time a line makes one in a pass, through routines too.
+  # A routine runs inside the lines that call it, whose locals still hold theirs.
   def test_one_made_by_a_routine_called_from_many_lines
     agrees("func(:renew) { xs = [a] }", reads: %i[a b], passes: 150, on: COMPILER) do
       xs = [1]
@@ -394,40 +403,71 @@ class TestKeptArrays < Minitest::Test
     end
   end
 
-  COUNTED = proc do
-    xs = [1]
-    a = 0
-    game_loop do
-      a += 1
-      3.times { |i| xs = [i, a] }
-      a += xs[0]
+  # A row is free as soon as no line can reach its Array: a place given another on every round needs one more than it holds.
+  def test_a_place_given_another_on_every_round_takes_two_rows
+    game = proc do
+      xs = [1]
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        (a % 50).times { |i| xs = [i, a] }
+        b = (b + xs[0]) % 1000
+      end
+    end
+    program = built_program(:compiled, &game)
+    # One of setup's, and two, each of two items and the size.
+    assert_equal [(1 + 2) * (2 + 1)], program.walk.select { |node| node.kind == :list_new }.map(&:capacity)
+    assert_empty warnings_of(&game)
+    agrees("(a % 50).times { xs = [i, a] }", reads: %i[a b], passes: 200, on: COMPILER, &game)
+  end
+
+  # As many Arrays as a loop goes round, of which one or two can be reached at a time.
+  def test_a_local_made_again_on_every_round_fills_no_room
+    agrees("arr = [c, a] in a loop in a loop", reads: %i[a b c], passes: 200, on: COMPILER) do
+      a = 0
+      b = 0
+      c = 0
+      game_loop do
+        a += 1
+        arr = [a, 1]
+        4.times do |i|
+          (a % 6).times do |j|
+            arr = [c, j]
+            arr = (j.odd? ? [c] : arr)
+            c = (c + arr.sum) % 97
+            z = a.even? ? [0] * (b & 3) : [c, i]
+            z << j
+            b = ((b * 3) + z.sum + arr.size) % 10_007
+          end
+        end
+        b = (b + arr.sum) % 10_007
+      end
     end
   end
 
-  UNCOUNTED = proc do
-    xs = [1]
-    a = 0
-    game_loop do
-      a += 1
-      a.times { |i| xs = [i, a] }
-      a += xs[0]
+  # Each is reached through a local, an argument or an Array being walked while the lines after make more.
+  def test_one_reached_only_by_what_a_line_took_is_not_made_over
+    agrees("holder.both([a], holder.pair(a))", reads: %i[a b], passes: 200, on: COMPILER) do
+      holder = ArrayHolder.new([1])
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        4.times do |i|
+          b = ((b * 3) + holder.both([a % 5, i], holder.pair(i), holder.pair(a % 3))) % 10_007
+          holder.items = [i, a % 4]
+          holder.items.each do |x|
+            holder.items = [x + 1, i]
+            b = ((b * 3) + x + holder.pair(b % 7).sum) % 10_007
+          end
+          kept = holder.items
+          holder.items = [9]
+          holder.items = holder.pair(1)
+          b = ((b * 3) + kept.sum + (kept.equal?(holder.items) ? 1 : 0)) % 10_007
+        end
+      end
     end
-  end
-
-  def test_the_rows_the_build_counts_are_as_many_as_the_game_uses
-    program = built_program(:compiled, &COUNTED)
-    # A row for setup's, one for the place, and one for each round, each two items and three numbers.
-    assert_equal [(1 + 1 + 3) * (2 + 3)], program.walk.select { |node| node.kind == :list_new }.map(&:capacity)
-    assert_empty warnings_of(&COUNTED)
-  end
-
-  def test_rows_the_build_cannot_count_are_warned_of
-    assert_match(/The Array objects that the game makes as it plays .* `rooms: \{ Array => \d+ \}`/, warnings_of(&UNCOUNTED).join)
-    assert_empty warnings_of(rooms: { Array => 30 }, &UNCOUNTED)
-  end
-
-  def test_a_room_with_no_row_left_stops_the_game
-    stops("a.times { xs = [i] }", /:\d+: The room for the Arrays that `\[i, a\]` makes is full\. It holds 2 of them/, passes: 20, rooms: { Array => 2 }, on: COMPILER, &UNCOUNTED)
   end
 
   # Every place and every line is found in the first build, which is none of the game's. The second knows them and learns what the pool needs.

@@ -31,6 +31,9 @@ module VBlank
         attr_reader :value, :mark, :loops
         attr_accessor :copy
 
+        # The pool of Arrays that the value is where a row of starts, or nil (ArrayPool).
+        attr_accessor :pool
+
         def initialize(value, mark, loops)
           @value = value
           @mark = mark
@@ -80,6 +83,7 @@ module VBlank
         return array if array.base.is_a?(Integer)
 
         base = array.base.is_a?(Taken) && array.settle_base.nil? ? array.base : taken(array.start)
+        base.pool = array.pool if base.is_a?(Taken)
         array.with_base(base).tap do |held|
           node = @found.node
           held.settle_base = ->(number) { settled(number, node) }
@@ -106,6 +110,8 @@ module VBlank
         # What is copied for one line may be several kinds, and a place that holds one of several objects is known of by its name.
         name = choice_of(given.value) ? :taken_object : (or_nil?(given.value) && given.value.array ? :taken_array : :taken)
         given.copy = @builder.record_at(given.mark) { copy_read(Kinds::Variable.made(@builder, name, given.value, place(node)), given.value) }
+        given.pool&.note_root(given.copy.name)
+        given.copy
       end
 
       # What +variable+, a copy of +value+, gives: one of several objects, where +value+ is known to be one of fewer than
