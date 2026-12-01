@@ -3,6 +3,13 @@
 require "test_helper"
 require "ruby_answers"
 
+# An object that keeps a fraction and changes.
+class FractionPart
+  attr_accessor :x
+
+  def initialize(x) = @x = x
+end
+
 # A whole number and a fraction worked out together, which Ruby answers as a fraction
 # (RubyCompiler::Fractions). The fractions here are ones a console's fraction holds exactly.
 class TestFractions < Minitest::Test
@@ -82,7 +89,7 @@ class TestFractions < Minitest::Test
     }.each do |name, ends|
       ends.each do |last|
         agrees("#{name} at #{last}", reads: %i[m], passes: 2, on: COMPILER, &game_at(name, last - (last <=> 0)))
-        stops("#{name} past #{last}", /is a fraction that the console cannot keep/, passes: 2, on: COMPILER, &game_at(name, last))
+        stops("#{name} past #{last}", /makes a fraction that the console cannot keep/, passes: 2, on: COMPILER, &game_at(name, last))
       end
     end
   end
@@ -107,7 +114,50 @@ class TestFractions < Minitest::Test
     stops("n % f", /divides a fraction by 0/, passes: 3, on: COMPILER) { n = 5; f = -1.0; m = 0.0; game_loop { f += 0.5; n += 1; m = n % f } }
   end
 
+  # Compared, a known number past what a fraction holds needs none of it.
+  def test_compared_with_a_number_past_a_fraction
+    agrees("f and 40000", reads: %i[m n k], passes: 4, on: COMPILER) do
+      f = -1.5
+      m = 0
+      n = 0
+      k = 0.0
+      game_loop do
+        f += 1.0
+        m += 1 if f < 40_000 && 40_000.5 >= f && f > -40_000 && f != 40_000.5 && f <= Float::INFINITY && f >= -32_769
+        m += 10 if f == 40_000 || f > 65_536 || 65_536 < f || f === 50_000.0 || f < Float::NAN # rubocop:disable Style/CaseEquality -- the test tried
+        m += 100 if f.between?(-40_000, 0.5) && f.between?(-40_000, 40_000) && !f.between?(40_000, 50_000)
+        m += 1000 if f.between?(0, 40_000) && (f + 1.0).between?(-40_000, 1.0)
+        m += 10_000 if f.between?(0.5, -40_000) || f.between?(40_000, 1.5)
+        m += 100_000 if (f <=> Float::NAN).nil? && (50_000 <=> m) == 1
+        n = ((f <=> 40_000) * 100) + ((40_000 <=> f) * 10) + ((f + 1.0) <=> -40_000)
+        k = f.clamp(-40_000, 40_000) + f.clamp(0, 99_999) + f.clamp(-99_999.5, 1.0) + f.clamp(1..) + f.clamp(..1) + (f / 40_000 * 0)
+        k += 0.001953125 * 40_000
+      end
+    end
+    stops("f * 40000", /makes a fraction that the console cannot keep/, passes: 3, on: COMPILER) { f = 0.0; m = 0.0; game_loop { f += 0.5; m = f * 40_000 } }
+  end
+
   REFUSED = {
+    "past added" => [/A fraction of 40000.0/, proc { f = 0.5; m = 0.0; game_loop { f += 1.0; m = 40_000 + f } }],
+    "past taken away" => [/A fraction of 40000.0/, proc { f = 0.5; m = 0.0; game_loop { f += 1.0; m = f - 40_000 } }],
+    "past on the left" => [/A fraction of 40000.5/, proc { f = 0.5; m = 0.0; game_loop { f += 1.0; m = 40_000.5 / f } }],
+    "past under" => [/A fraction of 40000.5/, proc { f = 0.5; m = 0.0; game_loop { f += 1.0; m = f / 40_000.5 } }],
+    "past times" => [/A fraction of 40000.5/, proc { f = 0.5; m = 0.0; game_loop { f += 1.0; m = f * 40_000.5 } }],
+    "past beside to_f" => [/A fraction of 40000.0/, proc { n = 0; m = 0.0; game_loop { n += 1; m = 40_000 + n.to_f } }],
+    "a clamp past the most" => [/A fraction of 40000.0/, proc { f = 0.5; m = 0.0; game_loop { f += 1.0; m = f.clamp(40_000, 50_000) } }],
+    "a clamp past the least" => [/A fraction of -40000.0/, proc { f = 0.5; m = 0.0; game_loop { f += 1.0; m = f.clamp(-50_000, -40_000) } }],
+    "a power past" => [/`\*\*`|whole number/, proc { f = 0.5; m = 0.0; game_loop { f += 1.0; m = f**40_000 } }],
+    "between no number" => [/A fraction of NaN/, proc { f = 0.5; m = 0; game_loop { f += 1.0; m += 1 if f.between?(Float::NAN, 2.0) } }],
+    "a clamp to no number" => [/A fraction of NaN/, proc { f = 0.5; m = 0.0; game_loop { f += 1.0; m = f.clamp(Float::NAN, 2.0) } }],
+    "past in a place" => [/A fraction of 40000.5/, proc { m = 1.5; game_loop { m = 40_000.5 } }],
+    "past at the start" => [/A fraction of 40000.5/, proc { m = 0; o = 40_000.5; game_loop { o -= 1.0; m += 1 } }],
+    "past in a local" => [/A fraction of 40000.5/, proc { n = 0; m = 0.0; game_loop { n += 1; x = 1.5; x = 40_000.5 if n > 1; m = x } }],
+    "past on a side" => [/A fraction of 40000.5/, proc { n = 0; m = 0.0; game_loop { n += 1; m = n > 1 ? 40_000.5 : 1.5 } }],
+    "past in an Array" => [/A fraction of 40000.5/, proc { xs = [1.5]; m = 0.0; game_loop { xs[0] = 40_000.5; m = xs[0] } }],
+    "past in an Array at the start" => [/A fraction of 40000.5/, proc { xs = [1.5, 40_000.5]; m = 0.0; game_loop { xs[0] = 2.5; m = xs[0] } }],
+    "past filling an Array" => [/A fraction of 40000.5/, proc { n = 0; m = 0.0; game_loop { n += 1; xs = Array.new(2, 40_000.5); xs[0] = 1.5; m = xs[n & 1] } }],
+    "past in an object" => [/A fraction of 40000.5/, proc { n = 0; m = 0.0; @p = FractionPart.new(1.5); game_loop { n += 1; @p = FractionPart.new(40_000.5) if n > 1; @p.x += 1.0; m = @p.x } }],
+    "a divisor too small" => [/Dividing by 1.0e-06/, proc { n = 0; m = 0.0; game_loop { n += 1; m = n / 0.000001 } }],
     "a fraction past the most" => [/A fraction of 40000.5/, proc { n = 0; m = 0.0; game_loop { n += 1; m = n + 40_000.5 } }],
     "a whole number past the most" => [/A fraction of 40000.0/, proc { f = 0.5; m = 0.0; game_loop { f += 1.0; m = f % 40_000 } }],
     "dividing by 0.0" => [/Dividing by 0.0/, proc { n = 0; m = 0.0; game_loop { n += 1; m = n / 0.0 } }],

@@ -568,6 +568,7 @@ module VBlank
       # The field +name+ is given +value+: where it may be nil the field may hold nil from here on, and where
       # it held nothing but nil it learns its kind. The game is built again from the start knowing either.
       def accept_value(name, value, place)
+        Fractions.refuse_unkept_place!(value, place)
         if (value.nil? || value.is_a?(Kinds::OrNil)) && !or_nil?(name)
           @builder.note_or_nil(field_site(name)) if @field_kinds.fetch(name) || !value.nil?
         end

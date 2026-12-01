@@ -141,6 +141,7 @@ module VBlank
 
       # An item given once for every place: one object to Ruby, which a number or nil cannot tell.
       def refuse_array_item!(node, item)
+        Fractions.refuse_unkept_place!(item, place(node))
         return if item.nil? || (Kinds.of(item) && !choice_of(item)) || (or_nil?(item) && Kinds::Variable::KIND_WORDS.key?(item.kind) && !choice_of(item))
 
         refuse_not_built!(node, "`Array.new` of #{Kinds::Variable.class_words(item)}")
