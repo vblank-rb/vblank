@@ -68,6 +68,8 @@ module CompilerFaults
     fault("a block a verb is handed runs as setup unseen", "../ruby_compiler", "return if block.nil? || !compiling?(builder)", "return if true || !compiling?(builder)", "block_takers"),
     fault("a verb on no list takes a block", "block_takers", "(taking | NOT_BUILT) - SETUP - GAME_CODE - LIBRARYS_OWN", "[]", "block_takers"),
     fault("a verb that only yields takes a block", "block_takers", "(taking | NOT_BUILT)", "taking.uniq", "block_takers"),
+    fault("in_scene in game code is taken for a walk of its block", "loops", "refuse_in_scene!(node) if", "nil if", "scene_setup"),
+    fault("a scene nothing picks has a part that is never seen", "../builder/scenes", "        refuse_unpicked_scene_setups!\n", "", "scene_setup"),
     fault("an unpacking routine runs as plain Ruby", "../ruby_compiler", "routine = routines.find { |each| !library_block?(each.block) && !read.key?(each.block.source_location&.first) } or return", "return", "block_takers"),
     fault("a local a method's block writes is known as before the call", "own_blocks", "        promote_written!(node, block.node)\n", "", "own_blocks"),
     fault("a method's block runs as the method's self", "own_blocks", "self_object: @self, calls_deep: from.calls_deep", "self_object: @builder, calls_deep: from.calls_deep", "own_blocks"),

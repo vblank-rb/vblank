@@ -104,7 +104,7 @@ module VBlank
 
       # Runs the block with what it declares the scene's, and puts the builder back however it ends.
       def recording_scene_setup(setup)
-        around = [@scene_setup, @building_scene, @current_scene_gate, @scene_laid_out, @container_stack, @screen_line_written]
+        around = [@scene_setup, @building_scene, @current_scene_gate, @scene_laid_out, @container_stack]
         screen = scene_screen_now
         setup.outside = screen.mode if setup.screen.nil?
         shown = setup.node.children.size
@@ -119,7 +119,7 @@ module VBlank
       ensure
         if around
           setup.screen = scene_screen_now
-          @scene_setup, @building_scene, @current_scene_gate, @scene_laid_out, @container_stack, @screen_line_written = around
+          @scene_setup, @building_scene, @current_scene_gate, @scene_laid_out, @container_stack = around
           open_scene_screen(screen)
           @shown_while.slice!(tests_open..) # an error leaves open the test it is under
           move_setup_lines_out(setup, shown)
@@ -256,7 +256,7 @@ module VBlank
         settled = scene_setups.filter_map { |routine, setup| [setup.gate.first, @scene_gates[routine]] if @scene_gates.key?(routine) }.to_h
         return if settled.empty?
 
-        [@program, *scene_setups.values.map(&:node), *@boot_inits].each { |tree| write_scene_gates(tree, settled) }
+        [@program, *scene_setups.values.map(&:node)].each { |tree| write_scene_gates(tree, settled) }
         scene_setups.each_value { |setup| setup.gate.replace(settled.fetch(setup.gate.first, setup.gate)) }
       end
 

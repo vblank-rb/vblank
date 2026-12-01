@@ -35,6 +35,8 @@ module VBlank
       # asked for, since there is no gap to move it to.
       # Hook behind `changed` on tiles painted from a list, documented on `tiles`.
       def request_tile_copy(name)  # :nodoc:
+        return if copied_as_scene_comes_up?(name)
+
         mask = tile_run_pending(name)
         record(Build.set(mask, Build.binop(:|, Build.var_ref(mask), Build.int(tile_run_bit(name)))))
         @inline_tile_copies << record(Build.copy_tiles(name))
@@ -44,6 +46,8 @@ module VBlank
       # run is not owed another in the gap — the list is in video memory already.
       # Hook behind `changed now: true` on tiles painted from a list, documented on `tiles`.
       def emit_tile_copy_in_place(name)  # :nodoc:
+        return if copied_as_scene_comes_up?(name)
+
         record(Build.copy_tiles(name))
       end
 
@@ -61,6 +65,7 @@ module VBlank
       # starts at nought — once for each mask, however many runs share it.
       # A run declared again — the same name in a second scene — keeps the place it has.
       def register_tile_run(name)
+        tile_runs_in_scene_setups << name if @scene_setup
         return if @tile_runs.include?(name)
 
         @tile_runs << name
@@ -70,6 +75,12 @@ module VBlank
         at_boot(Build.set(mask, Build.int(0)))
         ensure_var(mask)
       end
+
+      # A run a block of `in_scene` declares is copied as its scene comes up, as the list holds it then, and before that the
+      # place it goes to in video memory is another scene's. So a copy asked for as the game is set up is left out.
+      def copied_as_scene_comes_up?(name) = !@scene_setup.nil? && tile_runs_in_scene_setups.include?(name)
+
+      def tile_runs_in_scene_setups = @tile_runs_in_scene_setups ||= Set.new
 
       def tile_run_masks = @tile_runs.map { |name| tile_run_pending(name) }.uniq
 
