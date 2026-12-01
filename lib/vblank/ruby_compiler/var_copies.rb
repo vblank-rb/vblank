@@ -13,7 +13,9 @@ module VBlank
     #
     # A `var` line's number kept in two of setup's places is one variable on the console. To Ruby an
     # assignment gives the one place another number, and the other keeps what it had, so a number
-    # assigned through one name and used through another is refused as well.
+    # assigned through one name and kept under another is refused as well: where the other is one that
+    # setup's locals reach, whether or not anything reads it (Places#other_places_holding), and where
+    # per-frame code uses it.
     class VarCopies
       # What VBlank names the variables that no line of the game made.
       MADE_BY_VBLANK = /\A__/
@@ -49,11 +51,14 @@ module VBlank
         @assigned[value.name] ||= [key, written, place]
       end
 
-      # Refuses a `var` line's number that is assigned through one name and used through another.
-      def refuse_two_names!
+      # Refuses a `var` line's number that is assigned through one name and kept under another.
+      def refuse_two_names!(places)
         @assigned.each do |variable, (key, written, place)|
+          next unless variable?(variable)
+
           _, other = @names[variable].find { |each_key, _| each_key != key }
-          next if other.nil? || !variable?(variable)
+          other ||= places.other_place_holding(variable, key)
+          next if other.nil?
 
           raise Refused.at(place, "`#{written}`, given a new number where `#{other}` holds the same `var` line's number,",
                            why: "A `var` line makes one number on the console, so `#{other}` would change too, and Ruby changes `#{written}` alone.",
