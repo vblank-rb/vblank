@@ -13,6 +13,10 @@ module VBlank
     #   that is not proven to leave those variables alone (Unchanging.left_alone_by?);
     # - nothing that runs outside the main flow names those variables: a timer's handler or a bend
     #   runs between any two lines of the game, and so does every routine either calls.
+    #
+    # The caller may know more: that a list is never read past its end, so a copy of its item reads it
+    # later and gets the same answer where no line between changes the list (#drop!'s block); and that a
+    # working-out costs more than a variable's read, so it is worth doing in the copy's place at most once.
     module UnneededCopies
       # The statements whose bodies run outside the main flow, when the console says so.
       HANDLER_KINDS = %i[on_timer scroll_rows].freeze
@@ -41,21 +45,31 @@ module VBlank
       end
 
       # Leave out the copy kept in the variable +name+ of +program+, if it is not needed (see the
-      # module), and answer whether it was. +outside+ is #names_outside_main_flow's answer.
-      def drop!(program, name, outside)
+      # module), and answer whether it was. +outside+ is #names_outside_main_flow's answer. The block
+      # answers whether a list, by name, is never read past its end; with +worked_out_once+ a copy that is
+      # read more than once as its block runs is kept.
+      def drop!(program, name, outside, worked_out_once: false)
         set, reads = writer_and_reads(program, name)
-        return false if set.nil? || outside.nil?
+        return false if set.nil? || outside.nil? || (worked_out_once && reads > 1)
 
-        read = Unchanging.variables_read(set.value)
-        return false if read.nil? || read.any? { |each_name| outside.include?(each_name) }
+        read = Unchanging.reads(set.value) { |list| block_given? && yield(list) }
+        return false if read.nil? || [*read.variables, *read.lists].any? { |each_name| outside.include?(each_name) }
 
         container = program.walk.find { |node| node.children.any? { |child| child.equal?(set) } }
         slots = slots_before_change(container, set, name, read)
         return false unless slots && slots.length == reads
+        return false if worked_out_once && slots.any? { |slot| in_loop?(slot.node, container) }
 
         slots.each { |slot| fill_slot(slot, set.value) }
         container.children.delete_if { |child| child.equal?(set) }
         true
+      end
+
+      # Is +node+ in lines inside +container+ that may run more than once as it runs: those of anything but a test?
+      def in_loop?(node, container)
+        container.children.any? do |statement|
+          statement.walk.any? { |inner| !inner.leaf? && !Unchanging::TESTS.include?(inner.kind) && inner.walk.any? { |each_node| each_node.equal?(node) } }
+        end
       end
 
       # Leave out each copy in +names+ that one `set` gives another variable's number and nothing
@@ -124,10 +138,11 @@ module VBlank
       end
 
       # Where +name+ is read in the lines after +set+ in +container+, each a Slot, or nil where it is
-      # read after a line that may change a variable in +read+. A line that changes one and reads
+      # read after a line that may change what +read+ (Unchanging::Reads) names. A line that changes one and reads
       # +name+ too works the number out first only where it holds no lines of its own, and is no
       # loop: a `repeat` sets its index before it asks its stop test (Reference#exec_repeat), so
-      # a stop test reads after the write.
+      # a stop test reads after the write. A line that changes a list works its numbers out first
+      # where it only puts one in an item.
       def slots_before_change(container, set, name, read)
         after = container.children.drop_while { |child| !child.equal?(set) }.drop(1)
         slots = []
@@ -137,12 +152,20 @@ module VBlank
           return nil if !found.empty? && !open
 
           slots.concat(found)
-          next if Unchanging.left_alone_by?(statement, read)
-          return nil if !found.empty? && (!statement.leaf? || WRITES_BEFORE_READING.include?(statement.kind))
+          next if Unchanging.reads_left_alone_by?(statement, read)
+          return nil if !found.empty? && (!statement.leaf? || !works_out_first?(statement, read))
 
           open = false
         end
         slots
+      end
+
+      # The statements that put a number in a variable or a list, once it is worked out.
+      PUT_A_NUMBER = [*(Unchanging::VARIABLE_WRITERS.keys - WRITES_BEFORE_READING), *Unchanging::LIST_ITEM_WRITES, :list_push].freeze
+
+      # Does +statement+, which holds no lines of its own, work its numbers out before it changes what +read+ names?
+      def works_out_first?(statement, read)
+        read.lists.empty? ? !WRITES_BEFORE_READING.include?(statement.kind) : PUT_A_NUMBER.include?(statement.kind)
       end
 
       # One operand that holds a read of the copy: +node+'s operand +field+, at +index+ where the
