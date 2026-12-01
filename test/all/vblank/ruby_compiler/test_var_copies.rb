@@ -18,6 +18,13 @@ module VarCopyHolder
   end
 end
 
+# The same, of a Hash.
+module VarCopyHashHolder
+  class << self
+    attr_accessor :held
+  end
+end
+
 VarCopyStruct = Struct.new(:n)
 
 # A changing word (`store!`) asked of a place that takes the number of a `var` line's variable, which to Ruby is another
@@ -178,6 +185,41 @@ class TestVarCopiesInAModule < Minitest::Test
       VarCopyHolder.part = VarCopyPart.new.tap { |part| part.x = [h] }
       m = 0
       game_loop { h += 1; m = VarCopyHolder.part.x[0] }
+    end
+  end
+
+  # Each way a Hash hands an item on.
+  def test_an_item_of_a_hash
+    words = /given a new number where `an item of (a Hash|an Array)` holds/
+    refused("held[:a]", words, on: :compiled) do
+      h = var(:hp, 5)
+      VarCopyHashHolder.held = { a: h }
+      m = 0
+      game_loop { h += 1; m = VarCopyHashHolder.held[:a] }
+    end
+    refused("held.fetch(:a)", words, on: :compiled) do
+      h = var(:hp, 5)
+      VarCopyHashHolder.held = { a: h }
+      m = 0
+      game_loop { h += 1; m = VarCopyHashHolder.held.fetch(:a) }
+    end
+    refused("held.each { |_, number| }", words, on: :compiled) do
+      h = var(:hp, 5)
+      VarCopyHashHolder.held = { a: h }
+      m = 0
+      game_loop { h += 1; VarCopyHashHolder.held.each { |_key, number| m = number } }
+    end
+    refused("held.each_value", words, on: :compiled) do
+      h = var(:hp, 5)
+      VarCopyHashHolder.held = { a: h }
+      m = 0
+      game_loop { h += 1; VarCopyHashHolder.held.each_value { |number| m = number } }
+    end
+    refused("held.values[0]", words, on: :compiled) do
+      h = var(:hp, 5)
+      VarCopyHashHolder.held = { a: h }
+      m = 0
+      game_loop { h += 1; m = VarCopyHashHolder.held.values[0] }
     end
   end
 

@@ -174,8 +174,8 @@ module VBlank
         end
       end
 
-      # +item+, which per-frame code took out of +array+, may be a `var` line's number (VarCopies).
-      def note_item_used(item, array) = @builder.var_copies.note_used(item, [array.__id__, item.__id__], "an item of an Array")
+      # +item+, which per-frame code took out of +array+, an Array or a Hash, may be a `var` line's number (VarCopies).
+      def note_item_used(item, array) = @builder.var_copies.note_used(item, [array.__id__, item.__id__], "an item of #{array.is_a?(Hash) ? 'a Hash' : 'an Array'}")
 
       # Is +value+ one that only Ruby's own `==` compares?
       def plain_value?(value) = value.nil? || Kinds.of(value) ? !played?(value) : value.instance_of?(String)

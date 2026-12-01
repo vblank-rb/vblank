@@ -693,7 +693,7 @@ module VBlank
           return answer unless answer.equal?(NOT_ANSWERED)
         end
         if receiver.instance_of?(Hash)
-          answer = known_hash_call(node, receiver, name, arguments, keywords)
+          answer = known_hash_call(node, receiver, name, arguments, keywords).tap { |item| note_item_used(item, receiver) }
           return answer unless answer.equal?(NOT_ANSWERED)
         end
         return state_call(node, receiver, name, arguments) if receiver.is_a?(Kinds::State)
