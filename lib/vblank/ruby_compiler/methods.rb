@@ -29,6 +29,7 @@ module VBlank
       # is not +wanted+: nothing reads it, so the method's last line and what `return` gives are walked
       # for what they do.
       def call_method(arguments, node, wanted:)
+        @own_block = nil if @own_block.equal?(OwnBlocks::NO_METHOD)
         walk_body_for_answer(node, wanted, returns: true) { method_locals(@found.node.parameters, arguments, node) }
       end
 
@@ -118,6 +119,7 @@ module VBlank
       # A call of +name+ on +receiver+, a game object or a Proc, or NOT_A_PART.
       def part_call(node, receiver, name, arguments, keywords)
         return walk_proc(node, receiver, arguments, keywords) if proc_call?(receiver, name)
+        return block_parameter_call(node, receiver, name, arguments, keywords) if receiver.is_a?(OwnBlocks::OwnBlock)
         return NOT_A_PART if receiver.equal?(@builder) || played?(receiver)
         return NOT_A_PART if CORE.any? { |kind| receiver.is_a?(kind) } && !module_function?(receiver, name)
 
@@ -289,7 +291,7 @@ module VBlank
         return {} if parameters.nil?
 
         unless parameters.rest.nil? && parameters.posts.empty? && parameters.keywords.empty? &&
-               parameters.keyword_rest.nil? && parameters.block.nil? && parameters.requireds.all?(Prism::RequiredParameterNode)
+               parameters.keyword_rest.nil? && (parameters.block.nil? || takes_block?(parameters.block)) && parameters.requireds.all?(Prism::RequiredParameterNode)
           refuse_not_built!(parameters, "A #{@found.node.is_a?(Prism::DefNode) ? 'method' : 'lambda'} that takes `#{parameters.slice}`")
         end
         most = parameters.requireds.size + parameters.optionals.size
@@ -301,8 +303,12 @@ module VBlank
           given = in_scope(locals) { value(optional.value) } if arguments.size <= parameters.requireds.size + at
           locals[optional.name] = parameter(optional.name, given, node)
         end
+        locals[parameters.block.name] = @own_block if parameters.block&.name
         locals
       end
+
+      # Can the walk give a method its `&block` parameter: is it of a method, and not of a lambda?
+      def takes_block?(parameter) = parameter.is_a?(Prism::BlockParameterNode) && @found.node.is_a?(Prism::DefNode) && !@own_block.equal?(OwnBlocks::NO_METHOD)
 
       # What the parameter +name+ holds, given +given+: a known value as it is, and a played one
       # copied into a variable of the method's own. A parameter is a local of the method, never

@@ -31,6 +31,7 @@ require_relative "ruby_compiler/var_copies"       # The places that take a `var`
 require_relative "ruby_compiler/past_numbers"     # A known number past what the number beside it can hold
 require_relative "ruby_compiler/fractions"        # A whole number and a fraction worked out together
 require_relative "ruby_compiler/procs"            # A Proc setup made, called by per-frame code
+require_relative "ruby_compiler/own_blocks"       # A block given to a method of the game's own
 require_relative "ruby_compiler/setup_watch"      # What a once run while building is watched for
 require_relative "ruby_compiler/once"             # Parts made once in per-frame code
 require_relative "ruby_compiler/order"            # Ruby's order of evaluation, kept for values read later

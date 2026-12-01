@@ -29,6 +29,7 @@ module VBlank
       include Loops
       include Methods
       include Procs
+      include OwnBlocks
       include Once
       include Order
       include Exits
@@ -111,6 +112,9 @@ module VBlank
         @receiver_read = nil
         @asked_open = false
         @answer_wanted = true
+        @own_block = OwnBlocks::NO_METHOD
+        @outer_scopes = nil
+        @block_reads = nil
       end
 
       # Walks the block's body, given what the verb handed the block.
@@ -127,7 +131,7 @@ module VBlank
       # The kinds of node that make less of an answer nothing uses (#unused?).
       ANSWERS_LEFT_UNUSED = [Prism::CallNode, Prism::ForNode, Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode,
                              Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode,
-                             Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode].freeze
+                             Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode, Prism::YieldNode].freeze
 
       # +node+ walked for what it does, its value unused.
       def statement(node)
@@ -193,6 +197,7 @@ module VBlank
         when Prism::FalseNode then false
         when Prism::NilNode then nil
         when Prism::SelfNode then @self
+        when Prism::YieldNode then yield_block(node)
         when Prism::InstanceVariableReadNode then instance_variable(node)
         when Prism::InstanceVariableWriteNode then write_instance_variable(node)
         when Prism::InstanceVariableOperatorWriteNode then change_instance_variable(node)
@@ -238,6 +243,7 @@ module VBlank
       # How many loops the game runs, and verbs' blocks run on some rounds, are open here, in this
       # walk and the walks around it.
       def repeating_depth = @repeating + @loops.count(&:played)
+      protected :repeating_depth
 
       def repeating? = repeating_depth.positive?
 
@@ -247,6 +253,7 @@ module VBlank
       def live_locals?
         @outer_live || @scopes.any? { |scope| scope.each_value.any? { |slot| live_local_value?(slot.value) } }
       end
+      protected :live_locals?
 
       def live_local_value?(held)
         case held
@@ -369,8 +376,10 @@ module VBlank
           refuse_local_left_out!(node, pass_scope(depth), name)
           slot = local_no_path_set(name, depth, node)
         end
+        refuse_outer_local!(node, name, depth, slot.value)
         return unset_local(node, slot.value, depth) if slot.value.is_a?(Branches::Unset)
 
+        refuse_kept_block!(node) if slot.value.is_a?(OwnBlocks::OwnBlock)
         slot.value.is_a?(Kinds::Variable) ? slot.value.read : slot.value
       end
 
@@ -609,7 +618,8 @@ module VBlank
         refuse_call!(node) if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
         return safe_call(node) if node.safe_navigation?
         return call_with_block(node) if node.block.is_a?(Prism::BlockNode)
-        refuse_not_built!(node, "A block given to `#{node.name}`") if node.block
+        return call_handing_block_on(node) if node.block
+        return block_given_here?(node) if node.name == :block_given? && node.receiver.nil? && core_method?(@self, :block_given?, Kernel)
 
         return not_of(node) if node.name == :! && node.receiver
         note_held_against(node)
@@ -618,6 +628,14 @@ module VBlank
         receiver = taken(receiver) unless changed_by_word?(receiver, node.name)
         arguments, keywords = arguments(node)
         apply(node, settled(receiver, node), node.name, arguments, keywords)
+      end
+
+      # The call at +node+, whose last argument is `&block`.
+      def call_handing_block_on(node)
+        receiver = node.receiver ? settled(taken(receiver_value(node, node.name)), node) : @self
+        block = block_handed_on(node.block)
+        answer = own_method_with_block(node, receiver, block)
+        answer.equal?(Methods::NOT_A_PART) ? refuse_not_built!(node, "A block given to `#{node.name}`") : answer
       end
 
       def changed_by_word?(receiver, name) = name.end_with?("!") && receiver.is_a?(DSL::Value) && receiver.handle?

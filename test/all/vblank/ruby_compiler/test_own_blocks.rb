@@ -1,0 +1,222 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "ruby_answers"
+
+# Methods that take a block, and use it every way one can be used.
+class OwnBlockPart
+  attr_reader :n
+
+  def initialize
+    @n = 0
+    @times = 0
+  end
+
+  def step = @n += 1
+  def once_each = yield
+  def with_one(given) = yield(given)
+  def with_two = yield(@n, 3)
+  def none = 5
+  def maybe = block_given? ? yield : -1
+  def when_big = @n > 2 ? yield(@n) : 0
+
+  def twice
+    yield
+    yield
+  end
+
+  def many(count)
+    count.times { |at| yield at }
+  end
+
+  def up_to_n
+    at = 0
+    while at < @n
+      yield at
+      at += 1
+    end
+  end
+
+  # A block asked by its name is what these are for.
+  # rubocop:disable Performance/RedundantBlockCall
+  def named(&block) = block.call(@n)
+  def named_or(&block) = block ? block.call : 8
+  def unless_named(&block) = block.nil? ? 9 : block.()
+  # rubocop:enable Performance/RedundantBlockCall
+  def handed(&block) = with_one(7, &block)
+  def handed_twice(&block) = handed(&block) + named(&block)
+  def handed_unnamed(&) = with_one(4, &)
+  def through = with_one(2) { |given| yield(given) + 1 }
+  def asked = yield(@n) ? 10 : 20
+  def early
+    return 1 if yield
+
+    2
+  end
+
+  def before_and_after
+    before = @n
+    yield
+    before * 100 + @n
+  end
+
+  def keep(&block) = @kept = block
+  def give(&block) = block
+  def pass_on(&block) = with_one(block) { |given| given }
+  def own_sum = many_sum { |at| at + @n }
+
+  def many_sum
+    total = 0
+    3.times { |at| total += yield(at) }
+    total
+  end
+
+  def hidden_one(&) = hide(&)
+  def keyworded = yield(at: 1)
+  def asked_size(&block) = block.arity
+  def called_with(&block) = block.call(1, at: 2) # rubocop:disable Performance/RedundantBlockCall -- asked by its name
+  def tested(&block)
+    if (block) && @n > 1 then yield else 6 end
+  end
+
+  def deep(&) = deeper(&)
+  def deeper(&) = deep(&)
+
+  private def hide = yield + 1
+
+  public
+
+  # Nests a block in a block.
+  def nested
+    with_one(3) { |a| with_one(4) { |b| yield(a, b) } }
+  end
+end
+
+# A part made as the game plays.
+class AnswerOwnBlock
+  attr_reader :n
+
+  def initialize(number) = @n = number
+  def run(part) = part.once_each { @n }
+end
+
+# Another part, whose methods run blocks as its own `self`.
+class OwnBlockCaller
+  attr_reader :total
+
+  def initialize(part)
+    @part = part
+    @total = 0
+  end
+
+  def run
+    @part.twice { @total += 1 }
+    @part.with_one(5) { |given| add(given) }
+  end
+
+  def sum = @part.many_sum { |at| at * 2 }
+
+  def add(number) = @total += number
+end
+
+# A block per-frame code gives one of the game's own methods (RubyCompiler::OwnBlocks).
+class TestOwnBlocks < Minitest::Test
+  include RubyAnswers
+
+  # Each is asked with `part`, stepped each pass, `k` the pass, and answers in `m`.
+  CASES = {
+    "a block with no values" => proc { part = OwnBlockPart.new; k = m = 0; game_loop { k += 1; m = part.once_each { k + 1 } } },
+    "a block with one value" => proc { part = OwnBlockPart.new; k = m = 0; game_loop { k += 1; m = part.with_one(k) { |given| given * 2 } } },
+    "a block with two values" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m = part.with_two { |a, b| a * 10 + b } } },
+    "a block that takes fewer" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m = part.with_two { |a| a } } },
+    "a block that takes it" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m = part.with_one(4) { it + part.n } } },
+    "a block that takes numbered" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m = part.with_two { _1 + _2 } } },
+    "a block not asked" => proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.none { m += 100 } } },
+    "block_given" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m = part.maybe + (part.maybe { part.n } * 10) } },
+    "a block under a test" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m = part.when_big { |given| given * 5 } } },
+    "a write of a local" => proc { part = OwnBlockPart.new; m = 0; game_loop { t = 1; part.twice { t += 2 }; m = t } },
+    "a write of setup's local" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.twice { m += 2 } } },
+    "a write under a test" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; t = 1; part.when_big { |given| t = given }; m = t } },
+    "a write in a loop" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; t = 0; part.up_to_n { |at| t += at }; m = t } },
+    "a known loop" => proc { part = OwnBlockPart.new; m = 0; game_loop { t = 0; part.many(3) { |at| t += at + 1 }; m = t } },
+    "a long loop" => proc { part = OwnBlockPart.new; m = 0; game_loop { t = 0; part.many(100) { |at| t += at }; m = t } },
+    "a played loop" => proc { part = OwnBlockPart.new; k = m = 0; game_loop { k += 1; t = 0; part.many(k) { |at| t += at + 1 }; m = t } },
+    "a field the block writes" => proc { part = OwnBlockPart.new; m = 0; game_loop { m = part.before_and_after { part.step } } },
+    "a block's own local" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.twice { t = 5; m += t } } },
+    "a block's local of a name around it" => proc { part = OwnBlockPart.new; m = 0; game_loop { given = 1; m = part.with_one(9) { |other| given + other } + given } },
+    "a local read that changes" => proc { part = OwnBlockPart.new; k = m = 0; game_loop { k += 1; t = k * 2; m = part.twice { t + k } } },
+    "next" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m = part.with_one(part.n) { |given| next 50 if given > 2; given } } },
+    "next with no value in a loop" => proc { part = OwnBlockPart.new; m = 0; game_loop { t = 0; part.many(4) { |at| next if at == 2; t += at }; m = t } },
+    "next in a played loop" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; t = 0; part.up_to_n { |at| next if at == 1; t += at + 1 }; m = t } },
+    "a loop of the block's own" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m = part.with_one(2) { |given| t = 0; 3.times { |at| next if at == 1; t += at + given }; t } } },
+    "a break of the block's own loop" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m = part.with_one(2) { t = 0; 9.times { |at| break if at > part.n; t += 1 }; t } } },
+    "a named block" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m = part.named { |given| given + 1 } } },
+    "a named block or none" => proc { part = OwnBlockPart.new; m = 0; game_loop { m = part.named_or * 10 + part.named_or { 3 } } },
+    "a named block asked nil" => proc { part = OwnBlockPart.new; m = 0; game_loop { m = part.unless_named * 10 + part.unless_named { 3 } } },
+    "a block handed on" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m = part.handed { |given| given + part.n } } },
+    "a block handed on twice" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m = part.handed_twice { |given| given + 1 } } },
+    "a block handed on with no name" => proc { part = OwnBlockPart.new; m = 0; game_loop { m = part.handed_unnamed { |given| given + 1 } } },
+    "none handed on" => proc { part = OwnBlockPart.new; m = 0; game_loop { m = part.named_or(&nil) } },
+    "a block that yields" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m = part.through { |given| given * part.n } } },
+    "a block in a block" => proc { part = OwnBlockPart.new; m = 0; game_loop { m = part.nested { |a, b| a * 10 + b } } },
+    "a block in a block written here" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; t = 0; part.with_one(2) { |a| part.with_one(3) { |b| t += a * b }; t += 1 }; m = t } },
+    "a test the block gives" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m = part.asked { |given| given > 2 } } },
+    "a test of two the block gives" => proc { part = OwnBlockPart.new; k = m = 0; game_loop { k += 1; part.step; m = part.asked { |given| given == 2 || (given > 2 && k == 4) } } },
+    "a method that returns on it" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m = part.early { part.n == 2 } } },
+    "a block of the method's self" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m = part.own_sum } },
+    "the block's self" => proc { part = OwnBlockPart.new; caller = OwnBlockCaller.new(part); m = 0; game_loop { caller.run; m = caller.total } },
+    "two callers" => proc { part = OwnBlockPart.new; caller = OwnBlockCaller.new(part); m = 0; game_loop { m = caller.sum * 100 + part.many_sum { |at| at + 1 } } },
+    "a lambda handed on" => proc { part = OwnBlockPart.new; f = ->(given) { given + 1 }; m = 0; game_loop { m = part.with_one(6, &f) } },
+    "a read before the block writes it" => proc { part = OwnBlockPart.new; m = 0; game_loop { m = m + part.once_each { m += 1 } } },
+    "an argument the block writes after" => proc { part = OwnBlockPart.new; k = m = 0; game_loop { k += 1; m = part.with_one(k) { |given| k += 10; given + k } } },
+    "a method called in a loop" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; t = 0; 3.times { |at| part.with_one(at) { |given| t += given } }; m = t } },
+    "a method called under a test" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; t = 4; part.once_each { t = part.n } if part.n > 1; m = t } },
+    "a private method of its own" => proc { part = OwnBlockPart.new; m = 0; game_loop { m = part.hidden_one { 4 } } },
+    "a block tested beside another test" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m = part.tested { 2 } * 10 + part.tested } },
+    "a local known after" => proc { part = OwnBlockPart.new; m = 0; game_loop { t = 4; part.once_each { m += 1 }; m += [1, 2, 3, 4, 5][t] } }
+  }.freeze
+
+  CASES.each do |name, game|
+    define_method(:"test_#{name.tr(" '", '__')}") { agrees(name, reads: %i[m], passes: 5, on: COMPILER, &game) }
+  end
+
+  def test_yield_with_no_block_stops_as_ruby_does
+    stops("yield", /no block given \(yield\) \(LocalJumpError\)/, on: COMPILER) { part = OwnBlockPart.new; m = 0; game_loop { m += 1; m += part.once_each if m > 1 } }
+  end
+
+  REFUSED = {
+    "a block kept in a field" => [/a method's block, kept/, proc { part = OwnBlockPart.new; m = 0; game_loop { part.keep { m += 1 } } }],
+    "a block given back" => [/a method's block, kept/, proc { part = OwnBlockPart.new; m = 0; game_loop { part.give { m += 1 } } }],
+    "a block handed on as a value" => [/a method's block, kept/, proc { part = OwnBlockPart.new; m = 0; game_loop { part.pass_on { m += 1 } } }],
+    "return out of a block" => [/`return`/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += OwnBlockReturner.run(part) } }],
+    "break out of a block" => [/`break`/, proc { part = OwnBlockPart.new; m = 0; game_loop { part.twice { break if m > 2; m += 1 } } }],
+    "keywords" => [/Keywords given/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.with_one(given: 1) { 2 } } }],
+    "a local first set" => [/`t`, which a block given/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; t = 1 if m > 2; part.once_each { t = 3 }; m += t || 0 } }],
+    "an Array of the pass" => [/read in a block given/, proc { part = OwnBlockPart.new; m = 0; game_loop { xs = [m, 1]; xs << 2; m = part.once_each { xs.size } } }],
+    "an object of the pass" => [/read in a block given/, proc { part = OwnBlockPart.new; m = 0; game_loop { o = AnswerOwnBlock.new(m); m = part.once_each { o.n + 1 } } }],
+    "a write of an object of the pass" => [/`o`/, proc { part = OwnBlockPart.new; m = 0; game_loop { o = AnswerOwnBlock.new(m); part.once_each { o = AnswerOwnBlock.new(2) }; m += 1 } }],
+    "an object given to the block" => [/given to a block|cannot run/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.with_one(AnswerOwnBlock.new(m)) { |o| o.n } } }],
+    "an object the block gives" => [/that gives|cannot run/, proc { part = OwnBlockPart.new; m = 0; game_loop { o = part.once_each { AnswerOwnBlock.new(m) }; m += o.n } }],
+    "a block in a made object's method" => [/made as the game plays/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += AnswerOwnBlock.new(m).run(part) } }],
+    "keywords given to yield" => [/Keywords given to `yield`/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.keyworded { 1 } } }],
+    "keywords given to a named block" => [/Keywords given to `call`/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.called_with { 1 } } }],
+    "another question of a named block" => [/kept or handed on/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.asked_size { 1 } } }],
+    "a hidden method" => [/private method 'hide' called/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; m += part.hide { 1 } } }],
+    "a method that hands its block round" => [/deep/, proc { part = OwnBlockPart.new; m = 0; game_loop { part.deep { m += 1 } } }],
+    "block_given in a lambda" => [/`block_given\?`/, proc { m = 0; f = -> { block_given? ? 1 : 2 }; game_loop { m = f.call } }],
+    "a Symbol" => [/`&:succ`/, proc { part = OwnBlockPart.new; m = 0; game_loop { m = part.with_one(1, &:succ) } }],
+    "an Array to take apart" => [/taken apart/, proc { part = OwnBlockPart.new; m = 0; game_loop { m = part.with_one([1, 2]) { |a, b| a + b } } }]
+  }.freeze
+
+  REFUSED.each do |name, (words, game)|
+    define_method(:"test_#{name.tr(' ', '_')}_is_refused") { refused(name, words, on: :compiled, &game) }
+  end
+end
+
+# Leaves its method from a block.
+module OwnBlockReturner
+  def self.run(part)
+    part.once_each { return 3 }
+    4
+  end
+end
