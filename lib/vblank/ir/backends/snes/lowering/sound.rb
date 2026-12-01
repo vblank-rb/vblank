@@ -134,13 +134,15 @@ module VBlank
 
             # Whether every note of recorded +part+ a glide can carry on plays one recording, so a glide's pitch
             # (IR::Mixing.step, of the recording the voice sounds; Reference::Mixer#glide_music_note) is worked out
-            # when the game is built. A part that glides carries on a note of the time round before, or of its
-            # effect's last run, as well as the note before it, so every note it strikes is held to one
-            # recording; a part with no glide is not.
+            # when the game is built, from the recording CompactSongs.struck_instrument names. A glide carries on a
+            # note of the time round before, or of its effect's last run, as well as the note before it, so every
+            # note the part strikes is held to that one recording; a part with no glide is not.
             def self.glides_carry_one_recording?(part)
-              return true unless part.events.any? { |event| IR::Tunes.glides?(event) }
+              glides = part.events.select { |event| IR::Tunes.glides?(event) }
+              return true if glides.empty?
 
-              part.events.reject { |event| event[1].zero? || IR::Tunes.glides?(event) }.map { |event| event[2] || part.instrument }.uniq.size <= 1
+              struck = part.events.reject { |event| event[1].zero? || IR::Tunes.glides?(event) }.map { |event| event[2] || part.instrument }
+              (struck + glides.map { |event| CompactSongs.struck_instrument(part, event) }).uniq.size <= 1
             end
 
             # The song settings the sound unit's program plays as the interpreter does (#sound_program?).
