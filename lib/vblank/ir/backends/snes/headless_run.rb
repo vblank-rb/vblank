@@ -753,7 +753,7 @@ module VBlank
               kind = IR::Tunes.part_kind(part)
               levels = compact_songs_played.follows_level?
               written = levels ? level >> 4 : level / DSPWrites::VOLUME_STEP
-              volume = kind == :square ? written : logged_volume(what, row, part)
+              volume = kind == :square ? written : logged_volume(what, row, level, part)
               name = @spc_song.name
               heard = levels ? [[:loudness, channel, level & 0x0F]] : []
               [[:note, name, frequency], IR::Tunes.voice_entry(channel, name, frequency, volume, **logged_says(what, row)),
@@ -780,12 +780,15 @@ module VBlank
             { vibrato: vibrato, duty: duty, fade: fade, slide: slide, side: CompactSongs.row_field(logged, :side) }
           end
 
-          # The volume a wave or noise note of +part+ the sound program logged as +what+ and +row+ names: its
-          # own, kept with its row (CompactSongs, "Sides and volumes of the console's voices"), or its part's.
-          def logged_volume(what, row, part)
+          # The volume a wave or noise note of +part+ the sound program logged as +what+, +row+ and +level+
+          # names (CompactSongs, "Sides and volumes of the console's voices"): the one its row keeps, or the
+          # one of its part's logged so (CompactSongs.volume_logged). A rest names its part's.
+          def logged_volume(what, row, level, part)
             return part.volume unless (what & Runtime::SoundProgram::RESTED).zero?
 
-            CompactSongs.row_field(logged_row(what, row), :named_volume) || part.volume
+            logged = logged_row(what, row)
+            CompactSongs.row_field(logged, :named_volume) ||
+              CompactSongs.volume_logged(part, CompactSongs.row_field(logged, :source), level, @rom.built.sound_voicing.waves)
           end
 
           # The pitch table's row a note the sound program logged as +what+ and +row+ names.
@@ -820,7 +823,7 @@ module VBlank
               part = IR::Tunes.declared_songs(@rom.built.source_program).fetch(effect.song_number - 1).voices.fetch(index)
               kind = IR::Tunes.part_kind(part)
               frequency = logged_frequency(what, row)
-              volume = kind == :square ? level / DSPWrites::VOLUME_STEP : logged_volume(what, row, part)
+              volume = kind == :square ? level / DSPWrites::VOLUME_STEP : logged_volume(what, row, level, part)
               [[:note, name, frequency], IR::Tunes.voice_entry(channel, name, frequency, volume, **logged_says(what, row)),
                *own_voice_words(kind, part, frequency)]
             end

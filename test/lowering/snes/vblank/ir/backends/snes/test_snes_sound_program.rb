@@ -720,7 +720,7 @@ class TestSNESSoundProgram < Minitest::Test
 
     assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
     volumes = run.audio.select { |entry| entry.first == :voice && entry[3].positive? }.map { |entry| [entry[1], entry[4]] }.uniq
-    [[3, 4], [3, 15], [3, 10], [4, 3], [4, 9], [4, 12], [4, 6]].each do |said|
+    [[3, 4], [3, 15], [3, 10], [3, 11], [4, 3], [4, 9], [4, 12], [4, 6]].each do |said|
       assert_includes volumes, said, "channel #{said.first} at #{said.last}"
     end
   end
@@ -803,9 +803,9 @@ class TestSNESSoundProgram < Minitest::Test
   end
 
   # #test_wave_and_noise_notes_at_their_own_volumes_agree_with_the_interpreter's game: a wave pad at
-  # volume 10 whose notes are at 4, 15 and its own, beside a drum at 12 whose hits are at 3 and 9, one
-  # fading fast; and an effect of a wave note at 7 and a drum hit at 6, asked every 19 passes. With
-  # +levels+ the music volume is 70.
+  # volume 10 whose notes are at 4, 15, its own and 11, whose waveform is its own's, beside a drum at
+  # 12 whose hits are at 3 and 9, one fading fast; and an effect of a wave note at 7 and a drum hit at
+  # 6, asked every 19 passes. With +levels+ the music volume is 70.
   def own_volumes_band(levels: false)
     score = VBlank::Audio::Score
     thud = score.new(tempo: 150, priority: 10, parts: [score::Part.new(plays: :sine, volume: 12, notes: [score::Note.new(at: 0, key: :E4, length: 5, volume: 7)]),
@@ -819,7 +819,8 @@ class TestSNESSoundProgram < Minitest::Test
           v.volume 10
           v.note :A3, :quarter, volume: 4
           v.note :C4, :quarter, volume: 15
-          v.note :E3, :half
+          v.note :E3, :quarter
+          v.note :G3, :quarter, volume: 11
         end
         voice :drum, plays: :noise do |v|
           v.volume 12

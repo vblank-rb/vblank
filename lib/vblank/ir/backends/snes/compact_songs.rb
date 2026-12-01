@@ -153,10 +153,14 @@ module VBlank
         #
         # A wave or noise note that names a volume of its own plays at it, as DSPWrites plays the
         # [:voice ...] entry's volume: a wave note in its waveform recorded at that loudness, a drum
-        # hit at its volume register's level and its fade's rate for that volume. Its row keeps the
-        # volume too, as its log entry names it ([:voice ...], Reference::Player#set_voice) and the
-        # volume register's level cannot say it back on the wave voice. No byte of the cartridge
-        # holds that: it is for a reader (HeadlessRun).
+        # hit at its volume register's level and its fade's rate for that volume. Its log entry names
+        # that volume ([:voice ...], Reference::Player#set_voice), and a reader (HeadlessRun) finds it
+        # from what the program logged: the one volume of its part (its own, or a note's) whose
+        # waveform is the row's source, or whose volume register's level is the level logged
+        # (CompactSongs.volume_logged). Where two of the part's volumes are logged alike, a waveform
+        # recorded at one loudness for both, the row keeps the volume the note names, so such a note
+        # takes a row of the pitch table of its own: the program logs a note by its row, and the row
+        # is all that tells the two apart. A note at its part's volume never keeps one.
         #
         # ### Scripts
         #
@@ -492,16 +496,54 @@ module VBlank
             index = waves.index(steps) or raise ArgumentError, "the waveform #{steps.inspect} was not recorded for this game"
             EventSound.new(pitch: DSPWrites.pitch_for(frequency, Samples::LONG_WAVE), source: Samples::FIRST_WAVE + index,
                            level: level, frequency: frequency, **wobble_of(part, event, Reference::Player::WAVE_CHANNEL),
-                           **voice_row_extras(part, event))
+                           **voice_row_extras(part, event, waves))
           end
 
           # A note's side and the volume it names of its own, kept in its row (### Sides and volumes of
           # the console's voices): nothing for a note that plays from both and names no volume, so its
           # row is the one it always was. A square note's volume is its level's, so only a wave or noise
           # note keeps one.
-          def self.voice_row_extras(part, event)
-            named = event[3] unless IR::Tunes.part_kind(part) == :square
-            { side: IR::Tunes.note_side(part, event), named_volume: named }.compact
+          def self.voice_row_extras(part, event, waves = [])
+            { side: IR::Tunes.note_side(part, event), named_volume: named_volume(part, event, waves) }.compact
+          end
+
+          # The volume a wave or noise note of +part+ names, kept in its row, where a reader cannot find it
+          # from what the program logs (### Sides and volumes of the console's voices): nil for one at its
+          # part's volume, and for one whose volume is the only one of its part logged as it is.
+          def self.named_volume(part, event, waves)
+            volume = event[3]
+            return if IR::Tunes.part_kind(part) == :square || volume.nil? || volume == part.volume
+
+            logged = logged_sound(part, volume, waves)
+            volume if part_volumes(part).count { |other| logged_sound(part, other, waves) == logged } > 1
+          end
+
+          # The volume a wave or noise note of +part+ was played at, where the program logged its row's
+          # +source+ and its volume register's +level+ and the row keeps none: the one volume of the part
+          # (#part_volumes) logged so, or the part's own where several are.
+          def self.volume_logged(part, source, level, waves)
+            logged = IR::Tunes.part_kind(part) == :wave ? source : level
+            alike = part_volumes(part).select { |volume| logged_sound(part, volume, waves) == logged }
+            alike.one? ? alike.first : part.volume
+          end
+
+          # Every volume +part+'s notes play at: its own, then each its notes name.
+          def self.part_volumes(part) = [part.volume, *part.events.filter_map { |event| event[3] }].uniq
+
+          # What the program logs of a note of wave or noise +part+ played at +volume+: on the wave voice,
+          # its row's source, the waveform recorded at that loudness among the game's +waves+; on the noise
+          # voice, its volume register's level (#noise_sound).
+          def self.logged_sound(part, volume, waves)
+            return noise_level(volume, part.metallic) unless IR::Tunes.part_kind(part) == :wave
+
+            index = waves.index(DSPWrites.wave_steps({ shape: part.wave, volume: volume }))
+            index && (Samples::FIRST_WAVE + index)
+          end
+
+          # A drum hit's volume register's level at +volume+, scaled for the generator's swing unless it rattles.
+          def self.noise_level(volume, metallic)
+            level = volume * DSPWrites::VOLUME_STEP
+            metallic ? level : (level * DSPWrites::HISS_SCALE).round
           end
 
           # A noise hit as DSPWrites.noise plays it: the generator at the clock nearest the note's (a
@@ -513,8 +555,7 @@ module VBlank
             frequency = event[1]
             metallic = IR::Tunes.said_metallic(part, event)
             volume = event[3] || part.volume
-            level = volume * DSPWrites::VOLUME_STEP
-            level = (level * DSPWrites::HISS_SCALE).round unless metallic
+            level = noise_level(volume, metallic)
             fade = IR::Tunes.said_fade(part, event)
             envelope = if fade&.swells_by_itself? then DSPWrites::GAIN_RISES | DSPWrites.swell_rate(fade)
                        elsif fade then DSPWrites::SUSTAIN_AT_TOP | DSPWrites.hit_fade_rate(volume, fade)

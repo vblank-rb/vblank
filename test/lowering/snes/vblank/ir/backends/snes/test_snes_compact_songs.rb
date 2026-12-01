@@ -116,6 +116,28 @@ class TestSNESCompactSongs < Minitest::Test
     end
   end
 
+  # A wave or noise note at a volume of its own takes a row of its own only where the program's log
+  # cannot tell its volume from its part's others (CompactSongs, "Sides and volumes of the console's
+  # voices"). A wave part at 10: a note naming 10 is the note naming none, one at 15 is another
+  # waveform and so another row, and one at 11, whose waveform is the one at 10, a row of its own. A
+  # drum at 9: hits naming 9 and 5 are the hit naming none, their volumes logged by their levels.
+  def test_a_note_at_its_own_volume_takes_a_row_only_where_the_log_needs_one
+    game = VBlank.game("OWN ROWS", consoles: %i[gba snes]) do
+      enable_sound
+      song :tune do
+        tempo 450
+        voice(:pad, plays: :sine) { |v| v.volume 10; [nil, 10, 15, 11].each { |own| v.note :C4, :eighth, volume: own } }
+        voice(:drum, plays: :noise) { |v| v.volume 9; [nil, 9, 5].each { |own| v.note :C2, :eighth, volume: own } }
+      end
+      game_loop { play_song :tune }
+    end
+    program = game.program(console: :snes)
+    rows = COMPACT.of(program, waves: SNES.new.build(program).built.sound_voicing.waves).rows
+
+    assert_equal({ nil => 2, 11 => 1 }, rows.select { |row| row[2] == 262 }.map { |row| COMPACT.row_field(row, :named_volume) }.tally, "the pad's notes")
+    assert_equal 1, rows.count { |row| row[2] == 65 }, "the drum's hits"
+  end
+
   # A wait of a byte's worth or more is three bytes: a whole note at tempo 30 is 480 frames.
   def test_a_long_wait_takes_two_bytes_after_its_mark
     long = VBlank.game("LONG", consoles: %i[gba snes]) do
