@@ -69,7 +69,9 @@ module VBlank
       end
 
       # The number of the item at +at+, whatever says it is nil.
-      def read_number(at) = @items.entry(@builder, at)
+      def read_number(at)
+        @items.entry(@builder, at).tap { |number| @builder.state_names.note_read(number, names) if @kind == :state }
+      end
 
       # What says whether the item at +at+ is nil: 1 where it is.
       def absent_at(at) = @absent.entry(@builder, at).tap(&:discard!)

@@ -157,6 +157,39 @@ class TestSceneNames < Minitest::Test
     end
   end
 
+  # A Symbol read from an Array the game never changes is one of that Array's.
+  def test_a_scene_s_name_read_from_an_array
+    agrees("mode = order[k % 2]", reads: %i[m], passes: 8, on: COMPILER) do
+      order = %i[title play]
+      mode = :title
+      move = :stand
+      k = m = 0
+      func(:jump) { m += 100 }
+      scene(:title) { m += 1 }
+      scene(:play) { m += 10 }
+      game_loop do
+        k += 1
+        move = :jump if k == 2
+        mode = order[k % 2]
+        mode = order[k - 3] || :play if k > 4
+        call mode
+        call :jump if move == :jump
+      end
+    end
+    refused("order holds :jump", /can be :jump, and :jump is a `func`/, on: :compiled) do
+      order = %i[title jump]
+      mode = :title
+      k = m = 0
+      func(:jump) { m += 100 }
+      scene(:title) { m += 1 }
+      game_loop do
+        k += 1
+        mode = order[k % 2]
+        call mode
+      end
+    end
+  end
+
   def test_a_symbol_called_in_a_game_with_no_scene_is_refused
     refused("call mode", /in a game with no scene/, on: :compiled) do
       mode = :one
