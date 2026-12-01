@@ -352,7 +352,10 @@ module VBlank
             # that byte's bits left.
             WORD_BYTE = ASK_EFFECT
             WORD_MARKS = ORDER_AT
-            MOST_GROUPS = EFFECT_OPEN - GROUP_LAST # The groups GROUP_LAST has room for
+            # In a game with a song that plays once, the song that ended and is still named, nought for
+            # none (### A song that plays once), on the direct page for a reader (HeadlessRun).
+            SONG_ENDED = EFFECT_OPEN - 1
+            MOST_GROUPS = SONG_ENDED - GROUP_LAST # The groups GROUP_LAST has room for
             # An effect's state, a byte of its own in effect_states, by its number in rank order, so a
             # wake passes over an effect with nothing to do in a few cycles and a decision sets a bit
             # without finding anything else: asked, sounding and cut off.
@@ -1145,11 +1148,11 @@ module VBlank
             #
             # - The song at its end, and the game still naming it with no stop: a switch to no song, which
             #   lets the song's voices go and logs it stopped, as a stop does, and the song kept in
-            #   song_ended.
+            #   SONG_ENDED.
             # - Anything else asked as it ends: a switch from it, as from any song.
-            # - No song playing, the game naming the one in song_ended and asking no stop: nothing
+            # - No song playing, the game naming the one in SONG_ENDED and asking no stop: nothing
             #   changes, and the wake walks on as one that switched nothing.
-            # - No song playing and anything else asked: song_ended forgotten, and a switch.
+            # - No song playing and anything else asked: SONG_ENDED forgotten, and a switch.
             #
             # A wake where the asks match what plays never looks, so a game's wakes cost what they did
             # until a switch, and a game with no such song is built as before.
@@ -1163,7 +1166,7 @@ module VBlank
                 mov :a, direct(PLAYING)
                 bmi "frame_switch_ending"
                 bne "frame_switch_from_song"
-                mov :a, abs("song_ended") # no song: one that ended, still named?
+                mov :a, direct(SONG_ENDED) # no song: one that ended, still named?
                 beq "frame_switch_from_song"
                 cmp :a, direct(ASKED_SONG)
                 bne "frame_switch_forget"
@@ -1182,12 +1185,12 @@ module VBlank
                 cmp :a, direct(STOPS_SEEN)
                 bne "frame_switch_from_song"
                 mov :a, direct(PLAYING)
-                mov abs("song_ended"), :a
+                mov direct(SONG_ENDED), :a
                 mov direct(ASKED_SONG), imm(0) # a switch to no song
                 bra "frame_switch_from_song"
                 label "frame_switch_forget"
                 mov :a, imm(0)
-                mov abs("song_ended"), :a
+                mov direct(SONG_ENDED), :a
                 label "frame_switch_from_song"
               end
             end
@@ -5405,7 +5408,7 @@ module VBlank
                 spc.data_bytes(ends.map { |frames| frames & 0xFF })
                 spc.label("player_song_ends_high")
                 spc.data_bytes(ends.map { |frames| frames >> 8 })
-                %w[song_left_low song_left_high song_ended].each do |kept|
+                %w[song_left_low song_left_high].each do |kept|
                   spc.label(kept)
                   spc.data_bytes([0])
                 end
@@ -6059,12 +6062,13 @@ module VBlank
             end
 
             # Where the log's first entry goes, as the program starts (player_log), and no wake late yet
-            # (WAKES_LATE).
-            def emit_log_start(spc)
+            # (WAKES_LATE); with +ends+, no song ended (SONG_ENDED).
+            def emit_log_start(spc, ends: false)
               spc.mov(spc.direct(LOG_PLACE), spc.imm(LOG_AT & 0xFF))
               spc.mov(spc.direct(LOG_PLACE + 1), spc.imm(LOG_AT >> 8))
               spc.mov(spc.direct(WAKES_LATE), spc.imm(0))
               spc.mov(spc.direct(WAKES_LATE + 1), spc.imm(0))
+              spc.mov(spc.direct(SONG_ENDED), spc.imm(0)) if ends
             end
 
             # player_log: an entry into the ring, A what and Y its row, LOG_LEVEL its level. X is kept.

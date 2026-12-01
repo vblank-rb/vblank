@@ -36,7 +36,7 @@ class TestSNESSongBanks < Minitest::Test
     pass = 0
     game_loop do
       pass += 1
-      music.play 0
+      music.play 0, this_frame: true # on the console's player, whose banks these are
       sfx.play :hit if pass == 20 || pass == 70
     end
   end
@@ -80,8 +80,8 @@ class TestSNESSongBanks < Minitest::Test
       many = Array.new(80) { |i| var :"number#{i}", i * 1000 }
       total = var :total, 0
       game_loop do
-        music.play 0
-        many.each_index { |at| many[at] += 1 }
+        music.play 0, this_frame: true # on the console's player, whose banks these are
+        many.each { |number| number.store!(number + 1) }
         total = many[0] + many[79]
         fill_rect 0, 0, 64, 8, :black
         draw_rect_at 0, 0, (total & 63) + 1, 8, :green
