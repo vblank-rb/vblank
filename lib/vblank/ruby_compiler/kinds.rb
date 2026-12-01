@@ -232,6 +232,7 @@ module VBlank
         # set to +value+ where it is written.
         def self.made(builder, name, value, place)
           site = builder.variable_site(name, place)
+          return HeldArray.new(builder, value, site) if builder.made_arrays.array?(value)
           return ChoiceVariable.made(builder, name, value, place, site) if choice_made?(builder, value, site)
           return NilVariable.made(builder, name, site, place) if value.nil?
           return made_or_nil(builder, name, value, place, site) if value.is_a?(OrNil)

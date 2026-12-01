@@ -1,0 +1,295 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # One Array that per-frame code makes: `[]`, `[a, b]`, `Array.new(n)` or `[0] * n`, each time the walk meets
+    # the line.
+    #
+    # +site+ is what the line is known by from one build of the game to the next (PerFrameVerbs#variable_site), which
+    # the rounds of a loop written out share. +items+ are what it holds as it is made, the played ones Taken
+    # (Order), or nil where only the game knows how many there are. +depth+ is how many loops the game runs are open
+    # around the line (Walk#repeating_depth), and +node+ is the line's own.
+    MadeArray = Data.define(:site, :place, :written, :items, :depth, :node, :settings)
+
+    # The Arrays that per-frame code makes, in one build.
+    #
+    # ### One that is only read
+    #
+    # It is what its items are: a frozen Ruby Array where the build knows each, and a Walk::PlayedArray where the game
+    # works one out. Nothing is set aside for it, and its answers are known or worked out from its items.
+    #
+    # ### One that needs a room
+    #
+    # A line that changes it, through any name, or that asks it what its items do not say, needs the items in memory. Such a line
+    # is found as the walk goes. The build goes on to find the others, and the game is built again knowing the sites
+    # (Places::MadeArrayKey). From then on each time the walk meets the line is an Array of a room of its own (MadeArrayRoom),
+    # emptied and filled where the line runs, and every name for it is that room.
+    #
+    # That is Ruby's answer while the room never has to hold two Arrays at once, which is told where a name is given one
+    # (Walk#note_array_kept): a local is gone when its scope ends, and a round of a loop makes the Array again.
+    class MadeArrays
+      def initialize(builder, places)
+        @builder = builder
+        @places = places
+        @records = {}.compare_by_identity
+        @rooms = {}.compare_by_identity
+        @all_rooms = []
+      end
+
+      # Is each Array made at +site+ in a room in this build?
+      def in_room?(site) = @places.known?(Places::MadeArrayKey.new(site: site))
+
+      # +array+ is what the walk holds for +record+ (MadeArray), which has no room in this build.
+      def note(array, record) = @records[array] = record
+
+      # The MadeArray that +array+, what the walk holds, is, or nil.
+      def record_of(array) = @records[array]
+
+      # The room of +array+, what the walk holds for one that this build has found to need it, or nil.
+      def room_of(array) = @rooms[array]
+
+      # Is +value+ an Array as the walk holds one?
+      def array?(value) = value.is_a?(ArrayRoom) || value.is_a?(Walk::PlayedArray) || value.instance_of?(Array)
+
+      # The room of a new +record+. +kinds+ are the kinds of its items, each once (Kinds.of), nil aside.
+      def make_room(record, kinds)
+        sized = record.items.nil? || @places.known?(Places::ArraySizeKey.new(path: record.site))
+        room = MadeArrayRoom.new(@builder, record, kind: kinds.first || @places.array_kind_learnt(record.site), sized: sized)
+        @all_rooms << room
+        room
+      end
+
+      # ...and of +array+, held otherwise in this build: the next knows from the start that it needs one.
+      def note_room(array, room)
+        @places.note_found(Places::MadeArrayKey.new(site: room.record.site))
+        @rooms[array] = room
+      end
+
+      # Each room made in this build.
+      attr_reader :all_rooms
+    end
+
+    # An Array that per-frame code makes and changes: what it is on the console. A list of a fixed room, emptied and filled
+    # where the line that makes it runs (MadeArrays), and an ArrayRoom in everything it is asked.
+    #
+    # ### The room
+    #
+    # The most items the build can see: those it is made with, and one for each item a line adds, times the rounds of the
+    # loops around that line which the build knows (ArrayGrowth). An Array that is added to in a loop whose rounds only
+    # the game knows has ArrayRoom::DEFAULT_ROOM, as one of setup's has, and the build warns of it.
+    class MadeArrayRoom < ArrayRoom
+      attr_reader :record
+
+      # Each line that adds an item after the Array is made, and the statement that empties it as it is made.
+      attr_reader :pushes, :made_by
+
+      def initialize(builder, record, kind:, sized:) # rubocop:disable Lint/MissingSuper -- setup left nothing in it to start from
+        @builder = builder
+        @record = record
+        @array = Array.new(record.items&.size || 0)
+        @written = record.written
+        @settings = record.settings
+        @sized = sized
+        @place = record.place
+        @site = [:array_item, record.site].freeze
+        @kind_proven = !kind.nil?
+        @kind = kind || (:number if or_nil?)
+        @list = @absent = nil
+        @made = []
+        @pushes = []
+        @made_by = nil
+        @added_to = false
+        @most_added = nil
+        declare if @kind
+      end
+
+      def known_by = @record.site
+
+      # The most items it may hold: known once every line that adds to it is recorded (#settle_capacity!).
+      def capacity
+        return @settings.capacity if @settings.capacity
+        return @array.size unless @sized || @added_to
+        return [@array.size + @most_added, 1].max if @most_added
+
+        [DEFAULT_ROOM, @array.size].max
+      end
+
+      def guessed? = @added_to && @settings.capacity.nil? && @most_added.nil?
+
+      # +most+ is the most items that lines add to it after it is made, or nil where the build cannot tell.
+      def settle_capacity!(most)
+        @added_to = true if most.nil? || most.positive?
+        @most_added = most
+        @made.each { |made| made.set_operand(:capacity, [capacity, 1].max) }
+      end
+
+      # The Array made again, holding +items+ (values of its kind or nil), worked out before it is emptied.
+      def fill(items)
+        return if empty_for_good?
+
+        items = items.map { |item| apart_from_items(item) }
+        if @sized
+          clear
+          @made_by = @builder.statement_mark.last
+          push_all(items)
+        else
+          items.each_with_index { |item, at| write(at, item) }
+          @made_by = @builder.statement_mark.last
+        end
+      end
+
+      # The Array made again, holding nothing.
+      def empty
+        return if empty_for_good?
+
+        clear
+        @made_by = @builder.statement_mark.last
+      end
+
+      def push(value)
+        declare if @list.nil?
+        add(value)
+        @pushes << @builder.statement_mark.last
+      end
+
+      # Is the local +name+ of +scope+ the one name that keeps it past the round of the loop that makes it?
+      def kept_by?(scope, name)
+        @kept_by ||= [scope, name]
+        @kept_by.first.equal?(scope) && @kept_by.last == name
+      end
+
+      # +item+, kept in a variable where it is worked out from the items the Array held before.
+      def apart_from_items(item)
+        case item
+        when Kinds::OrNil then Kinds::OrNil.new(item.kind, apart_from_items(item.handle), absent: apart_from_items(item.absent))
+        when DSL::Value then item.node.walk.any? { |part| reads_items?(part) } ? stepped(item) : item
+        else item
+        end
+      end
+
+      # Does +node+ read the Array's items, or how many there are?
+      def reads_items?(node) = %i[list_get list_len].include?(node.kind) && list_names.include?(node.name)
+
+      private
+
+      # More than this many equal items are added by a loop.
+      MOST_WRITTEN_OUT = 8
+
+      def push_all(items)
+        return items.each { |item| add(item) } if items.size <= MOST_WRITTEN_OUT || !items.uniq.one? || Kinds.played?(items.first)
+
+        @builder.repeat(items.size) { add(items.first) }
+      end
+
+      # +value+ added at the end: what says it is nil is worked out first, as ArrayRoom#push does.
+      def add(value)
+        absent = @absent && stepped(absent_number(value))
+        @list.push(value.nil? ? 0 : number_of(value))
+        @absent&.push(absent)
+      end
+
+      def declare
+        refuse_start_past_capacity!
+        refuse_narrow_fractions!
+        name = @builder.compiled_array_name(:"array_on_line_#{@place.to_s[/\d+\z/]}", @array, @place, words: @written)
+        @builder.record_at_boot do
+          @list = @builder.declare_list(name, capacity: [capacity, 1].max, width: @settings.width, fast: @settings.fast,
+                                              holds: @kind == :fraction ? 0.0 : nil, full_of: @sized ? nil : 0)
+          @made << @builder.statement_mark.last
+        end
+        declare_absent if or_nil?
+      end
+
+      def declare_absent
+        @builder.record_at_boot do
+          @absent = @builder.declare_list(:"#{@list.name}_is_nil", capacity: [capacity, 1].max, width: :byte, fast: @settings.fast, full_of: @sized ? nil : 0)
+          @made << @builder.statement_mark.last
+        end
+      end
+    end
+
+    # How many items the lines of a finished program add to an Array made in it.
+    class ArrayGrowth
+      # The kinds of statement that hold others and run them once at most each time they run.
+      ONCE_AT_MOST = %i[if every after].freeze
+
+      # A statement, and those it is in, the outermost first.
+      Found = Data.define(:statement, :around)
+
+      def initialize(builder, program)
+        @builder = builder
+        @program = program
+      end
+
+      # Settles the room of each of +rooms+ (MadeArrayRoom).
+      def settle(rooms)
+        wanted = rooms.flat_map { |room| [*room.pushes, *room.made_by] }
+        return if wanted.empty?
+
+        @found = {}.compare_by_identity
+        wanted_here = {}.compare_by_identity
+        wanted.each { |statement| wanted_here[statement] = true }
+        find(@program, [], wanted_here)
+        rooms.each { |room| room.settle_capacity!(most_added(room)) }
+      end
+
+      private
+
+      def find(node, around, wanted)
+        @found[node] = around if wanted.key?(node)
+        node.statement_bodies.each { |child| find(child, [*around, node], wanted) }
+      end
+
+      # The most items lines add to the Array of +room+ after it is made each time, or nil where the build cannot tell.
+      # One that was taken back (PerFrameVerbs#undo_to) is in no program.
+      def most_added(room)
+        made = @found[room.made_by]
+        counts = room.pushes.filter_map { |push| @found[push] }.map { |around| made ? times(made, around) : nil }
+        counts.any?(&:nil?) ? nil : counts.sum
+      end
+
+      # How many times at most a statement in +around+ runs each time one in +made+ does, or nil.
+      def times(made, around)
+        shared = around.zip(made).take_while { |one, other| one.equal?(other) }.size
+        around.drop(shared).reduce(1) do |so_far, statement|
+          rounds = rounds_of(statement) or return nil
+          so_far * rounds
+        end
+      end
+
+      def rounds_of(statement)
+        return 1 if ONCE_AT_MOST.include?(statement.kind)
+        return nil unless statement.kind == :repeat
+
+        below = @builder.most_rounds(statement.count)
+        below if below && below < Loops::MOST_PASSES
+      end
+    end
+
+    module Kinds
+      # A local of the pass, or a test's answer, that is a name for one Array, whatever path set it.
+      class HeldArray < Variable
+        attr_reader :array
+
+        def initialize(builder, array, site)
+          super(builder, nil, :array, site: site)
+          @array = array
+        end
+
+        def read = @array
+
+        def become_or_nil!(place) = raise(Refused.not_built_yet(place, "A local that holds an Array on some paths and nil on others"))
+
+        def write(value, place)
+          return self if value.equal?(@array)
+          return become_or_nil!(place) if value.nil? || value.is_a?(OrNil)
+
+          raise Refused.not_built_yet(place, "A local that holds one Array, then is given #{@builder.made_arrays.array?(value) ? 'another' : Variable.class_words(value)} on some paths,")
+        end
+
+        def increase!(_amount) = raise(IR::InvariantError, "an Array has no number to increase")
+        def decrease!(_amount) = raise(IR::InvariantError, "an Array has no number to decrease")
+      end
+    end
+  end
+end

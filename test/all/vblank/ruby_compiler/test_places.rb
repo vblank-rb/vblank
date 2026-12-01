@@ -176,7 +176,7 @@ class TestCompilerPlaces < Minitest::Test
     end
 
     error = assert_raises(Refused) { game.program }
-    assert_match(/A place that holds an Array and that the game changes/, error.message)
+    assert_match(/A local that holds one Array, then is given another/, error.message)
   end
 
   def test_a_method_a_played_range_lacks_is_refused_naming_a_range

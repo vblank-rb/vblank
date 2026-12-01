@@ -611,7 +611,7 @@ class TestCompiledArrays < Minitest::Test
   end
 
   def test_a_local_given_another_array_on_the_right_of_and_is_refused
-    refused("(n = ys)[0] == 5", /A place that holds an Array and that the game changes/, on: :compiled) do
+    refused("(n = ys)[0] == 5", /A local that holds one Array, then is given another/, on: :compiled) do
       xs = [1]
       ys = [2]
       a = 0
@@ -722,7 +722,6 @@ class TestCompiledArrays < Minitest::Test
   # --- what is refused for now ---
 
   REFUSED = {
-    "an Array made in per-frame code" => [/An Array made in per-frame code/, proc { game_loop { q = []; q << 1 } }],
     "a local given another Array" => [/A place that holds an Array and that the game changes/, proc { q = [1]; game_loop { q = [2] } }],
     "flags" => [/then is given true or false/, proc { q = []; game_loop { q << true } }],
     "Symbols" => [/An Array that holds a Symbol/, proc { q = [:a]; game_loop { q[0] = :b } }],

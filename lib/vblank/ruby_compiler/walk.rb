@@ -33,6 +33,7 @@ module VBlank
       include Exits
       include Making
       include ArrayCalls
+      include ArrayMaking
       include NilCalls
       include NilOperators
       include ChoiceCalls
@@ -88,8 +89,9 @@ module VBlank
         @places = places
         @settings = settings
         @scopes = []
-        # Where each of them starts (a statement mark), in the same order.
+        # Where each of them starts (a statement mark), and how many loops the game runs are open there, in the same order.
         @scope_starts = []
+        @scope_depths = []
         @played_depth = 0
         @loops = []
         @self = self_object
@@ -242,7 +244,7 @@ module VBlank
 
       def live_local_value?(held)
         case held
-        when Kinds::Variable, Branches::Unset, Kinds::Made, PlayedArray, PlayedRange then true
+        when Kinds::Variable, Branches::Unset, Kinds::Made, PlayedArray, PlayedRange, MadeArrayRoom then true
         else played?(held)
         end
       end
@@ -267,10 +269,12 @@ module VBlank
       def in_scope(locals)
         @scopes.push(locals.transform_values { |each_value| Slot.new(value: each_value, depth: @played_depth) })
         @scope_starts.push(@builder.statement_mark)
+        @scope_depths.push(repeating_depth)
         yield
       ensure
         @scopes.pop
         @scope_starts.pop
+        @scope_depths.pop
       end
 
       # The locals a block takes, given +given+: its parameters, named or numbered, or `it`. A
@@ -385,6 +389,7 @@ module VBlank
         return assigned(setup_variable(node, depth, name).write(given, place(node)), given) unless pass_local?(depth)
 
         scope = pass_scope(depth)
+        note_array_kept(node, name, scope, given)
         slot = scope[name]
         if slot && slot.value.is_a?(Kinds::Variable)
           return assigned(slot.value.write(given, place(node)), given)
@@ -515,12 +520,10 @@ module VBlank
           item = taken(value(element))
           refuse_not_built!(element, "A #{item.kind} made as the game plays, in a written-out Array,") if made?(item)
           refuse_not_built!(element, "One of several objects, in a written-out Array,") if item.is_a?(Taken) && choice_of(item.value)
+          refuse_not_built!(element, "An Array made in per-frame code that the game changes, in a written-out Array,") if item.is_a?(MadeArrayRoom)
           item
         end
-        return items.freeze unless items.any?(Taken)
-
-        items.each { |item| unused_until_asked(item.value) if item.is_a?(Taken) }
-        PlayedArray.new(items: items.freeze)
+        make_array(node, items)
       end
 
       # An Array's item is worked out whether or not anything asks the Array for it, as Ruby has it,
@@ -543,8 +546,8 @@ module VBlank
         if %i[max min].include?(name) && items.any? { |item| or_nil?(item) } && items.size > 1
           items = items.map { |item| or_stop(item, "#{place(node)}: comparison of Integer with nil failed (ArgumentError)") }
         end
-        unless %i[max min].include?(name) && arguments.empty? && items.all? { |item| Kinds.of(item) == :number }
-          refuse_not_built!(node, "`#{name}` on an Array of values the game works out")
+        unless %i[max min].include?(name) && arguments.empty? && items.any? && items.all? { |item| Kinds.of(item) == :number }
+          return played_items_call(node, array, name, arguments)
         end
 
         items.reduce { |one, other| Arithmetic.extreme(one, other, name) }
@@ -627,7 +630,14 @@ module VBlank
         return class_question(node, arguments.first, receiver) if number_or_flag_kind_asked?(receiver, name, arguments)
         return class_question(node, receiver, arguments.first) if class_question?(receiver, name, arguments) && keywords.empty?
         return array_argument_call(node, receiver, name, arguments, keywords) if array_handed?(receiver, name, arguments, keywords)
-        return played_array_call(node, receiver, name, arguments) if receiver.is_a?(PlayedArray)
+        if receiver.is_a?(PlayedArray)
+          answer = played_array_call(node, receiver, name, arguments)
+          return answer unless answer.equal?(NOT_ANSWERED)
+          refuse_not_built!(node, "`#{name}` on an Array of values the game works out") unless made_array?(receiver)
+
+          return apply(node, room_of_made(receiver), name, arguments, keywords)
+        end
+        return make_array_by_call(node, receiver, name, arguments, keywords) if array_made_by?(receiver, name, arguments)
         if receiver.is_a?(Symbol) && arguments.first.is_a?(Kinds::State) && STATE_COMPARES.include?(name)
           return state_call(node, arguments.first, name, [receiver])
         end

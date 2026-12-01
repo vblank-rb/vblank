@@ -89,6 +89,9 @@ module VBlank
         end
       end
 
+      # What an Array that per-frame code makes is known by from one build of the game to the next, and nil for one of setup's.
+      def known_by = nil
+
       # May an item be nil?
       def or_nil? = @builder.or_nil?(@site)
 

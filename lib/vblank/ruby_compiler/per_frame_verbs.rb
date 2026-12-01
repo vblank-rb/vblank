@@ -90,6 +90,7 @@ module VBlank
         @ruby_compiler_object_steps = {}
         @ruby_compiler_array_settings = {}.compare_by_identity
         @array_tables = ArrayTables.new(self)
+        @made_arrays = MadeArrays.new(self, @ruby_compiler_places)
         @nil_answers = NilAnswers.new
         @choices = Choices.new(self, @ruby_compiler_places)
         @state_names = StateNames.new
@@ -222,11 +223,20 @@ module VBlank
       def compiled_array_settings(array) = @ruby_compiler_array_settings.fetch(array, ArraySettings::NONE)
 
       # A name on the console for +array+'s list, +label+ or a free one like it.
-      def compiled_array_name(label, array, place)
+      def compiled_array_name(label, array, place, words: label)
         plain_array_list_name(label, Builder::ListOwner.new(owner: [:object, array.__id__], at: place)).tap do |name|
-          record_collection_from_array(name, label)
+          record_collection_from_array(name, words)
         end
       end
+
+      # The Arrays that per-frame code makes (MadeArrays).
+      attr_reader :made_arrays
+
+      # Each room of an Array, setup's or made in per-frame code.
+      def compiled_array_rooms = [*@ruby_compiler_places.array_rooms, *@made_arrays.all_rooms]
+
+      # The most rounds a loop of +count+ (a node) goes, or nil where its tree does not say.
+      def most_rounds(count) = count.kind == :int ? count.value : number_below(count)&.pred
 
       # The tables of the Arrays that per-frame code never changes, read at a place the game works out (ArrayTables).
       attr_reader :array_tables
@@ -243,7 +253,7 @@ module VBlank
 
       # Each Array whose room the game did not set and that it adds to, which the build warns of
       # (IR::Guardrails::Checks::ArrayRoomGuessed).
-      def guessed_array_rooms = @ruby_compiler_places.array_rooms.select(&:guessed?)
+      def guessed_array_rooms = compiled_array_rooms.select(&:guessed?)
 
       # The reads of an Array where Ruby may give nil, and what the game does with what they give (NilAnswers).
       attr_reader :nil_answers
@@ -334,7 +344,7 @@ module VBlank
       def object_room_list?(name) = @ruby_compiler_rooms.each_value.any? { |room| room.list?(name) }
 
       # Is +name+ a list of a room's, or an Array's, read only where it is known to hold the place?
-      def compiled_list?(name) = object_room_list?(name) || @ruby_compiler_places.array_rooms.any? { |room| room.list_names.include?(name) }
+      def compiled_list?(name) = object_room_list?(name) || compiled_array_rooms.any? { |room| room.list_names.include?(name) }
 
       # A variable for a number one step of a room's keeps and reads back before it ends (the slot a
       # field held, as another is written there), one for each +role+ in the whole game: no step of a
@@ -362,7 +372,7 @@ module VBlank
       def refuse_parts_with_rooms!
         return if @ruby_compiler_part_resets.empty?
 
-        if (array = @ruby_compiler_places.array_rooms.first)
+        if (array = compiled_array_rooms.first)
           raise Refused.not_built_yet(@ruby_compiler_part_resets.compact.first || array.place,
                                       "`start_over` or `keep part:` in a game that changes an Array (`#{array.written}`),")
         end
@@ -380,12 +390,12 @@ module VBlank
       # an object of a room. It could run in the middle of a line that takes a slot or writes a field,
       # whose steps keep a number between them (#object_step_variable).
       def refuse_rooms_between_lines!
-        return if @ruby_compiler_rooms.empty? && @ruby_compiler_places.array_rooms.empty?
+        return if @ruby_compiler_rooms.empty? && compiled_array_rooms.empty?
 
         @program.walk do |block|
           words = BLOCKS_BETWEEN_LINES[block.kind] or next
           names = lists_used_in(block)
-          if (array = @ruby_compiler_places.array_rooms.find { |room| (names & room.list_names).any? })
+          if (array = compiled_array_rooms.find { |room| (names & room.list_names).any? })
             raise Refused.not_built_yet(array.place, "#{words} that uses the Array `#{array.written}`, which the game changes,")
           end
           used = room_used_in(block) or next
@@ -549,6 +559,7 @@ module VBlank
 
       # The tables that the finished program reads are set aside before the game starts (ArrayTables).
       def emit_boot_inits
+        ArrayGrowth.new(self, @program).settle(@made_arrays.all_rooms)
         read = [@program, *@boot_inits].flat_map { |statement| statement.walk.select { |node| node.kind == :table_get }.map(&:name) }.to_set
         @array_tables.statements(read).each { |table| at_boot(table) }
         super

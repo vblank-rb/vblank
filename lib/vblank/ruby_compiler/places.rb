@@ -45,6 +45,10 @@ module VBlank
       ArraySizeKey = Data.define(:path)
       ArrayKindKey = Data.define(:path, :kind)
 
+      # An Array that per-frame code makes at the line known by +site+, and that needs a room (MadeArrays). Its size and
+      # its kind are known by the site as a path.
+      MadeArrayKey = Data.define(:site)
+
       # A place the game gives nil, beside values of one kind: +site+ is what it is known by from one
       # build of the game to the next (Kinds::Variable), a Key or a FieldKey and the fields of an
       # object kept by value there, or a variable the walk makes (#variable_site).
@@ -146,7 +150,18 @@ module VBlank
       end
 
       # The game was found to give +room+'s Array, which setup left empty, an item of the room's kind.
-      def note_array_kind(room) = @written << ArrayKindKey.new(path: path_of(room.array), kind: room.kind)
+      def note_array_kind(room) = @written << ArrayKindKey.new(path: room.known_by || path_of(room.array), kind: room.kind)
+
+      # The kind of item the game was found to give the Array known by +path+, or nil.
+      def array_kind_learnt(path)
+        kinds = @known.grep(ArrayKindKey).select { |key| key.path == path }.map(&:kind)
+        kinds.one? ? kinds.first : nil
+      end
+
+      # Did the builds before find +key+?
+      def known?(key) = @known.include?(key)
+
+      def note_found(key) = @written << key
 
       # A field of a part setup made that a make-once `||=` set while building, and what it held,
       # which #put_back_once_fields puts back when the build ends: the build never changes a part
@@ -523,9 +538,8 @@ module VBlank
       private
 
       def make_array_room(array, path, place)
-        learnt = @known.grep(ArrayKindKey).select { |key| key.path == path }.map(&:kind)
         @array_rooms[array] = ArrayRoom.new(@builder, array, label: place_label(path), written: written_place(path), settings: @builder.compiled_array_settings(array),
-                                                             learnt: learnt.one? ? learnt.first : nil, site: [:array_item, path].freeze,
+                                                             learnt: array_kind_learnt(path), site: [:array_item, path].freeze,
                                                              sized: @known.include?(ArraySizeKey.new(path: path)), place: place)
       end
 
