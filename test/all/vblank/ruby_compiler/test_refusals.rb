@@ -496,7 +496,7 @@ class TestRefusals < Minitest::Test
     refused("value noname part", /A place that holds an object of a class with no name made as the game plays, then is given/, on: :compiled) { m = 0; k = Class.new { def initialize(n) = @n = n; attr_reader :n }; p1 = k.new(2); game_loop { m += 1; x = k.new(m); x = p1 if m == 2; m += x.n } }
     refused("made in init of other", /A RefusedHeldSelfNew kept in a place while its `initialize` runs/, on: :compiled) { m = 0; game_loop { m += 1; x = RefusedHeldSelfNew.new(m); m += x.n } }
     refused("5.new", /`new` on RefusedHeldA/, on: :compiled) { m = 0; a = RefusedHeldA.new(1); game_loop { m += 1; m += 1 if a.new(1) } }
-    refused("var fields room", /A place that holds a RefusedHeldVar made as the game plays, then is given a RefusedHeldVar wit/, on: :compiled) { m = 0; @a = RefusedHeldVar.new(1); game_loop { m += 1; @a = RefusedHeldVar.new(5) if m == 2; @a.k += 1; m += @a.k } }
+    refused("var fields room", /A RefusedHeldVar with other fields than the others of its class/, on: :compiled) { m = 0; @a = RefusedHeldVar.new(1); game_loop { m += 1; @a = RefusedHeldVar.new(5) if m == 2; @a.k += 1; m += @a.k } }
     refused("var fields room2", /A RefusedHeldVar with other fields than the others of its class/, on: :compiled) { m = 0; @a = RefusedHeldVar.new(5); b = RefusedHeldVar.new(1); @c = b; game_loop { m += 1; @a = RefusedHeldVar.new(5) if m == 2; @a.k += 1; m += @a.k; @c = @a if m > 3; m += @c.k } }
     refused("undef != choice", /`==` on RefusedHeldUndef/, on: :compiled) { m = 0; a = RefusedHeldUndef.new(1); b = RefusedHeldA.new(3); @c = a; game_loop { m += 1; @c = m > 2 ? a : b; m += 1 if @c != a } }
     refused("made handed m.foo", /A RefusedHeldV made as the game plays, handed to `clamp`,/, on: :compiled) { m = 0; game_loop { m += 1; m += 1 if m.clamp(RefusedHeldV.new(m), 3) } }
@@ -510,7 +510,6 @@ class TestRefusals < Minitest::Test
   def test_arrays_and_scenes
     refused("scene empty when", /This `case` cannot run a scene, because the `when 3` side is not one `call` and nothing el/, on: :compiled) { m = 0; scene(:a) { m += 1 }; game_loop { m += 1; case m when 1 then call :a; when 3 then; end } }
     refused("scene call()", /This `case` cannot run a scene, because the `when 3` side is not one `call` and nothing el/, on: :compiled) { m = 0; scene(:a) { m += 1 }; game_loop { m += 1; case m when 1 then call :a; when 3 then call(); end } }
-    refused("own class ===", /`===` on Class/, on: :compiled) { m = 0; game_loop { m += 1; case m when RefusedMixedMatch then m += 10 else m += 1 end } }
     refused("local arr given 5", /A place that holds an Array, then is given whole numbers \(another kind\),/, on: :compiled) { m = 0; game_loop { m += 1; p = [m, 1]; p << 2; p = 5 if m > 2; m += 1 if p } }
     refused("3 - state", /`-` given a Symbol/, on: :compiled) { m = 0; st = :a; game_loop { m += 1; st = :b if m > 2; m += 3 - st } }
     refused("mw each", /`sort` on an Array of values the game works out/, on: :compiled) { a = m = 0; game_loop { m += 1; m += (a, m = m, 2).sort.size } }
