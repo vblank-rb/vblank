@@ -102,6 +102,7 @@ module VBlank
         @ruby_compiler_present = {}.compare_by_identity
         @ruby_compiler_asking_open = false
         @ruby_compiler_verb_error = nil
+        @ruby_compiler_kept_error = nil
         @ruby_compiler_scene_case_fault = nil
       end
 
@@ -116,6 +117,26 @@ module VBlank
 
       # Is +error+ one that a verb raised for what per-frame code handed it?
       def verb_error?(error) = !@ruby_compiler_verb_error.nil? && @ruby_compiler_verb_error.equal?(error)
+
+      # The first error that stopped the walk of a block of per-frame code, kept while the rest of the game is walked,
+      # or nil.
+      def kept_error = @ruby_compiler_kept_error
+
+      # Runs the block, the walk of a block of per-frame code. What stops it may be what the build does not know yet,
+      # which a block not walked so far changes, so the error is kept, the block is left out, and the build goes on
+      # (RubyCompiler.build_onces_known raises the error where nothing more is learnt).
+      def keeping_walk_error
+        open = @container_stack.dup
+        mark = undo_mark
+        yield
+      rescue StandardError => e
+        raise unless e.is_a?(Refused) || verb_error?(e)
+
+        @ruby_compiler_kept_error ||= e
+        @container_stack.replace(open)
+        undo_to(mark)
+        nil
+      end
 
       # Records the dispatch that runs one scene of +arms+ ([[numbers], scene]) by +subject+, as today's front
       # end does for a `case` that picks scenes, or gives false where they are none (Scenes#scene_case?).
@@ -679,7 +700,9 @@ module VBlank
         places = @ruby_compiler_places
         places.note_root(binding)
         proc do |*given|
-          builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, routine: routine).compile(given) }
+          builder.keeping_walk_error do
+            builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, routine: routine).compile(given) }
+          end
         end
       end
 
