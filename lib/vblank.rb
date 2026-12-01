@@ -223,22 +223,7 @@ module VBlank
     if evaluated.debug_halted?
       IR::ProgramChecks.refuse_malformed!(program, progress: progress)
     else
-      facts = IR::Guardrails::BuildFacts.new(variables_with_no_var_line: evaluated.variables_with_no_var_line,
-                                             hidden_variable_notes: evaluated.hidden_variable_notes,
-                                             collections_from_arrays: evaluated.collections_from_arrays)
-      told_checks = IR::Guardrails.default_checks.map { |check| check.respond_to?(:told_of) ? check.told_of(facts) : check }
-      checks = told_checks + evaluated.game_pack_checks +
-               [IR::Guardrails::Checks::OrphanedCondition.new(evaluated.unused_conditions),
-                IR::Guardrails::Checks::OrphanedExpression.new(evaluated.expressions),
-                IR::Guardrails::Checks::DroppedFrameSync.new(evaluated.dropped_syncs),
-                IR::Guardrails::Checks::HandedNameWritten.new(evaluated.handed_name_writes),
-                IR::Guardrails::Checks::PressKeptFromSettingUp.new(evaluated.kept_buttons),
-                IR::Guardrails::Checks::OnceMadeAsPlayed.new(evaluated.onces_made_as_played),
-                IR::Guardrails::Checks::ObjectRoomGuessed.new(evaluated.guessed_object_rooms),
-                IR::Guardrails::Checks::ArrayRoomGuessed.new(evaluated.guessed_array_rooms),
-                IR::Guardrails::Checks::LayerHoldsNothing.new(evaluated.sprites),
-                IR::Guardrails::Checks::StackNotHonored.new(evaluated.sprites)]
-      findings = IR::ProgramChecks.findings_for!(program, checks: checks, progress: progress)
+      findings = IR::ProgramChecks.findings_for!(program, checks: evaluated.checks, progress: progress)
       if findings.errors.any?
         stopped_by_checks = true
         raise StoppedByChecks, Messages::BuildStopped.fix_findings_line(findings.errors.size)

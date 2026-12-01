@@ -164,14 +164,13 @@ module RubyAnswers
   end
 
   # Built as a game is built (Cartridge::EvaluatedGame), which may build it again where game code
-  # read an instance variable before changing it. A build also stops on a number worked out and
-  # dropped, which only the build itself is told of (VBlank.build), so it is asked here too: a
-  # case a test player plays and a real game file's build stops on would otherwise pass.
+  # read an instance variable before changing it, and asked every check a build asks (EvaluatedGame#checks):
+  # a case a test player plays and a real game file's build stops on would otherwise pass.
   private def built_program(front_end = :rewritten, rooms: {}, &game)
     evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(front_end, game, rooms: rooms))
     program = evaluated.program
-    dropped = VBlank::IR::Guardrails::Checks::OrphanedExpression.new(evaluated.expressions).detect(program)
-    raise VBlank::BuildError, dropped.map(&:message).join("\n") unless dropped.empty?
+    errors = VBlank::IR::ProgramChecks.findings_for!(program, checks: evaluated.checks).errors
+    raise VBlank::BuildError, errors.map(&:message).join("\n") unless errors.empty?
 
     program
   end
