@@ -135,6 +135,13 @@ module VBlank
         # (Reference::Player#play_recorded_note). So the stream has SILENT before its row, which the program
         # plays as a rest and logs as a note, and it sets no volume or side, as nothing sounds at them.
         #
+        # In a game that sets the music volume, a song's recorded note is heard at its loudness times the
+        # level, which only the running game knows. So its VOLUME is no register's level but the number its
+        # loudness has among the game's (#lane_loudnesses), a glide's too: a glide that
+        # names no volume keeps its voice's loudness and yet holds its part's, which a new level then scales
+        # (Reference::Player#record_note_volume). The program looks the register's level up by that number
+        # and the level (Runtime::SoundProgram, "Recorded parts"). A sound effect's note keeps its own.
+        #
         # Such a part is a lane, numbered among its song's recorded parts, and a sound effect's past
         # the most a song has and the effects before it in rank order (#effect_lanes). Its stream is placed with
         # the rest, and its opening is copied in as a song starts (#lane_openings_at); each song's
@@ -601,6 +608,19 @@ module VBlank
             end
           end
 
+          # In a game that sets the music volume, the loudnesses a song's recorded notes are written at
+          # (IR::Tunes.mix_loudness), nought first, each once, in the order the songs first name them; a
+          # note's level in its stream is its number among them (### Recorded parts). Nil in any other game.
+          def lane_loudnesses = ((@lane_loudnesses || [0]) if @follows_level && most_lanes.positive?)
+
+          # The number recorded +part+'s +event+'s loudness has among #lane_loudnesses, the loudness its part
+          # holds where it names none of its own, as the interpreter keeps it (Reference::Player#record_note_volume).
+          def loudness_number(part, event)
+            loudness = IR::Tunes.mix_loudness(event[3] || part.volume)
+            @lane_loudnesses ||= [0]
+            @lane_loudnesses.index(loudness) || ((@lane_loudnesses << loudness).size - 1)
+          end
+
           # Every lane the game can sound at once: the most a song has and every sound effect's.
           def all_lanes = most_lanes + effect_lanes.sum(&:last)
 
@@ -882,7 +902,7 @@ module VBlank
             tables_at = at
             parts = @parts.zip(streams).map do |song_parts, places|
               song_parts.zip(places).map do |part, place|
-                PlacedPart.new(part: part, at: place, loudness_at: (tables_at + (part.table * LOUDNESS_STEPS) if @follows_level))
+                PlacedPart.new(part: part, at: place, loudness_at: (tables_at + (part.table * LOUDNESS_STEPS) if part.table))
               end
             end
             wobbles_at = tables_at + (@tables.size * LOUDNESS_STEPS)
@@ -1271,14 +1291,15 @@ module VBlank
                         when :wave then Reference::Player::WAVE_CHANNEL
                         when :noise then Reference::Player::NOISE_CHANNEL
                         end
-              encoded = encode_part(part, pass, song, channel || 0)
+              encoded = encode_part(part, pass, song, channel || 0, loud: channel.nil? && !effect && @follows_level)
               channel ? encoded : encoded.with(channel: nil, lane: (lanes += 1) - 1)
             end
           end
 
           # A part's events on its own timeline: those of the first time through at their offsets, then
-          # those of every time round from the song's end, a time round apart.
-          def encode_part(part, pass, song, channel)
+          # those of every time round from the song's end, a time round apart. With +loud+, a song's recorded
+          # part in a game that sets the music volume, each event's level is its loudness's number (#loudness_number).
+          def encode_part(part, pass, song, channel, loud: false)
             total = song.total_frames
             from = IR::Tunes.loop_frame(song)
             round = total - from
@@ -1306,7 +1327,7 @@ module VBlank
                 last = last.with(envelope: :unknown) if IR::Tunes.part_kind(part) == :square && says_envelope?(part)
               end
               lasts = (following&.first || loop_time || total) - time
-              written, last = event_bytes(song, part, event, last, lasts, channel)
+              written, last = event_bytes(song, part, event, last, lasts, channel, loud: loud)
               bytes.concat(written)
               if following
                 bytes.concat(wait(following.first - time))
@@ -1321,11 +1342,12 @@ module VBlank
             Part.new(channel: channel, stream: bytes, loop_at: loop_at, **part_loudness(part))
           end
 
-          # A part's own volume and loudness table's number, where the game sets the music volume.
+          # A part's own volume and loudness table's number, where the game sets the music volume. A recorded
+          # part has neither: its notes name their loudness (### Recorded parts).
           def part_loudness(part)
-            return {} unless @follows_level
-
             kind = IR::Tunes.part_kind(part)
+            return {} unless @follows_level && kind != :recorded
+
             table = CompactSongs.loudness_table(part, kind, @waves)
             { own_volume: kind == :square ? 0 : part.volume, table: @tables[table] ||= @tables.size }
           end
@@ -1343,9 +1365,10 @@ module VBlank
           end
 
           # An event of +part+ of +song+'s bytes, and the LastSet after it, for an event that +lasts+ that
-          # many frames.
-          def event_bytes(song, part, event, last, lasts, channel)
+          # many frames, its level its loudness's number where +loud+ (#encode_part).
+          def event_bytes(song, part, event, last, lasts, channel, loud: false)
             sound = CompactSongs.with_slide_steps(event_sound(song, part, event), part, lasts, channel)
+            sound = sound.with(level: (loudness_number(part, event) if sound.pitch && sound.prefix != SILENT)) if loud
             bytes = []
             if sound.envelope && sound.envelope != last.envelope
               bytes.push(ENVELOPE, sound.envelope)

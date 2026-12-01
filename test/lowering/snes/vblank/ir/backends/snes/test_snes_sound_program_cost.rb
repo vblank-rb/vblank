@@ -45,6 +45,7 @@ class TestSNESSoundProgramCost < Minitest::Test
   FULL_AT_ONCE = VBlank::Audio::Envelope.new(attack: 255, decay: 0, sustain: 255, release: 230)
   SLOW = { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.6 }.freeze
   CHIP = VBlank::Audio::SNESEnvelope.new(adsr1: 0xAF, adsr2: 0x92, gain: 0x7F)
+  MOVED_AND_STILL = [true, false].freeze # A game moving the music volume every pass, and the same at one level
 
   def test_the_frame_mark_costs_at_most_a_line_a_frame
     assert_operator sound_clocks(0, 0), :<=, MARK_BUDGET, "with nothing asked"
@@ -1570,6 +1571,95 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_equal cost::KEY_WRITE_SIDES + cost::KEY_WRITE_DRUM_SWELL_SIDES, panned.key_on - plain.key_on, "a drum swelling in"
   end
 
+  # Each piece the music volume adds to a song's recorded parts (SoundProgram, "Recorded parts", relevel_lanes),
+  # timed in bsnes as what a game moving the level every pass adds to the same game at a level it never moves:
+  # one lane against four, each a held note a frame, so at every wake each lane's note sounding is told the new
+  # level and its next made ready at it; flat, shaped, the chip's own beside shaped ones, and panned; at a switch;
+  # in the walk; and an effect's recorded event logged there.
+  def test_each_piece_of_recorded_parts_at_a_music_volume_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    added = lambda do |frames, lanes, **settings, &timed|
+      lanes.map { |count| MOVED_AND_STILL.map { |level| timed.call(lane_wakes(relevel_lanes_game(count, level: level, **settings), frames: frames)) }.reduce(:-) }
+    end
+    framed = ->(wakes) { lanes_frames(wakes).max }
+    each_lane = ->(one, four) { (four - one) / 3.0 }
+    flat = added.call(120, [1, 4], &framed)
+    assert_term flat.first - each_lane.call(*flat), cost::RELEVEL_LANES, "the lanes given a new level, begun and ended"
+    assert_operator each_lane.call(*flat), :<=, cost::RELEVEL_LANE, "a lane given a new level, every place with a voice"
+    voiceless = added.call(120, [1, 4], beside: true, effects: { m: organs(4, length: 3) }, &framed)
+    assert_term each_lane.call(*voiceless), cost::RELEVEL_LANE, "a lane given a new level, a place with no voice looked for"
+    shaped = added.call(120, [1, 4], envelope: FALLING, &framed)
+    assert_term each_lane.call(*shaped) - each_lane.call(*flat), cost::RELEVEL_LANE_SHAPED, "its note at its shape's level"
+    chip = added.call(120, [1, 4], envelope: FALLING, chip: CHIP, &framed)
+    assert_term each_lane.call(*chip) - each_lane.call(*shaped), cost::RELEVEL_LANE_CHIP, "whether the chip shapes its note"
+    sides = [-0.5, 0.5].map { |pan| each_lane.call(*added.call(120, [1, 4], pan: pan, &framed)) }
+    assert_term sides.max - each_lane.call(*flat), cost::RELEVEL_LANE_PAN, "each side worked out"
+
+    finished = ->(wakes) { dearest_span(wakes, :lanes_keyed, :lanes_finished) }
+    assert_term added.call(120, [4], &finished).first / 4.0, cost::LANE_FINISH_LEVEL, "the loudness its part holds kept"
+    assert_term (added.call(120, [4], pan: 0.5, &finished).first / 4.0) - cost::LANE_FINISH_LEVEL, cost::LANE_FINISH_PAN, "where it sits kept"
+    quiet = [false, true].map { |silent| added.call(120, [4], silent: silent, &finished).first / 4.0 }
+    assert_term quiet.last - quiet.first, cost::LANE_FINISH_LEVEL_SILENT, "whether it is heard as a rest"
+    shared = [{}, { m: organs(1, length: 3) }].map { |effects| added.call(120, [4], effects: effects, &finished).first / 4.0 }
+    assert_term shared.last - shared.first, cost::LANE_FINISH_LEVEL_SHARED, "whether it is an effect's"
+    ready = ->(wakes) { dearest_span(wakes, :lanes_preparing, :wake_ended) }
+    assert_term added.call(120, [4], &ready).first / 4.0, cost::PREPARE_LEVEL, "its volume register's level looked up"
+    assert_term (added.call(120, [4], envelope: FALLING, &ready).first / 4.0) - cost::PREPARE_LEVEL, cost::PREPARE_LEVEL_SHAPED, "its first level kept"
+
+    relevelled = [1, 4].map { |lanes| dearest_span(lane_wakes(relevel_lanes_game(lanes, level: true), frames: 120), :song_relevelling, :song_relevelled) }
+    assert_term each_lane.call(*relevelled), cost::LANE_RELEVEL_ENTRY, "a lane's loudness logged in the walk"
+    assert_term relevelled.first - each_lane.call(*relevelled), cost::RELEVEL_ENTRIES, "the walk's new level, begun and ended"
+
+    switched = lambda do |lanes, **settings, &timed|
+      lanes.map { |count| MOVED_AND_STILL.map { |level| timed.call(lane_wakes(level_switching_game(count, level: level, **settings), frames: 140)) }.reduce(:-) }
+    end
+    entries = switched.call([1, 4]) { |wakes| lane_log_entries(wakes, voice_parts: 0).max }
+    entries.each { |entry| assert_term entry, cost::LANE_ENTRY_LEVEL, "a lane's log entry, its loudness and its listing" }
+    unheld = switched.call([1, 4]) { |wakes| dearest_span(wakes, :lanes_releasing, :lanes_released) }
+    assert_term each_lane.call(*unheld), cost::LANE_UNHELD, "a lane holding nothing at a switch"
+    assert_term unheld.first - each_lane.call(*unheld), cost::LANES_UNHELD, "the lanes holding nothing, begun and ended"
+    { {} => 1, { envelope: FALLING } => 2, { pan: 0.5 } => 2, { envelope: FALLING, pan: -0.5 } => 3 }.each do |settings, fields|
+      opened = switched.call([4], **settings) { |wakes| dearest_span(wakes, :lanes_opening, :lanes_opened) }.first
+      assert_term opened / (4.0 * fields), cost::OPEN_LANE_LEVEL, "#{fields} fields of each lane copied in"
+    end
+
+    walked = [true, false].map do |level|
+      wakes = lane_wakes(level_effect_lanes_game({ m: organs(1, length: 3) }, level: level), frames: 130)
+      wakes.flat_map { |wake| wake[:marks].each_cons(2).filter_map { |(phase, from), (_, to)| (to - from - MARK_CYCLES).round if phase == :effect_walking } }.max
+    end
+    assert_term walked.reduce(:-), cost::LANE_EVENT_WALKED_LEVEL, "an effect's recorded event logged, told apart from a lane's"
+  end
+
+  # The key-on's sum and the wake's are never sooner than bsnes keys the latest note and ends the wake, for
+  # songs of one and four recorded parts at a music volume moved every pass, flat, shaped, panned and the
+  # chip's own beside shaped ones, and six flat, walking and switching, and the lanes' frame is within its part
+  # of them. Six of every kind at once take longer than a frame, which the wake's sum says too.
+  def test_the_sums_are_never_sooner_than_bsnes_for_recorded_parts_at_a_music_volume
+    kinds = [{}, { envelope: FALLING }, { pan: 0.5 }, { envelope: FALLING, chip: CHIP, pan: -0.5 }]
+    ([1, 4].product(kinds) + [[6, {}]]).each do |lanes, settings|
+      named = "#{lanes} lanes #{settings.keys.join(' ')}"
+      assert_sums_hold(relevel_lanes_game(lanes, level: true, **settings), 120, "#{named}, walking")
+      assert_sums_hold(level_switching_game(lanes, level: true, **settings.except(:chip)), 140, "#{named}, switching")
+    end
+  end
+
+  # What the sums add for a song's lanes at a music volume is what each term says, and nothing where the game
+  # sets no music volume.
+  def test_the_sums_count_what_recorded_parts_at_a_music_volume_add
+    cost = SNES::EffectWakeCost
+    sums = ->(game) { cost.from_program(game.program(console: :snes)) }
+    still, moved = [false, true].map { |level| sums.call(relevel_lanes_game(4, level: level)) }
+    assert_equal cost::RELEVEL_LANES + (4 * cost::RELEVEL_LANE), moved.key_on_parts.last - still.key_on_parts.last
+    assert_equal 4 * (cost::PREPARE_LEVEL), moved.places_ahead_cycles - still.places_ahead_cycles
+    assert_equal cost::LANES_UNHELD + (4 * (cost::LANE_UNHELD + cost::OPEN_LANE_LEVEL)), moved.lane_switch_cycles - still.lane_switch_cycles
+    assert_equal 4 * cost::LANE_FINISH_LEVEL, moved.lanes_finish_cycles([]) - still.lanes_finish_cycles([])
+    still, moved = [false, true].map { |level| sums.call(relevel_lanes_game(4, level: level, envelope: FALLING, chip: CHIP, pan: 0.5)) }
+    each = cost::RELEVEL_LANE + cost::RELEVEL_LANE_SHAPED + cost::RELEVEL_LANE_CHIP + cost::RELEVEL_LANE_PAN
+    assert_equal cost::RELEVEL_LANES + (4 * each), moved.key_on_parts.last - still.key_on_parts.last
+    assert_equal 4 * (cost::PREPARE_LEVEL + cost::PREPARE_LEVEL_SHAPED), moved.places_ahead_cycles - still.places_ahead_cycles
+    assert_equal cost::LANES_UNHELD + (4 * (cost::LANE_UNHELD + (3 * cost::OPEN_LANE_LEVEL))), moved.lane_switch_cycles - still.lane_switch_cycles
+  end
+
   private
 
   # Two songs of +kinds+ parts (nil a square, :organ a recorded one), +length+ frames of a note a frame,
@@ -2529,6 +2619,91 @@ class TestSNESSoundProgramCost < Minitest::Test
       music_volume 80
       play_song :tune
       game_loop {}
+    end
+  end
+  # A song of +lanes+ lanes of an organ shaped by +envelope+ (the first lane's shaped by the chip where +chip+
+  # gives its bytes), each a held note a frame at a volume of its own and panned to +pan+, played every pass;
+  # where +level+ the music volume moves every pass. With +beside+, a part on each voice of the console's,
+  # which leaves recordings four; +silent+ adds a song never played whose note is heard as a rest; +effects+ (a
+  # Score each, by name) are never asked.
+  def relevel_lanes_game(lanes, level:, envelope: nil, chip: nil, pan: nil, beside: false, silent: false, effects: {})
+    VBlank.game("RELEVEL LANES", consoles: %i[gba snes]) do
+      enable_sound
+      sound_effects :sfx, effects unless effects.empty?
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
+      instrument :chip, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: chip if chip
+      song :walk do
+        tempo 900
+        EVERY_VOICE.each_with_index { |kind, at| voice(:"v#{at}", **(kind ? { plays: kind } : {})) { note :C4, :whole } } if beside
+        lanes.times do |lane|
+          voice(:"lane#{lane}", plays: lane.zero? && chip ? :chip : :organ) do
+            pan(pan) if pan
+            8.times { |i| note(i.even? ? :C4 : :D4, :sixteenth, volume: 15 - lane - (i % 3)) }
+          end
+        end
+      end
+      song(:quiet) { voice(:hushed, plays: :organ) { note :D4, :sixteenth, volume: 0 } } if silent
+      n = 0
+      game_loop do
+        n += 1
+        play_song :walk
+        if level
+          music_volume 50 if n.even?
+          music_volume 100 if n.odd?
+        end
+      end
+    end
+  end
+
+  # Two songs of +lanes+ lanes of an organ shaped by +envelope+ and panned to +pan+, switched every twenty
+  # passes, at a music volume of 70 where +level+.
+  def level_switching_game(lanes, level:, envelope: nil, pan: nil)
+    VBlank.game("LEVEL SWITCHING", consoles: %i[gba snes]) do
+      enable_sound
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: envelope
+      song :a do
+        tempo 900
+        lanes.times { |lane| voice(:"a#{lane}", plays: :organ) { pan(pan) if pan; note :C4, :sixteenth, volume: 12 } }
+      end
+      song :b do
+        tempo 450
+        lanes.times { |lane| voice(:"b#{lane}", plays: :organ) { pan(pan) if pan; note :E4, :whole, volume: 9 } }
+      end
+      n = 0
+      game_loop do
+        n += 1
+        n = 0 if n == 40
+        if n < 20
+          play_song :a
+        else
+          play_song :b
+        end
+        music_volume 70 if level
+      end
+    end
+  end
+
+  # A song of a lane resting every other quarter and +effects+ (a Score each, by name), each asked on the
+  # 35th pass of every 60, at a music volume of 60 where +level+.
+  def level_effect_lanes_game(effects, level:)
+    VBlank.game("LEVEL EFFECT LANES", consoles: %i[gba snes]) do
+      enable_sound
+      sfx = sound_effects :sfx, effects
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+      song :tune do
+        tempo 900
+        voice(:r, plays: :organ) do
+          note :C4, :quarter
+          rest :quarter
+        end
+      end
+      tick = 0
+      game_loop do
+        tick += 1
+        play_song :tune
+        music_volume 60 if level
+        effects.each_key { |name| sfx.play(name) if tick % 60 == 35 }
+      end
     end
   end
 end

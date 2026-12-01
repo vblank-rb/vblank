@@ -65,10 +65,10 @@ module VBlank
             # (EffectPlan#fits?). Not on a board with a Super FX (+chip+), whose copy of the blank's
             # interrupt in work RAM sends no mark.
             #
-            # And recorded parts (#plain_recorded_part?) of songs and sound effects, in a game with no
-            # music volume whose recordings nothing else plays, each taking a voice by the interpreter's
-            # rule (CompactSongs, "Recorded parts"), by rank where more sound at once than its mixer has
-            # places.
+            # And recorded parts (#plain_recorded_part?) of songs and sound effects, in a game whose
+            # recordings nothing else plays, a song's at the music volume where the game sets one, each
+            # taking a voice by the interpreter's rule (CompactSongs, "Recorded parts"), by rank where more
+            # sound at once than its mixer has places.
             def self.sound_program?(program, chip: false)
               return false if chip
 
@@ -117,25 +117,38 @@ module VBlank
             end
 
             # Whether +program+'s recorded parts are ones the sound program plays (#sound_program?): none,
-            # or each a #plain_recorded_part? of a song or a sound effect in a game with no music
-            # volume. One past the voices recordings play on is held in a place and heard by nobody
-            # (Runtime::SoundProgram, "Recorded parts").
+            # or each a #plain_recorded_part? of a song or a sound effect, a song's at the music volume where the
+            # game sets one (Runtime::SoundProgram, "Recorded parts"), but for a glide that names a side and no
+            # volume (#glides_to_a_side_alone?). One past the voices recordings play on is held in a place and
+            # heard by nobody (Runtime::SoundProgram, "Recorded parts").
             def self.recorded_parts_played?(program)
               songs = IR::Tunes.declared_songs(program)
               lanes = songs.map { |song| IR::Tunes.recorded_parts(song) }.max || 0
               return true if lanes.zero?
-              return false if SNES::Music.follows_level?(program)
 
               recordings = program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
+              levels = SNES::Music.follows_level?(program)
+              effects = program.walk.select { |node| node.kind == :sound_effect_list }.flat_map(&:effects)
               songs.all? do |song|
                 recorded = song.voices.select { |part| IR::Tunes.part_kind(part) == :recorded }
                 next true if recorded.empty?
+                next false if levels && !effects.include?(song.name) && recorded.any? { |part| glides_to_a_side_alone?(part) }
 
                 # A part's events a frame apart at least, and a song of a frame or more: any other has a
                 # note that never plays, which a build refuses (Guardrails::Checks::NoteNeverPlays).
                 song.total_frames.positive? &&
                   recorded.all? { |part| plain_recorded_part?(part, recordings) && part.events.each_cons(2).all? { |one, other| other.first > one.first } }
               end
+            end
+
+            # Whether recorded +part+ has a note that glides and names a side but no volume. Such a glide keeps the
+            # loudness its voice sounds at (Reference::Mixer#glide_music_note), which at the music volume is the one
+            # a new level last gave it or the note it carries on was struck at, and only the running game knows which;
+            # the sound program's lane knows the loudness its part holds, which a glide naming no volume moves to the
+            # part's (CompactSongs, "Recorded parts"). So a song with one keeps the console's player in a game that
+            # sets the music volume.
+            def self.glides_to_a_side_alone?(part)
+              part.events.any? { |event| IR::Tunes.glides?(event) && event[3].nil? && !event[VBlank::Audio::Music::Part::PAN_SLOT].nil? }
             end
 
             # A recorded part of #recorded_parts_played?'s: an instrument of the game's (+recordings+, by name)

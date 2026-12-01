@@ -60,7 +60,7 @@ class TestSNESSongBanks < Minitest::Test
     pass = 0
     game_loop do
       pass += 1
-      music.play 0
+      music.play 0, this_frame: true # on the console's player, whose banks these are
       music_volume 60 if pass == 40
       music_volume 100 if pass == 150
     end
