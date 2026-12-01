@@ -29,14 +29,14 @@ module VBlank
       # is not +wanted+: nothing reads it, so the method's last line and what `return` gives are walked
       # for what they do.
       def call_method(arguments, node, wanted:)
-        answered_by(node, wanted, returns: true) { method_locals(@found.node.parameters, arguments, node) }
+        walk_body_for_answer(node, wanted, returns: true) { method_locals(@found.node.parameters, arguments, node) }
       end
 
       private
 
       # Walks the method or Proc this walk was made for, whose locals the block gives, and gives its answer,
       # or nil where it is not +wanted+. Its `return` gives the answer where +returns+.
-      def answered_by(node, wanted, returns:)
+      def walk_body_for_answer(node, wanted, returns:)
         definition = @found.node
         @answer_wanted = wanted
         @answer_lines = wanted ? nil : answer_lines(definition.body)
@@ -318,7 +318,7 @@ module VBlank
         # A copy the build leaves out once it proves the method reads it before the number it was
         # given from can change (IR::UnneededCopies).
         copy = @builder.parameter_copy_variable(like: given)
-        Kinds::Variable.new(@builder, copy, Kinds.of(given), site: site).write(given, place(node)).tap { @builder.var_copies.note_copy(copy, given) }
+        Kinds::Variable.new(@builder, copy, Kinds.of(given), site: site).write(given, place(node))
       end
 
       def refuse_arity!(node, arguments)
