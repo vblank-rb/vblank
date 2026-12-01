@@ -559,6 +559,24 @@ class TestSNESSoundProgram < Minitest::Test
     assert_includes playing.last.each_cons(2).to_a, [:"music.0", nil], "a song's end"
   end
 
+  # A song that plays once keeps the one it ended in the last byte the groups of sound effects have
+  # (SoundProgram::SONG_ENDED): a game with no such song has room for every group, one with it for a
+  # group fewer.
+  def test_a_song_that_plays_once_takes_one_group_s_room
+    build = VBlank::IR::Build
+    program = SNES::Runtime::SoundProgram
+    plan = lambda do |groups, plays_once|
+      effects = (0...groups).map { |n| build.song(:"e#{n}", events: [[0, 440]], total_frames: 4, group: :"g#{n}") }
+      tune = build.song(:tune, events: [[0, 330]], total_frames: 4, plays_once: plays_once)
+      SNES::EffectPlan.new([tune, *effects], [build.sound_effect_list(:sfx, effects.map(&:name))]).fits?
+    end
+
+    assert plan.call(program::MOST_GROUPS, false)
+    refute plan.call(program::MOST_GROUPS + 1, false)
+    refute plan.call(program::MOST_GROUPS, true)
+    assert plan.call(program::MOST_GROUPS - 1, true)
+  end
+
   # A song picked from a list plays on the sound program where the list's songs are numbered one after
   # another, as `songs` declares them; a list of songs declared apart keeps the console's player.
   def test_a_list_of_songs_declared_apart_keeps_the_console_player

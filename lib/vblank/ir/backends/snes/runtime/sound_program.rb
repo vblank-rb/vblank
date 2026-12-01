@@ -352,10 +352,12 @@ module VBlank
             # that byte's bits left.
             WORD_BYTE = ASK_EFFECT
             WORD_MARKS = ORDER_AT
+            MOST_GROUPS = EFFECT_OPEN - GROUP_LAST # The groups GROUP_LAST has room for
             # In a game with a song that plays once, the song that ended and is still named, nought for
-            # none (### A song that plays once), on the direct page for a reader (HeadlessRun).
+            # none (### A song that plays once), on the direct page for a reader (HeadlessRun): GROUP_LAST's
+            # last byte, so such a game has room for a group fewer.
             SONG_ENDED = EFFECT_OPEN - 1
-            MOST_GROUPS = SONG_ENDED - GROUP_LAST # The groups GROUP_LAST has room for
+            MOST_GROUPS_BESIDE_ENDS = SONG_ENDED - GROUP_LAST
             # An effect's state, a byte of its own in effect_states, by its number in rank order, so a
             # wake passes over an effect with nothing to do in a few cycles and a decision sets a bit
             # without finding anything else: asked, sounding and cut off.

@@ -51,6 +51,7 @@ module VBlank
             @song_places = songs.map { |song| ranks.index(IR::Tunes.song_rank(song)) }
             @rank_count = ranks.size
             @group_count = groups.size
+            @songs_end = songs.any? { |song| !names.include?(song.name) && IR::Tunes.plays_once?(song) } # (Runtime::SoundProgram::SONG_ENDED)
             @lists = EffectPlan.spans_of(lists)
             @most_parts = effect_songs.map { |song| song.voices.size - IR::Tunes.recorded_parts(song) }.max || 0
             @most_parts_numbered = effect_songs.map { |song| song.voices.size }.max || 0
@@ -65,11 +66,12 @@ module VBlank
           end
 
           # Whether the program can keep every effect: numbered in a byte, their groups in its direct
-          # page, their ranks' places in a byte, each effect's voice parts in its work place, and each
-          # part numbered in the log below LANE_LOGGED.
+          # page (a group fewer beside a song that plays once), their ranks' places in a byte, each
+          # effect's voice parts in its work place, and each part numbered in the log below LANE_LOGGED.
           def fits?
             program = Runtime::SoundProgram
-            @effects.size <= program::MOST_EFFECTS && @group_count <= program::MOST_GROUPS && @rank_count <= 0x100 &&
+            groups = @songs_end ? program::MOST_GROUPS_BESIDE_ENDS : program::MOST_GROUPS
+            @effects.size <= program::MOST_EFFECTS && @group_count <= groups && @rank_count <= 0x100 &&
               @most_parts <= program::SONG_PARTS && @most_parts_numbered <= program::LANE_LOGGED
           end
         end
