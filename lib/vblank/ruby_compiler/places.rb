@@ -125,6 +125,8 @@ module VBlank
         @setup_paths = {}.compare_by_identity
         @array_rooms = {}.compare_by_identity
         @array_keys = known.grep(ArrayKey)
+        @chosen_owners = {}
+        @chosen_made = Set.new
         # What the builder holds before the game's setup runs is VBlank's own.
         @builders_own = builder.instance_variables
       end
@@ -593,13 +595,32 @@ module VBlank
       # A field holding a `var` line's handle is a place of its own, which Ruby changes without
       # changing the `var` line's local, and starting it from that variable is not built yet.
       def field_variable(key, object, name, place)
-        label = place_label([*key.path, name])
+        label = chosen_name(object, name) || place_label([*key.path, name])
         start = Places.field_start(object, name)
         if start.is_a?(DSL::Value) && start.handle? && !@variables.key?(key)
           raise Refused.not_built_yet(place, "A field that holds a `var` line's number, and that the game changes,")
         end
 
         @variables[key] ||= kept_start(Kinds::Variable.started(@builder, label, start, place, site: [key].freeze), start, place, [key].freeze)
+                            .tap { |variable| note_field_marks(variable, object, name) }
+      end
+
+      # The variable name `game_variables` gives +object+'s field +name+, or nil.
+      def chosen_name(object, name) = object.is_a?(Module) ? nil : DSL::PlainRuby::InstanceVariables.chosen_names_of(object.class)[name]
+
+      # +variable+ is made for +object+'s field +name+: a save record passes over one that `game_variables` marks
+      # `saved: false`, and one given a name that another place of the game has is refused, since a test reading that
+      # name would read the other.
+      def note_field_marks(variable, object, name)
+        handle = variable.handle
+        return if object.is_a?(Module) || handle.nil?
+
+        marks = DSL::PlainRuby::InstanceVariables
+        @builder.note_unsaved_variable(handle.name) if marks.names_in_module(object.class, constant: marks::UNSAVED_NAMES_CONSTANT).include?(name)
+        chosen = chosen_name(object, name) or return
+        owner = (@chosen_owners[chosen] ||= object.class)
+        marks.refuse_chosen_name_taken!(name, chosen) if owner != object.class || (handle.name != chosen && @chosen_made.add?(chosen))
+        @chosen_made << chosen
       end
 
       # +variable+, the place setup left holding +start+, noted where it keeps +start+ by value
