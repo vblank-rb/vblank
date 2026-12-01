@@ -967,7 +967,7 @@ module VBlank
       def declare_software_sprite(handle, shown)
         refuse_sprite_behind_shared_level!("A sprite", handle.layer) if handle.layer
         @sprites << handle
-        if @building_routine
+        if @building_routine || @scene_setup
           @routine_sprites << handle
         elsif shown
           handle.draw_initial

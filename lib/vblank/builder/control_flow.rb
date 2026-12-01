@@ -88,6 +88,7 @@ module VBlank
       # screen go on being drawn while it goes round.
       #++
       def wait_vblank
+        refuse_verb_in_scene_setup!(:wait_vblank, :frames)
         return @dropped_syncs += 1 if @frame_sync == :auto && @has_paced_loop && !inside_game_while?
 
         emit_frame_boundary
@@ -321,6 +322,7 @@ module VBlank
       # tear-free screen has no deadline at all: it is writing to the page nobody is looking at.
       #++
       def once_a_frame(name = nil, &block)
+        refuse_verb_in_scene_setup!(:once_a_frame, :frames)
         raise ArgumentError, "once_a_frame needs a block: once_a_frame { ... }" unless block
 
         @each_frame_seq += 1
@@ -377,6 +379,7 @@ module VBlank
       #
       # Returns the job, which answers `start` and `stop`.
       def each_pass(name = nil, &block)
+        refuse_verb_in_scene_setup!(:each_pass, :frames)
         return pass_job_named(name) unless block
 
         if name && @pass_jobs.key?(name)

@@ -179,6 +179,7 @@ module VBlank
       #
       # Returns the stack.
       def layers(*names)
+        refuse_verb_in_scene_setup!(:layers, :game)
         names = names.first if names.length == 1 && names.first.is_a?(Array)
         check_stack_not_declared!
         shared = names.select { |name| name.is_a?(Array) }

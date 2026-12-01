@@ -194,6 +194,8 @@ module VBlank
       def part_members = (@part_members ||= {})
 
       def scene_being_built
+        return @scene_setup.name if @scene_setup
+
         routine = @building_routine.to_s
         routine.delete_prefix("_scene_").to_sym if routine.start_with?("_scene_")
       end

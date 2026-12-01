@@ -110,6 +110,7 @@ and a test fails when the two differ. The Advance's answers are in
 - `func` — works: `fast:` means nothing on a Super Nintendo, which runs all of its code alike. `on_chip: true` runs the routine on a Super FX cartridge's chip (sums, fractions, `if`, loops, tables, lists and a copy from a table into one, and calls of other `on_chip` routines; any other step is refused).
 - `call` — works: the same as on the Advance.
 - `scene` — works: see `func` for `fast:`.
+- `in_scene` — works: the same as on the Advance.
 - `uses` — works: a pack's verbs are verbs of the game's own, and each one has its answer here.
 - `data_pack` — works: the cartridge holds what each slot holds, as if the game had written it.
 - `table_groups` — works: the cartridge holds every table in reach the whole time, so `load` reads nothing and costs nothing.

@@ -50,6 +50,7 @@ module VBlank
       # * `button` - the button's name, as a symbol, or `:any` for any button.
       # * `player:` - whose controller: a number from 1, or `:any` for every connected player.
       def held(button, player: 1, &)
+        refuse_verb_in_scene_setup!(:held, :button)
         reject_block!(:held, button) if block_given?
         check_button!(button)
         check_player!(player)
@@ -70,6 +71,7 @@ module VBlank
       # * `button` - the button's name, as a symbol, or `:any` for any button.
       # * `player:` - whose controller: a number from 1, or `:any` for every connected player.
       def pressed(button, player: 1, &)
+        refuse_verb_in_scene_setup!(:pressed, :button)
         reject_block!(:pressed, button) if block_given?
         check_button!(button)
         check_player!(player)
@@ -97,6 +99,7 @@ module VBlank
       # computer reads a trigger part pulled (IR::Buttons::PULLED_BUTTONS).
       #++
       def pulled(button, player: 1, &)
+        refuse_verb_in_scene_setup!(:pulled, :button)
         reject_block!(:pulled, button) if block_given?
         refuse_pull_of_any!(button, player)
         check_button!(button)
@@ -206,6 +209,7 @@ module VBlank
       #
       # * Each keyword is a button, and its value is the key that presses it.
       def computer_keys(**keys)
+        refuse_verb_in_scene_setup!(:computer_keys, :game)
         add_computer_controls!(:key, IR::ComputerControls.keys_entries!(keys, console: console, max_players: @program.max_players))
       end
 
@@ -221,6 +225,7 @@ module VBlank
       #
       # * Each keyword is a button, and its value is the gamepad button that presses it.
       def computer_gamepad(**buttons)
+        refuse_verb_in_scene_setup!(:computer_gamepad, :game)
         add_computer_controls!(:pad, IR::ComputerControls.pads_entries!(buttons, console: console))
       end
 

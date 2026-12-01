@@ -123,6 +123,7 @@ module VBlank
       #
       # * `name` - the routine's or scene's name, as a symbol.
       def dump_func(name)
+        refuse_verb_in_scene_setup!(:dump_func, :game)
         @dump_requests << name
       end
 
@@ -155,6 +156,7 @@ module VBlank
       # Internally the routine is prefixed with `_scene_` to avoid clashing with func names.
       #++
       def scene(name, fast: nil, loads_first: false, measure_holding: nil, &block)
+        refuse_verb_in_scene_setup!(:scene, :frames)
         refuse_scene_in_layer!
         unless [true, false].include?(loads_first)
           raise ArgumentError, "`scene :#{name}` was given `loads_first: #{loads_first.inspect}`. " \
@@ -593,6 +595,7 @@ module VBlank
       # a missing target surfaces as a clear error at build time. Walking the whole
       # tree (not just statement children) reaches targets nested in else-branches.
       def verify_targets_defined!
+        refuse_unpicked_scene_setups!
         @program.walk { |node| node.callees.each { |target| check_target_defined!(target) } }
       end
 

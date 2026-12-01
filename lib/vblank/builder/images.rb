@@ -203,6 +203,7 @@ module VBlank
       # so a game hears about a wrong one wherever it is built (Graphics::Border.refuse_unusable!).
       #++
       def border(opts = {}, &block)
+        refuse_verb_in_scene_setup!(:border, :game)
         if @border_said
           raise ArgumentError, "The game says `border` twice. A game has one border. To fix this, remove one " \
                                "of the two."
