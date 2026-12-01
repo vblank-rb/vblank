@@ -227,7 +227,7 @@ module VBlank
       # Can +node+, a line, leave the method or block from inside an expression: by `return`, or by a
       # `next` of the block's own?
       def leaves_in_expression?(node, inside: false, in_loop: false)
-        return true if inside && (node.is_a?(Prism::ReturnNode) || (node.is_a?(Prism::NextNode) && !in_loop && @exit.kind == :block))
+        return true if inside && (node.is_a?(Prism::ReturnNode) || (node.is_a?(Prism::NextNode) && !in_loop && (@next_answers || @exit.kind == :block)))
         return false if node.is_a?(Prism::DefNode) || node.is_a?(Prism::LambdaNode)
 
         each_place(node, inside) do |child, child_inside, loops, _test|

@@ -94,6 +94,8 @@ module VBlank
 
       # `break` or `next` at +node+.
       def jump(node, word)
+        return give_answer(node, word) if @next_answers && word == :next && @loops.empty?
+
         given = jump_value(node, word)
         frame = @loops.last
         return break_with_value(node, frame, given) if node.arguments && word == :break && frame && frame.played != :verb

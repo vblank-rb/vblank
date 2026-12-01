@@ -216,7 +216,7 @@ class TestOnce < Minitest::Test
         sw.on = !sw.on
       end
     end
-    refused("ask = -> { go }; once { ask.call ? 5 : 7 }", /`call` on Proc/, on: :compiled) do
+    agrees("ask = -> { go }; once { ask.call ? 5 : 7 }", reads: %i[m], passes: 3, on: COMPILER) do
       go = false
       ask = -> { go }
       m = 0

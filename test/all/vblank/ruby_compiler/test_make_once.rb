@@ -571,7 +571,7 @@ class TestMakeOnce < Minitest::Test
 
   # A block written in `initialize` runs when it is called, and reads the fields as they are then.
   def test_a_once_that_calls_a_block_written_in_an_initialize
-    refused("once { asker.block.call }", /`call` on Proc/, on: :compiled) do
+    agrees("once { asker.block.call }", reads: %i[k m], passes: 6, on: COMPILER) do
       asker = LazyAsker.new
       k = 0
       m = 0
