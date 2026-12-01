@@ -1531,6 +1531,45 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_sums_hold(once_or_round_game(true, length: 40, kinds: [nil, :organ, :organ]), 190, "a square and two lanes, playing once")
   end
 
+  # A square, wave or noise note that pans reads its side by its row and writes each of its volumes from
+  # it (CompactSongs, "Sides and volumes of the console's voices"), as it is written
+  # (EffectWakeCost::KEY_WRITE_SIDES), and a note or hit swelling in writes its volumes at the top from
+  # it too (KEY_WRITE_FADE_SIDES, KEY_WRITE_DRUM_SWELL_SIDES). Songs of a note a frame on one square and
+  # on every voice, their parts on the left and the right by turns, against the same songs from both
+  # speakers; and a part swelling in on a square and on the drum, from the right, against it from both:
+  # what the voices written take more, timed in bsnes by the phase marks, is each term's to the cycle,
+  # and the panned songs key every note no later than the sum.
+  def test_panned_square_wave_and_noise_notes_come_within_their_terms
+    cost = SNES::EffectWakeCost
+    written = ->(game) { wake_phases(game, frames: 130).filter_map { |wake| wake[:voices_written] && (wake[:voices_written] - wake[:looks_done]) }.max }
+    [[nil], EVERY_VOICE].each do |kinds|
+      plain, panned = WITHOUT_AND_WITH.map { |pans| written.call(switching_songs(kinds, {}, notes: 2, pans: pans)) }
+      assert_term ((panned - plain) * cost::CYCLES_A_SAMPLE).round, kinds.size * cost::KEY_WRITE_SIDES, "#{kinds.size} voices: each note's side"
+      game = switching_songs(kinds, {}, notes: 2, pans: true)
+      bound = cost.from_program(game.program(console: :snes)).key_on / cost::CYCLES_A_SAMPLE.to_f
+      assert_operator wake_key_ons(game, frames: 130).map { |keyed| keyed.map(&:first).max }.max, :<=, bound, "#{kinds.size} voices: bsnes's latest key-on against the sum's"
+    end
+    { nil => cost::KEY_WRITE_FADE_SIDES, noise: cost::KEY_WRITE_DRUM_SWELL_SIDES }.each do |plays, term|
+      rises = WITHOUT_AND_WITH.map do |pans|
+        plain, rising = WITHOUT_AND_WITH.map { |swells| swell_spans(rising_game(plays, swells, pans: pans))[:written] }
+        rising - plain
+      end
+      assert_term ((rises.last - rises.first) * cost::CYCLES_A_SAMPLE).round, term, "#{plays || :square}: a note swelling in from one side"
+    end
+  end
+
+  # The sums count what notes that pan add: each voice's side as its note is written, and a swell's.
+  def test_the_sums_count_what_panned_square_wave_and_noise_notes_add
+    cost = SNES::EffectWakeCost
+    sums = ->(game) { cost.from_program(game.program(console: :snes)) }
+    plain, panned = WITHOUT_AND_WITH.map { |pans| sums.call(switching_songs(EVERY_VOICE, {}, notes: 2, fades: true, pans: pans)) }
+    added = (4 * cost::KEY_WRITE_SIDES) + (2 * cost::KEY_WRITE_FADE_SIDES)
+    assert_equal added, panned.key_on - plain.key_on, "every voice, its squares fading and swelling"
+    assert_equal added, panned.wake - plain.wake
+    plain, panned = WITHOUT_AND_WITH.map { |pans| sums.call(rising_game(:noise, true, pans: pans)) }
+    assert_equal cost::KEY_WRITE_SIDES + cost::KEY_WRITE_DRUM_SWELL_SIDES, panned.key_on - plain.key_on, "a drum swelling in"
+  end
+
   private
 
   # Two songs of +kinds+ parts (nil a square, :organ a recorded one), +length+ frames of a note a frame,
@@ -2137,8 +2176,9 @@ class TestSNESSoundProgramCost < Minitest::Test
   # and where +holds+, the song is held ten passes after each switch and let go ten passes later;
   # and where +fades+, its square notes swell in and fade out by turns, an envelope byte each;
   # and where +slides+, its first square's notes slide down and up by turns, with no vibrato, or
-  # where it is :every_other, every other note slides up and the rest hold.
-  def switching_songs(kinds, effects, levels: false, notes: 32, steps: false, apart: false, holds: false, fades: false, slides: false)
+  # where it is :every_other, every other note slides up and the rest hold; and where +pans+, its
+  # parts play from the left and the right by turns.
+  def switching_songs(kinds, effects, levels: false, notes: 32, steps: false, apart: false, holds: false, fades: false, slides: false, pans: false)
     wobble = { depth: 15, speed: 1, after: 0 }
     stepped = steps == true ? kinds.each_index.to_a : Array(steps)
     faded = lambda do |plays, first, i|
@@ -2158,6 +2198,7 @@ class TestSNESSoundProgramCost < Minitest::Test
             stepping = { nil => { vibrato: wobble, duty: %i[eighth half] }, sine: { vibrato: wobble } }.fetch(plays, {})
             voice(:"part#{n}", plays: plays) do
               volume loudness if loudness
+              pan(n.even? ? :left : :right) if pans
               notes.times { |i| note(keys[i % 2], length, **(stepped.include?(n) ? stepping : {}), **faded.call(plays, n == played.index(nil), i)) }
             end
           end
@@ -2460,14 +2501,15 @@ class TestSNESSoundProgramCost < Minitest::Test
   end
 
   # A part of sixteenths at volume 6 with no music volume, a square or (+plays+) the drum, every
-  # note swelling where +swells+.
-  def rising_game(plays, swells)
+  # note swelling where +swells+, and heard from the right alone where +pans+.
+  def rising_game(plays, swells, pans: false)
     VBlank.game("SWELL RISE", consoles: %i[gba snes]) do
       enable_sound
       song :tune do
         tempo 900
         voice(:part, plays: plays) do |v|
           v.volume 6
+          v.pan :right if pans
           16.times { |i| v.note(i.even? ? :C5 : :E5, :sixteenth, **(swells ? { swell: :fast } : {})) }
         end
       end

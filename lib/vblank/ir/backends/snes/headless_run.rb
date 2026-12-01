@@ -753,7 +753,7 @@ module VBlank
               kind = IR::Tunes.part_kind(part)
               levels = compact_songs_played.follows_level?
               written = levels ? level >> 4 : level / DSPWrites::VOLUME_STEP
-              volume = kind == :square ? written : part.volume
+              volume = kind == :square ? written : logged_volume(what, row, part)
               name = @spc_song.name
               heard = levels ? [[:loudness, channel, level & 0x0F]] : []
               [[:note, name, frequency], IR::Tunes.voice_entry(channel, name, frequency, volume, **logged_says(what, row)),
@@ -769,13 +769,23 @@ module VBlank
             logged_row(what, row)[2]
           end
 
-          # The vibrato, shape, fade and slide of a note the sound program logged as +what+ and +row+
-          # (CompactSongs, "Wobbles", "Fades" and "Slides"), as IR::Tunes.voice_entry takes them: none for a rest.
+          # The vibrato, shape, fade, slide and side of a note the sound program logged as +what+ and +row+
+          # (CompactSongs, "Wobbles", "Fades", "Slides" and "Sides and volumes of the console's voices"), as
+          # IR::Tunes.voice_entry takes them: none for a rest.
           def logged_says(what, row)
             return {} unless (what & Runtime::SoundProgram::RESTED).zero?
 
-            _, _, _, vibrato, _, duty, fade, slide = logged_row(what, row)
-            { vibrato: vibrato, duty: duty, fade: fade, slide: slide }
+            logged = logged_row(what, row)
+            _, _, _, vibrato, _, duty, fade, slide = logged
+            { vibrato: vibrato, duty: duty, fade: fade, slide: slide, side: CompactSongs.row_field(logged, :side) }
+          end
+
+          # The volume a wave or noise note of +part+ the sound program logged as +what+ and +row+ names: its
+          # own, kept with its row (CompactSongs, "Sides and volumes of the console's voices"), or its part's.
+          def logged_volume(what, row, part)
+            return part.volume unless (what & Runtime::SoundProgram::RESTED).zero?
+
+            CompactSongs.row_field(logged_row(what, row), :named_volume) || part.volume
           end
 
           # The pitch table's row a note the sound program logged as +what+ and +row+ names.
@@ -810,7 +820,7 @@ module VBlank
               part = IR::Tunes.declared_songs(@rom.built.source_program).fetch(effect.song_number - 1).voices.fetch(index)
               kind = IR::Tunes.part_kind(part)
               frequency = logged_frequency(what, row)
-              volume = kind == :square ? level / DSPWrites::VOLUME_STEP : part.volume
+              volume = kind == :square ? level / DSPWrites::VOLUME_STEP : logged_volume(what, row, part)
               [[:note, name, frequency], IR::Tunes.voice_entry(channel, name, frequency, volume, **logged_says(what, row)),
                *own_voice_words(kind, part, frequency)]
             end
