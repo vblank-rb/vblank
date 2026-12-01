@@ -294,6 +294,9 @@ module VBlank
           :== => %i[eq ne], :!= => %i[ne eq],
         })
 
+        # The same of the two numbers read unsigned (Expressions#emit_branch_on_unsigned_compare).
+        UNSIGNED_COMPARISONS = Ractor.make_shareable({ :> => %i[hi ls], :< => %i[lo hs], :>= => %i[hs lo], :<= => %i[ls hi] })
+
         attr_reader :lowering
 
         # What each node of the program turned into, once #lower has run. See {Attribution}.

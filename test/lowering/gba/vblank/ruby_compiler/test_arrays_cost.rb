@@ -79,11 +79,11 @@ class TestArraysCost < Minitest::Test
   end
 
   # A place the game works out, and nothing proves is in the Array, is kept in a variable and tested at
-  # both ends, so that a negative one counts from the end and one outside stops the game, as Ruby has
-  # it. A list by hand tests nothing. Measured on this file's games: a gap to mend with one unsigned
-  # compare, which the IR has no word for.
-  CHECKED_PLACE_INSTRUCTIONS = 9
-  CHECKED_PLACE_BYTES = 96
+  # both ends by one unsigned compare, so that a negative one counts from the end and one outside stops
+  # the game, as Ruby has it. A list by hand tests nothing. Past it: the store, its load, the compare and its
+  # branch, and after the two paths meet the place of the variables and the load again.
+  CHECKED_PLACE_INSTRUCTIONS = 6
+  CHECKED_PLACE_BYTES = 68
 
   def test_an_item_at_a_place_worked_out_costs_its_check
     array = profiled do
@@ -147,7 +147,7 @@ class TestArraysCost < Minitest::Test
 
   # A read whose nil the game tells from a number (xs[k] == 3, nil past the end): a place kept and tested
   # at both ends, the item kept, and what says it is there. By hand a game tests the place itself.
-  TOLD_READ_BYTES = 96
+  TOLD_READ_BYTES = 0
 
   def test_a_read_whose_nil_the_game_tells_is_this_long
     array = [1, 2].map do |reads|
@@ -208,7 +208,7 @@ class TestArraysCost < Minitest::Test
 
   # A read kept in a local, compared and used: Ruby's local may be nil, so the game keeps beside it whether it is,
   # and tests that where the number is used. Compared alone, or used alone, it costs a check.
-  COMPARED_AND_USED_BYTES = { used_where_equal: 44, used_after: 80 }.freeze
+  COMPARED_AND_USED_BYTES = { used_where_equal: 40, used_after: 88 }.freeze
 
   def test_a_read_compared_and_used_as_a_number
     used_where_equal = emitted_size do
