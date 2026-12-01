@@ -29,6 +29,19 @@ class ArrayHolder
   end
 end
 
+# A part of another class, with methods of the same names.
+class ArrayOther
+  def initialize(kept) = @kept = kept
+
+  def items = @kept
+
+  def items=(given)
+    @kept = given
+  end
+
+  def longer(one, other) = [one.size, other.size, 3]
+end
+
 # A Struct with a member that holds an Array.
 ArrayHeld = Struct.new(:items, :n)
 
@@ -37,7 +50,7 @@ ArrayHeld = Struct.new(:items, :n)
 class TestKeptArrays < Minitest::Test
   include RubyAnswers
 
-  private def answer_parts = [*super, "ArrayHolder", "ArrayHeld"]
+  private def answer_parts = [*super, "ArrayHolder", "ArrayOther", "ArrayHeld"]
 
   def test_a_local_given_one_array_on_each_side_of_a_branch
     agrees("if a.odd?; q = [a]", reads: %i[a b], passes: 4, on: COMPILER) do
@@ -246,5 +259,162 @@ class TestKeptArrays < Minitest::Test
         b += ns.include?(3) ? 8 : 9
       end
     end
+  end
+
+  # What a method of each of several objects gives.
+  def test_the_array_one_of_several_parts_gives
+    agrees("target.longer(xs, ys)", reads: %i[a b], passes: 30, on: COMPILER) do
+      one = ArrayHolder.new([1, 2])
+      two = ArrayOther.new([3])
+      target = one
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        target = a.even? ? one : two
+        q = target.items
+        q << 4 if q.size < 4
+        made = target.longer([a], q)
+        made << 1 if made.size < 5
+        b = ((b * 3) + q.sum + made.sum) % 10_007
+        target.items = [a] if a % 7 == 0
+      end
+    end
+  end
+
+  def test_what_a_loop_breaks_with
+    agrees("loop { break q }", reads: %i[a b], passes: 30, on: COMPILER) do
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        i = 0
+        got = loop do
+          q = [i, a % 3]
+          q << 2
+          i += 1
+          break q if i > a % 4
+        end
+        b = ((b * 3) + got.sum + got.size) % 10_007
+        other = loop do
+          i += 1
+          r = [i]
+          break r if i > 5
+        end
+        other << 1
+        b += other.sum
+      end
+    end
+  end
+
+  def test_a_right_side_that_gives_the_place_another
+    agrees("xs[0] + (xs = [a]; xs[0])", reads: %i[a b c], passes: 20, on: COMPILER) do
+      xs = [1, 2, 3]
+      ys = [4]
+      a = 0
+      b = 0
+      c = 0
+      game_loop do
+        a += 1
+        b = xs[0] + (xs = [a, 2, 1]; xs[0]) + xs[1]
+        xs << (xs = ys; 7) if ys.size < 8 && xs.size < 8
+        ys = [a] if ys.size > 6
+        c = [xs.size, (xs = [9]; 1), xs[0]].sum
+        xs[(xs = [5, 6]; 0)] += xs.size
+        xs[0] += (xs = [2, a]; 1)
+        xs, ys, c = ys, xs, xs.size + ys.size
+        b = ((b * 3) + xs.sum + (ys.sum * 2) + c) % 10_007
+      end
+    end
+  end
+
+  # The rows are counted: the places that keep one, and each time a line makes one in a pass, through routines too.
+  def test_one_made_by_a_routine_called_from_many_lines
+    agrees("func(:renew) { xs = [a] }", reads: %i[a b], passes: 150, on: COMPILER) do
+      xs = [1]
+      a = 0
+      b = 0
+      func(:renew) { xs = [a % 5, xs.size] }
+      func(:twice) do
+        call :renew
+        call :renew
+      end
+      game_loop do
+        a += 1
+        call :twice
+        2.times { call :twice }
+        3.times { |i| call :renew if i == a % 3 }
+        old = xs
+        call :renew
+        b = ((b * 3) + xs.sum + old.sum) % 10_007
+      end
+    end
+  end
+
+  COUNTED = proc do
+    xs = [1]
+    a = 0
+    game_loop do
+      a += 1
+      3.times { |i| xs = [i, a] }
+      a += xs[0]
+    end
+  end
+
+  UNCOUNTED = proc do
+    xs = [1]
+    a = 0
+    game_loop do
+      a += 1
+      a.times { |i| xs = [i, a] }
+      a += xs[0]
+    end
+  end
+
+  def test_the_rows_the_build_counts_are_as_many_as_the_game_uses
+    program = built_program(:compiled, &COUNTED)
+    # A row for setup's, one for the place, and one for each round, each two items and three numbers.
+    assert_equal [(1 + 1 + 3) * (2 + 3)], program.walk.select { |node| node.kind == :list_new }.map(&:capacity)
+    assert_empty warnings_of(&COUNTED)
+  end
+
+  def test_rows_the_build_cannot_count_are_warned_of
+    assert_match(/The Array objects that the game makes as it plays .* `rooms: \{ Array => \d+ \}`/, warnings_of(&UNCOUNTED).join)
+    assert_empty warnings_of(rooms: { Array => 30 }, &UNCOUNTED)
+  end
+
+  def test_a_room_with_no_row_left_stops_the_game
+    stops("a.times { xs = [i] }", /:\d+: The room for the Arrays that `\[i, a\]` makes is full\. It holds 2 of them/, passes: 20, rooms: { Array => 2 }, on: COMPILER, &UNCOUNTED)
+  end
+
+  # Every place and every line is found in the first build, which is none of the game's. The second knows them and learns what the pool needs.
+  def test_many_places_are_found_in_one_build
+    assert_equal 3, builds_of(&many_places)
+  end
+
+  private def many_places
+    lines = Array.new(20) { |at| "    x#{at} = [a, #{at}]\n    x#{at} << 1 if a > #{at}\n    a += x#{at}.size\n" }
+    starts = Array.new(20) { |at| "  x#{at} = [#{at}]\n" }
+    source = "proc do\n  a = 0\n#{starts.join}  game_loop do\n    a += 1\n#{lines.join}  end\nend\n"
+    path = File.join(Dir.mktmpdir, "many_places.rb")
+    File.write(path, source)
+    eval(source, binding, path, 1) # rubocop:disable Security/Eval -- the program this test made
+  end
+
+  # How many times the game is built, its setup run with an Array to note each in.
+  private def builds_of(&game)
+    builds = 0
+    noted = proc do
+      builds += 1
+      instance_exec(&game)
+    end
+    built_program(:compiled, &noted)
+    builds
+  end
+
+  private def warnings_of(rooms: {}, &game)
+    evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, game, rooms: rooms))
+    found = VBlank::IR::ProgramChecks.findings_for!(evaluated.program, checks: evaluated.checks)
+    found.warnings.map(&:message).grep(/room/)
   end
 end

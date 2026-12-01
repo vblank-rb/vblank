@@ -191,7 +191,7 @@ module VBlank
 
     # The room of the Arrays that some places may hold any of: rows of one list, all of one length, a row for each Array.
     #
-    # A row starts with how many items its Array holds, and has those of them after. An Array that setup made has a row of
+    # An Array that setup made has a row of
     # its own for the whole game, and so has one that per-frame code makes where nothing can keep it past the round or the
     # pass that makes it: the row is filled again where the line runs.
     #
@@ -291,17 +291,26 @@ module VBlank
 
       # --- where things are in a row ---
 
-      # A row's number of items, how many places that last past the pass hold it, and the pass it was last taken or let go of in.
-      SIZE = 0
-      HOLDERS = 1
-      PASS = 2
-      HEADER = 3
+      # A row starts with its items, so that one is read where the row starts and its own place say. After them are
+      # how many there are, how many places that last past the pass hold the Array, and the pass it was last taken or let go
+      # of in. What says which items are nil is last.
+      def size_place(base) = base + @capacity
+      def holders_place(base) = base + (@capacity + 1)
+      def pass_place(base) = base + (@capacity + 2)
+      def absent_place(base, at) = row_place(base, @capacity + AFTER_ITEMS, at)
+      def item_place(base, at) = row_place(base, 0, at)
+
+      # The numbers after a row's items, before what says which are nil.
+      AFTER_ITEMS = 3
 
       attr_reader :capacity
 
-      def stride = HEADER + (@capacity * (@or_nil ? 2 : 1))
+      def stride = AFTER_ITEMS + (@capacity * (@or_nil ? 2 : 1))
 
-      def memory_bytes = rows * stride * IR::KeptWidths::BYTES.fetch(:word, 4)
+      # The bytes a number in a row takes.
+      ITEM_BYTES = 4
+
+      def memory_bytes = rows * stride * ITEM_BYTES
 
       def rows = @static_rows + @taken_rows
 
@@ -313,11 +322,11 @@ module VBlank
       # --- rows ---
 
       # The Array +array+ that setup made, at +path+, in its row from power-on.
-      def setup_row(array, path)
+      def setup_row(array, path, place)
         @setup_rows.fetch(array) do
           base = next_static_row
           kinds = array.compact.map { |item| ArrayRoom.kind_of_item(item) }.uniq
-          refuse_setup_items!(array, path, kinds)
+          refuse_setup_items!(array, path, kinds, place)
           @kind ||= kinds.first
           note_or_nil! if array.any?(&:nil?) && !@or_nil
           note_start(ArrayPools::Setup.new(path: path), array.size, @builder.compiled_array_settings(array).capacity)
@@ -342,13 +351,13 @@ module VBlank
       def takes_row?(member) = @pools.outlives?(member) || @places.any? { |key| key.counted && @pools.held_at(key.site).include?(member) }
 
       # One more place that lasts past the pass holds the row that starts at +base+, and one fewer.
-      def hold!(base) = @list[base + HOLDERS] = @list[base + HOLDERS] + 1
+      def hold!(base) = @list[holders_place(base)] = @list[holders_place(base)] + 1
 
       def let_go!(base)
         return unless taking?
 
-        @list[base + HOLDERS] = @list[base + HOLDERS] - 1
-        @list[base + PASS] = @builder.room_pass_number(place)
+        @list[holders_place(base)] = @list[holders_place(base)] - 1
+        @list[pass_place(base)] = @builder.room_pass_number(place)
       end
 
       # Is a row of this pool taken as an Array is made?
@@ -377,8 +386,11 @@ module VBlank
 
       def guessed? = @guessed && @pushes.any?
 
-      # Was the number of Arrays it keeps guessed?
-      def rows_guessed? = @rows_guessed
+      # The rows it takes as Arrays are made, where the build could not count them, as the build warns of a room of objects
+      # (IR::Guardrails::Checks::ObjectRoomGuessed), or nil.
+      GuessedRows = Data.define(:kind, :capacity, :memory_bytes)
+
+      def guessed_rows = @rows_guessed ? GuessedRows.new(kind: Array, capacity: @taken_rows, memory_bytes: @taken_rows * stride * ITEM_BYTES) : nil
 
       private
 
@@ -411,6 +423,14 @@ module VBlank
         end
       end
 
+      # The place +offset+ and +at+ after +base+, where a row starts.
+      def row_place(base, offset, at)
+        return base + (offset + at) if at.is_a?(Integer)
+
+        start = offset.zero? ? base : base + offset
+        start.is_a?(Integer) && start.zero? ? at : start + at
+      end
+
       def next_static_row
         base = @rows_met * stride
         @rows_met += 1
@@ -423,20 +443,20 @@ module VBlank
         @known.note_found(Places::ArrayStart.new(member: member, size: size)) if @members.include?(member)
       end
 
-      def refuse_setup_items!(array, path, kinds)
-        place = @known.written_place(path)
+      def refuse_setup_items!(array, path, kinds, place)
+        written = @known.written_place(path)
         settings = @builder.compiled_array_settings(array)
-        raise Refused.not_built_yet("The Array `#{place}`", "An Array with `width: :#{settings.width}`, in a place that holds several,") unless settings.width == :word
-        return if kinds.size < 2 && !kinds.include?(nil)
+        raise Refused.not_built_yet(place, "The Array `#{written}`, with `width: :#{settings.width}`, in a place that holds several,") unless settings.width == :word
+        return if kinds.empty? || (kinds.one? && kinds.first && [nil, kinds.first].include?(@kind))
 
-        raise Refused.not_built_yet("The Array `#{place}`", "An Array of values that are not all whole numbers or all fractions, in a place that holds several,")
+        raise Refused.not_built_yet(place, "The Array `#{written}`, in a place that holds several Arrays that are not all of whole numbers or all of fractions,")
       end
 
       def write_start(base, array)
-        @list[base + SIZE] = array.size
+        @list[size_place(base)] = array.size
         array.each_with_index do |item, at|
-          items[base + HEADER + at] = item.nil? ? 0 : item unless item.nil?
-          @list[base + HEADER + @capacity + at] = item.nil? ? 1 : 0 if @or_nil
+          items[item_place(base, at)] = item.nil? ? 0 : item unless item.nil?
+          @list[absent_place(base, at)] = item.nil? ? 1 : 0 if @or_nil
         end
       end
 
@@ -448,14 +468,14 @@ module VBlank
         first = @static_rows * stride
         @builder.repeat(@taken_rows, stop_when: found >= 0) do |at|
           base = (at * stride) + first
-          ((@list[base + HOLDERS] == 0) & (@list[base + PASS] != pass)).open_branch # rubocop:disable Style/NumericPredicate -- the game's test
+          ((@list[holders_place(base)] == 0) & (@list[pass_place(base)] != pass)).open_branch # rubocop:disable Style/NumericPredicate -- the game's test
           found.store!(base)
           @builder.close_branch
         end
         (found < 0).open_branch
-        @builder.record_stop(full_message(record, place))
+        @builder.record_stop(full_message(record, place), checked: true)
         @builder.close_branch
-        @list[found + PASS] = pass
+        @list[pass_place(found)] = pass
         found
       end
 
@@ -526,7 +546,7 @@ module VBlank
         false
       end
 
-      def size = known_size || header(ArrayPool::SIZE)
+      def size = known_size || size_kept
 
       def read(at)
         return read_number(at).tap { |item| @builder.nil_answers.note_array_read(item, array) } unless or_nil?
@@ -544,8 +564,7 @@ module VBlank
       end
 
       def push(value, place = nil)
-        at = stepped(size)
-        value = apart_from_rows(value)
+        at = stepped(size_kept)
         (at >= capacity).open_branch
         @builder.record_stop("#{"#{place}: " if place}The Array `#{written}` is full: it has room for #{capacity} items, and a console cannot make it bigger. " \
                              "To fix this, take an item out or test its size before you add one, or give it a larger capacity.", checked: true)
@@ -633,17 +652,10 @@ module VBlank
 
       def zero = kind == :fraction ? 0.0 : 0
 
-      def header(field) = @pool.list[start + field]
-      def set_size(size) = @pool.list[start + ArrayPool::SIZE] = size
-      def item_at(at) = row_place(ArrayPool::HEADER, at)
-      def absent_place(at) = row_place(ArrayPool::HEADER + capacity, at)
-
-      def row_place(offset, at)
-        start = self.start
-        return (start + offset) + at if start.is_a?(Integer) || !at.is_a?(Integer)
-
-        start + (offset + at)
-      end
+      def size_kept = @pool.list[@pool.size_place(start)]
+      def set_size(size) = @pool.list[@pool.size_place(start)] = size
+      def item_at(at) = @pool.item_place(start, at)
+      def absent_place(at) = @pool.absent_place(start, at)
 
       def move_item(to, from)
         @pool.list[absent_place(to)] = absent_at(from) if or_nil?

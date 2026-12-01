@@ -59,14 +59,25 @@ module VBlank
         room
       end
 
-      # ...and of +array+, held otherwise in this build: the next knows from the start that it needs one.
+      # ...and of +array+, held otherwise in this build.
       def note_room(array, room)
-        @places.note_found(Places::MadeArrayKey.new(site: room.record.site))
+        note_site(room.record)
         @rooms[array] = room
       end
 
+      # +array+ needs a room, which the next build knows from the start.
+      def note_needed(array) = note_site(@records.fetch(array))
+
+      private def note_site(record) = @places.note_found(Places::MadeArrayKey.new(site: record.site))
+
       # Each room made in this build.
       attr_reader :all_rooms
+
+      # Forgets each room whose making was taken back (PerFrameVerbs#undo_to), and gives the statements that set them aside.
+      def remove_taken_back!
+        gone, @all_rooms = @all_rooms.partition(&:taken_back?)
+        gone.flat_map(&:made)
+      end
     end
 
     # An Array that per-frame code makes and changes: what it is on the console. A list of a fixed room, emptied and filled
@@ -100,10 +111,17 @@ module VBlank
         @made_by = nil
         @added_to = false
         @most_added = nil
+        @taken_back = false
         declare if @kind
       end
 
       def known_by = @record.site
+
+      # The statements that set it aside, or make it empty again.
+      attr_reader :made
+
+      # Was the line that makes it taken back?
+      def taken_back? = @taken_back
 
       # The most items it may hold: known once every line that adds to it is recorded (#settle_capacity!).
       def capacity
@@ -115,6 +133,9 @@ module VBlank
       end
 
       def guessed? = @added_to && @settings.capacity.nil? && @most_added.nil?
+
+      # The line that makes it is in no finished program.
+      def note_taken_back! = @taken_back = true
 
       # +most+ is the most items that lines add to it after it is made, or nil where the build cannot tell.
       def settle_capacity!(most)
@@ -221,7 +242,10 @@ module VBlank
 
         @found = {}.compare_by_identity
         find(@program, [])
-        rooms.each { |room| room.settle_capacity!(most_added(room)) }
+        rooms.each do |room|
+          room.note_taken_back! unless room.made_by.nil? || @found.key?(room.made_by)
+          room.settle_capacity!(most_added(room))
+        end
         pools.each { |pool| pool.settle_sizes(self) }
       end
 

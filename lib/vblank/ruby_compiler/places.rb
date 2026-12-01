@@ -563,7 +563,7 @@ module VBlank
 
       def make_array_room(array, path, place)
         pool = @builder.array_pools.pool_of(ArrayPools::Setup.new(path: path))
-        return @array_rooms[array] = pool.setup_row(array, path) if pool
+        return @array_rooms[array] = pool.setup_row(array, path, place) if pool
 
         @array_rooms[array] = ArrayRoom.new(@builder, array, label: place_label(path), written: written_place(path), settings: @builder.compiled_array_settings(array),
                                                              learnt: array_kind_learnt(path), site: [:array_item, path].freeze,
@@ -880,6 +880,7 @@ module VBlank
       # being asked already. A field that holds nil is one a room has, where +with_nil+.
       def unplaceable_words(value, within = [], with_nil: true)
         return nil if Kinds.of(value) || within.any? { |each| Places.same?(each, value) }
+        return nil if within.empty? && value.instance_of?(Array) && value.all? { |item| item.nil? || ArrayRoom.kind_of_item(item) }
         return "it is not a number, a name or a part" unless Kinds::MadeVariable.keepable?(value)
         return "its class has no name" if value.class.name.nil?
 

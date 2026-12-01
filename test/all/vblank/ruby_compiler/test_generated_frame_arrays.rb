@@ -153,7 +153,7 @@ class TestGeneratedFrameArrays < Minitest::Test
     private
 
     def rand(range) = @random.rand(range)
-    def pick(items) = items[rand(items.size)]
+    def pick(items) = items.empty? ? nil : items[rand(items.size)]
     def line(text) = @lines << "#{' ' * @indent}#{text}"
     def fresh(stem) = "#{stem}#{@counter += 1}"
     def small = rand(-3..5).to_s
@@ -309,6 +309,8 @@ class TestGeneratedFrameArrays < Minitest::Test
       line("#{other} = #{pick([one, made(loops), array(loops)])}")
       line("#{one} = #{made(loops)} if #{condition(loops)}") if rand(0..2).zero?
       line("#{other} << #{number(loops)} if #{other}.size < 6")
+      outer = @keeps ? pick([*KEPT, *@locals, *@locals]) : pick(@locals)
+      line(pick(["#{outer} = #{one}", "#{outer} = #{one} if #{condition(loops)}", "#{outer} = #{condition(loops)} ? #{one} : #{other}"])) if outer && rand(0..1).zero?
       line("#{one}[0] = 9 unless #{one}.empty?")
       line("t = ((t * 3) + #{one}.sum + (#{other}.sum * 2) + (#{one}.equal?(#{other}) ? 1 : 0)) % 100_003")
     end

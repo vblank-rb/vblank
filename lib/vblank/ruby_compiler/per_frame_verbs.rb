@@ -416,7 +416,7 @@ module VBlank
 
       # Each room whose size the game's `rooms:` setting did not give, which the build warns of
       # (IR::Guardrails::Checks::ObjectRoomGuessed).
-      def guessed_object_rooms = object_rooms.reject { |room| @ruby_compiler_settings.rooms.key?(room.kind.name) }
+      def guessed_object_rooms = [*object_rooms.reject { |room| @ruby_compiler_settings.rooms.key?(room.kind.name) }, *@array_pools.all_pools.filter_map(&:guessed_rows)]
 
       # The number of the pass the game is on, which the rooms keep to tell an object made or let
       # go of in this pass (ObjectRoom): a variable that goes up by one at the top of each pass of
@@ -567,6 +567,8 @@ module VBlank
       # The tables that the finished program reads are set aside before the game starts (ArrayTables).
       def emit_boot_inits
         ArrayGrowth.new(self, @program).settle(@made_arrays.all_rooms, @array_pools.all_pools)
+        dropped = @made_arrays.remove_taken_back!
+        @boot_inits.reject! { |statement| dropped.any? { |each| each.equal?(statement) } } if dropped.any?
         read = [@program, *@boot_inits].flat_map { |statement| statement.walk.select { |node| node.kind == :table_get }.map(&:name) }.to_set
         @array_tables.statements(read).each { |table| at_boot(table) }
         super

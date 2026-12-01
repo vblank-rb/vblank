@@ -58,7 +58,7 @@ module VBlank
 
       # Refuses +items+, of +kinds+, where a changing Array cannot hold them together.
       def refuse_kept_items!(node, items, kinds)
-        other = items.compact.zip(kinds).find { |_, kind| !ArrayRoom::KINDS.key?(kind) }
+        other = items.compact.zip(kinds).find { |_, kind| kind.nil? }
         refuse_not_built!(node, "An Array made in per-frame code that holds #{Kinds::Variable.class_words(other.first)}, and that the game changes or keeps,") if other
         refuse_kept_kinds!(node, kinds)
         return if kinds.uniq.size < 2
@@ -127,7 +127,14 @@ module VBlank
         return @builder.stop_here!("#{place(node)}: negative array size (ArgumentError)") if count.negative?
 
         refuse_array_item!(node, item)
+        refuse_past_capacity!(node, count, settings)
         make_array(node, Array.new(count, taken(item)), settings)
+      end
+
+      def refuse_past_capacity!(node, count, settings)
+        return if settings.capacity.nil? || settings.capacity >= count
+
+        raise Refused, "#{place(node)}: `Array.new` makes #{count} items, and `capacity: #{settings.capacity}` is less. Give it a capacity of #{count} or more."
       end
 
       # An item given once for every place: one object to Ruby, which a number or nil cannot tell.
@@ -197,6 +204,7 @@ module VBlank
         return @builder.stop_here!("#{place(node)}: negative array size (ArgumentError)") if count.is_a?(Integer) && count.negative?
         return make_array_in_loop(node, block, count, settings) if played?(count) || count > Loops::MOST_ROUNDS_WRITTEN_OUT
 
+        refuse_past_capacity!(node, count, settings)
         items = Array.new(count) do |at|
           item = in_scope(block_locals(block, [at])) { block.body && value(block.body) }
           refuse_array_item!(node, item)
