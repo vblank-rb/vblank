@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
-require "test_helper"
-require "ruby_answers"
-require "tmpdir"
+require_relative "program"
 
 # A part the generated programs give an Array, which another name may hold too.
 class GeneratedArrayKeeper
@@ -32,104 +30,28 @@ class GeneratedArrayKeeper
   end
 end
 
-# Small programs made at random about the Arrays setup makes and per-frame code changes, each run as
-# plain Ruby and as the game on the plain Ruby compiler, for a few passes, and compared name for name
-# (RubyAnswers#agrees): a fixed Array held by two locals and a part, an Array that grows and shrinks
-# held by a local, a part and the game block, an Array of fractions, and rows inside an Array. Their
-# items are read and written at places at the edges (the first, the last, negative ones, one past a
-# test of the size), inside tests, loops, walks of the Array itself and of another, expressions that
-# read an item and change it, and the right sides of `&&` and `||`.
-#
-# Others the game only reads, at places it works out: numbers, flags, Symbols, fractions, some with nil beside
-# them, one of more than 64 items, held by locals, a part and written out. Some programs have a line, met after the
-# reads, that changes one of them through one of its names.
-#
-# Items past either end, and those an empty Array has none of, are read where the program tells nil from
-# a number: kept in numbers of the game, a part's field and locals, tested, compared, chosen by `||`, and
-# the test of a loop. A nil used as a number is never drawn, since Ruby raises there. Seeds,
-# counts and kept programs are as in test_generated_programs.rb: GENERATED_SEED, GENERATED_PROGRAMS,
-# GENERATED_KEEP.
-class TestGeneratedArrays < Minitest::Test
-  include RubyAnswers
+module CompilerRandom
+  # Arrays that setup makes: changed in every way the compiler builds, at places known and worked out, shared by two
+  # names and a part, and walked; others only read. Reads past an end are drawn where the program tells nil from a number.
+  class Arrays < Program
+    READS = %i[a b c sx sq sk sf sr sm st].freeze
+    PASSES = 4
 
-  PROGRAMS_DRAWN = 12
-  PASSES = 4
-  READS = %i[a b c sx sq sk sf sr sm st].freeze
-
-  def test_generated_array_programs_answer_as_ruby_does
-    seed = Integer(ENV.fetch("GENERATED_SEED", Random.new_seed % 1_000_000))
-    count = Integer(ENV.fetch("GENERATED_PROGRAMS", PROGRAMS_DRAWN))
-    puts "Generated arrays: GENERATED_SEED=#{seed} GENERATED_PROGRAMS=#{count}"
-    random = Random.new(seed)
-    failures = in_folder do |folder|
-      Array.new(count) do |at|
-        source = ProgramMaker.new(random).program
-        path = File.join(folder, "generated_array_#{at}.rb")
-        File.write(path, source)
-        failure(made_block(source, path), "program #{at} of GENERATED_SEED=#{seed}", source)
-      end.compact
-    end
-    assert_empty failures, [*failures.map { |each| each.lines.first }, *failures.first(2)].join("\n")
-  end
-
-  private def in_folder(&)
-    kept = ENV.fetch("GENERATED_KEEP", nil)
-    return Dir.mktmpdir("generated_arrays", &) unless kept
-
-    Dir.mkdir(kept) unless Dir.exist?(kept)
-    yield kept
-  end
-
-  private def failure(game, name, source)
-    agrees(name, reads: READS, passes: PASSES, on: COMPILER, &game)
-    nil
-  rescue Minitest::Assertion, StandardError => e
-    "#{name}: #{e.class}: #{e.message.lines.first(2).join.strip}\n#{source}"
-  end
-
-  private def made_block(source, path)
-    # A generated game, written to a file of its own so the compiler reads its tree as a game's.
-    eval(source, empty_binding, path, 1) # rubocop:disable Security/Eval -- the program this test made
-  end
-
-  private def empty_binding = binding
-
-  private def answer_parts = [*super, "GeneratedArrayKeeper"]
-
-  # Writes one program as Ruby source: `proc do ... end` holding setup and a `game_loop`.
-  class ProgramMaker
     NAMES = %w[a b c].freeze
     MOST_DEPTH = 3
 
     def initialize(random)
-      @random = random
-      @lines = []
-      @indent = 2
+      super
       @walking = []
-      @counter = 0
-    end
-
-    def program
-      line("proc do")
-      @indent += 2
-      setup
-      line("game_loop do")
-      @indent += 2
-      line("a += 1")
-      rand(4..8).times { statement(0, []) }
-      settle
-      @indent -= 2
-      line("end")
-      @indent -= 2
-      line("end")
-      "#{@lines.join("\n")}\n"
     end
 
     private
 
-    def rand(range) = @random.rand(range)
-    def pick(items) = items[rand(items.size)]
-    def line(text) = @lines << "#{' ' * @indent}#{text}"
+    def pass
+      line("a += 1")
+      rand(4..8).times { statement(0, []) }
+      settle
+    end
 
     def setup
       @fixed = pick([3, 4, 5, 8])
@@ -267,14 +189,6 @@ class TestGeneratedArrays < Minitest::Test
         line("#{name} = #{name}.clamp(-1000, 1000)")
       end
     end
-
-    def block(depth, loops)
-      @indent += 2
-      rand(1..3).times { statement(depth, loops) }
-      @indent -= 2
-    end
-
-    def fresh(stem) = "#{stem}#{@counter += 1}"
 
     # Every number an Array may hold, near nought at once: a loop could otherwise double one past 32 bits.
     def hold
@@ -469,8 +383,6 @@ class TestGeneratedArrays < Minitest::Test
       pick([*worked, *worked, "#{number(loops)}.clamp(-#{size}, #{size - 1})", "0", "-1", "-#{size}", (size - 1).to_s,
             *("#{number(loops)} & #{size - 1}" if [4, 8].include?(size))])
     end
-
-    def small = rand(-3..5).to_s
 
     def number(loops) = pick([*NAMES, *NAMES, *loops, "xs[0]", "xs[-1]", "xs.size", small])
 

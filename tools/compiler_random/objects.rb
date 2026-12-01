@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
-require "test_helper"
-require "ruby_answers"
-require "tmpdir"
+require_relative "program"
 
 # A point the generated programs move.
 GeneratedPoint = Struct.new(:x, :y) do
@@ -229,129 +227,28 @@ class GeneratedHolder
   end
 end
 
-# Small programs made at random inside what the plain Ruby compiler builds today, each run as
-# plain Ruby and as the game on the compiler, for a few passes, and compared name for name
-# (RubyAnswers#agrees). A program is numbers, a fraction, a flag and a Symbol state, the locals of
-# the pass, `if`, `unless`, `case`, the ternary, counted and tested loops with `break` and `next`,
-# whose tests read the pass's Array and write numbers, jumps and writes on the right of `&&`, `||`,
-# `and` and `or`, a method that leaves in the middle of its lines, method calls on a part and on a Struct
-# (one Struct held by two names and by a part, and written by a method inside an expression that
-# read it first), `clamp`, `max` and `min`, compound assignments inside expressions, and `once`
-# and make-once `||=`, in the game block and in the part's methods, whose blocks read and write the
-# pass's numbers, so some are made as the game plays and some run while building; their blocks
-# also test states and flags, compare parts, and reach the point through the builder's instance
-# variable, a method that hands it out, and a part's own field. Objects are made as the game plays
-# and dropped each pass, kept by value: a Struct summed, swapped, made from numbers, copied with
-# `dup` while what it was copied from moves on, compared, made by a `once` and read through the
-# field of the object a once keeps, a Data given another member with `with`, and a Struct whose own
-# `==` and `!=` the comparisons and a `when` ask. Objects made each pass are also changed after they
-# are made, outside every loop: a field written through one name and read through another, a part's
-# method changing it, under a test the game makes too, and a copy kept while it changes. Parts are
-# kept past the pass too, in an instance variable of the game block and a local of setup, changed,
-# given new ones (in loops the game runs as well), held by both names across passes, asked whether
-# they are one, copied and swapped: each a slot of its class's room. Cells hold other cells in a
-# field, and boxes hold cells: chains and loops of any shape, linked again, swapped, copied, walked
-# by a loop the game runs, reached by two names and changed through either. The one collection is a
-# two-item Array made each pass from numbers, read by `max` and `min`; other collections are not drawn. A
-# global is not drawn: the programs play in a Ractor, which cannot reach one
-# (test_once_globals.rb holds that case). nil is held by a number, a flag, a Symbol and a part in
-# locals of setup and an instance variable, given and taken on any path, tested by `if`, `nil?`,
-# `==` and `case`, used where it was tested and written there, handed to a method and given by one,
-# and read from locals of the pass that only some paths set. `||`, `&&`, `||=`, `&&=` and `&.` are asked of
-# each, for their value and as tests, chained and joined with flags, numbers and calls, their right sides
-# writing, changing and jumping, on locals, instance variables, attributes and a part's own writer. Links hold
-# others, or nil, in their fields, beside a number, a flag, a Symbol and a fraction that each may be nil. A few
-# fields are set by several make-onces each, on some paths, in routines and from one another.
-#
-# The programs are drawn from a seed, printed first and carried in every failure's message (the
-# native run's test processes keep what a test prints), so a failure is played again with
-# `GENERATED_SEED=<seed>`. `GENERATED_PROGRAMS=<count>` draws more than the few the nearby tests
-# play. A failing program is printed whole, ready to become a case of its own.
-class TestGeneratedPrograms < Minitest::Test
-  include RubyAnswers
+module CompilerRandom
+  # Numbers, flags, Symbols, parts and objects: tests and loops with their jumps, a method that leaves in the middle of
+  # its lines, a Struct held by two names, once and make-once, objects made each pass and kept past it, links and
+  # cells that hold others, nil in places and fields, and the operators that choose by it.
+  class Objects < Program
+    READS = %i[a b c t ln fl sn px py mn fn vx vy sw kn cn nv ll].freeze
+    PASSES = 4
 
-  # How many programs a run draws where GENERATED_PROGRAMS names no count: few, since each is
-  # built and played on every lowering.
-  PROGRAMS_DRAWN = 12
+    # The rooms of the classes the programs keep and make in loops: a loop goes round up to eight
+    # times, and a line may make one on every round.
+    ROOMS = { GeneratedKept => 64, GeneratedTally => 64, GeneratedCell => 64, GeneratedLink => 250, GeneratedBox => 64, GeneratedNear => 64 }.freeze
 
-  # How many passes each program plays.
-  PASSES = 4
-
-  # The names each program's Ruby and game answers are compared by.
-  READS = %i[a b c t ln fl sn px py mn fn vx vy sw kn cn nv ll].freeze
-
-  # The rooms of the classes the programs keep and make in loops: a loop goes round up to eight
-  # times, and a line may make one on every round.
-  ROOMS = { GeneratedKept => 64, GeneratedTally => 64, GeneratedCell => 64, GeneratedLink => 250, GeneratedBox => 64, GeneratedNear => 64 }.freeze
-
-  def test_generated_programs_answer_as_ruby_does
-    seed = Integer(ENV.fetch("GENERATED_SEED", Random.new_seed % 1_000_000))
-    count = Integer(ENV.fetch("GENERATED_PROGRAMS", PROGRAMS_DRAWN))
-    puts "Generated programs: GENERATED_SEED=#{seed} GENERATED_PROGRAMS=#{count}"
-    random = Random.new(seed)
-    failures = in_folder do |folder|
-      Array.new(count) do |at|
-        source = ProgramMaker.new(random).program
-        path = File.join(folder, "generated_#{at}.rb")
-        File.write(path, source)
-        failure(made_block(source, path), "program #{at} of GENERATED_SEED=#{seed}", source)
-      end.compact
-    end
-    puts "Generated programs: GENERATED_SEED=#{seed}, #{count - failures.size} of #{count} answer as Ruby does"
-    assert_empty failures, [*failures.map { |each| each.lines.first }, *failures.first(2)].join("\n")
-  end
-
-  # Runs the block with the folder the programs are written to: GENERATED_KEEP names one to keep
-  # them in, to read a failing program's lines by number; otherwise one of its own, taken away
-  # after.
-  private def in_folder(&)
-    kept = ENV.fetch("GENERATED_KEEP", nil)
-    return Dir.mktmpdir("generated_programs", &) unless kept
-
-    Dir.mkdir(kept) unless Dir.exist?(kept)
-    yield kept
-  end
-
-  # What +game+ answers otherwise than Ruby, as words with its +source+, or nil where it agrees.
-  private def failure(game, name, source)
-    agrees(name, reads: READS, passes: PASSES, on: COMPILER, rooms: ROOMS, &game)
-    nil
-  rescue Minitest::Assertion, StandardError => e
-    "#{name}: #{e.class}: #{e.message.lines.first(2).join.strip}\n#{source}"
-  end
-
-  # The game block +source+ makes, read from +path+ as a game's file is.
-  private def made_block(source, path)
-    # A generated game, written to a file of its own so the compiler reads its tree as a game's.
-    eval(source, empty_binding, path, 1) # rubocop:disable Security/Eval -- the program this test made
-  end
-
-  private def empty_binding = binding
-
-  # The parts the generated programs use, beside the cases' own.
-  private def answer_parts = [*super, "GeneratedPoint", "GeneratedMover", "GeneratedHolder", "GeneratedVec", "GeneratedSpan", "GeneratedNear", "GeneratedWrap", "GeneratedTally", "GeneratedKept", "GeneratedCell", "GeneratedLink", "GeneratedBox", "GeneratedField"]
-
-  # Writes one program as Ruby source: `proc do ... end` holding setup and a `game_loop`.
-  class ProgramMaker
     WHOLE = %w[a b c t].freeze
     POINTS = %w[pt pt2].freeze
     CONTROL_KINDS = %i[chosen links if_link make_once if_present if unless case_state case_number times while loop pass_next jump array_loop].freeze
     STATES = %i[idle run jump].freeze
     MOST_DEPTH = 3
 
-    def initialize(random)
-      @random = random
-      @lines = []
-      @indent = 2
-    end
+    private
 
-    def program
-      line("proc do")
-      @indent += 2
-      setup
-      line("game_loop do")
+    def pass
       @in_game = true
-      @indent += 2
       line("t = a")
       line("i0 = i1 = i2 = 0")
       # Made under a test that always holds, so every line after may call it.
@@ -362,19 +259,7 @@ class TestGeneratedPrograms < Minitest::Test
       @array_remade = true
       rand(2..6).times { statement(0, []) }
       settle
-      @indent -= 2
-      line("end")
-      @indent -= 2
-      line("end")
-      "#{@lines.join("\n")}\n"
     end
-
-    private
-
-    def rand(range) = @random.rand(range)
-    def pick(items) = items[rand(items.size)]
-    def chance(share) = @random.rand < share
-    def line(text) = @lines << "#{' ' * @indent}#{text}"
 
     def setup
       line("a = #{rand(-5..9)}")
@@ -939,12 +824,6 @@ class TestGeneratedPrograms < Minitest::Test
       line("#{target} #{operator} #{given}")
       held = operator == "*=" || (operator != "=" && !loops.empty? && !given.match?(/\A-?\d+\z/))
       line("#{target} = #{target}.clamp(-1000, 1000)") if held
-    end
-
-    def block(depth, loops)
-      @indent += 2
-      rand(1..3).times { statement(depth, loops) }
-      @indent -= 2
     end
 
     def if_statement(depth, loops, word)

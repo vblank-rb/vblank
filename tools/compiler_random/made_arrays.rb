@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
-require "test_helper"
-require "ruby_answers"
-require "tmpdir"
+require_relative "program"
 
 # A part the generated programs hand Arrays to, whose fields hold them and whose methods make and give them.
 class GeneratedArrayMaker
@@ -70,59 +68,13 @@ class GeneratedArrayMaker
   end
 end
 
-# Small programs made at random about the Arrays per-frame code makes: locals of the pass made in lines, branches, loops
-# and methods, and setup's locals, instance variables and a part's fields given them, shared, swapped, put aside as nil and
-# replaced while they are walked. Each is run as plain Ruby and as the game on the plain Ruby compiler, and its
-# numbers are compared after several passes, a number gathered on every pass among them. Seeds, counts and kept programs are as in
-# test_generated_programs.rb: GENERATED_SEED, GENERATED_PROGRAMS, GENERATED_KEEP.
-class TestGeneratedFrameArrays < Minitest::Test
-  include RubyAnswers
+module CompilerRandom
+  # Arrays that per-frame code makes: locals of the pass made in lines, branches, loops and methods, and places given
+  # them, shared, swapped, put aside as nil and replaced while they are walked.
+  class MadeArrays < Program
+    READS = %i[a b c t].freeze
+    PASSES = 7
 
-  PROGRAMS_DRAWN = 12
-  READS = %i[a b c t].freeze
-
-  def test_generated_frame_array_programs_answer_as_ruby_does
-    seed = Integer(ENV.fetch("GENERATED_SEED", Random.new_seed % 1_000_000))
-    count = Integer(ENV.fetch("GENERATED_PROGRAMS", PROGRAMS_DRAWN))
-    puts "Generated frame arrays: GENERATED_SEED=#{seed} GENERATED_PROGRAMS=#{count}"
-    random = Random.new(seed)
-    failures = in_folder do |folder|
-      Array.new(count) do |at|
-        source = ProgramMaker.new(random).program
-        path = File.join(folder, "generated_frame_array_#{at}.rb")
-        File.write(path, source)
-        failure(made_block(source, path), "program #{at} of GENERATED_SEED=#{seed}", source)
-      end.compact
-    end
-    assert_empty failures, [*failures.map { |each| each.lines.first }, *failures.first(2)].join("\n")
-  end
-
-  private def in_folder(&)
-    kept = ENV.fetch("GENERATED_KEEP", nil)
-    return Dir.mktmpdir("generated_frame_arrays", &) unless kept
-
-    Dir.mkdir(kept) unless Dir.exist?(kept)
-    yield kept
-  end
-
-  private def failure(game, name, source)
-    agrees(name, reads: READS, passes: 7, on: COMPILER, &game)
-    nil
-  rescue Minitest::Assertion, StandardError => e
-    "#{name}: #{e.class}: #{e.message.lines.first(2).join.strip}\n#{source}"
-  end
-
-  private def made_block(source, path)
-    # A generated game, written to a file of its own so the compiler reads its tree as a game's.
-    eval(source, empty_binding, path, 1) # rubocop:disable Security/Eval -- the program this test made
-  end
-
-  private def empty_binding = binding
-
-  private def answer_parts = [*super, "GeneratedArrayMaker"]
-
-  # Writes one program as Ruby source: `proc do ... end` holding setup and a `game_loop`.
-  class ProgramMaker
     NAMES = %w[a b c].freeze
     LOCALS = %w[p q r].freeze
     KEPT = %w[xs ys @zs maker.items].freeze
@@ -130,19 +82,13 @@ class TestGeneratedFrameArrays < Minitest::Test
     MOST_DEPTH = 3
 
     def initialize(random)
-      @random = random
-      @lines = []
-      @indent = 2
-      @counter = 0
+      super
       @known = []
     end
 
-    def program
-      line("proc do")
-      @indent += 2
-      setup
-      line("game_loop do")
-      @indent += 2
+    private
+
+    def pass
       line("a += 1")
       @locals = []
       LOCALS.first(rand(0..3)).each do |name|
@@ -151,20 +97,7 @@ class TestGeneratedFrameArrays < Minitest::Test
       end
       rand(4..8).times { statement(0, []) }
       settle
-      @indent -= 2
-      line("end")
-      @indent -= 2
-      line("end")
-      "#{@lines.join("\n")}\n"
     end
-
-    private
-
-    def rand(range) = @random.rand(range)
-    def pick(items) = items.empty? ? nil : items[rand(items.size)]
-    def line(text) = @lines << "#{' ' * @indent}#{text}"
-    def fresh(stem) = "#{stem}#{@counter += 1}"
-    def small = rand(-3..5).to_s
 
     def setup
       NAMES.each { |name| line("#{name} = #{rand(-3..5)}") }
@@ -294,12 +227,6 @@ class TestGeneratedFrameArrays < Minitest::Test
         line("#{held} << 2 if #{held}.size < 6")
       when :jump then line(pick(["next if #{condition(loops)}", "break if #{condition(loops)}", "#{condition(loops)} && next"]))
       end
-    end
-
-    def block(depth, loops)
-      @indent += 2
-      rand(1..3).times { statement(depth, loops) }
-      @indent -= 2
     end
 
     def change(loops)

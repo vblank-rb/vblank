@@ -2388,4 +2388,28 @@ class TestEdges < Minitest::Test
       end
     end
   end
+
+  def test_a_row_that_nothing_reads_again
+    agrees("row never read", reads: %i[b], passes: 4, on: COMPILER) do
+      a = 0
+      b = 3
+      game_loop do
+        a += 1
+        b.clamp(0, 2).times { |i1| o2 = nil; (a & 3).times { |i4| n3 = [b]; n3[0] = i4 + 5 unless n3.empty?; o2 = n3 } }
+        b = (b + a) % 7
+      end
+    end
+  end
+
+  def test_rows_on_both_sides_that_nothing_reads_again
+    agrees("row never read else", reads: %i[b], passes: 4, on: COMPILER) do
+      a = 0
+      b = 3
+      game_loop do
+        a += 1
+        b.clamp(0, 2).times { |i1| o2 = nil; (a & 3).times { |i4| if i4 > 1 then n3 = [b]; n3[0] = i4; o2 = n3 else b += 1; n3 = [4]; n3[0] += 1; o2 = n3 end } }
+        b = (b + a) % 7
+      end
+    end
+  end
 end

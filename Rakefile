@@ -199,6 +199,14 @@ namespace :test do
     t.description = "Run the plain Ruby compiler's tests, on the interpreter"
   end
 
+  namespace :compiler do
+    # Not a test and in no run: a tool for while a piece of the compiler is built. What it finds becomes a test.
+    desc "Play programs made at random on the plain Ruby compiler (SECONDS=60, SEED=, KIND=objects)"
+    task :random do
+      ruby "tools/compiler_random.rb"
+    end
+  end
+
 end
 
 desc "Did a compiler change alter what it emits? Build every example twice (rake emitted REF=HEAD~3 ONLY=pong)"
