@@ -38,7 +38,7 @@
       "data": 555
     },
     "cave": {
-      "code": 38532,
+      "code": 38464,
       "data": 0
     },
     "chip_band": {
@@ -66,7 +66,7 @@
       "data": 5044
     },
     "dive": {
-      "code": 57448,
+      "code": 57424,
       "data": 0
     },
     "everywhere": {
@@ -94,7 +94,7 @@
       "data": 12275
     },
     "flowers": {
-      "code": 2908,
+      "code": 2872,
       "data": 0
     },
     "flowers@gbc": {
@@ -170,7 +170,7 @@
       "data": 5636
     },
     "level": {
-      "code": 3872,
+      "code": 3764,
       "data": 0
     },
     "level@gbc": {
@@ -194,7 +194,7 @@
       "data": 6316
     },
     "maze": {
-      "code": 3156,
+      "code": 3100,
       "data": 0
     },
     "maze@gbc": {
@@ -214,7 +214,7 @@
       "data": 0
     },
     "pacman": {
-      "code": 14364,
+      "code": 14352,
       "data": 0
     },
     "pacman@gbc": {
@@ -318,7 +318,7 @@
       "data": 8851
     },
     "sheet": {
-      "code": 3872,
+      "code": 3764,
       "data": 0
     },
     "sheet@gbc": {
@@ -330,7 +330,7 @@
       "data": 3977
     },
     "shmup": {
-      "code": 37764,
+      "code": 37704,
       "data": 0
     },
     "snake": {
@@ -390,7 +390,7 @@
       "data": 6855
     },
     "tower": {
-      "code": 16140,
+      "code": 15948,
       "data": 0
     },
     "tower@gbc": {
@@ -406,7 +406,7 @@
       "data": 8091
     },
     "two_rooms": {
-      "code": 36822,
+      "code": 36762,
       "data": 0
     },
     "two_rooms@ps1": {
@@ -414,7 +414,7 @@
       "data": 7076
     },
     "wanderers": {
-      "code": 2316,
+      "code": 2304,
       "data": 0
     },
     "wanderers@gbc": {

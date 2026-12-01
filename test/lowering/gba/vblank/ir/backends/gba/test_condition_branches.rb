@@ -34,6 +34,27 @@ class TestConditionBranches < Minitest::Test
     assert_equal 6, instructions_in_tests(binop(:==, join, int(0)))
   end
 
+  # A place tested at both ends is one compare, read unsigned: a variable's load, the compare and the branch.
+  def test_both_ends_of_a_place_are_one_compare
+    places = [binop(:and, binop(:>=, var_ref(:a), int(0)), binop(:<, var_ref(:a), int(9))),
+              binop(:or, binop(:<, var_ref(:a), int(0)), binop(:>=, var_ref(:a), int(9))),
+              binop(:and, binop(:<=, var_ref(:a), int(8)), binop(:>, var_ref(:a), int(-1))),
+              binop(:or, binop(:<=, var_ref(:a), int(-1)), binop(:>, var_ref(:a), int(8))),
+              binop(:!=, binop(:&, var_ref(:a), int(-8)), int(0)),
+              binop(:==, binop(:&, var_ref(:a), int(-8)), int(0))]
+
+    places.each { |place| assert_equal 3, instructions_in_tests(place), place.to_h.inspect }
+  end
+
+  # Two numbers, or a far end that may be below nought, are two tests.
+  def test_tests_of_two_numbers_are_two_compares
+    two = binop(:and, binop(:>=, var_ref(:a), int(0)), binop(:<, var_ref(:c), int(9)))
+    below = binop(:and, binop(:>=, var_ref(:a), int(0)), binop(:<, var_ref(:a), var_ref(:c)))
+
+    assert_equal 6, instructions_in_tests(two)
+    assert_operator instructions_in_tests(below), :>, 6
+  end
+
   def test_a_chance_on_the_right_of_a_join_can_go_unread
     assert VBlank::IR::Backends::GBA::Expressions.changes_nothing?(chance(var_ref(:a), 50))
   end
@@ -99,6 +120,46 @@ class TestConditionBranches < Minitest::Test
         b -= 1
         n += 1
         halt if n == 12
+      end
+    end
+  end
+
+  # A place tested at both ends, both ways round, at each end and well outside, against sizes that ride in the
+  # compare and ones that do not, and against a list's length.
+  def test_every_test_of_a_place_agrees_with_the_interpreter
+    assert_same_totals do
+      xs = list :xs, capacity: 8
+      a = var :a, -70_000
+      total = 0
+      n = 0
+      game_loop do
+        bits = 0
+        bits |= 1 if (a >= 0) & (a < 6)
+        bits |= 2 if (a < 0) | (a >= 6)
+        bits |= 4 unless (a < 0) | (a >= 6)
+        bits |= 8 if (a <= 5) & (a >= 0)
+        bits |= 16 if (a > 5) | (a < 0)
+        bits |= 32 if (a >= 0) & (a < xs.length)
+        bits |= 64 if (a < 0) | (a >= xs.length)
+        bits |= 128 if (a & -8) != 0
+        bits |= 256 if (a & -8) == 0
+        bits |= 512 if (a >= 0) & (a < 1000)
+        bits |= 1024 if (a >= 0) & (a < 70_000)
+        bits |= 2048 if (a & -4096) == 0
+        bits |= 4096 if (a >= 0) & (a < 0)
+        bits |= 8192 if (a >= 0) | (a < -5)
+        bits |= 16_384 if (a < 0) & (a >= -5)
+        bits |= 32_768 if (a > -1) & (a <= 0)
+        bits |= 65_536 if ((a >= 0) & (a < 6)) | (n == 3)
+        total = (total * 3) + bits
+        xs.push n if n < 5
+        a += 1
+        a = -9 if n == 1
+        a = 998 if n == 16
+        a = 4094 if n == 20
+        a = 69_998 if n == 24
+        n += 1
+        halt if n == 28
       end
     end
   end
