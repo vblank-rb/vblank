@@ -71,6 +71,7 @@ module CompilerFaults
     fault("a key with an eql? of its own is looked up while building", "known_hashes", "return true if VALUE_KEYS.any? { |kind| key.instance_of?(kind) }", "return true", "known_hashes"),
     fault("a Hash hands its walk the values for its keys", "known_hashes", "each_key: :key, each_value: :value", "each_key: :value, each_value: :key", "known_hashes"),
     fault("a key that is not there is nil by fetch", "known_hashes", "in [:fetch, key] if known_key?(key) then hash.fetch(key) {", "in [:fetch, key] if known_key?(key) then hash.fetch(key) { next nil;", "known_hashes"),
+    fault("a sprite's y= moves it across", "walk", "(name == :x= ? sprite.x : sprite.y).store!(given)", "sprite.x.store!(given)", "sprite_places"),
     # Nil beside a value.
     fault("a number given to a place that held nil leaves it nil", "kinds", "          store(value, place)\n          @absent&.store!(0)", "          store(value, place)", "nil_places"),
     fault("+= on a place its right side set to nil leaves it nil", "nil_calls",

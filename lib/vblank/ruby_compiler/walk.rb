@@ -737,6 +737,7 @@ module VBlank
           return answer unless answer.equal?(Arithmetic::NONE)
         end
         return call_scene_named(node, arguments.first) if name == :call && receiver.equal?(@builder) && arguments.one? && keywords.empty? && arguments.first.is_a?(Kinds::State)
+        return place_sprite(node, receiver, name, arguments.first) if sprite_place?(receiver, name, arguments, keywords)
         return verb_call(node, receiver, name, arguments, keywords) if Calls.verb?(receiver, name)
         return mirrored(node, receiver, name, arguments) if mirrorable?(receiver, name, arguments)
 
@@ -748,6 +749,22 @@ module VBlank
         return no_method_stop(node, name) if receiver.nil? && !nil.respond_to?(name)
 
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
+      end
+
+      # The sprites whose `x` and `y` are numbers the game changes.
+      PLACED_SPRITES = [DSL::HardwareSprite, DSL::Sprite].freeze
+
+      # Is +name+ on +receiver+ a sprite's `x=` or `y=`, given a whole number?
+      def sprite_place?(receiver, name, arguments, keywords)
+        %i[x= y=].include?(name) && keywords.empty? && arguments.one? && Kinds.of(arguments.first) == :number &&
+          PLACED_SPRITES.any? { |kind| receiver.instance_of?(kind) }
+      end
+
+      # The sprite's number changed at +node+, and what the assignment gives.
+      def place_sprite(node, sprite, name, given)
+        Fractions.refuse_unkept_place!(given, place(node))
+        (name == :x= ? sprite.x : sprite.y).store!(given)
+        given
       end
 
       def known_answer?(answer) = [true, false].include?(answer) || answer.is_a?(Integer)
