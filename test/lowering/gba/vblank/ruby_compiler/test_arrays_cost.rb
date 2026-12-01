@@ -467,6 +467,32 @@ class TestArraysCost < Minitest::Test
     assert_operator by_place, :<=, by_hand
   end
 
+  # ...of flags, and of Symbols, too.
+  def test_a_walk_of_flags_and_of_symbols_costs_no_more_than_a_loop_over_a_table
+    lit = Array.new(100) { |at| at % 3 == 1 }
+    kinds = Array.new(100) { |at| %i[fire ice rock][at % 3] }
+    array = profiled do
+      flags = lit
+      names = kinds
+      m = 0
+      game_loop do
+        flags.each { |flag| m += 1 if flag }
+        names.each { |name| m += 2 if name == :ice }
+      end
+    end
+    by_hand = profiled do
+      flags = table :flags, lit.map { |flag| flag ? 1 : 0 }, width: :byte
+      names = table :names, kinds.map { |name| %i[fire ice rock].index(name) }, width: :byte
+      m = 0
+      game_loop do
+        repeat(100) { |at| m += 1 if flags[at] != 0 } # rubocop:disable Style/NumericPredicate -- the game's test
+        repeat(100) { |at| m += 2 if names[at] == 1 }
+      end
+    end
+
+    assert_operator array, :<=, by_hand
+  end
+
   # A flag, and a Symbol, at a place that is proven, against a table of numbers tested by hand.
   def test_a_flag_and_a_symbol_of_a_table_cost_what_numbers_do
     array = emitted_size do
