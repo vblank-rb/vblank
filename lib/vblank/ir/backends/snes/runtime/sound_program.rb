@@ -939,14 +939,14 @@ module VBlank
             # shapes (#emit_wobbles, #emit_shapes). Below, +steps+ is whether either is played: a
             # voice stepped at the end of every wake.
             def emit_player(spc, rows_at:, plan:, levels: false, scripts: [], first_voices: [], started: [], wobbles_at: nil, shapes_at: nil, openings: [],
-                            fades: false, slides_at: nil, alone: false, swells_at: nil, drum_swells: false, lanes: nil)
+                            fades: false, slides_at: nil, alone: false, swells_at: nil, drum_swells: false, lanes: nil, ends: nil)
               ports = Sound::PORTS
               effected = !plan.effects.empty?
               steps = !(wobbles_at.nil? && shapes_at.nil? && slides_at.nil? && swells_at.nil?)
               emit_wake(spc, ports, levels, effected)
               opened = opening_bytes(openings, levels)
-              emit_switch(spc, opened, steps, lanes&.songs?)
-              emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: drum_swells, lanes: lanes)
+              emit_switch(spc, opened, steps, lanes&.songs?, ends: !ends.nil?)
+              emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: drum_swells, lanes: lanes, ends: !ends.nil?)
               emit_lanes(spc, rows_at, lanes) if lanes
               emit_log_routine(spc)
               emit_level_routines(spc) if levels
@@ -959,7 +959,7 @@ module VBlank
               emit_voice_writes_planned(spc, plan, levels, effect_lanes: lanes&.effects?)
               emit_claims(spc, levels, alone: alone)
               emit_effect_tables(spc, plan, scripts, first_voices, started) if effected
-              emit_song_tables(spc, plan)
+              emit_song_tables(spc, plan, ends)
               emit_opening_tables(spc, opened, openings)
               emit_lane_tables(spc, lanes) if lanes
               spc.label("player_voice_bits")
@@ -1009,11 +1009,12 @@ module VBlank
               end
             end
 
-            def emit_switch(spc, opened, steps, lanes)
+            def emit_switch(spc, opened, steps, lanes, ends: false)
               dsp = DSPWrites
               spc.instance_eval do
                 label "frame_switch"
                 SoundProgram.emit_phase_mark(self, :switching)
+                SoundProgram.emit_song_end_looked_at(self) if ends
                 mov :a, direct(ASKED_STOPS)
                 and_ :a, imm(STOPS_FIELD >> 8)
                 mov direct(STOPS_SEEN), :a
@@ -1048,6 +1049,10 @@ module VBlank
                 mov direct(PLAYING), direct(ASKED_SONG)
                 mov :a, direct(PLAYING)
                 bne "frame_set_up"
+                if ends # no song, so none to count to its end
+                  mov abs("song_left_low"), :a
+                  mov abs("song_left_high"), :a
+                end
                 mov direct(TUNE_PLACE), imm(0) # no song, and no part due: a song's opening sets both
                 DSPWrites::CHANNEL_VOICES.size.times { |voice| mov direct(SONG_DUE + voice), imm(0) }
                 jmp "frame_walk_switched"
@@ -1056,6 +1061,12 @@ module VBlank
                 mov :y, :a
                 mov :a, abs_y("player_song_places")
                 mov direct(TUNE_PLACE), :a
+                if ends # the frames it walks before its end, nought for one that comes round
+                  mov :a, abs_y("player_song_ends_low")
+                  mov abs("song_left_low"), :a
+                  mov :a, abs_y("player_song_ends_high")
+                  mov abs("song_left_high"), :a
+                end
                 mov :a, direct(PLAYING) # the song's opening copied in, a byte at a time (opening_bytes)
                 dec :a
                 mov :y, :a
@@ -1093,6 +1104,96 @@ module VBlank
                 call "player_log"
                 label "frame_switch_none_started"
                 ret
+              end
+            end
+
+            # ### A song that plays once
+            #
+            # A song that plays once (IR::Tunes.plays_once?) ends where it would come round: the
+            # interpreter's player walks its last frame and marks it ended
+            # (Reference::Player#advance_song_frame), and at the next wake, if the game still names it
+            # and has asked for no stop, lets every voice of it go and plays nothing
+            # (#switch_to_wanted_song). It stays quiet while the game names it, and anything else the
+            # game asks for, a stop or another song, forgets the end.
+            #
+            # In a game with such a song (CompactSongs#song_ends) a switch reads how many frames the song
+            # walks into song_left, nought for one that comes round, and the song's frame counts it down
+            # as it walks, never while the song is held (emit_song_frame_counted). At nought the song is
+            # at its end, and the program sets SONG_ENDING in PLAYING. The game cannot name that number,
+            # so the next wake takes the switch's way, and there the end is looked at
+            # (emit_song_end_looked_at) before anything of the switch is done:
+            #
+            # - The song at its end, and the game still naming it with no stop: a switch to no song, which
+            #   lets the song's voices go and logs it stopped, as a stop does, and the song kept in
+            #   song_ended.
+            # - Anything else asked as it ends: a switch from it, as from any song.
+            # - No song playing, the game naming the one in song_ended and asking no stop: nothing
+            #   changes, and the wake walks on as one that switched nothing.
+            # - No song playing and anything else asked: song_ended forgotten, and a switch.
+            #
+            # A wake where the asks match what plays never looks, so a game's wakes cost what they did
+            # until a switch, and a game with no such song is built as before.
+            SONG_ENDING = 0x80
+
+            # The end of a song that plays once looked at as a switch begins (### A song that plays
+            # once), in the SPC700 assembler +spc+: on to frame_switch_from_song for a switch, or
+            # back to frame_walk where nothing changes.
+            def self.emit_song_end_looked_at(spc)
+              spc.instance_eval do
+                mov :a, direct(PLAYING)
+                bmi "frame_switch_ending"
+                bne "frame_switch_from_song"
+                mov :a, abs("song_ended") # no song: one that ended, still named?
+                beq "frame_switch_from_song"
+                cmp :a, direct(ASKED_SONG)
+                bne "frame_switch_forget"
+                mov :a, direct(ASKED_STOPS)
+                and_ :a, imm(STOPS_FIELD >> 8)
+                cmp :a, direct(STOPS_SEEN)
+                bne "frame_switch_forget"
+                jmp "frame_walk"
+                label "frame_switch_ending" # the song walked its last frame at the wake before
+                and_ :a, imm(SONG_ENDING - 1)
+                mov direct(PLAYING), :a
+                cmp :a, direct(ASKED_SONG)
+                bne "frame_switch_from_song"
+                mov :a, direct(ASKED_STOPS)
+                and_ :a, imm(STOPS_FIELD >> 8)
+                cmp :a, direct(STOPS_SEEN)
+                bne "frame_switch_from_song"
+                mov :a, direct(PLAYING)
+                mov abs("song_ended"), :a
+                mov direct(ASKED_SONG), imm(0) # a switch to no song
+                bra "frame_switch_from_song"
+                label "frame_switch_forget"
+                mov :a, imm(0)
+                mov abs("song_ended"), :a
+                label "frame_switch_from_song"
+              end
+            end
+
+            # The song's frame counted off toward its end, after its parts are walked (### A song that
+            # plays once), in the SPC700 assembler +spc+, and SONG_ENDING set in PLAYING at nought.
+            # A song that comes round has nought to count and is passed over.
+            def self.emit_song_frame_counted(spc)
+              spc.instance_eval do
+                label "song_frame_counted"
+                mov :a, abs("song_left_low")
+                bne "song_frame_counted_low"
+                mov :a, abs("song_left_high")
+                beq "song_frame_end"
+                dec :a
+                mov abs("song_left_high"), :a
+                mov :a, imm(0)
+                label "song_frame_counted_low"
+                dec :a
+                mov abs("song_left_low"), :a
+                bne "song_frame_end"
+                mov :a, abs("song_left_high")
+                bne "song_frame_end"
+                mov :a, direct(PLAYING)
+                or_ :a, imm(SONG_ENDING)
+                mov direct(PLAYING), :a
               end
             end
 
@@ -2815,10 +2916,11 @@ module VBlank
               end
             end
 
-            def emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: false, lanes: nil)
+            def emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: false, lanes: nil, ends: false)
               emit_ranked_walk(spc, plan, steps, lanes: lanes)
               spc.label("song_frame")
-              emit_song_frame(spc, levels, "song_frame_end", lanes: lanes&.songs?)
+              emit_song_frame(spc, levels, "song_frame_end", lanes: lanes&.songs?, walked: ("song_frame_counted" if ends))
+              SoundProgram.emit_song_frame_counted(spc) if ends
               spc.label("song_frame_end")
               spc.ret
               emit_part(spc, rows_at, levels, steps, fades, drum_swells: drum_swells)
@@ -3098,8 +3200,9 @@ module VBlank
             # Reference::Player#play_song_frame walks them. A lane's entry there only logs what its
             # frame kept: that frame was played with the voices' work (play_lanes), which counts the
             # places free too.
-            def emit_song_frame(spc, levels, done, lanes: false)
+            def emit_song_frame(spc, levels, done, lanes: false, walked: nil)
               full = IR::Tunes::FULL_LEVEL
+              walked ||= done
               spc.instance_eval do
                 if levels # a new level reaches the notes held, a held song's too (Reference::Player#apply_music_volume)
                   mov :a, direct(ASKED_LEVEL)
@@ -3139,7 +3242,7 @@ module VBlank
                   mov :y, abs("walk_at")
                   mov :a, abs_y("player_walk_orders")
                   cmp :a, imm(CompactSongs::WALK_END)
-                  beq done
+                  beq walked
                   inc abs("walk_at")
                   cmp :a, imm(CompactSongs::WALK_LANE)
                   bcs "frame_walk_lane"
@@ -3160,7 +3263,7 @@ module VBlank
                 label "frame_walk_part"
                 mov :a, direct(PART)
                 cmp :a, direct(PART_COUNT)
-                beq done
+                beq walked
                 call "player_part"
                 mov :a, :x
                 clrc
@@ -5274,9 +5377,19 @@ module VBlank
 
             # The tables the song's walk reads, in a game with effects or without: each song's rank
             # place (EffectPlan#song_places), and the song parts' places, for the walk of the held notes.
-            def emit_song_tables(spc, plan)
+            def emit_song_tables(spc, plan, ends = nil)
               spc.label("player_song_places")
               spc.data_bytes(plan.song_places)
+              if ends
+                spc.label("player_song_ends_low")
+                spc.data_bytes(ends.map { |frames| frames & 0xFF })
+                spc.label("player_song_ends_high")
+                spc.data_bytes(ends.map { |frames| frames >> 8 })
+                %w[song_left_low song_left_high song_ended].each do |kept|
+                  spc.label(kept)
+                  spc.data_bytes([0])
+                end
+              end
               spc.label("player_part_places")
               spc.data_bytes((0...SONG_PARTS).map { |part| PARTS + (part * PART_BYTES) })
             end

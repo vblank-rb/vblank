@@ -525,7 +525,67 @@ class TestSNESSoundProgram < Minitest::Test
     def set_up_frames = setting_up_counted
   end
 
+  # A song that plays once goes quiet at its end, and stays quiet while the game names it
+  # (Reference::Player#advance_song_frame, #switch_to_wanted_song): its last note held past the end, a
+  # note fading out, held across where its end was, started again after a stop, switched to another
+  # song after its end and before it, and named again. Plain, at a music volume, and beside a sound
+  # effect, each held to the interpreter's log and the DSP's registers after every pass.
+  def test_a_song_that_plays_once_agrees_with_the_interpreter
+    [{}, { levels: true }, { effect: true }].each do |settings|
+      program = once_game(**settings).program(console: :snes)
+      assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "#{settings}: on the sound program"
+      run = SNES::CheckedRun.new.run(program, frames: 230)
+
+      # Its three ends, and the three switches from a song playing; the stop and switch after an end silence nothing.
+      assert_equal 6, run.audio.count { |entry| entry.first == :stop_music }, "#{settings}: its ends and switches"
+      assert_operator run.audio.count { |entry| entry.first == :note && entry[1] == :"music.once" }, :>=, 16, settings.to_s
+    end
+  end
+
+  # The square voices are let go at the song's end, and none is keyed again while the game names it.
+  def test_a_song_that_plays_once_is_quiet_after_its_end
+    run = SNES::CheckedRun.new.run(once_game.program(console: :snes), frames: 55)
+    dsp = run.dsp_registers
+
+    assert_equal [0, 0], [dsp.getbyte(LEAD_ENVX), dsp.getbyte(LEAD_ENVX + 0x10)]
+  end
+
   private
+
+  # #test_a_song_that_plays_once_agrees_with_the_interpreter's game: :once plays once, 30 frames, its
+  # lead's last note held past its end and its second part fading; :tune comes round. The game names
+  # :once from the first pass, so it ends and stays quiet; stops it and names it again at 60, holds it
+  # from 70 to 100, across where it would have ended; names :tune at 130, :once at 150 (from its start),
+  # :tune at 165 (before :once ends) and :once at 170. With +levels+ the music volume is 60, and with
+  # +effect+ a two-note effect is asked every 23 passes.
+  def once_game(levels: false, effect: false)
+    score = VBlank::Audio::Score
+    note = ->(key, at, length, **said) { score::Note.new(at: at, key: key, length: length, **said) }
+    once = score.new(tempo: 150, length: 30, plays_once: true,
+                     parts: [score::Part.new(notes: [note.call(:C5, 0, 6), note.call(:E5, 10, 40)]),
+                             score::Part.new(duty: :quarter, volume: 9, decay: :fast, notes: [note.call(:G4, 0, 12), note.call(:A4, 16, 8)])])
+    tune = score.new(tempo: 150, length: 12, parts: [score::Part.new(notes: [note.call(:D5, 0, 4), note.call(:F5, 6, 4)])])
+    ping = score.new(tempo: 150, priority: 10, parts: [score::Part.new(notes: [note.call(:B5, 0, 3), note.call(:G5, 4, 3)])])
+    VBlank.game("ONCE", consoles: %i[gba snes]) do
+      enable_sound
+      songs :music, { once: once, tune: tune }
+      sfx = sound_effects :sfx, { ping: ping } if effect
+      music_volume 60 if levels
+      n = 0
+      game_loop do
+        n += 1
+        stop_music if n == 60
+        hold_music if n == 70
+        release_music if n == 100
+        if n < 130 || (n >= 150 && n < 165) || n >= 170
+          play_song :"music.once"
+        else
+          play_song :"music.tune"
+        end
+        sfx.play :ping if effect && n % 23 == 5
+      end
+    end
+  end
 
   # #test_notes_stepping_their_shapes_agree_with_the_interpreter's game: a lead stepping four shapes
   # with a note of one shape and a rest among them, a bass stepping two that wobbles too, the tune

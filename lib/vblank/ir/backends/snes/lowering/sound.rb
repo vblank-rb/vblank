@@ -76,6 +76,7 @@ module VBlank
               return false unless effects_fit?(program)
               return false if IR::Tunes.keeps_last_request?(program) || IR::SoundTimeline.of(program, program.described_console).timer?
               return false unless recorded_parts_played?(program)
+              return false unless ends_counted?(program)
 
               nodes.all? do |node|
                 case node.kind
@@ -86,6 +87,15 @@ module VBlank
                 else !STATEMENT_KINDS.include?(node.kind)
                 end
               end
+            end
+
+            # Whether the sound program counts each of +program+'s songs that plays once to its end
+            # (Runtime::SoundProgram, "A song that plays once"): its frames in two bytes, and every song's
+            # number below SoundProgram::SONG_ENDING, the mark the program sets on a song at its end.
+            def self.ends_counted?(program)
+              songs = IR::Tunes.declared_songs(program)
+              ending = songs.select { |song| IR::Tunes.plays_once?(song) }
+              ending.empty? || (songs.size < Runtime::SoundProgram::SONG_ENDING && ending.all? { |song| song.total_frames <= 0xFFFF })
             end
 
             # Whether +program+'s recorded parts are ones the sound program plays (#sound_program?): none,
@@ -146,12 +156,14 @@ module VBlank
             end
 
             # The song settings the sound unit's program plays as the interpreter does (#sound_program?).
-            # `plays_once` stays out until the program's STOP meets the interpreter's silence at the end
-            # of a song that plays once.
+            # A song that plays once goes quiet at its end as the interpreter's does (Runtime::SoundProgram,
+            # "A song that plays once"), in a game of fewer songs than that program's mark for an end
+            # (#ends_counted?).
             # A song's parts take no notice of +cuts_own_notes+, and an effect's recorded parts play it
             # (Runtime::SoundProgram, "Recorded parts").
             # A score's +tick_rate+ is read only on a sound driver's timer, which such a game has none of.
-            PLAIN_SONG_SETTINGS = %i[name voices total_frames loop_frame low_notes_intended priority group tick_rate cuts_own_notes note_fade_out].freeze
+            PLAIN_SONG_SETTINGS = %i[name voices total_frames loop_frame low_notes_intended priority group tick_rate cuts_own_notes note_fade_out
+                                     plays_once].freeze
 
             # Whether +program+'s sound effects, each in one list, all have room in the sound program
             # (EffectPlan#fits?), and every one of them asked in one pass still leaves each wake inside
