@@ -11,11 +11,17 @@ module VBlank
       def initialize
         @given = Hash.new { |hash, variable| hash[variable] = Set.new }
         @sources = Hash.new { |hash, variable| hash[variable] = Set.new }
+        @read = {}.compare_by_identity
       end
+
+      # The handle of a State, read from a table, holds one of +names+ or nil.
+      def note_read(handle, names) = @read[handle] = names
 
       # +value+, a Symbol or a State, is put in the variable named +variable+.
       def note(variable, value)
         return @given[variable] << value unless value.is_a?(Kinds::State)
+
+        return @given[variable].merge(@read.fetch(value.handle)) if @read.key?(value.handle)
 
         @sources[variable] << (value.handle.handle? ? value.handle.name : nil)
       end
