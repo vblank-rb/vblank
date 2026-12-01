@@ -183,6 +183,8 @@ module VBlank
         when Prism::IntegerNode, Prism::FloatNode then node.value
         when Prism::SymbolNode then node.unescaped.to_sym
         when Prism::StringNode then node.unescaped.freeze
+        when Prism::InterpolatedStringNode then known_text(node).freeze
+        when Prism::InterpolatedSymbolNode then known_text(node).to_sym
         when Prism::TrueNode then true
         when Prism::FalseNode then false
         when Prism::NilNode then nil
@@ -551,6 +553,23 @@ module VBlank
         end
 
         items.reduce { |one, other| Arithmetic.extreme(one, other, name) }
+      end
+
+      # The classes whose `to_s` is Ruby's own and known while building.
+      IN_TEXT = [Integer, Float, Symbol, String, NilClass, TrueClass, FalseClass].freeze
+
+      # The text at +node+, whose every part is known while building.
+      def known_text(node)
+        node.parts.map { |part| part.is_a?(Prism::StringNode) ? part.unescaped : known_part(part) }.join
+      end
+
+      def known_part(part)
+        given = part.is_a?(Prism::EmbeddedStatementsNode) && part.statements ? value(part.statements) : value(part)
+        unless IN_TEXT.any? { |kind| given.instance_of?(kind) }
+          what = played?(given) ? "#{Kinds::Variable.class_words(given)} the game works out" : Kinds::Variable.class_words(given)
+          refuse_not_built!(part, "A String with #{what} in it")
+        end
+        given.to_s
       end
 
       # A range with an end the game works out: what a counted loop runs over. A played end is
@@ -1008,20 +1027,33 @@ module VBlank
         given = node.arguments&.arguments || []
         written = given.last.is_a?(Prism::KeywordHashNode) ? given.last : nil
         given = given[0...-1] if written
-        given.each { |argument| refuse_not_built!(argument, "`#{argument.slice}`") if argument.is_a?(Prism::SplatNode) }
-        values = given.map { |argument| taken(value(argument)) }
+        values = given.flat_map { |argument| argument.is_a?(Prism::SplatNode) ? splat_items(argument) : [taken(value(argument))] }
         keywords = written ? keyword_values(written) : {}
         [values.map { |each_value| settled(each_value, node) }, keywords.transform_values { |each_value| settled(each_value, node) }]
       end
 
-      def keyword_values(node)
-        node.elements.to_h do |element|
-          unless element.is_a?(Prism::AssocNode) && element.key.is_a?(Prism::SymbolNode)
-            refuse_not_built!(element, "`#{element.slice}`")
-          end
-          [element.key.unescaped.to_sym, taken(value(element.value))]
+      # What `*items` at +node+ hands on: the items of an Array the game does not change, or none for nil.
+      def splat_items(node)
+        refuse_not_built!(node, "`#{node.slice}`") unless node.expression
+        case (given = value(node.expression))
+        when nil then []
+        when PlayedArray then given.items
+        when Array then given
+        else refuse_not_built!(node, "`#{node.slice}`")
         end
       end
+
+      def keyword_values(node)
+        node.elements.to_h do |element|
+          unless element.is_a?(Prism::AssocNode) && KEYWORD_NAMES.any? { |kind| element.key.is_a?(kind) }
+            refuse_not_built!(element, "`#{element.slice}`")
+          end
+          [value(element.key), taken(value(element.value))]
+        end
+      end
+
+      # What names a keyword: a Symbol, or a String, as in an image's letters.
+      KEYWORD_NAMES = [Prism::SymbolNode, Prism::StringNode].freeze
     end
   end
 end
