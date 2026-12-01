@@ -131,7 +131,7 @@ module VBlank
         return array.kind if array.is_a?(ArrayRoom)
 
         items = array.is_a?(Walk::PlayedArray) ? array.items.map { |item| item.is_a?(Order::Taken) ? item.value : item } : array
-        item = (items || builder.made_arrays.record_of(array)&.items || []).find { |each| !each.nil? }
+        item = items.find { |each| !each.nil? }
         item.is_a?(Kinds::OrNil) ? item.kind : Kinds.of(item)
       end
 
@@ -487,7 +487,7 @@ module VBlank
       def write_start(base, array)
         @list[size_place(base)] = array.size
         array.each_with_index do |item, at|
-          items[item_place(base, at)] = item.nil? ? 0 : item unless item.nil?
+          items[item_place(base, at)] = item unless item.nil?
           @list[absent_place(base, at)] = item.nil? ? 1 : 0 if @or_nil
         end
       end

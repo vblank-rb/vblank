@@ -257,7 +257,6 @@ module VBlank
           case named
           when Symbol then [named]
           when Array then named.grep(Symbol)
-          when Hash then named.values.grep(Symbol)
           else PerFrameVerbs::ANY_ROUTINE
           end
         @builder.note_routine_call(@routine, targets, live_locals?, place(node))
@@ -295,7 +294,7 @@ module VBlank
         when nil then []
         when Prism::NumberedParametersNode then (1..parameters.maximum).map { |at| :"_#{at}" }
         when Prism::ItParametersNode then [:it]
-        when Prism::BlockParametersNode
+        else
           inner = parameters.parameters
           return [] unless inner
 
@@ -304,7 +303,6 @@ module VBlank
             refuse_not_built!(parameters, "A block that takes `#{parameters.slice}`")
           end
           inner.requireds.map(&:name)
-        else refuse_not_built!(parameters, "A block that takes `#{parameters.slice}`")
         end
       end
 
@@ -316,7 +314,7 @@ module VBlank
         return given unless played?(given)
         return Kinds::Variable.new(@builder, given, Kinds.of(given)) if given.is_a?(DSL::Value) && given.handle? && !changed
 
-        item_local(given, node) || Kinds::Variable.made(@builder, choice_of(given) ? :local_object : :local, given, place(node))
+        item_local(given, node) || Kinds::Variable.made(@builder, :local, given, place(node))
       end
 
       # What a read of an Array's item is, alone.
@@ -452,7 +450,6 @@ module VBlank
         when Prism::LocalVariableTargetNode then write_local(target, target.name, target.depth, given)
         when Prism::InstanceVariableTargetNode then write_field(target, @self, target.name, given)
         when Prism::CallTargetNode
-          refuse_not_built!(target, "`#{target.slice}`") if target.safe_navigation?
           apply(target, settled(receiver, target), target.name, [given], {})
         else refuse_not_built!(target, "`#{target.slice}` in a multiple assignment")
         end
@@ -481,7 +478,7 @@ module VBlank
         return unless Kinds::MadeVariable.keepable?(found)
 
         owner = [*@found.nesting, Object].find { |mod| (mod.equal?(Object) || mod.name) && mod.const_defined?(name, false) && mod.const_get(name, false).equal?(found) }
-        @places.note_constant_part(found, owner, name) if owner
+        @places.note_constant_part(found, owner, name)
       end
 
       # `A::B::C`: each name by the constant rule. A path from the top (`::File`, `Object::File`)
@@ -583,7 +580,7 @@ module VBlank
       # The receiver of the call at +node+ is held against a whole number written out, and goes nowhere else
       # (ArrayCalls#item_where).
       def note_held_against(node)
-        return unless %i[== !=].include?(node.name) && node.arguments&.arguments&.one? && node.arguments.arguments.first.is_a?(Prism::IntegerNode)
+        return unless %i[== !=].include?(node.name) && node.arguments && node.arguments.arguments.one? && node.arguments.arguments.first.is_a?(Prism::IntegerNode)
 
         (@held_against ||= {}.compare_by_identity)[written_in(node.receiver)] = node.arguments.arguments.first.value
       end

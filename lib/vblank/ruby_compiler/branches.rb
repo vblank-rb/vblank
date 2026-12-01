@@ -170,7 +170,7 @@ module VBlank
       def set_where_both(set_met, set_other)
         both = set_met && set_other ? set_met.select { |scope, name| set_other.any? { |each_scope, each_name| each_scope.equal?(scope) && each_name == name } } : (set_met || set_other || [])
         both.each do |scope, name|
-          held = scope[name]&.value
+          held = scope[name].value
           scope[name] = Walk::Slot.new(value: held.variable, depth: @played_depth) if held.is_a?(Unset)
         end
       end
@@ -318,7 +318,6 @@ module VBlank
 
       # `case` at +node+: its subject worked out once, as it is then (Order), then each `when` in turn.
       def case_of(node, wanted:)
-        refuse_not_built!(node, "`case ... in`") unless node.is_a?(Prism::CaseNode)
         subject = node.predicate ? taken(value(node.predicate)) : NO_SUBJECT
         return nil if !wanted && scenes_picked?(node, subject)
 

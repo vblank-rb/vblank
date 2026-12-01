@@ -787,7 +787,7 @@ module VBlank
       # `array[at] ||= value` and `array[at] &&= value` at +node+: the receiver and the place, once, the item,
       # Ruby's test of it, and the right side and the write where that decides.
       def logical_write_item(node)
-        refuse_not_built!(node, "`#{node.slice}`") if node.block || node.safe_navigation? || node.arguments&.arguments&.size != 1
+        refuse_not_built!(node, "`#{node.slice}`") if node.block || node.safe_navigation? || node.arguments.nil? || node.arguments.arguments.size != 1
         receiver = taken(receiver_value(node, :[]))
         given = taken(value(node.arguments.arguments.first))
         now = value_in_room(apply(node, settled(receiver, node), :[], [settled(given, node)], {}), node)
@@ -801,7 +801,7 @@ module VBlank
       # `array[at] += value` and its relatives at +node+: the receiver, the place, the item, the right
       # side, the operator and the write, as Ruby runs them.
       def change_array_item(node)
-        refuse_not_built!(node, "`#{node.slice}`") if node.block || node.safe_navigation? || node.arguments&.arguments&.size != 1
+        refuse_not_built!(node, "`#{node.slice}`") if node.block || node.safe_navigation? || node.arguments.nil? || node.arguments.arguments.size != 1
         receiver = taken(receiver_value(node, :[]))
         given = taken(value(node.arguments.arguments.first))
         unless receiver.is_a?(ArrayRoom) || receiver.instance_of?(Array)

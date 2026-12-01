@@ -164,8 +164,6 @@ module VBlank
       # +value+, which is no nil, is given to the Array: where it held nothing but nil, its kind is what
       # it holds. Gives whether the build took it as another kind until here.
       def learn_kind(kind)
-        return false if @kind_proven
-
         taken_as_other = !@kind.nil? && @kind != kind
         @kind_proven = true
         @kind = kind

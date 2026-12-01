@@ -90,8 +90,6 @@ module VBlank
       # for each. The variable its answer is kept in, where it is +wanted+, is known by where +node+ names the
       # method, and by +answer_name+.
       def choice_dispatch(node, choice, wanted:, answer_name: :chosen_answer, &block)
-        return in_choice_arm(choice, choice.members.first, &block) if choice.members.one?
-
         spot = choice_spot(node)
         answer = nil
         sides = lambda do |left|
@@ -106,7 +104,7 @@ module VBlank
           end
         end
         sides.call(choice.members)
-        wanted ? (answer.is_a?(OneAnswer) ? answer.given : answer&.read) : nil
+        wanted ? (answer.is_a?(OneAnswer) ? answer.given : answer.read) : nil
       end
 
       # What each object a choice may be gives, which no place holds (the game, an Array), where it is one and the same.
