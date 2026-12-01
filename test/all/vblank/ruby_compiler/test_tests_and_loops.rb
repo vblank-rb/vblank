@@ -372,17 +372,6 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
-  def test_a_whole_number_worked_out_with_a_fraction_is_refused_in_its_own_words
-    refused("n + 1.5", /`\+` of a whole number the game works out and a fraction/, on: :compiled) do
-      n = 0
-      m = 0
-      game_loop do
-        n += 1
-        m = n + 1.5
-      end
-    end
-  end
-
   def test_a_name_the_game_never_writes_reads_as_setup_left_it
     agrees("s == 0 on a state", reads: %i[m], passes: 2, on: COMPILER) do
       s = :idle

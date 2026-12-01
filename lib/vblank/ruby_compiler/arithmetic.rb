@@ -32,9 +32,13 @@ module VBlank
       def answer(builder, settings, receiver, name, arguments, place)
         if whole_with_fraction?(receiver, arguments)
           return compared_with_fraction(receiver, name, arguments.first, place) if COMPARISONS.key?(name)
+          return Fractions.answer(builder, known_side(receiver), name, known_side(arguments.first), place) if Fractions.mixed?(receiver, name, arguments)
 
           raise Refused.not_built_yet(place, "`#{name}` of a whole number the game works out and a fraction, which Ruby answers as a fraction,")
         end
+
+        return Fractions.answer(builder, receiver, name, arguments.first, place) if Fractions.mixed?(receiver, name, arguments)
+        return Fractions.to_f(builder, receiver, place) if name == :to_f && arguments.empty? && number?(receiver) && !receiver.fraction?
 
         if number?(receiver)
           refuse_no_number!(builder, receiver, name, arguments.first, place) if arguments.one? && TAKE_NUMBER.include?(name)
@@ -59,6 +63,14 @@ module VBlank
           whole?(receiver, arguments) && receiver.is_a?(DSL::Value) ? bits_test(receiver, name, arguments.first) : NONE
         else NONE
         end
+      end
+
+      # +side+, or the number it is where the line wrote it (DSL::Value#coerce).
+      def known_side(side)
+        return side unless side.is_a?(DSL::Value) && !side.fraction? && side.node.kind == :int
+
+        side.discard!
+        side.node.value
       end
 
       # The comparisons of a whole number and a fraction that are true or false, and each one with
