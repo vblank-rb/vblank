@@ -211,9 +211,28 @@ module VBlank
 
           # The Super Nintendo's player keeps the interpreter's fields (CartridgeHeadlessRun#song_taken_up).
           def next_song_number
-            return half(runtime_place(Runtime::SoundProgram::WANTED)) if sound_program?
+            return program_song_taken_up if sound_program?
 
             song_taken_up(Runtime::Music)
+          end
+
+          # The song the sound program takes up at its next wake: the one the pass asked for, or none where
+          # it names a song that ended, with no stop since (Runtime::SoundProgram, "A song that plays
+          # once"). Read as the game waits, after the program's last wake.
+          def program_song_taken_up
+            program = Runtime::SoundProgram
+            wanted = half(runtime_place(program::WANTED))
+            return wanted unless @songs_end
+
+            ram = @core.apu_ram
+            stops = (half(runtime_place(program::PUBLISHED)) & program::STOPS_FIELD) >> 8
+            return wanted unless stops == ram.getbyte(program::STOPS_SEEN)
+
+            playing = ram.getbyte(program::PLAYING)
+            ended = if playing.anybits?(program::SONG_ENDING) then playing & (program::SONG_ENDING - 1) # at its end, silenced next
+                    elsif playing.zero? then ram.getbyte(program::SONG_ENDED)
+                    end
+            ended == wanted ? 0 : wanted
           end
 
           def start_run(program)
@@ -229,6 +248,7 @@ module VBlank
             @queue_drops = nil
             @late_wakes = []
             @spc_song = nil
+            @songs_end = CompactSongs.tunes_end?(program)
             @compact_songs_played = nil
             @last_pass_read = nil
             @sounds = 0

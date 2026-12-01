@@ -446,7 +446,7 @@ module VBlank
                 mov :a, direct(ports[0]) # the number the console started it with
                 mov direct(LAST_ANSWERED), :a
               end
-              SoundProgram.emit_log_start(spc) if player
+              SoundProgram.emit_log_start(spc, ends: !player.ends.nil?) if player
               SoundProgram.emit_places_start(spc) if player&.lanes
               Strikes.emit_timer_start(spc) if strikes
               spc.instance_eval do

@@ -393,6 +393,13 @@ module VBlank
             ends if ends.any?(&:positive?)
           end
 
+          # Whether +program+ has a song played with `play_song` that plays once (#song_ends), which a
+          # sound program then counts to its end.
+          def self.tunes_end?(program)
+            effects = program.walk.select { |node| node.kind == :sound_effect_list }.flat_map(&:effects)
+            IR::Tunes.declared_songs(program).any? { |song| !effects.include?(song.name) && IR::Tunes.plays_once?(song) }
+          end
+
           # The songs of +program+, in the order IR::Tunes.declared_songs numbers them.
           def self.of(program, waves: [], recorded: nil, &)
             lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)

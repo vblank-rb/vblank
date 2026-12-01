@@ -543,6 +543,22 @@ class TestSNESSoundProgram < Minitest::Test
     end
   end
 
+  # The song playing at each frame, read off the cartridge as the game waits (HeadlessRun's
+  # program_song_taken_up), is the interpreter's: none from the frame after a song's end while the game
+  # names it, and the song again once a stop or another song forgets the end.
+  def test_the_song_playing_after_an_end_agrees_with_the_interpreter
+    program = once_game(from_list: true).program(console: :snes)
+    playing = [Reference.new, SNES::HeadlessRun.new].map do |player|
+      seen = []
+      player.each_vblank { seen << player.music_playing }
+      player.run(program, frames: 230)
+      seen
+    end
+
+    assert_equal playing.first, playing.last
+    assert_includes playing.last.each_cons(2).to_a, [:"music.0", nil], "a song's end"
+  end
+
   # A song picked from a list plays on the sound program where the list's songs are numbered one after
   # another, as `songs` declares them; a list of songs declared apart keeps the console's player.
   def test_a_list_of_songs_declared_apart_keeps_the_console_player
