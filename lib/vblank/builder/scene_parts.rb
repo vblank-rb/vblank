@@ -196,6 +196,7 @@ module VBlank
         when :load_sprite_tiles, :show_picture_group, :load_table_group
           "changes tiles or pictures that are on screen"
         when :case then "picks a scene"
+        when :call, :call_one_of then "runs a routine"
         else
           case node.category
           when :draw then "draws, or changes the picture"
@@ -228,8 +229,8 @@ module VBlank
         end
         return if name.is_a?(Symbol)
 
-        raise ArgumentError, "`in_scene` needs the name of a scene, like `in_scene(:title) { ... }`. " \
-                             "It was given #{name.inspect}."
+        raise ArgumentError, "`in_scene` was given #{name.inspect}. It needs the name of a scene. To fix this, write the name as a " \
+                             "symbol, like `in_scene(:title) { ... }`."
       end
 
       def refuse_in_scene_here!(name)
