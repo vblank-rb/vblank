@@ -59,6 +59,22 @@ module FunctionsWithAField
   end
 end
 
+# A part whose routines change its own fields.
+class FunctionsRoutine
+  attr_reader :n
+
+  def initialize(game)
+    @n = 0
+    game.func(:count) { @n += step }
+  end
+
+  def declare_more(game)
+    game.func(:count_more) { @n += 100 if @n > 1 }
+  end
+
+  private def step = 1
+end
+
 # A class that says what it matches.
 class FunctionsMatch
   def self.===(other) = other > 3
@@ -93,6 +109,20 @@ class TestModuleMethods < Minitest::Test
         made.move(2)
         n += 1 if FunctionsOfAClass.farther?(ball, 4)
         n += 10 if FunctionsOfAClass.farther?(made, 4)
+      end
+    end
+  end
+
+  # A routine a part declares runs as the part, as it is made and after.
+  def test_a_routine_that_a_part_declares
+    agrees("func in initialize", reads: %i[m], passes: 4, on: COMPILER) do
+      part = FunctionsRoutine.new(self)
+      m = 0
+      part.declare_more(self)
+      game_loop do
+        call :count
+        call :count_more
+        m += part.n
       end
     end
   end

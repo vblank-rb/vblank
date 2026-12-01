@@ -123,12 +123,34 @@ module VBlank
       # Is +error+ one that a verb raised for what per-frame code handed it?
       def verb_error?(error) = !@ruby_compiler_verb_error.nil? && @ruby_compiler_verb_error.equal?(error)
 
-      # The locals that took a variable's number.
+      # A variable the compiler makes for a place of the game's is no `var` line's (VarCopies).
+      def var(name, *, **)
+        made = super
+        from = caller_locations(1, 1).first.path
+        var_copies.note_own(name) if var_copies && from.start_with?(COMPILER_FOLDER) && !from.end_with?("/calls.rb")
+        made
+      end
+
+      COMPILER_FOLDER = "#{__dir__}/".freeze
+
+      # The places that take a variable's number.
       def var_copies = @ruby_compiler_var_copies
 
       # The first error that stopped the walk of a line of per-frame code, kept while the rest of the game is walked,
       # or nil.
       def kept_error = @ruby_compiler_kept_error
+
+      # Runs the block, the game's setup.
+      def running_setup
+        @ruby_compiler_in_setup = true
+        yield
+        @ruby_compiler_in_setup = false
+      end
+
+      # May +error+ have been raised, as the game was finished, for a line whose walk was stopped?
+      def error_for_lines_left_out?(error)
+        !@ruby_compiler_kept_error.nil? && !@ruby_compiler_in_setup && !error.is_a?(IR::InvariantError)
+      end
 
       # Runs the block, the walk of a line or a block of per-frame code. What stops it may be what the build does not
       # know yet, which a line not walked so far changes, so the error is kept, the line is left out, and the build goes
@@ -708,7 +730,7 @@ module VBlank
         places.note_root(binding)
         proc do |*given|
           builder.keeping_walk_error do
-            builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, routine: routine).compile(given) }
+            builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, self_object: binding.receiver, routine: routine).compile(given) }
           end
           nil
         end
