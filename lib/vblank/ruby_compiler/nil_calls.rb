@@ -222,7 +222,7 @@ module VBlank
         differs = name == :!=
         return differs ? present_test(receiver) : nil_test(receiver) if other.nil? && !own_compare?(receiver)
         return two_or_nil_compare(node, receiver, name, other) if or_nil?(other)
-        return refuse_not_built!(node, "`#{name}` of a value that may be nil and an Array") if (other.is_a?(ArrayRoom) && name != :equal?) || other.is_a?(Walk::PlayedArray)
+        return refuse_not_built!(node, "`#{name}` of a value that may be nil and an Array") if name != :equal? && (other.is_a?(ArrayRoom) || other.is_a?(Walk::PlayedArray))
 
         # nil is equal to nothing but nil.
         unused_until_asked(other) unless made?(other)

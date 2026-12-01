@@ -98,7 +98,7 @@ module VBlank
         @builder = builder
         @record = record
         @array = Array.new(record.items&.size || 0)
-        @written = record.written
+        @written = "#{record.written} (#{record.place})"
         @settings = record.settings
         @sized = sized
         @place = record.place

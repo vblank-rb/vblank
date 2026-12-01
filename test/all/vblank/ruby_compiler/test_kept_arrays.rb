@@ -22,6 +22,12 @@ class ArrayHolder
     old
   end
 
+  def unless_even(value)
+    return nil if value.even?
+
+    [value, 1]
+  end
+
   def longer(one, other)
     return one if one.size > other.size
 
@@ -231,6 +237,25 @@ class TestKeptArrays < Minitest::Test
           i += 1
         end
         b = ((b * 3) + best.sum + last.sum) % 10_007
+      end
+    end
+  end
+
+  # A build that does not know the place yet takes it as written on each round, and goes on to the next build.
+  def test_a_loop_s_test_that_gives_an_array_or_nil
+    agrees("while (z = holder.unless_even(c))", reads: %i[a b], passes: 6, on: COMPILER) do
+      holder = ArrayHolder.new([1])
+      a = 0
+      b = 0
+      c = 5
+      game_loop do
+        a += 1
+        if (z = holder.unless_even(a)) then b += z.sum end
+        while (z = holder.unless_even(c))
+          c += 1
+          b += z.size
+        end
+        c += a
       end
     end
   end

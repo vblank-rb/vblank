@@ -755,10 +755,12 @@ module VBlank
 
         private
 
-        # The build does not know all the place holds: what is left of it is no game's.
-        def undecide(_held)
+        # The build does not know all the place holds: what is left of it is no game's. The place is written, as code walked after
+        # takes it to be.
+        def undecide(held)
           @builder.array_pools.note_undecided(@site)
           @pool = nil
+          @handle.store!(held.nil? ? OrNil::NIL_SLOT : 0)
           self
         end
 
