@@ -112,6 +112,8 @@ module CompilerFaults
     fault("the bits of a negative number are taken for a big one", "past_numbers", "refuse_bits!(number, place) if EQUALITY.include?(name) && !beside.fraction?", "", "past_numbers"),
     fault("an Array of fractions holds one that wraps", "array_calls", "return Fractions.past?(value) if room.kind == :fraction", "return false if room.kind == :fraction", "past_numbers"),
     fault("an Array of whole numbers holds one that wraps", "array_calls", "PastNumbers.refuse_bits!(value, place(node))\n        !kept_in_word?(value)", "PastNumbers.refuse_bits!(value, place(node))\n        false", "past_numbers"),
+    fault("two parts no local holds are one", "places", "[name, counts[name] += 1]", "[name, 1]", "block_selves"),
+    fault("a part no local holds is reached by no path", "places", "search_path(target, queue) || search_path(target, block_self_objects)", "search_path(target, queue)", "block_selves"),
     fault("a place keeps a fraction that wraps", "fractions", "refuse_unkept!(value, place) if value.is_a?(Float)", "nil", "fractions"),
     fault("what is taken away is held to what is added", "fractions", "known.equal?(right) ? -scaled(known) : scaled(known)", "scaled(known)", "fractions"),
     fault("a quotient past a fraction is held at its end", "fractions", "        stop_outside(builder, left, *ends_of_quotient(scaled(right)), :/, place) if right.is_a?(Float)\n", "", "fractions"),
