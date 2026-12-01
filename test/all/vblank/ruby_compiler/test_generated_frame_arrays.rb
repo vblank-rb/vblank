@@ -175,6 +175,8 @@ class TestGeneratedFrameArrays < Minitest::Test
       line("maker = GeneratedArrayMaker.new(#{pick(%w[xs [2,3]])})")
       line("mb = #{pick(%w[nil xs [6]])}")
       line("@mc = #{pick(%w[nil nil [5,5]])}")
+      line("func(:remake) { #{pick(KEPT)} = [a % 7, #{pick(KEPT)}.size]; #{pick(KEPT)} = maker.pair(b); #{pick(['', "#{pick(KEPT)} = #{pick(KEPT)}", 'call :remake_more'])} }")
+      line("func(:remake_more) { was = #{pick(KEPT)}; #{pick(KEPT)} = [c % 5]; #{pick(MAYBE)} = was; t = ((t * 3) + was.sum) % 100_003 }")
       # A program that keeps Arrays past the pass, and one that does not.
       @keeps = rand(0..3).positive?
     end
@@ -222,6 +224,7 @@ class TestGeneratedFrameArrays < Minitest::Test
       kinds = %i[give give give change change change read maybe maybe swap local local]
       kinds += %i[if if loop loop walk while method outlive outlive] if depth < MOST_DEPTH
       kinds += %i[jump] unless loops.empty?
+      kinds += %i[routine routine] if @keeps
       case pick(kinds)
       when :give
         name = @keeps ? pick([*KEPT, *@locals]) : (@locals.empty? ? "a" : pick(@locals))
@@ -283,6 +286,12 @@ class TestGeneratedFrameArrays < Minitest::Test
         line("b = (b + (#{x} ? #{x}.sum : 3)).clamp(-200, 200)")
         line("#{x} << 2 if #{x} && #{x}.size < 6")
       when :outlive then outlive(loops)
+      when :routine
+        held = fresh("f")
+        line("#{held} = #{array(loops)}")
+        line("call :remake")
+        line("t = ((t * 3) + #{held}.sum + #{held}.size) % 100_003")
+        line("#{held} << 2 if #{held}.size < 6")
       when :jump then line(pick(["next if #{condition(loops)}", "break if #{condition(loops)}", "#{condition(loops)} && next"]))
       end
     end
