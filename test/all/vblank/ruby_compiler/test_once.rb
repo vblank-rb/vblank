@@ -84,6 +84,20 @@ end
 # build reaches the line, and every pass gets the same object back, as Ruby's own `@once[site] ||=`
 # gives. A block that reads a value the game works out, changes one, draws, or changes a part setup
 # made is made as the game plays: run on the first pass that reaches it, as Ruby runs it.
+# A part a once reaches by its constant's name, given as a value.
+class OnceNamedPart
+  attr_accessor :n
+
+  def initialize = @n = 0
+end
+
+ONCE_NAMED_PART = OnceNamedPart.new
+
+# A part that reaches another by name.
+class OnceNamer
+  def read = Object.const_get(:ONCE_NAMED_PART).n
+end
+
 class TestOnce < Minitest::Test
   include RubyAnswers
 
@@ -223,6 +237,17 @@ class TestOnce < Minitest::Test
       game_loop do
         m = once { ask.call ? 5 : 7 }
         go = !go
+      end
+    end
+  end
+
+  # A method the once calls finds a part by a name no tree shows, so the once is made as the game plays, where that is refused.
+  def test_a_once_whose_method_finds_a_part_by_name_is_made_as_the_game_plays
+    refused("once { namer.read }", /`const_get`/, on: :compiled) do
+      namer = OnceNamer.new
+      m = 0
+      game_loop do
+        m += once { namer.read }
       end
     end
   end

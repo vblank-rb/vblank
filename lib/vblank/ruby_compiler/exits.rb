@@ -134,10 +134,9 @@ module VBlank
       end
 
       # +line+, a statement of a game block, walked. What stops its walk is kept, and the lines after are walked
-      # (PerFrameVerbs#keeping_walk_error), but where another way to walk is tried after, and where a loop walked
-      # round by round may wait for what the line does.
+      # (PerFrameVerbs#keeping_walk_error), but where a loop walked round by round may wait for what the line does.
       def line_statement(line)
-        return statement(line) if @exit&.kind != :block || @builder.asking_open? || !@loops.all?(&:played)
+        return statement(line) if @exit&.kind != :block || !@loops.all?(&:played)
 
         left_out = @builder.keeping_walk_error { statement(line) }
         note_locals_left_out(line) if left_out
@@ -146,12 +145,12 @@ module VBlank
       # +line+ was left out: what reads a local it would have set first is left out too.
       def note_locals_left_out(line)
         local_writes(line).each do |depth, name|
-          ((@locals_left_out ||= {}.compare_by_identity)[pass_scope(depth)] ||= []) << name if pass_local?(depth) && !pass_scope(depth).key?(name)
+          (@locals_left_out[pass_scope(depth)] ||= []) << name if pass_local?(depth) && !pass_scope(depth).key?(name)
         end
       end
 
       def refuse_local_left_out!(node, scope, name)
-        refuse_not_built!(node, "`#{name}`, which a line that cannot run sets,") if @locals_left_out && @locals_left_out[scope]&.include?(name)
+        refuse_not_built!(node, "`#{name}`, which a line that cannot run sets,") if @locals_left_out.fetch(scope, []).include?(name)
       end
 
       # +lines+ inside an expression, walked in turn: the loop or line around them is broken out of where

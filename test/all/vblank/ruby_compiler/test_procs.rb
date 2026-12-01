@@ -126,6 +126,8 @@ class TestProcs < Minitest::Test
       m = 0
       n = 0
       add = proc do |a, b|
+        m += 10
+        n += a * 1000
         m += a
         n += 1 if b.nil?
         n += 10 unless b.nil?
@@ -134,6 +136,7 @@ class TestProcs < Minitest::Test
         add.call(1)
         add.call(2, 3)
         add.call(4, 5, 6)
+        add.call(m)
       end
     end
   end
@@ -266,6 +269,7 @@ class TestProcs < Minitest::Test
 
   REFUSED = {
     "too few" => [/`call` given 0 arguments, which it does not take/, proc { m = 0; add = ->(a) { m += a }; game_loop { add.call } }],
+    "too few for _1 and _2" => [/`call` given 1 arguments, which it does not take/, proc { m = 0; add = -> { m += _1 + _2 }; game_loop { add.call(1) } }],
     "too many" => [/`call` given 2 arguments, which it does not take/, proc { m = 0; add = ->(a) { m += a }; game_loop { add.call(1, 2) } }],
     "a keyword" => [/Keywords given to `call`/, proc { m = 0; add = ->(a: 1) { m += a }; game_loop { add.call(a: 2) } }],
     "a block's keyword" => [/A lambda that takes `a: 1`/, proc { m = 0; add = ->(a: 1) { m += a }; game_loop { add.call } }],
