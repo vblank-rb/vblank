@@ -291,6 +291,8 @@ module VBlank
         music_volume: works,
         fade_music_in: works,
         fade_music_out: works,
+        sound_driver: works("`effects_start: :on_next_tick` and `silent_music_stops_ticks: true` are refused: this build " \
+                            "does not make them yet."),
         songs: works("a part played on a recording is refused, as `song` says, so a recorded note with " \
                      "`glides: true` is refused too. #{Answers::NOTE_VOICES}"),
         sound_effects: works("see `song` for recordings, so `cuts_own_notes: true` and `note_fade_out:` change nothing. " \
