@@ -227,6 +227,9 @@ module VBlank
       # Each line that adds an item, and each statement that makes an Array.
       attr_reader :pushes, :makings
 
+      # Each line that adds the items an Array is made with, where only the game knows how many.
+      attr_reader :fills
+
       # A search for a free row: the variable +found+ it sets, and the +statement+ it is.
       Search = Data.define(:found, :statement)
 
@@ -246,6 +249,8 @@ module VBlank
         @token = []
         @pushes = []
         @makings = []
+        @fills = []
+        @full_stops = []
         @searches = []
         @roots = {}
         @rows_needed = 0
@@ -379,6 +384,14 @@ module VBlank
       # The variable named +name+ holds where a row of the pool starts; it +lasts+ past the pass, or does not.
       def note_root(name, lasts: false) = @roots[name] = lasts || @roots.fetch(name, false)
 
+      # The game stops at +stop+ where an Array is full, at +place+, where the line that makes it, +making+, or any other adds an item. Its
+      # words name every Array, which are known once every line is recorded.
+      def note_full_stop(stop, place, making) = @full_stops << [stop, place, making]
+
+      def set_full_messages
+        @full_stops.each { |stop, place, making| stop.set_operand(:message, ArrayRoom.full_message(place, "`#{written}`", @capacity, written: making, making: !making.nil?)) }
+      end
+
       # How many rows the Arrays that take one need (RowLiveness).
       def note_rows_taken(rows) = @rows_needed = rows
 
@@ -390,6 +403,7 @@ module VBlank
       # What the game's lines need, once all are recorded: the room of a row and how many there are. Where this build had
       # others, the next has these.
       def note_sizes(growth)
+        set_full_messages
         return if @members.empty?
 
         raise Refused.not_built_yet(@changed_at, "A change to an Array where it may be a frozen one, in a place that holds several,") if @changed_at && any_frozen?
@@ -397,7 +411,9 @@ module VBlank
         added = @pushes.empty? ? 0 : growth.most_added_to_pool(self)
         persists = @places.any?(&:counted) || @setup_rows.any?
         added = nil if persists && @pushes.any?
-        most = @starts.map(&:first).max || 0
+        filled = growth.most_filled(self)
+        added = nil if filled.nil?
+        most = [*@starts.map(&:first), filled || 0].max || 0
         given = @starts.filter_map(&:last).max
         @guessed = added.nil? && given.nil?
         capacity = [given || (added ? most + added : [ArrayRoom::DEFAULT_ROOM, most].max), most, 1].max
@@ -406,7 +422,7 @@ module VBlank
         @known.note_found(size.with(generation: size.generation + 1)) unless size == @size_used
       end
 
-      def guessed? = @guessed && @pushes.any?
+      def guessed? = @guessed && (@pushes.any? || @fills.any?)
 
       private
 
@@ -550,15 +566,15 @@ module VBlank
         @pool.items[item_at(at)] = number_of(value) unless value.nil?
       end
 
-      def push(value, place = nil)
+      def push(value, place = nil, making: false)
         at = stepped(size_kept)
         (at >= capacity).open_branch
-        @builder.record_stop("#{"#{place}: " if place}The Array `#{written}` is full: it has room for #{capacity} items, and a console cannot make it bigger. " \
-                             "To fix this, take an item out or test its size before you add one, or give it a larger capacity.", checked: true)
+        @builder.record_stop("", checked: true)
+        @pool.note_full_stop(@builder.statement_mark.last, place, making ? @record.written : nil)
         @builder.close_branch
         write(at, value)
         set_size(at + 1)
-        @pool.pushes << @builder.statement_mark.last
+        (making ? @pool.fills : @pool.pushes) << @builder.statement_mark.last
       end
 
       def drop(from)
