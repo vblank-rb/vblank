@@ -1528,6 +1528,20 @@ module VBlank
       @field_copies.each { |name| forget_hidden_variable(name) if IR::UnneededCopies.drop!(@program, name, outside) }
     end
 
+    # The hidden variable +name+ keeps an item of a walk of an Array, on the plain Ruby compiler
+    # (RubyCompiler::Walk#as_local), noted as a field copy is. An item's read costs more than a variable's, so it
+    # is left out only where the block reads it once at most.
+    def note_item_copy(name) = (@item_copies ||= []) << name
+
+    def drop_unneeded_item_copies(&list_kept_to)
+      return if @item_copies.nil?
+
+      outside = IR::UnneededCopies.names_outside_main_flow(@program)
+      @item_copies.each do |name|
+        forget_hidden_variable(name) if IR::UnneededCopies.drop!(@program, name, outside, worked_out_once: true, &list_kept_to)
+      end
+    end
+
     # A hidden variable an instance variable keeps of its own, holding the number of the variable
     # +like+ it was handed (PlainRuby::Writes.handed_copy), noted so that
     # #drop_unwritten_handed_copies can leave it out where no line gives it a number.

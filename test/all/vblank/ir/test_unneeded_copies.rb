@@ -58,7 +58,52 @@ class TestUnneededCopies < Minitest::Test
     assert_equal played, game_player.run(tree)[:y]
   end
 
+  # A list's item is read later where the caller knows the list is never read past its end, and nothing between
+  # changes the list.
+  def test_a_copy_of_a_list_s_item_is_left_out_where_nothing_changes_the_list
+    tree = program(*item_copied(list_set(:ys, int(1), int(7))), halt)
+
+    refute VBlank::IR::UnneededCopies.drop!(tree, :t, Set.new), "the copy was left out though nothing says the list is never read past its end"
+    assert VBlank::IR::UnneededCopies.drop!(tree, :t, Set.new) { |list| list == :xs }, "the copy of an item was kept"
+    assert_equal 5, game_player.run(tree)[:y]
+  end
+
+  def test_a_copy_of_a_list_s_item_is_kept_where_the_list_is_changed_before_its_read
+    { "an item" => list_set(:xs, int(1), int(7)), "every item" => list_fill(:xs, from: int(0), count: int(3), value: int(8)),
+      "a loop's items" => repeat(int(3), :i, list_set(:xs, var_ref(:i), int(9))) }.each do |name, change|
+      tree = program(*item_copied(change), halt)
+
+      refute VBlank::IR::UnneededCopies.drop!(tree, :t, Set.new) { true }, name
+      assert_equal 5, game_player.run(tree)[:y], name
+    end
+  end
+
+  # The line that changes the list works its numbers out first.
+  def test_a_copy_of_a_list_s_item_read_by_the_line_that_changes_the_list_is_left_out
+    tree = program(*item_copied(list_set(:xs, int(1), binop(:+, var_ref(:t), int(1))), read: false), set(:y, list_get(:xs, int(1))), halt)
+
+    assert VBlank::IR::UnneededCopies.drop!(tree, :t, Set.new) { true }, "the copy of an item was kept"
+    assert_equal 6, game_player.run(tree)[:y]
+  end
+
+  # What costs more than a variable's read is worked out where its copy is read once, and not in a loop.
+  def test_a_copy_worked_out_once_is_kept_where_it_is_read_again
+    twice = program(*item_copied(set(:z, var_ref(:t))), halt)
+    in_loop = program(*item_copied(repeat(int(3), :i, if_(binop(:>, var_ref(:i), int(0)), set(:y, var_ref(:t)))), read: false), halt)
+    in_test = program(*item_copied(if_(binop(:>, int(1), int(0)), set(:y, var_ref(:t))), read: false), halt)
+
+    [twice, in_loop].each { |tree| refute VBlank::IR::UnneededCopies.drop!(tree, :t, Set.new, worked_out_once: true) { true } }
+    assert VBlank::IR::UnneededCopies.drop!(in_test, :t, Set.new, worked_out_once: true) { true }
+    [twice, in_loop, in_test].each { |tree| assert_equal 5, game_player.run(tree)[:y] }
+  end
+
   private
+
+  # An item of xs, 5, copied into t, then +after+ (statements), and t read into y where +read+.
+  def item_copied(*after, read: true)
+    [list_new(:xs, 4, full_of: 5), list_new(:ys, 4, full_of: 0), set(:y, int(0)), set(:t, list_get(:xs, int(1))), *after,
+     *(set(:y, var_ref(:t)) if read)]
+  end
 
   # x set to 5 and copied into t, a list item written, then +after+ (statements), then t read into y.
   def copied_across(*after)
