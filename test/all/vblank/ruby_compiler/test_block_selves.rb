@@ -52,6 +52,23 @@ class BlockSelfLoop
 end
 
 # A part that no local of setup holds, reached as the `self` of a game block that its own method declares.
+# A part that a local of its own method reaches and setup's do not.
+class BlockSelfBelow
+  def initialize(part) = @part = part
+
+  def declare(game)
+    part = @part
+    game.func(:bump_below) { part.bump }
+  end
+end
+
+class BlockSelfCell
+  attr_reader :n
+
+  def initialize = @n = 1
+  def bump = @n += 1
+end
+
 class TestBlockSelves < Minitest::Test
   include RubyAnswers
 
@@ -109,6 +126,31 @@ class TestBlockSelves < Minitest::Test
   def test_a_loop_declared_by_a_method
     assert_equal 1120, played { |total, shown| BlockSelfLoop.new(self, total, shown).run }
     assert_equal 1120, played { |total, shown| loops = BlockSelfLoop.new(self, total, shown); loops.run }
+  end
+
+  # The last part is past where the search for a path gives up, and a method that declares a `func` below has a local that
+  # holds it. Ruby reads 2 on the first pass: the line was read as setup left it.
+  def test_a_part_only_a_block_below_reaches_is_refused_where_a_line_above_reads_it
+    cells = VBlank::RubyCompiler::Places::MOST_OBJECTS_SEARCHED + 1
+    refused("m = cells.last.n", /A field of a part that only a block below this line reaches/, on: :compiled) do
+      store = Array.new(cells) { BlockSelfCell.new }
+      m = 0
+      game_loop do
+        call :bump_below
+        m = store.last.n
+      end
+      BlockSelfBelow.new(store.last).declare(self)
+    end
+  end
+
+  # One nothing changes is read as setup left it.
+  def test_a_part_past_the_search_for_a_path_that_nothing_changes
+    cells = VBlank::RubyCompiler::Places::MOST_OBJECTS_SEARCHED + 1
+    agrees("m += cells.last.n", reads: %i[m], passes: 2, on: COMPILER) do
+      store = Array.new(cells) { BlockSelfCell.new }
+      m = 0
+      game_loop { m += store.last.n }
+    end
   end
 
   # The total after four passes: the loop adds 1, 3, 6 and 10, and the routine 275 on each.

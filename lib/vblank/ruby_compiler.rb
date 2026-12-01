@@ -162,6 +162,7 @@ module VBlank
         # Which reads that are only compared give nil is asked of a walk that knows all else.
         return block.rebuilt_with(known: block.known | builder.compiled_places.written) if builder.compared_nil_answers_found?
 
+        builder.compiled_places.refuse_changed_unreached!
         builder.compiled_places.refuse_unplaceable!
         builder.compiled_places.refuse_names_given_twice!
         builder.choices.refuse_writes_left_out!

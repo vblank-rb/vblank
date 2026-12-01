@@ -118,6 +118,7 @@ module VBlank
         @unplaceable = []
         @routine_calls = {}.compare_by_identity
         @once_reached = {}.compare_by_identity
+        @unreached_reads = []
         @owned_fields = {}
         @reached = {}
         @value_starts = {}.compare_by_identity
@@ -507,12 +508,27 @@ module VBlank
       # A field of an object no local of setup reaches cannot be played, since no write of it can
       # be kept (#field_key), so it reads as setup left it.
       def read_field(object, name, place)
-        return nil unless path_of(object)
+        unless path_of(object)
+          @unreached_reads << UnreachedRead.new(object: object, name: name, place: place)
+          return nil
+        end
 
         key = field_key(object, name, place)
         return nil unless @known.include?(key) || @variables.key?(key)
 
         field_variable(key, object, name, place)
+      end
+
+      # A read of +object+'s field +name+ at +place+, where no local of setup that the walk had met reached the object.
+      UnreachedRead = Data.define(:object, :name, :place)
+
+      # Refuses a read of a field as setup left it that a block met after it changes, by a local that only that block has.
+      def refuse_changed_unreached!
+        return if @unreached_reads.empty?
+
+        changed = played_fields.to_h { |object, name| [[object.__id__, name], true] }
+        read = @unreached_reads.find { |each| changed.key?([each.object.__id__, each.name]) } or return
+        raise Refused.not_built_yet(read.place, "A field of a part that only a block below this line reaches")
       end
 
       # The variable a write of +object+'s field +name+ goes into.

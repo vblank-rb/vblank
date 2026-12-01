@@ -55,6 +55,8 @@ module CompilerFaults
     fault("a core method asks a part that the game changes", "walk", "refuse_own_answer!(node, name, asked) if @places.played_in(reached)", "", "known_core_methods"),
     fault("a core method's argument answers for itself unseen", "walk", "return pure_call(node, receiver, name, arguments, keywords) if asked.empty?", "return pure_call(node, receiver, name, arguments, keywords)", "known_core_methods"),
     fault("a part changes another as a core method asks it", "walk", "return answer unless @places.changed_part(reached)", "return answer", "known_core_methods"),
+    fault("a part only a block below reaches is read as setup left it", "../ruby_compiler", "        builder.compiled_places.refuse_changed_unreached!\n", "", "block_selves"),
+    fault("a part only a block below reaches is refused whatever changes", "places", "changed.key?([each.object.__id__, each.name])", "true", "block_selves"),
     fault("a var line's number is assigned by one name and read by another", "var_copies", "other ||= places.other_place_holding(variable, key)", "", "var_copies"),
     fault("a field a constant's part keeps a var line's number in is unseen", "methods", "@builder.var_copies.note_used(start, [object.__id__, name], name.to_s)", "", "var_copies"),
     fault("a subclass's number has no name of its parent's", "places", "if owner != chooser ||", "if owner != object.class ||", "chosen_names"),
