@@ -1494,7 +1494,7 @@ class TestSNESSoundProgramCost < Minitest::Test
 
   # What a song that plays once adds (SoundProgram, "A song that plays once"), timed in bsnes against the
   # same game whose songs come round: a switch looking at the end and reading the song's frames, at its
-  # dearest where a song is asked as the one playing ends (KEY_SWITCH_ENDS), and the song's frame counted
+  # dearest where the game stops the song and names it again as it ends (KEY_SWITCH_ENDS), and the song's frame counted
   # off, at its dearest its end reached or its count's low byte run out (SONG_ENDS). Every other switch, a
   # switch to no song at an end and a wake finding the ended song still named, comes within the switch's
   # part of the sum.
@@ -1502,9 +1502,12 @@ class TestSNESSoundProgramCost < Minitest::Test
     cost = SNES::EffectWakeCost
     round_and_once = [false, true]
     [[nil], EVERY_VOICE].each do |kinds|
+      restarted = round_and_once.map { |plays_once| lane_wakes(once_or_round_game(plays_once, length: 40, kinds: kinds, restart: true), frames: 190) }
+      restarts = restarted.map { |wakes| lane_spans(wakes, :switching, :voices_planning) }
+      assert_term restarts.last.max - restarts.first.max, cost::KEY_SWITCH_ENDS, "#{kinds.size} parts: a song stopped and named again as it ends"
       ending = round_and_once.map { |plays_once| lane_wakes(once_or_round_game(plays_once, length: 40, kinds: kinds), frames: 190) }
       switches = ending.map { |wakes| lane_spans(wakes, :switching, :voices_planning) }
-      assert_term switches.last.max - switches.first.max, cost::KEY_SWITCH_ENDS, "#{kinds.size} parts: a song asked as another ends"
+      assert_operator switches.last.max - switches.first.max, :<=, cost::KEY_SWITCH_ENDS, "#{kinds.size} parts: a song asked as another ends"
       parts = cost.from_program(once_or_round_game(true, length: 40, kinds: kinds).program(console: :snes)).key_on_parts
       assert_operator switches.last.max, :<=, parts[2], "#{kinds.size} parts: every switch against its part of the sum"
       long = round_and_once.map { |plays_once| lane_wakes(once_or_round_game(plays_once, length: 300, kinds: kinds), frames: 330) }
@@ -1532,8 +1535,9 @@ class TestSNESSoundProgramCost < Minitest::Test
 
   # Two songs of +kinds+ parts (nil a square, :organ a recorded one), +length+ frames of a note a frame,
   # playing once where +plays_once+ and otherwise coming round, named in turn at passes 1, 60, 100 and 140
-  # and every pass between. Forty frames long, each ends just as the other is asked at 100 and 140.
-  def once_or_round_game(plays_once, length:, kinds:)
+  # and every pass between. Forty frames long, each ends just as the other is asked at 100 and 140. With
+  # +restart+ the second is named from pass 60 on, and stopped and named again at 100 and 140, as it ends.
+  def once_or_round_game(plays_once, length:, kinds:, restart: false)
     note = ->(key, at) { Score::Note.new(at: at, key: key, length: 1) }
     part = ->(plays, keys) { Score::Part.new(plays: plays, notes: (0...length).map { |at| note.call(keys[at % 2], at) }) }
     first = Score.new(tempo: 150, length: length, plays_once: plays_once, parts: kinds.map { |plays| part.call(plays, %i[C5 E5]) })
@@ -1545,7 +1549,8 @@ class TestSNESSoundProgramCost < Minitest::Test
       n = 0
       game_loop do
         n += 1
-        if n < 60 || (n >= 100 && n < 140)
+        stop_music if restart && (n == 100 || n == 140)
+        if n < 60 || (!restart && n >= 100 && n < 140)
           play_song :"music.first"
         else
           play_song :"music.second"
