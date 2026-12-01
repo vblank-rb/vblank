@@ -263,7 +263,7 @@ module VBlank
           LANE_FINISH_LEVEL_SILENT = 4 # ...and in a game with a note heard as a rest, whether it is one
           LANE_FINISH_LEVEL_SHARED = 4 # ...and where effects have recorded parts, whether it is one of theirs
           PREPARE_LEVEL = 47         # Each lane made ready, its volume register's level looked up at the level
-          PREPARE_LEVEL_SHAPED = 6   # ...and its shape's first level kept for a new level
+          PREPARE_LEVEL_SHAPED = 6   # ...and its shape's first level kept for a new level, as an effect's recorded note made ready keeps its own
           LANE_ENTRY_LEVEL = 234     # Each lane's log entry in the walk, its loudness logged after it, and the lane listed among those held the first time
           RELEVEL_ENTRIES = 32       # The walk's notes given a new level, begun and ended, in a song of lanes alone
           LANE_RELEVEL_ENTRY = 237   # ...each lane's loudness logged
@@ -438,7 +438,8 @@ module VBlank
           # An effect's recorded event playing a note, at its dearest.
           def lane_event_cycles
             LANE_EVENT + lane_note_cycles - LANE_NOTE - (@cuts ? LANE_CUTS : 0) + (@shaped ? PREPARE_SHAPED : 0) + (@chip ? PREPARE_CHIP : 0) +
-              (@glides ? LANE_EVENT_GLIDES : 0) + (@silent && !@glides ? LANE_EVENT_SILENT : 0) + (@pans ? LANE_EVENT_PAN : 0) + (@cuts ? LANE_EVENT_OWNED + (@places * LANE_PLACE_OWNED) : 0)
+              (@glides ? LANE_EVENT_GLIDES : 0) + (@silent && !@glides ? LANE_EVENT_SILENT : 0) + (@pans ? LANE_EVENT_PAN : 0) + (@cuts ? LANE_EVENT_OWNED + (@places * LANE_PLACE_OWNED) : 0) +
+              (@lane_levels && @shaped ? PREPARE_LEVEL_SHAPED : 0)
           end
 
           # What follows the lanes' key-ons at once: each note's place set and its log entry kept, the song's
