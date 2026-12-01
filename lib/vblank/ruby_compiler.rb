@@ -26,6 +26,7 @@ require_relative "ruby_compiler/calls"            # A call per-frame code makes,
 require_relative "ruby_compiler/branches"         # The tests of per-frame code
 require_relative "ruby_compiler/loops"            # The loops of per-frame code
 require_relative "ruby_compiler/methods"          # The methods of the game's own objects
+require_relative "ruby_compiler/fractions"        # A whole number and a fraction worked out together
 require_relative "ruby_compiler/procs"            # A Proc setup made, called by per-frame code
 require_relative "ruby_compiler/setup_watch"      # What a once run while building is watched for
 require_relative "ruby_compiler/once"             # Parts made once in per-frame code
