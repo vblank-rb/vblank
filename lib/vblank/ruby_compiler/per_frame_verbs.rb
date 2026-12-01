@@ -114,6 +114,7 @@ module VBlank
         @ruby_compiler_asking_open = false
         @ruby_compiler_verb_error = nil
         @ruby_compiler_kept_error = nil
+        @ruby_compiler_hash_items = {}.compare_by_identity
         @ruby_compiler_var_copies = VarCopies.new
         @ruby_compiler_scene_case_fault = nil
       end
@@ -512,6 +513,9 @@ module VBlank
 
         yield
       end
+
+      # The Arrays of keys and values per-frame code asked Hashes for (KnownHashes#hash_items).
+      def hash_items = @ruby_compiler_hash_items
 
       # The answer of the once at +key+, made by the block the first time, nil kept too.
       def made_once(key) = @ruby_compiler_once.fetch(key) { @ruby_compiler_once[key] = yield }
