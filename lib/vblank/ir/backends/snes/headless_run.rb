@@ -742,8 +742,13 @@ module VBlank
               [[:loudness, channel, level & 0x0F, *(VBlank::Audio::NoteFade.swelling(step) if step.positive?)]]
             else
               number = what & 0x1F
-              # A recorded part's note or rest (Reference::Player#play_recorded_note), its lane's number logged.
-              return [[:note, @spc_song.name, logged_frequency(what, row)]] if number >= program::LANE_LOGGED
+              if number >= program::LANE_LOGGED
+                # At the music volume, the loudness a recorded part holds, its low byte the row and its high the
+                # level (Reference::Player#log_loudness); else its note or rest (Reference::Player#play_recorded_note).
+                return [[:loudness, [:mixer, number - program::LANE_LOGGED], row | (level << 8)]] if what.anybits?(program::RELEVELED)
+
+                return [[:note, @spc_song.name, logged_frequency(what, row)]]
+              end
 
               channel = @spc_channels.fetch(number)
               return [[:loudness, channel, level]] if what.anybits?(program::RELEVELED)

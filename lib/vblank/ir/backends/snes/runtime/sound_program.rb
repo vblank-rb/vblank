@@ -48,7 +48,8 @@ module VBlank
           # in). A square note's level is in its volume registers; the wave
           # voice's is in its waveform, so a new level changes its source to the waveform recorded at
           # that loudness. Each part's loudness table (CompactSongs) says what a volume writes. A drum
-          # hit takes the level as it is struck and rings out by itself, so a new level leaves it.
+          # hit takes the level as it is struck and rings out by itself, so a new level leaves it. A song's
+          # recorded parts take the level too, in their own way (### Recorded parts, below).
           #
           # ### Sound effects
           #
@@ -127,7 +128,9 @@ module VBlank
           # What is a part's number for a note (NOTE_HIGH_ROW set for a row past 255), the part's number
           # and RESTED for a rest (for a recorded part, LANE_LOGGED and its lane's number in place of
           # the part's), the part's number and RELEVELED for a held note given a new music
-          # volume, STARTED for a song started (the row is its number) and STOPPED for one silenced. A
+          # volume (for a recorded part, LANE_LOGGED and its lane's number, and the loudness its part holds
+          # at the level, its low byte in the row and its high byte in the level, after each of its entries
+          # too), STARTED for a song started (the row is its number) and STOPPED for one silenced. A
           # note's or rest's level is its volume register's; in a game that sets the music volume, its
           # written volume in the high four bits and the volume heard in the low four, and a
           # RELEVELED entry's level is the volume heard. The
@@ -262,6 +265,7 @@ module VBlank
             CLAIM_ORDER = 0x6A
             CLAIM_COUNT = 0x6E
             HELD_ORDER = 0x6F
+            HELD_LANE = 0x80 # In the held order, a song's lane, its number in the low bits (relevel_lanes)
             HELD_COUNT = 0x73
             PART_OF_VOICE = 0x74
             # ...and while a wake walks them: whether the song's frame has been played, the effect
@@ -442,6 +446,16 @@ module VBlank
             # registers are told each side's loudness apart, the side turned down worked out from the
             # loudness at the note's level (#emit_far_side): for a note, as it is made ready; for one with a shape,
             # each time its level moves; and for a glide that names a volume or a side.
+            #
+            # In a game that sets the music volume, a song's recorded note sounds at its loudness times the level
+            # (Reference::Player#song_loudness), and a note still sounding as the level moves is told the new one
+            # (Reference::Mixer#rescale_music); a sound effect's keeps its own. So a song's lane holds its
+            # loudness's number (CompactSongs#lane_loudnesses), and its volume register's level is looked up by
+            # that number and the level (lane_loudness_at) as its note is made ready, and again at a wake that
+            # moves the level, for the note sounding and the note due alike (relevel_lanes). Each lane's log
+            # entry is followed by the loudness its part holds at the level (Reference::Player#record_note_volume),
+            # and the lane takes its place in the held order the first time it logs one, so a new level is
+            # logged for it among the voices' in the interpreter's order ("The music volume", above).
             #
             # A reader holds which recordings sound at each moment to the interpreter's mix, so at the end
             # of every wake the places' PLACES_HELD are copied into a ring, PLACES_KEPT wakes of
@@ -974,7 +988,7 @@ module VBlank
               steps = !(wobbles_at.nil? && shapes_at.nil? && slides_at.nil? && swells_at.nil?)
               emit_wake(spc, ports, levels, effected)
               opened = opening_bytes(openings, levels)
-              emit_switch(spc, opened, steps, lanes&.songs?, ends: !ends.nil?)
+              emit_switch(spc, opened, steps, lanes&.songs?, ends: !ends.nil?, lane_levels: lanes&.levels?)
               emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: drum_swells, lanes: lanes, ends: !ends.nil?, sides_at: sides_at)
               emit_lanes(spc, rows_at, lanes) if lanes
               emit_log_routine(spc)
@@ -986,7 +1000,7 @@ module VBlank
                 emit_effect_frame(spc, steps, effect_lanes: lanes&.effects?)
               end
               emit_voice_writes_planned(spc, plan, levels, effect_lanes: lanes&.effects?)
-              emit_claims(spc, levels, alone: alone)
+              emit_claims(spc, levels, alone: alone, lane_levels: lanes&.levels?)
               emit_effect_tables(spc, plan, scripts, first_voices, started) if effected
               emit_song_tables(spc, plan, ends)
               emit_opening_tables(spc, opened, openings)
@@ -1038,7 +1052,7 @@ module VBlank
               end
             end
 
-            def emit_switch(spc, opened, steps, lanes, ends: false)
+            def emit_switch(spc, opened, steps, lanes, ends: false, lane_levels: false)
               dsp = DSPWrites
               spc.instance_eval do
                 label "frame_switch"
@@ -1071,6 +1085,7 @@ module VBlank
                 if lanes # every place the song's recorded parts hold (Reference::Mixer#release_all_music)
                   SoundProgram.emit_phase_mark(self, :lanes_releasing)
                   call "release_places"
+                  call "lanes_unheld" if lane_levels
                   SoundProgram.emit_phase_mark(self, :lanes_released)
                 end
                 label "frame_start"
@@ -1317,9 +1332,10 @@ module VBlank
             # +envelopes+ are the recorded notes' (CompactSongs#recording_envelopes, nil first), and
             # +cuts+ whether the effects' parts cut their own notes (Audio::Score's +cuts_own_notes+), +glides+
             # whether a recorded note glides, +pans+ whether one pans and +silent+ whether one is heard as a rest
-            # (CompactSongs.note_silent?).
+            # (CompactSongs.note_silent?). +loudnesses+ are the loudnesses a song's recorded notes are written at
+            # in a game that sets the music volume (CompactSongs#lane_loudnesses), nil in any other.
             LanesAt = Data.define(:rows, :openings, :orders, :recorded_at, :voices, :most, :effects, :contended, :envelopes, :cuts, :glides, :pans,
-                                  :silent) do
+                                  :silent, :loudnesses) do
               # Whether a recorded note has an envelope, whether one has a shape, and whether one has
               # the chip's own bytes.
               def enveloped? = envelopes.size > 1
@@ -1343,6 +1359,12 @@ module VBlank
 
               # Whether a place has no voice.
               def voiceless? = voices.any?(&:nil?)
+
+              # Whether the song's lanes play at the music volume (### Recorded parts).
+              def levels? = !loudnesses.nil?
+
+              # Whether each place keeps where its note sits: for its shape, or for a new music volume.
+              def places_pan? = pans && (shaped? || levels?)
             end
 
             # The LanesAt of +songs+ (CompactSongs) laid out from +origin+; nil where no song has a
@@ -1354,7 +1376,7 @@ module VBlank
               LanesAt.new(rows: songs.rows, openings: songs.lane_openings_at(origin), orders: songs.walk_orders, recorded_at: songs.recorded_at(origin),
                           voices: Array.new(songs.places) { |place| songs.recording_voices[place] }, most: songs.most_lanes,
                           effects: songs.effect_lanes, contended: songs.contended?, envelopes: songs.recording_envelopes, cuts: songs.effects_cut_notes?,
-                          glides: songs.glides?, pans: songs.pans?, silent: songs.any_silent_notes?)
+                          glides: songs.glides?, pans: songs.pans?, silent: songs.any_silent_notes?, loudnesses: songs.lane_loudnesses)
             end
 
             # A game of more lanes than a script's event names, or of more envelopes than a byte numbers, is
@@ -1365,11 +1387,27 @@ module VBlank
                                      "for #{CompactSongs::EVENT_LANE} parts that play a recording, in one song and in all the sound " \
                                      "effects. This game has #{songs.all_lanes}. To fix this, use fewer of these parts."
               end
-              return if songs.recording_envelopes.size <= 0x100
+              if songs.recording_envelopes.size > 0x100
+                raise Sound::TooBig, "This game's songs do not fit in the Super Nintendo's sound program. The program has room for 255 " \
+                                     "different envelopes and gliding notes of recordings. This game has " \
+                                     "#{songs.recording_envelopes.size - 1}. To fix this, use fewer of them."
+              end
+              refuse_too_many_loudnesses!(songs)
+            end
 
-              raise Sound::TooBig, "This game's songs do not fit in the Super Nintendo's sound program. The program has room for 255 " \
-                                   "different envelopes and gliding notes of recordings. This game has " \
-                                   "#{songs.recording_envelopes.size - 1}. To fix this, use fewer of them."
+            # The most loudnesses a song's recorded notes are written at in a game that sets the music volume,
+            # nought among them: a row of the loudness tables each, which one byte reaches (#lane_level_tables).
+            MOST_LOUDNESSES = 0x100 / (IR::Tunes::FULL_LEVEL + 1)
+
+            # A game whose songs' recorded notes are written at more loudnesses than the program's tables hold, in
+            # a game that sets the music volume, is built again on the console's own player (SNES#settings_after).
+            def self.refuse_too_many_loudnesses!(songs)
+              count = songs.lane_loudnesses&.size.to_i
+              return if count <= MOST_LOUDNESSES
+
+              raise Sound::TooBig, "This game's songs do not fit in the Super Nintendo's sound program. The program has room for " \
+                                   "#{MOST_LOUDNESSES - 1} different volumes of notes that play a recording, in a game that sets " \
+                                   "the music volume. This game has #{count - 1}. To fix this, use fewer volumes."
             end
 
             # The places free as the program starts (### Recorded parts): PLACES_HELD and PLACES_OWNER
@@ -1418,8 +1456,32 @@ module VBlank
               emit_lanes_finished(spc, lanes)
               emit_note_prepared(spc, rows_at, lanes)
               spc.instance_eval do
-                # write_lane_log, A a lane, in the walk: the entry its frame kept logged, and forgotten.
-                label "write_lane_log"
+                # write_lane_log, A a lane, in the walk: the entry its frame kept logged, and forgotten. At the
+                # music volume, a song's lane's is followed by its loudness (lane_logged_loudness), and the lane
+                # is listed in the held order the first time (relevel_lanes).
+                if lanes.levels?
+                  label "write_lane_log"
+                  cmp :a, imm(lanes.most)
+                  bcs "write_lane_log_entry" # an effect's
+                  mov :x, :a
+                  mov :a, abs_x("lane_log_what")
+                  beq "write_lane_log_none"
+                  mov :a, :x
+                  call "write_lane_log_entry"
+                  mov :a, abs_x("lane_in_held_order")
+                  bne "write_lane_log_listed"
+                  mov :a, imm(1)
+                  mov abs_x("lane_in_held_order"), :a
+                  mov :y, direct(HELD_COUNT)
+                  mov :a, :x
+                  or_ :a, imm(HELD_LANE)
+                  mov abs_y("held_order"), :a
+                  inc direct(HELD_COUNT)
+                  label "write_lane_log_listed"
+                  mov :a, abs_x("lane_heard")
+                  jmp "lane_logged_loudness" # it returns from there
+                end
+                label(lanes.levels? ? "write_lane_log_entry" : "write_lane_log")
                 mov :y, :a
                 mov :a, abs_y("lane_log_what")
                 beq "write_lane_log_none"
@@ -1457,6 +1519,7 @@ module VBlank
               emit_effect_lanes(spc, lanes) if lanes.effects?
               emit_place_shapes(spc, lanes) if lanes.shaped?
               emit_lane_glide(spc, lanes) if lanes.glides
+              emit_lane_levels(spc, lanes) if lanes.levels?
               raise ArgumentError, "more places than the program keeps" if places > MOST_PLACES
               raise ArgumentError, "no song" if lanes.songs? && lanes.openings.empty?
             end
@@ -1735,6 +1798,26 @@ module VBlank
                 mov direct(SOUNDS), :a
                 mov :a, imm(0)
                 mov abs_x("lane_due"), :a
+                if lanes.levels? # a song's lane: the loudness its part holds now, nought for a rest
+                  if lanes.effects?
+                    cmp :x, imm(lanes.most)
+                    bcs "finish_lane_held"
+                  end
+                  mov :a, direct(SOUNDS)
+                  cmp :a, imm(LANE_PLAYS_REST)
+                  beq "finish_lane_unheld"
+                  if lanes.silent
+                    cmp :a, imm(CompactSongs::SILENT)
+                    beq "finish_lane_unheld"
+                  end
+                  mov :a, abs_x("lane_loud")
+                  bra "finish_lane_loudness"
+                  label "finish_lane_unheld"
+                  mov :a, imm(0)
+                  label "finish_lane_loudness"
+                  mov abs_x("lane_heard"), :a
+                  label "finish_lane_held"
+                end
                 mov :a, direct(SOUNDS)
                 cmp :a, imm(LANE_PLAYS_REST)
                 bne "finish_lane_note"
@@ -1784,7 +1867,7 @@ module VBlank
                 mov :a, abs_x("lane_level")
                 mov direct(BITS), :a # its loudness
                 mov :a, abs_x("lane_place")
-                if lanes.pans && lanes.shaped? # and where it sits, for its shape
+                if lanes.places_pan? # and where it sits, for its shape or a new music volume
                   mov :y, :a
                   mov :a, abs_x("lane_pan")
                   mov abs_y("place_pan"), :a
@@ -1900,31 +1983,51 @@ module VBlank
                   mov :a, abs_y("envelope_shaped")
                   mov abs_x("lane_phase"), :a
                   mov :a, abs_y("envelope_first") # its first frame's level, or full for a note its voice shapes
-                  cmp :a, imm(0xFF)
-                  beq "prepare_note_full"
+                  mov abs_x("lane_first"), :a if lanes.levels?
+                end
+                SoundProgram.emit_lane_volume(self, lanes, "prepare_note")
+                next unless lanes.levels?
+
+                # prepare_volume, X a song's lane: its volume worked out again from lane_level, as prepare_note
+                # works it out, at a level the music volume has moved to since (relevel_lanes).
+                label "prepare_volume"
+                mov :a, abs_x("lane_first") if lanes.shaped?
+                SoundProgram.emit_lane_volume(self, lanes, "prepare_volume")
+              end
+            end
+
+            # In the SPC700 assembler +spc+, X a lane and, where a recorded note has a shape, A its first
+            # frame's level: what its voice is told of its volume, kept by the lane, its loudness
+            # (lane_level) at that level and, where notes pan, each side's apart; then a return. Its labels
+            # start +prefix+.
+            def self.emit_lane_volume(spc, lanes, prefix)
+              spc.instance_eval do
+                if lanes.shaped?
+                  cmp :a, imm(0xFF) # full, for a note its voice shapes
+                  beq "#{prefix}_full"
                   mov :y, :a
                   mov :a, abs_x("lane_level")
                   mul :ya
                   mov :a, :y
-                  bra "prepare_note_volume"
-                  label "prepare_note_full"
+                  bra "#{prefix}_volume"
+                  label "#{prefix}_full"
                 end
                 mov :a, abs_x("lane_level")
-                label "prepare_note_volume"
+                label "#{prefix}_volume"
                 mov abs_x("lane_volume"), :a
                 if lanes.pans # its left side's, and its right's
                   mov direct(BITS), :a
                   mov :a, abs_x("lane_pan")
-                  beq "prepare_note_middle"
+                  beq "#{prefix}_middle"
                   SoundProgram.emit_far_scale(self)
-                  bcs "prepare_note_left"
+                  bcs "#{prefix}_left"
                   SoundProgram.emit_far_side(self, BITS)
                   mov abs_x("lane_volume_right"), :a
                   ret
-                  label "prepare_note_left"
+                  label "#{prefix}_left"
                   SoundProgram.emit_far_side(self, BITS)
                   mov abs_x("lane_volume"), :a
-                  label "prepare_note_middle"
+                  label "#{prefix}_middle"
                   mov :a, direct(BITS)
                   mov abs_x("lane_volume_right"), :a
                 end
@@ -2116,6 +2219,173 @@ module VBlank
                 SoundProgram.emit_panned_sides(self, BITS, "lane_glide_left")
                 jmp "lane_glide_pitch"
               end
+            end
+
+            # The song's lanes at the music volume (### Recorded parts), +lanes+ a LanesAt whose loudnesses
+            # are given:
+            #
+            # - lane_loudness_at: A a loudness's number (CompactSongs#lane_loudnesses): Y its place in the
+            #   loudness tables at the level this wake plays at (ASKED_LEVEL), and A the volume register's
+            #   level there;
+            # - relevel_lanes, at the song's lanes' turn in play_lanes: where the level has moved, each lane's
+            #   note still sounding told it (Reference::Mixer#rescale_music) and its loudness's number noted for
+            #   the walk to log (lane_releveled); and where it has moved or the song was switched to, each
+            #   lane's note due this wake made ready at it, as prepare_lanes made it ready at the level before;
+            # - place_rescaled: Y a place and A its note's loudness: its voice told it, at its shape's level;
+            # - lane_logged_loudness: X a song's lane and A a loudness's number: that loudness at the level logged
+            #   (Reference::Player#log_loudness), RELEVELED and its lane, the loudness's low byte its row and
+            #   its high byte its level;
+            # - lanes_unheld: at a switch, no lane holding a note, listed or relevelled
+            #   (Reference::Player#silence_song).
+            #
+            # The interpreter moves the level as the song's frame begins, before any of its notes, and a sound
+            # effect that outranks the tune plays before that (Reference::Player#blank_wake). The song's lanes'
+            # turn comes in that place among the effects', so the notes a new level reaches there are the
+            # interpreter's. The log is the walk's: the walk lists each lane in the held order the first time
+            # it logs one of its entries, as the interpreter's player first keeps its volume, and logs each
+            # relevelled lane's loudness in that order with the voices' (#emit_song_frame).
+            def emit_lane_levels(spc, lanes)
+              full = IR::Tunes::FULL_LEVEL
+              spc.instance_eval do
+                label "lane_loudness_at"
+                mov :y, imm(full + 1)
+                mul :ya # a row of the tables a loudness, a byte a level
+                clrc
+                adc :a, direct(ASKED_LEVEL)
+                mov :y, :a
+                mov :a, abs_y("lane_volumes")
+                ret
+
+                label "relevel_lanes"
+                mov :a, direct(ASKED_LEVEL)
+                eor :a, imm(full)
+                cmp :a, direct(LEVEL_NOW)
+                beq "relevel_lanes_kept"
+                mov :a, imm(1)
+                bra "relevel_lanes_begun"
+                label "relevel_lanes_kept"
+                mov :a, abs("lanes_opened")
+                cmp :a, imm(NONE_OPENED)
+                bne "relevel_lanes_opened"
+                ret
+                label "relevel_lanes_opened" # switched to: only the notes due, at the level
+                mov :a, imm(0)
+                label "relevel_lanes_begun"
+                mov abs("lanes_level_moved"), :a
+                mov :x, imm(0)
+                label "relevel_lane"
+                mov :a, abs("lanes_level_moved")
+                beq "relevel_lane_due"
+                mov :a, abs_x("lane_heard")
+                beq "relevel_lane_due"
+                SoundProgram.emit_own_place(self, lanes, "relevel_lane_due")
+                push :y
+                mov :a, abs_x("lane_heard")
+                call "lane_loudness_at"
+                pop :y
+                call "place_rescaled"
+                mov :a, abs_x("lane_heard") # the loudness it was relevelled at, which its next event can change
+                mov abs_x("lane_releveled"), :a
+                label "relevel_lane_due"
+                mov :a, abs_x("lane_due")
+                cmp :a, imm(LANE_PLAYS_NOTE)
+                beq "relevel_lane_note"
+                if lanes.glides
+                  cmp :a, imm(CompactSongs::GLIDE_LOUD)
+                  bne "relevel_lane_next"
+                  mov :a, abs_x("lane_loud")
+                  call "lane_loudness_at"
+                  mov abs_x("lane_level"), :a
+                end
+                bra "relevel_lane_next"
+                label "relevel_lane_note"
+                mov :a, abs_x("lane_loud")
+                call "lane_loudness_at"
+                mov abs_x("lane_level"), :a
+                call "prepare_volume"
+                label "relevel_lane_next"
+                inc :x
+                cmp :x, imm(lanes.most)
+                beq "relevel_lanes_done"
+                jmp "relevel_lane"
+                label "relevel_lanes_done"
+                ret
+
+                label "place_rescaled"
+                if lanes.shaped?
+                  mov abs_y("place_loudness"), :a
+                  if lanes.chip? # full out where the chip shapes it
+                    push :x
+                    mov :a, abs_y("place_envelope")
+                    mov :x, :a
+                    mov :a, abs_x("envelope_chip")
+                    pop :x
+                    cmp :a, imm(0)
+                    beq "place_rescaled_scaled"
+                    mov :a, imm(0xFF)
+                    bra "place_rescaled_level"
+                    label "place_rescaled_scaled"
+                  end
+                  mov :a, abs_y("place_level")
+                  label "place_rescaled_level"
+                  call "place_volume_at"
+                end
+                mov direct(BITS), :a
+                mov :a, abs_y("place_voice_registers")
+                bmi "place_rescaled_told" if lanes.voiceless?
+                mov direct(Sound::DSP_ADDRESS), :a
+                if lanes.pans
+                  mov :a, abs_y("place_pan")
+                  bne "place_rescaled_panned"
+                end
+                mov direct(Sound::DSP_DATA), direct(BITS)
+                inc direct(Sound::DSP_ADDRESS)
+                mov direct(Sound::DSP_DATA), direct(BITS)
+                label "place_rescaled_told"
+                ret
+                if lanes.pans
+                  label "place_rescaled_panned"
+                  SoundProgram.emit_panned_sides(self, BITS, "place_rescaled_left")
+                  ret
+                end
+
+                label "lane_logged_loudness"
+                call "lane_loudness_at"
+                mov :a, abs_y("lane_loudness_high")
+                mov direct(LOG_LEVEL), :a
+                mov :a, abs_y("lane_loudness_low")
+                mov :y, :a
+                mov :a, :x
+                or_ :a, imm(RELEVELED | LANE_LOGGED)
+                jmp "player_log" # it returns from there
+
+                label "lanes_unheld"
+                mov :a, imm(0)
+                mov :x, imm(lanes.most)
+                label "lanes_unheld_one"
+                dec :x
+                mov abs_x("lane_heard"), :a
+                mov abs_x("lane_in_held_order"), :a
+                mov abs_x("lane_releveled"), :a
+                bne "lanes_unheld_one"
+                ret
+              end
+            end
+
+            # #emit_lane_tables's of the song's lanes at the music volume (#emit_lane_levels): what each lane's
+            # notes are written at, holds and has done, a byte a lane; the held order (### The music volume),
+            # with room for every voice and lane; and the loudness tables, a row a loudness, each a byte a level
+            # from nought to full: the volume register's level (as Music#recording_volume works it out) and the
+            # loudness at that level, low byte and high (IR::Tunes.scaled_volume).
+            def lane_level_tables(lanes)
+              levels = 0..IR::Tunes::FULL_LEVEL
+              scaled = lanes.loudnesses.map { |loudness| levels.map { |level| IR::Tunes.scaled_volume(loudness, level) } }
+              lane_bytes = [0] * lanes.most
+              columns = %w[lane_loud lane_heard lane_in_held_order lane_releveled].to_h { |table| [table, lane_bytes.dup] }
+              columns["lane_first"] = [0] * lanes.count if lanes.shaped?
+              columns.merge("lanes_level_moved" => [0], "held_order_before" => [0], "held_order" => [0] * (DSPWrites::CHANNEL_VOICES.size + lanes.most),
+                            "lane_volumes" => scaled.flatten.map { |value| (value * DSPWrites::VOICE_VOLUME_LOUDEST / IR::Tunes::MIX_FULL.to_f).round },
+                            "lane_loudness_low" => scaled.flatten.map { |value| value & 0xFF }, "lane_loudness_high" => scaled.flatten.map { |value| value >> 8 })
             end
 
             ADVANCE_BYTES = 4 # How far a walked note reads a frame (CompactSongs::RecordedEnvelope), in 65536ths of a sample
@@ -2378,6 +2648,7 @@ module VBlank
                 # walk takes them in, as only the lanes take the places: what it has ready played, or
                 # a frame of its wait counted off.
                 label "song_lanes"
+                call "relevel_lanes" if lanes.levels?
                 mov :a, direct(PLAYING)
                 beq "song_lanes_done"
                 mov :a, direct(HELD)
@@ -2451,7 +2722,7 @@ module VBlank
                 bne "read_lane_not_volume"
                 mov :a, direct_ind_y(READ_AT)
                 inc :y
-                mov abs_x("lane_level"), :a
+                mov abs_x(lanes.levels? ? "lane_loud" : "lane_level"), :a # at the music volume, its loudness's number
                 bra "read_lane_one"
                 label "read_lane_not_volume"
                 if lanes.pans
@@ -2544,6 +2815,11 @@ module VBlank
                 mov abs_x("lane_due"), :a
                 cmp :a, imm(LANE_PLAYS_REST)
                 beq "read_lane_ready"
+                if lanes.levels? # its loudness at the level this wake played at
+                  mov :a, abs_x("lane_loud")
+                  call "lane_loudness_at"
+                  mov abs_x("lane_level"), :a
+                end
                 jmp "prepare_note" # it returns from there
                 label "read_lane_ready"
                 ret
@@ -2551,13 +2827,19 @@ module VBlank
             end
 
             # The fields of a lane a switch copies before its notes are keyed (open_lanes): what it plays on
-            # the song's first frame and, for a note, what its voice is told (#emit_note_prepared).
+            # the song's first frame and, for a note, what its voice is told (#emit_note_prepared). At the
+            # music volume, what its volume is worked out from as well, its loudness's number, its shape's first
+            # level and its side, as the level is known only then (relevel_lanes).
             def opening_key_fields(lanes)
-              %w[due volume pitch_low pitch_high source] + (lanes.pans ? %w[volume_right] : []) + (lanes.shaped? ? %w[phase] : []) + (lanes.chip? ? %w[adsr1 adsr2 gain] : [])
+              fields = %w[due volume pitch_low pitch_high source] + (lanes.pans ? %w[volume_right] : []) + (lanes.shaped? ? %w[phase] : []) +
+                       (lanes.chip? ? %w[adsr1 adsr2 gain] : [])
+              lanes.levels? ? fields + %w[loud] + (lanes.shaped? ? %w[first] : []) + (lanes.pans ? %w[pan] : []) : fields
             end
 
             # ...and those copied after (open_lanes_rest).
             def opening_rest_fields(lanes)
+              return %w[stream_low stream_high left_low left_high stopped row_low row_high] if lanes.levels?
+
               %w[stream_low stream_high left_low left_high level stopped row_low row_high] + (lanes.pans ? %w[pan] : [])
             end
 
@@ -2863,6 +3145,8 @@ module VBlank
               fields["volume"], fields["volume_right"] = CompactSongs.lane_sides(volume, opening.pan)
               fields["pan"] = opening.pan
               fields["phase"] = tables["envelope_shaped"][envelope] if lanes.shaped?
+              fields["loud"] = opening.level if lanes.levels?
+              fields["first"] = first if lanes.levels? && lanes.shaped?
               %w[adsr1 adsr2 gain].each { |field| fields[field] = tables["envelope_#{field}"][envelope] } if lanes.chip?
               fields
             end
@@ -2913,7 +3197,8 @@ module VBlank
                  lane_pitch_high lane_source lane_place lanes_listed].each { |table| columns[table] = Array.new(lanes.count, 0) }
               columns["lane_phase"] = [0] * lanes.count if lanes.shaped?
               %w[lane_volume_right lane_pan].each { |table| columns[table] = Array.new(lanes.count, 0) } if lanes.pans
-              columns["place_pan"] = [0] * places if lanes.pans && lanes.shaped?
+              columns["place_pan"] = [0] * places if lanes.places_pan?
+              columns.merge!(lane_level_tables(lanes)) if lanes.levels?
               %w[lane_adsr1 lane_adsr2 lane_gain].each { |table| columns[table] = Array.new(lanes.count, 0) } if lanes.chip?
               columns["place_frames_low"] = [0] * places
               columns["place_frames_high"] = [0] * places
@@ -2948,7 +3233,7 @@ module VBlank
             def emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: false, lanes: nil, ends: false, sides_at: nil)
               emit_ranked_walk(spc, plan, steps, lanes: lanes)
               spc.label("song_frame")
-              emit_song_frame(spc, levels, "song_frame_end", lanes: lanes&.songs?, walked: ("song_frame_counted" if ends))
+              emit_song_frame(spc, levels, "song_frame_end", lanes: lanes&.songs?, walked: ("song_frame_counted" if ends), lane_levels: lanes&.levels?)
               SoundProgram.emit_song_frame_counted(spc) if ends
               spc.label("song_frame_end")
               spc.ret
@@ -3176,7 +3461,10 @@ module VBlank
               lane_effects_done: 35, # ...and the last's done
               places_stepping: 36,  # In a game whose recorded notes have a shape: the places' shapes stepped
               lanes_keyed: 37,      # The lanes' notes keyed on
-              lanes_finished: 38    # ...and their log entries and places set
+              lanes_finished: 38,   # ...and their log entries and places set
+              # In a game whose songs' recorded parts play at the music volume:
+              song_relevelling: 39, # The song's frame begun, the notes held given a new level
+              song_relevelled: 40   # ...and given it, or the level as it was
             }.freeze
             # Fiber-local (Thread.current[]), as tests run side by side: a build in a fiber of its own
             # makes no marks, and the tests that read them then fail
@@ -3229,11 +3517,15 @@ module VBlank
             # Reference::Player#play_song_frame walks them. A lane's entry there only logs what its
             # frame kept: that frame was played with the voices' work (play_lanes), which counts the
             # places free too.
-            def emit_song_frame(spc, levels, done, lanes: false, walked: nil)
+            #
+            # With +lane_levels+, the held order names the song's lanes too (HELD_LANE), each logged where a new
+            # level reached its note (relevel_lanes).
+            def emit_song_frame(spc, levels, done, lanes: false, walked: nil, lane_levels: false)
               full = IR::Tunes::FULL_LEVEL
               walked ||= done
               spc.instance_eval do
                 if levels # a new level reaches the notes held, a held song's too (Reference::Player#apply_music_volume)
+                  SoundProgram.emit_phase_mark(self, :song_relevelling) if lane_levels
                   mov :a, direct(ASKED_LEVEL)
                   eor :a, imm(full)
                   cmp :a, direct(LEVEL_NOW)
@@ -3245,7 +3537,8 @@ module VBlank
                   cmp :a, direct(HELD_COUNT)
                   beq "frame_level_kept"
                   mov :y, :a
-                  mov :a, abs_y(HELD_ORDER)
+                  mov :a, abs_y(lane_levels ? "held_order" : HELD_ORDER)
+                  bmi "frame_relevel_lane" if lane_levels
                   mov :y, :a
                   mov :a, abs_y(PART_OF_VOICE)
                   mov direct(PART), :a
@@ -3253,9 +3546,24 @@ module VBlank
                   mov :a, abs_y("player_part_places")
                   mov :x, :a
                   call "player_relevel"
+                  label "frame_relevel_next" if lane_levels
                   inc direct(ORDER_AT)
                   bra "frame_relevel_part"
+                  if lane_levels # a lane: logged where its note took the level (relevel_lanes)
+                    label "frame_relevel_lane"
+                    and_ :a, imm(HELD_LANE ^ 0xFF)
+                    mov :x, :a
+                    mov :a, abs_x("lane_releveled")
+                    beq "frame_relevel_next"
+                    push :a
+                    mov :a, imm(0)
+                    mov abs_x("lane_releveled"), :a
+                    pop :a
+                    call "lane_logged_loudness"
+                    bra "frame_relevel_next"
+                  end
                   label "frame_level_kept"
+                  SoundProgram.emit_phase_mark(self, :song_relevelled) if lane_levels
                 end
                 mov :a, direct(HELD) # a held song's frame stands still, and none of its notes start
                 bne done
@@ -5312,7 +5620,11 @@ module VBlank
             # held while the event sounds, a rest giving it back. In a game that sets the music volume,
             # an effect taking a voice takes the song's note there out of those a new level reaches,
             # and a song's event on a square or the wave voice puts it back in, last. X is kept.
-            def emit_claims(spc, levels, alone: false)
+            #
+            # With +lane_levels+ the held order is a table of its own ("held_order"), with room for the song's lanes
+            # too (relevel_lanes), which no claim takes out.
+            def emit_claims(spc, levels, alone: false, lane_levels: false)
+              held = ->(before = false) { lane_levels ? spc.abs_x(before ? "held_order_before" : "held_order") : spc.direct_x(before ? HELD_ORDER - 1 : HELD_ORDER) }
               spc.instance_eval do
                 label "player_claim"
                 mov :a, direct_x(VOICE)
@@ -5375,7 +5687,7 @@ module VBlank
                   label "player_claim_held"
                   cmp :x, direct(HELD_COUNT)
                   beq "player_claim_not_held"
-                  mov :a, direct_x(HELD_ORDER)
+                  mov :a, held.call
                   cmp :a, direct(CLAIM_VOICE)
                   beq "player_claim_is_held"
                   inc :x
@@ -5387,8 +5699,8 @@ module VBlank
                   inc :x
                   cmp :x, direct(HELD_COUNT)
                   beq "player_claim_unheld"
-                  mov :a, direct_x(HELD_ORDER)
-                  mov direct_x(HELD_ORDER - 1), :a
+                  mov :a, held.call
+                  mov held.call(true), :a
                   bra "player_claim_unhold"
                   label "player_claim_unheld"
                   dec direct(HELD_COUNT)
@@ -5399,7 +5711,7 @@ module VBlank
                   mov :a, direct(CLAIM_VOICE)
                   cmp :a, imm(DSPWrites::NOISE_VOICE) # a drum hit rings out by itself
                   beq "player_claim_held_done"
-                  mov direct_x(HELD_ORDER), :a
+                  mov held.call, :a
                   inc direct(HELD_COUNT)
                   label "player_claim_held_done"
                   pop :x

@@ -15,6 +15,9 @@ class TestSNESRecordedSongs < Minitest::Test
   # The pluck played at C4 reads the recording at its own rate, 8000 samples a second: pitch $0400
   # of the chip's 32,000 (fullsnes, "SNES APU DSP Voice Registers": $1000 reads one sample a sample).
   PLUCK_PITCH = 0x0400
+  # The music volume of the tests at a level, a percentage by pass: nought, partway, full, and moved
+  # while notes sound, in a song and after a switch.
+  MOVING_LEVELS = { 1 => 0, 9 => 40, 14 => 100, 22 => 65, 37 => 15, 52 => 100, 80 => 30, 115 => 85 }.freeze
 
   # A plucked recording a tenth of a second long, played once, and an organ's that holds; a song of
   # the pluck, a square lead and the organ, its recorded parts first and last, and a song of the
@@ -25,8 +28,8 @@ class TestSNESRecordedSongs < Minitest::Test
   # With +effects+ (a Score each, by name), the effect +:high+ is asked every seventh pass from the
   # second, so it is cut off and asked again, +:low+ every fifth from the first, and any other every
   # eleventh and more; and the first song has its pad where +pad+.
-  # +shapes+ gives an instrument its envelope.
-  private def recorded_band(effects: nil, pad: true, shapes: {})
+  # +shapes+ gives an instrument its envelope, and +levels+ sets the music volume, a percentage by pass.
+  private def recorded_band(effects: nil, pad: true, shapes: {}, levels: nil)
     VBlank.game("RECORDED", consoles: %i[gba snes]) do
       enable_sound
       sfx = sound_effects :sfx, effects if effects
@@ -61,6 +64,7 @@ class TestSNESRecordedSongs < Minitest::Test
       n = 0
       game_loop do
         n += 1
+        levels&.each { |pass, percent| music_volume percent if n == pass }
         if n < 70
           play_song :tune
         elsif n < 100
@@ -119,6 +123,94 @@ class TestSNESRecordedSongs < Minitest::Test
     assert plucked, "no voice reads the pluck at C4"
     assert_equal %i[organ pluck], run.active_samples
     assert_equal 3, (0...8).count { |voice| dsp.getbyte((voice << 4) + ENVX).positive? }, "the square, the organ and the pluck heard"
+  end
+
+  # The band at a music volume set to nought, partway and full, and moved while its notes sound: each
+  # recorded note of the songs plays at its written volume times the level (Reference::Player#song_loudness),
+  # a note held as the level moves is heard at the new one from then on (Reference::Mixer#rescale_music),
+  # and each is logged as the interpreter logs it (Reference::Player#record_note_volume), on the sound
+  # program, its voices' registers held to the interpreter's at every pass.
+  def test_recorded_parts_at_a_music_volume_agree_with_the_interpreter
+    program = recorded_band(levels: MOVING_LEVELS).program(console: :snes)
+    assert SNES::Lowering::Sound.sound_program?(program), "on the sound program"
+    run = SNES::CheckedRun.new.run(program, frames: 150)
+
+    heard = run.audio.select { |entry| entry.first == :loudness && entry[1].is_a?(Array) }.map(&:last).uniq
+    assert_operator heard.size, :>=, 6, "recorded notes heard at levels between nought and full"
+    assert_includes heard, 0
+  end
+
+  # The band and its effects at a music volume moved while notes sound, the notes shaped: a note held as
+  # the level moves is told it on its place and goes on at its shape's level, an effect's recorded notes keep
+  # their own loudness (Reference::Player#play_effect_frame), and the log, the recordings sounding and the
+  # registers are the interpreter's at every pass, whether or not the effects cut their own notes.
+  def test_shaped_recorded_parts_beside_effects_at_a_music_volume_agree_with_the_interpreter
+    shapes = { pluck: { release: 0.3 }, organ: { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.2 } }
+    [false, true].each do |cuts|
+      program = recorded_band(effects: recorded_effects(cuts: cuts, envelope: { release: 0.5 }), shapes: shapes, levels: MOVING_LEVELS).program(console: :snes)
+      run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 200) }
+
+      assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+      assert_operator run.audio.count { |entry| entry.first == :loudness && entry[1].is_a?(Array) }, :>=, 20
+    end
+  end
+
+  # Songs and effects of recorded notes naming their own instrument and volume, heard as rests at nought, and
+  # panned and gliding, at a music volume moved while they sound: each note at its loudness times the level,
+  # a glide that names no volume holding its part's for a new level (Reference::Player#record_note_volume).
+  def test_named_panned_and_gliding_recorded_notes_at_a_music_volume_agree_with_the_interpreter
+    { "named" => named_game(pans: true, levels: MOVING_LEVELS), "panned" => panned_game(levels: MOVING_LEVELS),
+      "gliding" => gliding_game({ organ: { release: 0.4 } }, levels: MOVING_LEVELS) }.each do |named, game|
+      program = game.program(console: :snes)
+      run = SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 150) }
+
+      assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "#{named}: on the sound program"
+    end
+  end
+
+  # A song's recorded note that glides naming a side and no volume keeps the loudness its voice sounds at, which
+  # at a music volume only the running game knows (Lowering::Sound.glides_to_a_side_alone?): such a game keeps
+  # the console's player, and the same game at no music volume is on the sound program.
+  def test_a_glide_to_a_side_at_a_music_volume_keeps_the_console_player
+    score = VBlank::Audio::Score
+    notes = [score::Note.new(at: 0, key: :C4, length: 4), score::Note.new(at: 4, key: :E4, length: 4, glides: true, pan: :left)]
+    tune = score.new(tempo: 150, length: 8, loop_from: 0, parts: [score::Part.new(plays: :organ, notes: notes)])
+    played = lambda do |level|
+      game = VBlank.game("SIDE GLIDE", consoles: %i[gba snes]) do
+        enable_sound
+        instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+        songs(:tn, { bend: tune })
+        music_volume 60 if level
+        game_loop { play_song :"tn.bend" }
+      end
+      SNES::Lowering::Sound.sound_program?(game.program(console: :snes))
+    end
+
+    refute played.call(true)
+    assert played.call(false)
+  end
+
+  # At a music volume the program looks a recorded note's volume up by its loudness and the level, in a row
+  # of its tables a loudness (Runtime::SoundProgram.refuse_too_many_loudnesses!): a song whose recorded notes
+  # are written at fourteen loudnesses is on the sound program, and one at fifteen builds on the console's
+  # player.
+  def test_recorded_notes_at_more_loudnesses_than_the_tables_hold_build_on_the_console_player
+    built = lambda do |count|
+      score = VBlank::Audio::Score
+      notes = Array.new(count) { |at| score::Note.new(at: at, key: :C4, length: 1, volume: 15 - at) }
+      tune = score.new(tempo: 150, length: count, loop_from: 0, parts: [score::Part.new(plays: :organ, notes: notes)])
+      game = VBlank.game("LOUDNESSES", consoles: %i[gba snes]) do
+        enable_sound
+        instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+        songs(:tn, { many: tune })
+        music_volume 60
+        game_loop { play_song :"tn.many" }
+      end
+      SNES.new.build(game.program(console: :snes)).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS)
+    end
+
+    assert built.call(SNES::Runtime::SoundProgram::MOST_LOUDNESSES - 1)
+    refute built.call(SNES::Runtime::SoundProgram::MOST_LOUDNESSES)
   end
 
   # The band beside sound effects of square and noise notes, each ranked over the tune, asked over
@@ -492,7 +584,7 @@ class TestSNESRecordedSongs < Minitest::Test
   end
 
   # Songs and an effect whose notes glide (#test_gliding_recorded_notes_agree_with_the_interpreter).
-  private def gliding_game(shapes)
+  private def gliding_game(shapes, levels: nil)
     score = VBlank::Audio::Score
     note = ->(key, at, length, **settings) { score::Note.new(at: at, key: key, length: length, **settings) }
     bends = [note.call(:C4, 0, 3), note.call(:E4, 3, 3, glides: true), note.call(:G4, 6, 3, glides: true, volume: 6),
@@ -512,6 +604,7 @@ class TestSNESRecordedSongs < Minitest::Test
       n = 0
       game_loop do
         n += 1
+        levels&.each { |pass, percent| music_volume percent if n == pass }
         play_song :"tune.bend"
         sfx.play :swoop if n % 40 == 5
       end
@@ -777,7 +870,7 @@ class TestSNESRecordedSongs < Minitest::Test
   # different recordings take each other's places. A part at a volume of nought sounds only its notes that
   # set one. +shapes+ gives an instrument its envelope, +pans+ sets parts and notes off the middle, +glides+
   # adds parts that glide, and +settings+ are the effects'.
-  private def named_game(shapes: {}, pans: false, glides: false, **settings)
+  private def named_game(shapes: {}, pans: false, glides: false, levels: nil, **settings)
     score = VBlank::Audio::Score
     note = ->(key, at, length, **given) { score::Note.new(at: at, key: key, length: length, **given) }
     side = ->(pan) { pans ? { pan: pan } : {} }
@@ -807,6 +900,7 @@ class TestSNESRecordedSongs < Minitest::Test
       n = 0
       game_loop do
         n += 1
+        levels&.each { |pass, percent| music_volume percent if n == pass }
         if n == 120
           stop_music
         elsif n % 80 < 45
@@ -845,7 +939,7 @@ class TestSNESRecordedSongs < Minitest::Test
   # three parts switched between, a stop, and four effects, ranked over the songs and under them and more than
   # the places together, so notes of different sides take each other's. +shapes+ gives an instrument its
   # envelope, and +settings+ are the effects'.
-  private def panned_game(shapes: {}, glides: false, **settings)
+  private def panned_game(shapes: {}, glides: false, levels: nil, **settings)
     score = VBlank::Audio::Score
     note = ->(key, at, length, **given) { score::Note.new(at: at, key: key, length: length, **given) }
     bend = ->(key, at, length, **given) { note.call(key, at, length, **(glides ? { glides: true, **given } : given.slice(:pan))) }
@@ -870,6 +964,7 @@ class TestSNESRecordedSongs < Minitest::Test
       n = 0
       game_loop do
         n += 1
+        levels&.each { |pass, percent| music_volume percent if n == pass }
         if n == 120
           stop_music
         elsif n % 80 < 45

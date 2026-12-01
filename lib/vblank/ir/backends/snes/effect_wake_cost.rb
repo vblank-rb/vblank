@@ -186,7 +186,7 @@ module VBlank
           LANE_FINISH_ENVELOPE = 41  # ...and its envelope and the level it starts at
           LANE_FINISH_GLIDES = 7     # ...and in a game whose notes glide, whether it does
           LANE_FINISH_WALKED = 11    # ...and where one is walked to its end, each byte of what is left and of how far it reads a frame
-          LANE_FINISH_PAN = 15       # ...and where one pans and one has a shape, where it sits
+          LANE_FINISH_PAN = 15       # ...and where one pans and one has a shape or the song's lanes play at the music volume, where it sits
           LANE_FINISH_SILENT = 4     # ...and in a game with a note heard as a rest (CompactSongs::SILENT), whether it is one
           OPEN_LANES_REST = 9        # A song switched to: the rest of its lanes copied, begun and ended
           OPEN_LANE_REST = 90        # ...each lane's eight bytes
@@ -246,6 +246,28 @@ module VBlank
           LANE_EVENT_WALKED = 222    # ...each recorded event's entry logged there
           LANE_FINISH = 39           # Each effect's end in the walk, its lanes looked through, or found to be none
           LANE_RELEASED = 148        # ...each lane whose place was given back, logged
+          # In a game that sets the music volume, a song's lanes play at it (SoundProgram, "Recorded parts",
+          # relevel_lanes): at a wake that moves the level, each lane's note sounding is told the new level and
+          # its note due made ready at it again before any is keyed; a switch lets every lane go of what it held
+          # and copies what each note's volume is worked out from; each lane's log entry is followed by its
+          # loudness, and the walk logs each lane a new level reached.
+          RELEVEL_LANES = 40         # The song's lanes given a new level, begun and ended
+          RELEVEL_LANE = 231         # ...each lane, its note sounding told the level, a place with no voice looked for, and its note due made ready at it
+          RELEVEL_LANE_SHAPED = 96   # ...and in a game where a recorded note has a shape, its note sounding at its shape's level, and its note due on its first frame
+          RELEVEL_LANE_CHIP = 26     # ...and in a game where the chip shapes a note itself, whether the note sounding is one
+          RELEVEL_LANE_PAN = 98      # ...and in a game whose recorded notes pan, each side's volume of both worked out apart
+          LANES_UNHELD = 15          # A song switched to: no lane holding a note, begun and ended
+          LANE_UNHELD = 24           # ...each lane
+          OPEN_LANE_LEVEL = 11       # ...and each lane's loudness's number copied in, and its shape's first level where a note has one, and where it sits where one pans, each
+          LANE_FINISH_LEVEL = 22     # Each lane that played, after the key-ons, the loudness its part holds kept
+          LANE_FINISH_LEVEL_SILENT = 4 # ...and in a game with a note heard as a rest, whether it is one
+          LANE_FINISH_LEVEL_SHARED = 4 # ...and where effects have recorded parts, whether it is one of theirs
+          PREPARE_LEVEL = 47         # Each lane made ready, its volume register's level looked up at the level
+          PREPARE_LEVEL_SHAPED = 6   # ...and its shape's first level kept for a new level
+          LANE_ENTRY_LEVEL = 234     # Each lane's log entry in the walk, its loudness logged after it, and the lane listed among those held the first time
+          RELEVEL_ENTRIES = 32       # The walk's notes given a new level, begun and ended, in a song of lanes alone
+          LANE_RELEVEL_ENTRY = 237   # ...each lane's loudness logged
+          LANE_EVENT_WALKED_LEVEL = 6 # Each recorded event of an effect's logged in the walk, told apart from a song's lane's
 
           # The bound passed over (::passing_over); fiber-local (Thread.current[]), as tests run side by side
           PASSED_OVER = :vblank_snes_effect_bound_passed_over
@@ -333,6 +355,7 @@ module VBlank
             @key_on_parts[-1] += KEY_WRITE_DRUM_SWELL + (sides ? KEY_WRITE_DRUM_SWELL_SIDES : 0) if drums_swell
             @key_on_parts[-1] += voices * KEY_WRITE_SIDES if sides
             @lanes = tunes.map { |song| IR::Tunes.recorded_parts(song) }.max || 0
+            @lane_levels = levels && @lanes.positive? # (### Recorded parts)
             lane_effects = plan.effects.zip(effect_songs).select { |_, song| IR::Tunes.recorded_parts(song).positive? }
             @effects_recorded = !lane_effects.empty?
             every_lane = @lanes + lane_effects.sum { |_, song| IR::Tunes.recorded_parts(song) }
@@ -366,7 +389,19 @@ module VBlank
           def lane_switch_cycles
             place = RELEASE_PLACE + (@shaped ? RELEASE_PLACE_SHAPED : 0) + (@effects_recorded ? RELEASE_PLACE_SHARED : 0)
             lane = OPEN_LANE + (@shaped ? OPEN_LANE_SHAPED : 0) + (@chip ? OPEN_LANE_CHIP : 0) + (@pans ? OPEN_LANE_PAN : 0)
-            RELEASE_PLACES + OPEN_LANES + (@places * place) + (@lanes * lane)
+            RELEASE_PLACES + OPEN_LANES + (@places * place) + (@lanes * lane) + (@lane_levels ? lane_unheld_cycles : 0)
+          end
+
+          # What a switch adds where the song's lanes play at the music volume: no lane holding a note, and
+          # what each lane's volume is worked out from copied in.
+          def lane_unheld_cycles
+            fields = 1 + (@shaped ? 1 : 0) + (@pans ? 1 : 0)
+            LANES_UNHELD + (@lanes * (LANE_UNHELD + (fields * OPEN_LANE_LEVEL)))
+          end
+
+          # One of the song's lanes given a new level, at its dearest.
+          def relevel_lane_cycles
+            RELEVEL_LANE + (@shaped ? RELEVEL_LANE_SHAPED : 0) + (@chip ? RELEVEL_LANE_CHIP : 0) + (@pans ? RELEVEL_LANE_PAN : 0)
           end
 
           # The song's frame in the walk of a game whose songs have recorded parts (### Recorded parts),
@@ -374,16 +409,17 @@ module VBlank
           def song_walk_cycles(tunes, song_part)
             parts = tunes.map do |song|
               lanes = IR::Tunes.recorded_parts(song)
-              ((song.voices.size - lanes) * song_part) + (lanes * LANE_ENTRY)
+              ((song.voices.size - lanes) * song_part) + (lanes * (LANE_ENTRY + (@lane_levels ? LANE_ENTRY_LEVEL + LANE_RELEVEL_ENTRY : 0)))
             end
-            SONG + parts.max
+            SONG + parts.max + (@lane_levels ? RELEVEL_ENTRIES : 0)
           end
 
           # The lanes' frame to its key-ons, the song's lanes each playing a note and the effects' turns,
           # +lane_effects+ the [EffectPlan::Effect, its song] pairs with a recorded part.
           def lanes_frame_cycles(lane_effects)
             notes = @lanes + lane_effects.sum { |_, song| IR::Tunes.recorded_parts(song) }
-            LANES_FRAME + (@lanes * lane_note_cycles) + effect_lanes_cycles(lane_effects) + ([lanes_finding_full, notes].min * LANE_FULL)
+            relevel = @lane_levels ? RELEVEL_LANES + (@lanes * relevel_lane_cycles) : 0
+            LANES_FRAME + relevel + (@lanes * lane_note_cycles) + effect_lanes_cycles(lane_effects) + ([lanes_finding_full, notes].min * LANE_FULL)
           end
 
           # How many notes of one wake can find no place free and none quieter than full. A lane holds one
@@ -410,8 +446,14 @@ module VBlank
           def lanes_finish_cycles(lane_effects)
             notes = @lanes + lane_effects.sum { |_, song| steps_of(song).map { |step| step.events.count(&:nil?) }.max }
             note = LANE_FINISH_NOTE + (@effects_recorded ? LANE_FINISH_SHARED : 0) + (@enveloped ? LANE_FINISH_ENVELOPE : 0) + (@glides ? LANE_FINISH_GLIDES : 0) +
-                   (@pans && @shaped ? LANE_FINISH_PAN : 0) + (@silent ? LANE_FINISH_SILENT : 0) + (@walked ? (walked_bytes + Runtime::SoundProgram::ADVANCE_BYTES) * LANE_FINISH_WALKED : 0)
+                   (@pans && (@shaped || @lane_levels) ? LANE_FINISH_PAN : 0) + (@silent ? LANE_FINISH_SILENT : 0) +
+                   (@walked ? (walked_bytes + Runtime::SoundProgram::ADVANCE_BYTES) * LANE_FINISH_WALKED : 0) + (@lane_levels ? lane_finish_level_cycles : 0)
             LANES_FINISH + (notes * note) + (@lanes.positive? ? OPEN_LANES_REST + (@lanes * (OPEN_LANE_REST + (@pans ? OPEN_LANE_REST_PAN : 0))) : 0)
+          end
+
+          # What a lane that played adds after the key-ons where the song's lanes play at the music volume.
+          def lane_finish_level_cycles
+            LANE_FINISH_LEVEL + (@silent ? LANE_FINISH_LEVEL_SILENT : 0) + (@effects_recorded ? LANE_FINISH_LEVEL_SHARED : 0)
           end
 
           # What ends a wake for the next one's lanes: the places kept for a reader and counted off, and
@@ -420,7 +462,8 @@ module VBlank
             counted = LANE_COUNT + (@shaped ? LANE_COUNT_SHAPED : 0) + (@walked ? LANE_COUNT_WALKED + (walked_bytes > 4 ? LANE_COUNT_WALKED_LONG : 0) : 0)
             kept = KEEP_RECORDING + (@shaped ? KEEP_LEVEL : 0)
             ready = PREPARE_LANE + (@shaped ? PREPARE_SHAPED : 0) + (@chip ? PREPARE_CHIP : 0) + (@glides ? PREPARE_GLIDES : 0) +
-                    (@pans ? PREPARE_PAN : 0) + (@glides && @pans ? PREPARE_GLIDES_PAN : 0) + (@silent ? PREPARE_SILENT : 0)
+                    (@pans ? PREPARE_PAN : 0) + (@glides && @pans ? PREPARE_GLIDES_PAN : 0) + (@silent ? PREPARE_SILENT : 0) +
+                    (@lane_levels ? PREPARE_LEVEL + (@shaped ? PREPARE_LEVEL_SHAPED : 0) : 0)
             KEEP_RECORDINGS + LANES_COUNT + (@places * (kept + counted)) + (@lanes.positive? ? PREPARE_LANES + (@lanes * ready) : 0)
           end
 
@@ -461,7 +504,7 @@ module VBlank
             (effects * LANE_FINISH) + lane_effects.sum do |_, song|
               played = steps_of(song).map do |step|
                 recorded, voices = step.events.partition(&:nil?)
-                recorded.empty? ? 0 : LANE_STEP_WALKED + (voices.size * EVENT) + (recorded.size * LANE_EVENT_WALKED)
+                recorded.empty? ? 0 : LANE_STEP_WALKED + (voices.size * EVENT) + (recorded.size * (LANE_EVENT_WALKED + (@lane_levels ? LANE_EVENT_WALKED_LEVEL : 0)))
               end
               played.max + (IR::Tunes.recorded_parts(song) * LANE_RELEASED)
             end
