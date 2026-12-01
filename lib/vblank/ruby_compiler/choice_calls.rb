@@ -131,7 +131,9 @@ module VBlank
       def in_choice_arm(choice, member)
         object = member.object_at(choice.handle)
         object = taken(object) if made?(object)
-        @builder.in_call_at([:choice, member.object ? @places.part_key(member.object) : member.kind.name].freeze) { yield object }
+        given = @builder.in_call_at([:choice, member.object ? @places.part_key(member.object) : member.kind.name].freeze) { yield object }
+        # A reader gives the Array setup made, which the game may keep in a room.
+        changing_array_room(given, @found.node) || given
       end
 
       # The test the block gives for +choice+, handed each object it may be. Where working each out does nothing,

@@ -9,7 +9,10 @@ module VBlank
     # the rounds of a loop written out share. +items+ are what it holds as it is made, the played ones Taken
     # (Order), or nil where only the game knows how many there are. +depth+ is how many loops the game runs are open
     # around the line (Walk#repeating_depth), and +node+ is the line's own.
-    MadeArray = Data.define(:site, :place, :written, :items, :depth, :node, :settings)
+    MadeArray = Data.define(:site, :place, :written, :items, :depth, :node, :settings) do
+      # How a message names it, between backticks.
+      def words = "#{written}` made at `#{place}"
+    end
 
     # The Arrays that per-frame code makes, in one build.
     #
@@ -34,6 +37,7 @@ module VBlank
         @records = {}.compare_by_identity
         @rooms = {}.compare_by_identity
         @all_rooms = []
+        @constants = {}.compare_by_identity
       end
 
       # Is each Array made at +site+ in a room in this build?
@@ -47,6 +51,14 @@ module VBlank
 
       # The room of +array+, what the walk holds for one that this build has found to need it, or nil.
       def room_of(array) = @rooms[array]
+
+      # +array+, Ruby's own, is read from the constant +name+.
+      def note_constant(array, name) = @constants[array] ||= name
+
+      # How a refusal names +array+, Ruby's own, that no local of setup holds.
+      def unreached_words(array)
+        @constants.key?(array) ? "The Array of the constant `#{@constants.fetch(array)}`, that no local of setup holds" : "An Array that no local of setup holds"
+      end
 
       # Is +value+ an Array as the walk holds one?
       def array?(value) = value.is_a?(ArrayRoom) || value.is_a?(Walk::PlayedArray) || value.instance_of?(Array)
@@ -98,7 +110,7 @@ module VBlank
         @builder = builder
         @record = record
         @array = Array.new(record.items&.size || 0)
-        @written = "#{record.written} (#{record.place})"
+        @written = record.words
         @settings = record.settings
         @sized = sized
         @place = record.place
@@ -111,7 +123,7 @@ module VBlank
         @made_by = nil
         @added_to = false
         @most_added = nil
-        @taken_back = false
+        @taken_back = @changed = false
         declare if @kind
       end
 
@@ -119,6 +131,11 @@ module VBlank
 
       # The statements that set it aside, or make it empty again.
       attr_reader :made
+
+      # Does a line met so far change it?
+      def changed? = @changed
+
+      def note_changed! = @changed = true
 
       # Was the line that makes it taken back?
       def taken_back? = @taken_back
@@ -341,6 +358,7 @@ module VBlank
         def or_nil? = @several ? @several.or_nil? : false
 
         def become_or_nil!(place)
+          ArrayPools.refuse_unkept_items!(@builder, @array, place)
           hold_several(place)
           @several.become_or_nil!(place)
         end
@@ -350,6 +368,7 @@ module VBlank
 
           held = value.is_a?(OrNil) ? value.array : value
           refuse_other_kind!(value, place) unless value.nil? || @builder.made_arrays.array?(held)
+          ArrayPools.refuse_unkept_items!(@builder, @array, place)
           hold_several(place)
           @several.write(value, place)
           self
@@ -360,7 +379,7 @@ module VBlank
 
         private
 
-        # What is left of this build is no game's: the place is read as one that holds any.
+        # The place is read as one that holds any Array. This build is thrown away when it ends, and the game built again.
         def hold_several(place)
           @several ||= ArrayReference.new(@builder, :array, @site, nil, counted: false).tap { |several| several.write(@array, place) }
         end

@@ -149,7 +149,7 @@ module VBlank
       # The room of +array+, which the line at +place+ changes; +sized+ where it changes the size.
       def changed_array_room(array, place, sized:)
         path = path_of(array)
-        raise Refused.not_built_yet(place, "An Array made in per-frame code, or that no local of setup holds, and changed,") unless path
+        raise Refused.not_built_yet(place, "#{@builder.made_arrays.unreached_words(array)}, and changed,") unless path
 
         room = @array_rooms[array] || make_array_room(array, path, place)
         @written << ArrayKey.new(path: path)

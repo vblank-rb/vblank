@@ -471,6 +471,7 @@ module VBlank
       def constant(name, node)
         found = Constants.read(name, place: place(node), nesting: @found.nesting, folder: "#{File.dirname(File.expand_path(@found.file))}/",
                                      allow: @settings.allow)
+        @builder.made_arrays.note_constant(found, name) if found.instance_of?(Array)
         note_constant_part(found, name)
         found
       end
@@ -494,6 +495,7 @@ module VBlank
 
         found = owner.const_get(node.name, false)
         Constants.refuse_with_own_words!(found.name.to_sym, place(node)) if found.is_a?(Module) && found.name
+        @builder.made_arrays.note_constant(found, node.slice) if found.instance_of?(Array)
         @places.note_constant_part(found, owner, node.name) if Kinds::MadeVariable.keepable?(found) && owner.name
         found
       end

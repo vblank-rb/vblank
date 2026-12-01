@@ -88,12 +88,12 @@ module VBlank
         # An object made here handed to an Array setup made is refused as it is handed to any core method.
         return NOT_ANSWERED if receiver.instance_of?(Array) && arguments.any? { |given| holds_made?(given) }
         if CHANGING.include?(name)
-          refuse_array_call!(node, name) unless keywords.empty?
+          refuse_array_call!(node, name, receiver) unless keywords.empty?
           return changing_array_call(node, changed_array(node, receiver, name), name, arguments)
         end
         return known_array_call(node, receiver, name, arguments, keywords) unless receiver.is_a?(ArrayRoom)
 
-        refuse_array_call!(node, name) unless keywords.empty?
+        refuse_array_call!(node, name, receiver) unless keywords.empty?
         case [name, *arguments]
         in [:[] | :at | :slice | :dig, given] then read_array_item(node, receiver, given, name)
         in [:fetch, given] then fetch_array_item(node, receiver, given)
@@ -114,7 +114,7 @@ module VBlank
         in [:equal?, other] then same_array(receiver, other)
         in [:is_a? | :kind_of?, Module => kind] then Array <= kind || false
         in [:instance_of?, Module => kind] then kind.equal?(Array)
-        else refuse_array_call!(node, name)
+        else refuse_array_call!(node, name, receiver)
         end
       end
 
@@ -143,7 +143,11 @@ module VBlank
         false
       end
 
-      def refuse_array_call!(node, name) = refuse_not_built!(node, "`#{name}` on an Array that the game changes, written this way,")
+      # An Array that per-frame code makes and nothing changes needs its room for what it is asked alone.
+      def refuse_array_call!(node, name, array = nil)
+        unchanged = array.is_a?(MadeArrayRoom) && !array.changed?
+        refuse_not_built!(node, "`#{name}` on an Array #{unchanged ? 'of values the game works out' : 'that the game changes'}, written this way,")
+      end
 
       # --- an Array the game only reads ---
 
@@ -648,6 +652,7 @@ module VBlank
 
       # The same of +room+, an Array's that per-frame code makes.
       def changed_made_array(room, name)
+        room.note_changed!
         if SIZING.include?(name)
           @places.note_found(Places::ArraySizeKey.new(path: room.known_by))
           room.note_sized!
@@ -671,7 +676,7 @@ module VBlank
           room
         in [:[]=, given, value] then write_array_item(node, room, given, value)
         in [:compact!] then compact_array(node, room)
-        else refuse_array_call!(node, name)
+        else refuse_array_call!(node, name, room)
         end
       end
 
