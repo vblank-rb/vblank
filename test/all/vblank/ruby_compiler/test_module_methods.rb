@@ -1,0 +1,159 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "ruby_answers"
+
+# Functions of the game's own, each way they are written.
+module FunctionsOfAModule
+  STEP = 3
+
+  def self.twice(number) = number * 2
+
+  def self.steps(number, count = 2)
+    return 0 if number > 10
+
+    total = 0
+    count.times { total += step_of(number) }
+    total
+  end
+
+  def self.step_of(number) = number + STEP
+  private_class_method :step_of
+
+  module_function
+
+  def wrapped(number, most) = number >= most ? 0 : number
+end
+
+# A module that answers with its own methods.
+module FunctionsExtended
+  extend self
+
+  def sum(one, other) = one + other
+  def doubled(number) = sum(number, number)
+end
+
+# A class whose methods make its objects, or answer of one.
+class FunctionsOfAClass
+  attr_reader :at
+
+  def self.start(at) = new(at)
+  def self.farther?(one, number) = one.at > number
+
+  def initialize(at) = @at = at
+  def move(by) = @at += by
+end
+
+# A module that keeps a number of its own.
+module FunctionsWithAField
+  @count = 0
+
+  class << self
+    attr_reader :count
+
+    def add(by) = @count += by
+    def seen = @count
+  end
+end
+
+# A class that says what it matches.
+class FunctionsMatch
+  def self.===(other) = other > 3
+end
+
+# Methods of the game's own modules and classes, called on the module in per-frame code (RubyCompiler::Methods).
+class TestModuleMethods < Minitest::Test
+  include RubyAnswers
+
+  def test_a_function_of_a_module
+    agrees("a module's", reads: %i[m n], passes: 6, on: COMPILER) do
+      m = 0
+      n = 0
+      game_loop do
+        m += FunctionsOfAModule.twice(m) + 1
+        n += FunctionsOfAModule.steps(m) + FunctionsOfAModule.steps(1, 3)
+        m = FunctionsOfAModule.wrapped(m, 20)
+        n += FunctionsExtended.doubled(m)
+      end
+    end
+  end
+
+  def test_a_method_of_a_class
+    agrees("a class's", reads: %i[m n], passes: 4, on: COMPILER) do
+      ball = FunctionsOfAClass.new(1)
+      m = 0
+      n = 0
+      game_loop do
+        m += 1
+        ball.move(m)
+        made = FunctionsOfAClass.start(m)
+        made.move(2)
+        n += 1 if FunctionsOfAClass.farther?(ball, 4)
+        n += 10 if FunctionsOfAClass.farther?(made, 4)
+      end
+    end
+  end
+
+  # `when` asks a class's own `===`, of a number.
+  def test_a_class_s_own_case_equality
+    agrees("own ===", reads: %i[m n], passes: 6, on: COMPILER) do
+      m = 0
+      n = 0
+      game_loop do
+        m += 1
+        case m
+        when FunctionsMatch then n += 10
+        else n += 1
+        end
+        n += 10_000 if FunctionsMatch === m # rubocop:disable Style/CaseEquality -- what `when` asks
+      end
+    end
+  end
+
+  # A method a module keeps to itself is Ruby's NoMethodError, on the pass the line runs.
+  def test_a_private_function_stops
+    stops("a private one", /private method 'step_of' called for module FunctionsOfAModule \(NoMethodError\)/, passes: 3, on: COMPILER) do
+      m = 0
+      game_loop do
+        m += 1
+        m += FunctionsOfAModule.step_of(m) if m > 1
+      end
+    end
+  end
+
+  def test_a_field_of_a_module_that_the_game_changes_is_refused
+    refused("a module's field", /A field of a part that no local of setup holds/, on: :compiled) do
+      m = 0
+      game_loop { m += FunctionsWithAField.add(1) }
+    end
+  end
+
+  def test_a_field_of_a_module_that_the_game_reads
+    agrees("a module's field, read", reads: %i[m], passes: 2, on: COMPILER) do
+      m = 1
+      game_loop { m += FunctionsWithAField.seen + FunctionsWithAField.count }
+    end
+  end
+
+  def test_ruby_s_own_are_refused
+    refused("Math", /`sqrt` on Module/, on: :compiled) { m = 0; game_loop { m += 1; m = Math.sqrt(m) } }
+  end
+
+  # A game's constant is the game's in a file of a part in a folder of the game's too.
+  def test_a_constant_of_the_game_s_file_in_a_file_of_its_folder
+    Dir.mktmpdir do |folder|
+      main = File.join(folder, "folder_game.rb")
+      part = File.join(folder, "folder_game", "part.rb")
+      FileUtils.mkdir_p(File.dirname(part))
+      File.write(part, "class FolderPart; def step = FolderStep::BY; end")
+      File.write(main, "module ::FolderStep; BY = 4; end; proc { part = FolderPart.new; m = 0; game_loop { m += part.step } }")
+      load part
+      game = load_game(main)
+
+      assert_equal 8, played_game(2, :compiled, &game)[:m]
+    end
+  end
+
+  # The game whose block is the file's last line.
+  private def load_game(path) = eval(File.read(path), binding, path, 1) # rubocop:disable Security/Eval -- the game this test wrote
+end

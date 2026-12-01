@@ -118,7 +118,8 @@ module VBlank
       # A call of +name+ on +receiver+, a game object or a Proc, or NOT_A_PART.
       def part_call(node, receiver, name, arguments, keywords)
         return walk_proc(node, receiver, arguments, keywords) if proc_call?(receiver, name)
-        return NOT_A_PART if receiver.equal?(@builder) || played?(receiver) || CORE.any? { |kind| receiver.is_a?(kind) }
+        return NOT_A_PART if receiver.equal?(@builder) || played?(receiver)
+        return NOT_A_PART if CORE.any? { |kind| receiver.is_a?(kind) } && !module_function?(receiver, name)
 
         method = method_of(receiver, name) or return NOT_A_PART
         return hidden_method_stop(node, receiver, method) if hidden_from?(node, receiver, method)
@@ -131,6 +132,13 @@ module VBlank
         return assign_by_method(node, receiver, method, arguments) if assigning?(node, method)
 
         walk_method(node, receiver, method, arguments)
+      end
+
+      # Is +name+ on +receiver+, a module or a class, a method of its own that the game wrote?
+      def module_function?(receiver, name)
+        return false unless receiver.is_a?(Module) && (method = method_of(receiver, name))
+
+        game_source?(method) && !method.source_location.first.start_with?(Source::RUBY_LIBRARY)
       end
 
       # The method +name+ that +receiver+ answers with, or nil. The compiler asks Ruby which method
@@ -162,7 +170,16 @@ module VBlank
       # where the line runs.
       def hidden_method_stop(node, receiver, method)
         hidden = method.owner.private_instance_methods(false).include?(method.name) ? "private" : "protected"
-        @builder.stop_here!("#{place(node)}: #{hidden} method '#{method.name}' called for an instance of #{made_kind(receiver)} (NoMethodError)")
+        @builder.stop_here!("#{place(node)}: #{hidden} method '#{method.name}' called for #{receiver_words(receiver)} (NoMethodError)")
+      end
+
+      # How Ruby names +receiver+ in a NoMethodError.
+      def receiver_words(receiver)
+        case receiver
+        when Class then "class #{receiver}"
+        when Module then "module #{receiver}"
+        else "an instance of #{made_kind(receiver)}"
+        end
       end
 
       # The comparisons Comparable gives a part, and the test of `<=>`'s answer each one is.
