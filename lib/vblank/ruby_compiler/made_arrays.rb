@@ -120,6 +120,7 @@ module VBlank
         @list = @absent = nil
         @made = []
         @pushes = []
+        @full_stops = []
         @made_by = nil
         @added_to = false
         @most_added = nil
@@ -159,6 +160,10 @@ module VBlank
         @added_to = true if most.nil? || most.positive?
         @most_added = most
         @made.each { |made| made.set_operand(:capacity, [capacity, 1].max) }
+        @full_stops.each do |full|
+          full.branch.set_operand(:cond, IR::Build.binop(:>=, IR::Build.list_len(@list.name), IR::Build.int(capacity)))
+          full.stop.set_operand(:message, ArrayRoom.full_message(full.place, "`#{@written}`", capacity, written: @record.written, making: full.making))
+        end
       end
 
       # The Array made again, holding +items+ (values of its kind or nil), worked out before it is emptied.
@@ -184,11 +189,19 @@ module VBlank
         @made_by = @builder.statement_mark.last
       end
 
-      def push(value, _place = nil)
+      # +making+ where the line that makes the Array adds it.
+      def push(value, place = nil, making: false)
         declare if @list.nil?
+        @full_stops << full_stop(place, making)
         add(value)
         @pushes << @builder.statement_mark.last
       end
+
+      # The stops where the Array is full, each with the test it is under, that no line reaches: the build counted what is added.
+      def unneeded_full_stops = guessed? || @settings.capacity ? [] : @full_stops.map(&:branch)
+
+      # The stop where the Array is full: the branch it is in, and itself.
+      FullStop = Data.define(:branch, :stop, :place, :making)
 
       # +item+, kept in a variable where it is worked out from the items the Array held before.
       def apart_from_items(item)
@@ -203,6 +216,15 @@ module VBlank
       def reads_items?(node) = %i[list_get list_len].include?(node.kind) && list_names.include?(node.name)
 
       private
+
+      # A stop where the Array is full, whose test and words are known once its room is (#note_most_added).
+      def full_stop(place, making)
+        branch = DSL::Condition.new(@builder, IR::Build.int(0)).open_branch
+        @builder.record_stop("", checked: true)
+        stop = @builder.statement_mark.last
+        @builder.close_branch
+        FullStop.new(branch: branch, stop: stop, place: place, making: making)
+      end
 
       # More than this many equal items are added by a loop.
       MOST_WRITTEN_OUT = 8
@@ -262,6 +284,7 @@ module VBlank
         rooms.each do |room|
           room.note_taken_back! unless room.made_by.nil? || @found.key?(room.made_by)
           room.note_most_added(most_added(room))
+          room.unneeded_full_stops.each { |branch| remove(branch) }
         end
         RowLiveness.new(@found).complete_searches(pools)
         pools.each { |pool| pool.note_sizes(self) }
@@ -278,6 +301,13 @@ module VBlank
           each.any?(&:nil?) ? nil : each.max || 0
         end
         counts.any?(&:nil?) ? nil : counts.sum
+      end
+
+      # The most items the line that makes an Array of +pool+ fills it with, where only the game knows how many, or nil.
+      def most_filled(pool)
+        made = pool.makings.filter_map { |statement| @found[statement] }
+        counts = pool.fills.filter_map { |fill| @found[fill] }.map { |around| made.filter_map { |making| times(making, around) }.min }
+        counts.any?(&:nil?) ? nil : counts.max || 0
       end
 
       # The most times +statements+ run in a pass, all together, or nil where the build cannot tell.
@@ -338,8 +368,31 @@ module VBlank
         return 1 if ONCE_AT_MOST.include?(statement.kind)
         return nil unless statement.kind == :repeat
 
-        below = @builder.most_rounds(statement.count)
-        below if below && below < Loops::MOST_PASSES
+        most = @builder.most_rounds(statement.count) || most_held(statement.count)
+        most if most && most < Loops::MOST_PASSES
+      end
+
+      # The most that +count+, a variable, ever holds, where each line that sets it says so, or nil.
+      def most_held(count)
+        return nil unless count.kind == :var_ref
+
+        values = values_set.fetch(count.name, nil) or return nil
+        most = values.map { |value| value && @builder.most_rounds(value) }
+        most.any? { |each| each.nil? || each.negative? } ? nil : most.max
+      end
+
+      # What each variable is set to by each statement that names it as no number it reads: nil for one that is no plain set.
+      def values_set
+        @values_set ||= [*@found.keys, *@builder.boot_statements].each_with_object(Hash.new { |hash, name| hash[name] = [] }) do |statement, found|
+          statement.named_operands.flat_map { |_field, held| Array(held).flatten.grep(Symbol) }.each do |name|
+            found[name] << (statement.kind == :set && statement.var == name ? statement.value : nil)
+          end
+        end
+      end
+
+      def remove(statement)
+        body = @found[statement]&.last or return
+        [body.children, (body.else.children if body.branching? && body.else)].compact.each { |lines| lines.delete_if { |each| each.equal?(statement) } }
       end
     end
 

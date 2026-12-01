@@ -172,7 +172,7 @@ module VBlank
         item = kept_apart(item)
         room = room_as_played(record, [item_kind(item)].compact)
         accept_item(node, room, item)
-        @builder.repeat(count) { room.push(item, place(node)) }
+        @builder.repeat(count) { room.push(item, place(node), making: true) }
         taken(room)
       end
 
@@ -233,7 +233,7 @@ module VBlank
               item = in_scope(block_locals(block, round_values(block, rounds, at))) { block.body && value(block.body) }
               refuse_array_item!(node, item)
               accept_item(node, room, item)
-              room.push(item, place(node))
+              room.push(item, place(node), making: true)
             end
           end
         end

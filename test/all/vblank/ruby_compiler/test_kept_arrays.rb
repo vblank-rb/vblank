@@ -57,6 +57,9 @@ class ArrayOther
   def longer(one, other) = [one.size, other.size, 3]
 end
 
+# A thing that cannot change, with a member that holds an Array.
+ArrayRead = Data.define(:items)
+
 # A Struct with a member that holds an Array.
 ArrayHeld = Struct.new(:items, :n)
 
@@ -65,7 +68,7 @@ ArrayHeld = Struct.new(:items, :n)
 class TestKeptArrays < Minitest::Test
   include RubyAnswers
 
-  private def answer_parts = [*super, "ArrayHolder", "ArrayOther", "ArrayHeld"]
+  private def answer_parts = [*super, "ArrayHolder", "ArrayOther", "ArrayRead", "ArrayHeld"]
 
   def test_a_local_given_one_array_on_each_side_of_a_branch
     agrees("if a.odd?; q = [a]", reads: %i[a b], passes: 4, on: COMPILER) do
@@ -330,6 +333,46 @@ class TestKeptArrays < Minitest::Test
         made << 1 if made.size < 5
         b = ((b * 3) + q.sum + made.sum) % 10_007
         target.items = [a] if a % 7 == 0
+      end
+    end
+  end
+
+  # Each kind of reader gives the Array setup made.
+  def test_the_array_a_reader_of_one_of_several_parts_gives
+    agrees("target.items.sum", reads: %i[a b c], passes: 40, on: COMPILER) do
+      one = ArrayHolder.new([4])
+      two = ArrayHolder.new([1, 2])
+      def_one = ArrayOther.new([6])
+      s = ArrayHeld.new([7, 8], 1)
+      u = ArrayHeld.new([9], 2)
+      d = ArrayRead.new([1, 3].freeze)
+      e = ArrayRead.new([5].freeze)
+      none = ArrayHolder.new(nil)
+      kept = one
+      a = 0
+      b = 0
+      c = 0
+      game_loop do
+        a += 1
+        p = a.odd? ? one : two
+        b = ((b * 3) + p.items.sum + p.items[0] + p.items.size) % 10_007
+        p.items.each { |x| b += x }
+        b += p.items.equal?(one.items) ? 1 : 2
+        b += p.items.nil? ? 3 : 4
+        q = p.items
+        q << a % 5 if q.size < 5
+        m = a % 3 == 0 ? def_one : two
+        c = ((c * 3) + m.items.sum) % 10_007
+        r = a % 4 == 0 ? s : u
+        c += r.items.sum
+        r.items << 1 if r.items.size < 4
+        f = a % 5 == 0 ? d : e
+        c += f.items.sum + (f.items[1] || 2)
+        n = a % 6 == 0 ? none : one
+        c += n.items ? n.items.size : 7
+        kept = two if a == 9
+        kept.items[0] += 1 if a % 2 == 0
+        c = (c + kept.items.sum) % 10_007
       end
     end
   end

@@ -104,6 +104,16 @@ module VBlank
       # Is the size one the build knows, and how many items it is?
       def known_size = @sized && !empty_for_good? ? nil : @array.size
 
+      # What the game stops with where an item is added to a full Array, named by +words+, at +place+. +written+ is the line that makes
+      # it, where +making+: it makes more than its room.
+      def self.full_message(place, words, capacity, written: nil, making: false)
+        return "#{"#{place}: " if place}`#{written}` makes more items than its room, which is #{capacity}. To fix this, keep the count to #{capacity}, or give " \
+               "the Array more room: `Array.new(count, item, capacity: #{capacity * 2})`." if making
+
+        "#{"#{place}: " if place}The Array #{words} is full. It has room for #{capacity} items, and this line adds one more. " \
+          "To fix this, test its size before this line, or give it more room where it is made: `Array.new(capacity: #{capacity * 2})`."
+      end
+
       # How many items the Array holds now.
       def size = known_size || @list.length
 

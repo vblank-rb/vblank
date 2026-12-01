@@ -239,6 +239,9 @@ module VBlank
       # Each room of an Array, setup's or made in per-frame code, and each pool of several.
       def compiled_array_rooms = [*@ruby_compiler_places.array_rooms.grep_v(PooledArray), *@made_arrays.all_rooms, *@array_pools.all_pools]
 
+      # The statements that run before the game starts.
+      def boot_statements = @boot_inits
+
       # The most rounds a loop of +count+ (a node) goes, or nil where its tree does not say.
       def most_rounds(count) = count.kind == :int ? count.value : number_below(count)&.pred
 

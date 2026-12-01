@@ -327,7 +327,7 @@ class TestFrameArrays < Minitest::Test
   end
 
   def test_a_full_room_stops_the_game_naming_the_line
-    stops("a.times { q << 1 }", /`array_on_line_\d+` is full: it has room for 16 items/, passes: 20, on: COMPILER) do
+    stops("a.times { q << 1 }", /\Atest_frame_arrays\.rb:\d+: The Array `\[\]` made at `test_frame_arrays\.rb:\d+` is full\. It has room for 16 items, and this line adds one more/, passes: 20, on: COMPILER) do
       a = 0
       game_loop do
         a += 1
@@ -338,8 +338,48 @@ class TestFrameArrays < Minitest::Test
     end
   end
 
+  def test_a_line_that_makes_more_than_the_room_stops_the_game
+    stops("Array.new(a * 5)", /\Atest_frame_arrays\.rb:\d+: `Array\.new\(a \* 5, 1\)` makes more items than its room, which is 16/, passes: 5, on: COMPILER) do
+      a = 0
+      game_loop do
+        a += 1
+        q = Array.new(a * 5, 1)
+        q << 1
+        a += q.size - (a * 5) - 1
+      end
+    end
+  end
+
+  def test_a_negative_count_stops_the_game_in_ruby_s_words
+    { /negative argument \(ArgumentError\)/ => proc { a = 2; game_loop { a -= 1; q = [7] * a; q << 1 } },
+      /negative array size \(ArgumentError\)/ => proc { a = 2; game_loop { a -= 1; q = Array.new(a, 1); q << 1 } } }.each { |words, game| stops("a count", words, passes: 5, on: COMPILER, &game) }
+  end
+
+  # A count the build knows the most of is the room, however it is kept first.
+  def test_a_known_bound_of_a_count_is_the_room
+    agrees("Array.new(a % 30)", reads: %i[a b c], passes: 70, on: COMPILER) do
+      a = 0
+      b = 0
+      c = 0
+      game_loop do
+        a += 1
+        q = Array.new(a % 30, 1)
+        q << 2
+        r = [1] * (a % 20)
+        r << 3
+        n = a % 25
+        s = []
+        n.times { s << 1 }
+        c = (c + 1) % 22
+        u = Array.new(c) { |i| i }
+        u.shift if a.odd?
+        b = ((b * 3) + q.sum + r.sum + s.size + u.sum) % 10_007
+      end
+    end
+  end
+
   def test_the_settings_of_array_new
-    stops("Array.new(capacity: 3)", /is full: it has room for 3 items/, passes: 5, on: COMPILER) do
+    stops("Array.new(capacity: 3)", /The Array `Array\.new\(capacity: 3\)` made at `\S+` is full\. It has room for 3 items/, passes: 5, on: COMPILER) do
       a = 0
       game_loop do
         a += 1
@@ -365,6 +405,8 @@ class TestFrameArrays < Minitest::Test
     assert_equal 2, builds
   end
 
+  FRAME_ITEMS = [4, 5].freeze
+
   REFUSED = {
     "Arrays in an Array" => [/An Array made in per-frame code that the game changes, in a written-out Array/, proc { a = 0; game_loop { a += 1; g = [[a], [2]]; g[0] << 1 } }],
     "an Array in an Array" => [/then is given an Array/, proc { a = 0; xs = [1]; game_loop { a += 1; q = [a]; q << xs } }],
@@ -380,6 +422,12 @@ class TestFrameArrays < Minitest::Test
     "things" => [/then is given a FrameArrayBox/, proc { a = 0; b = FrameArrayBox.new(1, 2); game_loop { a += 1; q = []; q << b } }],
     "a copy" => [/`dup` on an Array/, proc { a = 0; game_loop { a += 1; q = [1]; q << 2; r = q.dup; a += r.size } }],
     "insert" => [/`insert` on Array/, proc { a = 0; game_loop { a += 1; q = [1]; q.insert(0, 2) } }],
+    "flags among several" => [/An Array that holds true or false, in a place that holds several Arrays/, proc { a = 0; xs = [true]; ys = [false]; game_loop { a += 1; xs, ys = ys, xs; xs << true if xs.size < 3 } }],
+    "Symbols of one of several parts" => [/An Array that holds a Symbol, in a place that holds several Arrays/, proc { a = 0; p = FrameArrayBox.new([:a], 1); q = FrameArrayBox.new([:b], 1); game_loop { a += 1; r = a.odd? ? p : q; a += 1 if r.items[0] == :a } }],
+    "a constant's among several" => [/The Array of the constant `FRAME_ITEMS`, that no local of setup holds, in a place that holds several/, proc { a = 0; q = [1]; game_loop { a += 1; q = FRAME_ITEMS if a > 2; a += q.size } }],
+    "a verb with a block given one" => [/An Array, handed to `repeat`/, proc { a = 0; game_loop { a += 1; q = [a]; q << 1; repeat(q) { a += 1 } } }],
+    "a verb with a block given its items" => [/An Array, handed to `every`/, proc { a = 0; game_loop { a += 1; every([a]) { a += 1 } } }],
+    "== of one only read" => [/`==` on an Array of values the game works out, written this way/, proc { a = 0; game_loop { a += 1; a += 1 if [a] == [2] } }],
     "a once's" => [/A `once` made as the game plays whose answer is an Array/, proc { a = 0; game_loop { a += 1; y = once { [a, 1] }; y << 2 } }],
     "next in the block of Array.new" => [/`next` out of the block of `Array\.new`/, proc { a = 0; game_loop { a += 1; q = Array.new(3) { |i| next 2 if i == a; i }; q << 1 } }],
     "more than its capacity" => [/`Array.new` makes 3 items, and `capacity: 2` is less/, proc { a = 0; game_loop { a += 1; q = Array.new(3, 0, capacity: 2); q << 1 } }],
