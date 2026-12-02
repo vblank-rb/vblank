@@ -3,6 +3,21 @@
 require "test_helper"
 require "ruby_answers"
 
+# A part whose method names a constant nobody defined, for the programs about a missing constant.
+class ErrorsMissingReader
+  def initialize = @n = 1
+  attr_accessor :n
+  def far = MissingThing
+end
+
+# A part whose class answers every name it lacks, as Ruby lets a class do (const_missing).
+class ErrorsAnsweringReader
+  def self.const_missing(_name) = 7
+  def initialize = @n = 1
+  attr_accessor :n
+  def far = ANSWERED
+end
+
 # Errors in per-frame code on the plain Ruby compiler: a `raise`, and an error Ruby itself raises
 # as a line runs, stop the game on the pass the line runs, with Ruby's words and the line, on
 # every lowering (IR::Nodes::Stop). The passes before it play as Ruby plays them.
@@ -102,6 +117,180 @@ class TestErrors < Minitest::Test
         x += 3
         lo += 1
         m = x.clamp(lo, hi)
+      end
+    end
+  end
+
+  # --- a constant that is not defined: Ruby's NameError where the line runs ---
+
+  # Ruby names the module around the line: this class, for a game block written in it.
+  MISSING = /test_errors\.rb:\d+: uninitialized constant TestErrors::MissingThing \(NameError\)/
+
+  def test_a_missing_constant_under_a_test_stops_when_the_test_holds
+    stops("MissingThing if n > 1", MISSING, passes: 3, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        m = MissingThing if n > 1
+      end
+    end
+  end
+
+  def test_a_missing_constant_never_reached_plays_on
+    agrees("MissingThing under a test never met", reads: %i[n], passes: 3, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        m = MissingThing if n.negative?
+      end
+    end
+  end
+
+  def test_a_missing_constant_in_a_path_stops
+    stops("Comparable::MissingThing", /test_errors\.rb:\d+: uninitialized constant Comparable::MissingThing \(NameError\)/,
+          passes: 2, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        m = Comparable::MissingThing if n > 1
+      end
+    end
+  end
+
+  # A path through a module or class never reaches the top's constants, though a bare name does.
+  def test_a_path_to_a_name_only_the_top_holds_stops
+    stops("Comparable::Integer", /test_errors\.rb:\d+: uninitialized constant Comparable::Integer \(NameError\)/, passes: 2, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        m = Comparable::Integer if n > 1
+      end
+    end
+  end
+
+  def test_a_missing_constant_from_the_top_is_named_alone
+    stops("::MissingThing", /test_errors\.rb:\d+: uninitialized constant MissingThing \(NameError\)/, passes: 2, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        m = ::MissingThing if n > 1
+      end
+    end
+  end
+
+  def test_a_missing_constant_in_a_when_stops_when_reached
+    stops("when MissingThing", MISSING, passes: 3, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        case n
+        when 1, 2 then m = 1
+        when MissingThing then m = 2
+        end
+      end
+    end
+  end
+
+  # Ruby asks the class's const_missing, which the compiler does not follow: refused, never stopped.
+  def test_a_name_a_class_answers_itself_is_refused
+    refused("const_missing", /`ANSWERED` is not part of your game/, on: :compiled) do
+      n = 0
+      m = 0
+      reader = ErrorsAnsweringReader.new
+      game_loop do
+        n += 1
+        m = reader.far
+      end
+    end
+  end
+
+  def test_a_missing_constant_in_a_func_stops
+    stops("MissingThing in a func", MISSING, passes: 2, on: COMPILER) do
+      n = 0
+      m = 0
+      func :f do
+        m = MissingThing if n > 1
+      end
+      game_loop do
+        n += 1
+        call :f
+      end
+    end
+  end
+
+  def test_a_missing_constant_in_a_scene_stops
+    stops("MissingThing in a scene", MISSING, passes: 2, on: COMPILER) do
+      n = 0
+      m = 0
+      mode = :play
+      scene :play do
+        n += 1
+        m = MissingThing if n > 1
+        mode = :other if n > 5
+      end
+      game_loop do
+        case mode
+        when :play then call :play
+        end
+      end
+    end
+  end
+
+  def test_a_missing_constant_in_an_every_stops
+    stops("MissingThing in every", MISSING, passes: 3, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        every(2) { m = MissingThing }
+      end
+    end
+  end
+
+  def test_a_missing_constant_in_a_method_of_the_game_stops
+    stops("MissingThing in a def", /test_errors\.rb:\d+: uninitialized constant ErrorsMissingReader::MissingThing \(NameError\)/,
+          passes: 2, on: COMPILER) do
+      n = 0
+      m = 0
+      reader = ErrorsMissingReader.new
+      game_loop do
+        n += 1
+        m = reader.far if n > 1
+      end
+    end
+  end
+
+  def test_a_missing_constant_in_a_played_once_stops
+    stops("once { MissingThing } under a played test", MISSING, passes: 3, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        m = once { MissingThing } if n > 1
+      end
+    end
+    stops("once { Comparable::MissingThing } under a played test", /test_errors\.rb:\d+: uninitialized constant Comparable::MissingThing \(NameError\)/,
+          passes: 3, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        m = once { Comparable::MissingThing } if n > 1
+      end
+    end
+    stops("once { ErrorsMissingReader::Integer } under a played test",
+          /test_errors\.rb:\d+: uninitialized constant ErrorsMissingReader::Integer \(NameError\)/, passes: 3, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        m = once { ErrorsMissingReader::Integer } if n > 1
       end
     end
   end

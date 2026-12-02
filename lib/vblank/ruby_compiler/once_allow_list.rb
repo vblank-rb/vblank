@@ -315,7 +315,19 @@ module VBlank
 
       def constant_path(node, frame)
         scope = node.parent ? value(node.parent, frame) : known(Object)
-        known(scope.object.const_get(node.name))
+        owner = scope.object
+        # Fails closed: a path this reading cannot see the end of leaves the once to be played, where a name
+        # Ruby cannot find stops the game in Ruby's words.
+        disallow!("names `#{node.slice}`, which is not set yet") unless owner.is_a?(Module) && path_defined?(owner, node.name)
+        known(owner.const_get(node.name))
+      end
+
+      # Whether `owner::name` finds a constant as Ruby does: from the top, any of the top's; through another module,
+      # one of that module and what it inherits or includes below Object, never the top's (`Comparable::Integer`).
+      def path_defined?(owner, name)
+        return owner.const_defined?(name) if owner.equal?(Object)
+
+        owner.ancestors.take_while { |each| !each.equal?(Object) }.any? { |each| each.const_defined?(name, false) }
       end
 
       # --- calls ---
