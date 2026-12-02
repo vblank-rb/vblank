@@ -4,20 +4,15 @@ require "test_helper"
 require "ruby_answers"
 VBlank.require_game_file "../../../scene_setup_parts"
 
-# A part of a game's that counts what is made, and keeps what it is given.
+# A part of a game's that is counted in +made+, and keeps what it is given.
 class AnswerSceneSetupPart
-  @made = 0
-  class << self
-    attr_accessor :made
-  end
-
-  def initialize(list = [], other = nil)
+  def initialize(made, list = [], other = nil)
+    made << made.size
     @list = list
     @other = other
     @steps = 0
     other&.note
-    self.class.made += 1
-    @number = self.class.made
+    @number = made.size
   end
 
   attr_reader :list, :number, :steps
@@ -43,11 +38,11 @@ class TestSceneSetup < Minitest::Test
 
   private def parts_made_in_order(front_end, part)
     agrees("a part's initialize changes an earlier part", reads: %i[m n], passes: 8, on: [front_end]) do
-      part.made = 0
+      made = []
       mode = 0
       k = m = n = 0
-      first = in_scene(:one) { part.new }
-      second = in_scene(:two) { part.new([1, 2], first) }
+      first = in_scene(:one) { part.new(made) }
+      second = in_scene(:two) { part.new(made, [1, 2], first) }
       scene(:one) do
         m += first.step
         mode = 1 if k == 3
@@ -94,11 +89,11 @@ class TestSceneSetup < Minitest::Test
   # A number a pass changes is setup's in the part, and the pass's where the part is read.
   def test_a_part_keeps_the_number_setup_had
     agrees("in_scene { Part.new(list) } with a number game code changes", reads: %i[m k], passes: 6, on: COMPILER) do
-      AnswerSceneSetupPart.made = 0
+      made = []
       mode = 0
       k = 2
       m = 0
-      part = in_scene(:two) { k += 5; AnswerSceneSetupPart.new([k]) }
+      part = in_scene(:two) { k += 5; AnswerSceneSetupPart.new(made, [k]) }
       scene(:one) { mode = 1 if k == 9 }
       scene(:two) { m += (part.list[0] * 10) + k }
       game_loop do
@@ -142,10 +137,10 @@ class TestSceneSetup < Minitest::Test
   # Made above game code's use of it, by a part's own method.
   def test_a_part_makes_its_scenes_parts
     agrees("builder.in_scene in a method of the game's", reads: %i[m], passes: 5, on: COMPILER) do
-      AnswerSceneSetupPart.made = 0
+      made = []
       mode = 0
       k = m = 0
-      make = ->(game, name) { game.in_scene(name) { AnswerSceneSetupPart.new } }
+      make = ->(game, name) { game.in_scene(name) { AnswerSceneSetupPart.new(made) } }
       one = make.call(self, :one)
       two = make.call(self, :two)
       scene(:one) do
