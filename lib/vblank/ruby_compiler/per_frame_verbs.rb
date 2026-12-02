@@ -23,6 +23,7 @@ module VBlank
 
         made = super() do |*given|
           mark_pass_start
+          emit_no_scene_object_run
           walked.call(*given)
         end
         # Ruby never comes back from the loop, so setup's lines below it are watched from here (BelowLoop). Only setup
@@ -30,7 +31,104 @@ module VBlank
         @ruby_compiler_below_loop ||= BelowLoop.new(caller_locations(0), Source.tree_of(@ruby_compiler_setup))
         made
       end
-      def scene(name, *, **, &) = super(name, *, **, &per_frame_block(routine: name, &))
+      def scene(name, *, **, &)
+        return scene_of_class(name, *, **, &) if name.is_a?(Class) && name <= DSL::Scene
+
+        super(name, *, **, &per_frame_block(routine: name, &))
+      end
+
+      # A scene written as a class (DSL::Scene, whose comment tells the game's side): made at once by its own
+      # `in_scene`, so what its `initialize` declares is the scene's, and its `update` walked as the scene's body, with
+      # `self` the scene. Gives the scene.
+      #
+      # The game never names the scene: the routine has a name of the builder's own (#scene_object_routine_name), and
+      # the scene is run by `scene.update` (#emit_scene_object_run).
+      #
+      # The scene is a part no local of setup holds, so the paths to its fields start at it, as at a part that is the
+      # `self` of a game block (Places#note_block_self), and its fields that `update` changes belong to the scene
+      # (Places#field_part_owners): `start_over scene` puts them back as `initialize` left them.
+      def scene_of_class(kind, *given, **given_keywords, &block)
+        if block
+          raise ArgumentError, "`scene #{kind}` is given a block. A scene class does its work each pass in its `update`. " \
+                               "To fix this, move the block into `update`.#{Messages::AuthorSource.at_author_line}"
+        end
+
+        update = scene_update_method(kind)
+        name = scene_object_routine_name(kind)
+        @ruby_compiler_scene_up ||= hidden_variable(:scene_up)
+        made = in_scene_of_class(kind, name) { kind.made_for(self, *given, **given_keywords) }
+        @ruby_compiler_places.note_block_self(made)
+        scene_objects[made] = name
+        scene(name, &walked_update(made, update, name))
+        made
+      end
+
+      # The scene objects the game declared (#scene_of_class), each by its scene's name. A scene's number, which the
+      # variable that picks a scene object holds while it runs (#emit_scene_object_run), is its place here counting from 1.
+      def scene_objects = @ruby_compiler_scene_objects ||= {}.compare_by_identity
+
+      # The name of +object+'s scene, where it is a scene object, or nil.
+      def scene_object_name(object) = @ruby_compiler_scene_objects&.[](object)
+
+      # A name for the next scene of the class +kind+: the class's own last name in snake case (`Title` is
+      # `:title`), with a number after it for a second scene of one class. It is never the game's to write, and a
+      # build's report names the scene by it.
+      def scene_object_routine_name(kind)
+        base = kind.name.to_s.split("::").last.to_s.gsub(/([a-z\d])([A-Z])/, '\1_\2').gsub(/([A-Z]+)([A-Z][a-z])/, '\1_\2').downcase
+        base = "scene" if base.empty?
+        taken = scene_objects.values.count { |name| name == base.to_sym || name.to_s.match?(/\A#{base}_\d+\z/) }
+        taken.zero? ? base.to_sym : :"#{base}_#{taken + 1}"
+      end
+
+      # Records the run of the scene object +scene+ for this pass, which `scene.update` asks for at +place+: the scene
+      # dispatch, as a `case` that picks scenes records it, on a variable of the builder's own that holds the scene's
+      # number. The variable is set back to 0 as each pass starts (#game_loop), so a scene whose `update` no line of
+      # a pass runs shows nothing on that pass, and only the scene that ran shows.
+      #
+      # A second scene run in one pass stops the game, naming the line: the parts on screen are one scene's, and
+      # the build cannot choose which scene's the player was meant to see. A run inside a scene or a `func` is
+      # refused before this (Walk#scene_update).
+      def emit_scene_object_run(scene, place)
+        number = scene_objects.keys.index { |each| each.equal?(scene) } + 1
+        up = @ruby_compiler_scene_up
+        DSL::Condition.new(self, IR::Build.binop(:!=, IR::Build.var_ref(up.node.name), IR::Build.int(0))).open_branch
+        record_stop("#{place}: Two scenes ran `update` in one pass. The screen shows the parts of one scene. To fix this, " \
+                    "run the `update` of one scene in each pass.")
+        close_branch
+        record(IR::Build.set(up.node.name, IR::Build.int(number)))
+        emit_scene_case(up, [[[number], scene_objects.fetch(scene)]])
+      end
+
+      # Sets the variable that names the scene object running back to none, as a pass starts (#emit_scene_object_run).
+      def emit_no_scene_object_run
+        record(IR::Build.set(@ruby_compiler_scene_up.node.name, IR::Build.int(0))) if @ruby_compiler_scene_up
+      end
+
+      # The `update` +kind+ defines: the scene's body.
+      def scene_update_method(kind)
+        update = kind.instance_method(:update) if kind.method_defined?(:update)
+        return update if update && update.owner != DSL::Scene && update.owner <= DSL::Scene
+
+        raise ArgumentError, "`scene #{kind}` names a class with no `update`. A scene class does its work each pass in its " \
+                             "`update`. To fix this, write `def update` in #{kind}.#{Messages::AuthorSource.at_author_line}"
+      end
+
+      # The block a scene's routine is built from: +update+ walked from its tree, with +scene+ its `self`, as the
+      # walk of a method of a part is (Methods#walk_method), in the scene +name+.
+      def walked_update(scene, update, name)
+        found = Source.method_tree(update)
+        builder = self
+        places = @ruby_compiler_places
+        settings = @ruby_compiler_settings
+        WalkedBlock.new do
+          builder.keeping_walk_error do
+            builder.with_unused_tests_dropped { Walk.new(builder, found, nil, places, settings, self_object: scene, routine: name).compile_method }
+          end
+          nil
+        end
+      end
+      private :scene_of_class, :scene_update_method, :walked_update, :scene_object_routine_name, :emit_no_scene_object_run
+
       def func(name, *, **, &) = super(name, *, **, &per_frame_block(routine: name, &))
       def once_a_frame(*, &) = super(*, &per_frame_block(&))
       def every(*, &) = super(*, &per_frame_block(&))
@@ -66,11 +164,16 @@ module VBlank
 
       # A save record's `keep part:`, noted where it is written: a game whose objects live in a
       # room refuses it (#refuse_unplaceable_parts!), as it refuses `start_over` (#note_part_reset).
+      # A scene object kept whole (`keep part: title`) is its scene's state (#scene_of_class).
       def kept_part_name(part)
         @ruby_compiler_part_resets << Messages::AuthorSource.author_file_and_line
-        super
+        scene_object_name(part) || super
       end
       private :kept_part_name
+
+      # A scene object named (`start_over title`) is its scene: what the scene declared, and its own instance variables
+      # that `update` changes (Places#field_part_owners), go back as `initialize` left them.
+      def start_over(*names) = super(*names.map { |name| scene_object_name(name) || name })
 
       # A `call` per-frame code makes: the routine it is written in (+from+, a `func` or `scene`
       # name, or nil outside one), the routines it may run (+to+, names, or ANY_ROUTINE for a name

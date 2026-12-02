@@ -155,7 +155,9 @@ module VBlank
       #--
       # Internally the routine is prefixed with `_scene_` to avoid clashing with func names.
       #++
-      def scene(name, fast: nil, loads_first: false, measure_holding: nil, &block)
+      def scene(name, *handed, fast: nil, loads_first: false, measure_holding: nil, **handed_keywords, &block)
+        refuse_scene_class!(name)
+        refuse_handed_to_scene_block!(name, handed, handed_keywords)
         refuse_verb_in_scene_setup!(:scene, :frames)
         refuse_scene_in_layer!
         unless [true, false].include?(loads_first)
@@ -167,6 +169,25 @@ module VBlank
         @scene_measure_holding[:"_scene_#{name}"] = measured_frames(name, measure_holding) unless measure_holding.nil?
         (@scene_routines ||= {})[:"_scene_#{name}"] = name # each scene's own size of screen is told by its routine (Drawing)
         declare_func(:"_scene_#{name}", fast: fast, &block)
+      end
+
+      # A scene written as a class (DSL::Scene) is built by the plain Ruby compiler alone, whose builder takes the
+      # `scene` line before this one (RubyCompiler::PerFrameVerbs#scene): `update` is game code walked from its tree.
+      private def refuse_scene_class!(name)
+        return unless name.is_a?(Class) && name <= DSL::Scene
+
+        raise ArgumentError, "`scene #{name}` names a scene class. Only the plain Ruby compiler builds a scene class. " \
+                             "To fix this, build the game with `plain_ruby: :compiled` on `VBlank.game`, or write " \
+                             "the scene as a `scene :name do ... end` block.#{Messages::AuthorSource.at_author_line}"
+      end
+
+      # A scene block takes its name and settings alone; the arguments after a class are its `initialize`'s.
+      private def refuse_handed_to_scene_block!(name, handed, handed_keywords)
+        return if handed.empty? && handed_keywords.empty?
+
+        given = [*handed.map(&:inspect), *handed_keywords.map { |key, value| "#{key}: #{value.inspect}" }].join(", ")
+        raise ArgumentError, "`scene #{name.inspect}` was given #{given}. A scene block takes its name, and `fast:`, " \
+                             "`loads_first:` and `measure_holding:`. To fix this, remove the rest.#{Messages::AuthorSource.at_author_line}"
       end
 
       # What +given+ to `measure_holding:` presses, as a list of frames, each the buttons down on

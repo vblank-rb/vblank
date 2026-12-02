@@ -132,6 +132,15 @@ module VBlank
         nil
       end
 
+      # Walks the method this walk was made for, given nothing, its answer unused: a scene class's `update`, the scene's
+      # body (PerFrameVerbs#scene_of_class).
+      def compile_method
+        call_method([], @found.node, wanted: false)
+        nil
+      rescue Stopped
+        nil
+      end
+
       # +node+, an argument setup hands a verb that goes on reading it (ReadingVerbs), or a test around one, walked as
       # game code where it is written: the game's number where it reads a place the game changes, and what Ruby gives
       # where it does not. Every local it reads is of the tree's scopes, setup's; the scope the walk holds for a branch to
@@ -774,6 +783,7 @@ module VBlank
       # The call at +node+, whose last argument is `&block`.
       def call_handing_block_on(node)
         receiver = node.receiver ? taken(receiver_value(node, node.name)) : @self
+        receiver = scene_or_game(node, receiver, node.name) if receiver.is_a?(DSL::Scene)
         return handed_block_call(node, receiver) unless own_method(settled(receiver, node), node.name)
 
         receiver = settled(receiver, node)
@@ -814,6 +824,9 @@ module VBlank
       # method on known inputs, or a core operator with a played side. Nothing else runs while
       # building.
       def apply(node, receiver, name, arguments, keywords)
+        return scene_update(node, receiver, arguments, keywords) if name == :update && @builder.scene_object_name(receiver)
+
+        receiver = scene_or_game(node, receiver, name) if receiver.is_a?(DSL::Scene)
         return or_nil_call(node, receiver, name, arguments, keywords) if or_nil?(receiver)
         return choice_call(node, receiver, name, arguments, keywords) if choice?(receiver)
         if [*arguments, *keywords.values].any? { |given| or_nil?(given) }
@@ -918,6 +931,38 @@ module VBlank
       end
 
       def known_answer?(answer) = [true, false].include?(answer) || answer.is_a?(Integer)
+
+      # `scene.update` at +node+, +scene+ being a scene object (DSL::Scene): the scene runs for this pass, as a `case`
+      # that picks it runs it (PerFrameVerbs#emit_scene_object_run). One of several scene objects is a branch on which, each
+      # side this (ChoiceCalls#choice_call).
+      #
+      # It is refused inside a scene or a `func`: a scene runs from the game loop, one in each pass. Run from another
+      # scene's `update`, both would have run in the pass, and the screen shows the parts of one.
+      def scene_update(node, scene, arguments, keywords)
+        if @routine
+          raise Refused.at(place(node), "`update` of a scene inside another scene's `update` or a `func`",
+                           why: "The game loop runs one scene in each pass, and the screen shows the parts of that scene.",
+                           fix: "To fix this, call `update` of the scene in the game loop.")
+        end
+        refuse_not_built!(node, "`update` given arguments") unless arguments.empty? && keywords.empty?
+        refuse_not_built!(node, "The answer of `update`") unless unused?(node)
+
+        @builder.emit_scene_object_run(scene, place(node))
+        @builder.note_routine_call(@routine, [@builder.scene_object_name(scene)], live_locals?, place(node))
+        @places.note_call(@builder.statement_mark.last, @routine)
+        nil
+      end
+
+      # What +name+ asked of +scene+, a scene object, is asked of: the scene, where its class defines the method (or
+      # Ruby's Object does), and the game, where it is one of the game's verbs that the scene hands on (DSL::Scene).
+      def scene_or_game(node, scene, name)
+        kind = scene.class
+        own = (kind.method_defined?(name) || kind.private_method_defined?(name)) && !kind.instance_method(name).owner.equal?(DSL::Scene)
+        return scene if own
+        return scene.game if Calls.verb?(scene.game, name)
+
+        refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(scene)}")
+      end
 
       # The verb, or a handle's method, +name+ asked of +receiver+ at +node+.
       def verb_call(node, receiver, name, arguments, keywords)

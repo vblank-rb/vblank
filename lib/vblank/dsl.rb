@@ -73,3 +73,10 @@ VBlank.require_game_file "dsl/canvas"      # A picture the game draws into with 
 VBlank.require_game_file "dsl/list_text"   # Words held in a list, drawn on a painted screen
 require_relative "dsl/data_pack"           # The original's data, read through the pack made from the player's copy
 require_relative "dsl/shell_screen"        # A shell's first screen, as a game makes it its own
+require_relative "dsl/scene"               # A scene written as a class, which a game subclasses
+
+module VBlank
+  # The class a game's scene class inherits from (`class Sea < VBlank::Scene`), named beside `VBlank.game`
+  # since a game writes it where it writes that.
+  Scene = DSL::Scene
+end

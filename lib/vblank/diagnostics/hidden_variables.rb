@@ -47,6 +47,7 @@ module VBlank
         kept: ["keeps which thing this name holds after the walk that handed it over.", nil],
         part_started: ["keeps whether this part, made on every pass, has put its first things in, so they go in once.",
                        "Unneeded if the part is made above the game loop."],
+        scene_up: ["keeps which scene ran its `update` in this pass, so that its parts show.", nil],
         truth: ["keeps a second hidden variable for nil, or for false beside a number.",
                 "Unneeded if it starts with false, or a number such as -1."]
       })

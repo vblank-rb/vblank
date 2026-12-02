@@ -8,6 +8,7 @@ verb here; the entries after it tell each one in full.
 - `func(:name) { … }` + `call :name` (or `call [:a, :b], number: n`, or `call({ 0 => :a, 4 => :b }, number: n)`); `on_chip: true` runs it on a Super FX cartridge's chip; `dump_func :name` disassembles one.
 - `scene(:name) { … }` + `mode = :title` and `call mode` (or, for numbered states, a plain `case state` whose every `when` calls one scene, or `call screens, number: state` with a Hash built in Ruby) — game states; a scene owns what it draws. `measure_holding: %i[up b]` (or a tape): what the measured build presses in it.
 - `field = in_scene(:field) { Field.new(self, pad) }` — a scene's parts made in setup: the block is run at once, gives its answer, and what it declares belongs to the scene.
+- `title = scene Title, pad` + `title.update` — a scene written as a class (`class Title < VBlank::Scene`): `initialize` makes its parts once, as setup; `update` is its body, run in a pass by calling it. The plain Ruby compiler alone.
 
 ## In full
 
@@ -35,6 +36,37 @@ verb here; the entries after it tell each one in full.
   - **A part that two scenes use** has no one scene to belong to. One that shows nothing (a score, a joypad, a timer of your own) is made in setup outside `in_scene`, and both scenes use it. For one that shows something, make one for each scene and give both the part that keeps the numbers: `ui_a = in_scene(:a) { Bar.new(self, score) }`, `ui_b = in_scene(:b) { Bar.new(self, score) }`. Something every scene shows is declared outside every scene.
   - **Order**: sprites are in front of each other by line, so a block's are behind those of a block below it and of the scene's own body. Layers are as the game names them, and the `layers` line goes above. **An Array of sprites filled in a block is full on the scene's first pass**; filled by a part kept with `||=` it is filled on that pass, so on the Advance, which draws the numbers of the pass before, its things show a frame later. `start_over` leaves an Array empty, either way.
   - **The screen**: a block's own `screen` line goes first in it and is the scene's. Without one it declares for the game's screen, so the game's `screen` line goes above.
-- **A scene can be a class in its own file.** Like the multi-file parts pattern, a screen can be a plain object: construct it *inside* its `scene` block (so its sprites/HUD are tagged to that scene) and call its per-frame `update` — `scene(:playing) { s = PlayingScreen.new(self); s.update }`.
+- `title = scene Title, pad` + `title.update` — **a scene written as a class**, on the plain Ruby compiler (`plain_ruby: :compiled`). The class inherits from `VBlank::Scene`. **`initialize` is setup**: the `scene` line makes the scene at once, hands it the arguments after the class, and gives the scene back. It runs one time, while the game is built, as plain Ruby, and **what it declares belongs to the scene**, as what `in_scene` declares does: its sprites, backgrounds, tiled text, status bar and its parts' sprites. **`update` is the scene's body**, game code built as a scene block is. **The game uses the scene as an object and never names it**: `title.update` in the game loop runs the scene for that pass, and its parts show on the passes it runs and on no other. A local that holds one of several scenes runs the one it holds (`current.update`, then `current = field if title.done?`). The scene's other methods (`title.done?`) are a part's methods.
+
+  ```ruby
+  class Title < VBlank::Scene
+    def initialize(pad)
+      @pad = pad
+      @logo = sprite(:logo, at: [80, 40])   # the scene answers the game's verbs itself
+      @menu = Menu.new(self)                # a part handed the scene uses the verbs on it
+    end
+
+    def update
+      @menu.step(@pad)
+      @logo.hide if pressed(:a)
+    end
+
+    def done? = @menu.chosen?
+  end
+
+  title = scene Title, pad
+  field = scene Field, pad
+  current = title
+  game_loop do
+    current.update
+    current = field if title.done?
+  end
+  ```
+
+  - **`self` is the scene** in both methods, and the scene answers each verb of the game (`sprite`, `draw_text`, `pressed`, `every`, `rand` ...) by handing it to the game, so a part made with `Thing.new(self)` works the same in a scene class and in a scene block. A method the class defines itself comes first.
+  - **One scene runs in a pass.** A second `update` in the same pass stops the game, naming the line. `update` inside another scene's `update` or a `func` is refused: the game loop runs the scenes. A pass that runs no `update` shows no scene's parts.
+  - **`start_over title` puts the scene back**: what `initialize` declared, and the scene's own instance variables that `update` changes, back as `initialize` left them. `save_data(:game) { keep part: title }` keeps the same. A number of a part the scene holds is not the scene's, since another scene or the game may hold that part too: a game that puts it back is refused, as it is for any part.
+  - **Refused, each in words that name the line**: `Title.new` written in the game (it makes the scene with no game), a class with no `update`, a block given to the `scene` line, `update` given arguments, a scene whose `update` the game loop never runs, and in `initialize` what `in_scene`'s block refuses (drawing, sound, a button, code that runs each frame). Today's front end refuses a scene class and says to build with the compiler.
+  - Scene blocks (`scene :name do ... end`) are unchanged, and a game can have both.
 - **Per-scene display mode.** A scene may declare its own `screen` at the top of its block (a direct-color bitmap title, a double-buffered play scene, a tiled game) and the framework switches modes on the transition — a scene's `sprite`/`draw_text`/`draw_number` pick software vs hardware from *its own* mode, and crossing bitmap↔tiled flips which display system presents so the old screen doesn't bleed through. This works on both backends: the reference interpreter models it (including a bitmap title handing off to a tiled game), and the GBA backend reconfigures the whole display live on the crossing (the mode register plus the VRAM/OAM layout — tiled assets are re-uploaded on entry since a bitmap scene reuses the same video memory). Coming back from a bitmap screen, a tiled scene shows its own backgrounds and sprites on a clean backdrop, and everything every tiled screen shows is put back too — the backgrounds declared outside any scene, as declared (cells changed with `set_tile` shut again and the first map showing, the same as a scene's own), still scrolled and turned as the game left them, and pictures the game paints from a list, each as its list holds it then. **A bitmap sprite every scene shows — declared above the loop, or inside a `func` — is on screen in the bitmap scenes only.** It is painted into a picture, and a tiled scene has none: the memory a bitmap screen keeps its pixels in is where a tiled one keeps its tile pictures, so painting the sprite there would write a sprite's worth of pixels over the tiles. So it is left off while a tiled or rotozoom scene is up, a `show` said then waits, and it is drawn again the frame after a bitmap scene's first pass, the same wait a scene's own sprite makes. A character meant to be on every screen of such a game is declared in each scene, where it gets the kind of sprite that screen draws. What it costs is one store a pass in each scene, saying which kind of screen it draws on, and a compare a frame for each such sprite; a game whose scenes are all bitmap emits none of it. A single-display-system ROM (all bitmap, or all tiled) is unaffected. `examples/` — see the per-scene-mode and scene-display-mode tests.
 - `dump_func :name` — disassemble a func from the built ROM (debug): ARM on the Advance, and SM83 on the Color, with variables and the runtime's routines by name and any numbers the routine keeps after its return shown as numbers. A Super Nintendo build refuses it.

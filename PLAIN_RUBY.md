@@ -178,6 +178,23 @@ scene(:play) { ship.step }
 game_loop { call mode }
 ```
 
+On the plain Ruby compiler a scene can be a class. Its `initialize` is run once, while the game is built, and what it declares belongs to that scene. Its `update` is game code. The game keeps the scene as an object and calls `update` on it: the scene that ran in a pass is the one on screen. Inside both methods the scene answers the game's verbs (`sprite`, `pressed`), so a part made with `Thing.new(self)` works as it does in a scene block.
+
+```ruby
+class Sea < VBlank::Scene
+  def initialize
+    @ship = ShownShip.new(self)
+  end
+
+  def update = @ship.step
+end
+
+screen :tiled
+image(:ship, "#" => :white) { "########\n" * 8 }
+sea = scene Sea
+game_loop { sea.update }
+```
+
 Limits: see [Refused › Parts and instance variables](#parts-and-instance-variables), [Builds, but surprises you](#builds-but-surprises-you) and [What costs more](#what-costs-more).
 
 ## Structs

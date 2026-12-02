@@ -417,6 +417,7 @@ module VBlank
       # The call at +node+, given a block, made on +receiver+, Taken.
       def iterate(node, receiver)
         block = node.block
+        receiver = scene_or_game(node, receiver, node.name) if receiver.is_a?(DSL::Scene)
         return once(node) if node.receiver && once_on_builder?(node, receiver)
         return verb_with_block(node, receiver, block) if block_verb?(receiver, node.name)
 
