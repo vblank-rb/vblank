@@ -97,9 +97,9 @@ module VBlank
         end
       end
 
-      # The node kinds of a value written out.
+      # The node kinds of a value written out, and a constant, which the game cannot change.
       LITERALS = [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::SymbolNode, Prism::NilNode, Prism::TrueNode,
-                  Prism::FalseNode, Prism::ArrayNode].freeze
+                  Prism::FalseNode, Prism::ArrayNode, Prism::ConstantReadNode, Prism::ConstantPathNode].freeze
 
       def literal?(node) = LITERALS.any? { |kind| node.is_a?(kind) } && node.compact_child_nodes.all? { |child| literal?(child) }
 
