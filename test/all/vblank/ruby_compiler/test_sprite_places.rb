@@ -40,8 +40,29 @@ class TestSpritePlaces < Minitest::Test
     assert_equal([50, 8], places_after(1) { |dot| game_loop { was = dot.x; dot.x = 50; dot.y = was } })
   end
 
+  # Setup is plain Ruby: the writer places the sprite where the game starts, as `move_to` does.
+  def test_a_sprite_is_placed_in_setup
+    assert_equal([40, 12], places_after(2) { |dot| dot.x = 40; dot.y = 12; game_loop { wait_vblank } })
+  end
+
+  def test_a_sprite_placed_in_setup_starts_there_on_both_front_ends
+    places = %i[rewritten compiled].map do |front_end|
+      seen = nil
+      player = played_game(2, front_end) do
+        screen :tiled
+        image(:dot, "#" => :red) { (["########"] * 8).join("\n") }
+        seen = sprite(:dot, at: [8, 16])
+        seen.x = 30
+        seen.y += 4
+        game_loop { wait_vblank }
+      end
+      [player[seen.x.name], player[seen.y.name]]
+    end
+    assert_equal [[30, 20], [30, 20]], places
+  end
+
   def test_a_fraction_is_refused
-    refused("x = 0.5", /`x=` on/, on: :compiled) do
+    refused("x = 0.5", /The right one holds a fraction/, on: :compiled) do
       screen :tiled
       image(:dot, "#" => :red) { (["########"] * 8).join("\n") }
       dot = sprite(:dot, at: [8, 16])

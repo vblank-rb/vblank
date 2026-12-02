@@ -138,6 +138,21 @@ module VBlank
         Value.new(@builder, Build.var_ref(@y_var), name: @y_var)
       end
 
+      # Sets the sprite's x, or its y, to a number or a number the game changes, and gives that.
+      #
+      # ```ruby
+      # hero.x = 40
+      # ```
+      def x=(value)
+        x.store!(value)
+        value
+      end
+
+      def y=(value) # :nodoc:
+        y.store!(value)
+        value
+      end
+
       # The left edge of the sprite's collision box, in pixels from the left of the screen.
       #
       # The collision box is the rectangle round the sprite's visible pixels, or the `hitbox:`
