@@ -316,7 +316,10 @@ instance variables.
   each list is its own, where Ruby shares. Such a list holds
   its items and room for no more, holds fractions where a start is a Float, and a profile reads it
   by the name its variables would have had, `counts_by_number_part_counts`. A named Hash at a key
-  the game works out is still refused: a Hash has no list to be.
+  the game works out is still refused: a Hash has no list to be. On the plain Ruby compiler, a Hash
+  setup wrote and game code only reads is a lookup table at a key the game works out
+  (`RubyCompiler::KnownHashes`): `[]`, `fetch` and `key?` with whole-number, Symbol or true/false
+  keys, and items that are numbers, true/false, Symbols or nil.
 - **A Struct's fields are named the same way**, in the block of `Struct.new` (`Box = Struct.new(:count,
   :step) { game_variables :count }`) or in the body of a class made from one. Then `box.count += 1` in
   game code changes a game variable, `box_count` in a profile. A field game code changes through
