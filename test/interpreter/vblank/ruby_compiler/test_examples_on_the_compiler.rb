@@ -34,18 +34,17 @@ class TestExamplesOnTheCompiler < Minitest::Test
     dive: "title.rb: A block given to `image` cannot run on the console yet.",
     everywhere: "everywhere.rb: A block given to `bounce!` cannot run on the console yet.",
     floating_digits: "floating_digits.rb: `[]=` on Hash cannot run on the console yet.",
-    grid_cursor: "grid_cursor.rb: `proc` cannot run on the console yet.",
+    grid_cursor: "grid_cursor.rb: `[]=` on Hash cannot run on the console yet.",
     hero: "save_data :file was asked to keep 120. A record keeps the game's own state: a number the game changes, an Array the game changes, or an Array of Structs. To fix this, give it one of those.",
     jukebox: "jukebox.rb: `menu` cannot run on the console yet.",
     lake: "lake.rb: A block given to `scroll_each_row` cannot run on the console yet.",
     meadow: "meadow.rb: `pixelate_out` cannot run on the console yet.",
-    piano: "piano.rb: `step` on Range cannot run on the console yet.",
     pong: "pong.rb: `fade_music_in` cannot run on the console yet.",
     pong_gbc: "pong_gbc.rb: `fade_music_in` cannot run on the console yet.",
     shmup: "shmup.rb: A block given to `layer` cannot run on the console yet.",
     sparks: "sparks.rb: A Sparks::Spark made as the game plays, handed to `<<`, cannot run on the console yet.",
     two_rooms: "two_rooms.rb: A block given to `map` cannot run on the console yet.",
-    wanderers: "wanderers.rb: `each` on Array cannot run on the console yet."
+    wanderers: "wanderers.rb: `store!` on a place that takes the number of `hue1` cannot run on the console."
   }.transform_keys(&:to_s).freeze
 
   EXAMPLES = Dir[VBlank.root.join("examples/*.rb").to_s].sort

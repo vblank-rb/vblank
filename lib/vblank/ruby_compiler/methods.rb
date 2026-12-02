@@ -427,7 +427,7 @@ module VBlank
       # `return` at +node+: the method's answer. Under a played test the game leaves the method
       # there on the passes the test holds (Exits).
       def return_from(node)
-        return leave_own_block!(node, :return) if !@returns && @running&.walk&.returns?
+        return leave_own_block!(node, :return) if !@returns && (@running&.walk&.returns? || (@running && @running.kind != :block))
         refuse_not_built!(node, "`return` out of a game block") unless @returns
 
         give_answer(node, :return)
