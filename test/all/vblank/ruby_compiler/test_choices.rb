@@ -779,9 +779,9 @@ class TestChoices < Minitest::Test
 
   # One that gives a part setup made is the one part, in the builds it takes to know the two fields played.
   def test_a_make_once_of_a_part_setup_made_takes_few_builds
-    built = 0
+    built = RubyAnswers::Builds.new
     game = proc do
-      built += 1
+      built << :built
       owner = ChoiceOwner.new(ChoiceLow.new(nil, 1), 2)
       k = m = 0
       game_loop do
@@ -792,9 +792,9 @@ class TestChoices < Minitest::Test
       end
     end
     agrees("@one ||= owner.now", reads: %i[m], passes: 6, on: COMPILER, &game)
-    built = 0
+    built = RubyAnswers::Builds.new
     built_program(:compiled, &game)
-    assert_equal 2, built
+    assert_equal 2, built.count
   end
 
   def test_one_read_above_its_make_once_of_a_part_no_room_holds
@@ -812,9 +812,9 @@ class TestChoices < Minitest::Test
   end
 
   def test_places_given_one_of_two_parts_each_take_few_builds
-    built = 0
+    built = RubyAnswers::Builds.new
     parts = proc do
-      built += 1
+      built << :built
       low = ChoiceCount.new(1)
       other = ChoiceTally.new(6)
       @a = low
@@ -838,9 +838,9 @@ class TestChoices < Minitest::Test
       end
     end
     agrees("five places of one of two parts", reads: %i[m], passes: 8, on: COMPILER, &parts)
-    built = 0
+    built = RubyAnswers::Builds.new
     built_program(:compiled, &parts)
-    assert_equal 2, built
+    assert_equal 2, built.count
   end
 
   # Ruby's own == asks which object it is and never the game's equal?, and so must all the compiler asks for itself.

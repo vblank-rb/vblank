@@ -312,12 +312,12 @@ class TestNilAnswers < Minitest::Test
 
   # How many times the game is built: its setup notes each.
   private def built_times(&game)
-    builds = []
+    builds = RubyAnswers::Builds.new
     built_program(:compiled) do
       builds << :built
       instance_exec(&game)
     end
-    builds.size
+    builds.count
   end
 
   # What takes no nil stops the game as Ruby's error would, and takes the number on every other pass.

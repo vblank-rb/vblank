@@ -125,7 +125,7 @@ module VBlank
       def note_outside
         return @outside.put_back!(@setup) if @outside
 
-        @outside = OutsideState.new(File.dirname(File.expand_path(@setup.source_location.first)))
+        @outside = OutsideState.new(@setup, File.dirname(File.expand_path(@setup.source_location.first)))
       end
 
       # The builder the game was last built on, or nil.

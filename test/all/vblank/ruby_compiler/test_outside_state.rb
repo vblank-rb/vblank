@@ -194,6 +194,24 @@ class TestOutsideState < Minitest::Test
     end
   end
 
+  # A local around the game's block is outside it too: in a game's file, a local of the file.
+  def test_a_local_around_the_game_s_block_is_changed_once
+    alone do
+      count = 0
+      game = proc do
+        count += 1
+        k = count
+        m = n = 0
+        func(:f) { n = once { k } }
+        game_loop do
+          call :f
+          m += 1
+        end
+      end
+      agrees_from_the_start("count += 1 around the block", also: -> { count = 0 }, &game)
+    end
+  end
+
   # A block made from a Symbol has no locals to put back, and reading one changes nothing.
   def test_a_block_made_from_a_symbol_is_left_alone
     alone do
@@ -234,13 +252,13 @@ class TestOutsideState < Minitest::Test
     start = ruby_answers(0, %i[n], &game)
     reset
     also.call
-    builds = []
+    builds = RubyAnswers::Builds.new
     counted = proc do
-      builds << 1
+      builds << :built
       instance_exec(&game)
     end
     differences = differences_by_pass(built_program(:compiled, &counted), ruby, start)
     assert_empty differences, "#{name}: the game built does not answer as Ruby does"
-    assert_operator builds.size, :>, 1, "#{name}: the game was built once, so nothing was put back"
+    assert_operator builds.count, :>, 1, "#{name}: the game was built once, so nothing was put back"
   end
 end

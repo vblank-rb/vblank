@@ -575,13 +575,13 @@ class TestKeptArrays < Minitest::Test
 
   # How many times the game is built, its setup run with an Array to note each in.
   private def builds_of(&game)
-    builds = 0
+    builds = RubyAnswers::Builds.new
     noted = proc do
-      builds += 1
+      builds << :built
       instance_exec(&game)
     end
     built_program(:compiled, &noted)
-    builds
+    builds.count
   end
 
   private def warnings_of(rooms: {}, &game)
