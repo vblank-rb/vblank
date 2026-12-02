@@ -74,7 +74,8 @@ module VBlank
           found[:read_fields] << node.name unless [Prism::InstanceVariableWriteNode, Prism::InstanceVariableTargetNode].any? { |kind| node.is_a?(kind) }
         when Prism::ConstantReadNode, Prism::ConstantPathNode
           found[:looked_up] << node.slice
-          found[:by_name] ||= BY_VALUE.include?(node.name)
+          # A constant read off a value (`part::NAME`) is found by that value, which no tree shows.
+          found[:by_name] ||= BY_VALUE.include?(node.name) || SetupWatch.read_off_value?(node)
         when Prism::GlobalVariableReadNode, Prism::GlobalVariableWriteNode, Prism::GlobalVariableOperatorWriteNode,
              Prism::GlobalVariableOrWriteNode, Prism::GlobalVariableAndWriteNode, Prism::GlobalVariableTargetNode,
              Prism::ClassVariableReadNode, Prism::ClassVariableWriteNode, Prism::ClassVariableOperatorWriteNode,
@@ -165,6 +166,12 @@ module VBlank
           in_block ||= [Prism::NumberedParametersNode, Prism::ItParametersNode].any? { |kind| node.parameters.is_a?(kind) }
         end
         node.compact_child_nodes.any? { |child| asks_its_frame?(child, in_block: in_block) }
+      end
+
+      # Is +node+, a constant, read off what is no constant (`part::NAME`)?
+      def self.read_off_value?(node)
+        node = node.parent while node.is_a?(Prism::ConstantPathNode) && node.parent
+        !node.is_a?(Prism::ConstantReadNode) && !node.is_a?(Prism::ConstantPathNode)
       end
 
       # What the name +written+ (a constant, a global or a class variable, as Reads#looked_up holds

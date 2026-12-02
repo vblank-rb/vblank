@@ -574,4 +574,8 @@ class TestOnceAllowList < Minitest::Test
       game_loop { m = once { AllowBox.new(bare) }.marked }
     end
   end
+
+  def test_a_once_that_reads_a_constant_off_a_value_is_refused
+    refused("once { AllowBox.new::V }", /`AllowBox.new::V` cannot run on the console yet/, on: :compiled) { game_loop { once { AllowBox.new::V } } }
+  end
 end
