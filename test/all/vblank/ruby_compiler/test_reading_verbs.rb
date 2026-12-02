@@ -23,11 +23,9 @@ class AnswerReadingHud
   def label(game) = game.draw_text(LABEL, 8, 20, :white)
 end
 
-# A number setup hands a verb that goes on showing it (RubyCompiler::ReadingVerbs): on the compiler it follows the
-# place the game changes, as today's front end does, or the build is refused naming the line. Today's front end on
-# the interpreter is the answer, since Ruby has no verb that goes on reading.
-class TestReadingVerbs < Minitest::Test
-  include RubyAnswers
+# What a game on either front end shows, pass by pass, for the cases of this file and of the Advance's own
+# (test/console/gba/vblank/ruby_compiler/test_reading_verbs_on_the_advance.rb).
+module ReadingVerbsPictures
   include SharedConstants
 
   PASSES = 12
@@ -73,6 +71,14 @@ class TestReadingVerbs < Minitest::Test
   end
 
   PANE = Array.new(20) { "#" * 30 }.freeze
+end
+
+# A number setup hands a verb that goes on showing it (RubyCompiler::ReadingVerbs): on the compiler it follows the
+# place the game changes, as today's front end does, or the build is refused naming the line. Today's front end on
+# the interpreter is the answer, since Ruby has no verb that goes on reading.
+class TestReadingVerbs < Minitest::Test
+  include RubyAnswers
+  include ReadingVerbsPictures
 
   READING = VBlank::RubyCompiler::ReadingVerbs
 
@@ -149,17 +155,6 @@ class TestReadingVerbs < Minitest::Test
     shows_alike(NUMBER_AREA, game, game)
   end
 
-  def test_a_layers_amount_follows_the_number_it_is_worked_out_from
-    test = self
-    game = proc do
-      test.scenery(self)
-      mist = 0
-      layer(:glass, transparency: console.mixes_by_half ? 50 : 100 - mist) { background :pane, tiles: :frontset, map: PANE }
-      game_loop { mist += 10 if mist < 100 }
-    end
-    shows_alike(LAYER_AREA, game, game)
-  end
-
   def test_a_number_read_through_a_part_follows_it
     answer = proc do
       screen :tiled
@@ -173,23 +168,6 @@ class TestReadingVerbs < Minitest::Test
       draw_number @hud.score, 8, 8, :white
       game_loop { @hud.gain }
     end)
-  end
-
-  def test_an_amount_read_through_two_methods_of_a_part_follows_it
-    test = self
-    answer = proc do
-      test.scenery(self)
-      lives = 9
-      layer(:glass, transparency: (lives * 10) - 5) { background :pane, tiles: :frontset, map: PANE }
-      game_loop { lives -= 1 if lives > 1 }
-    end
-    game = proc do
-      test.scenery(self)
-      hud = AnswerReadingHud.new
-      layer(:glass, transparency: hud.amount) { background :pane, tiles: :frontset, map: PANE }
-      game_loop { hud.lose if hud.shown > 10 }
-    end
-    shows_alike(LAYER_AREA, answer, game)
   end
 
   def test_a_number_held_by_a_struct_follows_it
