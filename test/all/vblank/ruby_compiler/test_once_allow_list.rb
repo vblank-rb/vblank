@@ -122,7 +122,7 @@ end
 # a method of its own called twice, a `return` of nothing, a field that `super` leaves to Object.
 class AllowCovered
   LIMIT = 4
-  FROZEN_POINTS = [AllowPoint.new(1, 2)].freeze
+  FROZEN_SIZES = [1, 2].freeze
 
   attr_reader :total
 
@@ -143,8 +143,21 @@ class AllowCovered
   def early(stop)
     return if stop
 
-    FROZEN_POINTS.map { |point| point.x }.size
+    FROZEN_SIZES.map { |size| size * 2 }.size
   end
+end
+
+# A part that counts each time it is compared, hashed or ordered: code of the game's that Ruby's own
+# methods run when they meet it inside an Array or a Hash.
+class AllowNoisy
+  attr_reader :asked
+
+  def initialize = @asked = 0
+  def ==(other) = (@asked += 1).negative? && other
+  def eql?(other) = (@asked += 1).negative? && other
+  def hash = (@asked += 1) * 0
+  def <=>(other) = (@asked += 1) * 0 + (other.is_a?(AllowNoisy) ? 0 : 1)
+  def coerce(other) = (@asked += 1) && [other, 0]
 end
 
 # A part with no Kernel at all.
@@ -217,7 +230,7 @@ class TestOnceAllowList < Minitest::Test
   end
 
   def test_a_once_that_freezes_a_list_setup_made_is_refused
-    refused("once { list.freeze } if k > 1", /reads an object it did not make with `freeze`/, on: :compiled) do
+    refused("once { list.freeze } if k > 1", /because it asks `freeze` of an object it did not make/, on: :compiled) do
       list = [1, 2]
       k = m = 0
       game_loop do
@@ -448,7 +461,7 @@ class TestOnceAllowList < Minitest::Test
   end
 
   def test_a_once_that_changes_a_frozen_list_is_played
-    assert_played(/calls `<<` with what it cannot read/) { game_loop { once { %i[a b].freeze << :c } } }
+    assert_played(/asks `<<` of an object it did not make/) { game_loop { once { %i[a b].freeze << :c } } }
   end
 
   def test_a_once_that_walks_a_game_class_is_played
@@ -580,5 +593,76 @@ class TestOnceAllowList < Minitest::Test
 
   def test_a_once_that_reads_a_constant_off_a_value_is_refused
     refused("once { AllowBox.new::V }", /`AllowBox.new::V` cannot run on the console yet/, on: :compiled) { game_loop { once { AllowBox.new::V } } }
+  end
+
+  def test_a_once_that_asks_a_hash_whose_block_fills_it_runs_as_the_game_plays
+    refused("h = Hash.new { |all, key| all[key] = all.size + 1 }; once { h[:a] }", /because it asks `\[\]` of an object it did not make/, on: :compiled) do
+      table = Hash.new { |all, key| all[key] = all.size + 1 }
+      m = n = 0
+      game_loop do
+        n = once { table[:a] } if m > 1
+        n = once { table[:b] } * 10 if m.zero?
+        m += 1
+      end
+    end
+  end
+
+  def test_a_once_that_asks_a_hash_keyed_by_parts_runs_as_the_game_plays
+    assert_played(/asks `size` of an object it did not make/) do
+      table = { AllowBox.new => 1 }
+      game_loop { once { table.size } }
+    end
+  end
+
+  def test_a_once_that_compares_with_a_part_inside_a_list_is_refused
+    refused("list = [noisy]; once { list.include?(1) }", /because it asks `include\?` of an object it did not make/, on: :compiled) do
+      noisy = AllowNoisy.new
+      list = [noisy]
+      m = 0
+      game_loop do
+        m = noisy.asked
+        once { list.include?(1) } if m.zero?
+      end
+    end
+  end
+
+  def test_core_methods_asked_of_values_with_parts_inside_are_played
+    ["include?", "sum", "max", "min", "first", "[]", "fetch", "key?", "each"].each do |name|
+      assert_match(/asks `#{Regexp.escape(name)}` of an object it did not make/, played_with_noisy(name))
+    end
+  end
+
+  # Why a once asking +name+ of a setup value with a part inside runs as the game plays.
+  private def played_with_noisy(name)
+    played_reasons do
+      noisy = AllowNoisy.new
+      list = [noisy]
+      table = { noisy => 1 }
+      rows = [[noisy]]
+      game_loop do
+        case name
+        when "include?" then once { list.include?(1) }
+        when "sum" then once { list.sum }
+        when "max" then once { list.max }
+        when "min" then once { list.min }
+        when "first" then once { list.first }
+        when "[]" then once { table[1] }
+        when "fetch" then once { table.fetch(1) }
+        when "key?" then once { table.key?(1) }
+        else once { rows.each { |each| each } }
+        end
+      end
+    end.join("\n")
+  end
+
+  def test_a_once_that_pushes_a_part_onto_a_list_of_numbers_is_played
+    assert_played(/calls `<<` with what it cannot read/) { game_loop { once { [1] << AllowBox.new } } }
+  end
+
+  def test_a_once_that_draws_is_played
+    assert_played(/asks the game's `fill_rect`/) do
+      screen :bitmap
+      game_loop { once { fill_rect 0, 0, 2, 2, :white } }
+    end
   end
 end
