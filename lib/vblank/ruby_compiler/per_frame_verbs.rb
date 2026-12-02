@@ -657,7 +657,7 @@ module VBlank
         return unless by_name.dispatch.parent&.children&.any? { |child| child.equal?(by_name.dispatch) }
 
         by_name.stop.set_operand(:cond, none)
-        swap_node(by_name.dispatch, scene_case_node(by_name.handle.node.name, arms, Builder::Scenes::ScenePicker::CASE, Messages::AuthorSource.author_source))
+        swap_node(by_name.dispatch, scene_case_node(by_name.handle.node.name, arms, Builder::Scenes::ScenePicker::NAME, Messages::AuthorSource.author_source))
         note_routine_call(call.from, scenes, call.live, call.place)
       end
 

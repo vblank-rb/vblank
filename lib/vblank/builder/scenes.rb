@@ -255,6 +255,7 @@ module VBlank
       class ScenePicker
         CASE = new(the: "The `case`")
         HASH = new(the: "The Hash given to `call`")
+        NAME = new(the: "The `call` of a name the game keeps")
       end
 
       #--
@@ -613,20 +614,33 @@ module VBlank
 
             routine = node.parent
             routine = routine.parent until routine.nil? || routine.kind == :func
-            raise ArgumentError, "The scene :#{target.to_s.delete_prefix('_scene_')} is picked inside the routine " \
-                                 ":#{routine&.name.to_s.delete_prefix('_scene_')}. What a scene shows, its sprites, " \
-                                 "backgrounds and text, is shown only while a `case` in the game loop picks it. To fix " \
-                                 "this, put the `case` in the game loop."
+            raise ArgumentError, "The scene :#{target.to_s.delete_prefix('_scene_')} is picked inside " \
+                                 "#{routine_as_written(routine&.name)}. What a scene shows, its sprites, backgrounds and " \
+                                 "text, is shown only while a line in the game loop picks it. To fix this, put the " \
+                                 "#{picking_line_words(node)} in the game loop."
           end
         end
       end
 
-      # Does the scene whose routine is +target+ show something of its own?
+      # `scene :play` or `func :pick`, as the game wrote the routine +name+.
+      def routine_as_written(name)
+        scene = name.to_s.delete_prefix("_scene_")
+        scene == name.to_s ? "`func :#{name}`" : "`scene :#{scene}`"
+      end
+
+      # What picks scenes at +node+ (a case node), as the game wrote it.
+      def picking_line_words(node)
+        _, picker = (@scene_case_sources || {})[node]
+        picker.equal?(ScenePicker::CASE) ? "`case`" : "line that calls it (`call ...`)"
+      end
+
+      # Does the scene whose routine is +target+ show something of its own: what a scene's body or block declares
+      # is the scene's (SceneParts::SCENES_OWN)?
       def shows_own?(target)
         return true if scene_setups.key?(target)
 
         body = @program.children.find { |node| node.kind == :func && node.name == target } or return false
-        body.walk.any? { |node| %i[object background backing_buffer].include?(node.kind) }
+        body.walk.any? { |node| SceneParts::SCENES_OWN.include?(node.kind) }
       end
 
       def check_target_defined!(name)
