@@ -595,7 +595,7 @@ module VBlank
       # a missing target surfaces as a clear error at build time. Walking the whole
       # tree (not just statement children) reaches targets nested in else-branches.
       def verify_targets_defined!
-        refuse_scene_shown_but_picked_inside_routine!
+        refuse_scene_picked_in_routine!
         @program.walk { |node| node.callees.each { |target| check_target_defined!(target) } }
         refuse_unpicked_scene_setups!
       end
@@ -604,7 +604,7 @@ module VBlank
       # A `case` in a routine's body is recorded only as that body is built, so a scene it alone picks shows its sprites,
       # backgrounds and text on every pass, whichever scene is up. Such a scene is refused; one that shows nothing of its own
       # is picked there as before.
-      def refuse_scene_shown_but_picked_inside_routine!
+      def refuse_scene_picked_in_routine!
         @program.walk do |node|
           next unless node.kind == :case
 
