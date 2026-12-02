@@ -323,7 +323,21 @@ module CompilerFaults
           ") if sprite_writer?(receiver, name)", ") if false", "sprite_places"),
     fault("a sprite's assignment gives a working-out read after the store", "walk", "kept = played?(given) && !unused?(node) ?", "kept = false ?", "sprite_places"),
     fault("a bare name that is no local is refused, not Ruby's NameError", "walk",
-          "        return name_error_stop(node) if node.variable_call? && @self.equal?(@builder) && !@builder.respond_to?(node.name, true)\n", "", "errors")
+          "        return name_error_stop(node) if node.variable_call? && @self.equal?(@builder) && !@builder.respond_to?(node.name, true)\n", "", "errors"),
+    # A scene written as a class.
+    fault("the scene that ran is still up on the next pass", "per_frame_verbs", "          emit_no_scene_object_run\n", "", "scene_classes"),
+    fault("a second scene run in a pass goes on", "per_frame_verbs",
+          "IR::Build.binop(:!=, IR::Build.var_ref(up.node.name), IR::Build.int(0))", "IR::Build.int(0)", "scene_classes"),
+    fault("a verb asked of a scene is asked of the scene", "walk",
+          "        receiver = scene_or_game(node, receiver, name) if receiver.is_a?(DSL::Scene)\n        return or_nil_call", "        return or_nil_call", "scene_classes"),
+    fault("a verb with a block asked of a scene is asked of the scene", "loops",
+          "        receiver = scene_or_game(node, receiver, node.name) if receiver.is_a?(DSL::Scene)\n", "", "scene_classes"),
+    fault("a scene's own method is asked of the game", "walk", "        return scene if own\n", "", "scene_classes"),
+    fault("a scene's update runs inside another scene", "walk", "        if @routine\n          raise Refused.at(place(node), \"`update` of a scene", "        if false\n          raise Refused.at(place(node), \"`update` of a scene", "scene_classes"),
+    fault("a scene's own number belongs to no part", "places", "        scene = @builder.scene_object_name(object) and return [scene]\n", "", "scene_classes"),
+    fault("keep part: puts back nothing the compiler checks", "per_frame_verbs",
+          "        @ruby_compiler_part_resets << Messages::AuthorSource.author_file_and_line\n        scene_object_name(part) || super",
+          "        scene_object_name(part) || super", "setup_parts")
   ].freeze
 
   module_function
