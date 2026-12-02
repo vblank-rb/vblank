@@ -112,6 +112,52 @@ class SceneClassWithNoUpdate < VBlank::Scene
 end
 
 # A scene that keeps its numbers in instance variables of its own.
+# A scene that hands a block on to a method of its own.
+class SceneClassOwnBlock < VBlank::Scene
+  attr_reader :n
+
+  def initialize
+    @counters = [SceneClassCounter.new(self, 2), SceneClassCounter.new(self, 7)]
+    @n = 0
+  end
+
+  def each_counter = @counters.each { |counter| yield counter }
+  def step_all(&) = each_counter(&)
+
+  def update
+    step_all { |counter| counter.step }
+    @n = @counters[0].n + @counters[1].n
+  end
+end
+
+# Scene classes made as the test runs.
+module SceneClassTestKinds
+  # A scene class with no name, made new each time, as a class made with Class.new and kept in no constant is.
+  def self.unnamed
+    Class.new(VBlank::Scene) do
+      attr_reader :n
+
+      def initialize = @n = 5
+      def update = @n += 3
+    end
+  end
+end
+
+# A scene that stops the game as Ruby stops, on its third pass.
+class SceneClassStops < VBlank::Scene
+  def initialize = @passes = 0
+
+  def update
+    @passes += 1
+    raise "too many passes" if @passes == 3
+  end
+end
+
+# A scene that asks for its game in update.
+class SceneClassAsksItsGame < VBlank::Scene
+  def update = game
+end
+
 class SceneClassTally < VBlank::Scene
   attr_reader :n
 
@@ -286,6 +332,52 @@ class TestSceneClasses < Minitest::Test
         start_over :play if k == 4
         m = tally.n
       end
+    end
+  end
+
+  # A class with no name is a scene too: the game never names a scene.
+  def test_a_scene_class_with_no_name
+    agrees("scene Class.new(VBlank::Scene)", reads: %i[m], passes: 4, on: COMPILER) do
+      m = 0
+      unnamed = scene SceneClassTestKinds.unnamed
+      game_loop do
+        unnamed.update
+        m = unnamed.n
+      end
+    end
+  end
+
+  def test_a_block_handed_on_to_a_scenes_own_method
+    agrees("each_counter(&)", reads: %i[m], passes: 4, on: COMPILER) do
+      m = 0
+      counted = scene SceneClassOwnBlock
+      game_loop do
+        counted.update
+        m = counted.n
+      end
+    end
+  end
+
+  def test_ruby_stopping_in_update_stops_the_game
+    stops("raise in update", /too many passes/, passes: 4, on: COMPILER) do
+      stopping = scene SceneClassStops
+      game_loop { stopping.update }
+    end
+  end
+
+  def test_the_answer_of_update_is_refused
+    refused("m = tally.update", /The answer of `update` cannot run on the console yet/, on: :compiled) do
+      m = 0
+      tally = scene SceneClassTally, 1
+      game_loop { m = tally.update }
+    end
+  end
+
+  # The game is the scene's to hand verbs to, and no value of the game's.
+  def test_a_scene_asking_for_its_game_in_update_is_refused
+    refused("game in update", /`game` on SceneClassAsksItsGame cannot run on the console yet/, on: :compiled) do
+      asks = scene SceneClassAsksItsGame
+      game_loop { asks.update }
     end
   end
 
