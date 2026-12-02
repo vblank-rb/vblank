@@ -253,18 +253,8 @@ class TestOnceAllowList < Minitest::Test
   end
 
   # A once runs while building where Ruby runs it, so what setup changes on a later line is no part of its answer:
-  # each case below changes, after the once's line and above or below `game_loop`, a field the once reads.
-
-  def test_a_once_in_the_loop_reads_a_field_setup_changes_below_the_loop
-    agrees("game_loop { n = once { box.v } }; box.v = 4", reads: %i[n], passes: 3, on: COMPILER) do
-      box = AllowBox.new(3)
-      n = 0
-      game_loop do
-        n = once { box.v }
-      end
-      box.v = 4
-    end
-  end
+  # each case below changes, after the once's line and above `game_loop`, a field the once reads (a line below the loop
+  # is refused, BelowLoop).
 
   def test_a_once_in_a_scene_reads_a_field_setup_changes_below_it
     agrees("scene(:s) { n = once { box.v } }; box.v = 4", reads: %i[n], passes: 3, on: COMPILER) do
@@ -749,13 +739,13 @@ class TestOnceAllowList < Minitest::Test
     agrees("x = 0; n = once { x = 1; 2 }", reads: %i[n], passes: 3, on: COMPILER) do
       x = 0
       n = 0
+      x += 0
       game_loop do
         n = once do
           x = 1
           2
         end
       end
-      x += 0
     end
   end
 

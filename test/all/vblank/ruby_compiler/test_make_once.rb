@@ -674,7 +674,7 @@ class TestMakeOnce < Minitest::Test
     assert_builds(2, ArgumentError) { |_| nil }
   end
 
-  # The game whose setup ends with the block, given how many times it was built, stops with +error+ after
+  # The game whose setup runs the block above its loop, given how many times it was built, stops with +error+ after
   # +builds+ builds. Its per-frame code gives a verb too little.
   private def assert_builds(builds, error)
     log = []
@@ -689,8 +689,8 @@ class TestMakeOnce < Minitest::Test
     ended = proc do
       log << :built
       k = 0
-      game_loop { k += 1 }
       yield log.size
+      game_loop { k += 1 }
     end
     assert_raises(error) { built_program(:compiled, &(builds == 1 ? ended : game)) }
     assert_equal builds, log.size

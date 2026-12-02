@@ -744,12 +744,17 @@ class TestSceneParts < Minitest::Test
             mode = :play
           end
           scene(:never) {}
-          game_loop do
-            call mode
-            mode = :play
-            in_scene(:play) { 1 } if loop_body
+          # Only a game that is told to has a line below the loop, which the compiler refuses on its own.
+          if below
+            game_loop { call mode }
+            instance_exec(&below)
+          else
+            game_loop do
+              call mode
+              mode = :play
+              in_scene(:play) { 1 } if loop_body
+            end
           end
-          instance_exec(&below) if below
         end
       end
       assert_match phrase, error.message, front_end
@@ -763,7 +768,8 @@ class TestSceneParts < Minitest::Test
     refused_with(/was given more than one scene/) { in_scene(:play, :never) { 1 } }
     refused_with(/`in_scene\(:never\)` is inside `in_scene\(:play\)`/) { in_scene(:play) { in_scene(:never) { 1 } } }
     refused_with(/is inside `layer :one`/) { layer(:one) { in_scene(:play) { 1 } } }
-    refused_with(/is below `game_loop`/, below: proc { in_scene(:play) { 1 } }) { 1 }
+    # Today's front end says the verb is below the loop, and the compiler that the line is.
+    refused_with(/below `game_loop`/, below: proc { in_scene(:play) { 1 } }) { 1 }
     refused_with(/`in_scene\(:gone\)` at test_scene_parts.rb:\d+ names a scene that the game does not declare/) { in_scene(:gone) { 1 } }
   end
 

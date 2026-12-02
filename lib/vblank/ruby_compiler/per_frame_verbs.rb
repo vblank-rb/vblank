@@ -21,10 +21,14 @@ module VBlank
         walked = per_frame_block(&block)
         return super(&walked) if walked.nil?
 
-        super() do |*given|
+        made = super() do |*given|
           mark_pass_start
           walked.call(*given)
         end
+        # Ruby never comes back from the loop, so setup's lines below it are watched from here (BelowLoop). Only setup
+        # runs a loop: the walk refuses one in per-frame code.
+        @ruby_compiler_below_loop ||= BelowLoop.new(caller_locations(0), Source.tree_of(@ruby_compiler_setup))
+        made
       end
       def scene(name, *, **, &) = super(name, *, **, &per_frame_block(routine: name, &))
       def func(name, *, **, &) = super(name, *, **, &per_frame_block(routine: name, &))
@@ -173,7 +177,13 @@ module VBlank
         @ruby_compiler_in_setup = true
         @ruby_compiler_setup = setup
         @ruby_compiler_shown_arguments = []
-        TracePoint.new(:b_call) { |point| @ruby_compiler_setup_binding ||= point.binding }.enable(target: setup) { yield }
+        begin
+          TracePoint.new(:b_call) { |point| @ruby_compiler_setup_binding ||= point.binding }.enable(target: setup) { yield }
+        rescue BelowLoop::Reached => e
+          raise BelowLoop.refusal(e)
+        ensure
+          @ruby_compiler_below_loop&.stop
+        end
         refuse_changed_shown_arguments!
         refuse_tested_shows!
         @ruby_compiler_in_setup = false
@@ -510,7 +520,6 @@ module VBlank
                                              "per-frame code is outside a `game_loop`,")
         end
 
-        refuse_second_game_loop!(place)
         @ruby_compiler_pass = var(reserve_free_variable_name(:object_room_pass), 0)
         @ruby_compiler_pass_starts.each { |mark| record_at(mark) { @ruby_compiler_pass.increase!(1) } }
         @ruby_compiler_pass
@@ -719,22 +728,10 @@ module VBlank
         super if RoomSearch.emit_full_room_code!(self, object_rooms)
       end
 
-      # Where a pass of the game loop starts: the rooms' pass number goes up there.
+      # Where a pass of the game loop starts: the rooms' pass number goes up there, once #room_pass_number makes it. The
+      # loop's body is walked once, before any routine's, and no second loop is (BelowLoop).
       def mark_pass_start
         @ruby_compiler_pass_starts << statement_mark
-        return unless @ruby_compiler_pass
-
-        refuse_second_game_loop!(object_rooms.first.made_at)
-        @ruby_compiler_pass.increase!(1)
-      end
-
-      # Refuses a second `game_loop` in a game whose objects live in a room: the pass number goes up
-      # at the top of each pass of the one loop, and a second would count passes of its own while
-      # what the first let go of may still be held.
-      def refuse_second_game_loop!(place)
-        return unless @ruby_compiler_pass_starts.size > 1
-
-        raise Refused.not_built_yet(place, "A second `game_loop` in a game whose objects live in a room")
       end
 
       # Can a call of +targets+ (names, or ANY_ROUTINE) run +routine+, through the calls +edges+

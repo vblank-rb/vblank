@@ -197,7 +197,18 @@ module CompilerFaults
     fault("an item written to an Array the once made is taken as its kind", "once_allow_list",
           "when :index_and_item then positional.size == 2 && kind_of(positional.first) == Integer && item_fits?(receiver, positional.last)",
           "when :index_and_item then true", "once_allow_list"),
-    fault("a sum adds what its block gives unread", "once_allow_list", "needs != rule.needs && !plain?(given)", "needs != rule.needs && false", "once_allow_list")
+    fault("a sum adds what its block gives unread", "once_allow_list", "needs != rule.needs && !plain?(given)", "needs != rule.needs && false", "once_allow_list"),
+    # The lines below the game loop, which Ruby never runs.
+    fault("a line below the loop is let run", "per_frame_verbs", "@ruby_compiler_below_loop ||= BelowLoop.new", "@ruby_compiler_below_loop ||= nil && BelowLoop.new", "below_loop"),
+    fault("a statement in a declaration's block is taken as one of its line", "below_loop",
+          "starting.reject { |each| starting.any? { |other| !other.equal?(each) && inside?(each, other) } }", "starting", "below_loop"),
+    fault("a worked-out name is taken as a declaration's", "below_loop", "LITERALS.any? { |kind| node.is_a?(kind) }", "true", "below_loop"),
+    fault("code after the loop on its line is not looked at", "below_loop", "return false if after\n", "", "below_loop"),
+    fault("the loop of another game on the line is the one looked at", "below_loop",
+          "calls.find { |each| frame.path == setup.file && inside?(each, setup.node) } || calls.first", "calls.first", "below_loop"),
+    fault("a method or block that ends with the loop's line is taken to go on", "below_loop", "scope.location.end_line == ends ? nil : true", "true", "below_loop"),
+    fault("the game's block is asked about the line that ran it", "below_loop",
+          "return true if frame.path == setup.file && scope.location.start_offset == setup.node.location.start_offset\n", "", "below_loop")
   ].freeze
 
   module_function

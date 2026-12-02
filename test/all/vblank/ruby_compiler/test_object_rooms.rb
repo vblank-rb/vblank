@@ -1312,22 +1312,4 @@ class TestObjectRooms < Minitest::Test
       end
     end
   end
-
-  # The top of each pass of a `game_loop` is where the rooms' pass number goes up. A game with two
-  # has two such places, and which pass a slot was let go of in is no longer one count. (A
-  # `game_loop` inside per-frame code, as in a routine, is refused by the walk already.)
-  def test_a_second_game_loop_in_a_game_with_a_room_is_refused
-    refused("two game_loops in a game with a room", /second `game_loop`/, on: :compiled) do
-      @ball = RoomedBall.new(0)
-      k = 0
-      game_loop do
-        k += 1
-        @ball = RoomedBall.new(k)
-        @ball.move(1)
-      end
-      game_loop do
-        @ball.move(1)
-      end
-    end
-  end
 end

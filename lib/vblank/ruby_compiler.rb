@@ -3,6 +3,7 @@
 require_relative "ruby_compiler/refused"          # The one compiler error
 require_relative "ruby_compiler/node_table"       # What each kind of Prism node is in per-frame code and in setup
 require_relative "ruby_compiler/source"           # A block's tree, found from where Ruby says it was written
+require_relative "ruby_compiler/below_loop"       # The lines of setup below `game_loop`, which Ruby never runs
 require_relative "ruby_compiler/constants"        # The rule for a constant named in per-frame code
 require_relative "ruby_compiler/core_effects"     # Which core methods are pure
 require_relative "ruby_compiler/kinds"            # The kinds of value a played place holds

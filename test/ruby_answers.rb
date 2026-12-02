@@ -25,8 +25,8 @@ module RubyAnswers
 
   # The game's verbs a case may use, as plain Ruby has them with nothing on screen and no button
   # down: a button is never pressed, drawing does nothing, `var` answers its start, and `func` and `call` keep and run a
-  # block, and `in_scene` runs its block. `game_loop` runs its body once for each pass and keeps where it was written, which is
-  # where the names a case reads are found.
+  # block, and `in_scene` runs its block. `game_loop` keeps its body, run once for each pass when the case's block is done, and
+  # where it was written, which is where the names a case reads are found.
   class Stage
     # Runs the block as each pass ends, where it is given one.
     def initialize(passes, &at_pass_end)
@@ -35,10 +35,13 @@ module RubyAnswers
       @funcs = {}
     end
 
-    def game_loop(&body)
-      @body = body
+    # Keeps the loop's body, played once the case's block has run (#play): a `func` or a `scene` declared below the
+    # loop is there to call, and a game may write nothing else below it.
+    def game_loop(&body) = @body = body
+
+    def play
       @passes.times do
-        yield
+        @body.call
         @at_pass_end&.call(self)
       end
     end
@@ -55,7 +58,7 @@ module RubyAnswers
     def draw_text(*, **) = nil
     def var(_name, start, **) = start
     def func(name, &body) = @funcs[name] = body
-    def scene(name, &body) = @funcs[name] = body
+    def scene(name, **, &body) = @funcs[name] = body
     def in_scene(_name) = yield
     def call(name) = @funcs.fetch(name).call
     def repeat(count) = count.times { |at| yield at }
@@ -183,7 +186,10 @@ module RubyAnswers
     # `capacity:` and other settings of `Array.new` are taken off as a build takes them off: plain Ruby grows
     # an Array, and the setting only says how much room the console sets aside.
     VBlank::RubyCompiler::ArraySettings.keeping({}) do
-      VBlank::Builder::Session.running_as_plain_ruby { stage.instance_eval(&game) }
+      VBlank::Builder::Session.running_as_plain_ruby do
+        stage.instance_eval(&game)
+        stage.play
+      end
     end
     stage
   end
