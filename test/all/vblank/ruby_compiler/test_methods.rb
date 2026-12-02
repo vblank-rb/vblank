@@ -317,6 +317,26 @@ class MethodKeywords
   def plain(amount) = @n += amount
 end
 
+# Parts that read a constant and a method of their own class through `self.class`, a kind of them with a
+# constant of its own, and one that takes its parent's.
+class MethodClassy
+  STEP = 3
+
+  def self.shown(number) = number * 2
+
+  def initialize = @n = 0
+  attr_reader :n
+
+  def step = @n += self.class::STEP
+  def shown = self.class.shown(@n)
+end
+
+class MethodClassyOwnStep < MethodClassy
+  STEP = 5
+end
+
+class MethodClassyParentStep < MethodClassy; end
+
 # A part whose methods put a field back in an `ensure`, however they leave.
 class MethodEnsured
   def initialize
@@ -967,6 +987,23 @@ class TestMethods < Minitest::Test
       game_loop do
         n += 1
         part.need(twice: true) if n > 1
+      end
+    end
+  end
+
+  # --- a part's class ---
+
+  def test_a_constant_and_a_method_of_a_part_s_class
+    agrees("self.class::STEP and self.class.shown", reads: %i[m k], passes: 3, on: COMPILER) do
+      one = MethodClassy.new
+      two = MethodClassyOwnStep.new
+      three = MethodClassyParentStep.new
+      m = 0
+      k = 0
+      game_loop do
+        [one, two, three].each(&:step)
+        m = (one.n * 10_000) + (two.n * 100) + three.n + one.shown + two.shown
+        k = (two.class::STEP * 10) + three.class::STEP
       end
     end
   end
