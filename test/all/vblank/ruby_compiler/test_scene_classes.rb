@@ -94,6 +94,12 @@ class SceneClassOuter < VBlank::Scene
   def update = @inner.update
 end
 
+# A scene that makes another scene with `new` in its initialize.
+class SceneClassHoldsAScene < VBlank::Scene
+  def initialize = @inner = SceneClassTally.new(1)
+  def update = @inner.update
+end
+
 # A scene that draws in its initialize, which runs while the game is built.
 class SceneClassDrawsInSetup < VBlank::Scene
   def initialize = fill_rect(0, 0, 8, 8, :red)
@@ -234,7 +240,7 @@ class TestSceneClasses < Minitest::Test
   end
 
   def test_a_scene_made_with_new_is_refused
-    refused("SceneClassOne.new", /`SceneClassOne.new` makes a scene outside a game.*write `scene SceneClassOne`/, on: :compiled) do
+    refused("SceneClassOne.new", /`SceneClassOne.new` makes a scene outside a `scene` line.*write `scene SceneClassOne`/, on: :compiled) do
       one = SceneClassOne.new(SceneClassTotal.new)
       game_loop { one.update }
     end
@@ -258,6 +264,28 @@ class TestSceneClasses < Minitest::Test
     refused("tally.update(1)", /`update` given arguments cannot run on the console yet/, on: :compiled) do
       tally = scene SceneClassTally, 1
       game_loop { tally.update(1) }
+    end
+  end
+
+  def test_a_scene_made_inside_another_scenes_initialize_is_refused
+    refused("SceneClassTally.new in initialize", /`SceneClassTally.new` makes a scene outside a `scene` line/, on: :compiled) do
+      outer = scene SceneClassHoldsAScene
+      game_loop { outer.update }
+    end
+  end
+
+  # A scene's numbers are in the part open at its `scene` line, as any part's made there are.
+  def test_start_over_a_part_puts_back_the_numbers_of_a_scene_made_in_it
+    agrees("part :play; scene; start_over :play", reads: %i[m k], passes: 7, on: COMPILER) do
+      k = m = 0
+      part :play
+      tally = scene SceneClassTally, 4
+      game_loop do
+        k += 1
+        tally.update
+        start_over :play if k == 4
+        m = tally.n
+      end
     end
   end
 
@@ -290,7 +318,19 @@ class TestSceneClasses < Minitest::Test
   # The answer key is the same game written with scene blocks and in_scene: the same pictures and sound, pass by pass.
   # Its state starts at a number no scene has, as no scene object has run before the first pass.
   def test_scene_classes_play_as_scene_blocks_with_in_scene
-    expected = passes_seen do
+    expected = in_scene_seen(false)
+    assert_operator expected.uniq.size, :>, 2, "the game must change as it plays"
+    assert_equal expected, scene_classes_seen
+  end
+
+  # A wait the game writes before the scene runs shows the scene of the pass before, as a `case` shows its scene: a game
+  # that writes its own waits (`frame_sync: :manual`) writes one there.
+  def test_a_wait_before_update_shows_the_scene_before
+    assert_equal in_scene_seen(true), scene_classes_seen(true)
+  end
+
+  private def in_scene_seen(wait)
+    passes_seen(wait: wait) do
       TestSceneClasses.screens_and_swimmers(self)
       where = SceneClassTotal.new
       fish = in_scene(:scene_class_sea) { [SceneClassSwimmer.new(self, :fish, 10), SceneClassSwimmer.new(self, :eel, 100)] }
@@ -305,6 +345,7 @@ class TestSceneClasses < Minitest::Test
       end
       state = 9
       game_loop do
+        wait_vblank if wait
         state = where.n
         case state
         when 0 then call :scene_class_sea
@@ -312,8 +353,6 @@ class TestSceneClasses < Minitest::Test
         end
       end
     end
-    assert_operator expected.uniq.size, :>, 2, "the game must change as it plays"
-    assert_equal expected, scene_classes_seen
   end
 
   # The fish are the sea's and the crab is the shore's: each shows, and never in the same picture.
@@ -336,13 +375,14 @@ class TestSceneClasses < Minitest::Test
     end
   end
 
-  private def scene_classes_seen(&each_frame)
-    passes_seen(each_frame) do
+  private def scene_classes_seen(wait = false, &each_frame)
+    passes_seen(each_frame, wait: wait) do
       TestSceneClasses.screens_and_swimmers(self)
       where = SceneClassTotal.new
       sea = scene SceneClassSea, where
       shore = scene SceneClassShore, where
       game_loop do
+        wait_vblank if wait
         current = where.n.zero? ? sea : shore
         current.update
       end
@@ -351,7 +391,7 @@ class TestSceneClasses < Minitest::Test
 
   # The picture and the sound of each pass of +game+ built on the compiler, the player handed to
   # +each_frame+ too where it is given.
-  private def passes_seen(each_frame = nil, &game)
+  private def passes_seen(each_frame = nil, wait: false, &game)
     seen = []
     heard = 0
     player = game_player
@@ -361,7 +401,17 @@ class TestSceneClasses < Minitest::Test
       seen << [player.screen.shown.hash, player.audio.drop(heard)]
       heard = player.audio.size
     end
-    player.run(built_program(:compiled, &game), frames: PASSES)
+    player.run(wait ? built_waiting(game) : built_program(:compiled, &game), frames: PASSES)
     seen
+  end
+
+  # +game+ built on the compiler with `frame_sync: :manual`, so the game's own `wait_vblank` is the only wait of a pass.
+  private def built_waiting(game)
+    evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, game), options: VBlank::Cartridge::Options.new(frame_sync: :manual))
+    program = evaluated.program
+    errors = VBlank::IR::ProgramChecks.findings_for!(program, checks: evaluated.checks).errors
+    raise VBlank::BuildError, errors.map(&:message).join("\n") unless errors.empty?
+
+    program
   end
 end

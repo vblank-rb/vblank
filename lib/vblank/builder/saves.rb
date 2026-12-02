@@ -360,13 +360,20 @@ module VBlank
           fraction_bits: ->(name) { @fraction_vars[name] || @fraction_lists[name] },
           chosen_list_start: ->(name) { chosen_list_start?(name) },
           emit_list_start: ->(name) { emit_list_start(name) },
-          kept_part_name: ->(part) { kept_part_name(part) },
+          kept_part_name: lambda do |part|
+            note_kept_part(part)
+            kept_part_name(part)
+          end,
         ))
       end
 
       # The name of the part a save record keeps whole (`keep part: :play`), as the game gave it. The builder of a game on
-      # the plain Ruby compiler notes it too (RubyCompiler::PerFrameVerbs#kept_part_name).
+      # the plain Ruby compiler gives a scene object's scene (RubyCompiler::PerFrameVerbs#kept_part_name).
       private def kept_part_name(part) = part
+
+      # Notes the part a save record keeps whole. Nothing to note here; the builder of a game on the plain Ruby compiler
+      # checks it as it checks `start_over` (RubyCompiler::PerFrameVerbs#note_kept_part).
+      private def note_kept_part(_part) = nil
     end
   end
 end

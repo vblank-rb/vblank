@@ -600,10 +600,11 @@ module VBlank
 
       # The parts the field +name+ of +object+ (+key+, a FieldKey) belongs to: those of the line of setup that made the
       # object, where that is told (SetupParts#made_owners); otherwise none, noted at +place+. A field of a scene object
-      # (DSL::Scene) itself is its scene's, however the scene is reached: `start_over scene` puts it back as the scene's
-      # `initialize` left it. A field of an object the scene holds is not: another scene or the game may hold it too.
+      # (DSL::Scene) itself is its scene's, and the parts' open at its `scene` line, however the scene is reached:
+      # `start_over scene` puts it back as the scene's `initialize` left it. A field of an object the scene holds is
+      # not: another scene or the game may hold it too.
       def field_part_owners(key, object, name, place)
-        scene = @builder.scene_object_name(object) and return [scene]
+        owners = @builder.scene_object_owners[object] and return owners
 
         holder = key.path.first
         if key.path.size == 1 && holder.is_a?(Symbol) && only_holder?(holder, object) && game_block_local?(holder)

@@ -956,9 +956,7 @@ module VBlank
       # What +name+ asked of +scene+, a scene object, is asked of: the scene, where its class defines the method (or
       # Ruby's Object does), and the game, where it is one of the game's verbs that the scene hands on (DSL::Scene).
       def scene_or_game(node, scene, name)
-        kind = scene.class
-        own = (kind.method_defined?(name) || kind.private_method_defined?(name)) && !kind.instance_method(name).owner.equal?(DSL::Scene)
-        return scene if own
+        return scene if scene.class.answers_itself?(name)
         return scene.game if Calls.verb?(scene.game, name)
 
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(scene)}")

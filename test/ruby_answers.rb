@@ -80,14 +80,20 @@ module RubyAnswers
 
       # A scene class, made as Ruby makes it: the game calls its `update`. What its numbers were as `initialize` left
       # them is kept for `start_over`.
-      made = name.made_for(self, *given, **settings)
+      made = name.new_in_game(self, *given, **settings)
       # Saving whatever the scene holds, which `start_over` puts back: the point is to reach every instance variable.
       (@scene_starts ||= {}.compare_by_identity)[made] = made.instance_variables.to_h { |each| [each, made.instance_variable_get(each)] } # rubocop:disable VBlank/ReachAround -- saving whatever the scene holds
+      (@part_scenes ||= Hash.new { |parts, part| parts[part] = [] })[@part_open] << made if @part_open
       made
     end
 
-    # VBlank's `start_over` of a scene object: its instance variables back as its `initialize` left them.
-    def start_over(*scenes)
+    # VBlank's `part` line: the scenes made from here on are in the part.
+    def part(name) = @part_open = name
+
+    # VBlank's `start_over` of a scene object, or of a part, which puts back the scenes made in it: each scene's
+    # instance variables back as its `initialize` left them.
+    def start_over(*names)
+      scenes = names.flat_map { |name| name.is_a?(Symbol) ? @part_scenes.fetch(name) : [name] }
       scenes.each do |scene|
         # Putting back whatever the scene held, as saved above.
         @scene_starts.fetch(scene).each { |name, value| scene.instance_variable_set(name, value) } # rubocop:disable VBlank/ReachAround -- putting back whatever the scene held
