@@ -23,7 +23,6 @@ class TestScenePartsCartridge < Minitest::Test
         background :river, tiles: :stream, map: "##"
         background :floor, tiles: :ground, map: (["#" * 30] * 20).join("\n")
         sprite :block, at: [40, 40]
-        draw_text "GO", 100, 100, :white if step > 2
       end
       in_scene(:play, &declare) if how == :in_scene
       scene(:title) { state = 1 if step == 4 }
