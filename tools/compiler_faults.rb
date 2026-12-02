@@ -276,7 +276,9 @@ module CompilerFaults
           "methods"),
     # A part's class, and the constants reached through it.
     fault("the class of a part setup made is refused", "making", "when :nil?, :class then", "when :nil? then", "methods"),
-    fault("Owner::X is looked for in Owner alone", "walk", "holder = owner.ancestors.take_while", "holder = nil && owner.ancestors.take_while", "methods"),
+    fault("Owner::X is looked for in Owner alone", "walk", "owner.ancestors.take_while { |each| !each.equal?(Object) }.find", "[owner].find", "methods"),
+    fault("a path to a name not defined raises in place of the rule's refusal", "walk", "holder ? holder.const_get(node.name, false) : NOT_WRITTEN",
+          "(holder || owner).const_get(node.name, false)", "game_block"),
     fault("a constant outside the game's folder that is no number is read", "constants",
           "def plain_value?(value) = PLAIN_VALUES.any? { |kind| value.instance_of?(kind) }", "def plain_value?(value) = true", "game_block"),
     fault("a number constant outside the game's folder is refused", "walk", "return written if !written.equal?(NOT_WRITTEN) && Constants.plain_value?(written)",

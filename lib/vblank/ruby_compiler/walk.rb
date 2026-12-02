@@ -553,8 +553,8 @@ module VBlank
 
       # What the path of constant names at +node+ (`A::B::C`) holds, found as Ruby finds it, with no rule asked
       # of the modules on the way: the rule is asked of what is reached (Constants.plain_value?). NOT_WRITTEN
-      # where its first name is not defined, where it starts from the top, or where a name on it is no module and one is
-      # needed. A later name not defined raises Ruby's NameError while building, as #owner_constant does.
+      # where a name on it is not defined, where it starts from the top, or where a name on it is no module and one is
+      # needed: the walk then reads it by the rule, name by name, as it did before numbers were read from any file.
       def written_constant(node)
         case node
         when Prism::ConstantReadNode
@@ -565,7 +565,8 @@ module VBlank
           # A path from the top is a constant of the top, which the rule reads by its name (#constant).
           return NOT_WRITTEN if !owner.is_a?(Module) || owner.equal?(Object)
 
-          owner_constant(owner, node.name)
+          holder = constant_holder(owner, node.name)
+          holder ? holder.const_get(node.name, false) : NOT_WRITTEN
         else NOT_WRITTEN
         end
       end
@@ -573,8 +574,12 @@ module VBlank
       # The constant +name+ of +owner+, a module other than Object, as `owner::NAME` finds it: in +owner+ or a
       # module it inherits or includes, but not in Object or what is above it, so not a constant of the file's top.
       def owner_constant(owner, name)
-        holder = owner.ancestors.take_while { |each| !each.equal?(Object) }.find { |each| each.const_defined?(name, false) }
-        (holder || owner).const_get(name, false)
+        (constant_holder(owner, name) || owner).const_get(name, false)
+      end
+
+      # The module +name+ is defined in, of +owner+ and what it inherits or includes below Object, or nil.
+      def constant_holder(owner, name)
+        owner.ancestors.take_while { |each| !each.equal?(Object) }.find { |each| each.const_defined?(name, false) }
       end
 
       # --- values made of others ---
