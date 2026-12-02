@@ -429,6 +429,9 @@ class TestOnceAllowList < Minitest::Test
         size = once do
           pair = AllowNamedPair.new(1, 2)
           taker = AllowTaker.new(1, second: 3)
+          AllowTaker.new(2, second: 3)
+          AllowTaker.new(2, second: 1.5)
+          name = "ab".to_sym
           words = "a#{pair.a}"
           table = { one: 1 }
           flag = !taker.nil? && taker.itself.equal?(taker) && taker == taker
@@ -436,7 +439,7 @@ class TestOnceAllowList < Minitest::Test
           3.times { |at| count += at unless flag }
           count += 1 until count > 3
           kind = case :one when Symbol then 1 else 0 end
-          [words.size, table.fetch(:one), table[:one], (1..4).sum, AllowPair.new(a: 1, b: 2).a, kind, count, 2.5.floor].sum +
+          [words.size, name == :ab ? 1 : 0, table.fetch(:one), table[:one], (1..4).sum, AllowPair.new(a: 1, b: 2).a, kind, count, 2.5.floor].sum +
             taker.gives_back + Array.new(2, 0).size + Array.new(capacity: 4).size + Hash.new.size
         end
         fill_rect 0, 0, size, 2, :white

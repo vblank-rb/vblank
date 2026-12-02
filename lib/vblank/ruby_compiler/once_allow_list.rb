@@ -439,7 +439,7 @@ module VBlank
         when :symbol then of(Symbol)
         when :list_items then of(Array, :made, receiver.item)
         when :mapped then of(Array, :made, given)
-        when :sum then [Integer, Float].include?(kind_of(given || receiver.item)) ? given || receiver.item : nil
+        when :sum then given || receiver.item # Items of another kind than numbers stop the game with Ruby's TypeError
         else [receiver, *positional].all? { |each| kind_of(each) == Integer } ? of(Integer) : of(Float) # :number
         end
       end
