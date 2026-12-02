@@ -97,6 +97,43 @@ module VBlank
         refuse_not_built!(node, "`#{node.slice}`")
       end
 
+      # The walks of Ruby's own that hand their block one value each round, by what they walk: the walks a block
+      # handed on is written out for (HandedBlocks). A walk that hands two (`each_with_index`, a Hash's `each`) is
+      # not among them, since `&:name` hands the second to the method as an argument.
+      ONE_VALUE_WALKS = %i[each map flat_map select filter reject filter_map any? all? none? count find detect sum
+                           min_by max_by sort_by find_index].freeze
+      HASH_ONE_VALUE_WALKS = %i[each_key each_value].freeze
+
+      # The call at +node+ of a walk of Ruby's own on +receiver+ (Taken), its last argument `&:name` or `&local`:
+      # walked with the block that stands for it written out. Refused where the walk is not known to hand the
+      # block one value each round, given no other argument, or where what is handed on is not a Symbol or a block
+      # held by a local.
+      def handed_block_call(node, receiver)
+        argument = node.block
+        unless node.arguments.nil? && one_value_walk?(settled(receiver, node), node.name) && handed_block?(argument)
+          refuse_not_built!(node, "`#{argument.slice}` given to `#{node.name}`")
+        end
+
+        iterate(HandedBlocks.call_node(node), receiver)
+      end
+
+      # Does +name+ on +receiver+ hand its block one value each round?
+      def one_value_walk?(receiver, name)
+        return false if or_nil?(receiver) || choice?(receiver)
+        return name == :times if receiver.is_a?(Integer) || (receiver.is_a?(DSL::Value) && Kinds.of(receiver) == :number)
+        return HASH_ONE_VALUE_WALKS.include?(name) if receiver.instance_of?(Hash)
+
+        [Array, Range].any? { |kind| receiver.instance_of?(kind) } || [ArrayRoom, Walk::PlayedArray, Walk::PlayedRange].any? { |kind| receiver.is_a?(kind) } ? ONE_VALUE_WALKS.include?(name) : false
+      end
+
+      # Is +argument+ `&:name`, or `&local` where the local holds a block?
+      def handed_block?(argument)
+        return true if argument.expression.is_a?(Prism::SymbolNode)
+        return false unless argument.expression.is_a?(Prism::LocalVariableReadNode)
+
+        !block_handed_on(argument).nil?
+      end
+
       # The locals of the code around that +block+, written here, writes are variables from here on: the method may run
       # it on some passes, or many times.
       def ready_locals_of!(node, block)
@@ -181,7 +218,7 @@ module VBlank
       # A method's `&block` parameter read at +node+, where the read is none of those a block can answer.
       def refuse_kept_block!(node)
         @block_reads ||= reads_of_block(@found.node, {}.compare_by_identity)
-        return if @block_reads.key?(node)
+        return if @block_reads.key?(node) || HandedBlocks.handed_read?(node)
 
         refuse_not_built!(node, "`#{node.name}`, a method's block, kept or handed on as a value,")
       end

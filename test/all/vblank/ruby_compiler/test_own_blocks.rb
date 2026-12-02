@@ -79,6 +79,9 @@ class OwnBlockPart
     if (block) && @n > 1 then yield else 6 end
   end
 
+  def walked(&block) = [1, 2, 3].each(&block)
+  def counted(&block) = @n.times(&block)
+
   def deep(&) = deeper(&)
   def deeper(&) = deep(&)
 
@@ -90,6 +93,12 @@ class OwnBlockPart
   def nested
     with_one(3) { |a| with_one(4) { |b| yield(a, b) } }
   end
+end
+
+# A part that hands Ruby's `each` a block it keeps.
+class OwnBlockHolder
+  def initialize = @add = proc { |x| x }
+  def walk = [1].each(&@add).size
 end
 
 # A part made as the game plays.
@@ -180,6 +189,23 @@ class TestOwnBlocks < Minitest::Test
     define_method(:"test_#{name.tr(" '", '__')}") { agrees(name, reads: %i[m], passes: 5, on: COMPILER, &game) }
   end
 
+  # A Symbol or a block handed on (`&:step`, `&block`) to a walk of Ruby's own that hands the block one value each round.
+  HANDED_ON = {
+    "a Symbol to each" => proc { one = OwnBlockPart.new; two = OwnBlockPart.new; parts = [one, two, one]; m = 0; game_loop { parts.each(&:step); m = one.n * 10 + two.n } },
+    "a Symbol to each_key and each_value" => proc { one = OwnBlockPart.new; two = OwnBlockPart.new; by = { one => two }; m = 0; game_loop { by.each_key(&:step); by.each_value(&:step); two.step; m = one.n * 10 + two.n } },
+    "a Symbol to times" => proc { m = 0; game_loop { m += 1; m += 3.times(&:succ) } },
+    "a Symbol calling each lambda" => proc { m = 0; adds = [-> { m += 1 }, -> { m *= 2 }].freeze; game_loop { adds.each(&:call) } },
+    "a lambda to times" => proc { m = 0; add = ->(at) { m += at + 1 }; game_loop { 3.times(&add) } },
+    "a proc to an Array the game changes" => proc { m = 0; xs = [1]; add = proc { |x| m += x }; game_loop { xs << m % 3; xs.each(&add) } },
+    "a method's block to each" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.walked { |x| m += x } } },
+    "a method's block to a played times" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; part.counted { |at| m += at * 10 } } },
+    "a lambda to a Range the game works out" => proc { m = 0; k = 0; add = ->(at) { m += at }; game_loop { k += 1; (1..k).each(&add) } }
+  }.freeze
+
+  HANDED_ON.each do |name, game|
+    define_method(:"test_#{name.tr(" '", '__')}") { agrees(name, reads: %i[m], passes: 4, on: COMPILER, &game) }
+  end
+
   def test_yield_with_no_block_stops_as_ruby_does
     stops("yield", /no block given \(yield\) \(LocalJumpError\)/, on: COMPILER) { part = OwnBlockPart.new; m = 0; game_loop { m += 1; m += part.once_each if m > 1 } }
   end
@@ -211,6 +237,12 @@ class TestOwnBlocks < Minitest::Test
     "a reader" => [/A block given to `n`/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.n { 2 } } }],
     "a routine that comes back while a local lives" => [/can come back to the routine it is in/, proc { part = OwnBlockPart.new; m = 0; func(:a) { x = m + 1; part.once_each { call :b }; m += x }; func(:b) { call :a if m < 3 }; game_loop { call :a } }],
     "a Symbol" => [/`&:succ`/, proc { part = OwnBlockPart.new; m = 0; game_loop { m = part.with_one(1, &:succ) } }],
+    "a Symbol to a walk that hands two values" => [/`&:step` given to `each_with_index`/, proc { parts = [OwnBlockPart.new]; m = 0; game_loop { m += 1; parts.each_with_index(&:step) } }],
+    "a Symbol to a walk of Hash pairs" => [/`&:step` given to `each`/, proc { by = { OwnBlockPart.new => 1 }; m = 0; game_loop { m += 1; by.each(&:step) } }],
+    "a Symbol to each given an argument" => [/`&:step` given to `count`/, proc { parts = [OwnBlockPart.new]; m = 0; game_loop { m += parts.count(1, &:step) } }],
+    "a block read from a field" => [/`&@add`/, proc { part = OwnBlockHolder.new; m = 0; game_loop { m += part.walk } }],
+    "no block handed on" => [/`&nil`|`&none`/, proc { m = 0; none = nil; game_loop { m += 1; [1].each(&none) } }],
+    "a Symbol to map" => [/A block given to `map`/, proc { parts = [OwnBlockPart.new]; m = 0; game_loop { m += parts.map(&:n).size } }],
     "an Array to take apart" => [/taken apart/, proc { part = OwnBlockPart.new; m = 0; game_loop { m = part.with_one([1, 2]) { |a, b| a + b } } }]
   }.freeze
 

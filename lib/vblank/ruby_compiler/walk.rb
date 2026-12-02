@@ -649,7 +649,10 @@ module VBlank
 
       # The call at +node+, whose last argument is `&block`.
       def call_handing_block_on(node)
-        receiver = node.receiver ? settled(taken(receiver_value(node, node.name)), node) : @self
+        receiver = node.receiver ? taken(receiver_value(node, node.name)) : @self
+        return handed_block_call(node, receiver) unless own_method(settled(receiver, node), node.name)
+
+        receiver = settled(receiver, node)
         block = block_handed_on(node.block)
         answer = own_method_with_block(node, receiver, block)
         answer.equal?(Methods::NOT_A_PART) ? refuse_not_built!(node, "A block given to `#{node.name}`") : answer
