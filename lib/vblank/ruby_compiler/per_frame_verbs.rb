@@ -45,6 +45,21 @@ module VBlank
         RUBY
       end
 
+      # The arguments a verb goes on reading, handed to it in setup walked as game code (ReadingVerbs). Made of text,
+      # as above. Defined here, not in ReadingVerbs::Setup, so a walk's call of the verb finds it among the builder's.
+      ReadingVerbs::ARGUMENTS.each_key do |name|
+        class_eval(<<~RUBY, __FILE__, __LINE__ + 1)
+          def #{name}(*given, **settings, &block)
+            walked = arguments_read_again(:#{name}, given, settings, caller_locations(1, 1).first)
+            return super unless walked
+
+            verb_given_game_numbers { super(*walked.first, **walked.last, &block) }
+          end
+        RUBY
+      end
+
+      include ReadingVerbs::Setup
+
       # A save record's `keep part:`, noted where it is written: a game whose objects live in a
       # room refuses it (#refuse_parts_with_rooms!), as it refuses `start_over` (#note_part_reset).
       def save_data_keep(name, things)
@@ -152,10 +167,15 @@ module VBlank
       # or nil.
       def kept_error = @ruby_compiler_kept_error
 
-      # Runs the block, the game's setup.
-      def running_setup
+      # Runs the block, the game's setup, +setup+ the game's block: its locals, where a verb that goes on reading a
+      # number reads them (ReadingVerbs), are those of the one run of the block, taken as it starts.
+      def running_setup(setup)
         @ruby_compiler_in_setup = true
-        yield
+        @ruby_compiler_setup = setup
+        @ruby_compiler_shown_locals = []
+        TracePoint.new(:b_call) { |point| @ruby_compiler_setup_binding ||= point.binding }.enable(target: setup) { yield }
+        refuse_changed_shown_locals!
+        refuse_tested_shows!
         @ruby_compiler_in_setup = false
       end
 
