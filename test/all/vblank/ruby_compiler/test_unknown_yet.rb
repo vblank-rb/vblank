@@ -107,8 +107,9 @@ class TestUnknownYet < Minitest::Test
     end
   end
 
-  # A scene's own words are refused in a build that does not know yet that its `case` picks scenes. What the
-  # part's `initialize` changed before that is put back for the next build.
+  # A scene's own words, made by a part setup makes for the scene, are refused in a build that does not know yet that
+  # its `case` picks scenes. What the part's `initialize` changed is put back for the next build, so it is changed
+  # once, as Ruby changes it.
   def test_a_part_of_a_scene_the_build_does_not_know_yet
     made = []
     game = VBlank.game("WORDS", consoles: %i[gba], plain_ruby: :compiled) do
@@ -116,8 +117,9 @@ class TestUnknownYet < Minitest::Test
       state = 0
       m = 0
       n = 0
+      words = nil
+      in_scene(:title) { words = UnknownYetWords.new(self, made) }
       scene(:title) do
-        words = (@words ||= UnknownYetWords.new(self, made))
         n += words.width
         m += 1
         state = 1 if m > 2
@@ -133,6 +135,6 @@ class TestUnknownYet < Minitest::Test
 
     player = game_player.run(game.checked_program(err: StringIO.new, for_computer: false), frames: 4)
     assert_equal [3, 109], [player[:m], player[:n]]
-    assert_empty made
+    assert_equal [1], made
   end
 end
