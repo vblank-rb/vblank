@@ -421,7 +421,13 @@ class TestSceneClasses < Minitest::Test
     assert_equal in_scene_seen(true), scene_classes_seen(true)
   end
 
-  private def in_scene_seen(wait)
+  # Passes that run no scene's update, several in a row, leave the scene that ran last on screen, as a `case` not run
+  # leaves its scene: a pause does not blank the screen.
+  def test_passes_with_no_update_keep_the_last_scene_shown
+    assert_equal in_scene_seen(false, pausing: true), scene_classes_seen(pausing: true)
+  end
+
+  private def in_scene_seen(wait, pausing: false)
     passes_seen(wait: wait) do
       TestSceneClasses.screens_and_swimmers(self)
       where = SceneClassTotal.new
@@ -436,12 +442,16 @@ class TestSceneClasses < Minitest::Test
         where.n = 0 if pressed(:b)
       end
       state = 9
+      k = 0
       game_loop do
         wait_vblank if wait
-        state = where.n
-        case state
-        when 0 then call :scene_class_sea
-        when 1 then call :scene_class_shore
+        k += 1
+        unless pausing && k >= 15 && k < 20
+          state = where.n
+          case state
+          when 0 then call :scene_class_sea
+          when 1 then call :scene_class_shore
+          end
         end
       end
     end
@@ -467,16 +477,18 @@ class TestSceneClasses < Minitest::Test
     end
   end
 
-  private def scene_classes_seen(wait = false, &each_frame)
+  private def scene_classes_seen(wait = false, pausing: false, &each_frame)
     passes_seen(each_frame, wait: wait) do
       TestSceneClasses.screens_and_swimmers(self)
       where = SceneClassTotal.new
       sea = scene SceneClassSea, where
       shore = scene SceneClassShore, where
+      k = 0
       game_loop do
         wait_vblank if wait
+        k += 1
         current = where.n.zero? ? sea : shore
-        current.update
+        current.update unless pausing && k >= 15 && k < 20
       end
     end
   end
