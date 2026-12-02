@@ -83,7 +83,7 @@ module CompilerFaults
     fault("a key with an eql? of its own is looked up while building", "known_hashes", "return true if VALUE_KEYS.any? { |kind| key.instance_of?(kind) }", "return true", "known_hashes"),
     fault("a Hash hands its walk the values for its keys", "known_hashes", "each_key: :key, each_value: :value", "each_key: :value, each_value: :key", "known_hashes"),
     fault("a key that is not there is nil by fetch", "known_hashes", "in [:fetch, key] if known_key?(key) then hash.fetch(key) {", "in [:fetch, key] if known_key?(key) then hash.fetch(key) { next nil;", "known_hashes"),
-    fault("a sprite's y= moves it across", "walk", "(name == :x= ? sprite.x : sprite.y).store!(given)", "sprite.x.store!(given)", "sprite_places"),
+    fault("a sprite's y= moves it across", "walk", "(name == :x= ? sprite.x : sprite.y).store!(kept)", "sprite.x.store!(kept)", "sprite_places"),
     # Nil beside a value.
     fault("a number given to a place that held nil leaves it nil", "kinds", "          store(value, place)\n          @absent&.store!(0)", "          store(value, place)", "nil_places"),
     fault("+= on a place its right side set to nil leaves it nil", "nil_calls",
@@ -318,7 +318,10 @@ module CompilerFaults
     fault("an Array the game changes is handed to a verb with a block", "loops", "any? { |given| given.is_a?(ArrayRoom) }", "any? { |given| false }", "frame_arrays"),
     fault("a written-out Array is handed to a verb with a block as the walk's own", "loops",
           "        arguments = arguments.map { |given| verb_argument(node, node.name, given) }\n", "", "verbs_in_game_code"),
-    fault("a VBlank value's readers are walked as the game's own methods", "core_effects", "PURE[receiver.class] || LIBRARY_READERS[receiver.class]", "PURE[receiver.class]", "verbs_in_game_code")
+    fault("a VBlank value's readers are walked as the game's own methods", "core_effects", "PURE[receiver.class] || LIBRARY_READERS[receiver.class]", "PURE[receiver.class]", "verbs_in_game_code"),
+    fault("a sprite's assignment gives a working-out read after the store", "walk", "kept = played?(given) && !unused?(node) ?", "kept = false ?", "sprite_places"),
+    fault("a bare name that is no local is refused, not Ruby's NameError", "walk",
+          "        return name_error_stop(node) if node.variable_call? && @self.equal?(@builder) && !@builder.respond_to?(node.name, true)\n", "", "errors")
   ].freeze
 
   module_function

@@ -50,6 +50,18 @@ class TestErrors < Minitest::Test
     end
   end
 
+  # A local first set in a block is the block's own: after the block, Ruby reads the name as a method call.
+  def test_a_name_set_only_in_a_block_stops_with_rubys_name_error
+    stops("q after inside", /undefined local variable or method 'q' for .*\(NameError\)/, passes: 2, on: COMPILER) do
+      n = 0
+      game_loop do
+        n += 1
+        inside(0, 0, 60, 60) { q = n }
+        n = q
+      end
+    end
+  end
+
   def test_a_clamp_with_its_low_end_above_its_high_end_stops
     stops("x.clamp(5, 1)", /min argument must be less than or equal to max argument \(ArgumentError\)/, passes: 2, on: COMPILER) do
       x = 0
