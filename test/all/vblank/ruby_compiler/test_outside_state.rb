@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "ruby_answers"
+require "fixtures/outside_helpers"
 
 # What a game keeps outside its build, in a module's own variables.
 module OutsideCount
@@ -93,6 +94,7 @@ class TestOutsideState < Minitest::Test
     OutsideLate.forget
     OutsideTally.reset
     OutsideTables.fill
+    OutsideHelpers.reset
     Object.module_exec { remove_const(:OUTSIDE_TOP) if const_defined?(:OUTSIDE_TOP, false) }
     steps = 0
     OutsideCount.step = -> { steps += 1 }
@@ -134,6 +136,10 @@ class TestOutsideState < Minitest::Test
         "a Data's list" => -> { (OutsideTables::SPOT.list << 1).size },
         "a Hash by which object" => -> { (OutsideTables::IDS[+"k"] = 1) && OutsideTables::IDS.size },
         "a local a kept block changes" => -> { OutsideCount.step.call },
+        "a class variable of a helper's" => -> { OutsideHelpers::Base.bump },
+        "a class variable through a subclass" => -> { OutsideHelpers::Sub.bump },
+        "a class variable of an included module" => -> { OutsideHelpers::User.new.hit },
+        "an object of a class with no name" => -> { OutsideHelpers::ANON.go },
         "a constant named off a value" => -> { OutsideTables.itself::PLAIN[:hits] += 1 },
         "a constant not set yet" => -> { defined?(OutsideNowhere) ? 1 : 0 },
         "a constant set at the top" => lambda {

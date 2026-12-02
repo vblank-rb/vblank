@@ -144,7 +144,9 @@ module VBlank
         case object
         when ConstantTable then shape.items.each_slice(2).map { |name, value| [value, "`#{name}`"] }
         when GlobalSlot then [[shape.items.first, words]]
-        when Module then shape.fields.each_slice(2).map { |name, value| [value, "`#{object.name}`'s `#{name}`"] }
+        # A module's class variables are its own and its ancestors', which setup reaches through it.
+        when Module then shape.fields.each_slice(2).map { |name, value| [value, "`#{object.name}`'s `#{name}`"] } +
+                         object.ancestors.drop(1).map { |ancestor| [ancestor, "`#{ancestor.name}`"] }
         else shape.values.grep_v(Copy).map { |value| [value, words.start_with?("what ") ? words : "what #{words} holds"] }
         end
       end
@@ -154,7 +156,7 @@ module VBlank
       def looked_at?(object)
         return true if ConstantTable === object || GlobalSlot === object || !(Kernel === object) # rubocop:disable Style/CaseEquality -- a kind's own test, whatever the object's class says
         # A module is shareable whatever its variables hold, so it is looked at where a file of the game's names it.
-        return games?(file_naming(object)) if Module === object # rubocop:disable Style/CaseEquality -- as above
+        return games?(OutsideReach.file_of(object)) if Module === object # rubocop:disable Style/CaseEquality -- as above
         return false if Ractor.shareable?(object) || UNREAD.any? { |kind| kind === object } # rubocop:disable Style/CaseEquality -- as above
 
         # An object is the game's where its class is, or Ruby's own.
@@ -162,14 +164,18 @@ module VBlank
         file.nil? || games?(file)
       end
 
-      # Is +file+ one of the game's?
-      def games?(file) = !file.nil? && File.expand_path(file).start_with?(@folder)
+      # Is +file+ code of the game's: any but VBlank's own, Ruby's library's and the installed gems'? What setup names
+      # in a helper file outside the game's folder is the game's too.
+      def games?(file) = !file.nil? && !BelowLoop::NOT_THE_GAMES.match?(File.expand_path(file)) && File.file?(file)
+
+      # Is +file+ in the game's folder, or setup's file or a file of a block around it, whose constants are all looked at
+      # where setup reaches by a name given?
+      def in_table?(file) = File.expand_path(file).start_with?(@folder) || @reach.files.include?(File.expand_path(file))
 
       # The file that the nearest of +kind+'s superclasses written in Ruby is in, +kind+ itself first, or nil where all
       # are Ruby's own. What a class mixes in says nothing of whose its objects are.
-      def defined_in(kind) = kind.ancestors.grep(Class).lazy.filter_map { |each| file_naming(each) }.first
+      def defined_in(kind) = kind.ancestors.grep(Class).lazy.filter_map { |each| OutsideReach.file_of(each) }.first
 
-      def file_naming(kind) = OutsideReach.file_naming(kind)
 
       # What +object+ holds now (Shape).
       def shape_of(object)
@@ -225,7 +231,7 @@ module VBlank
           held = modules.shift
           held.constants(false).each do |name|
             file, = !held.autoload?(name) && held.const_source_location(name)
-            next unless file && (games?(file) || @reach.files.include?(File.expand_path(file))) && File.file?(file)
+            next unless file && in_table?(file) && File.file?(file)
 
             value = held.const_get(name, false)
             modules << value if Module === value && !value.equal?(held) # rubocop:disable Style/CaseEquality -- a constant may hold an object with no Kernel
