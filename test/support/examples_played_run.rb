@@ -53,7 +53,9 @@ module ExamplesPlayedRun
       { frames: frames }
     end
   rescue StandardError => e
-    { stopped: e.message.lines.first.to_s.strip, error: e.class.name }
+    # Several refused lines are listed after a line that counts them: the first listed is what stopped it.
+    words = e.is_a?(VBlank::RubyCompiler::Refused::Several) ? e.message.split("\n\n")[1] : e.message
+    { stopped: words.lines.first.to_s.strip, error: e.class.name }
   end
 
   def digest(bytes) = Digest::MD5.hexdigest(bytes)

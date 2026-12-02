@@ -28,6 +28,38 @@ module VBlank
                  fix: "To fix this, give the method another name, such as `same_as?`.")
       end
 
+      # The one error for +errors+, those that stopped lines of one build, each named once: the error itself where it
+      # is the only one, so a build with one refused line reads as it did. Several are listed in the order of their
+      # files and lines, after a line that counts them; one whose words name no line comes last.
+      def self.listing(errors)
+        return errors.first if errors.one?
+
+        placed, unplaced = errors.partition { |error| error.message.match?(PLACE) }
+        ordered = placed.each_with_index.sort_by do |error, met|
+          _, file, line = error.message.match(PLACE).to_a
+          [file, line.to_i, met]
+        end
+        Several.new("#{errors.size} lines of game code cannot run on the console. Each line is below.\n\n" \
+                    "#{(ordered.map(&:first) + unplaced).map(&:message).join("\n\n")}", errors)
+      end
+
+      # The file and line a refusal's words start with.
+      PLACE = /\A(.+?):(\d+): /
+
+      # Several lines of one build refused, listed in one error (Refused.listing). +errors+ are the errors of each.
+      class Several < Refused
+        attr_reader :errors
+
+        def initialize(message, errors)
+          super(message)
+          @errors = errors.freeze
+        end
+      end
+
+      # A line refused only because it reads a local that a line left out before it sets (Exits#refuse_local_left_out!).
+      # Once that line is named, this one is not: it can run where that line can.
+      class LeftOut < Refused; end
+
       # A method that calls itself, or calls too deep. A walk that takes back what another refusal stopped, and walks it
       # another way, lets this one through: tried twice at every depth, it would never end.
       class TooDeep < Refused; end

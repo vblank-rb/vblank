@@ -13,6 +13,36 @@ class UnknownYetWords
   def width = 3
 end
 
+# A part whose method holds two lines the compiler refuses.
+class UnknownYetRefusing
+  def initialize(name) = @name = name
+
+  def twice
+    @seen = @name.swapcase.size
+    @name.squeeze.size
+  end
+
+  def reversed(given)
+    @last = given.reverse
+    1
+  end
+
+  def made
+    @seen = @name.swapcase
+    7
+  end
+end
+
+# A scene whose update holds a line the compiler refuses.
+class UnknownYetRefusingScene < VBlank::Scene
+  def initialize(name)
+    @name = name
+    @n = 0
+  end
+
+  def update = @n += @name.reverse.size
+end
+
 # A build that does not know yet what the game changes reads it as setup left it, and a line of it can be refused,
 # or a verb raise, for that alone. The rest of the game is still walked for what it changes, whichever line comes
 # first (RubyCompiler.build_onces_known).
@@ -80,18 +110,80 @@ class TestUnknownYet < Minitest::Test
     end
   end
 
-  # The first line refused is the one named, whatever the rest of the game raises.
-  def test_the_first_line_is_the_one_named
-    refused("the first of two", /`reverse` on String/, on: :compiled) do
-      m = 0
-      name = "ab"
-      func(:show) { m += 1 if name.reverse == "ba" }
-      func(:other) { m += name.tr("a", "b").size }
-      game_loop do
-        call :show
-        call :other
+  # Every line refused in one build is named, each once, in the order of the file whatever order the walk met them in:
+  # in a block, a `func`, a scene, a method of a part called twice and a scene class's `update`, and two in one method.
+  def test_every_refused_line_is_named_in_one_build
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program(:compiled) do
+        m = 0
+        name = "ab"
+        part = UnknownYetRefusing.new(name)
+        func(:other) { m += name.tr("a", "b").size }
+        scene(:title) { m += name.tr("b", "a").size }
+        refusing = UnknownYetRefusingScene
+        scene refusing, name
+        game_loop do
+          m += 1 if name.reverse == "ba"
+          call :other
+          m += part.twice
+          m += part.twice
+          call :title
+          m += name.squeeze.size
+        end
       end
     end
+
+    lines = error.message.scan(/test_unknown_yet\.rb:(\d+): /).flatten.map(&:to_i)
+    assert_equal 7, lines.size, error.message
+    assert_equal lines.sort.uniq, lines, error.message
+    assert_match(/\A7 lines of game code cannot run on the console\./, error.message)
+  end
+
+  # A line of a method refused for two kinds of value it is handed is one line, named once.
+  def test_a_line_refused_for_two_kinds_is_named_once
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program(:compiled) do
+        m = 0
+        part = UnknownYetRefusing.new("ab")
+        game_loop do
+          m += part.reversed("ab")
+          m += part.reversed([1, 2])
+        end
+      end
+    end
+
+    assert_match(/\Atest_unknown_yet\.rb:\d+: `reverse` on String/, error.message)
+    refute_match(/lines of game code/, error.message)
+  end
+
+  # A refused line of a method a `once` made as the game plays calls keeps the advice the `once` adds.
+  def test_a_refused_line_in_a_method_a_played_once_calls_keeps_its_advice
+    refused("a method a once calls", /in a `once` that runs while the game plays/, on: :compiled) do
+      k = 0
+      m = 0
+      part = UnknownYetRefusing.new("ab")
+      game_loop do
+        k += 1
+        m = once { part.made } if k > 1
+      end
+    end
+  end
+
+  # A line that reads a local only a refused line sets is not named as well: it can run where that line can.
+  def test_a_line_reading_a_refused_lines_local_is_not_named
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program(:compiled) do
+        m = 0
+        name = "ab"
+        game_loop do
+          k = name.reverse.size
+          m += k
+        end
+      end
+    end
+
+    assert_match(/\Atest_unknown_yet\.rb:\d+: `reverse` on String/, error.message)
+    refute_match(/which a line that cannot run sets/, error.message)
   end
 
   # A routine the refused line never reached is missing from the rest, and the line is named all the same.

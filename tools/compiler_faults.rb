@@ -349,7 +349,15 @@ module CompilerFaults
     fault("a scene's own number belongs to no part", "places", "        owners = @builder.scene_object_owners[object] and return owners\n", "", "scene_classes"),
     fault("keep part: puts back nothing the compiler checks", "per_frame_verbs",
           "def note_kept_part(_part) = @ruby_compiler_part_resets << Messages::AuthorSource.author_file_and_line",
-          "def note_kept_part(_part) = nil", "setup_parts")
+          "def note_kept_part(_part) = nil", "setup_parts"),
+    # The refused lines of one build, listed.
+    fault("a line walked twice is named twice for two kinds", "per_frame_verbs",
+          "def kept_error_key(error) = error.message[Refused::PLACE] || error.message", "def kept_error_key(error) = error.message",
+          "unknown_yet"),
+    fault("a once's advice is lost for a line of a method it calls", "once",
+          "        @builder.walking_whole(&)\n", "        yield\n", "unknown_yet"),
+    fault("a line reading a refused line's local is named too", "per_frame_verbs",
+          "        return if error.is_a?(Refused::LeftOut) && !@ruby_compiler_kept_errors.empty?\n", "", "unknown_yet")
   ].freeze
 
   module_function
