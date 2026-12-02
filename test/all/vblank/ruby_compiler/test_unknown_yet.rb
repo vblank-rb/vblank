@@ -137,4 +137,35 @@ class TestUnknownYet < Minitest::Test
     assert_equal [3, 109], [player[:m], player[:n]]
     assert_equal [1], made
   end
+
+  # A local that a line the first build left out sets (a scene's part, made with `||=` where the scene's words are
+  # refused until the build knows its `case` picks scenes) is not read as nil by the lines after it. Played on the
+  # interpreter by name: the part's words show only while it is being made, which each console's drawing lag shows
+  # differently.
+  def test_a_local_a_line_left_out_sets
+    made = []
+    game = VBlank.game("WORDS", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :tiled
+      state = 0
+      m = 0
+      n = 0
+      scene(:title) do
+        words = (@words ||= UnknownYetWords.new(self, made))
+        n += words.width
+        m += 1
+        state = 1 if m > 2
+      end
+      scene(:play) { n += 100 * made.size }
+      game_loop do
+        case state
+        when 0 then call :title
+        when 1 then call :play
+        end
+      end
+    end
+
+    played = VBlank::IR::Backends::Reference.new.run(game.checked_program(err: StringIO.new, for_computer: false), frames: 4)
+    assert_equal [3, 109], [played[:m], played[:n]]
+    assert_empty made
+  end
 end
