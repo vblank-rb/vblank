@@ -49,7 +49,6 @@ module VBlank
         @own_block = own_block
         @played_depth = played_depth
         @running = running
-        @running_depth = played_depth
       end
 
       def call_own_block(arguments, node, wanted:)
@@ -59,15 +58,14 @@ module VBlank
 
       # Ruby's `return` at +node+ out of the method the block this walk is of is written in, and `break` out of the
       # call the block is given to. Built where the build knows the way out is taken: nothing between the call and
-      # here is a test or a loop the game makes (the walk records into the call's own container, and no test the game
-      # makes is open in the block), and for `return`, the method has taken no way out under such a test before the
-      # call. The walk then leaves every walk in between at once, as a known `return` leaves a method. Where the game
-      # decides, each method in between would have to leave on a flag, which is not built.
+      # here is a test or a loop the game makes, in the block or in a method it runs through, since each records what
+      # it holds into a container of its own and the walk records into the one the call was made in; and for
+      # `return`, the method is under no such test, and has taken no way out under one before the call. The walk then
+      # leaves every walk in between at once, as a known `return` leaves a method. Where the game decides, each
+      # method in between would have to leave on a flag, which is not built.
       def leave_own_block!(node, word)
         home = @running.walk
-        call = @running.node
-        unless @played_depth == @running_depth && @builder.statement_mark.container.equal?(@running.container) &&
-               (word == :break || home.known_way_out?)
+        unless @builder.statement_mark.container.equal?(@running.container) && (word == :break || home.known_way_out?)
           refuse_not_built!(node, "`#{word}` out of a block given to `#{@running.called}`, under a test the game makes,")
         end
         refuse_not_built!(node, "`#{word}` of more than one value") if (node.arguments&.arguments&.size || 0) > 1
@@ -86,7 +84,8 @@ module VBlank
       attr_reader :calls_deep, :own_block
 
       # Is a `return` of this walk, a method's, at a point the build knows the method leaves: no way out taken under a
-      # test the game makes, and none open around where it is now?
+      # test the game makes, and none open around where it is now? What #give_answer asks of a `return` written in the
+      # method itself.
       def known_way_out? = @played_depth.zero? && @exit.taken.zero?
 
       # Is this walk a method's, which `return` leaves?

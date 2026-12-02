@@ -89,30 +89,19 @@ module VBlank
       end
 
       # The block's answer, the body of a method, with +clause+, its `ensure` or nil, walked after it however the
-      # body leaves: at its end, by `return`, or where every path through it left or stopped. The answer is taken
-      # before the `ensure` runs, as Ruby works it out before.
-      #
-      # A `return` or `break` out of a block the method ran leaves it by a throw past the body (OwnBlocks#leave_own_block!),
-      # which Ruby's `ensure` sees with no error raised: the clause is walked then too. One that is raised (a refusal)
-      # stops the build, and the clause is left alone.
+      # body leaves: at its end, by `return`, where every path through it left or stopped, or by a `return` or `break`
+      # out of a block it ran, which throws past it (OwnBlocks#leave_own_block!). Ruby's own `ensure` walks it, so it is
+      # walked on every way out; on a refusal too, which stops the build, and where its lines, which only set
+      # variables, cannot raise another. The answer is taken before the `ensure` runs, as Ruby works it out before.
       def ensuring(clause, node)
         return yield unless clause
 
-        thrown = true
         answer =
           begin
-            taken(yield).tap { thrown = false }
-          rescue Stopped
-            thrown = false
-            clause.statements && statement(clause.statements)
-            raise
-          rescue Exception # rubocop:disable Lint/RescueException -- notes that an error leaves, and raises it on
-            thrown = false
-            raise
+            taken(yield)
           ensure
-            clause.statements && statement(clause.statements) if thrown
+            clause.statements && statement(clause.statements)
           end
-        clause.statements && statement(clause.statements)
         settled(answer, node)
       end
 
