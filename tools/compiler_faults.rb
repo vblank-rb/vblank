@@ -154,7 +154,19 @@ module CompilerFaults
     fault("a quotient past a fraction is held at its end", "fractions", "        stop_outside(builder, left, *ends_of_quotient(scaled(right)), :/, place) if right.is_a?(Float)\n", "", "fractions"),
     fault("a fraction divided by a number that comes to 0 goes on", "fractions", "(divisor == 0).record_branch do", "(divisor == 0x7fffffff).record_branch do", "fractions"),
     fault("a remainder by a whole number is taken of the 65536ths", "fractions", "(arguments.first.is_a?(Integer) || name == :modulo)", "name == :modulo", "fractions"),
-    fault("to_i rounds down", "arithmetic", "? receiver.truncate : NONE", "? receiver.floor : NONE", "fractions")
+    fault("to_i rounds down", "arithmetic", "? receiver.truncate : NONE", "? receiver.floor : NONE", "fractions"),
+    # A number setup hands a verb that goes on reading it.
+    fault("a verb that goes on reading is handed the value Ruby gave", "reading_verbs",
+          "what.is_a?(Integer) ? given[what] = walked : settings[what] = walked", "walked", "reading_verbs"),
+    fault("a number setup changes after a verb took it starts from the first", "reading_verbs",
+          "next if @ruby_compiler_setup_binding.local_variable_get(local).equal?(held)", "next", "reading_verbs"),
+    fault("a HUD line under a test of a changing number is decided while building", "reading_verbs",
+          "next unless played_test?(setup, test)", "next", "reading_verbs"),
+    fault("a HUD line's own when is no test", "reading_verbs", "return node.conditions if node.is_a?(Prism::WhenNode)", "return [] if node.is_a?(Prism::WhenNode)", "reading_verbs"),
+    fault("a number worked out by code that changes the game is worked out twice", "reading_verbs",
+          " if recorded_since?(mark)", " if false", "reading_verbs"),
+    fault("a local of a block inside setup is read through setup's binding", "reading_verbs",
+          "reads.any? { |depth, _local| depth < setup_depth } || ", "", "reading_verbs")
   ].freeze
 
   module_function

@@ -58,7 +58,7 @@ module VBlank
 
       # The tests around a node: the nodes whose first part picks whether the rest runs.
       TESTING = [Prism::IfNode, Prism::UnlessNode, Prism::CaseNode, Prism::CaseMatchNode, Prism::AndNode, Prism::OrNode,
-                 Prism::WhileNode, Prism::UntilNode].freeze
+                 Prism::WhileNode, Prism::UntilNode, Prism::WhenNode].freeze
 
       # Where a call of setup is: its tree, the scopes around it innermost first, the modules it is written in, and
       # whether it is inside the block of a verb a walk reads (WALKED).
@@ -106,33 +106,30 @@ module VBlank
       def place_of(location) = "#{File.basename(location.path)}:#{location.lineno}"
 
       # The tests around each call of a verb of KEEP_TESTS_AROUND in +setup+'s tree, a game block, each [call, test]:
-      # outside the blocks a walk reads, and outside methods.
+      # outside the blocks a walk reads.
       def tested_calls(setup)
         found = []
-        collect_tested(setup.body, [], found) if setup.body
+        collect_tested(setup.body, [], found)
         found
       end
 
       def collect_tested(node, tests, found)
-        case node
-        when Prism::CallNode
-          tests.each { |test| found << [node, test] } if KEEP_TESTS_AROUND.include?(node.name) && own_call?(node)
-          return if WALKED.include?(node.name) && own_call?(node)
-        when Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::LambdaNode then return
+        if node.is_a?(Prism::CallNode) && own_call?(node)
+          tests.each { |test| found << [node, test] } if KEEP_TESTS_AROUND.include?(node.name)
+          return if WALKED.include?(node.name)
         end
-        test = TESTING.find { |kind| node.is_a?(kind) } && test_of(node)
+        picking = TESTING.any? { |kind| node.is_a?(kind) } ? tests_of(node) : []
         node.compact_child_nodes.each do |child|
-          collect_tested(child, child.equal?(test) || test.nil? ? tests : [*tests, test], found)
+          collect_tested(child, picking.any? { |test| test.equal?(child) } ? tests : [*tests, *picking], found)
         end
       end
 
-      # The part of +node+, one of TESTING, that picks whether the rest runs.
-      def test_of(node)
-        case node
-        when Prism::AndNode, Prism::OrNode then node.left
-        when Prism::CaseNode, Prism::CaseMatchNode then node.predicate
-        else node.predicate
-        end
+      # The parts of +node+, one of TESTING, that pick whether the rest runs: a `when`'s tests, where a `case` names
+      # nothing to test.
+      def tests_of(node)
+        return node.conditions if node.is_a?(Prism::WhenNode)
+
+        [node.respond_to?(:predicate) ? node.predicate : node.left].compact
       end
 
       def own_call?(node) = node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)

@@ -287,6 +287,17 @@ class TestReadingVerbs < Minitest::Test
     shows_alike(NUMBER_AREA, game, game, changes: false)
   end
 
+  def test_words_under_a_test_of_a_number_the_game_never_changes_are_shown
+    game = proc do
+      screen :tiled
+      level = 1
+      shown = 0
+      draw_text "B", 8, 8, :white if level == 1
+      game_loop { shown += 1 }
+    end
+    shows_alike(NUMBER_AREA, game, game, changes: false)
+  end
+
   # --- what is refused ---
 
   def test_words_with_a_number_the_game_changes_are_refused
@@ -365,6 +376,106 @@ class TestReadingVerbs < Minitest::Test
       show = ->(number) { draw_number number, 8, 8, :white }
       show.call(score)
       game_loop { score += 1 }
+    end
+  end
+
+  # Each way a test can pick whether a HUD line runs.
+  def test_words_under_each_kind_of_test_are_refused
+    words = /`draw_text` under a test of a number the game changes/
+    refused("blink == 1 && draw_text", words, on: :compiled) do
+      screen :tiled
+      blink = 1
+      blink == 1 && draw_text("B", 140, 20, :white)
+      game_loop { blink = 1 - blink }
+    end
+    refused("case blink when 1", words, on: :compiled) do
+      screen :tiled
+      blink = 1
+      case blink
+      when 1 then draw_text "B", 140, 20, :white
+      end
+      game_loop { blink = 1 - blink }
+    end
+    refused("case when blink == 1", words, on: :compiled) do
+      screen :tiled
+      blink = 1
+      case
+      when blink == 1 then draw_text "B", 140, 20, :white
+      end
+      game_loop { blink = 1 - blink }
+    end
+    refused("a test of a block's own local", words, on: :compiled) do
+      screen :tiled
+      blink = 1
+      [1].each { |one| draw_text "B", 140, 20, :white if one == blink }
+      game_loop { blink = 1 - blink }
+    end
+  end
+
+  def test_two_calls_on_one_line_are_refused
+    refused("two draw_numbers on a line", /Two calls of `draw_number` on one line in setup/, on: :compiled) do
+      screen :tiled
+      score = lives = 0
+      draw_number score, 8, 8, :white; draw_number lives, 40, 8, :white # rubocop:disable Style/Semicolon -- the case
+      game_loop { score += 1 }
+    end
+  end
+
+  def test_arguments_handed_on_whole_are_refused
+    refused("draw_number(*given)", /`draw_number` given its arguments by `\*`/, on: :compiled) do
+      screen :tiled
+      score = 0
+      given = [score, 8, 8, :white]
+      draw_number(*given)
+      game_loop { score += 1 }
+    end
+    refused("layer(:glass, **given)", /`layer` given its keywords by `\*\*`/, on: :compiled) do
+      screen :tiled
+      layers :glass
+      given = { transparency: 50 }
+      layer(:glass, **given) { nil }
+      game_loop { nil }
+    end
+  end
+
+  def test_a_number_worked_out_by_code_that_changes_the_game_is_refused
+    refused("draw_number hud.gain", /given a number worked out by code that changes the game/, on: :compiled) do
+      screen :tiled
+      hud = AnswerReadingHud.new
+      draw_number hud.gain, 8, 8, :white
+      game_loop { hud.gain }
+    end
+  end
+
+  # The verb called by game code, not by setup: its own error, as today.
+  def test_a_number_drawn_in_game_loop_is_refused_as_today
+    %i[rewritten compiled].each do |front_end|
+      refused("draw_number in game_loop", /Call draw_number once, above your game_loop/, on: front_end) do
+        screen :tiled
+        score = 0
+        game_loop do
+          score += 1
+          draw_number score, 8, 8, :white
+        end
+      end
+    end
+  end
+
+  # A once's block runs as setup code of the once's while building (Once#run_as_setup), and its rules hold.
+  def test_a_number_a_once_draws_is_left_to_the_once
+    refused("once { draw_number 5 }", /Call draw_number once, above your game_loop/, on: :compiled) do
+      screen :tiled
+      game_loop { once { draw_number 5, 8, 8, :white } }
+    end
+  end
+
+  def test_a_verb_given_no_arguments_says_so_as_today
+    %i[rewritten compiled].each do |front_end|
+      refused("mark with nothing", /missing keywords?: :over/, on: front_end) do
+        screen :tiled
+        mark
+        game_loop { nil }
+      end
     end
   end
 end
