@@ -87,6 +87,7 @@ class TestKnownHashes < Minitest::Test
     "fractions as values" => proc { h = { 0 => 0.5, 2 => 1.25 }; k = m = 0; s = 0.0; game_loop { k += 1; s += h.fetch(k % 3, 2.0); m = (s * 4).to_i } },
     "a fallback beside nil" => proc { h = { 0 => nil, 1 => 4 }; k = m = 0; game_loop { k += 1; m = (m * 3) + (h.fetch(k % 3, 9) || 20) } },
     "keys of two kinds" => proc { h = { 1 => 3, a: 5, 2 => 6 }; names = %i[a b]; k = m = 0; game_loop { k += 1; m = (m * 3) + (h[k % 3] || 7) + (h[names[k % 2]] || 1) } },
+    "a Symbol key among number keys" => proc { h = { 1 => 3 }; names = %i[a b]; k = m = 0; game_loop { k += 1; m = (m * 3) + (h[names[k % 2]] || 4) } },
     "key? of a kind it holds none of" => proc { h = { a: 3 }; k = m = 0; game_loop { k += 1; m = (m * 3) + (h.key?(k) ? 1 : 2) } },
     "by identity" => proc { h = { 3 => 1, 4 => 2 }.compare_by_identity; k = m = 0; game_loop { k += 1; m = (m * 3) + (h[k] || 5) } },
     "changed by setup after the code that reads it" => proc { h = { 0 => 1 }; k = m = 0; func(:look) { k += 1; m = (m * 3) + (h[k % 3] || 9) }; h[1] = 4; game_loop { call :look } },
