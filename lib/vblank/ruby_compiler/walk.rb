@@ -306,17 +306,43 @@ module VBlank
       # The locals a block takes, given +given+: its parameters, named or numbered, or `it`. A
       # block given one Array and taking two or more names takes the Array's items, as Ruby does.
       def block_locals(node, given)
-        names = parameter_names(node)
+        names = parameter_names(node, taking_apart: true)
         given = given.map { |each_value| changing_array_room(each_value, node) || each_value }
         if names.size > 1 && given.size == 1 && given.first.is_a?(ArrayRoom)
           refuse_not_built!(node, "An Array that the game changes, taken apart into a block's names,")
         end
         given = given.first if names.size > 1 && given.size == 1 && given.first.is_a?(Array)
         changed = node.body ? local_writes(node.body).filter_map { |depth, name| name if depth.zero? } : []
-        names.each_with_index.to_h { |name, at| [name, as_local(given[at], node, changed: changed.include?(name))] }
+        names.each_with_index.each_with_object({}) do |(name, at), locals|
+          taken_apart(node, name, given[at]).each { |each_name, held| locals[each_name] = as_local(held, node, changed: changed.include?(each_name)) }
+        end
       end
 
-      def parameter_names(node)
+      # Each name +target+ takes, with the value it holds, where a block is handed +given+ there: +target+ itself where it is a
+      # name, and where it is `(a, b)` the items of +given+ taken apart into those, nil past the end. Ruby takes apart an
+      # Array; a value that is no Array is the first item alone, as it has no `to_ary`. Only an Array known while building, or a
+      # number, a flag or a state that is never nil, is taken apart here.
+      def taken_apart(node, target, given)
+        return [[target, given]] if target.is_a?(Symbol)
+
+        items =
+          if given.instance_of?(Array) then given
+          elsif given.is_a?(PlayedArray) then given.items.map { |item| settled(item, target) }
+          elsif TAKEN_APART_WHOLE.any? { |kind| given.instance_of?(kind) } || (played?(given) && !or_nil?(given) && %i[number fraction flag state].include?(Kinds.of(given)))
+            [given]
+          else refuse_not_built!(target, "#{Kinds::Variable.class_words(given).sub(/\A[a-z]/, &:upcase)} taken apart into a block's names")
+          end
+        target.lefts.each_with_index.flat_map { |left, at| taken_apart(node, left.is_a?(Prism::MultiTargetNode) ? left : left.name, items[at]) }
+      end
+
+      # The values Ruby takes apart into a block's names as the first item alone: they have no `to_ary`.
+      TAKEN_APART_WHOLE = [Integer, Float, Symbol, String, NilClass, TrueClass, FalseClass].freeze
+
+      # The names +target+, a block's parameter, takes: itself, or each name of `(a, b)`.
+      def names_taken_apart(target) = target.is_a?(Symbol) ? [target] : target.lefts.flat_map { |left| names_taken_apart(left.is_a?(Prism::MultiTargetNode) ? left : left.name) }
+
+      # The names a block takes, in order: each a Symbol, or where +taking_apart+, a Prism::MultiTargetNode for `(a, b)`.
+      def parameter_names(node, taking_apart: false)
         case (parameters = node.parameters)
         when nil then []
         when Prism::NumberedParametersNode then (1..parameters.maximum).map { |at| :"_#{at}" }
@@ -325,12 +351,18 @@ module VBlank
           inner = parameters.parameters
           return [] unless inner
 
-          unless inner.optionals.empty? && inner.rest.nil? && inner.posts.empty? && inner.keywords.empty? &&
-                 inner.keyword_rest.nil? && inner.block.nil? && inner.requireds.all?(Prism::RequiredParameterNode)
+          unless inner.optionals.empty? && inner.rest.nil? && inner.posts.empty? && inner.keywords.empty? && inner.keyword_rest.nil? &&
+                 inner.block.nil? && inner.requireds.all? { |each| each.is_a?(Prism::RequiredParameterNode) || (taking_apart && plain_take_apart?(each)) }
             refuse_not_built!(parameters, "A block that takes `#{parameters.slice}`")
           end
-          inner.requireds.map(&:name)
+          inner.requireds.map { |each| each.is_a?(Prism::MultiTargetNode) ? each : each.name }
         end
+      end
+
+      # Is +target+ `(a, b)` of names alone, or of others of its kind, with no `*`?
+      def plain_take_apart?(target)
+        target.is_a?(Prism::MultiTargetNode) && target.rest.nil? && target.rights.empty? &&
+          target.lefts.all? { |left| left.is_a?(Prism::RequiredParameterNode) || plain_take_apart?(left) }
       end
 
       # What a block's parameter holds for +given+, what the block was handed: a known value as it

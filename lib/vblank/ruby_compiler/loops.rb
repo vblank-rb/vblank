@@ -407,6 +407,8 @@ module VBlank
       # A call given a block: a counted walk, or `loop`.
       def call_with_block(node)
         return once(node) if once_call?(node)
+        return walk_with_index(node) if with_index_call?(node)
+        return walk_of_step(node) if step_walk_call?(node)
         return loop_forever(node, node.block) if node.name == :loop && node.receiver.nil? && core_method?(@self, :loop, Kernel)
 
         iterate(node, node.receiver ? taken(receiver_value(node, node.name)) : @self)
@@ -443,6 +445,66 @@ module VBlank
         refuse_not_built!(node, "A block given to `#{node.name}`") unless walked
 
         known_or_counted(node, block, walked, receiver)
+      end
+
+      # Is +node+ `items.each.with_index(n) { ... }`: `each` given no block, then walked with its index counted from n?
+      def with_index_call?(node) = node.name == :with_index && enumerator_of?(node.receiver, :each) && node.receiver.arguments.nil?
+
+      # Is +node+ `range.step(n).each { ... }` or `from.step(to, by).each { ... }`: the walk `step` makes, walked by `each`?
+      def step_walk_call?(node) = node.name == :each && node.arguments.nil? && enumerator_of?(node.receiver, :step)
+
+      # Is +node+ a call of +name+ on something, given no block, as a walk that hands one on is written?
+      def enumerator_of?(node, name)
+        node.is_a?(Prism::CallNode) && node.name == name && node.receiver && node.block.nil? && !node.safe_navigation?
+      end
+
+      # `items.each.with_index(n) { |item, at| ... }` at +node+: `each_with_index`, its index counted from n, as Ruby's
+      # Enumerator#with_index counts. +n+ is a whole number written in the game, or none for 0.
+      def walk_with_index(node)
+        receiver = taken(receiver_value(node.receiver, :each))
+        given, keywords = arguments(node)
+        offset = given.first || 0
+        unless keywords.empty? && given.size <= 1 && offset.is_a?(Integer)
+          refuse_not_built!(node, "`with_index` given #{played?(offset) ? 'a number the game works out' : Kinds::Variable.class_words(offset)}")
+        end
+
+        # An index no name of the block reads is not counted from anything: a number worked out and left unused is refused.
+        names = parameter_names(node.block, taking_apart: true)
+        offset = 0 unless names.size > 1 && names_taken_apart(names[1]).any? { |name| named_in?(node.block.body, name) }
+        walked = receiver_or_stop(node, settled(receiver, node), :each)
+        return walk_array(node, walked, :each_with_index, node.block, index_from: offset) if walked.is_a?(ArrayRoom)
+
+        rounds = [Array, Range].any? { |kind| walked.instance_of?(kind) } && counted_walk(node, :each_with_index, walked, [])
+        refuse_not_built!(node, "`each.with_index` on #{Kinds::Variable.class_words(walked)}") unless rounds
+
+        counted_from = rounds.with(values: lambda { |at|
+          *walked_values, index = rounds.values.call(at)
+          [*walked_values, index_from(node, index, offset)]
+        })
+        known_or_counted(node, node.block, counted_from, receiver)
+      end
+
+      # The index +at+ of a walk, counted from +offset+.
+      def index_from(node, at, offset)
+        return at if offset.zero?
+
+        played?(at) ? apply(node, at, :+, [offset], {}) : at + offset
+      end
+
+      # `range.step(n).each { ... }` or `from.step(to, by).each { ... }` at +node+: the walk `step` given the block. Its answer
+      # is the walk `step` made, an object of Ruby's the game cannot keep, so only a line that never uses it is built.
+      def walk_of_step(node)
+        refuse_not_built!(node, "The answer of `each` on `step`") unless unused?(node)
+
+        inner = node.receiver
+        receiver = receiver_or_stop(inner, settled(taken(receiver_value(inner, :step)), inner), :step)
+        given, keywords = arguments(inner)
+        refuse_not_built!(inner, "`step` given a value that may be nil") if given.any? { |each_given| or_nil?(each_given) }
+        rounds = keywords.empty? && (receiver.instance_of?(Range) || receiver.is_a?(Integer)) && counted_walk(inner, :step, receiver, given)
+        refuse_not_built!(inner, "`step` on #{Kinds::Variable.class_words(receiver)}, walked by `each`,") unless rounds
+
+        known_or_counted(node, node.block, rounds, receiver)
+        nil
       end
 
       def refuse_in_scene!(node)
@@ -515,6 +577,7 @@ module VBlank
       def counted_walk(node, name, receiver, arguments)
         return played_range_walk(node, receiver) if receiver.is_a?(Walk::PlayedRange) && name == :each
         return hash_walk(node, name, receiver, arguments) if receiver.instance_of?(Hash)
+        return string_walk(node, receiver) if receiver.instance_of?(String) && name == :each_char && arguments.empty?
         return nil if receiver.is_a?(DSL::Value) && receiver.fraction?
 
         kind = receiver.is_a?(DSL::Value) ? Integer : COUNTED.keys.find { |each_kind| receiver.is_a?(each_kind) }
@@ -531,6 +594,15 @@ module VBlank
         in [:Array, :each] then Rounds.new(count: receiver.size, values: ->(_at) { [] }, item: ->(at) { walked_item(node, receiver, at) })
         else Rounds.new(count: receiver.size, values: ->(at) { [at] }, item: ->(at) { walked_item(node, receiver, at) })
         end
+      end
+
+      # `each_char` of +string+, a String known while building: a round for each letter, each handed the letter. The rounds
+      # are always written out, since a letter cannot be read at a place the game works out.
+      def string_walk(node, string)
+        letters = string.chars.map(&:freeze)
+        refuse_not_built!(node, "`each_char` on a String of more than #{MOST_ROUNDS_WRITTEN_OUT} letters") if letters.size > MOST_ROUNDS_WRITTEN_OUT
+
+        Rounds.new(count: letters.size, values: ->(at) { [letters.fetch(at)] })
       end
 
       # From +from+ to +to+ by +by+: the count Ruby's `step` goes round, and each round's value.
@@ -578,13 +650,15 @@ module VBlank
       # The values a round of +rounds+ hands +block+ on round +at+: none where the block takes
       # none, so a round's value nothing reads is never worked out.
       def round_values(block, rounds, at)
-        names = parameter_names(block)
+        names = parameter_names(block, taking_apart: true)
         return [] if names.empty?
         return rounds.values_at(at) unless rounds.item
 
-        # `each` hands the item alone, so more names than one are what it is taken apart into.
-        item_names = rounds.values.call(at).empty? ? names : names.first(1)
-        rounds.values_at(at, item_read: item_names.any? { |name| named_in?(block.body, name) })
+        # `each` hands the item alone, so more names than one are what it is taken apart into. The round's other values are
+        # worked out once: one the game works out is a number made, which nothing may leave unused.
+        values = rounds.values.call(at)
+        item_names = (values.empty? ? names : names.first(1)).flat_map { |name| names_taken_apart(name) }
+        [(rounds.item.call(at) if item_names.any? { |name| named_in?(block.body, name) }), *values]
       end
 
       # Is the local +name+ written or read anywhere in +node+, by whatever block?

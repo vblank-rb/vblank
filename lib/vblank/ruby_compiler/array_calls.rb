@@ -864,10 +864,11 @@ module VBlank
 
       # `each` or `each_with_index` (+name+) of +room+'s Array with +block+, by index as Ruby walks one:
       # the size is asked again on every round where the block may change it.
-      def walk_array(node, room, name, block)
+      # The index of `each_with_index` counts from +index_from+ (`each.with_index(1)`).
+      def walk_array(node, room, name, block, index_from: 0)
         return room if room.empty_for_good?
 
-        values = name == :each ? ->(at) { [room.read(at)] } : ->(at) { [room.read(at), at] }
+        values = name == :each ? ->(at) { [room.read(at)] } : ->(at) { [room.read(at), index_from(node, at, index_from)] }
         rounds = Loops::Rounds.new(count: room.size, values: values)
         answer = walk_answer(node, room)
         if room.known_size
