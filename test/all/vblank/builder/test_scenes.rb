@@ -666,4 +666,10 @@ class TestScenes < Minitest::Test
                  error.message)
   end
 
+  # What a scene class's `scene` line hands its `initialize` means nothing to a scene block.
+  def test_a_scene_block_given_more_than_its_name_is_refused
+    error = assert_raises(ArgumentError) { Builder.new.instance_eval { scene(:title, 5, speed: 2) { wait_vblank } } }
+    assert_match(/`scene :title` was given 5, speed: 2\. A scene block takes its name/, error.message)
+  end
+
 end

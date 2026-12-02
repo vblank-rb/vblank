@@ -65,11 +65,24 @@ module VBlank
       # What the blocks of `in_scene` gave one scene. +name+ is the scene, +at+ the first block's line
       # and +node+ what they recorded that is the scene's own. +gate+ is the [variable, values] the
       # scene is up for, filled in by #fill_in_scene_gates!. +screen+ is how the scene's screen is left
-      # for its body, and +outside+ the kind of screen the game had where the first block is.
-      Setup = Struct.new(:name, :at, :node, :gate, :screen, :outside, keyword_init: true) do # :nodoc:
-        def self.of(name, at)
-          new(name: name, at: at, node: IR::Build.func(:"_scene_#{name}"), gate: [waiting_name(name), [0].freeze])
+      # for its body, and +outside+ the kind of screen the game had where the first block is. +kind+ is
+      # the scene class whose `initialize` declared it (DSL::Scene), or nil for `in_scene`.
+      Setup = Struct.new(:name, :at, :node, :gate, :screen, :outside, :kind, keyword_init: true) do # :nodoc:
+        def self.of(name, at, kind = nil)
+          new(name: name, at: at, node: IR::Build.func(:"_scene_#{name}"), gate: [waiting_name(name), [0].freeze], kind: kind)
         end
+
+        # The line that declares for the scene, as the author wrote it.
+        def written = kind ? "`scene #{kind}`" : "`in_scene(:#{name})`"
+
+        # The code that runs one time and declares, as a refusal names it.
+        def declaring = kind ? "the `initialize` of #{kind}" : written
+
+        # Where a line that runs each pass goes.
+        def body = kind ? "`update`" : "`scene :#{name}`"
+
+        # How the declaring code runs, for a refusal.
+        def runs = kind ? "`initialize` runs one time, while the game is built," : "An `in_scene` block runs one time, when the game starts,"
 
         # The variable a gate names until its scene's is known.
         def self.waiting_name(name) = :"__in_scene_#{name}"
@@ -100,6 +113,14 @@ module VBlank
       }.freeze # :nodoc:
 
       private
+
+      # Runs the block, which makes the scene of the class +kind+ (DSL::Scene) whose scene is +name+, as `in_scene` runs
+      # its block: what the scene's `initialize` declares is the scene's.
+      def in_scene_of_class(kind, name)
+        refuse_in_scene_here!(name, written: "`scene #{kind}`")
+        setup = (scene_setups[:"_scene_#{name}"] ||= Setup.of(name, Messages::AuthorSource.author_file_and_line, kind))
+        recording_scene_setup(setup) { yield }
+      end
 
       # Each scene's Setup by its routine.
       def scene_setups = @scene_setups ||= {}
@@ -166,9 +187,9 @@ module VBlank
         return unless @scene_setup && %i[if repeat loop].include?(node.kind)
         return unless node.attrs.values.grep(IR::Node).any? { |operand| operand.walk.any? { |inner| !%i[int binop].include?(inner.kind) } }
 
-        raise ArgumentError, scene_setup_refusal("A test or a loop in `in_scene(:#{@scene_setup.name})` reads a number that the game " \
-                                                 "changes. A block is run one time, while the game is built, so on the plain Ruby " \
-                                                 "compiler it is decided then", "in `scene :#{@scene_setup.name}`")
+        raise ArgumentError, scene_setup_refusal("A test or a loop in #{@scene_setup.declaring} reads a number that the game " \
+                                                 "changes. That code is run one time, while the game is built, so on the plain Ruby " \
+                                                 "compiler it is decided then", "in #{@scene_setup.body}")
       end
 
       # Asked of each statement recorded (#attach).
@@ -180,7 +201,7 @@ module VBlank
         # A statement is recorded with others in it only by a handle, whose calls are of its own routines (Pool#spawn).
         refused = node.each.find { |statement| !setup_statement?(statement) && (statement.kind != :call || statement.equal?(node)) } or return
         what = SceneParts.why_refused(refused)
-        raise ArgumentError, scene_setup_refusal("A line in `in_scene(:#{@scene_setup.name})` #{what}", "in `scene :#{@scene_setup.name}`")
+        raise ArgumentError, scene_setup_refusal("A line in #{@scene_setup.declaring} #{what}", "in #{@scene_setup.body}")
       end
 
       def setup_statement?(node)
@@ -214,13 +235,16 @@ module VBlank
       def refuse_verb_in_scene_setup!(verb, why)
         return unless @scene_setup
 
-        where = why == :game ? "above `in_scene`, outside its block" : "in `scene :#{@scene_setup.name}`"
-        raise ArgumentError, scene_setup_refusal("`#{verb}` is in `in_scene(:#{@scene_setup.name})`. `#{verb}` #{WHY_REFUSED.fetch(why)}", where)
+        where = if why != :game then "in #{@scene_setup.body}"
+                elsif @scene_setup.kind then "in the game's block, above the `scene` line"
+                else "above `in_scene`, outside its block"
+                end
+        raise ArgumentError, scene_setup_refusal("`#{verb}` is in #{@scene_setup.declaring}. `#{verb}` #{WHY_REFUSED.fetch(why)}", where)
       end
 
       def scene_setup_refusal(what, where)
-        "#{what}#{Messages::AuthorSource.at_author_line}. An `in_scene` block runs one time, when the game starts, and only " \
-          "declares what the scene has. To fix this, put the line #{where}."
+        "#{what}#{Messages::AuthorSource.at_author_line}. #{@scene_setup.runs} and only declares what the scene has. " \
+          "To fix this, put the line #{where}."
       end
 
       def refuse_bad_in_scene_names!(name, others)
@@ -235,20 +259,21 @@ module VBlank
                              "symbol, like `in_scene(:title) { ... }`."
       end
 
-      def refuse_in_scene_here!(name)
+      # +written+ is the line as the author wrote it: `in_scene`, or a `scene` line of a scene class.
+      def refuse_in_scene_here!(name, written: "`in_scene(:#{name})`")
         refusal = if @scene_setup
-                    "is inside `in_scene(:#{@scene_setup.name})`. What a block declares belongs to one scene. To fix this, " \
-                      "write each `in_scene` on its own"
+                    "is inside #{@scene_setup.declaring}. What a block declares belongs to one scene. To fix this, " \
+                      "write each #{@scene_setup.kind ? '`scene` line' : '`in_scene`'} on its own"
                   elsif @current_layer
                     "is inside `layer :#{@current_layer}`. A scene holds things in many layers. To fix this, put the " \
-                      "`layer :#{@current_layer}` block inside `in_scene`"
+                      "`layer :#{@current_layer}` block inside #{written.start_with?('`scene') ? '`initialize`' : '`in_scene`'}"
                   elsif @building_routine || recording_game_code?
-                    "is in code that runs as the game plays. `in_scene` is setup, and runs one time. To fix this, write it " \
+                    "is in code that runs as the game plays. #{written} is setup, and runs one time. To fix this, write it " \
                       "above `game_loop`, outside every `scene` and `func`"
                   elsif @program.children.any? { |statement| statement.kind == :loop }
                     "is below `game_loop`, and no line below `game_loop` runs. To fix this, write it above `game_loop`"
                   end
-        raise ArgumentError, "`in_scene(:#{name})` #{refusal}.#{Messages::AuthorSource.at_author_line}" if refusal
+        raise ArgumentError, "#{written} #{refusal}.#{Messages::AuthorSource.at_author_line}" if refusal
       end
 
       # The scenes' gates are known now (#scan_scene_gates), so each Setup's is filled in, and each test
@@ -268,6 +293,11 @@ module VBlank
         unpicked = scene_setups.find { |routine, _| !@scene_gates.key?(routine) } or return
 
         routine, setup = unpicked
+        if setup.kind
+          raise ArgumentError, "#{setup.written} at #{setup.at} makes a scene whose `update` the game loop never runs, so what " \
+                               "it declares is never on screen. To fix this, call `update` of the scene in the game loop, or " \
+                               "remove the `scene` line."
+        end
         unless @functions.key?(routine)
           raise ArgumentError, "`in_scene(:#{setup.name})` at #{setup.at} names a scene that the game does not declare. To fix " \
                                "this, declare it with `scene :#{setup.name} do ... end`, or correct the name."
@@ -317,15 +347,17 @@ module VBlank
       def refuse_screen_line_below_in_scene!(setup, default_screen_mode)
         return if setup.empty? || setup.screen.line_written || setup.outside == default_screen_mode
 
-        raise ArgumentError, "`in_scene(:#{setup.name})` at #{setup.at} is above the game's `screen #{default_screen_mode.inspect}` line, so what " \
-                             "it declares is for another kind of screen. To fix this, put the `screen` line above `in_scene`."
+        raise ArgumentError, "#{setup.written} at #{setup.at} is above the game's `screen #{default_screen_mode.inspect}` line, so what " \
+                             "it declares is for another kind of screen. To fix this, put the `screen` line above " \
+                             "#{setup.kind ? 'the `scene` line' : '`in_scene`'}."
       end
 
       def refuse_other_screen_in_body!(setup)
         return if setup.empty? || setup.screen.mode == @screen_mode
 
-        raise ArgumentError, "`scene :#{setup.name}` has a `screen #{@screen_mode.inspect}` line, and `in_scene(:#{setup.name})` at #{setup.at} " \
-                             "declares for another kind of screen. To fix this, put the `screen` line first in the `in_scene` block."
+        raise ArgumentError, "#{setup.body} has a `screen #{@screen_mode.inspect}` line, and #{setup.written} at #{setup.at} " \
+                             "declares for another kind of screen. To fix this, put the `screen` line first in " \
+                             "#{setup.kind ? '`initialize`' : 'the `in_scene` block'}."
       end
     end
   end

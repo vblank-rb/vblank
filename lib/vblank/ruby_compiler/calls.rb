@@ -19,10 +19,11 @@ module VBlank
 
       # The classes and modules of the handles the DSL hands a game, and those the effect packs hand it
       # (`redraw_on_change`'s, `menu`'s and the rows its block is given). Today's front end, which a
-      # handle is not, is left out.
+      # handle is not, is left out, and so is the scene class a game inherits from, whose verbs are the
+      # game's (Walk#scene_or_game).
       HANDLE_MODULES = DSL.constants(false).filter_map do |name|
         found = DSL.const_get(name, false)
-        found if found.is_a?(Module) && !found.equal?(DSL::PlainRuby)
+        found if found.is_a?(Module) && !found.equal?(DSL::PlainRuby) && !found.equal?(DSL::Scene)
       end.push(Effects::Packs::RedrawOnChange::Shown, Effects::Packs::Menus::Menu, Effects::Packs::Menus::Items).freeze
 
       # The compiler's own methods on a builder, which no game calls.
@@ -34,7 +35,7 @@ module VBlank
                             keeping_array_settings compiled_array_settings compiled_array_name compiled_array_rooms made_arrays array_pools most_rounds boot_statements guessed_array_rooms compiled_list? refuse_unchanged_array_reads!
                             choices nil_answers nil_answer_site? compared_nil_answers_found? nil_unknown_yet? nil_answers_found? counting_below place_below
                             variable_site in_call_at or_nil? note_or_nil held_kind note_held_kind nil_state_number object_room_named object_room_known? room_fields_learnt present_notes note_present
-                            forget_present_since asking_open asking_open? noting_verb_error verb_error? kept_error keeping_walk_error hash_items note_game_folder game_folder var_copies running_setup error_for_lines_left_out? record_scene_dispatch scene_named? record_scene_by_name refuse_funcs_called_as_scenes! state_names note_scene_case_fault].freeze
+                            forget_present_since asking_open asking_open? noting_verb_error verb_error? kept_error keeping_walk_error hash_items note_game_folder game_folder var_copies running_setup error_for_lines_left_out? record_scene_dispatch scene_named? record_scene_by_name refuse_funcs_called_as_scenes! state_names note_scene_case_fault scene_object_name scene_objects emit_scene_object_run].freeze
 
       module_function
 
