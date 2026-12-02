@@ -223,7 +223,7 @@ class TestArrayTables < Minitest::Test
       game_loop do
         k += 1
         v = h.fetch(k % 2, a[k % 3])
-        m = (m * 3) + (v.nil? ? 1 : v)
+        m = (m * 3) + (v.nil? ? 1 : v) + (h.fetch(k % 3, nil).nil? ? 10 : 20)
       end
     end
   end
