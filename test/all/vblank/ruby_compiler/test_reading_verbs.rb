@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "ruby_answers"
+require "prism"
 
 # A part of a game's whose number a HUD shows, for the cases of a number read through a part.
 class AnswerReadingHud
@@ -70,6 +71,69 @@ class TestReadingVerbs < Minitest::Test
   end
 
   PANE = Array.new(20) { "#" * 30 }.freeze
+
+  READING = VBlank::RubyCompiler::ReadingVerbs
+
+  # --- every one is on the list ---
+
+  def test_each_declaration_that_holds_a_number_read_every_frame_is_on_the_list
+    kinds = VBlank::IR::Nodes.constants.map { |name| VBlank::IR::Nodes.const_get(name) }.grep(Class).select do |kind|
+      kind.respond_to?(:role) && kind.role == :declaration && kind.tags.value?(:value)
+    end
+
+    assert_equal READING::KEPT_KINDS.sort, kinds.map(&:kind).sort, "say in ReadingVerbs which verbs hand a game's number to it"
+  end
+
+  def test_each_method_that_records_a_number_read_every_frame_is_on_the_list
+    assert_equal READING::RECORDERS.keys.sort, recorders.sort, "say in ReadingVerbs::RECORDERS which verbs reach it"
+    verbs = READING::RECORDERS.values.grep(Array).flatten.uniq
+
+    assert_equal READING::ARGUMENTS.keys.sort, verbs.sort, "ARGUMENTS and RECORDERS name the same verbs"
+  end
+
+  def test_the_lists_stepped_every_frame_are_on_the_list
+    stepping = builder_methods.find { |method| method.name == :finalize_animation_steps }
+
+    assert_equal READING::FRAME_LISTS.sort, lists_stepped(stepping).sort
+  end
+
+  # The builder's methods, from its files' trees.
+  private def builder_methods
+    files = [VBlank.root.join("lib/vblank/builder.rb"), *Dir[VBlank.root.join("lib/vblank/builder/*.rb")]]
+    files.flat_map { |file| nodes_of(Prism.parse_file(file.to_s).value).grep(Prism::DefNode) }
+  end
+
+  # The builder's methods that build one of KEPT_KINDS, by a constructor of IR::Build or by itself, or add to one of
+  # FRAME_LISTS.
+  private def recorders
+    constructors = kept_kind_builders(Prism.parse_file(VBlank.root.join("lib/vblank/ir/build.rb").to_s).value.then { |tree| nodes_of(tree) }
+                                        .grep(Prism::DefNode)).map(&:name)
+    kept_kind_builders(builder_methods).map(&:name) | builder_methods.select do |method|
+      nodes_of(method).grep(Prism::CallNode).any? do |call|
+        (call.receiver&.slice == "Build" && constructors.include?(call.name)) ||
+          (call.name == :<< && call.receiver.is_a?(Prism::InstanceVariableReadNode) && READING::FRAME_LISTS.include?(call.receiver.name))
+      end
+    end.map(&:name)
+  end
+
+  # Those of +methods+ that call `Nodes.build` with one of KEPT_KINDS.
+  private def kept_kind_builders(methods)
+    methods.select do |method|
+      nodes_of(method).grep(Prism::CallNode).any? do |call|
+        first = call.arguments&.arguments&.first
+        call.name == :build && call.receiver&.slice&.end_with?("Nodes") && first.is_a?(Prism::SymbolNode) &&
+          READING::KEPT_KINDS.include?(first.unescaped.to_sym)
+      end
+    end
+  end
+
+  # The lists +node+ makes the steps of each frame from: those it maps each item of.
+  private def lists_stepped(node)
+    nodes_of(node).grep(Prism::CallNode).select { |call| call.name == :flat_map && call.receiver.is_a?(Prism::InstanceVariableReadNode) }
+                  .map { |call| call.receiver.name }.uniq
+  end
+
+  private def nodes_of(node) = [node, *node.compact_child_nodes.flat_map { |child| nodes_of(child) }]
 
   # --- what follows the number ---
 
@@ -141,6 +205,21 @@ class TestReadingVerbs < Minitest::Test
     end)
   end
 
+  def test_a_number_of_a_part_a_hash_holds_follows_it
+    answer = proc do
+      screen :tiled
+      score = 0
+      draw_number score, 8, 8, :white
+      game_loop { score += 1 }
+    end
+    shows_alike(NUMBER_AREA, answer, proc do
+      screen :tiled
+      parts = { hud: AnswerReadingHud.new }
+      draw_number parts[:hud].score, 8, 8, :white
+      game_loop { parts[:hud].gain }
+    end)
+  end
+
   def test_a_mark_follows_its_offset
     game = proc do
       screen :tiled
@@ -184,6 +263,17 @@ class TestReadingVerbs < Minitest::Test
       shown = 0
       draw_number score, 8, 8, :white
       game_loop { shown += 1 }
+    end
+    shows_alike(NUMBER_AREA, game, game, changes: false)
+  end
+
+  def test_a_number_a_hash_holds_that_the_game_never_changes_stays_as_it_is
+    game = proc do
+      screen :tiled
+      stats = { score: 42 }
+      shown = 0
+      draw_number stats[:score], 8, 8, :white
+      game_loop { shown += stats[:score] }
     end
     shows_alike(NUMBER_AREA, game, game, changes: false)
   end
