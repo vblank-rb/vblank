@@ -317,6 +317,63 @@ class MethodKeywords
   def plain(amount) = @n += amount
 end
 
+# A part whose methods put a field back in an `ensure`, however they leave.
+class MethodEnsured
+  def initialize
+    @n = 0
+    @now = 0
+  end
+
+  attr_reader :n, :now
+
+  def guarded(limit)
+    @now = 1
+    @n += 1
+    return @n * 100 if @n > limit
+
+    @n += 10
+    @n + 1
+  ensure
+    @now = 2
+  end
+
+  def either(limit)
+    @now = 4
+    return 1 if @n > limit
+
+    return 2
+  ensure
+    @now = 3
+  end
+
+  def kept
+    return @n
+  ensure
+    @n = 0
+  end
+
+  def stopped(given)
+    @now = 5
+    raise "too far" if given > 2
+
+    given
+  ensure
+    @now = 7
+  end
+
+  def counted
+    @now += 1
+  ensure
+    @n += 1
+  end
+
+  def rescued
+    @n += 1
+  rescue StandardError
+    0
+  end
+end
+
 class TestMethods < Minitest::Test
   include RubyAnswers
 
@@ -911,6 +968,61 @@ class TestMethods < Minitest::Test
         n += 1
         part.need(twice: true) if n > 1
       end
+    end
+  end
+
+  # --- ensure ---
+
+  def test_an_ensure_runs_after_the_last_line_and_after_return
+    agrees("part.guarded(a), its ensure after either", reads: %i[a k m], passes: 5, on: COMPILER) do
+      part = MethodEnsured.new
+      a = 0
+      k = 0
+      m = 0
+      game_loop do
+        a += 2
+        m += part.guarded(a % 7)
+        k = part.now
+        part.guarded(1)
+        k += part.now * 10
+        m += part.either(a % 5) * 1000
+        k += part.now * 100
+      end
+    end
+  end
+
+  def test_the_answer_of_return_is_read_before_the_ensure_changes_it
+    agrees("return @n; ensure @n = 0", reads: %i[m], passes: 3, on: COMPILER) do
+      part = MethodEnsured.new
+      m = 0
+      game_loop do
+        part.guarded(9)
+        m += part.kept + part.n
+      end
+    end
+  end
+
+  def test_an_ensure_after_a_stop_stops_as_ruby_raises
+    stops("part.stopped(a)", /too far/, passes: 4, on: COMPILER) do
+      part = MethodEnsured.new
+      a = 0
+      game_loop do
+        a += 1
+        part.stopped(a)
+      end
+    end
+  end
+
+  def test_an_ensure_that_does_more_than_set_a_variable_is_refused
+    refused("ensure @n += 1", /An `ensure` that does more than set a variable to a value/, on: :compiled) do
+      part = MethodEnsured.new
+      m = 0
+      game_loop { m += part.counted }
+    end
+    refused("rescue in a method", /`rescue` in a method/, on: :compiled) do
+      part = MethodEnsured.new
+      m = 0
+      game_loop { m += part.rescued }
     end
   end
 

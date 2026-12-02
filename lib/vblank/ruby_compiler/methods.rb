@@ -39,8 +39,9 @@ module VBlank
       # or nil where it is not +wanted+. Its `return` gives the answer where +returns+.
       def walk_body_for_answer(node, wanted, returns:)
         definition = @found.node
+        body, ensured = body_and_ensure(definition)
         @answer_wanted = wanted
-        @answer_lines = wanted ? nil : answer_lines(definition.body)
+        @answer_lines = wanted ? nil : answer_lines(body)
         @self = taken(@self) if @self.is_a?(Kinds::Made)
         # An object being made is the same object in every walk its `initialize` reaches: its
         # fields come in read, and are taken by this walk, and go back read.
@@ -48,9 +49,60 @@ module VBlank
         locals = yield
         @answered = Object.new
         @returns = returns
-        answer = leaving_on_played_tests(:method) { catch(@answered) { in_scope(locals) { definition.body && answer_line(definition.body) } } }
+        answer = leaving_on_played_tests(:method) do
+          in_scope(locals) { ensuring(ensured, node) { catch(@answered) { body && answer_line(body) } } }
+        end
         read_made_fields!(@self, node) if @self.is_a?(Kinds::Made) && @self.building?
         carried(answer)
+      end
+
+      # The lines of +definition+'s body, and its `ensure` clause or nil. A method's `ensure` is built where every
+      # line of it sets a variable to a value written out or to what another variable holds: such a line cannot
+      # stop the game, so it runs after the body however the body leaves, as in Ruby, and an `ensure` that stops
+      # after the body stopped, whose error Ruby would give in place of the body's, cannot be met. A `rescue` or
+      # an `else` beside it is not built.
+      def body_and_ensure(definition)
+        body = definition.body
+        return [body, nil] unless ensured_body?(definition)
+
+        refuse_not_built!(body, "`rescue` in a method") if body.rescue_clause || body.else_clause
+        lines = body.ensure_clause.statements&.body || []
+        refuse_not_built!(body.ensure_clause, "An `ensure` that does more than set a variable to a value written out,") unless lines.all? { |line| plain_setting?(line) }
+
+        [body.statements, body.ensure_clause]
+      end
+
+      # Is +definition+'s body lines with a `rescue` or `ensure` after them?
+      def ensured_body?(definition) = definition.is_a?(Prism::DefNode) && definition.body.is_a?(Prism::BeginNode)
+
+      # The lines of +definition+'s body, before any `ensure`: what gives its answer.
+      def body_lines(definition) = ensured_body?(definition) ? definition.body.statements : definition.body
+
+      # The values a line of an `ensure` may set a variable to.
+      SETTING_VALUES = [Prism::IntegerNode, Prism::FloatNode, Prism::TrueNode, Prism::FalseNode, Prism::NilNode, Prism::SymbolNode,
+                        Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode].freeze
+
+      # Is +line+ a local or an instance variable set to one of SETTING_VALUES?
+      def plain_setting?(line)
+        [Prism::LocalVariableWriteNode, Prism::InstanceVariableWriteNode].any? { |kind| line.is_a?(kind) } &&
+          SETTING_VALUES.any? { |kind| line.value.is_a?(kind) }
+      end
+
+      # The block's answer, the body of a method, with +clause+, its `ensure` or nil, walked after it however the
+      # body leaves: at its end, by `return`, or where every path through it left or stopped. The answer is taken
+      # before the `ensure` runs, as Ruby works it out before.
+      def ensuring(clause, node)
+        return yield unless clause
+
+        answer =
+          begin
+            taken(yield)
+          rescue Stopped
+            clause.statements && statement(clause.statements)
+            raise
+          end
+        clause.statements && statement(clause.statements)
+        settled(answer, node)
       end
 
       # What +node+, a line that gives the method's answer, gives: nil where nothing reads the answer.
