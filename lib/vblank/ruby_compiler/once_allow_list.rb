@@ -75,7 +75,7 @@ module VBlank
                    :[]= => rule(:unknown, :made, :index_and_item), fill: rule(:same, :made, :same_items, :no_block),
                    concat: rule(:same, :made, :lists_of_items), reverse: rule(:list_items, :no_args),
                    sort: rule(:list_items, :plain_items, :no_args, :no_block), index: rule(:unknown, :plain_items, :plain_args),
-                   zip: rule(:list, :lists_of_items, :no_block), flatten: rule(:flat, :no_args) },
+                   zip: rule(:rows, :lists_of_items, :no_block), flatten: rule(:flat, :no_args) },
         Hash => { :[] => rule(:item, :plain_args), fetch: rule(:item, :plain_args, :no_block), key?: rule(:boolean, :plain_args),
                   :[]= => rule(:unknown, :made, :key_and_item),
                   size: rule(:int), each: rule(:same, yields: :pairs), values: rule(:list_items),
@@ -457,8 +457,11 @@ module VBlank
         yielded = yielded(rule.yields, receiver)
         # Enumerable walks a Hash as its [key, value] pairs.
         receiver = receiver.with(item: of(Array, :made)) if receiver.kind == Hash && found.owner == Enumerable
-        rule.needs.each { |need| need_met?(need, receiver, positional, block) or disallow!("calls `#{name}` with what it cannot read") }
+        # `sum` with a block adds what the block gives, not the items.
+        needs = block && rule.gives == :sum ? rule.needs - [:plain_items] : rule.needs
+        needs.each { |need| need_met?(need, receiver, positional, block) or disallow!("calls `#{name}` with what it cannot read") }
         given = block ? own_block(block, frame, yielded) : nil
+        disallow!("adds up what may add itself its own way") if needs != rule.needs && !plain?(given)
         gives(rule.gives, receiver, positional, given)
       end
 
@@ -502,7 +505,7 @@ module VBlank
         when :list_items then of(Array, :made, receiver.item)
         when :mapped then of(Array, :made, given)
         when :copy then of(receiver.kind, :made, receiver.item)
-        when :list then of(Array, :made)
+        when :rows then of(Array, :made, of(Array, :made, receiver.item))
         # Ruby flattens what answers to_ary, so the items flattened must be plain or Arrays of plain ones.
         when :flat then plain?(receiver.item) || plain?(receiver.item&.item) ? of(Array, :made, nil) : disallow!("flattens what may run code of the game's")
         when :unknown then nil
@@ -524,7 +527,11 @@ module VBlank
                 when Prism::NumberedParametersNode then (1..parameters.maximum).map { |at| :"_#{at}" }
                 else block_parameter_names(parameters.parameters)
                 end
-        disallow!("takes more from a block than it is handed") if names.size > 1 && yielded.size == 1
+        if names.size > 1 && yielded.size == 1
+          # Ruby spreads one Array handed to a block of several parameters over them.
+          kind_of(yielded.first) == Array or disallow!("takes more from a block than it is handed")
+          yielded = Array.new(names.size, yielded.first.item)
+        end
         type = in_block_scope(frame, block.locals | names) do
           names.each_with_index { |name, at| write_local(name, yielded[at], frame) }
           leaves = frame.leaves.size
