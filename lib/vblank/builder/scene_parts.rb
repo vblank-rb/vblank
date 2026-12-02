@@ -19,6 +19,10 @@ module VBlank
     # of what the block records (a list made and filled, where a sprite starts) is setup, and stays in
     # the program where the block is written.
     #
+    # A block is setup like any other line above `game_loop`, on the plain Ruby compiler too, so the compiler has nothing to
+    # decide about it, where a part made with `@part ||= Part.new` in a scene's body is made as the game plays
+    # (RubyCompiler::Once). A part that changes another, or that a later part is made from, is best made in a block.
+    #
     # ### Which state the scene is up for
     #
     # A scene's sprites are held to the variable that picks the scenes holding a value that picks this
