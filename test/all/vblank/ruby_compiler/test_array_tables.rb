@@ -215,6 +215,19 @@ class TestArrayTables < Minitest::Test
     end
   end
 
+  def test_fetch_of_nil_items_given_a_fallback_that_may_be_nil
+    agrees("[nil].fetch(k % 2, a[k % 3])", reads: %i[m], passes: 7, on: COMPILER) do
+      h = [nil]
+      a = [4, 5]
+      k = m = 0
+      game_loop do
+        k += 1
+        v = h.fetch(k % 2, a[k % 3])
+        m = (m * 3) + (v.nil? ? 1 : v)
+      end
+    end
+  end
+
   def test_the_other_ways_to_read_one_item
     agrees("fetch, dig, at, slice", reads: %i[a b c d], passes: 6, on: COMPILER) do
       xs = [10, 20, 30]
