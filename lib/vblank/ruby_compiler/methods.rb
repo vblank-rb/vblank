@@ -28,9 +28,9 @@ module VBlank
       # Walks the method this walk was made for, given +arguments+, and gives its answer, or nil where it
       # is not +wanted+: nothing reads it, so the method's last line and what `return` gives are walked
       # for what they do.
-      def call_method(arguments, node, wanted:)
+      def call_method(arguments, node, wanted:, keywords: {})
         @own_block = nil if @own_block.equal?(OwnBlocks::NO_METHOD)
-        walk_body_for_answer(node, wanted, returns: true) { method_locals(@found.node.parameters, arguments, node) }
+        walk_body_for_answer(node, wanted, returns: true) { method_locals(@found.node.parameters, arguments, node, keywords) }
       end
 
       private
@@ -130,10 +130,9 @@ module VBlank
         return attribute_call(node, receiver, method, arguments) if attribute?(method)
         return NOT_A_PART unless game_source?(method)
 
-        refuse_not_built!(node, "Keywords given to `#{name}`") unless keywords.empty?
         return assign_by_method(node, receiver, method, arguments) if assigning?(node, method)
 
-        walk_method(node, receiver, method, arguments)
+        walk_method(node, receiver, method, arguments, keywords)
       end
 
       # Is +name+ on +receiver+, a module or a class, a method of its own that the game wrote?
@@ -259,22 +258,23 @@ module VBlank
 
       # Walks +method+ on +receiver+ given +arguments+, in a walk of its own whose `self` is the
       # receiver.
-      def walk_method(node, receiver, method, arguments)
+      def walk_method(node, receiver, method, arguments, keywords = {})
         building = receiver.is_a?(Kinds::Made) && receiver.building?
         read_made_fields!(receiver, node) if building
-        answer = in_called_walk(node, Source.method_tree(method), nil, carried(receiver), arguments) do |walk, given|
-          walk.call_method(given, node, wanted: answer_wanted?(node, method))
+        answer = in_called_walk(node, Source.method_tree(method), nil, carried(receiver), arguments, keywords) do |walk, given, given_keywords|
+          walk.call_method(given, node, wanted: answer_wanted?(node, method), keywords: given_keywords)
         end
         made_fields_taken!(receiver) if building
         answer
       end
 
       # What the block gives of a new walk of +found+, code of the game's that the call at +node+ reaches, and of
-      # +arguments+ as that walk is handed them, taken by this walk. +binding+ and +self_object+ are the new walk's.
-      def in_called_walk(node, found, binding, self_object, arguments)
+      # +arguments+ and +keywords+ as that walk is handed them, taken by this walk. +binding+ and +self_object+ are
+      # the new walk's.
+      def in_called_walk(node, found, binding, self_object, arguments, keywords = {})
         raise Refused::TooDeep.not_built_yet(place(node), "A method that calls itself, or calls more than #{MOST_CALLS_DEEP} deep,") if @calls_deep >= MOST_CALLS_DEEP
 
-        being_made = arguments.find { |given| given.is_a?(Kinds::Made) && given.building? }
+        being_made = [*arguments, *keywords.values].find { |given| given.is_a?(Kinds::Made) && given.building? }
         refuse_not_built!(node, "#{Kinds::Variable.kind_words(being_made.kind).sub(/\Aa/, 'A')} handed to `#{node.name}` while its `initialize` runs") if being_made
         walk = Walk.new(@builder, found, binding, @places, @settings,
                         self_object: self_object, calls_deep: @calls_deep + 1, repeating: repeating_depth,
@@ -282,23 +282,26 @@ module VBlank
         # An object kept by value goes to the method with its fields read now, and its answer comes
         # back to be taken here (Order#carried).
         answer = @builder.in_call_at(node.location.start_offset) do
-          yield walk, arguments.map { |given| carried(given) }
+          yield walk, arguments.map { |given| carried(given) }, keywords.transform_values { |given| carried(given) }
         end
         answer.is_a?(Kinds::Made) || answer.is_a?(PooledArray) ? taken(answer) : answer
       end
 
-      # The locals a method or lambda takes as +parameters+, given +arguments+: its required parameters, then
-      # its optional ones, which take their default where no argument is given.
-      def method_locals(parameters, arguments, node)
+      # The locals a method or lambda takes as +parameters+, given +arguments+ and +keywords+: its required
+      # parameters, then its optional ones, which take their default where no argument is given, then its
+      # keywords, each in the order written, so a default reads any parameter before it, as in Ruby.
+      def method_locals(parameters, arguments, node, keywords = {})
+        refuse_keywords_to_none!(node, parameters, keywords)
         return refuse_arity!(node, arguments) if parameters.nil? && !arguments.empty?
         return {} if parameters.nil?
 
-        unless parameters.rest.nil? && parameters.posts.empty? && parameters.keywords.empty? &&
+        unless parameters.rest.nil? && parameters.posts.empty? && parameters.keywords.all? { |each| KEYWORD_PARAMETERS.include?(each.class) } &&
                parameters.keyword_rest.nil? && (parameters.block.nil? || takes_block?(parameters.block)) && parameters.requireds.all?(Prism::RequiredParameterNode)
           refuse_not_built!(parameters, "A #{@found.node.is_a?(Prism::DefNode) ? 'method' : 'lambda'} that takes `#{parameters.slice}`")
         end
         most = parameters.requireds.size + parameters.optionals.size
         refuse_arity!(node, arguments) unless arguments.size.between?(parameters.requireds.size, most)
+        stop_on_keyword_mismatch!(node, parameters, keywords)
 
         locals = parameters.requireds.each_with_index.to_h { |each, at| [each.name, parameter(each.name, arguments[at], node)] }
         parameters.optionals.each_with_index do |optional, at|
@@ -306,8 +309,37 @@ module VBlank
           given = in_scope(locals) { value(optional.value) } if arguments.size <= parameters.requireds.size + at
           locals[optional.name] = parameter(optional.name, given, node)
         end
+        parameters.keywords.each do |keyword|
+          given = keywords.fetch(keyword.name) { in_scope(locals) { value(keyword.value) } }
+          locals[keyword.name] = parameter(keyword.name, given, node)
+        end
         locals[parameters.block.name] = @own_block if parameters.block&.name
         locals
+      end
+
+      # The keyword parameters the walk gives a method: `now:`, which must be given, and `now: false`. A
+      # keyword rest (`**rest`, `**nil`) is not among them.
+      KEYWORD_PARAMETERS = [Prism::RequiredKeywordParameterNode, Prism::OptionalKeywordParameterNode].freeze
+
+      # Ruby hands keywords given to a method that takes none to it as a Hash, its last argument, and names
+      # each keyword by any object; the walk gives a method Symbol keywords alone, to keyword parameters.
+      def refuse_keywords_to_none!(node, parameters, keywords)
+        return if keywords.empty?
+
+        refuse_not_built!(node, "Keywords given to `#{call_word(node)}`, which takes none,") if parameters.nil? || parameters.keywords.empty?
+        refuse_not_built!(node, "A keyword that is not a Symbol, given to `#{call_word(node)}`,") unless keywords.keys.all?(Symbol)
+      end
+
+      # Ruby's ArgumentError where a keyword the method needs is left out, or one it does not take is given:
+      # a stop where the line runs. Ruby asks this before it works out any default, a missing keyword first.
+      def stop_on_keyword_mismatch!(node, parameters, keywords)
+        taken = parameters.keywords.map(&:name)
+        missing = parameters.keywords.filter_map { |each| each.name if each.is_a?(Prism::RequiredKeywordParameterNode) && !keywords.key?(each.name) }
+        unknown = keywords.keys - taken
+        words, names = missing.empty? ? ["unknown", unknown] : ["missing", missing]
+        return if names.empty?
+
+        @builder.stop_here!("#{place(node)}: #{words} keyword#{'s' if names.size > 1}: #{names.map(&:inspect).join(', ')} (ArgumentError)")
       end
 
       # Can the walk give a method its `&block` parameter: is it of a method, and not of a lambda?

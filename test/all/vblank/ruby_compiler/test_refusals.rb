@@ -90,7 +90,6 @@ end
 class RefusedMadeNoInit; attr_accessor :a; end
 
 # A part for the programs about objects made as the game plays.
-class RefusedMadeKw; def initialize(a:) = @a = a; attr_reader :a; end
 
 # A part for the programs about objects made as the game plays.
 class RefusedMadeHand; def initialize(o) = (@o = 1; o.take(self)); attr_reader :o; end
@@ -323,7 +322,6 @@ class TestRefusals < Minitest::Test
     refused("state.==(1,2)", /`==` given 2 arguments/, on: :compiled) { m = 0; st = :a; game_loop { m += 1; st = :b if m > 2; m += 1 if st.==(:a, :b) } }
     refused("f(*xs)", /`\*xs`/, on: :compiled) { m = 0; pr = RefusedLineP.new(1); xs = [1, 2]; game_loop { m += 1; xs[0] = m; m += pr.both(*xs) } }
     refused("f(**h)", /`\*\*h`/, on: :compiled) { m = 0; pr = RefusedLineP.new(1); h = { a: 1 }; game_loop { m += pr.kw(**h) } }
-    refused("f(a: 1)", /Keywords given to `kw`/, on: :compiled) { m = 0; pr = RefusedLineP.new(1); game_loop { m += pr.kw(a: 1) } }
     refused("instance_eval", /`instance_eval`/, on: :compiled) { m = 0; game_loop { m += 1; instance_eval { m += 1 } } }
     refused("call m, table", /wrong number of arguments \(given 2, expected 1\)/, on: :compiled) { m = 0; func(:a) { m += 1 }; game_loop { m += 1; call m, [:a, :a] } }
   end
@@ -422,7 +420,6 @@ class TestRefusals < Minitest::Test
     refused("Struct kw other", /`RefusedMadeKpt\.new` given `x: m, z: 2`/, on: :compiled) { m = 0; game_loop { m += 1; d = RefusedMadeKpt.new(x: m, z: 2); m += d.x } }
     refused("NoInit args", /`RefusedMadeNoInit\.new` given arguments its `initialize` does not take/, on: :compiled) { m = 0; game_loop { m += 1; d = RefusedMadeNoInit.new(m); m += 1 } }
     refused("Error new", /`new` of RefusedMadeEx, whose `initialize` is not written in the game/, on: :compiled) { m = 0; game_loop { m += 1; d = RefusedMadeEx.new("a"); m += 1 } }
-    refused("kw init", /Keywords given to `RefusedMadeKw\.new`/, on: :compiled) { m = 0; game_loop { m += 1; d = RefusedMadeKw.new(a: m); m += d.a } }
     refused("Struct.new", /`new` on Class/, on: :compiled) { m = 0; game_loop { m += 1; d = Struct.new(:a).new(m); m += d.a } }
     refused("from range", /An object made from a Range of values the game works out/, on: :compiled) { m = 0; game_loop { m += 1; d = RefusedMadeP.new(1..m); m += 1 if d } }
     refused("handed in init", /A RefusedMadeHand handed to `take` while its `initialize` runs/, on: :compiled) { m = 0; t = RefusedMadeTaker.new; game_loop { m += 1; d = RefusedMadeHand.new(t); m += d.o } }

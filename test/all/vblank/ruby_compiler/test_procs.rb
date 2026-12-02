@@ -106,6 +106,18 @@ class TestProcs < Minitest::Test
     end
   end
 
+  def test_keywords_of_a_lambda
+    agrees("add.call(a: m), add.call", reads: %i[m], passes: 3, on: COMPILER) do
+      m = 1
+      add = ->(a: 1, b: a * 2) { m += a + b }
+      game_loop do
+        add.call(a: m)
+        add.call
+        add.(b: 3)
+      end
+    end
+  end
+
   def test_its_answer
     agrees("an answer", reads: %i[m n], passes: 4, on: COMPILER) do
       m = 0
@@ -315,8 +327,8 @@ class TestProcs < Minitest::Test
     "too few" => [/`call` given 0 arguments, which it does not take/, proc { m = 0; add = ->(a) { m += a }; game_loop { add.call } }],
     "too few for _1 and _2" => [/`call` given 1 arguments, which it does not take/, proc { m = 0; add = -> { m += _1 + _2 }; game_loop { add.call(1) } }],
     "too many" => [/`call` given 2 arguments, which it does not take/, proc { m = 0; add = ->(a) { m += a }; game_loop { add.call(1, 2) } }],
-    "a keyword" => [/Keywords given to `call`/, proc { m = 0; add = ->(a: 1) { m += a }; game_loop { add.call(a: 2) } }],
-    "a block's keyword" => [/A lambda that takes `a: 1`/, proc { m = 0; add = ->(a: 1) { m += a }; game_loop { add.call } }],
+    "a keyword of a proc" => [/Keywords given to `call` of a proc/, proc { m = 0; add = proc { |a: 1| m += a }; game_loop { add.call(a: 2) } }],
+    "a lambda's keyword rest" => [/A lambda that takes `\*\*more`/, proc { m = 0; add = ->(**more) { m += more.size }; game_loop { add.call } }],
     "return in a proc" => [/`return` out of a game block/, proc { m = 0; add = proc { m += 1; return }; game_loop { add.call } }],
     "break" => [/`break` out of a game block/, proc { m = 0; add = -> { m += 1; break if m > 2 }; game_loop { add.call } }],
     "an Array taken apart" => [/An Array taken apart into the names of a proc/, proc { m = 0; add = proc { |a, b| m += a + b }; game_loop { add.call([1, 2]) } }],
