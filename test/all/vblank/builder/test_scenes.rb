@@ -638,8 +638,32 @@ class TestScenes < Minitest::Test
           end
         end
       end
-      assert_match(/The scene :play is picked inside the routine :pick.*To fix this, put the `case` in the game loop/, error.message, front_end)
+      assert_match(/The scene :play is picked inside `func :pick`.*To fix this, put the `case` in the game loop/, error.message, front_end)
     end
+  end
+
+  # What a scene shows is what its body declares that is its own (Builder::SceneParts::SCENES_OWN): its own screen line too.
+  # A Hash given to `call` inside another scene's body is told to move that line.
+  def test_a_scene_with_a_screen_of_its_own_picked_by_a_hash_inside_a_scene_is_refused
+    error = assert_raises(ArgumentError) do
+      built_program(:rewritten) do
+        screen :tiled
+        image(:block, "#" => :red) { "########\n" * 8 }
+        sprite :block, at: [0, 0]
+        step = 0
+        state = var :state, 0
+        part = var :part, 0
+        scene(:inner) { screen :bitmap }
+        scene(:other) { step += 1 }
+        scene(:outer) { call({ 0 => :inner, 1 => :other }, number: part) }
+        game_loop do
+          call({ 0 => :outer }, number: state)
+          part.store!(step % 2)
+        end
+      end
+    end
+    assert_match(/The scene :inner is picked inside `scene :outer`.*To fix this, put the line that calls it \(`call \.\.\.`\) in the game loop/,
+                 error.message)
   end
 
 end
