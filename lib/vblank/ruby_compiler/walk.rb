@@ -106,6 +106,8 @@ module VBlank
         @returns = false
         @next_answers = false
         @locals_left_out = {}.compare_by_identity
+        # The locals kept known on a side of a played test, by slot (#keep_known_on_side).
+        @known_on_side = {}.compare_by_identity
         @exit = nil
         @unused_calls = {}.compare_by_identity
         @leaving_lines = 0
@@ -468,6 +470,8 @@ module VBlank
         elsif slot && slot.depth < @played_depth
           raise IR::InvariantError, "#{place(node)}: `#{name}` was not made a variable before the branch that writes it"
         elsif played?(given) || @played_depth.positive?
+          return keep_known_on_side(node, scope, name, given) if known_on_side?(slot, given)
+
           scope[name] = Slot.new(value: Kinds::Variable.made(@builder, name, given, place(node)), depth: @played_depth)
           return assigned(scope[name].value, given)
         end
@@ -534,6 +538,55 @@ module VBlank
         when Prism::CallTargetNode
           apply(target, settled(receiver, target), target.name, [given], {})
         else refuse_not_built!(target, "`#{target.slice}` in a multiple assignment")
+        end
+      end
+
+      # ### A local first set under a played test to a known value
+      #
+      # `left = 64` on a side of a test the game makes, where `left` is new there, holds 64 on that side as the walk goes,
+      # so what reads it there (`draw_number n, left, ...`, which wants a number written in the program) is given the
+      # number. Code after the side reads it as a variable, the value or nil, as for any local a side makes
+      # (Branches#merge_made): the variable is made where the side ends (#settle_known_on_side!), its store put where the
+      # line that set the local was, so the game holds what Ruby holds there. A nested test or loop that writes the local
+      # makes it a variable before it, as for any known local (Branches#promote_written!).
+      #
+      # Kept to a whole number, true or false, set on a side of a test: not where a loop the game runs, or a verb's block,
+      # is the nearest thing around the line, whose round runs again with the local set by the last one, and not where a
+      # loop's test is being worked out, whose statements move into the loop, where the store would have no place.
+      #
+      # Is a write of +given+ to a local now holding +slot+, under a played test, one that keeps it known on the side: the
+      # local new there, or set there already this way?
+      def known_on_side?(slot, given)
+        return false if played?(given) || !kept_on_side?(given) || @loops.any? { |frame| frame.answer.in_test }
+        return false if @loops.last&.played && @loops.last.depth == @played_depth - 1
+
+        slot.nil? || @known_on_side.key?(slot)
+      end
+
+      # Is +given+ a value a local keeps known on a side: true, false, or a whole number of 32 bits?
+      def kept_on_side?(given) = [true, false].include?(given) || (given.instance_of?(Integer) && given.between?(-(2**31), (2**31) - 1))
+
+      def keep_known_on_side(node, scope, name, given)
+        slot = Slot.new(value: given, depth: @played_depth)
+        @known_on_side.delete(scope[name])
+        scope[name] = slot
+        @known_on_side[slot] = [node, @builder.statement_mark]
+        given
+      end
+
+      # Each local kept known on a side (#keep_known_on_side) that a side ending now holds, made the variable code after
+      # it reads: its store put where the line that last set it was.
+      def settle_known_on_side!
+        return if @known_on_side.empty?
+
+        @scopes.each do |scope|
+          scope.each do |name, slot|
+            next unless slot.depth >= @played_depth && @known_on_side.key?(slot)
+
+            node, mark = @known_on_side.delete(slot)
+            variable = @builder.record_at(mark) { Kinds::Variable.made(@builder, name, slot.value, place(node)) }
+            scope[name] = Slot.new(value: variable, depth: slot.depth)
+          end
         end
       end
 

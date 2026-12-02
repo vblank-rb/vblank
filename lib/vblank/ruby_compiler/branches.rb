@@ -258,9 +258,12 @@ module VBlank
         unset.each { |name| scope[name] = Walk::Slot.new(value: unset_variable(scope[name].value), depth: @played_depth) }
         @played_depth += 1
         begin
-          yield
-        rescue Stopped
-          # The side ends at its stop.
+          begin
+            yield
+          rescue Stopped
+            # The side ends at its stop.
+          end
+          settle_known_on_side!
         ensure
           @played_depth -= 1
           @builder.close_branch
