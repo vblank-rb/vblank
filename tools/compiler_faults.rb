@@ -158,7 +158,9 @@ module CompilerFaults
     # A number setup hands a verb that goes on reading it.
     fault("a verb that goes on reading is handed the value Ruby gave", "reading_verbs",
           "what.is_a?(Integer) ? given[what] = walked : settings[what] = walked", "walked", "reading_verbs"),
-    fault("a number setup changes after a verb took it starts from the first", "reading_verbs", "next if now.inspect == held", "next", "reading_verbs"),
+    fault("a number setup changes after a verb took it starts from the first", "reading_verbs", "next unless changed", "next", "reading_verbs"),
+    fault("an object setup changes after a verb read it is not looked at", "reading_verbs",
+          " ||\n                      !@ruby_compiler_places.changed_part(shown.reached).nil?", "", "reading_verbs"),
     fault("a HUD line under a test of a changing number is decided while building", "reading_verbs",
           "next unless played_test?(setup, test)", "next", "reading_verbs"),
     fault("a HUD line's own when is no test", "reading_verbs", "return node.conditions if node.is_a?(Prism::WhenNode)", "return [] if node.is_a?(Prism::WhenNode)", "reading_verbs"),

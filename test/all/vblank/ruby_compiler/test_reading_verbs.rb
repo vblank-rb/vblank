@@ -17,6 +17,7 @@ class AnswerReadingHud
   def lose = @lives -= 1
   def shown = @lives * 10
   def amount = shown - 5
+  def counted = (@lives += 1) && @score
   def show(game) = game.draw_number(@score, 8, 8, :white)
   def show_given(game, number) = game.draw_number(number, 8, 8, :white)
   def show_twice(game) = [game.draw_number(@score, 8, 8, :white), game.draw_number(@score, 40, 8, :white)]
@@ -357,6 +358,17 @@ class TestReadingVerbs < Minitest::Test
     shows_alike(NUMBER_AREA, game, game, changes: false)
   end
 
+  # A block in the line has locals of its own, which no line of setup can change.
+  def test_a_number_worked_out_with_a_block_of_its_own_stays_as_it_is
+    game = proc do
+      screen :tiled
+      shown = 0
+      draw_number [3, 4].each { |each| each * 2 }.first, 8, 8, :white
+      game_loop { shown += 1 }
+    end
+    shows_alike(NUMBER_AREA, game, game, changes: false)
+  end
+
   def test_a_number_drawn_on_a_painted_screen_is_drawn_once
     game = proc do
       score = 3
@@ -489,6 +501,13 @@ class TestReadingVerbs < Minitest::Test
       draw_number held[0], 8, 8, :white
       held[0] = 5
       game_loop { held[0] += 1 }
+    end
+    refused("rows[0][0] = 5", words, on: :compiled) do
+      screen :tiled
+      rows = [[0]]
+      draw_number rows[0][0], 8, 8, :white
+      rows[0][0] = 5
+      game_loop { rows[0][0] += 1 }
     end
     refused("held.score = 5", words, on: :compiled) do
       screen :tiled
@@ -636,6 +655,18 @@ class TestReadingVerbs < Minitest::Test
       given = { transparency: 50 }
       layer(:glass, **given) { nil }
       game_loop { nil }
+    end
+  end
+
+  # A method with an effect is the game's to run each frame, and setup's one time: Ruby ran it once, as the line was
+  # read, and nothing runs it again as setup ends.
+  def test_a_number_from_a_method_with_an_effect_is_refused
+    refused("hud.counted", /given a number that the game works out in steps/, on: :compiled) do
+      screen :tiled
+      hud = AnswerReadingHud.new
+      shown = 0
+      draw_number hud.counted, 8, 8, :white
+      game_loop { shown += 1 }
     end
   end
 
