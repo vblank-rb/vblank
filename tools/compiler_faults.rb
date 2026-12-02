@@ -210,6 +210,7 @@ module CompilerFaults
           "true if frame.path == setup.file && scope.location.start_offset == setup.node.location.start_offset", "true", "below_loop"),
     fault("the game's block is asked about the line that ran it", "below_loop",
           "true if frame.path == setup.file && scope.location.start_offset == setup.node.location.start_offset", "nil", "below_loop"),
+    fault("a part's initialize is looked for as a call of that name", "below_loop", "CALLED_AS.fetch(name, name)", "name", "below_loop", "block_selves"),
     fault("an Array of worked-out values is taken as a plain setting", "below_loop",
           "when Prism::ArrayNode then node.elements.all? { |each| literal?(each) }", "when Prism::ArrayNode then true", "below_loop")
   ].freeze

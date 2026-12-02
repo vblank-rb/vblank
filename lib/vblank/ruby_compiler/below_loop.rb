@@ -73,12 +73,16 @@ module VBlank
           next if NOT_THE_GAMES.match?(frame.path)
 
           inner = frames[at - 1]
-          next steps[-1] = Step.new(frame: frame, name: inner.base_label.to_sym) if same_line?(frame, inner)
+          name = inner.base_label.to_sym
+          next steps[-1] = Step.new(frame: frame, name: name) if same_line?(frame, inner)
 
-          steps << Step.new(frame: frame, name: inner.base_label.to_sym)
+          steps << Step.new(frame: frame, name: CALLED_AS.fetch(name, name))
         end
         steps
       end
+
+      # The calls a game writes for a method Ruby runs by another name: `new` runs `initialize`, with no frame of its own.
+      CALLED_AS = { initialize: :new }.freeze
 
       def same_line?(frame, other) = frame.path == other.path && frame.lineno == other.lineno
 
