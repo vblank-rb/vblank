@@ -282,6 +282,8 @@ module VBlank
 
         @places.note_once_reach(before, place(node))
         restore = put_locals(binding)
+        mark = @builder.statement_mark
+        changed = []
         raised = nil
         made =
           begin
@@ -297,12 +299,27 @@ module VBlank
 
             raised = e
           ensure
-            restore.each(&:call)
+            changed = restore.filter_map(&:call)
           end
         made_as_played!(node, site, before, reason) if reason
+        refuse_unseen_change!(node, changed, before, mark)
         # ...which stops the game on the pass the line runs, as Ruby would.
         @builder.stop_here!("#{place(node)}: #{raised.message} (#{raised.class})") if raised
         made
+      end
+
+      # Raises where the once at +node+, which OnceAllowList let run while building, changed a local (+changed+ names
+      # them), a part setup made that it could reach (+before+), or recorded game code since +mark+: the list lets none of these
+      # through, so one is a fault of the compiler's, never an answer.
+      def refuse_unseen_change!(node, changed, before, mark)
+        part = @places.changed_part(before)
+        what = if changed.any? then "`#{changed.first}`"
+               elsif part then "`#{part.join('.')}`, a part setup made"
+               # A verb that declares records a declaration where it runs, as it would on a line of the scene.
+               elsif (@builder.recorded_after(mark) || [nil]).any? { |statement| statement&.class&.role != :declaration }
+                 "what the game does where the `once` is"
+               end
+        raise IR::InvariantError, "#{place(node)}: the `once` here ran while the game was built and changed #{what}" if what
       end
 
       # The code of the once or the make-once at +node+ that runs as setup.
@@ -552,7 +569,7 @@ module VBlank
       # --- locals ---
 
       # Puts the pass's known locals in +binding+, and gives a lambda for each, which puts back what it
-      # held. A once that writes a local is made as the game plays (OnceAllowList), so none is written here.
+      # held and answers its name where the once wrote it.
       def put_locals(binding)
         given_here = @scopes.each_with_object({}) do |scope, given_by_name|
           scope.each do |name, slot|
@@ -564,7 +581,11 @@ module VBlank
         given_here.map do |name, given|
           held = binding.local_variable_defined?(name) ? binding.local_variable_get(name) : nil
           binding.local_variable_set(name, given)
-          -> { binding.local_variable_set(name, held) }
+          lambda do
+            now = binding.local_variable_get(name)
+            binding.local_variable_set(name, held)
+            name unless now.equal?(given)
+          end
         end
       end
 
