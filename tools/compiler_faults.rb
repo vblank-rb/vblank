@@ -165,7 +165,7 @@ module CompilerFaults
     fault("a number worked out in steps is worked out once", "reading_verbs", "return walked unless recorded_since?(mark)", "return walked", "reading_verbs"),
     fault("a block of setup handed a changing number hands a constant", "reading_verbs",
           "played ||= (0...setup_depth).any? { |at| played_block_input?(site, file, at, setup_depth) }", "", "reading_verbs"),
-    fault("words setup works out are taken as written out", "reading_verbs", "return if ReadingVerbs.words_written_out?(node, scopes)", "return", "reading_verbs"),
+    fault("words setup works out are taken as written out", "reading_verbs", "return if ReadingVerbs.words_written_out?(node, scopes) {", "return; [].each {", "reading_verbs"),
     fault("a test picking the words is taken as fixed", "reading_verbs", " && fixed_test.call(node.predicate)", "", "reading_verbs"),
     fault("a local of a method setup calls is taken as a constant", "reading_verbs", "!ReadingVerbs.locals_read(node).empty? || ", "", "reading_verbs")
   ].freeze
