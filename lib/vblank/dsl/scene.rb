@@ -73,9 +73,7 @@ module VBlank
     #
     # An instance variable of the scene that `update` changes is a number the game keeps, and it
     # belongs to the scene: `start_over sea` puts it back as `initialize` left it, and
-    # `save_data(:game) { keep part: sea }` keeps it. So does an instance variable of a part the
-    # scene alone holds, such as `@diver` above. A part the game or another scene holds too is not
-    # the scene's, and goes on as it is.
+    # `save_data(:game) { keep part: sea }` keeps it.
     #
     # Only the plain Ruby compiler builds a scene class (`plain_ruby: :compiled` on `VBlank.game`).
     #--

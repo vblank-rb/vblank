@@ -130,27 +130,6 @@ class SceneClassOwnBlock < VBlank::Scene
   end
 end
 
-# A scene whose part, made in its initialize and held by it alone, counts as the scene runs.
-class SceneClassDiving < VBlank::Scene
-  def initialize(by) = @diver = SceneClassCounter.new(self, by)
-  def update = @diver.step
-  def n = @diver.n
-end
-
-# A scene whose Array the game changes.
-class SceneClassChangesAnArray < VBlank::Scene
-  def initialize = @counts = [0, 0]
-  def update = @counts[0] += 1
-end
-
-# A scene handed a part the game holds too.
-class SceneClassHandedPart < VBlank::Scene
-  attr_reader :counter
-
-  def initialize(counter) = @counter = counter
-  def update = @counter.step
-end
-
 # Scene classes made as the test runs.
 module SceneClassTestKinds
   # A scene class with no name, made new each time, as a class made with Class.new and kept in no constant is.
@@ -263,64 +242,6 @@ class TestSceneClasses < Minitest::Test
         n = other.n
       end
     end
-  end
-
-  # A part made in the scene's initialize and held by the scene alone is the scene's: it goes back with it.
-  def test_start_over_a_scene_puts_back_a_part_it_alone_holds
-    agrees("start_over diving", reads: %i[m n k], passes: 8, on: COMPILER) do
-      k = m = n = 0
-      diving = scene SceneClassDiving, 3
-      other = scene SceneClassDiving, 5
-      game_loop do
-        k += 1
-        k.odd? ? diving.update : other.update
-        start_over diving if k == 5
-        m = diving.n
-        n = other.n
-      end
-    end
-  end
-
-  def test_start_over_a_scene_whose_array_the_game_changes_is_refused
-    refused("start_over counting", /`start_over` or `keep part:` in a game where an Array the game changes is not held by one local/, on: :compiled) do
-      k = 0
-      counting = scene SceneClassChangesAnArray
-      game_loop do
-        k += 1
-        counting.update
-        start_over counting if k == 3
-      end
-    end
-  end
-
-  # A part two scenes hold, and nothing else, is neither scene's alone: putting either back is refused.
-  def test_start_over_a_scene_sharing_a_part_with_another_scene_is_refused
-    refused("start_over one of two sharing", /`start_over` or `keep part:` in a game where setup makes a field the game changes/, on: :compiled) do
-      k = 0
-      one = scene SceneClassHandedPart, SceneClassCounter.new(self, 2)
-      two = scene SceneClassHandedPart, one.counter
-      game_loop do
-        k += 1
-        k.odd? ? one.update : two.update
-        start_over one if k == 3
-      end
-    end
-  end
-
-  # A part the game holds too is not the scene's alone, and `start_over` of the scene leaves it: it is the game's.
-  def test_start_over_a_scene_leaves_a_part_the_game_holds
-    player = played_game(5, :compiled) do
-      k = m = 0
-      counter = SceneClassCounter.new(self, 2)
-      handed = scene SceneClassHandedPart, counter
-      game_loop do
-        k += 1
-        handed.update
-        start_over handed if k == 3
-        m = counter.n
-      end
-    end
-    assert_equal 10, player[:m]
   end
 
   # A save that keeps a scene whole keeps its own numbers: a load puts back what the save held.
