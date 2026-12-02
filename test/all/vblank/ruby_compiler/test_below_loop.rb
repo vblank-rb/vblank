@@ -22,6 +22,11 @@ module BelowHelper
 
   # Runs the game loop with the block given, a method of one line, after which the line that called it may go on.
   def self.loop_with(game, &body) = game.game_loop(&body)
+
+  # Runs the game loop with the block given, with nothing after it here, after which the line that called it may go on.
+  def self.loop_multi(game, &body)
+    game.game_loop(&body)
+  end
 end
 
 # Ruby never comes back from `game_loop`, so it never runs a line below it. The compiler runs setup to its end, and
@@ -140,6 +145,68 @@ class TestBelowLoop < Minitest::Test
       # rubocop:disable Style/Semicolon,Lint/UselessAssignment -- the line refused
       BelowHelper.loop_with(self) { n += 1 }; n = 5
       # rubocop:enable Style/Semicolon,Lint/UselessAssignment
+    end
+  end
+
+  # A method of many lines that runs the loop goes back to the line that called it all the same.
+  def test_code_after_a_method_of_many_lines_that_runs_the_loop_is_refused
+    refused("BelowHelper.loop_multi(self) { }; box.v = 5", /test_below_loop\.rb:#{__LINE__ + 5}: `game_loop` with more code on its line/, on: :compiled) do
+      box = BelowBox.new(3)
+      n = 0
+      func(:first) { n = box.v }
+      # rubocop:disable Style/Semicolon -- the line refused
+      BelowHelper.loop_multi(self) { call :first }; box.v = 5
+      # rubocop:enable Style/Semicolon
+    end
+  end
+
+  def test_the_answer_of_a_method_that_runs_the_loop_kept_is_refused
+    refused("kept = BelowHelper.loop_multi(self) { }", /`game_loop` with more code on its line/, on: :compiled) do
+      n = 0
+      kept = BelowHelper.loop_multi(self) { n += 1 } # rubocop:disable Lint/UselessAssignment -- the line refused
+    end
+  end
+
+  def test_a_method_of_many_lines_that_runs_the_loop_builds
+    agrees("BelowHelper.loop_multi(self) { }", reads: %i[n], passes: 2, on: COMPILER) do
+      n = 0
+      BelowHelper.loop_multi(self) do
+        n += 1
+      end
+    end
+  end
+
+  # A scene's settings are plain values: a list of buttons, or a tape read from a file.
+  def test_a_scene_below_the_loop_with_settings_builds
+    agrees("scene :s, measure_holding: below the loop", reads: %i[n], passes: 3, on: COMPILER) do
+      n = 0
+      now = :s
+      game_loop { call now }
+      scene :s, measure_holding: %i[up b], fast: false do
+        n += 1
+        now = :t
+      end
+      scene :t, measure_holding: VBlank::Playthroughs::Tape.read("test/fixtures/below_loop.tape") do
+        n += 2
+        now = :s
+      end
+    end
+  end
+
+  def test_a_setting_worked_out_below_the_loop_is_refused
+    refused("measure_holding: read(...)", BELOW, on: :compiled) do
+      n = 0
+      game_loop { call :s }
+      func :s, fast: [read("x")] do
+        n += 1
+      end
+    end
+    refused("measure_holding: Tape.read", BELOW, on: :compiled) do
+      n = 0
+      game_loop { call :s }
+      func :s, fast: VBlank::Playthroughs::Tape.read do
+        n += 1
+      end
     end
   end
 

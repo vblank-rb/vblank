@@ -51,8 +51,8 @@ module VBlank
         Refused.at(reached.message, "A line below `game_loop`",
                    why: "Ruby never comes back from `game_loop`, so it never runs this line. The build runs it, and the blocks of " \
                         "`func` and `scene` then read what the line changed.",
-                   fix: "To fix this, move the line above `game_loop`. Only a `func` or a `scene` with a Symbol for its name can " \
-                        "be below `game_loop`.")
+                   fix: "To fix this, move the line above `game_loop`. Only a `func` or a `scene` can be below `game_loop`, " \
+                        "with a Symbol for its name and plain values for its settings.")
       end
 
       private
@@ -83,7 +83,7 @@ module VBlank
       def same_line?(frame, other) = frame.path == other.path && frame.lineno == other.lineno
 
       # Refuses the loop where code runs after it on its line, before the line watch can see it: at each of +steps+ in
-      # turn, while the method or block of its call ends on the call's last line and is not the game's block +setup+.
+      # turn, while the method or block of its call is not the game's block +setup+.
       # +statements+ and +trees+ are each file's.
       def refuse_more_on_loop_line!(steps, statements, trees, setup)
         answer = nil
@@ -97,9 +97,9 @@ module VBlank
       end
 
       # Is the call +step+ names, on its line, a statement of its own with nothing after it on its lines in the method or
-      # block it is in, and that method or block the game's block (+setup+) or going on to a later line? Nil where the
-      # method or block ends there, and the line that ran it is to be asked; false where something runs after the call.
-      # The call is the first of that name on the line, in the game's block where the line is in it.
+      # block it is in, and that the game's block (+setup+)? Nil where it is a method or block of the game's, and the line
+      # that ran it is to be asked; false where something runs after the call. The call is the first of that name on the
+      # line, in the game's block where the line is in it.
       def alone_on_line(step, statements, tree, setup)
         frame = step.frame
         calls = statements.select { |each| each.location.start_line == frame.lineno && each.is_a?(Prism::CallNode) && each.name == step.name }
@@ -111,9 +111,10 @@ module VBlank
           inside?(each, scope) && each.location.start_offset > call.location.start_offset && each.location.start_line <= ends && !inside?(each, call)
         end
         return false if after
-        return true if frame.path == setup.file && scope.location.start_offset == setup.node.location.start_offset
 
-        scope.location.end_line == ends ? nil : true
+        # A method or block that runs the loop returns to the line that ran it, and code after the call there runs
+        # unseen, whatever lines the method has below the loop. Only the game's block is not run by a line of the game's.
+        true if frame.path == setup.file && scope.location.start_offset == setup.node.location.start_offset
       end
 
       def inside?(node, around) = around.location.start_offset <= node.location.start_offset && node.location.end_offset <= around.location.end_offset
@@ -127,18 +128,32 @@ module VBlank
         end.keys.to_set.freeze
       end
 
-      # Is +node+ a `func` or a `scene` with no receiver, a block, and literals for its name and settings?
+      # Is +node+ a `func` or a `scene` with no receiver, a block, and plain values for its name and settings?
       def declaration?(node)
         node.is_a?(Prism::CallNode) && node.receiver.nil? && DECLARATIONS.include?(node.name) && node.block.is_a?(Prism::BlockNode) &&
           (node.arguments.nil? || node.arguments.arguments.all? { |each| literal?(each) })
       end
 
-      LITERALS = [Prism::SymbolNode, Prism::IntegerNode, Prism::TrueNode, Prism::FalseNode, Prism::NilNode].freeze
+      LITERALS = [Prism::SymbolNode, Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::TrueNode, Prism::FalseNode,
+                  Prism::NilNode].freeze
 
+      # The ways a tape is named where a scene's `measure_holding:` is written.
+      TAPES = %w[Tape Playthroughs::Tape VBlank::Playthroughs::Tape ::VBlank::Playthroughs::Tape].freeze
+
+      # Is +node+ a plain value: a literal with nothing worked out in it, an Array of them, settings of them, or a tape
+      # read from a file named by one?
       def literal?(node)
-        return node.elements.all? { |pair| pair.is_a?(Prism::AssocNode) && literal?(pair.key) && literal?(pair.value) } if node.is_a?(Prism::KeywordHashNode)
+        case node
+        when Prism::KeywordHashNode then node.elements.all? { |pair| pair.is_a?(Prism::AssocNode) && literal?(pair.key) && literal?(pair.value) }
+        when Prism::ArrayNode then node.elements.all? { |each| literal?(each) }
+        when Prism::CallNode then tape_read?(node)
+        else LITERALS.any? { |kind| node.is_a?(kind) }
+        end
+      end
 
-        LITERALS.any? { |kind| node.is_a?(kind) }
+      def tape_read?(call)
+        call.name == :read && TAPES.include?(call.receiver&.slice) && call.block.nil? &&
+          call.arguments&.arguments.to_a.then { |given| given.one? && given.first.is_a?(Prism::StringNode) }
       end
     end
   end

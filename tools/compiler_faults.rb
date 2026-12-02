@@ -206,9 +206,12 @@ module CompilerFaults
     fault("code after the loop on its line is not looked at", "below_loop", "return false if after\n", "", "below_loop"),
     fault("the loop of another game on the line is the one looked at", "below_loop",
           "calls.find { |each| frame.path == setup.file && inside?(each, setup.node) } || calls.first", "calls.first", "below_loop"),
-    fault("a method or block that ends with the loop's line is taken to go on", "below_loop", "scope.location.end_line == ends ? nil : true", "true", "below_loop"),
+    fault("a method that runs the loop is taken to settle it", "below_loop",
+          "true if frame.path == setup.file && scope.location.start_offset == setup.node.location.start_offset", "true", "below_loop"),
     fault("the game's block is asked about the line that ran it", "below_loop",
-          "return true if frame.path == setup.file && scope.location.start_offset == setup.node.location.start_offset\n", "", "below_loop")
+          "true if frame.path == setup.file && scope.location.start_offset == setup.node.location.start_offset", "nil", "below_loop"),
+    fault("an Array of worked-out values is taken as a plain setting", "below_loop",
+          "when Prism::ArrayNode then node.elements.all? { |each| literal?(each) }", "when Prism::ArrayNode then true", "below_loop")
   ].freeze
 
   module_function
