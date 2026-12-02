@@ -29,8 +29,11 @@ class TestExamplesUseEveryVerb < Minitest::Test
   # consoles could call it only behind a branch for one console. .claude/dsl/input.md shows it.
   # `pool` is what an Array of Structs is built as, and the examples write that Array
   # (examples/sparks.rb, dive, shmup), which builds a pool on the golden path all the same.
+  # `in_scene` builds what the same lines at the top of a scene's body build, which every example
+  # with scenes has (test/lowering/gba/vblank/builder/test_scene_parts_cartridge.rb holds the
+  # bytes alike), and moving an example's parts into one would change what that example shows.
   NOT_FOR_AN_EXAMPLE = %i[debug_halt dump_func entry data_pack shell_screen colors_name_of built_for_computer?
-                          pulled pool].freeze
+                          pulled pool in_scene].freeze
 
   def test_every_verb_is_called_in_an_example
     called = Dir[VBlank.root.join("examples/**/*.rb").to_s].each_with_object(Set.new) do |path, names|
