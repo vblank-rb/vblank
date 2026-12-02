@@ -111,6 +111,7 @@ class TestKnownHashes < Minitest::Test
   end
 
   REFUSED = {
+    "a fallback that may be nil, beside nil at a key the game works out" => [/given a value that may be nil/, proc { h = { 0 => nil }; a = [4, 5]; k = m = 0; game_loop { k += 1; v = h.fetch(k % 2, a[k % 3]); m = (m * 3) + (v.nil? ? 1 : v) } }],
     "a var's number as a value at a key the game works out" => [/on Hash/, proc { h = { 0 => var(:x, 3), 1 => 4 }; m = 0; game_loop { m = 1 - m; m += 1 if h[m] == 4 } }],
     "numbers and Symbols as values at a key the game works out" => [/on Hash/, proc { h = { 0 => 1, 1 => :a }; m = 0; game_loop { m = 1 - m; m += 1 if h[m] == 1 } }],
     "a default of another kind at a key the game works out" => [/on Hash/, proc { h = Hash.new(:none).merge(0 => 1); m = 0; game_loop { m = 1 - m; m += 1 if h[m] == 1 } }],

@@ -238,7 +238,8 @@ module VBlank
 
       # `fetch` of +array+, which holds nothing but nil, at +at+: nil where it has an item, or +otherwise+.
       def fetch_nil(node, array, at, *otherwise)
-        return nil_wherever(node, at) if otherwise == [nil]
+        # Asked of each fallback alone: `==` on a value the game works out builds a test of it.
+        return nil_wherever(node, at) if otherwise.one? && otherwise.first.nil?
 
         inside, = place_in_array(node, array, at)
         if otherwise.empty?
