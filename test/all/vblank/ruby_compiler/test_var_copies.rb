@@ -170,6 +170,14 @@ class TestVarCopiesInAModule < Minitest::Test
 
   runs_on_the_main_ractor!
 
+  # The holders are the whole process's, and each build runs setup again, so one test's setup must not set them
+  # while another's game is built: on the main Ractor the tests run in threads.
+  @holding = Mutex.new
+
+  def self.holding(&) = @holding.synchronize(&)
+
+  private def refused(...) = self.class.holding { super }
+
   def test_a_field
     refused("a field", /given a new number where `@x` holds/, on: :compiled) do
       h = var(:hp, 5)
