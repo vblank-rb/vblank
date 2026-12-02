@@ -1532,7 +1532,7 @@ module VBlank
       return if @field_copies.nil?
 
       outside = IR::UnneededCopies.names_outside_main_flow(@program)
-      @field_copies.each { |name| forget_hidden_variable(name) if IR::UnneededCopies.drop!(@program, name, outside) }
+      IR::UnneededCopies.drop_each!(@program, @field_copies, outside).each { |name| forget_hidden_variable(name) }
     end
 
     # The hidden variable +name+ keeps an item of a walk of an Array, on the plain Ruby compiler
@@ -1544,9 +1544,8 @@ module VBlank
       return if @item_copies.nil?
 
       outside = IR::UnneededCopies.names_outside_main_flow(@program)
-      @item_copies.each do |name|
-        forget_hidden_variable(name) if IR::UnneededCopies.drop!(@program, name, outside, worked_out_once: true, &list_kept_to)
-      end
+      dropped = IR::UnneededCopies.drop_each!(@program, @item_copies, outside, worked_out_once: true, &list_kept_to)
+      dropped.each { |name| forget_hidden_variable(name) }
     end
 
     # A hidden variable an instance variable keeps of its own, holding the number of the variable

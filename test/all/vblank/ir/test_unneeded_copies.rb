@@ -108,6 +108,21 @@ class TestUnneededCopies < Minitest::Test
     [twice, in_loop, in_test].each { |tree| assert_equal 5, game_player.run(tree)[:y] }
   end
 
+  # A copy left out first puts its working-out in its reads' place, and that reads another copy: the
+  # other is then read where each of those reads was, and is left out from all of them.
+  def test_a_copy_read_by_a_copy_left_out_before_it_is_left_out_from_every_read
+    tree = program(set(:x, int(5)), set(:t, var_ref(:x)), set(:u, var_ref(:t)), set(:y, var_ref(:u)), set(:z, var_ref(:u)), halt)
+
+    assert_equal %i[u t], VBlank::IR::UnneededCopies.drop_each!(tree, %i[u t], Set.new)
+    played = game_player.run(tree)
+    assert_equal [5, 5], [played[:y], played[:z]]
+  end
+
+  # Raw instructions in a timer's handler can change anything, so no copy is left out.
+  def test_no_copy_is_left_out_where_raw_instructions_run_outside_the_main_flow
+    refute VBlank::IR::UnneededCopies.drop!(program(*copied_across, halt), :t, nil)
+  end
+
   private
 
   # An item of xs, 5, copied into t, then +after+ (statements), and t read into y where +read+.
