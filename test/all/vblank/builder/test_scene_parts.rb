@@ -336,10 +336,9 @@ class TestSceneParts < Minitest::Test
         in_scene(:play) do
           if step > 90
             step += 1
-            raise "stop"
           end
         end
-      rescue RuntimeError
+      rescue ArgumentError
         nil
       end
       draw_text "I", 80, 40, :white
@@ -868,38 +867,32 @@ class TestSceneParts < Minitest::Test
     assert_match(/The scene reads the screen's size \(`screen_width`\) before/, error.message)
   end
 
-  # A test the game makes holds what it shows each pass, and what it sets one time, so it holds one or the other.
-  def test_a_test_the_game_makes_holds_text_or_a_change_and_not_both
-    seen = pictures(:rewritten, 6, (80..87).map { |x| [x, 43] }) do
-      screen :tiled
-      TestSceneParts.block_picture(self)
-      step = 0
-      mode = :play
-      in_scene(:play) { draw_text "I", 80, 40, :white if step > 2 }
-      scene(:play) { step += 1 }
-      game_loop { call mode; mode = :play }
-    end
-    assert_equal [false, true], seen.map { |colors| colors.include?(VBlank::Graphics::Color.resolve(:white)) }.uniq
-
-    error = assert_raises(ArgumentError) do
-      built_program do
-        screen :tiled
-        step = 0
-        mode = :play
-        size = 0
-        in_scene(:play) do
-          if step > 2
-            draw_text "I", 80, 40, :white
-            size = 4
-          end
-          break # the block is asked about however it is left
+  # A block is run one time, while the game is built: on the plain Ruby compiler a test or a loop on a number the game
+  # changes is decided then, so today's front end, which would ask it on every pass, refuses it.
+  def test_a_test_or_a_loop_on_a_game_number_is_refused
+    shapes = {
+      if: -> { sprite(:block, at: [40, 40]) if TestSceneParts.level(self) == 1 },
+      times: -> { TestSceneParts.level(self).times { |at| sprite(:block, at: [at * 8, 40]) } },
+      case: -> { case TestSceneParts.level(self) when 1 then sprite(:block, at: [40, 40]) end },
+      ternary: -> { sprite(:block, at: [TestSceneParts.level(self) == 1 ? 40 : 80, 40]) }
+    }
+    shapes.each do |shape, line|
+      error = assert_raises(ArgumentError, shape.to_s) do
+        built_program(:rewritten) do
+          screen :tiled
+          TestSceneParts.block_picture(self)
+          mode = :play
+          in_scene(:play) { instance_exec(&line) }
+          scene(:play) { mode = :play }
+          game_loop { call mode }
         end
-        scene(:play) { step += 1 + size }
-        game_loop { call mode; mode = :play }
       end
+      assert_match(/A test or a loop in `in_scene\(:play\)` reads a number that the game changes.*put the line in `scene :play`/, error.message, shape)
     end
-    assert_match(/has a test that the game makes, and under it is.*put that line outside the test/, error.message)
   end
+
+  # The level a game keeps, for the shapes above: a game variable on today's front end.
+  def self.level(game) = game.var(:level, 1)
 
   def self.block_picture(game, color = :red, name = :block)
     game.instance_eval { image(name, "#" => color) { "########\n" * 8 } }
