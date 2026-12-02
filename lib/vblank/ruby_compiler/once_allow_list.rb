@@ -60,23 +60,32 @@ module VBlank
 
       CORE = Ractor.make_shareable({
         Integer => { **ARITHMETIC, **COMPARING, **ROUNDING, to_f: rule(:float, :no_args), to_s: rule(:string, :no_args),
+                     # A power below nought is a Rational, so what `**` gives is not known.
+                     :** => rule(:unknown, :number_args), div: rule(:int, :number_args),
                      zero?: rule(:boolean), even?: rule(:boolean), odd?: rule(:boolean), times: rule(:same, :no_args, yields: :ints),
                      upto: rule(:same, :int_args, yields: :ints), downto: rule(:same, :int_args, yields: :ints) },
         Float => { **ARITHMETIC.slice(:+, :-, :*, :/), **COMPARING, **ROUNDING, to_f: rule(:float, :no_args) },
-        Comparable => { clamp: rule(:number, :number_args) },
+        Comparable => { clamp: rule(:number, :number_args), between?: rule(:boolean, :number_args) },
         Symbol => { :== => rule(:boolean, :plain_args), :=== => rule(:boolean, :plain_args) },
         String => { :+ => rule(:string, :plain_args), size: rule(:int), :== => rule(:boolean, :plain_args), :=== => rule(:boolean, :plain_args),
                     to_sym: rule(:symbol), :<< => rule(:same, :made, :plain_args) },
         Array => { **ITEMS.except(:to_a), size: rule(:int), length: rule(:int), empty?: rule(:boolean), last: rule(:item, :no_args),
                    :[] => rule(:item, :int_args), to_a: rule(:same), freeze: rule(:frozen, :made),
-                   :<< => rule(:same, :made, :same_items), push: rule(:same, :made, :same_items) },
+                   :<< => rule(:same, :made, :same_items), push: rule(:same, :made, :same_items),
+                   :[]= => rule(:unknown, :made, :index_and_item), fill: rule(:same, :made, :same_items, :no_block),
+                   concat: rule(:same, :made, :lists_of_items), reverse: rule(:list_items, :no_args),
+                   sort: rule(:list_items, :plain_items, :no_args, :no_block), index: rule(:unknown, :plain_items, :plain_args),
+                   zip: rule(:list, :lists_of_items, :no_block), flatten: rule(:flat, :no_args) },
         Hash => { :[] => rule(:item, :plain_args), fetch: rule(:item, :plain_args, :no_block), key?: rule(:boolean, :plain_args),
+                  :[]= => rule(:unknown, :made, :key_and_item),
                   size: rule(:int), each: rule(:same, yields: :pairs), values: rule(:list_items),
                   freeze: rule(:frozen, :made) },
         Range => { **ITEMS.slice(:each, :sum, :first, :include?), to_a: rule(:list_items), size: rule(:int),
                    step: rule(:same, :int_args, yields: :items), :=== => rule(:boolean, :plain_args) },
-        Enumerable => ITEMS,
-        Kernel => { freeze: rule(:frozen, :made), itself: rule(:same, :any_receiver), nil?: rule(:boolean, :any_receiver) },
+        Enumerable => { **ITEMS, each_slice: rule(:unknown, :int_args, yields: :slices) },
+        Kernel => { freeze: rule(:frozen, :made), itself: rule(:same, :any_receiver), nil?: rule(:boolean, :any_receiver),
+                    dup: rule(:copy, :core_kind) },
+        Math.singleton_class => %i[sqrt sin cos atan2 hypot].to_h { |name| [name, rule(:float, :number_args, :any_receiver)] },
         BasicObject => { :! => rule(:boolean, :any_receiver), :== => rule(:boolean, :any_receiver), equal?: rule(:boolean, :any_receiver) },
         Module => { :=== => rule(:boolean, :any_receiver) }
       })
@@ -200,6 +209,8 @@ module VBlank
         when Prism::ConstantReadNode then known(constant(frame.nesting, node.name))
         when Prism::ConstantPathNode then constant_path(node, frame)
         when Prism::CallNode then call(node, frame)
+        when Prism::IndexOperatorWriteNode then index_operator_write(node, frame)
+        when Prism::MultiWriteNode then multi_write(node, frame)
         when Prism::SuperNode, Prism::ForwardingSuperNode then super_call(node, frame)
         else disallow!("uses `#{node.slice[/\A[\w@$:]+|\A\S+/]}`, which a once that runs while the game builds cannot use")
         end
@@ -319,6 +330,32 @@ module VBlank
         call_type(receiver, node.name, positional, keywords, block, frame, explicit: explicit)
       end
 
+      # `list[at] += given`: read and written as `[]` and `[]=`, by the rules of each.
+      def index_operator_write(node, frame)
+        receiver = value(node.receiver, frame)
+        positional, keywords = arguments(node.arguments, frame)
+        node.block.nil? && keywords.empty? or disallow!("changes an item in a shape this reading does not follow")
+        held = call_type(receiver, :[], positional, {}, nil, frame, explicit: true)
+        given = core_operator(held, node.binary_operator, value(node.value, frame), frame)
+        call_type(receiver, :[]=, [*positional, given], {}, nil, frame, explicit: true)
+        given
+      end
+
+      # `a, b = ...` of locals: each given its value of a written-out Array, or each an item of an Array.
+      def multi_write(node, frame)
+        node.rest.nil? && node.rights.empty? && node.lefts.all?(Prism::LocalVariableTargetNode) or
+          disallow!("sets several places in a shape this reading does not follow")
+        types = if node.value.is_a?(Prism::ArrayNode) && node.value.elements.none?(Prism::SplatNode)
+                  node.value.elements.map { |each| value(each, frame) }
+                else
+                  given = value(node.value, frame)
+                  kind_of(given) == Array or disallow!("sets several places from what may answer `to_ary` its own way")
+                  Array.new(node.lefts.size, given.item)
+                end
+        node.lefts.each_with_index { |target, at| write_local(target.name, types.fetch(at, of(NilClass)), frame) }
+        of(Array, :made)
+      end
+
       def arguments(node, frame)
         positional = []
         keywords = {}
@@ -433,15 +470,23 @@ module VBlank
         when :number_args then positional.all? { |each| [Integer, Float].include?(kind_of(each)) }
         when :int_args then positional.all? { |each| kind_of(each) == Integer }
         when :plain_items then plain?(receiver.item)
-        when :same_items then positional.all? { |each| receiver.item.nil? || same?(each, receiver.item) }
+        when :same_items then positional.all? { |each| item_fits?(receiver, each) }
+        when :index_and_item then positional.size == 2 && kind_of(positional.first) == Integer && item_fits?(receiver, positional.last)
+        when :key_and_item then positional.size == 2 && plain?(positional.first) && item_fits?(receiver, positional.last)
+        when :lists_of_items then positional.all? { |each| kind_of(each) == Array && item_fits?(receiver, each.item) }
+        when :core_kind then [Array, Hash, String].include?(receiver.kind)
         else true
         end
       end
 
+      # May +given+ (a Type) go in +receiver+, an Array or Hash the once made, whose items are all of one kind or none known?
+      def item_fits?(receiver, given) = receiver.item.nil? || same?(given, receiver.item)
+
       # What a block handed to a core method is given, by its rule's +yields+: a Hash's key and value as two.
       def yielded(yields, receiver)
         yields = :pairs if receiver.kind == Hash && yields == :items
-        { items: [receiver.item], item_index: [receiver.item, of(Integer)], ints: [of(Integer)], pairs: [nil, receiver.item], nil => [] }.fetch(yields)
+        { items: [receiver.item], item_index: [receiver.item, of(Integer)], ints: [of(Integer)], pairs: [nil, receiver.item],
+          slices: [of(Array, :made, receiver.item)], nil => [] }.fetch(yields)
       end
 
       def gives(gives, receiver, positional, given)
@@ -456,6 +501,11 @@ module VBlank
         when :symbol then of(Symbol)
         when :list_items then of(Array, :made, receiver.item)
         when :mapped then of(Array, :made, given)
+        when :copy then of(receiver.kind, :made, receiver.item)
+        when :list then of(Array, :made)
+        # Ruby flattens what answers to_ary, so the items flattened must be plain or Arrays of plain ones.
+        when :flat then plain?(receiver.item) || plain?(receiver.item&.item) ? of(Array, :made, nil) : disallow!("flattens what may run code of the game's")
+        when :unknown then nil
         when :sum then given || receiver.item # Items of another kind than numbers stop the game with Ruby's TypeError
         else [receiver, *positional].all? { |each| kind_of(each) == Integer } ? of(Integer) : of(Float) # :number
         end
@@ -475,11 +525,29 @@ module VBlank
                 else block_parameter_names(parameters.parameters)
                 end
         disallow!("takes more from a block than it is handed") if names.size > 1 && yielded.size == 1
-        frame.own |= block.locals | names
-        names.each_with_index { |name, at| write_local(name, yielded[at], frame) }
-        leaves = frame.leaves.size
-        type = value(block.body, frame)
-        frame.leaves.size == leaves ? type : nil
+        type = in_block_scope(frame, block.locals | names) do
+          names.each_with_index { |name, at| write_local(name, yielded[at], frame) }
+          leaves = frame.leaves.size
+          given = value(block.body, frame)
+          frame.leaves.size == leaves ? given : nil
+        end
+        type
+      end
+
+      # Runs the block with +names+, a block's parameters and own locals, as locals of +frame+ of their own: inside
+      # the block alone, read and checked there, and the locals of the same names around it as they were after.
+      def in_block_scope(frame, names)
+        own = frame.own
+        around = names.to_h { |name| [name, frame.locals.delete(name) || UNSET] }
+        assumed = frame.assumed.size
+        frame.own = own | names
+        type = yield
+        inside, outside = frame.assumed.slice!(assumed..).partition { |name, _| names.include?(name) }
+        check_assumed!(inside) { |name| frame.locals.fetch(name, UNSET) }
+        frame.assumed.concat(outside)
+        around.each { |name, held| UNSET.equal?(held) ? frame.locals.delete(name) : frame.locals[name] = held }
+        frame.own = own
+        type
       end
 
       def block_parameter_names(parameters)

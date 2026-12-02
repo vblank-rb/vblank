@@ -665,4 +665,131 @@ class TestOnceAllowList < Minitest::Test
       game_loop { once { fill_rect 0, 0, 2, 2, :white } }
     end
   end
+
+  # --- a block's names are its own inside it alone ---
+
+  def test_a_once_that_sets_a_local_after_a_block_whose_parameter_had_its_name_is_played
+    agrees("q = 5; once { [1].each { |q| }; q = 7; 3 }; m = q", reads: %i[m n], passes: 3, on: COMPILER) do
+      q = 5
+      m = n = 0
+      game_loop do
+        n = once do
+          [1].each { |q| } # rubocop:disable Lint/ShadowingOuterLocalVariable -- the name the case is about
+          q = 7
+          3
+        end
+        m = q
+      end
+    end
+  end
+
+  def test_a_once_that_adds_to_a_local_after_a_block_whose_parameter_had_its_name_is_played
+    agrees("m = q; once { [1].each { |q| }; q += 1; q }", reads: %i[m n], passes: 3, on: COMPILER) do
+      q = 5
+      m = n = 0
+      game_loop do
+        m = q
+        n = once do
+          [1].each { |q| } # rubocop:disable Lint/ShadowingOuterLocalVariable -- the name the case is about
+          q += 1
+          q
+        end
+      end
+    end
+  end
+
+  def test_a_once_that_sets_a_local_after_a_block_local_of_its_name_is_played
+    agrees("once { [1].each { |x; q| q = x }; q = 7; 3 }", reads: %i[m n], passes: 3, on: COMPILER) do
+      q = 5
+      m = n = 0
+      game_loop do
+        m = q
+        n = once do
+          [1].each { |x; q| q = x }
+          q = 7
+          3
+        end
+      end
+    end
+  end
+
+  def test_a_once_that_pushes_onto_a_list_after_a_block_whose_parameter_had_its_name_is_played
+    agrees("m = q.size; once { [5].each { |q| }; q << 1; 0 }", reads: %i[m n], passes: 3, on: COMPILER) do
+      q = [0]
+      m = n = 0
+      game_loop do
+        m = q.size
+        n = once do
+          [5].each { |q| } # rubocop:disable Lint/ShadowingOuterLocalVariable -- the name the case is about
+          q << 1
+          0
+        end
+      end
+    end
+  end
+
+  def test_a_once_that_sets_a_field_after_a_block_whose_parameter_had_its_name_is_played
+    refused("m = q.v; once { [Box.new].each { |q| }; q.v = 9; 0 }", /because it changes `@v` of an object it did not make/, on: :compiled) do
+      q = AllowBox.new(1)
+      m = n = 0
+      game_loop do
+        m = q.v
+        n = once do
+          [AllowBox.new].each { |q| } # rubocop:disable Lint/ShadowingOuterLocalVariable -- the name the case is about
+          q.v = 9
+          0
+        end
+      end
+    end
+  end
+
+  # A once that sets a local nothing reads answers as Ruby does whether it runs as the game plays or while building,
+  # so where the list let it through, only the check after the once ran would see the change.
+  def test_a_once_that_sets_a_local_nothing_reads_is_played
+    agrees("x = 0; n = once { x = 1; 2 }", reads: %i[n], passes: 3, on: COMPILER) do
+      x = 0
+      n = 0
+      game_loop do
+        n = once do
+          x = 1
+          2
+        end
+      end
+      x += 0
+    end
+  end
+
+
+  def test_ordinary_writes_and_core_methods_on_plain_values_are_made_while_building
+    game = proc do
+      n = 0
+      game_loop do
+        n = once do
+          list = [3, 1, 2]
+          list[0] = 4
+          list[1] += 5
+          table = {}
+          table[:a] = 1
+          first, second = 1, 2 # rubocop:disable Style/ParallelAssignment -- the shape the case is about
+          pairs = list.dup.reverse.sort.zip([7, 8, 9])
+          grid = [[1, 2], [3]].flatten
+          filled = Array.new(2, 0).fill(6)
+          filled.concat([1])
+          slices = 0
+          list.each_slice(2) { |slice| slices += slice.size }
+          root = Math.sqrt(16).floor
+          power = 2**3
+          [list.sum, table.size, first + second, pairs.size, grid.size, filled.size, slices, root, 7.div(2), list.index(4) ? 1 : 0,
+           3.between?(1, 5) ? 1 : 0, [power].size].sum
+        end
+      end
+    end
+    agrees("a[i] = v, a[i] += 1, h[k] = v, a, b = 1, 2, dup, reverse, sort, zip, flatten, fill, concat, each_slice, Math.sqrt",
+           reads: %i[n], passes: 2, on: COMPILER, &game)
+    assert_built { screen :bitmap; instance_exec(&game) } # rubocop:disable Style/Semicolon -- one line of setup before the game
+  end
+
+  def test_a_once_that_writes_a_part_into_a_list_of_numbers_is_played
+    assert_played(/calls `\[\]=` with what it cannot read/) { game_loop { once { [1][0] = AllowNoisy.new } } }
+  end
 end
