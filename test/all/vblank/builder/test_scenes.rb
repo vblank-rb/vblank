@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "differential"
+require "ruby_answers"
 
 # Scenes, the dispatch that picks one (a plain `case`, or `call` with a Hash), and routines declared from inside another
 # routine's body, played on every run. That each of them builds into the Advance's cartridge and
@@ -200,6 +201,7 @@ module ScenesGames
 end
 
 class TestScenes < Minitest::Test
+  include RubyAnswers
   include ScenesGames
   include Differential
 
@@ -608,4 +610,36 @@ class TestScenes < Minitest::Test
 
     assert_equal [1, 1, 1], [ran[:ran_outer], ran[:ran_middle], ran[:ran_inner]]
   end
+
+  # A scene's sprite is shown while the scene is up, which only a dispatch in the game loop's own code says, since a
+  # routine's body is built after the scenes' gates are read. One inside a routine would leave the sprite on every pass.
+  def test_a_scene_with_a_sprite_picked_inside_a_routine_is_refused
+    %i[rewritten compiled].each do |front_end|
+      error = assert_raises(ArgumentError) do
+        built_program(front_end) do
+          screen :tiled
+          image(:block, "#" => :red) { "########\n" * 8 }
+          step = 0
+          state = 0
+          scene(:title) { state = 1 if step == 2 }
+          scene(:play) do
+            sprite :block, at: [40, 40]
+            state = 0 if step == 6
+          end
+          func(:pick) do
+            case state
+            when 0 then call :title
+            when 1 then call :play
+            end
+          end
+          game_loop do
+            call :pick
+            step += 1
+          end
+        end
+      end
+      assert_match(/The scene :play is picked inside the routine :pick.*To fix this, put the `case` in the game loop/, error.message, front_end)
+    end
+  end
+
 end

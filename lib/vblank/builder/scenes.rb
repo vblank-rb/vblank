@@ -595,8 +595,38 @@ module VBlank
       # a missing target surfaces as a clear error at build time. Walking the whole
       # tree (not just statement children) reaches targets nested in else-branches.
       def verify_targets_defined!
+        refuse_scene_shown_but_picked_inside_routine!
         @program.walk { |node| node.callees.each { |target| check_target_defined!(target) } }
         refuse_unpicked_scene_setups!
+      end
+
+      # What a scene shows is held to the dispatch that picks it, read before any routine's body is built (#scan_scene_gates).
+      # A `case` in a routine's body is recorded only as that body is built, so a scene it alone picks shows its sprites,
+      # backgrounds and text on every pass, whichever scene is up. Such a scene is refused; one that shows nothing of its own
+      # is picked there as before.
+      def refuse_scene_shown_but_picked_inside_routine!
+        @program.walk do |node|
+          next unless node.kind == :case
+
+          node.clauses.each do |_, target|
+            next if @scene_gates.key?(target) || !shows_own?(target)
+
+            routine = node.parent
+            routine = routine.parent until routine.nil? || routine.kind == :func
+            raise ArgumentError, "The scene :#{target.to_s.delete_prefix('_scene_')} is picked inside the routine " \
+                                 ":#{routine&.name.to_s.delete_prefix('_scene_')}. What a scene shows, its sprites, " \
+                                 "backgrounds and text, is shown only while a `case` in the game loop picks it. To fix " \
+                                 "this, put the `case` in the game loop."
+          end
+        end
+      end
+
+      # Does the scene whose routine is +target+ show something of its own?
+      def shows_own?(target)
+        return true if scene_setups.key?(target)
+
+        body = @program.children.find { |node| node.kind == :func && node.name == target } or return false
+        body.walk.any? { |node| %i[object background backing_buffer].include?(node.kind) }
       end
 
       def check_target_defined!(name)
