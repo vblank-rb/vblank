@@ -10,11 +10,26 @@ module VBlank
     # writes is made a variable before the call. It reads what the code around it keeps in a variable or knows while
     # building. What else a local can hold is refused, and so is every use of the block but running it, asking
     # whether there is one, and handing it on: one kept past the call would be a Proc made in game code.
+    #
+    # ### A proc or lambda made in per-frame code
+    #
+    # `step = proc { ... }` (or `lambda`, or `->`) on a line of its own is the same thing kept in a local of the pass: it
+    # is called by name on that pass, with `call`, `()`, `[]` or `yield`, or handed on with `&step`, and is walked where it
+    # is called, with the locals of where it was made. Ruby keeps such a proc only as long as something names it, and the
+    # rule keeps it to the pass that made it: a proc in a local of setup, a field, an Array or a method's answer would
+    # outlive the pass, which the console cannot hold, and is refused, as is every read of the local but a call or a
+    # hand-on. A local it sets is made a variable where it is made, since it may be called under a test the game makes.
+    # One made under such a test is refused, since the local that holds it would be nil on the other path. `return` and
+    # `break` out of it are refused: a proc's `return` leaves the code it was made in, which the walk does not build.
     module OwnBlocks
-      # A block of per-frame code a method was given: where it is written, the walk of the code around it, the name of
-      # the call it is written on, where that code was when it made the call (a statement mark's container), and the
-      # tag a `break` out of the block throws to that call.
-      OwnBlock = Data.define(:node, :walk, :called, :container, :broken)
+      # A block of per-frame code a method was given, or a proc made in it: where it is written, the walk of the code
+      # around it, the name of the call it is written on (or of the local holding it), where that code was when it made
+      # the call (a statement mark's container), the tag a `break` out of the block throws to that call, what it is
+      # (:block, :proc or :lambda), and the scopes of the walk where it was made, whose locals it reads.
+      OwnBlock = Data.define(:node, :walk, :called, :container, :broken, :kind, :scopes)
+
+      # The kinds of block a proc made on a line of per-frame code is, by the word that makes it.
+      MADE_PROCS = { proc: :proc, lambda: :lambda }.freeze
 
       # What a walk that is of no method has for a block.
       NO_METHOD = Object.new.freeze
@@ -36,7 +51,10 @@ module VBlank
         walk = Walk.new(@builder, @found.with(node: block.node), @binding, @places, @settings,
                         self_object: @self, calls_deep: from.calls_deep, repeating: from.repeating_depth,
                         routine: @routine, outer_live: from.live_locals? || live_locals?)
-        walk.enter_own_block(@scopes, @scope_starts, @scope_depths, @own_block, @played_depth, block)
+        # The scopes where the block was made, which a proc called inside a walk of the code around it has fewer of. The
+        # proc is read only by the walk that made it (#refuse_outer_local!), whose first scopes are those it was made in.
+        made_in = block.scopes.size
+        walk.enter_own_block(@scopes.first(made_in), @scope_starts.first(made_in), @scope_depths.first(made_in), @own_block, @played_depth, block)
         @builder.in_call_at(node.location.start_offset) { walk.call_own_block(arguments, node, wanted: wanted) }
       end
 
@@ -53,7 +71,13 @@ module VBlank
 
       def call_own_block(arguments, node, wanted:)
         @next_answers = true
-        walk_body_for_answer(node, wanted, returns: false) { own_block_locals(arguments, node) }
+        lambda = @running.kind == :lambda
+        walk_body_for_answer(node, wanted, returns: lambda) do
+          next own_block_locals(arguments, node) unless lambda
+
+          written = @found.node.parameters
+          method_locals(written&.parameters, arguments, node)
+        end
       end
 
       # Ruby's `return` at +node+ out of the method the block this walk is of is written in, and `break` out of the
@@ -64,6 +88,7 @@ module VBlank
       # leaves every walk in between at once, as a known `return` leaves a method. Where the game decides, each
       # method in between would have to leave on a flag, which is not built.
       def leave_own_block!(node, word)
+        refuse_not_built!(node, "`#{word}` out of a proc made as the game plays") unless @running.kind == :block
         home = @running.walk
         unless @builder.statement_mark.container.equal?(@running.container) && (word == :break || home.known_way_out?)
           refuse_not_built!(node, "`#{word}` out of a block given to `#{@running.called}`, under a test the game makes,")
@@ -126,7 +151,36 @@ module VBlank
       def own_block_at(node, called)
         refuse_not_built!(node, "A block in a method of an object made as the game plays") if made?(@self)
 
-        OwnBlock.new(node: node, walk: self, called: called, container: @builder.statement_mark.container, broken: Object.new)
+        OwnBlock.new(node: node, walk: self, called: called, container: @builder.statement_mark.container, broken: Object.new,
+                     kind: :block, scopes: @scopes.dup)
+      end
+
+      # Is +node+, the value of an assignment, a proc or lambda made where it is written: `proc { }`, `lambda { }`, `-> { }`?
+      def proc_made?(node)
+        return true if node.is_a?(Prism::LambdaNode)
+
+        node.is_a?(Prism::CallNode) && node.receiver.nil? && MADE_PROCS.key?(node.name) && node.arguments.nil? &&
+          node.block.is_a?(Prism::BlockNode) && core_method?(@self, node.name, Kernel)
+      end
+
+      # `name = proc { ... }` at +node+, a line of its own: the proc kept in a local of the pass.
+      def keep_made_proc(node)
+        unless pass_local?(node.depth)
+          raise Refused.at(place(node), "A proc made as the game plays, kept in `#{node.name}`, a local of setup,",
+                           why: "The console cannot keep code as a value from one pass to the next.",
+                           fix: "To fix this, make the proc above `game_loop`, or keep it in a local of the code that runs each pass.")
+        end
+        refuse_not_built!(node, "A proc made under a test or a loop the game works out") if @played_depth.positive?
+        held = pass_scope(node.depth)[node.name]&.value
+        refuse_not_built!(node, "`#{node.name}`, which holds a value the game works out and then a proc,") if held.is_a?(Kinds::Variable) || held.is_a?(Branches::Unset)
+
+        written = node.value
+        made = OwnBlock.new(node: written.is_a?(Prism::LambdaNode) ? written : written.block, walk: self, called: node.name,
+                            container: @builder.statement_mark.container, broken: Object.new,
+                            kind: written.is_a?(Prism::LambdaNode) ? :lambda : MADE_PROCS.fetch(written.name), scopes: @scopes.dup)
+        ready_locals_of!(node, made)
+        pass_scope(node.depth)[node.name] = Walk::Slot.new(value: made, depth: @played_depth)
+        nil
       end
 
       # What `&block` at +node+, a call's last argument, hands on: an OwnBlock, a Proc setup made, or nil.
@@ -179,15 +233,20 @@ module VBlank
       def ready_locals_of!(node, block)
         return unless block.is_a?(OwnBlock) && block.walk.equal?(self)
 
+        words = block.kind == :block ? "a block given to `#{node.name}`" : "the proc in `#{block.called}`"
         written = local_writes(block.node)
         written.each do |depth, name|
           next unless pass_local?(depth)
 
           slot = pass_scope(depth)[name]
-          refuse_not_built!(node, "`#{name}`, which a block given to `#{node.name}` sets and no line before it does,") if slot.nil? || slot.value.is_a?(Branches::Unset)
+          refuse_not_built!(node, "`#{name}`, which #{words} sets and no line before it does,") if slot.nil? || slot.value.is_a?(Branches::Unset)
         end
         promote_written!(node, block.node)
-        written.each { |depth, name| refuse_not_built!(node, "A block that writes `#{name}`, given to `#{node.name}`,") if pass_local?(depth) && !plain_local?(pass_scope(depth)[name].value) }
+        written.each do |depth, name|
+          next unless pass_local?(depth) && !plain_local?(pass_scope(depth)[name].value)
+
+          refuse_not_built!(node, block.kind == :block ? "A block that writes `#{name}`, given to `#{node.name}`," : "The proc in `#{block.called}`, which writes `#{name}`,")
+        end
       end
 
       # What a block given to a method can read or give: what is known while building, or a number, a flag or a state
@@ -255,12 +314,13 @@ module VBlank
         names.each_with_index.to_h { |name, at| [name, parameter(name, arguments[at], node)] }
       end
 
-      # A method's `&block` parameter read at +node+, where the read is none of those a block can answer.
-      def refuse_kept_block!(node)
+      # A method's `&block` parameter, or a proc made as the game plays (+block+), read at +node+, where the read is none of those a block can answer.
+      def refuse_kept_block!(node, block)
         @block_reads ||= reads_of_block(@found.node, {}.compare_by_identity)
         return if @block_reads.key?(node) || HandedBlocks.handed_read?(node)
 
-        refuse_not_built!(node, "`#{node.name}`, a method's block, kept or handed on as a value,")
+        words = block.kind == :block ? "a method's block" : "a proc made as the game plays"
+        refuse_not_built!(node, "`#{node.name}`, #{words}, kept or handed on as a value,")
       end
 
       # Each read of a local under +node+ that only runs a block, asks whether there is one, or hands it on as a block.

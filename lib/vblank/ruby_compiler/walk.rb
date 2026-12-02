@@ -158,6 +158,7 @@ module VBlank
         when Prism::ParenthesesNode then node.body && statement(node.body)
         when Prism::AndNode then joined_statement(node, either: false)
         when Prism::OrNode then joined_statement(node, either: true)
+        when Prism::LocalVariableWriteNode then proc_made?(node.value) ? keep_made_proc(node) : discard_answer(node, value(node))
         when *ANSWERS_LEFT_UNUSED then discard_answer(node, unused_call(node))
         else discard_answer(node, value(node))
         end
@@ -428,7 +429,7 @@ module VBlank
         refuse_outer_local!(node, name, depth, slot.value)
         return unset_local(node, slot.value, depth) if slot.value.is_a?(Branches::Unset)
 
-        refuse_kept_block!(node) if slot.value.is_a?(OwnBlocks::OwnBlock)
+        refuse_kept_block!(node, slot.value) if slot.value.is_a?(OwnBlocks::OwnBlock)
         slot.value.is_a?(Kinds::Variable) ? slot.value.read : slot.value
       end
 

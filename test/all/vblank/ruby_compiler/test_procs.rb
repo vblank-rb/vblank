@@ -29,6 +29,19 @@ class ProcPart
   end
 end
 
+# A part whose method makes a lambda each time it runs.
+class ProcMaker
+  attr_reader :total
+
+  def initialize = @total = 0
+
+  def bump(by)
+    add = ->(step) { @total += step }
+    add.call(by)
+    add.(by + 1)
+  end
+end
+
 # A position a Proc takes.
 ProcPoint = Struct.new(:x, :y)
 
@@ -320,6 +333,192 @@ class TestProcs < Minitest::Test
         end
       end.freeze
       game_loop { adds.each { |add| add.call } } # rubocop:disable Style/SymbolProc -- a block to walk
+    end
+  end
+
+  # --- a Proc made in per-frame code (OwnBlocks), called on the pass that made it ---
+
+  def test_a_proc_made_on_the_pass
+    agrees("proc called twice", reads: %i[m], passes: 3, on: COMPILER) do
+      m = 0
+      game_loop do
+        step = proc { |by, times| m += by * (times || 1) }
+        step.call(2)
+        step.(1, 3, 99)
+      end
+    end
+    agrees("a lambda reads a local made before it", reads: %i[m], passes: 3, on: COMPILER) do
+      m = 0
+      game_loop do
+        k = m
+        add = ->(by) { m += by + k }
+        add[1]
+        add = lambda { |by| m -= by }
+        add.call(2)
+      end
+    end
+  end
+
+  def test_a_proc_made_on_the_pass_reads_a_local_as_it_is_when_called
+    agrees("k set again after", reads: %i[m], passes: 3, on: COMPILER) do
+      m = 0
+      game_loop do
+        k = 1
+        add = -> { m += k }
+        k = 5
+        add.call
+        k = m
+        add.call
+      end
+    end
+  end
+
+  def test_a_proc_made_in_a_method_of_the_game
+    agrees("in a part's method", reads: %i[m], passes: 3, on: COMPILER) do
+      part = ProcMaker.new
+      m = 0
+      game_loop do
+        part.bump(m % 4)
+        m = part.total
+      end
+    end
+  end
+
+  def test_a_proc_made_on_the_pass_called_under_a_played_test
+    agrees("grid_cursor's step", reads: %i[m n], passes: 6, on: COMPILER) do
+      m = 0
+      n = 0
+      game_loop do
+        k = 0
+        step = proc do |by, last|
+          m += by
+          m = m.clamp(0, last)
+          k += 1
+        end
+        step.call(3, 7) if n.odd?
+        step.call(-1, 7) if n % 3 == 0
+        n += 1 + k
+      end
+    end
+  end
+
+  def test_a_proc_made_on_the_pass_called_in_a_walk
+    agrees("called inside times and handed on", reads: %i[m], passes: 3, on: COMPILER) do
+      m = 0
+      game_loop do
+        add = ->(by) { m += by }
+        3.times { |at| add.call(at) }
+        [5, 6].each(&add)
+      end
+    end
+  end
+
+  def test_a_proc_made_on_the_pass_gives_an_answer
+    agrees("next and a lambda's return", reads: %i[m], passes: 3, on: COMPILER) do
+      m = 0
+      game_loop do
+        half = proc { |at| next 1 if at.zero?; at / 2 }
+        twice = lambda do |at|
+          return 0 if at > 50
+
+          at * 2
+        end
+        m += half.call(m) + twice.call(m)
+      end
+    end
+  end
+
+  def test_a_proc_made_on_the_pass_and_kept_is_refused
+    refused("kept in a local of setup", /A proc made as the game plays, kept in `step`/, on: :compiled) do
+      m = 0
+      step = nil
+      game_loop do
+        step = proc { m += 1 }
+        step.call
+      end
+    end
+    refused("kept in a field", /`proc` cannot run/, on: :compiled) do
+      m = 0
+      game_loop do
+        @step = proc { m += 1 }
+        @step.call
+      end
+    end
+    refused("handed on as a value", /`step`, a proc made as the game plays, kept or handed on as a value/, on: :compiled) do
+      m = 0
+      game_loop do
+        step = proc { m += 1 }
+        other = step
+        other.call
+      end
+    end
+    refused("made under a played test", /A proc made under a test or a loop the game works out/, on: :compiled) do
+      m = 0
+      game_loop do
+        m += 1
+        if m.odd?
+          step = proc { m += 2 }
+          step.call
+        end
+      end
+    end
+  end
+
+  def test_a_proc_made_on_the_pass_that_sets_a_local_it_cannot_is_refused
+    refused("a local first set under a test", /`t`, which the proc in `step` sets and no line before it does/, on: :compiled) do
+      m = 0
+      game_loop do
+        m += 1
+        t = 1 if m > 2
+        step = proc { t = 3 }
+        step.call
+        m += t || 0
+      end
+    end
+    refused("a local holding an Array", /The proc in `step`, which writes `xs`/, on: :compiled) do
+      m = 0
+      game_loop do
+        xs = [m, 1]
+        step = proc { xs = [2] }
+        step.call
+        m += xs.first
+      end
+    end
+  end
+
+  def test_a_local_of_a_proc_given_a_number_is_refused
+    refused("a number then a proc", /`step`, which holds a value the game works out and then a proc/, on: :compiled) do
+      m = 0
+      game_loop do
+        step = m
+        step = proc { m += 1 }
+        step.call
+      end
+    end
+    refused("a proc then a number under a test", /`step`, which holds a proc, set again under a test or a loop the game works out/, on: :compiled) do
+      m = 0
+      game_loop do
+        step = proc { m += 1 }
+        step.call
+        step = 0 if m.odd?
+      end
+    end
+  end
+
+  def test_a_proc_made_on_the_pass_that_leaves_is_refused
+    refused("return in a proc", /`return` out of a proc made as the game plays/, on: :compiled) do
+      m = 0
+      game_loop do
+        step = proc { m += 1; return }
+        step.call
+      end
+    end
+    refused("break in a lambda", /`break` out of a proc made as the game plays/, on: :compiled) do
+      m = 0
+      game_loop do
+        step = -> { m += 1; break }
+        step.call
+      end
     end
   end
 
