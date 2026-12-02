@@ -227,13 +227,23 @@ module VBlank
       end
 
       # Are the words +node+ gives, which the walk found the game does not change, words written out: a String, one
-      # with known values in it, a constant, or a local that each line of its scope (in +scopes+) sets to one of those?
-      def words_written_out?(node, scopes)
+      # with known values in it, a constant, or a local that each line of its scope (in +scopes+) sets to one of those,
+      # or to a test picking one of those? The block answers whether a test reads no place the game changes.
+      def words_written_out?(node, scopes, &fixed_test)
         return true if literal?(node) || node.is_a?(Prism::InterpolatedStringNode)
         return false unless node.is_a?(Prism::LocalVariableReadNode)
 
         writes = written_locals(scopes.fetch(node.depth)).select { |write| write.name == node.name }
-        writes.all? { |write| write.is_a?(Prism::LocalVariableWriteNode) && literal?(write.value) }
+        writes.all? { |write| write.is_a?(Prism::LocalVariableWriteNode) && written_out_words?(write.value, &fixed_test) }
+      end
+
+      # Is +node+, a value a local is set to, words written out, or a test whose every side is, and whose test the block
+      # finds fixed (`console_title = snes ? "SUPER BOUNCE" : "BOUNCE"`)?
+      def written_out_words?(node, &fixed_test)
+        return literal?(node) unless node.is_a?(Prism::IfNode)
+
+        sides = [node.statements, node.subsequent&.statements].map { |side| side&.body&.one? ? side.body.first : nil }
+        sides.all? { |side| side && written_out_words?(side, &fixed_test) } && fixed_test.call(node.predicate)
       end
 
       # Every node under +node+ that sets a local.
@@ -294,7 +304,7 @@ module VBlank
 
             held = what.is_a?(Integer) ? given[what] : settings[what]
             walked = setup_argument(walk, node, name, place)
-            refuse_words_worked_out!(node, site.scopes, place) if name == :draw_text && what == 0 && !Kinds.played?(walked)
+            refuse_words_worked_out!(node, site.scopes, location.path, place) if name == :draw_text && what == 0 && !Kinds.played?(walked)
             @ruby_compiler_shown_arguments << [node, held.inspect, place, name]
             what.is_a?(Integer) ? given[what] = walked : settings[what] = walked
           end
@@ -332,8 +342,8 @@ module VBlank
 
         # Refuses the words +node+ gives where they are not written out (ReadingVerbs.words_written_out?): setup may have
         # worked them out from a number the game changes, which they then show as it was.
-        def refuse_words_worked_out!(node, scopes, place)
-          return if ReadingVerbs.words_written_out?(node, scopes)
+        def refuse_words_worked_out!(node, scopes, file, place)
+          return if ReadingVerbs.words_written_out?(node, scopes) { |test| !played_input?(ReadingVerbs.site_of(file, test), file, test) }
 
           raise Refused.at(place, "`draw_text` given words that setup works out",
                            why: "The words can hold a number that the game changes, and the line shows the number as it was.",

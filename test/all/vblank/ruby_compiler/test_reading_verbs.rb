@@ -436,6 +436,21 @@ class TestReadingVerbs < Minitest::Test
       draw_text ["SCORE"].first, 8, 8, :white
       game_loop { shown += 1 }
     end
+    refused("score > 5 ? \"A\" : \"B\"", /`draw_text` given words that setup works out/, on: :compiled) do
+      screen :tiled
+      score = 0
+      label = score > 5 ? "HIGH" : "LOW"
+      draw_text label, 8, 8, :white
+      game_loop { score += 1 }
+    end
+    refused("if big then \"A\" end", /`draw_text` given words that setup works out/, on: :compiled) do
+      screen :tiled
+      shown = 0
+      big = true
+      label = if big then "HIGH" end # rubocop:disable Style/IfUnlessModifier -- the case: a side with no words
+      draw_text label, 8, 8, :white
+      game_loop { shown += 1 }
+    end
     refused("label = \"S \#{score}\"", /`draw_text` given words that setup works out/, on: :compiled) do
       screen :tiled
       score = 0
@@ -454,6 +469,15 @@ class TestReadingVerbs < Minitest::Test
       game_loop { shown += 1 }
     end
     shows_alike(NUMBER_AREA, game, game, changes: false)
+    picked = proc do
+      screen :tiled
+      shown = 0
+      big = false
+      title = big ? "SUPER BOUNCE" : "BOUNCE"
+      draw_text title, 8, 8, :white
+      game_loop { shown += 1 }
+    end
+    shows_alike([8, 8, 80, 8], picked, picked, changes: false)
   end
 
   # Each shape setup can change a number in after the line took it.
