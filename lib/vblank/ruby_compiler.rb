@@ -1,9 +1,12 @@
 # frozen_string_literal: true
 
+require "monitor"
+
 require_relative "ruby_compiler/refused"          # The one compiler error
 require_relative "ruby_compiler/node_table"       # What each kind of Prism node is in per-frame code and in setup
 require_relative "ruby_compiler/source"           # A block's tree, found from where Ruby says it was written
 require_relative "ruby_compiler/below_loop"       # The lines of setup below `game_loop`, which Ruby never runs
+require_relative "ruby_compiler/outside_state"    # What the game keeps outside its build, put back before each rebuild
 require_relative "ruby_compiler/constants"        # The rule for a constant named in per-frame code
 require_relative "ruby_compiler/core_effects"     # Which core methods are pure
 require_relative "ruby_compiler/kinds"            # The kinds of value a played place holds
@@ -100,25 +103,38 @@ module VBlank
     # Once::Site), and the making sites in +changing_sites+ (Making::Site) whose objects change
     # after they are made. A Proc of its own kind, so nothing reads it as plain Ruby again.
     class GameBlock < Proc
-      def self.made(setup, settings, known, played_onces = {}.freeze, changing_sites = Set.new.freeze, room_classes = Set.new.freeze)
+      def self.made(setup, settings, known, played_onces = {}.freeze, changing_sites = Set.new.freeze, room_classes = Set.new.freeze, outside: nil)
         block = new do
           extend(PerFrameVerbs)
           block.note_builder(self)
           start_compiling(settings, known, played_onces, changing_sites, room_classes)
           note_game_folder(File.dirname(File.expand_path(setup.source_location.first)))
-          keeping_array_settings { running_setup(setup) { instance_exec(&setup) } }
+          block.note_outside
+          block.outside.watching_unseen { keeping_array_settings { running_setup(setup) { instance_exec(&setup) } } }
         end
-        block.keep(setup, settings, known, played_onces, changing_sites, room_classes)
+        block.keep(setup, settings, known, played_onces, changing_sites, room_classes, outside)
       end
 
       attr_reader :setup, :settings, :known, :played_onces, :changing_sites, :room_classes
+
+      # What the game keeps outside its build, as its first build found it (OutsideState).
+      attr_reader :outside
+
+      # Notes what the game keeps outside its build as its first build starts, and puts it back as each later one
+      # does (OutsideState): Ruby runs setup once.
+      def note_outside
+        return @outside.put_back!(@setup) if @outside
+
+        @outside = OutsideState.new(File.dirname(File.expand_path(@setup.source_location.first)))
+      end
 
       # The builder the game was last built on, or nil.
       attr_reader :builder
 
       def note_builder(builder) = @builder = builder
 
-      def keep(setup, settings, known, played_onces, changing_sites, room_classes)
+      def keep(setup, settings, known, played_onces, changing_sites, room_classes, outside)
+        @outside = outside
         @setup = setup
         @settings = settings
         @known = known
@@ -132,11 +148,24 @@ module VBlank
       # +changing_sites+ and +room_classes+ (names of classes), each this block's where not given.
       def rebuilt_with(known: @known, played_onces: @played_onces, changing_sites: @changing_sites, room_classes: @room_classes)
         rooms = known.grep(Places::RoomClass).to_set(&:kind_name)
-        GameBlock.made(@setup, @settings, known.freeze, played_onces, changing_sites, (room_classes | rooms).freeze)
+        GameBlock.made(@setup, @settings, known.freeze, played_onces, changing_sites, (room_classes | rooms).freeze, outside: @outside)
       end
     end
 
     module_function
+
+    # Runs the block, the build of +block+, a game's block, while no other thread of this Ractor builds a game on the
+    # compiler. Each build of such a game after its first puts back what the game keeps outside it (OutsideState), so a
+    # build in another thread would change it under this one, or have it put back under its own. Ractors build apart.
+    def serializing_build(block, &)
+      return yield unless block.is_a?(GameBlock)
+
+      building_alone(&)
+    end
+
+    # Runs the block while no other thread of this Ractor builds a game on the compiler: a test that plays a game as
+    # Ruby, or sets what a game keeps outside it, asks for this too.
+    def building_alone(&) = (Ractor.current[:vblank_compiled_builds] ||= Monitor.new).synchronize(&)
 
     # What a game runs for +block+, its `VBlank.game` block, given its +settings+ (Settings): a block
     # that runs +block+'s setup as Ruby on the builder it is run on, compiling its per-frame code.
