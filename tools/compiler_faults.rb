@@ -245,7 +245,7 @@ module CompilerFaults
     fault("an object whose state Ruby does not show is not noted when asked of", "outside_state", "@touched.store(point.self, true)", "nil",
           "outside_state"),
     fault("a String is compared by which object it is", "outside_state", "Copy.new(value: String.new(object))", "object", "outside_state"),
-    fault("a module is taken as deeply frozen", "outside_state", "return games?(file_naming(object)) if Module === object", "nil", "outside_state"),
+    fault("a module is taken as deeply frozen", "outside_state", "return games?(OutsideReach.file_of(object)) if Module === object", "nil", "outside_state"),
     fault("an object whose state Ruby does not show is taken as unchanged", "outside_state", "[Unseen.new(object: object)]", "[]", "outside_state")
   ].freeze
 
