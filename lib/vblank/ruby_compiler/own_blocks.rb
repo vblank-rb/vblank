@@ -23,9 +23,9 @@ module VBlank
       public
 
       # Walks the method this walk was made for, given +block+ (an OwnBlock, a Proc setup made, or nil).
-      def call_method_with_block(arguments, node, block, wanted:)
+      def call_method_with_block(arguments, node, block, wanted:, keywords: {})
         @own_block = block
-        call_method(arguments, node, wanted: wanted)
+        call_method(arguments, node, wanted: wanted, keywords: keywords)
       end
 
       # Walks +written+, a block of the code this walk is of, run by a method's code (the walk +from+, at +node+), given
@@ -65,10 +65,9 @@ module VBlank
         return hidden_method_stop(node, receiver, method) if hidden_from?(node, receiver, method)
 
         arguments, keywords = arguments(node)
-        refuse_not_built!(node, "Keywords given to `#{node.name}`") unless keywords.empty?
         ready_locals_of!(node, block)
-        in_called_walk(node, Source.method_tree(method), nil, receiver, arguments) do |walk, given|
-          walk.call_method_with_block(given, node, block, wanted: answer_wanted?(node, method))
+        in_called_walk(node, Source.method_tree(method), nil, receiver, arguments, keywords) do |walk, given, given_keywords|
+          walk.call_method_with_block(given, node, block, wanted: answer_wanted?(node, method), keywords: given_keywords)
         end
       end
 

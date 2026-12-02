@@ -25,31 +25,31 @@ module VBlank
 
       # Walks the body of +block+, the Proc this walk was made for, given +arguments+, and gives its
       # answer, or nil where it is not +wanted+ (#call_method).
-      def call_proc(block, arguments, node, wanted:)
+      def call_proc(block, arguments, node, wanted:, keywords: {})
         @next_answers = true
-        walk_body_for_answer(node, wanted, returns: block.lambda?) { proc_locals(block, arguments, node) }
+        walk_body_for_answer(node, wanted, returns: block.lambda?) { proc_locals(block, arguments, node, keywords) }
       end
 
       private
 
       # The call of +block+ at +node+, in a walk of its own.
       def walk_proc(node, block, arguments, keywords)
-        refuse_not_built!(node, "Keywords given to `#{call_word(node)}`") unless keywords.empty?
+        refuse_not_built!(node, "Keywords given to `#{call_word(node)}` of a proc") unless keywords.empty? || block.lambda?
         # One made from a method or a Symbol has no code of its own.
         refuse_not_built!(node, "A Proc made from a method or a Symbol") if RubyVM::InstructionSequence.of(block).nil?
         refuse_not_built!(node, "A Proc of VBlank's own") if block.source_location.first.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
 
         binding = Procs.binding_of(block) or refuse_not_built!(node, "A Proc made to be shared between Ractors")
-        in_called_walk(node, Source.tree_of(block), binding, binding.receiver, arguments) do |walk, given|
-          walk.call_proc(block, given, node, wanted: !unused?(node))
+        in_called_walk(node, Source.tree_of(block), binding, binding.receiver, arguments, keywords) do |walk, given, given_keywords|
+          walk.call_proc(block, given, node, wanted: !unused?(node), keywords: given_keywords)
         end
       end
 
       # The locals of +block+'s body, given +arguments+.
-      def proc_locals(block, arguments, node)
+      def proc_locals(block, arguments, node, keywords)
         written = @found.node.parameters
         taken = written.is_a?(Prism::BlockParametersNode) ? written.parameters : nil
-        return method_locals(taken, arguments, node) if block.lambda? && (written.nil? || written.is_a?(Prism::BlockParametersNode))
+        return method_locals(taken, arguments, node, keywords) if block.lambda? && (written.nil? || written.is_a?(Prism::BlockParametersNode))
 
         names = parameter_names(@found.node)
         if block.lambda?

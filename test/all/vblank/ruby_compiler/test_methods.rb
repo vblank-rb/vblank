@@ -297,6 +297,26 @@ MethodAliasedData = Data.define(:x, :y) do
   alias_method :y, :x
 end
 
+# A part whose methods take keywords: some with a default, one reading a parameter before it, and one
+# that must be given.
+class MethodKeywords
+  def initialize(base, step: 1, more: step * 2)
+    @n = base
+    @step = step
+    @more = more
+  end
+
+  attr_reader :n, :step, :more
+
+  def show(amount, now: false, by: amount + @step)
+    @n += now ? by : amount
+  end
+
+  def need(amount:, twice: false) = @n += twice ? amount * 2 : amount
+
+  def plain(amount) = @n += amount
+end
+
 class TestMethods < Minitest::Test
   include RubyAnswers
 
@@ -841,6 +861,70 @@ class TestMethods < Minitest::Test
         picked = namer.pick(a)
         b += picked
       end
+    end
+  end
+
+  # --- keywords ---
+
+  def test_keywords_given_left_out_and_a_default_reading_another_parameter
+    agrees("part.show(2), show(3, now: true), show(a, now: m.odd?, by: 7)", reads: %i[a m], passes: 4, on: COMPILER) do
+      part = MethodKeywords.new(1, step: 4)
+      a = 0
+      m = 0
+      game_loop do
+        a += 1
+        m += part.show(2)
+        m += part.show(3, now: true)
+        m += part.show(a, by: a * 3, now: m.odd?)
+        m += part.need(amount: a) + part.need(twice: a > 2, amount: 1)
+      end
+    end
+  end
+
+  def test_new_given_keywords_with_a_default_reading_another
+    agrees("MethodKeywords.new(m, step: 3)", reads: %i[m], passes: 3, on: COMPILER) do
+      m = 1
+      game_loop do
+        made = MethodKeywords.new(m, step: m % 4)
+        other = MethodKeywords.new(2, more: m)
+        m += made.n + made.step + made.more + other.more + other.step
+      end
+    end
+  end
+
+  def test_a_keyword_the_method_does_not_take_stops_as_ruby_raises
+    stops("part.show(1, later: 2)", /unknown keyword: :later \(ArgumentError\)/, passes: 3, on: COMPILER) do
+      part = MethodKeywords.new(0)
+      n = 0
+      game_loop do
+        n += 1
+        part.show(1, later: 2, now: true) if n > 1
+      end
+    end
+  end
+
+  def test_a_keyword_left_out_that_the_method_needs_stops_as_ruby_raises
+    stops("part.need(twice: true)", /missing keyword: :amount \(ArgumentError\)/, passes: 3, on: COMPILER) do
+      part = MethodKeywords.new(0)
+      n = 0
+      game_loop do
+        n += 1
+        part.need(twice: true) if n > 1
+      end
+    end
+  end
+
+  # Ruby hands keywords to a method that takes none as a Hash, which the compiler does not build.
+  def test_keywords_given_to_a_method_that_takes_none_are_refused
+    refused("part.plain(1, now: true)", /Keywords given to `plain`, which takes none,/, on: :compiled) do
+      part = MethodKeywords.new(0)
+      m = 0
+      game_loop { m += part.plain(1, now: true) }
+    end
+    refused("part.show(1, \"now\" => true)", /A keyword that is not a Symbol, given to `show`,/, on: :compiled) do
+      part = MethodKeywords.new(0)
+      m = 0
+      game_loop { m += part.show(1, "now" => true) }
     end
   end
 end

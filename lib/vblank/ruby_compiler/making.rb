@@ -247,8 +247,7 @@ module VBlank
           refuse_not_built!(node, "`#{kind}.new` given arguments its `initialize` does not take") unless arguments.empty? && keywords.empty?
         else
           refuse_not_built!(node, "`new` of #{kind}, whose `initialize` is not written in the game") unless game_source?(initializer)
-          refuse_not_built!(node, "Keywords given to `#{kind}.new`") unless keywords.empty?
-          walk_method(node, made, initializer, arguments)
+          walk_method(node, made, initializer, arguments, keywords)
         end
         finish_made_object(node, made)
       end
