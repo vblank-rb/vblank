@@ -43,8 +43,13 @@ module VBlank
       def template(source) = Prism.parse(source).value.statements.body.first.block
 
       # +node+ and the nodes under it, each standing at +location+.
+      #
+      # Only the node's own fields go back to Node#copy, read from Prism::Reflection: from Prism 2,
+      # deconstruct_keys also hands the text at each location (`opening` beside `opening_loc`), which copy
+      # refuses.
       def relocated(node, location)
-        changes = node.deconstruct_keys(nil).except(:node_id).to_h do |key, held|
+        fields = Prism::Reflection.fields_for(node.class).map(&:name)
+        changes = node.deconstruct_keys(nil).slice(:location, *fields).to_h do |key, held|
           if key == :location || key.to_s.end_with?("_loc") then [key, held && location]
           elsif held.is_a?(Prism::Node) then [key, relocated(held, location)]
           elsif held.is_a?(Array) then [key, held.map { |each| each.is_a?(Prism::Node) ? relocated(each, location) : each }]
