@@ -779,7 +779,7 @@ class TestOnceAllowList < Minitest::Test
           list.each_slice(2) { |slice| slices += slice.size }
           root = Math.sqrt(16).floor
           power = 2**3
-          [list.sum, table.size, first + second, pairs.size, grid.size, filled.size, slices, root, 7.div(2), list.index(4) ? 1 : 0,
+          [list.sum, table.size, first + second, pairs.sum { |one, other| one + other }, grid.size, filled.size, slices, root, 7.div(2), list.index(4) ? 1 : 0,
            3.between?(1, 5) ? 1 : 0, [power].size].sum
         end
       end
@@ -791,5 +791,9 @@ class TestOnceAllowList < Minitest::Test
 
   def test_a_once_that_writes_a_part_into_a_list_of_numbers_is_played
     assert_played(/calls `\[\]=` with what it cannot read/) { game_loop { once { [1][0] = AllowNoisy.new } } }
+  end
+
+  def test_a_once_that_adds_up_parts_a_block_gives_is_played
+    assert_played(/adds up what may add itself its own way/) { game_loop { once { [1].sum { AllowNoisy.new } } } }
   end
 end

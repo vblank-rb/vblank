@@ -196,7 +196,8 @@ module CompilerFaults
     fault("a block's names stay the once's own after the block", "once_allow_list", "        frame.own = own\n        type\n", "        type\n", "once_allow_list"),
     fault("an item written to an Array the once made is taken as its kind", "once_allow_list",
           "when :index_and_item then positional.size == 2 && kind_of(positional.first) == Integer && item_fits?(receiver, positional.last)",
-          "when :index_and_item then true", "once_allow_list")
+          "when :index_and_item then true", "once_allow_list"),
+    fault("a sum adds what its block gives unread", "once_allow_list", "needs != rule.needs && !plain?(given)", "needs != rule.needs && false", "once_allow_list")
   ].freeze
 
   module_function
