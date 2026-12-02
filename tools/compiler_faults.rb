@@ -179,7 +179,7 @@ module CompilerFaults
           "plain && !rule.needs.include?(:made) or", "plain or", "once_allow_list"),
     fault("a core method asks a value with the game's code inside", "once_allow_list", "plain_value?(receiver.object, 0)", "true", "once_allow_list"),
     fault("an item pushed is taken as the Array's kind", "once_allow_list",
-          "positional.all? { |each| receiver.item.nil? || same?(each, receiver.item) }", "true", "once_allow_list"),
+          "when :same_items then positional.all? { |each| item_fits?(receiver, each) }", "when :same_items then true", "once_allow_list"),
     fault("a frozen Array the once made is still changeable", "once_allow_list", "when :frozen then receiver.with(held: :fixed)", "when :frozen then receiver", "once_allow_list"),
     fault("any verb runs in a once while building", "once_allow_list", "DECLARATIONS.include?(name) or", "true or", "once_allow_list"),
     fault("a private method is followed", "once_allow_list", 'disallow!("calls `#{name}`, which is private") if explicit && visibility', "", "once_allow_list"),
@@ -192,7 +192,11 @@ module CompilerFaults
     fault("a field set by ||= before any line is read as nil after", "once_allow_list", "entry[1] = given if entry && UNSET.equal?(entry[1])", "", "once_allow_list"),
     fault("a member a Struct reads is no member", "once_allow_list", "return field if ruby_own?(found) &&", "return nil if ruby_own?(found) &&", "once_allow_list"),
     fault("an object with no Kernel is reached as any other", "places", "unless Kernel === object", "if false", "once_allow_list"),
-    fault("a constant read off a value is looked up where it is written", "setup_watch", " || SetupWatch.read_off_value?(node)", "", "once_allow_list")
+    fault("a constant read off a value is looked up where it is written", "setup_watch", " || SetupWatch.read_off_value?(node)", "", "once_allow_list"),
+    fault("a block's names stay the once's own after the block", "once_allow_list", "        frame.own = own\n        type\n", "        type\n", "once_allow_list"),
+    fault("an item written to an Array the once made is taken as its kind", "once_allow_list",
+          "when :index_and_item then positional.size == 2 && kind_of(positional.first) == Integer && item_fits?(receiver, positional.last)",
+          "when :index_and_item then true", "once_allow_list")
   ].freeze
 
   module_function
