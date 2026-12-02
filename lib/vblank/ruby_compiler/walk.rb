@@ -133,11 +133,9 @@ module VBlank
       end
 
       # Walks the method this walk was made for, given nothing, its answer unused: a scene class's `update`, the scene's
-      # body (PerFrameVerbs#scene_of_class).
+      # body (PerFrameVerbs#scene_of_class). A stop in it ends the method's walk where it is (Exits#leaving_on_played_tests).
       def compile_method
         call_method([], @found.node, wanted: false)
-        nil
-      rescue Stopped
         nil
       end
 
