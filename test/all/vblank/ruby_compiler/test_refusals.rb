@@ -476,7 +476,7 @@ class TestRefusals < Minitest::Test
     refused("once in made", /`once` in a method of a RefusedOnceC made as the game plays/, on: :compiled) { m = 0; game_loop { m += 1; c = RefusedOnceC.new(m); m += c.once_here(self) } }
     refused("made late", /`@late \|\|=` in a method of a RefusedOnceC made as the game plays, which its `initialize` doe/, on: :compiled) { m = 0; game_loop { m += 1; c = RefusedOnceC.new(m); m += c.late } }
     refused("frozen mk", /`@mk5 \|\|=` in a method of a frozen RefusedOnceA/, on: :compiled) { m = 0; a = RefusedOnceA.new(1).freeze; game_loop { m += 1; m += a.mk5 } }
-    refused("once looked up none", /`RefusedOnceNone`/, on: :compiled) { m = 0; game_loop { m += 1; x = once { RefusedOnceNone } ; m += 1 } }
+    stops("once looked up none", /uninitialized constant TestRefusals::RefusedOnceNone \(NameError\)/, passes: 1, on: COMPILER) { m = 0; game_loop { m += 1; x = once { RefusedOnceNone } ; m += 1 } }
     refused("once two objects", /`once` in a method of a RefusedOnceA made as the game plays/, on: :compiled) { m = 0; a = RefusedOnceA.new(1); b = RefusedOnceA.new(2); game_loop { m += 1; 2.times { |i| x = (i == 0 ? a : b).lazy(self, m > 100 ? a : b); m += x.n } } }
     refused("once room", /A `once` made as the game plays that gives a RefusedOnceC the game keeps in a room,/, on: :compiled) { m = 0; @a = nil; game_loop { m += 1; @a = RefusedOnceC.new(m) if m == 2; @a.up if @a; x = once { @a }; m += x ? 1 : 2 } }
     refused("no loop room", /An object made as the game plays and kept past the pass, in a game whose per-frame code is/, on: :compiled) { m = 0; @a = RefusedOnceC.new(1); scene(:a) { @a = RefusedOnceC.new(m); @a.up }; call :a }

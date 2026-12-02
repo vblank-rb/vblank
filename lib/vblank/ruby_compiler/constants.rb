@@ -50,6 +50,26 @@ module VBlank
         owner.const_get(name)
       end
 
+      # Whether Ruby finds the constant +name+ from code written inside +nesting+ (innermost first): in a module
+      # around the line, or an ancestor of the innermost (Object's too, for a module, as `const_defined?` asks).
+      # A name the innermost module answers itself (its own `const_missing`) counts as found: the rule then reads
+      # or refuses it, never a stop where Ruby would play on.
+      def found?(name, nesting)
+        inner = nesting.first || Object
+        nesting.any? { |mod| mod.const_defined?(name, false) } || inner.const_defined?(name) || answers_missing?(inner)
+      end
+
+      # Whether +mod+ answers a name it lacks with a `const_missing` of its own, not Ruby's, which raises.
+      def answers_missing?(mod) = !mod.singleton_class.instance_method(:const_missing).owner.equal?(Module)
+
+      # Ruby's words for a constant +name+ it cannot find from inside +nesting+: it names the innermost module
+      # around the line, unless that is the top.
+      def missing_words(name, nesting)
+        inner = nesting.first
+        full = inner.nil? || inner.equal?(Object) ? name : "#{inner.name || inner.inspect}::#{name}"
+        "uninitialized constant #{full} (NameError)"
+      end
+
       # The values the console holds as they are, whatever file their constant is written in: a number, a Symbol,
       # true, false and nil. Nothing is reached through one, so a constant holding one needs no `allow:`.
       PLAIN_VALUES = [Integer, Float, Symbol, TrueClass, FalseClass, NilClass].freeze

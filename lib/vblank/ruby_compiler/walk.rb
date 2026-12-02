@@ -608,6 +608,7 @@ module VBlank
       # --- constants ---
 
       def constant(name, node)
+        missing_constant_stop(node, Constants.missing_words(name, @found.nesting)) unless Constants.found?(name, @found.nesting)
         found = Constants.read(name, place: place(node), nesting: @found.nesting, allow: @settings.allow,
                                      folders: [File.dirname(File.expand_path(@found.file)), @builder.game_folder].map { |folder| "#{folder}/" })
         @builder.made_arrays.note_constant(found, name) if found.instance_of?(Array)
@@ -628,17 +629,27 @@ module VBlank
       def constant_path(node)
         written = written_constant(node)
         return written if !written.equal?(NOT_WRITTEN) && Constants.plain_value?(written)
-        return constant(node.name, node) if node.parent.nil?
+        return top_constant(node) if node.parent.nil?
 
         owner = value(node.parent)
         refuse_not_built!(node, "`#{node.slice}`") unless owner.is_a?(Module)
-        return constant(node.name, node) if owner.equal?(Object)
+        return top_constant(node) if owner.equal?(Object)
 
+        unless constant_holder(owner, node.name) || Constants.answers_missing?(owner)
+          missing_constant_stop(node, "uninitialized constant #{owner.name || owner.inspect}::#{node.name} (NameError)")
+        end
         found = owner_constant(owner, node.name)
         Constants.refuse_with_own_words!(found.name.to_sym, place(node)) if found.is_a?(Module) && found.name
         @builder.made_arrays.note_constant(found, node.slice) if found.instance_of?(Array)
         @places.note_constant_part(found, owner, node.name) if Kinds::MadeVariable.keepable?(found) && owner.name
         found
+      end
+
+      # `::X` and `Object::X`: the top's constant, read by the rule. Ruby looks nowhere but the top for it, and
+      # names no module around the line when it is missing.
+      def top_constant(node)
+        missing_constant_stop(node, Constants.missing_words(node.name, [])) unless Constants.found?(node.name, [Object])
+        constant(node.name, node)
       end
 
       # What a path of constants names where the walk reads it by the rule alone.
@@ -1231,6 +1242,11 @@ module VBlank
       # `self` may be the walk's stand-in for the object, which answers none of its methods.
       def name_error_stop(node)
         @builder.stop_here!("#{place(node)}: undefined local variable or method '#{node.name}' for an instance of #{@builder.class} (NameError)")
+      end
+
+      # A constant Ruby cannot find: its NameError, a stop where the line runs, in Ruby's +words+.
+      def missing_constant_stop(node, words)
+        @builder.stop_here!("#{place(node)}: #{words}")
       end
 
       def no_method_stop(node, name, receiver_words = "nil")

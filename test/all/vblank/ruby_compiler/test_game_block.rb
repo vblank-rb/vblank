@@ -222,7 +222,8 @@ class TestGameBlock < Minitest::Test
       m = 0
       game_loop { m += ElsewhereMasks::ROWS.first }
     end
-    refused("ElsewhereNone::BYTE", /`ElsewhereNone` is not part of your game/, on: :compiled) do
+    # Defined nowhere: Ruby's NameError on the first pass, which a build that always stops there names.
+    refused("ElsewhereNone::BYTE", /test_game_block\.rb:\d+: uninitialized constant TestGameBlock::ElsewhereNone \(NameError\)/, on: :compiled) do
       m = 0
       game_loop { m += ElsewhereNone::BYTE }
     end
