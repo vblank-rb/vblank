@@ -44,6 +44,7 @@ module VBlank
         # front end is built once.
         RubyCompiler.serializing_build(block) do
           loop do
+            @block = block
             again = RubyCompiler.build_onces_known(block) { run_block(block, make) }
             block = again || RubyCompiler.next_build(block, @builder) or break
           end
@@ -106,6 +107,7 @@ module VBlank
            IR::Guardrails::Checks::OnceMadeAsPlayed.new(onces_made_as_played),
            IR::Guardrails::Checks::ObjectRoomGuessed.new(guessed_object_rooms),
            IR::Guardrails::Checks::ArrayRoomGuessed.new(guessed_array_rooms),
+           IR::Guardrails::Checks::OutsideDataCopied.new(copied_outside_data),
            IR::Guardrails::Checks::LayerHoldsNothing.new(sprites),
            IR::Guardrails::Checks::StackNotHonored.new(sprites)]
       end
@@ -135,6 +137,10 @@ module VBlank
       # The Arrays of a game on the plain Ruby compiler that it adds to and gave no room
       # (RubyCompiler::ArrayRoom), and none for a game on today's front end.
       def guessed_array_rooms = RubyCompiler.compiling?(@builder) ? @builder.guessed_array_rooms : []
+
+      # The big data a game on the plain Ruby compiler keeps outside it that each build copies
+      # (RubyCompiler::OutsideState#copied_data), and none for a game on today's front end.
+      def copied_outside_data = @block.is_a?(RubyCompiler::GameBlock) ? @block.outside.copied_data : []
 
       # The lines outside game code that keep a button for game code to read.
       def kept_buttons = @builder.kept_buttons
