@@ -22,6 +22,12 @@ class KnownHashPart
   def missing = @sure[:two] + @sure[:one]
 end
 
+# A screen's tiles, a number for each kind of cell, which setup numbers and the game looks up as it draws.
+class KnownHashTiles
+  def initialize = @keys = %i[grass water rock].each_with_index.to_h
+  def tile_key(cell) = @keys.fetch(cell)
+end
+
 # An object that answers `eql?` in its own way.
 class KnownHashKey
   def hash = 1
@@ -57,12 +63,61 @@ class TestKnownHashes < Minitest::Test
     define_method(:"test_#{name.tr(' ?', '__')}") { agrees(name, reads: %i[m], passes: 4, on: COMPILER, &game) }
   end
 
+  # Read at a key the game works out: a run of keys, keys apart, Symbols and flags as keys, a key of no kind the
+  # Hash holds, and each answer for a key that is not there.
+  WORKED_OUT = {
+    "keys from nought" => proc { h = { 1 => 7, 0 => 5, 2 => 9 }; k = -3; m = 0; game_loop { k += 1; m = (m * 3) + (h[k] || 100) } },
+    "keys in a run" => proc { h = { 4 => 7, 5 => -2, 6 => 9 }; k = 2; m = 0; game_loop { k += 1; m = (m * 3) + (h[k] || 100) } },
+    "a place proven" => proc { h = { 0 => 7, 1 => 5, 2 => 9 }; k = m = 0; game_loop { k += 1; m = (m * 3) + h[k % 3] } },
+    "keys apart" => proc { h = { 30 => 4, -4 => 2, 7 => 11 }; ks = [30, 7, -4, 5, 0]; i = m = 0; game_loop { i = (i + 1) % 5; m = (m * 3) + (h[ks[i]] || 50) } },
+    "many keys apart" => proc { h = { 30 => 4, -4 => 2, 7 => 11, 100 => 3, 8 => 6, 9 => 1 }; k = m = 0; game_loop { k += 1; m = (m * 3) + (h[(k * 23) % 101] || 1) + (h[k + 6] || 0) } },
+    "many Symbol keys" => proc { h = { a: 1, b: 2, c: 3, d: 4, e: 5 }; names = %i[e a z c]; k = m = 0; game_loop { k += 1; m = (m * 3) + h.fetch(names[k % 4], 9) + (h[names[(k + 1) % 4]] || 7) } },
+    "two searches on one line" => proc { h = Hash.new(2).merge(30 => 4, -4 => 2, 7 => 11, 100 => 3, 8 => 6); k = m = 0; game_loop { k += 1; m = (m * 3) + h[k + 5] + h.fetch(k * 2, k) } },
+    "a Symbol key" => proc { names = %i[fire ice rock fire]; h = { fire: 3, ice: 5 }; i = m = 0; game_loop { i += 1; m = (m * 3) + (h[names[i % 4]] || 40) } },
+    "a flag key" => proc { h = { true => 3, false => 5 }; k = m = 0; game_loop { k += 1; m = (m * 3) + h[k.even?] } },
+    "one flag key" => proc { h = { true => 3 }; k = m = 0; game_loop { k += 1; m = (m * 3) + (h[k.even?] || 7) } },
+    "a key of no kind it holds" => proc { h = { a: 3 }; k = m = 0; game_loop { k += 1; m += h[k] ? 1 : 2 } },
+    "a default" => proc { h = Hash.new(8).merge(1 => 2, 2 => 4); k = m = 0; game_loop { k += 1; m = (m * 3) + h[k] } },
+    "fetch with a fallback" => proc { h = { 2 => 3, 4 => 5 }; k = m = 0; game_loop { k += 1; m = (m * 3) + h.fetch(k, 7) + h.fetch(k + 1, k) } },
+    "fetch at keys found" => proc { h = { 9 => 3, 5 => 5 }; k = m = 0; game_loop { k += 1; m = (m * 3) + h.fetch(k.odd? ? 9 : 5) } },
+    "key?" => proc { h = { 2 => 3, 30 => 1 }; k = m = 0; game_loop { k += 1; m = (m * 3) + (h.key?(k) ? 1 : 0) + (h.include?(k * 15) ? 10 : 0) + (h.member?(k + 28) ? 100 : 0) } },
+    "Symbols as values" => proc { h = { 0 => :up, 1 => :down }; k = m = 0; game_loop { k += 1; m = (m * 3) + (h[k % 3] == :down ? 1 : 2) + (h[k % 3].nil? ? 10 : 0) } },
+    "flags and nil as values" => proc { h = { 0 => true, 1 => false, 2 => nil }; k = m = 0; game_loop { k += 1; m = (m * 5) + (h[k % 4] ? 1 : 2) + (h[k % 4].nil? ? 10 : 0) } },
+    "nil among numbers" => proc { h = { 0 => 4, 1 => nil }; k = m = 0; game_loop { k += 1; m = (m * 3) + (h[k % 3] || 9) } },
+    "fractions as values" => proc { h = { 0 => 0.5, 2 => 1.25 }; k = m = 0; s = 0.0; game_loop { k += 1; s += h.fetch(k % 3, 2.0); m = (s * 4).to_i } },
+    "a fallback beside nil" => proc { h = { 0 => nil, 1 => 4 }; k = m = 0; game_loop { k += 1; m = (m * 3) + (h.fetch(k % 3, 9) || 20) } },
+    "keys of two kinds" => proc { h = { 1 => 3, a: 5, 2 => 6 }; names = %i[a b]; k = m = 0; game_loop { k += 1; m = (m * 3) + (h[k % 3] || 7) + (h[names[k % 2]] || 1) } },
+    "key? of a kind it holds none of" => proc { h = { a: 3 }; k = m = 0; game_loop { k += 1; m = (m * 3) + (h.key?(k) ? 1 : 2) } },
+    "by identity" => proc { h = { 3 => 1, 4 => 2 }.compare_by_identity; k = m = 0; game_loop { k += 1; m = (m * 3) + (h[k] || 5) } },
+    "changed by setup after the code that reads it" => proc { h = { 0 => 1 }; k = m = 0; func(:look) { k += 1; m = (m * 3) + (h[k % 3] || 9) }; h[1] = 4; game_loop { call :look } },
+    "a setup table fetched at a played key" => proc { tiles = KnownHashTiles.new; cells = %i[rock grass water]; k = m = 0; game_loop { k += 1; m = (m * 3) + tiles.tile_key(cells[k % 3]) } }
+  }.freeze
+
+  WORKED_OUT.each do |name, game|
+    define_method(:"test_at_a_worked_out_key_#{name.tr(' ?', '__')}") { agrees(name, reads: %i[m], passes: 7, on: COMPILER, &game) }
+  end
+
   def test_a_missing_key_stops_as_ruby_does
     stops("fetch", /key not found: :b \(KeyError\)/, on: COMPILER) { h = { a: 3 }; m = 0; game_loop { m += 1; m += h.fetch(:b) if m > 1 } }
   end
 
+  def test_a_missing_worked_out_key_stops_as_ruby_does
+    stops("fetch", /key not found \(KeyError\)/, passes: 4, on: COMPILER) { h = { 1 => 3, 2 => 4 }; m = 0; game_loop { m += 1; m += h.fetch(m) } }
+  end
+
+  def test_a_worked_out_key_of_a_kind_it_holds_none_of_stops_as_ruby_does
+    stops("fetch", /key not found \(KeyError\)/, passes: 3, on: COMPILER) { h = { a: 3 }; m = 0; game_loop { m += 1; m += h.fetch(m) if m > 1 } }
+  end
+
   REFUSED = {
-    "a key the game works out" => [/on Hash/, proc { h = { 1 => 3 }; m = 0; game_loop { m += 1; m += h[m] || 0 } }],
+    "a var's number as a value at a key the game works out" => [/on Hash/, proc { h = { 0 => var(:x, 3), 1 => 4 }; m = 0; game_loop { m = 1 - m; m += 1 if h[m] == 4 } }],
+    "numbers and Symbols as values at a key the game works out" => [/on Hash/, proc { h = { 0 => 1, 1 => :a }; m = 0; game_loop { m = 1 - m; m += 1 if h[m] == 1 } }],
+    "a default of another kind at a key the game works out" => [/on Hash/, proc { h = Hash.new(:none).merge(0 => 1); m = 0; game_loop { m = 1 - m; m += 1 if h[m] == 1 } }],
+    "a key the game works out, among String keys" => [/on Hash/, proc { h = { "a" => 3 }; m = 0; game_loop { m += 1; m += h[m] || 0 } }],
+    "a fraction key" => [/on Hash/, proc { h = { 1 => 3 }; m = 0.0; game_loop { m += 0.5; m += h[m] || 0 } }],
+    "Strings as values at a key the game works out" => [/on Hash/, proc { h = { 1 => "a" }; m = 0; game_loop { m += 1; m += 1 if h[m] } }],
+    "objects as values at a key the game works out" => [/on Hash/, proc { h = { 0 => KnownHashPart.new }; m = 0; game_loop { m = 1 - m; m += 1 if h[m] } }],
+    "a Hash made as the game plays" => [/cannot run on the console/, proc { m = 0; game_loop { h = { 1 => m }; m += h[1] } }],
     "a change" => [/on Hash/, proc { h = { a: 3 }; m = 0; game_loop { m += 1; h[:a] = m } }],
     "a default made by a block" => [/on Hash/, proc { h = Hash.new { |hash, key| hash[key] = 4 }; m = 0; game_loop { m += h[:a] } }],
     "a key with its own eql" => [/on Hash/, proc { h = { KnownHashKey.new => 3 }; m = 0; game_loop { m += h[:a] || 1 } }],

@@ -2,16 +2,45 @@
 
 module VBlank
   module RubyCompiler
-    # What per-frame code asks of a Hash setup made, mixed into Walk: an item at a key known while building, and a
-    # walk of its items. Per-frame code cannot change a Hash yet, so what setup left in one is what it holds, and an
-    # item costs the console nothing to find. A key the game works out is refused, and so is a key, or a Hash of
-    # keys, whose class answers `hash` or `eql?` in its own way.
+    # What per-frame code asks of a Hash setup made, mixed into Walk: an item at a key, and a walk of its items.
+    #
+    # ### Never changed while the game plays
+    #
+    # Per-frame code asks a Hash only what #known_hash_call answers, a list of readers, and every other method
+    # on a Hash is refused (Hash is no class of CoreEffects::PURE, so no other call runs while building). A
+    # Hash handed to a method of the game's own is walked under the same list, and a `once` that runs while
+    # building writes only a Hash it made itself (OnceAllowList). So nothing the game does as it plays can
+    # change a Hash, and what setup left in one is what it holds on every pass. The rule fails closed: a
+    # new way to change a Hash is a method this list does not name, and is refused until it is added here.
+    #
+    # ### A key known while building
+    #
+    # The item costs the console nothing to find. A key, or a Hash of keys, whose class answers `hash` or
+    # `eql?` in its own way is refused.
+    #
+    # ### A key the game works out
+    #
+    # A whole number, a Symbol or true or false, read from a Hash whose keys are all whole numbers,
+    # Symbols, true, false or nil (#worked_out_key?). The key becomes a slot: its place among the keys of
+    # its kind, or the count of them where it is none of them (#key_slot). The items at those keys are an
+    # Array the game never changes, read at the slot as ArrayCalls reads one (an ArrayTable), so a missing
+    # key is the Array's item past its end: nil, or the Hash's default or `fetch`'s fallback as
+    # `fetch` with one gives it. Keys in a run are the key less the first; other keys are a search.
     module KnownHashes
       # The keys that Ruby finds by their value.
       VALUE_KEYS = [Symbol, Integer, String, NilClass, TrueClass, FalseClass].freeze
 
       # The walks of a Hash, and what a round hands its block.
       WALKS = Ractor.make_shareable({ each: :pair, each_pair: :pair, each_key: :key, each_value: :value })
+
+      # The kinds of key the game works out that a Hash is read at.
+      WORKED_OUT_KEYS = %i[number state flag].freeze
+
+      # The most keys found by a test of each, one after another; more are a search of a table.
+      MOST_KEYS_TESTED = 4
+
+      # The keys of one kind in a Hash, and the items at them, in the same order.
+      KeySlots = Data.define(:keys, :items)
 
       private
 
@@ -20,6 +49,10 @@ module VBlank
         return Walk::NOT_ANSWERED unless keywords.empty? && known_hash?(hash)
 
         case [name, *arguments]
+        in [:[], key] if worked_out_key?(hash, key) then read_at_worked_out_key(node, hash, key, [hash.default])
+        in [:fetch, key] if worked_out_key?(hash, key) then read_at_worked_out_key(node, hash, key, [])
+        in [:fetch, key, otherwise] if worked_out_key?(hash, key) then read_at_worked_out_key(node, hash, key, [otherwise])
+        in [:key? | :has_key? | :include? | :member?, key] if worked_out_key?(hash, key) then worked_out_key_held(node, hash, key)
         in [:[], key] if known_key?(key) then hash[key]
         in [:fetch, key] if known_key?(key) then hash.fetch(key) { @builder.stop_here!("#{place(node)}: key not found: #{key.inspect} (KeyError)") }
         in [:fetch, key, otherwise] if known_key?(key) then hash.fetch(key, otherwise)
@@ -63,6 +96,169 @@ module VBlank
 
         # Kernel's own methods, however the object answers.
         %i[hash eql?].all? { |name| Kernel.instance_method(:method).bind_call(key, name).owner == Kernel } # rubocop:disable VBlank/ReachAround -- whose method a key's is
+      end
+
+      # --- a key the game works out ---
+
+      # Is +key+ one the game works out, of a kind looked up in +hash+? Each key of +hash+ is one a played key is
+      # equal to as Ruby's `eql?` has it, or is of another kind and never is.
+      def worked_out_key?(hash, key)
+        played?(key) && WORKED_OUT_KEYS.include?(Kinds.of(key)) && hash.each_key.all? { |each| looked_up_key?(each) }
+      end
+
+      def looked_up_key?(key) = [Symbol, TrueClass, FalseClass, NilClass].any? { |kind| key.instance_of?(kind) } || word?(key)
+
+      def word?(value) = value.instance_of?(Integer) && kept_in_word?(value)
+
+      # The item of +hash+ at +key+, or what +missing+ holds where it has none: the Hash's default or `fetch`'s
+      # fallback, or nothing, where Ruby's KeyError stops the game. Items of one kind a table holds, nil aside.
+      def read_at_worked_out_key(node, hash, key, missing)
+        slots = key_slots(hash, Kinds.of(key))
+        return Walk::NOT_ANSWERED unless slots.items.none? { |item| played?(item) } && table_items?([*slots.items, *missing])
+
+        return found_in_search(node, slots, key, missing.first) if searched_in_table?(slots, key) && missing.compact.one? && slots.items.none?(&:nil?)
+
+        at = key_slot(node, slots, key)
+        count = slots.keys.size
+        return read_at_slot(node, slots.items, at, count, missing.first) unless missing.empty?
+
+        message = "#{place(node)}: key not found (KeyError)"
+        return @builder.stop_here!(message) if count.zero?
+
+        stop_where(at >= count) { message }
+        counted_below(at, count) { known_array_call(node, slots.items, :fetch, [at], {}) }
+      end
+
+      # The item of +items+ at +at+, a slot from #key_slot, or +otherwise+ at slot +count+.
+      def read_at_slot(node, items, at, count, otherwise)
+        return otherwise if count.zero?
+
+        given = otherwise.nil? ? [at] : [at, otherwise]
+        counted_below(at, count + 1) { known_array_call(node, items, otherwise.nil? ? :[] : :fetch, given, {}) }
+      end
+
+      # Does +hash+ hold +key+, a key the game works out?
+      def worked_out_key_held(node, hash, key)
+        slots = key_slots(hash, Kinds.of(key))
+        at = key_slot(node, slots, key)
+        at.is_a?(Integer) ? false : at != slots.keys.size
+      end
+
+      # What the block gives, where the walk knows +at+ is 0 or more and below +count+.
+      def counted_below(at, count, &)
+        return yield unless at.handle? && @builder.place_below(at).nil?
+
+        @builder.counting_below(at.name, count, &)
+      end
+
+      # Is each of +items+ nil, or one kind of item a table holds, known while building or worked out? An item of
+      # the Hash's own that the game works out is a `var` line's number, which is refused (VarCopies).
+      def table_items?(items)
+        present = items.compact
+        kinds = present.map { |item| Kinds.of(item) }.uniq
+        kinds.size < 2 && present.all? { |item| played?(item) || item == true || item == false || item.is_a?(Symbol) || table_number?(item) }
+      end
+
+      def table_number?(item)
+        return word?(item) unless item.instance_of?(Float)
+
+        item.finite? && kept_in_word?(DSL::Fraction.scale(item, DSL::Fraction::DEFAULT_BITS))
+      end
+
+      # The keys of +hash+ of +kind+, whole numbers from the smallest, and the items at them.
+      def key_slots(hash, kind)
+        (@builder.hash_items[hash] ||= {})[[:slots, kind]] ||= begin
+          keys = hash.keys.select { |key| Kinds.of(key) == kind }
+          keys = keys.sort if kind == :number
+          KeySlots.new(keys: keys.freeze, items: keys.map { |key| hash.fetch(key) }.freeze)
+        end
+      end
+
+      # The slot of +key+ in +slots+: its place among the keys, or their count where it is none of them. A key of
+      # a kind the Hash holds none of is at slot 0 of none.
+      def key_slot(node, slots, key)
+        keys = slots.keys
+        if keys.empty?
+          unused_until_asked(key.is_a?(Kinds::State) ? key.handle : key)
+          return 0
+        end
+        return flag_slot(keys, key) if Kinds.of(key) == :flag
+        return run_slot(keys, key) if key.is_a?(DSL::Value) && keys.last - keys.first == keys.size - 1
+
+        searched_slot(node, keys, key)
+      end
+
+      # A slot from the key less the first of +keys+, a run of whole numbers.
+      def run_slot(keys, key)
+        below = @builder.place_below(key)
+        return key if keys.first.zero? && below && below <= keys.size + 1
+
+        at = @builder.hidden_variable(:copy)
+        at.store!(keys.first.zero? ? key : key - keys.first)
+        ((at < 0) | (at >= keys.size)).open_branch # rubocop:disable Style/NumericPredicate -- the game's test
+        at.store!(keys.size)
+        @builder.close_branch
+        at
+      end
+
+      # The slot of a flag among +keys+, true and false.
+      def flag_slot(keys, key)
+        at = @builder.hidden_variable(:copy)
+        at.store!(keys.index(false) || keys.size)
+        truth(key).open_branch
+        at.store!(keys.index(true) || keys.size)
+        @builder.close_branch
+        at
+      end
+
+      # The slot of +key+ found by comparing it with each of +keys+, or with each entry of a table of them.
+      def searched_slot(node, keys, key)
+        number = stepped_place(key.is_a?(Kinds::State) ? key.handle : key)
+        at = @builder.hidden_variable(:copy)
+        at.store!(keys.size)
+        if keys.size > MOST_KEYS_TESTED
+          search_table(node, keys, number) { |each| at.store!(each) }
+        else
+          keys.each_with_index { |each, slot| slot_where(number == key_number(node, each), at, slot) }
+        end
+        at
+      end
+
+      # Are the keys of +slots+ that +key+ is looked up among found by a search of a table?
+      def searched_in_table?(slots, key)
+        keys = slots.keys
+        keys.size > MOST_KEYS_TESTED && Kinds.of(key) != :flag && !(key.is_a?(DSL::Value) && keys.last - keys.first == keys.size - 1)
+      end
+
+      # The item of +slots+ at +key+, or +otherwise+, read in the round of the search that finds the key: one
+      # test a round, and the read where it holds, as a game of the console's own walks a table of pairs.
+      def found_in_search(node, slots, key, otherwise)
+        number = stepped_place(key.is_a?(Kinds::State) ? key.handle : key)
+        found = Kinds::Variable.made(@builder, :looked_up, otherwise, place(node))
+        search_table(node, slots.keys, number) do |each|
+          found.write(counted_below(each, slots.keys.size) { known_array_call(node, slots.items, :[], [each], {}) }, place(node))
+        end
+        found.read
+      end
+
+      # A walk of a table of +keys+ that runs the block given the place of the one equal to +number+, and leaves.
+      def search_table(node, keys, number)
+        table = @builder.array_tables.of(keys, written_array(node), place(node)) { Kinds.of(keys.first) }
+        @builder.repeat(keys.size) do |each|
+          (table.read_number(each) == number).open_branch
+          yield each
+          @builder.record_loop_jump(:break)
+          @builder.close_branch
+        end
+      end
+
+      # The number +key+, a whole number or a Symbol, is kept as.
+      def key_number(node, key) = key.is_a?(Symbol) ? @builder.state_number(key, place(node)) : key
+
+      def slot_where(test, at, slot)
+        test.open_branch
+        at.store!(slot)
+        @builder.close_branch
       end
     end
   end
