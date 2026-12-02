@@ -260,25 +260,45 @@ module CompilerFaults
     File.write(path, as_it_was)
   end
 
+  # The test runs going on now, each the group of processes it started in, so the tool can end them however it stops.
+  RUNNING = Set.new
+  RUNNING_LOCK = Mutex.new
+
   def fails?(file, folder)
     log = File.join(folder, "log")
-    # Ruby's plain runner: a fault may break what the Ractors share.
-    pid = Process.spawn({ "BUNDLE_GEMFILE" => File.join(folder, "Gemfile"), "RUBYOPT" => nil }, "bundle", "exec", "ruby", "-W0", "-Itest", file, "--no-ractor", chdir: folder, out: log, err: log)
+    # Ruby's plain runner: a fault may break what the Ractors share. A group of its own, so ending it ends whatever
+    # `bundle exec` started too.
+    pid = Process.spawn({ "BUNDLE_GEMFILE" => File.join(folder, "Gemfile"), "RUBYOPT" => nil }, "bundle", "exec", "ruby", "-W0", "-Itest", file, "--no-ractor",
+                        chdir: folder, out: log, err: log, pgroup: true)
+    RUNNING_LOCK.synchronize { RUNNING << pid }
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + LIMIT
     until Process.wait(pid, Process::WNOHANG)
       return end_process(pid) if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
 
       sleep 0.05
     end
+    RUNNING_LOCK.synchronize { RUNNING.delete(pid) }
     # A copy that does not load is no fault that a test caught.
     abort "#{file} did not run:\n#{File.read(log)}" unless File.read(log).match?(/^\d+ runs, /)
     !$CHILD_STATUS.success?
   end
 
+  # Ends the test run +pid+ started, and every process in its group: a fault that loops never ends on its own.
   def end_process(pid)
-    Process.kill(:KILL, pid)
+    Process.kill(:KILL, -pid)
     Process.wait(pid)
+    RUNNING_LOCK.synchronize { RUNNING.delete(pid) }
     true
+  end
+
+  # Ends every test run still going, as the tool stops for any reason, so none is left behind looping.
+  def end_running
+    RUNNING_LOCK.synchronize { RUNNING.to_a }.each do |pid|
+      Process.kill(:KILL, -pid)
+    rescue Errno::ESRCH
+      # The group had ended already.
+      nil
+    end
   end
 end
 
@@ -286,6 +306,8 @@ if $PROGRAM_NAME == __FILE__
   require "English"
 
   Dir.chdir(File.expand_path("..", __dir__))
+  at_exit { CompilerFaults.end_running }
+  %w[INT TERM HUP].each { |signal| trap(signal) { exit 1 } }
   chosen = CompilerFaults::FAULTS.select { |fault| ARGV.empty? || ARGV.any? { |word| "#{fault.file} #{fault.words}".include?(word) } }
   exit CompilerFaults.run(chosen)
 end
