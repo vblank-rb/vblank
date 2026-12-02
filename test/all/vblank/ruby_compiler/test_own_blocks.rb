@@ -79,6 +79,16 @@ class OwnBlockPart
     if (block) && @n > 1 then yield else 6 end
   end
 
+  attr_reader :stage
+
+  def flagged
+    @stage = 1
+    yield
+    @stage = 2
+  ensure
+    @stage = 3
+  end
+
   def walked(&block) = [1, 2, 3].each(&block)
   def counted(&block) = @n.times(&block)
 
@@ -206,6 +216,23 @@ class TestOwnBlocks < Minitest::Test
     define_method(:"test_#{name.tr(" '", '__')}") { agrees(name, reads: %i[m], passes: 4, on: COMPILER, &game) }
   end
 
+  # `return` and `break` out of a block given to a method of the game's own, on a path the build knows.
+  LEAVING = {
+    "return out of a block" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m += OwnBlockReturner.run(part) } },
+    "return out of a block in a loop of the method" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m += OwnBlockReturner.first_over(part, 1) } },
+    "return of what the method reads" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m += OwnBlockReturner.n_of(part) } },
+    "break with a value" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m += part.twice { break part.n * 3 } } },
+    "break with none" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.twice { m += 1; break }; m += 10 } },
+    "break out of a loop of the method" => proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.many_sum { |at| break 100 + at if at == 1; at } } },
+    "break out of a block handed on" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m += part.handed { |given| break given * part.n } } },
+    "break through an ensure" => proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.flagged { break 5 } * 10; m += part.stage } },
+    "return through an ensure" => proc { part = OwnBlockPart.new; m = 0; game_loop { m += OwnBlockReturner.through_ensure(part) * 10; m += part.stage } }
+  }.freeze
+
+  LEAVING.each do |name, game|
+    define_method(:"test_#{name.tr(' ', '_')}") { agrees(name, reads: %i[m], passes: 3, on: COMPILER, &game) }
+  end
+
   def test_yield_with_no_block_stops_as_ruby_does
     stops("yield", /no block given \(yield\) \(LocalJumpError\)/, on: COMPILER) { part = OwnBlockPart.new; m = 0; game_loop { m += 1; m += part.once_each if m > 1 } }
   end
@@ -214,8 +241,9 @@ class TestOwnBlocks < Minitest::Test
     "a block kept in a field" => [/a method's block, kept/, proc { part = OwnBlockPart.new; m = 0; game_loop { part.keep { m += 1 } } }],
     "a block given back" => [/a method's block, kept/, proc { part = OwnBlockPart.new; m = 0; game_loop { part.give { m += 1 } } }],
     "a block handed on as a value" => [/a method's block, kept/, proc { part = OwnBlockPart.new; m = 0; game_loop { part.pass_on { m += 1 } } }],
-    "return out of a block" => [/`return`/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += OwnBlockReturner.run(part) } }],
-    "break out of a block" => [/`break`/, proc { part = OwnBlockPart.new; m = 0; game_loop { part.twice { break if m > 2; m += 1 } } }],
+    "return out of a block under a test the game makes" => [/`return` out of a block given to `once_each`, under a test the game makes,/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; m += OwnBlockReturner.when_over(part, m) } }],
+    "break out of a block under a test the game makes" => [/`break` out of a block given to `twice`, under a test the game makes,/, proc { part = OwnBlockPart.new; m = 0; game_loop { part.twice { break if m > 2; m += 1 } } }],
+    "return out of a game block" => [/`return` out of a game block/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; part.once_each { return } } }],
     "keywords" => [/Keywords given/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.with_one(given: 1) { 2 } } }],
     "a local first set" => [/`t`, which a block given/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; t = 1 if m > 2; part.once_each { t = 3 }; m += t || 0 } }],
     "an Array of the pass" => [/read in a block given/, proc { part = OwnBlockPart.new; m = 0; game_loop { xs = [m, 1]; xs << 2; m = part.once_each { xs.size } } }],
@@ -255,6 +283,25 @@ end
 module OwnBlockReturner
   def self.run(part)
     part.once_each { return 3 }
+    4
+  end
+
+  def self.first_over(part, least)
+    part.many(4) { |at| return at * 10 if at > least }
+    99
+  end
+
+  def self.n_of(part)
+    part.before_and_after { return part.n }
+  end
+
+  def self.through_ensure(part)
+    part.flagged { return 4 }
+    7
+  end
+
+  def self.when_over(part, limit)
+    part.once_each { return 3 if limit > 2 }
     4
   end
 end
