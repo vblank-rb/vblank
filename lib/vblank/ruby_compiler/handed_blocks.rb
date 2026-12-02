@@ -56,9 +56,14 @@ module VBlank
 
       # +block+, the Symbol block, calling +name+.
       def named(block, name)
-        call = block.body.body.first
-        block.copy(body: block.body.copy(body: [call.copy(name: name)]))
+        call = block.body.body.first.copy(name: name)
+        (Ractor.current[:vblank_ruby_compiler_symbol_calls] ||= ObjectSpace::WeakMap.new)[call] = true
+        block.copy(body: block.body.copy(body: [call]))
       end
+
+      # Is +node+ the call a Symbol stands for? Ruby's Symbol#to_proc calls it from outside the object, wherever the
+      # Symbol is written, so it reaches only a public method (Methods#hidden_from?).
+      def symbol_call?(node) = (Ractor.current[:vblank_ruby_compiler_symbol_calls] ||= ObjectSpace::WeakMap.new).key?(node)
 
       # +block+, the handed block, calling what +expression+, a local, holds: read one scope deeper.
       def reading(block, expression)

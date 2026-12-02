@@ -263,6 +263,8 @@ module CompilerFaults
           "return false unless argument.expression.is_a?(Prism::LocalVariableReadNode)", "", "own_blocks"),
     fault("a handed block's read is taken for a block kept", "own_blocks", "return if @block_reads.key?(node) || HandedBlocks.handed_read?(node)",
           "return if @block_reads.key?(node)", "own_blocks"),
+    fault("a Symbol reaches a protected method from inside its class", "methods",
+          "return !method.owner.public_instance_methods(false).include?(method.name) if HandedBlocks.symbol_call?(node)", "", "own_blocks"),
     fault("nil handed on is taken for a block", "own_blocks", "!block_handed_on(argument).nil?", "true", "own_blocks"),
     # A method's ensure.
     fault("an ensure that can stop is built", "methods", "unless lines.all? { |line| plain_setting?(line) }", "unless true", "methods"),
