@@ -310,7 +310,7 @@ class TestRefusals < Minitest::Test
     refused("expr::X", /`pr::ARR`/, on: :compiled) { m = 0; pr = RefusedLineP.new(1); game_loop { m += pr::ARR } }
     refused("[*xs]", /`\*xs`/, on: :compiled) { m = 0; xs = [1, 2]; game_loop { m += 1; m += [*xs, 1].size } }
     refused("[choice]", /One of several objects, in a written-out Array,/, on: :compiled) { m = 0; a = RefusedLineP.new(1); b = RefusedLinePt.new(1, 2); @c = a; game_loop { m += 1; @c = m.even? ? a : b; [@c, 1].each { |x| m += 1 } } }
-    refused("&blk", /A block given to `times`/, on: :compiled) { m = 0; blk = proc { |x| m += x }; game_loop { m += 1; 3.times(&blk) } }
+    refused("&blk", /`&blk` given to `each_with_index`/, on: :compiled) { m = 0; blk = proc { |x| m += x }; game_loop { m += 1; [1].each_with_index(&blk) } }
     refused("clamp 1 arg", /`clamp` given 1 arguments/, on: :compiled) { m = 0; n = 0; game_loop { m += 1; n = m.clamp(3) } }
     refused("2 < flag", /`>` on TrueClass/, on: :compiled) { m = 0; game_loop { m += 1; m += 1 if 2 < (m > 1) } }
     refused("raise m", /`raise` of words the game works out/, on: :compiled) { m = 0; game_loop { m += 1; raise m if m > 4 } }
