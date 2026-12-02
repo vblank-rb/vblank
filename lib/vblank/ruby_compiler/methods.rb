@@ -91,15 +91,26 @@ module VBlank
       # The block's answer, the body of a method, with +clause+, its `ensure` or nil, walked after it however the
       # body leaves: at its end, by `return`, or where every path through it left or stopped. The answer is taken
       # before the `ensure` runs, as Ruby works it out before.
+      #
+      # A `return` or `break` out of a block the method ran leaves it by a throw past the body (OwnBlocks#leave_own_block!),
+      # which Ruby's `ensure` sees with no error raised: the clause is walked then too. One that is raised (a refusal)
+      # stops the build, and the clause is left alone.
       def ensuring(clause, node)
         return yield unless clause
 
+        thrown = true
         answer =
           begin
-            taken(yield)
+            taken(yield).tap { thrown = false }
           rescue Stopped
+            thrown = false
             clause.statements && statement(clause.statements)
             raise
+          rescue Exception # rubocop:disable Lint/RescueException -- notes that an error leaves, and raises it on
+            thrown = false
+            raise
+          ensure
+            clause.statements && statement(clause.statements) if thrown
           end
         clause.statements && statement(clause.statements)
         settled(answer, node)
@@ -424,6 +435,7 @@ module VBlank
       # `return` at +node+: the method's answer. Under a played test the game leaves the method
       # there on the passes the test holds (Exits).
       def return_from(node)
+        return leave_own_block!(node, :return) if !@returns && @running&.walk&.returns?
         refuse_not_built!(node, "`return` out of a game block") unless @returns
 
         give_answer(node, :return)

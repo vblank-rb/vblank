@@ -95,6 +95,7 @@ module VBlank
       # `break` or `next` at +node+.
       def jump(node, word)
         return give_answer(node, word) if @next_answers && word == :next && @loops.empty?
+        return leave_own_block!(node, :break) if @running && word == :break && @loops.empty?
 
         given = jump_value(node, word)
         frame = @loops.last
@@ -419,7 +420,8 @@ module VBlank
 
         refuse_in_scene!(node) if receiver.equal?(@builder) && node.name == :in_scene && Calls.verb?(receiver, :in_scene)
         if own_method(settled(receiver, node), node.name)
-          return own_method_with_block(node, settled(receiver, node), own_block_at(block))
+          given = own_block_at(block, node.name)
+          return catch(given.broken) { own_method_with_block(node, settled(receiver, node), given) }
         end
 
         arguments, keywords = arguments(node)

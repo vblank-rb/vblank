@@ -11,8 +11,10 @@ module VBlank
     # building. What else a local can hold is refused, and so is every use of the block but running it, asking
     # whether there is one, and handing it on: one kept past the call would be a Proc made in game code.
     module OwnBlocks
-      # A block of per-frame code a method was given: where it is written, and the walk of the code around it.
-      OwnBlock = Data.define(:node, :walk)
+      # A block of per-frame code a method was given: where it is written, the walk of the code around it, the name of
+      # the call it is written on, where that code was when it made the call (a statement mark's container), and the
+      # tag a `break` out of the block throws to that call.
+      OwnBlock = Data.define(:node, :walk, :called, :container, :broken)
 
       # What a walk that is of no method has for a block.
       NO_METHOD = Object.new.freeze
@@ -28,24 +30,26 @@ module VBlank
         call_method(arguments, node, wanted: wanted, keywords: keywords)
       end
 
-      # Walks +written+, a block of the code this walk is of, run by a method's code (the walk +from+, at +node+), given
-      # +arguments+, and gives its answer.
-      def walk_own_block(written, from, arguments, node, wanted:)
-        walk = Walk.new(@builder, @found.with(node: written), @binding, @places, @settings,
+      # Walks +block+ (an OwnBlock), a block of the code this walk is of, run by a method's code (the walk +from+, at
+      # +node+), given +arguments+, and gives its answer.
+      def walk_own_block(block, from, arguments, node, wanted:)
+        walk = Walk.new(@builder, @found.with(node: block.node), @binding, @places, @settings,
                         self_object: @self, calls_deep: from.calls_deep, repeating: from.repeating_depth,
                         routine: @routine, outer_live: from.live_locals? || live_locals?)
-        walk.enter_own_block(@scopes, @scope_starts, @scope_depths, @own_block, @played_depth)
+        walk.enter_own_block(@scopes, @scope_starts, @scope_depths, @own_block, @played_depth, block)
         @builder.in_call_at(node.location.start_offset) { walk.call_own_block(arguments, node, wanted: wanted) }
       end
 
-      # This walk is of a block inside +scopes+, the locals around it, in a method given +own_block+.
-      def enter_own_block(scopes, starts, depths, own_block, played_depth)
+      # This walk is of +running+, a block inside +scopes+, the locals around it, in a method given +own_block+.
+      def enter_own_block(scopes, starts, depths, own_block, played_depth, running) # rubocop:disable Metrics/ParameterLists -- what the walk of the code around the block hands it
         @scopes = scopes.dup
         @scope_starts = starts.dup
         @scope_depths = depths.dup
         @outer_scopes = scopes.size
         @own_block = own_block
         @played_depth = played_depth
+        @running = running
+        @running_depth = played_depth
       end
 
       def call_own_block(arguments, node, wanted:)
@@ -53,9 +57,46 @@ module VBlank
         walk_body_for_answer(node, wanted, returns: false) { own_block_locals(arguments, node) }
       end
 
+      # Ruby's `return` at +node+ out of the method the block this walk is of is written in, and `break` out of the
+      # call the block is given to. Built where the build knows the way out is taken: nothing between the call and
+      # here is a test or a loop the game makes (the walk records into the call's own container, and no test the game
+      # makes is open in the block), and for `return`, the method has taken no way out under such a test before the
+      # call. The walk then leaves every walk in between at once, as a known `return` leaves a method. Where the game
+      # decides, each method in between would have to leave on a flag, which is not built.
+      def leave_own_block!(node, word)
+        home = @running.walk
+        call = @running.node
+        unless @played_depth == @running_depth && @builder.statement_mark.container.equal?(@running.container) &&
+               (word == :break || home.known_way_out?)
+          refuse_not_built!(node, "`#{word}` out of a block given to `#{@running.called}`, under a test the game makes,")
+        end
+        refuse_not_built!(node, "`#{word}` of more than one value") if (node.arguments&.arguments&.size || 0) > 1
+
+        given = node.arguments&.arguments&.first
+        if word == :break
+          answer = given && value(given)
+          refuse_not_built!(node, "A `break` that gives #{Kinds::Variable.class_words(answer)}") unless answer.nil? || plain_given?(answer)
+          throw @running.broken, answer
+        end
+        home.leave_method_with(given && home.answer_read? ? value(given) : (given && statement(given)))
+      end
+
       protected
 
       attr_reader :calls_deep, :own_block
+
+      # Is a `return` of this walk, a method's, at a point the build knows the method leaves: no way out taken under a
+      # test the game makes, and none open around where it is now?
+      def known_way_out? = @played_depth.zero? && @exit.taken.zero?
+
+      # Is this walk a method's, which `return` leaves?
+      def returns? = @returns
+
+      # Does this walk, a method's, give its answer to a line that reads it?
+      def answer_read? = @answer_wanted
+
+      # Leaves this walk, a method's, giving +answer+, from a block written in it (#leave_own_block!).
+      def leave_method_with(answer) = throw(@answered, answer)
 
       private
 
@@ -83,10 +124,10 @@ module VBlank
       end
 
       # The block written at +node+, a call's BlockNode, to be given to a method.
-      def own_block_at(node)
+      def own_block_at(node, called)
         refuse_not_built!(node, "A block in a method of an object made as the game plays") if made?(@self)
 
-        OwnBlock.new(node: node, walk: self)
+        OwnBlock.new(node: node, walk: self, called: called, container: @builder.statement_mark.container, broken: Object.new)
       end
 
       # What `&block` at +node+, a call's last argument, hands on: an OwnBlock, a Proc setup made, or nil.
@@ -193,7 +234,7 @@ module VBlank
         return walk_proc(node, block, arguments, {}) if block.is_a?(Proc)
 
         refuse_not_built!(node, "A value of this kind given to a block") unless arguments.all? { |given| plain_given?(given) }
-        answer = block.walk.walk_own_block(block.node, self, arguments, node, wanted: !unused?(node))
+        answer = block.walk.walk_own_block(block, self, arguments, node, wanted: !unused?(node))
         refuse_not_built!(node, "A block given to a method that gives #{Kinds::Variable.class_words(answer)}") unless answer.nil? || plain_given?(answer)
         answer
       end
