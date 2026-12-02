@@ -120,7 +120,7 @@ module VBlank
         return [] unless Module === kind && @classes.add?(kind) # rubocop:disable Style/CaseEquality -- as above
 
         # A module's own methods (`def self.x`, `class << self`) are its singleton class's, which no constant names.
-        named = (kind.ancestors + kind.singleton_class.ancestors).select { |owner| games?(OutsideReach.file_naming(owner)) }
+        named = (kind.ancestors + kind.singleton_class.ancestors).select { |owner| games?(OutsideReach.file_of(owner)) }
         owners = named + named.map(&:singleton_class)
         methods = owners.flat_map { |owner| (owner.instance_methods(false) + owner.private_instance_methods(false)).map { |name| owner.instance_method(name) } }
         methods.filter_map(&:source_location).uniq.select { |file, _| games?(file) }.flat_map do |file, line|
@@ -131,7 +131,7 @@ module VBlank
       end
 
       # Is +file+ code of the game's: any file but VBlank's own, Ruby's library's and the installed gems'?
-      def games?(file) = !file.nil? && !BelowLoop::NOT_THE_GAMES.match?(File.expand_path(file))
+      def games?(file) = !file.nil? && !BelowLoop::NOT_THE_GAMES.match?(File.expand_path(file)) && File.file?(file)
 
       # Names Ruby gives a module that a constant can hold (`IO::generic_writable` is one it cannot).
       CONSTANT_PATH = /\A[A-Z]\w*(?:::[A-Z]\w*)*\z/
@@ -142,6 +142,14 @@ module VBlank
         name = kind.name.to_s
         file, = CONSTANT_PATH.match?(name) && Object.const_source_location(name)
         file if file && File.file?(file)
+      end
+
+      # The file +kind+, a class or module, is written in: the one that names it, or, for one no constant names
+      # (`Class.new { ... }`), the first of its own methods' files. Nil for one of Ruby's own.
+      def self.file_of(kind)
+        return file_naming(kind) unless kind.name.nil?
+
+        (kind.instance_methods(false) + kind.private_instance_methods(false)).lazy.filter_map { |name| kind.instance_method(name).source_location&.first }.first
       end
 
       # +value+ where it is a class or module, or its class: BasicObject for an object with no Kernel to ask.
