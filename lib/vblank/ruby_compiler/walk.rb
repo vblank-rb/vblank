@@ -132,6 +132,21 @@ module VBlank
         nil
       end
 
+      # Walks the block this walk was made for, given +given+ by the verb that asks it for its answer
+      # (PerFrameVerbs#game_answer_block), and gives that answer, as a call of a proc would. Its names take what
+      # they are given as a block's do, but for a variable of the verb's own, such as the row a bend is on: only the verb
+      # changes it, between one call and the next, so a name the block does not change reads it where it is, with no
+      # copy kept for every row.
+      def compile_answer(given)
+        @next_answers = true
+        walk_body_for_answer(@found.node, true, returns: false) do
+          @reading_handed = true
+          block_locals(@found.node, given)
+        ensure
+          @reading_handed = false
+        end
+      end
+
       # Walks the method this walk was made for, given nothing, its answer unused: a scene class's `update`, the scene's
       # body (PerFrameVerbs#scene_of_class). A stop in it ends the method's walk where it is (Exits#leaving_on_played_tests).
       def compile_method
@@ -381,10 +396,13 @@ module VBlank
       # writes while the block runs, is read where it is, unless the block +changed+ the parameter.
       def as_local(given, node, changed: true)
         return given unless played?(given)
-        return Kinds::Variable.new(@builder, given, Kinds.of(given)) if given.is_a?(DSL::Value) && given.handle? && !changed
+        return Kinds::Variable.new(@builder, given, Kinds.of(given)) if given.is_a?(DSL::Value) && (given.handle? || verbs_own?(given)) && !changed
 
         item_local(given, node) || Kinds::Variable.made(@builder, :local, given, place(node))
       end
+
+      # Is +given+ the read of a variable of its own that a verb asking the block for an answer hands it (#compile_answer)?
+      def verbs_own?(given) = @reading_handed && given.node.kind == :var_ref
 
       # What a read of an Array's item is, alone.
       ITEM_READS = %i[table_get list_get].freeze

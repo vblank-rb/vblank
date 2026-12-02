@@ -24,15 +24,16 @@ module VBlank
                         keeping_part record_light_shape record_row_bend with_test declare_instance_routine
                         declare_routine_once].freeze
 
-      # The methods of handles whose block is game code the walk builds where the method is written
-      # (Loops::HANDLE_BLOCK_METHODS). Handed a block in setup, each refuses it (RubyCompiler.refuse_game_block!).
-      HANDLES_GAME_CODE = { "Value" => %i[bounce!] }.transform_values(&:freeze).freeze
+      # The methods of handles whose block is game code the compiler builds: `bounce!`'s is built where the method is
+      # written (Loops::HANDLE_BLOCK_METHODS), and refused when handed in setup (RubyCompiler.refuse_game_block!); a
+      # bend's is asked for each row's answer as the game plays (PerFrameVerbs#game_answer_block).
+      HANDLES_GAME_CODE = { "Value" => %i[bounce!], "Background" => %i[scroll_each_row] }.transform_values(&:freeze).freeze
 
       # The methods of handles whose block is game code that the compiler does not build yet: each refuses the game's
       # block where it is called (RubyCompiler.refuse_game_block!). `fill_from_copy` takes one that today's front end read.
       # A menu's row is handed its block only inside `menu`'s, which the walk runs, and refuses it there.
       HANDLES_NOT_BUILT = {
-        "Branch" => %i[else], "List" => %i[each each_with_index sort! sort_by!], "Background" => %i[scroll_each_row],
+        "Branch" => %i[else], "List" => %i[each each_with_index sort! sort_by!],
         "PackSlots" => %i[fill_from_copy], "Timer" => %i[on_tick], "Pool" => %i[each func], "Spotlight" => %i[shape],
         "Items" => %i[item]
       }.transform_values(&:freeze).freeze
