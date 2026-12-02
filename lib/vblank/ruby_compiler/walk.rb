@@ -881,6 +881,8 @@ module VBlank
         end
         return call_scene_named(node, arguments.first) if name == :call && receiver.equal?(@builder) && arguments.one? && keywords.empty? && arguments.first.is_a?(Kinds::State)
         return place_sprite(node, receiver, name, arguments.first) if sprite_place?(receiver, name, arguments, keywords)
+        # The sprite's own writers are setup's, and take a plain number alone (DSL::Sprite.refuse_unplain_place!).
+        refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}") if sprite_writer?(receiver, name)
         return verb_call(node, receiver, name, arguments, keywords) if Calls.verb?(receiver, name)
         return mirrored(node, receiver, name, arguments) if mirrorable?(receiver, name, arguments)
 
@@ -899,9 +901,11 @@ module VBlank
 
       # Is +name+ on +receiver+ a sprite's `x=` or `y=`, given a whole number?
       def sprite_place?(receiver, name, arguments, keywords)
-        %i[x= y=].include?(name) && keywords.empty? && arguments.one? && Kinds.of(arguments.first) == :number &&
-          PLACED_SPRITES.any? { |kind| receiver.instance_of?(kind) }
+        sprite_writer?(receiver, name) && keywords.empty? && arguments.one? && Kinds.of(arguments.first) == :number
       end
+
+      # Is +name+ on +receiver+ a sprite's `x=` or `y=`?
+      def sprite_writer?(receiver, name) = %i[x= y=].include?(name) && PLACED_SPRITES.any? { |kind| receiver.instance_of?(kind) }
 
       # The sprite's number changed at +node+, and what the assignment gives: the number stored, as it was then. A
       # number the game works out is read where it is used, so where the answer is used it is kept first, or a

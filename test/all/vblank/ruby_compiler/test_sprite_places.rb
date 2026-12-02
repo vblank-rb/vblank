@@ -63,7 +63,7 @@ class TestSpritePlaces < Minitest::Test
         image(:dot, "#" => :red) { (["########"] * 8).join("\n") }
         seen = sprite(:dot, at: [8, 16])
         seen.x = 30
-        seen.y += 4
+        seen.y = 20
         game_loop { wait_vblank }
       end
       [player[seen.x.name], player[seen.y.name]]
@@ -71,8 +71,28 @@ class TestSpritePlaces < Minitest::Test
     assert_equal [[30, 20], [30, 20]], places
   end
 
+  # A number the game works out is read where it is used, and Ruby gives a setter's argument as the assignment's
+  # answer, so in setup the writer takes a plain number alone: `d.y = (d.x = d.x + 2)` would read x after the store.
+  SET_IN_SETUP = {
+    "d.x = d.x + 1" => proc { |dot| dot.x = dot.x + 1 },
+    "d.y = (d.x = d.x + 2)" => proc { |dot| dot.y = (dot.x = dot.x + 2) },
+    "d.y = 0.5" => proc { |dot| dot.y = 0.5 }
+  }.freeze
+
+  def test_a_sprite_set_in_setup_from_other_than_a_plain_number_is_refused
+    SET_IN_SETUP.each do |name, line|
+      refused(name, /A sprite's `x` or `y` set above `game_loop` must be a plain number/, on: :compiled) do
+        screen :tiled
+        image(:dot, "#" => :red) { (["########"] * 8).join("\n") }
+        dot = sprite(:dot, at: [8, 16])
+        line.call(dot)
+        game_loop { wait_vblank }
+      end
+    end
+  end
+
   def test_a_fraction_is_refused
-    refused("x = 0.5", /The right one holds a fraction/, on: :compiled) do
+    refused("x = 0.5", /`x=` on/, on: :compiled) do
       screen :tiled
       image(:dot, "#" => :red) { (["########"] * 8).join("\n") }
       dot = sprite(:dot, at: [8, 16])

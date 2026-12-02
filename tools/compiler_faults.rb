@@ -319,6 +319,8 @@ module CompilerFaults
     fault("a written-out Array is handed to a verb with a block as the walk's own", "loops",
           "        arguments = arguments.map { |given| verb_argument(node, node.name, given) }\n", "", "verbs_in_game_code"),
     fault("a VBlank value's readers are walked as the game's own methods", "core_effects", "PURE[receiver.class] || LIBRARY_READERS[receiver.class]", "PURE[receiver.class]", "verbs_in_game_code"),
+    fault("a sprite's writer is handed a number it does not place", "walk",
+          ") if sprite_writer?(receiver, name)", ") if false", "sprite_places"),
     fault("a sprite's assignment gives a working-out read after the store", "walk", "kept = played?(given) && !unused?(node) ?", "kept = false ?", "sprite_places"),
     fault("a bare name that is no local is refused, not Ruby's NameError", "walk",
           "        return name_error_stop(node) if node.variable_call? && @self.equal?(@builder) && !@builder.respond_to?(node.name, true)\n", "", "errors")
