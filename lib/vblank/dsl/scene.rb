@@ -35,8 +35,8 @@ module VBlank
     #
     # `scene Sea, ...` in the game's block declares the scene and gives the scene back. The game holds
     # the scene and uses it as an object; it never names it. `sea.update` in the game loop runs the
-    # scene for that pass: it is the one on screen, and what it declared shows. A pass that runs no
-    # scene's `update` shows no scene's parts. A local or an instance variable that holds one of
+    # scene for that pass: it is the one on screen, and what it declared shows, until a pass runs
+    # another scene or runs none. A local or an instance variable that holds one of
     # several scenes (`current` above) runs the one it holds. The scene's other public methods
     # (`sea.landed?`) are a part's methods, as any object's are.
     #
@@ -80,45 +80,60 @@ module VBlank
     # and its walk hands a verb asked of a scene to the game (Walk#apply).
     #++
     class Scene
-      # Where the game a scene is being made for is kept while its `initialize` runs. Fiber storage, so a
-      # build on another thread or Ractor has its own.
-      MAKING = :vblank_scene_game # :nodoc:
+      # The key of Fiber storage that holds the game a scene is being made for, while its `initialize` runs. Fiber
+      # storage, so a build on another thread or Ractor has its own.
+      GAME_KEY = :vblank_scene_game # :nodoc:
+
+      # The key of Fiber storage that holds the scene class a `scene` line is making, until its `new` runs.
+      CLASS_KEY = :vblank_scene_class # :nodoc:
 
       # A scene is made by a `scene` line, which hands it the game first. +game+ is the game, and the
       # rest is handed to `initialize`.
-      def self.made_for(game, ...) # :nodoc:
-        outer = Fiber[MAKING]
-        Fiber[MAKING] = game
+      def self.new_in_game(game, ...) # :nodoc:
+        outer = [Fiber[GAME_KEY], Fiber[CLASS_KEY]]
+        Fiber[GAME_KEY] = game
+        Fiber[CLASS_KEY] = self
         new(...).tap(&:game)
       ensure
-        Fiber[MAKING] = outer
+        Fiber[GAME_KEY], Fiber[CLASS_KEY] = outer
       end
 
-      # Refuses a scene made by `Sea.new`, which no game is making.
+      # Refuses a scene made by `Sea.new`, which no `scene` line is making: in the game's block, or inside another
+      # scene's `initialize`, where it would be no scene of the game, and its `update` a plain method of the other.
       def self.new(...)
-        unless Fiber[MAKING]
-          raise ArgumentError, "`#{name}.new` makes a scene outside a game. A scene is made by the game. " \
-                               "To fix this, write `scene #{name}` in the game's block."
+        unless Fiber[CLASS_KEY].equal?(self)
+          raise ArgumentError, "`#{name}.new` makes a scene outside a `scene` line. The game makes a scene with a " \
+                               "`scene` line. To fix this, write `scene #{name}` in the game's block."
         end
 
+        Fiber[CLASS_KEY] = nil
         super
       end
 
+      # Does the scene class answer +name+ itself, with a method of its own or Ruby's Object's, and not by handing a
+      # verb to the game? Asked by the compiler's walk of a call on a scene (RubyCompiler::Walk#scene_or_game).
+      def self.answers_itself?(name)
+        (method_defined?(name) || private_method_defined?(name)) && !instance_method(name).owner.equal?(Scene)
+      end
+
       # The game the scene is in.
-      def game = @game ||= Fiber[MAKING]
+      def game = @game ||= Fiber[GAME_KEY]
 
       # The game's `rand`, which Ruby's own Kernel#rand would answer before a verb asked of the scene could be handed on.
       def rand(...) = game.rand(...)
 
-      # A verb of the game, asked of the scene, is the game's.
+      # A verb of the game, asked of the scene, is the game's. Only a verb: the builder of a game has methods of its own
+      # that no game calls (RubyCompiler::Calls.verb?).
       def method_missing(name, ...)
-        return super unless game.respond_to?(name)
+        return super unless game_verb?(name)
 
         # The game's own verb, named by the game's code: this is Ruby applying it.
         game.public_send(name, ...) # rubocop:disable VBlank/ReachAround -- a verb asked of the scene, handed to the game
       end
 
-      def respond_to_missing?(name, include_private = false) = game.respond_to?(name) || super
+      def respond_to_missing?(name, include_private = false) = game_verb?(name) || super
+
+      private def game_verb?(name) = game.is_a?(Builder) ? RubyCompiler::Calls.verb?(game, name) : game.respond_to?(name)
     end
   end
 end
