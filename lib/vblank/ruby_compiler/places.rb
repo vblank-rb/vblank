@@ -594,7 +594,46 @@ module VBlank
 
         @array_rooms[array] = ArrayRoom.new(@builder, array, label: place_label(path), written: written_place(path), settings: @builder.compiled_array_settings(array),
                                                              learnt: array_kind_learnt(path), site: [:array_item, path].freeze,
-                                                             sized: @known.include?(ArraySizeKey.new(path: path)), place: place)
+                                                             sized: @known.include?(ArraySizeKey.new(path: path)), place: place,
+                                                             part_owners: array_part_owners(array, path, place))
+      end
+
+      # The parts the field +name+ of +object+ (+key+, a FieldKey) belongs to: those of the line of setup that made the
+      # object, where that is told (SetupParts#made_owners); otherwise none, noted at +place+.
+      def field_part_owners(key, object, name, place)
+        holder = key.path.first
+        if key.path.size == 1 && holder.is_a?(Symbol) && only_holder?(holder, object) && game_block_local?(holder)
+          return @builder.setup_made_part_owners(holder, place)
+        end
+
+        @builder.note_unplaced_part(place, SetupParts::Unknown.new(words: "where setup makes a field the game changes (`#{name}`)",
+                                                                   fix: "To fix this, keep the object in one local of the game block."))
+        []
+      end
+
+      # Is +name+ a local of the game block itself, which every game block that has a local of that name reaches (a block
+      # written inside it reads its locals), with no local of its own by that name?
+      def game_block_local?(name)
+        setup = @builder.setup_binding
+        return false unless setup.local_variable_defined?(name)
+
+        @roots.select { |root| root.local_variable_defined?(name) }.all? { |root| same_local?(root, setup, name) }
+      end
+
+      # Is +name+ the one local of the game blocks that holds +object+?
+      def only_holder?(name, object)
+        @roots.flat_map(&:local_variables).uniq.select { |each_name| objects_held_by(each_name).any? { |held| Places.same?(held, object) } } == [name]
+      end
+
+      # The parts the Array +array+, reached by +path+, belongs to: those of the one local of a game block that holds it
+      # (SetupParts). Where it is held by more than that local, or reached through an object, none, noted at +place+.
+      def array_part_owners(array, path, place)
+        if path.size == 1 && path.first.is_a?(Symbol) && only_holder?(path.first, array)
+          return @builder.setup_part_owners(@builder.game_block_key(path.first), place) if game_block_local?(path.first)
+        end
+        @builder.note_unplaced_part(place, SetupParts::Unknown.new(words: "where an Array the game changes is not held by one local of the game block",
+                                                                   fix: "To fix this, keep the Array in one local of the game block."))
+        []
       end
 
       # The name on the console of the place +steps+ (a path, and a field's name) lead to.
@@ -616,8 +655,13 @@ module VBlank
           raise Refused.not_built_yet(place, "A field that holds a `var` line's number, and that the game changes,")
         end
 
-        @variables[key] ||= kept_start(Kinds::Variable.started(@builder, label, start, place, site: [key].freeze), start, place, [key].freeze)
-                            .tap { |variable| note_field_marks(variable, object, name) }
+        return @variables[key] if @variables.key?(key)
+
+        owners = field_part_owners(key, object, name, place)
+        @variables[key] = @builder.with_part_owners(owners) do
+          kept_start(Kinds::Variable.started(@builder, label, start, place, site: [key].freeze), start, place, [key].freeze)
+        end
+        @variables[key].tap { |variable| note_field_marks(variable, object, name) }
       end
 
       # The variable name `game_variables` gives +object+'s field +name+, or nil.
@@ -1112,7 +1156,13 @@ module VBlank
         # `var` line gave. Any other is a variable named as the local is, or `name_2` where a
         # variable has that name already (Kinds::Variable.started).
         start = binding.local_variable_get(key.name)
-        @variables[key] ||= kept_start(Kinds::Variable.started(@builder, key.name, start, place, site: [key].freeze), start, place, [key].freeze)
+        return @variables[key] if @variables.key?(key)
+
+        # A `var` line's handle is declared already, in the part its line is in.
+        owners = start.is_a?(DSL::Value) && start.handle? ? [] : @builder.setup_part_owners(key, place)
+        @variables[key] = @builder.with_part_owners(owners) do
+          kept_start(Kinds::Variable.started(@builder, key.name, start, place, site: [key].freeze), start, place, [key].freeze)
+        end
       end
 
       def refuse_second_run!(key, binding, place)

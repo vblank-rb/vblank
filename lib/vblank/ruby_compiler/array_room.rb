@@ -60,9 +60,10 @@ module VBlank
       # +array+ is Ruby's own, as setup left it; +label+ its name on the console and
       # +written+ its name in a message; +settings+ what its `Array.new` was given (ArraySettings::Given); +learnt+ the kind of item the game was found to
       # give it, or nil; +sized+ whether per-frame code changes its size. +place+ is the line that first
-      # needed it.
-      def initialize(builder, array, label:, written:, settings:, learnt:, sized:, place:, site:)
+      # needed it. +part_owners+ are the parts and scenes its lists belong to (SetupParts).
+      def initialize(builder, array, label:, written:, settings:, learnt:, sized:, place:, site:, part_owners: [])
         @builder = builder
+        @part_owners = part_owners
         @array = array
         @label = label
         @written = written
@@ -305,24 +306,31 @@ module VBlank
         name = @builder.compiled_array_name(@label, @array, @place)
         items = @array.map { |item| item.nil? ? zero : item }
         filled = items.size == capacity && !@sized && items.uniq.one? ? items.first : nil
-        @builder.record_at_boot do
-          @list = @builder.declare_list(name, capacity: [capacity, 1].max, width: @settings.width, fast: @settings.fast,
-                                              holds: @kind == :fraction ? 0.0 : nil, full_of: filled)
-          @made << @builder.statement_mark.last
-          items.each { |item| @list.push(item) } unless filled
-        end
+        @list = declare_with_items(name, items, filled, width: @settings.width, holds: @kind == :fraction ? 0.0 : nil)
         declare_absent if or_nil?
+      end
+
+      # The list +name+, made at power-on holding +items+: full of +filled+ where that is one item filling the room,
+      # pushed in turn otherwise. The list belongs to the parts setup made the Array in, and `start_over` of one
+      # makes it again with the same pushes (PerFrameVerbs#note_list_start_pushes).
+      def declare_with_items(name, items, filled, width:, holds: nil)
+        @builder.with_part_owners(@part_owners) do
+          @builder.record_at_boot do
+            list = @builder.declare_list(name, capacity: [capacity, 1].max, width: width, fast: @settings.fast, holds: holds, full_of: filled)
+            @made << @builder.statement_mark.last
+            pushed = @builder.statement_mark
+            items.each { |item| list.push(item) } unless filled
+            @builder.note_list_start_pushes(list.name, @builder.recorded_after(pushed).dup)
+            list
+          end
+        end
       end
 
       # The list beside the items that says which are nil.
       def declare_absent
         items = @array.map { |item| item.nil? ? 1 : 0 }
         filled = items.size == capacity && !@sized && items.uniq.one? ? items.first : nil
-        @builder.record_at_boot do
-          @absent = @builder.declare_list(:"#{@list.name}_is_nil", capacity: [capacity, 1].max, width: :byte, fast: @settings.fast, full_of: filled)
-          @made << @builder.statement_mark.last
-          items.each { |item| @absent.push(item) } unless filled
-        end
+        @absent = declare_with_items(:"#{@list.name}_is_nil", items, filled, width: :byte)
       end
 
       def zero = @kind == :fraction ? 0.0 : 0
