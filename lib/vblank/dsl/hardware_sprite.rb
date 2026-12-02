@@ -138,19 +138,26 @@ module VBlank
         Value.new(@builder, Build.var_ref(@y_var), name: @y_var)
       end
 
-      # Sets the sprite's x, or its y, to a number or a number the game changes, and gives that.
+      # Sets where the sprite starts, above `game_loop`: its x, or its y, to a plain number. In game code, `hero.x = ...`
+      # takes any number the game works out.
       #
       # ```ruby
       # hero.x = 40
       # ```
+      #--
+      # Reached only from setup on the compiler: per-frame code places a sprite itself (RubyCompiler::Walk#place_sprite),
+      # and today's front end stores through its own writes. Ruby gives the setter's argument as the assignment's
+      # answer, and a number the game works out is read where it is used, so `d.y = (d.x = d.x + 2)` would read x
+      # after the store. A plain number alone is taken (Sprite.refuse_unplain_place!).
+      #++
       def x=(value)
+        Sprite.refuse_unplain_place!(value)
         x.store!(value)
-        value
       end
 
       def y=(value) # :nodoc:
+        Sprite.refuse_unplain_place!(value)
         y.store!(value)
-        value
       end
 
       # The left edge of the sprite's collision box, in pixels from the left of the screen.
