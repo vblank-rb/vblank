@@ -49,36 +49,36 @@ module VBlank
                         sample instrument font tiles tile_pictures].freeze
 
       ARITHMETIC = %i[+ - * / % & | ^ << >>].to_h { |name| [name, rule(:number, :number_args)] }.freeze
-      COMPARING = %i[< > <= >= == != <=> ===].to_h { |name| [name, rule(:none, :number_args)] }.freeze
+      COMPARING = %i[< > <= >= == != <=> ===].to_h { |name| [name, rule(:boolean, :number_args)] }.freeze
       ROUNDING = %i[-@ abs to_i floor ceil round].to_h { |name| [name, rule(:int, :no_args)] }.freeze
       ITEMS = { each: rule(:same, yields: :items), map: rule(:mapped, yields: :items), select: rule(:list_items, yields: :items),
                 reject: rule(:list_items, yields: :items), each_with_index: rule(:same, yields: :item_index),
-                any?: rule(:none, :no_args, yields: :items), all?: rule(:none, :no_args, yields: :items),
+                any?: rule(:boolean, :no_args, yields: :items), all?: rule(:boolean, :no_args, yields: :items),
                 count: rule(:int, :no_args, yields: :items), to_a: rule(:list_items, :no_args), first: rule(:item, :no_args),
                 sum: rule(:sum, :plain_items, :no_args, yields: :items), min: rule(:item, :plain_items, :no_args, :no_block),
-                max: rule(:item, :plain_items, :no_args, :no_block), include?: rule(:none, :plain_items, :plain_args) }.freeze
+                max: rule(:item, :plain_items, :no_args, :no_block), include?: rule(:boolean, :plain_items, :plain_args) }.freeze
 
       CORE = Ractor.make_shareable({
         Integer => { **ARITHMETIC, **COMPARING, **ROUNDING, to_f: rule(:float, :no_args), to_s: rule(:string, :no_args),
-                     zero?: rule(:none), even?: rule(:none), odd?: rule(:none), times: rule(:same, :no_args, yields: :ints),
+                     zero?: rule(:boolean), even?: rule(:boolean), odd?: rule(:boolean), times: rule(:same, :no_args, yields: :ints),
                      upto: rule(:same, :int_args, yields: :ints), downto: rule(:same, :int_args, yields: :ints) },
         Float => { **ARITHMETIC.slice(:+, :-, :*, :/), **COMPARING, **ROUNDING, to_f: rule(:float, :no_args) },
         Comparable => { clamp: rule(:number, :number_args) },
-        Symbol => { :== => rule(:none, :plain_args), :=== => rule(:none, :plain_args) },
-        String => { :+ => rule(:string, :plain_args), size: rule(:int), :== => rule(:none, :plain_args), :=== => rule(:none, :plain_args),
+        Symbol => { :== => rule(:boolean, :plain_args), :=== => rule(:boolean, :plain_args) },
+        String => { :+ => rule(:string, :plain_args), size: rule(:int), :== => rule(:boolean, :plain_args), :=== => rule(:boolean, :plain_args),
                     to_sym: rule(:symbol), :<< => rule(:same, :made, :plain_args) },
-        Array => { **ITEMS.except(:to_a), size: rule(:int), length: rule(:int), empty?: rule(:none), last: rule(:item, :no_args),
-                   :[] => rule(:item, :int_args), dup: rule(:copy), to_a: rule(:same), freeze: rule(:same, :made),
+        Array => { **ITEMS.except(:to_a), size: rule(:int), length: rule(:int), empty?: rule(:boolean), last: rule(:item, :no_args),
+                   :[] => rule(:item, :int_args), dup: rule(:copy), to_a: rule(:same), freeze: rule(:frozen, :made),
                    :<< => rule(:same, :made), push: rule(:same, :made) },
-        Hash => { :[] => rule(:item, :plain_args), fetch: rule(:item, :plain_args, :no_block), key?: rule(:none, :plain_args),
+        Hash => { :[] => rule(:item, :plain_args), fetch: rule(:item, :plain_args, :no_block), key?: rule(:boolean, :plain_args),
                   size: rule(:int), each: rule(:same, yields: :pairs), values: rule(:list_items), dup: rule(:copy),
-                  freeze: rule(:same, :made) },
+                  freeze: rule(:frozen, :made) },
         Range => { **ITEMS.slice(:each, :sum, :first, :include?), to_a: rule(:list_items), size: rule(:int),
-                   step: rule(:same, :int_args, yields: :items), :=== => rule(:none, :plain_args) },
+                   step: rule(:same, :int_args, yields: :items), :=== => rule(:boolean, :plain_args) },
         Enumerable => ITEMS,
-        Kernel => { freeze: rule(:same, :made), itself: rule(:same, :any_receiver), nil?: rule(:none, :any_receiver) },
-        BasicObject => { :! => rule(:none, :any_receiver), :== => rule(:none, :any_receiver), equal?: rule(:none, :any_receiver) },
-        Module => { :=== => rule(:none, :any_receiver) }
+        Kernel => { freeze: rule(:frozen, :made), itself: rule(:same, :any_receiver), nil?: rule(:boolean, :any_receiver) },
+        BasicObject => { :! => rule(:boolean, :any_receiver), :== => rule(:boolean, :any_receiver), equal?: rule(:boolean, :any_receiver) },
+        Module => { :=== => rule(:boolean, :any_receiver) }
       })
 
       # Methods Ruby's own code calls on a value inside a core method, which a game may not have changed.
@@ -153,8 +153,9 @@ module VBlank
 
       def join(one, other) = UNSET.equal?(one) || same?(one, other) ? other : nil
 
-      def plain?(type) = !type.nil? && PLAIN.include?(type.kind)
-      def readable?(type) = !type.nil? && type.held != :held
+      def plain?(type) = PLAIN.include?(kind_of(type))
+      def readable?(type) = type.is_a?(Type) && type.held != :held
+      def kind_of(type) = (type.kind if type.is_a?(Type))
 
       # --- nodes ---
 
@@ -236,7 +237,7 @@ module VBlank
       def range(node, frame)
         ends = [node.left, node.right].compact.map { |each| value(each, frame) }
         ends.all? { |each| plain?(each) } or disallow!("makes a Range of what may compare itself its own way")
-        of(Range, :fixed, ends.all? { |each| each.kind == Integer } ? of(Integer) : nil)
+        of(Range, :fixed, ends.all? { |each| kind_of(each) == Integer } ? of(Integer) : nil)
       end
 
       def case_value(node, frame)
@@ -250,7 +251,7 @@ module VBlank
       def leave(node, frame)
         given = node.arguments ? items(node.arguments.arguments, frame) : of(NilClass)
         node.is_a?(Prism::ReturnNode) ? frame.returns << given : frame.leaves << node
-        nil
+        UNSET # Nothing after a jump runs, so it gives nothing to join with the paths that do.
       end
 
       # --- locals and fields ---
@@ -332,7 +333,7 @@ module VBlank
       end
 
       def call_type(receiver, name, positional, keywords, block, frame, explicit:)
-        receiver or disallow!("calls `#{name}` on what this reading cannot tell")
+        receiver && !UNSET.equal?(receiver) or disallow!("calls `#{name}` on what this reading cannot tell")
         return new_type(receiver.object, positional, keywords, block, frame) if name == :new && Class === receiver.object # rubocop:disable Style/CaseEquality -- any value
 
         found = method_of(receiver, name)
@@ -407,8 +408,8 @@ module VBlank
         when :no_args then positional.empty?
         when :no_block then block.nil?
         when :plain_args then positional.all? { |each| plain?(each) }
-        when :number_args then positional.all? { |each| [Integer, Float].include?(each&.kind) }
-        when :int_args then positional.all? { |each| each&.kind == Integer }
+        when :number_args then positional.all? { |each| [Integer, Float].include?(kind_of(each)) }
+        when :int_args then positional.all? { |each| kind_of(each) == Integer }
         when :plain_items then plain?(receiver.item)
         else true
         end
@@ -422,6 +423,8 @@ module VBlank
       def gives(gives, receiver, positional, given)
         case gives
         when :same then receiver
+        when :frozen then receiver.with(held: :fixed)
+        when :boolean then of(TrueClass) # true and false answer the same methods of the list
         when :copy then of(receiver.kind, :made, receiver.item)
         when :item then receiver.item
         when :int then of(Integer)
@@ -430,8 +433,8 @@ module VBlank
         when :symbol then of(Symbol)
         when :list_items then of(Array, :made, receiver.item)
         when :mapped then of(Array, :made, given)
-        when :sum then [Integer, Float].include?((given || receiver.item)&.kind) ? given || receiver.item : nil
-        when :number then [receiver, *positional].all? { |each| each.kind == Integer } ? of(Integer) : of(Float)
+        when :sum then [Integer, Float].include?(kind_of(given || receiver.item)) ? given || receiver.item : nil
+        when :number then [receiver, *positional].all? { |each| kind_of(each) == Integer } ? of(Integer) : of(Float)
         end
       end
 
@@ -468,7 +471,7 @@ module VBlank
       # --- methods of the game's ---
 
       # `new` of +kind+: a game class whose `initialize` is read with the object as made, a Struct or Data, or an
-      # Array, Hash or String.
+      # Array or Hash.
       def new_type(kind, positional, keywords, block, frame)
         made = of(kind, :made)
         # Ruby's own `new`, or the compiler's stand-in for it that takes an Array's settings off (ArraySettings).
@@ -479,9 +482,9 @@ module VBlank
           game_method?(init) ? game_method(init, made, positional, keywords, block) : set_members(made, positional, keywords)
         elsif rubys && kind == Array && init.owner == Array && (keywords.keys - %i[capacity width fast]).empty? &&
               keywords.values.all? { |each| plain?(each) } && positional.size <= (block ? 1 : 2) &&
-              positional.first(1).all? { |each| each&.kind == Integer }
+              positional.first(1).all? { |each| kind_of(each) == Integer }
           return of(Array, :made, block ? own_block(block, frame, [of(Integer)]) : positional[1])
-        elsif !(rubys && simple && ([Hash, String].include?(kind) && init.owner == kind && positional.all? { |each| plain?(each) } ||
+        elsif !(rubys && simple && (kind == Hash && init.owner == Hash && positional.all? { |each| plain?(each) } ||
                                     init.owner == BasicObject && positional.empty?))
           disallow!("makes #{kind}, which this reading cannot follow")
         end
@@ -514,7 +517,7 @@ module VBlank
         parameters(tree.node.parameters, positional, keywords, frame)
         type = value(tree.node.body, frame)
         check_assumed!(frame.assumed) { |name| frame.locals.fetch(name, UNSET) }
-        record[1] = frame.returns.reduce(type) { |one, other| join(one, other) }
+        record[1] = frame.returns.reduce(type) { |one, other| join(one, other) }.then { |given| UNSET.equal?(given) ? nil : given }
       end
 
       def same_key?(one, other)

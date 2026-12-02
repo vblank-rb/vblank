@@ -87,6 +87,37 @@ class AllowGauge
   def measure(by) = (@size * by) + 1
 end
 
+# A part that walks itself, its own way.
+class AllowWalker
+  include Enumerable
+
+  def each = yield(1)
+end
+
+# A part that answers any name.
+class AllowAnswering
+  def method_missing(name, *) = name == :size ? 1 : super
+  def respond_to_missing?(name, all = false) = name == :size || super
+end
+
+# Parts whose methods take values in ways the reading does not follow, or hand on what they are given.
+class AllowTaker
+  def initialize(first, second: 2) = @sum = first + second
+  def self.spread(*given) = given
+  def gives_back = return(3)
+  def from_above = super
+end
+
+AllowPair = Data.define(:a, :b)
+
+# A pair whose `initialize` hands Data its members by name.
+class AllowNamedPair < Struct.new(:a, :b) # rubocop:disable Style/StructInheritance -- a Struct made by a subclass
+  def initialize(a, b)
+    super
+    @label = :named
+  end
+end
+
 # A once runs while the game builds only where its code, read and never run, is on the list
 # (OnceAllowList): anything else runs as the game plays, as Ruby runs it, on the first pass that
 # reaches it. Each case below gave a wrong answer while it ran as the game was built.
@@ -341,5 +372,65 @@ class TestOnceAllowList < Minitest::Test
 
   def test_a_once_that_names_a_constant_not_set_is_played
     assert_played(/names `AllowNotSet`, which is not set yet/) { game_loop { once { AllowNotSet if false } } }
+  end
+
+  def test_shapes_on_the_list_are_made_while_building
+    assert_built do
+      screen :bitmap
+      game_loop do
+        size = once do
+          pair = AllowNamedPair.new(1, 2)
+          taker = AllowTaker.new(1, second: 3)
+          words = "a#{pair.a}"
+          table = { one: 1 }
+          flag = !taker.nil? && taker.itself.equal?(taker) && taker == taker
+          count = 0
+          3.times { |at| count += at unless flag }
+          count += 1 until count > 3
+          kind = case :one when Symbol then 1 else 0 end
+          [words.size, table.fetch(:one), table[:one], (1..4).sum, AllowPair.new(a: 1, b: 2).a, kind, count, 2.5.floor].sum +
+            taker.gives_back + Array.new(2, 0).size + Array.new(capacity: 4).size + Hash.new.size
+        end
+        fill_rect 0, 0, size, 2, :white
+      end
+    end
+  end
+
+  def test_a_once_that_changes_a_frozen_list_is_played
+    assert_played(/calls `<<` with what it cannot read/) { game_loop { once { %i[a b].freeze << :c } } }
+  end
+
+  def test_a_once_that_walks_a_game_class_is_played
+    assert_played(/calls `map` of a class that walks itself its own way/) { game_loop { once { AllowWalker.new.map { |each| each } } } }
+  end
+
+  def test_a_once_that_calls_a_name_a_part_answers_by_method_missing_is_played
+    assert_played(/calls `size`, which this reading cannot follow to a method/) { game_loop { once { AllowAnswering.new.size } } }
+  end
+
+  def test_a_once_that_hands_a_method_too_many_values_is_played
+    assert_played(/calls a method with values it does not take/) { game_loop { once { AllowTaker.new(1, 2) } } }
+  end
+
+  def test_a_once_that_calls_a_method_taking_many_values_is_played
+    assert_played(/takes its values in a shape this reading does not follow/) { game_loop { once { AllowTaker.spread(1) } } }
+  end
+
+  def test_a_once_whose_super_has_no_method_above_is_played
+    assert_played(/calls `super` with no method above/) do
+      game_loop { once { AllowTaker.new(1).from_above } }
+    end
+  end
+
+  def test_a_once_that_keys_a_hash_by_a_part_is_played
+    assert_played(/keys a Hash by what may answer `hash` its own way/) { game_loop { once { { AllowTaker => 1 }.size } } }
+  end
+
+  def test_a_once_that_puts_a_part_in_a_string_is_played
+    assert_played(/puts in a String what may turn itself into words its own way/) { game_loop { once { "#{AllowPair.new(a: 1, b: 2)}" } } }
+  end
+
+  def test_a_once_that_hands_a_block_made_elsewhere_is_played
+    assert_played(/hands `map` a block made elsewhere/) { game_loop { once { [1].map(&:to_s) } } }
   end
 end
