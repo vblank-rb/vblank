@@ -69,7 +69,7 @@ module VBlank
                     to_sym: rule(:symbol), :<< => rule(:same, :made, :plain_args) },
         Array => { **ITEMS.except(:to_a), size: rule(:int), length: rule(:int), empty?: rule(:boolean), last: rule(:item, :no_args),
                    :[] => rule(:item, :int_args), to_a: rule(:same), freeze: rule(:frozen, :made),
-                   :<< => rule(:same, :made), push: rule(:same, :made) },
+                   :<< => rule(:same, :made, :same_items), push: rule(:same, :made, :same_items) },
         Hash => { :[] => rule(:item, :plain_args), fetch: rule(:item, :plain_args, :no_block), key?: rule(:boolean, :plain_args),
                   size: rule(:int), each: rule(:same, yields: :pairs), values: rule(:list_items),
                   freeze: rule(:frozen, :made) },
@@ -387,10 +387,27 @@ module VBlank
 
       def members(kind) = kind.members
 
-      # A core method +name+ (by +rule+) may read an Array, Hash or String setup made, and change none.
+      # A core method +name+ (by +rule+) asked of a value the once did not make, which may run the game's code hidden
+      # in it (a Hash's default block, an item's own `==`, `hash` or `<=>`): only where it is plain all through, and
+      # it changes nothing.
       def refuse_contents_read!(receiver, name, rule)
-        [Array, Hash, String].include?(receiver.kind) && !ANY.equal?(receiver.object) && !rule.needs.include?(:made) or
-          disallow!("reads an object it did not make with `#{name}`")
+        plain = if ANY.equal?(receiver.object)
+                  PLAIN.include?(receiver.kind) || (receiver.kind == Range && kind_of(receiver.item) == Integer)
+                else
+                  plain_value?(receiver.object, 0)
+                end
+        plain && !rule.needs.include?(:made) or disallow!("asks `#{name}` of an object it did not make, which may run code of the game's")
+      end
+
+      # Is +object+ a number, a Symbol, a String, nil, true or false, or an Array or Hash of those, with no default
+      # block, all through, none with methods of its own? Asked of the real value, by Kernel's own methods.
+      def plain_value?(object, depth)
+        kind = Kernel.instance_method(:class).bind_call(object)
+        return false unless depth < 8 && Kernel.instance_method(:singleton_methods).bind_call(object).empty?
+        return object.all? { |item| plain_value?(item, depth + 1) } if kind == Array
+        return object.default_proc.nil? && object.all? { |key, item| plain_value?(key, depth + 1) && plain_value?(item, depth + 1) } if kind == Hash
+
+        PLAIN.include?(kind)
       end
 
       def core_call(found, receiver, name, positional, keywords, block, frame)
@@ -398,7 +415,7 @@ module VBlank
         rule && keywords.empty? or disallow!("calls `#{name}`, which a once that runs while the game builds cannot call")
         [Enumerable, Comparable].include?(found.owner) && ![Array, Range, Hash, Integer, Float].include?(receiver.kind) and
           disallow!("calls `#{name}` of a class that walks itself its own way")
-        refuse_contents_read!(receiver, name, rule) unless readable?(receiver) || rule.needs.include?(:any_receiver)
+        refuse_contents_read!(receiver, name, rule) unless receiver.held == :made || rule.needs.include?(:any_receiver)
         disallow!("hands `#{name}` a block") if block && !rule.yields
         yielded = yielded(rule.yields, receiver)
         # Enumerable walks a Hash as its [key, value] pairs.
@@ -410,13 +427,13 @@ module VBlank
 
       def need_met?(need, receiver, positional, block)
         case need
-        when :made then receiver.held == :made
         when :no_args then positional.empty?
         when :no_block then block.nil?
         when :plain_args then positional.all? { |each| plain?(each) }
         when :number_args then positional.all? { |each| [Integer, Float].include?(kind_of(each)) }
         when :int_args then positional.all? { |each| kind_of(each) == Integer }
         when :plain_items then plain?(receiver.item)
+        when :same_items then positional.all? { |each| receiver.item.nil? || same?(each, receiver.item) }
         else true
         end
       end
