@@ -263,7 +263,7 @@ module VBlank
           rescue Stopped
             # The side ends at its stop.
           end
-          settle_known_on_side!
+          make_known_on_side_variables!
         ensure
           @played_depth -= 1
           @builder.close_branch
