@@ -389,7 +389,12 @@ class TestSceneParts < Minitest::Test
         TestSceneParts.block_picture(self, :white, :over)
         TestSceneParts.block_picture(self, :green, :own)
         mode = :play
-        in_scene(:play) { sprite(:block, at: [40, 40]); sprite(:block, at: [80, 40]) } if how == :in_scene
+        if how == :in_scene
+          in_scene(:play) do
+            sprite :block, at: [40, 40]
+            sprite :block, at: [80, 40]
+          end
+        end
         sprite :over, at: [40, 40] if how == :in_scene
         sprite :block, at: [40, 40] unless how == :in_scene
         sprite :over, at: [40, 40] unless how == :in_scene
