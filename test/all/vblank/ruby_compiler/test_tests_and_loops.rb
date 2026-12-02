@@ -89,6 +89,97 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
+  # A local a side of a played test first sets to a value written in the code is that value on the side, so a verb that
+  # wants a number written in the program takes it; after the test it is a variable, nil where the side was not taken.
+  def test_a_local_first_set_to_a_known_value_under_a_played_test
+    agrees("a column for draw_number", reads: %i[m n], passes: 4, on: COMPILER) do
+      m = 0
+      n = 0
+      game_loop do
+        m += 1
+        if m.odd?
+          left = 10
+          draw_number m, left + 8, 20, :white
+          left = 30
+          draw_number m, left, 20, :white
+          n += left
+        end
+        n += 100 if left.nil?
+      end
+    end
+    agrees("changed on the side after", reads: %i[m n], passes: 4, on: COMPILER) do
+      m = 0
+      n = 0
+      game_loop do
+        m += 1
+        if m > 1
+          left = 5
+          left += m if m.odd?
+          3.times { left += 1 }
+          n += left
+        else
+          left = 2
+        end
+        n += left
+      end
+    end
+    agrees("a side that leaves", reads: %i[m n], passes: 4, on: COMPILER) do
+      m = 0
+      n = 0
+      func :side do
+        m += 1
+        if m.odd?
+          k = 7
+          n += k
+          return if m > 2
+
+          n += k
+        end
+        n += k.nil? ? 1 : k
+      end
+      game_loop { call :side }
+    end
+    agrees("a loop the game runs", reads: %i[m n], passes: 6, on: COMPILER) do
+      m = 0
+      n = 0
+      game_loop do
+        m += 1
+        while n < m * 4
+          k = 3
+          n += k
+        end
+        n += k.nil? ? 1 : k
+      end
+    end
+    agrees("a number past 32 bits is a variable at once", reads: %i[m n], passes: 3, on: COMPILER) do
+      m = 0
+      n = 0
+      game_loop do
+        m += 1
+        if m.odd?
+          big = 2**40
+          n += 1 if big > m
+        end
+      end
+    end
+    agrees("a round of a counted walk and a side inside it", reads: %i[m n], passes: 4, on: COMPILER) do
+      m = 0
+      n = 0
+      game_loop do
+        m += 1
+        m.times do |at|
+          k = 3
+          n += k + at
+          if at.odd?
+            left = 4
+            draw_number n, left, 20, :white
+            n += left
+          end
+        end
+      end
+    end
+  end
+
   def test_a_local_written_on_both_sides_of_a_played_test
     agrees("x set under if and else", reads: %i[m], passes: 4, on: COMPILER) do
       n = 0
