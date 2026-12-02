@@ -130,6 +130,12 @@ class SceneClassOwnBlock < VBlank::Scene
   end
 end
 
+# A scene whose Array the game changes.
+class SceneClassChangesAnArray < VBlank::Scene
+  def initialize = @counts = [0, 0]
+  def update = @counts[0] += 1
+end
+
 # Scene classes made as the test runs.
 module SceneClassTestKinds
   # A scene class with no name, made new each time, as a class made with Class.new and kept in no constant is.
@@ -240,6 +246,32 @@ class TestSceneClasses < Minitest::Test
         start_over tally if k == 6
         m = tally.n
         n = other.n
+      end
+    end
+  end
+
+  # Only the scene's own numbers go back. A part it made in its initialize, whose field update changes, is not the
+  # scene's: the game or another scene may hold it too.
+  def test_start_over_a_scene_whose_part_changes_is_refused
+    refused("start_over one", /`start_over` or `keep part:` in a game where setup makes a field the game changes \(`@n`\)/, on: :compiled) do
+      k = 0
+      one = scene SceneClassOne, SceneClassTotal.new
+      game_loop do
+        k += 1
+        one.update
+        start_over one if k == 3
+      end
+    end
+  end
+
+  def test_start_over_a_scene_whose_array_the_game_changes_is_refused
+    refused("start_over counting", /`start_over` or `keep part:` in a game where an Array the game changes is not held by one local/, on: :compiled) do
+      k = 0
+      counting = scene SceneClassChangesAnArray
+      game_loop do
+        k += 1
+        counting.update
+        start_over counting if k == 3
       end
     end
   end
