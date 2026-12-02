@@ -311,7 +311,14 @@ module CompilerFaults
     fault("a proc called inside a walk reads the walk's own scopes as its own", "own_blocks", "walk.enter_own_block(@scopes.first(made_in),", "walk.enter_own_block(@scopes,", "procs"),
     fault("a lambda made on the pass is walked as a proc", "own_blocks", "lambda = @running.kind == :lambda", "lambda = false", "procs"),
     # A local first set to a known value under a played test.
-    fault("a local known on a side is never made the variable code after reads", "branches", "          settle_known_on_side!\n", "", "tests_and_loops")
+    fault("a local known on a side is never made the variable code after reads", "branches", "          make_known_on_side_variables!\n", "", "tests_and_loops"),
+    # VBlank's verbs and their blocks in per-frame code.
+    fault("a handle method that changes its receiver changes a copy an argument made", "loops",
+          "unless settled.equal?(receiver.value)", "if false", "verbs_in_game_code"),
+    fault("an Array the game changes is handed to a verb with a block", "loops", "any? { |given| given.is_a?(ArrayRoom) }", "any? { |given| false }", "frame_arrays"),
+    fault("a written-out Array is handed to a verb with a block as the walk's own", "loops",
+          "        arguments = arguments.map { |given| verb_argument(node, node.name, given) }\n", "", "verbs_in_game_code"),
+    fault("a VBlank value's readers are walked as the game's own methods", "core_effects", "PURE[receiver.class] || LIBRARY_READERS[receiver.class]", "PURE[receiver.class]", "verbs_in_game_code")
   ].freeze
 
   module_function

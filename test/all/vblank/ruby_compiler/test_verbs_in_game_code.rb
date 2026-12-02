@@ -41,6 +41,16 @@ class TestVerbsInGameCode < Minitest::Test
 
   # --- a block run as the game plays, under the verb's own tests ---
 
+  def test_a_verb_with_a_block_given_an_array_of_tests_is_refused
+    refused("every", /An Array of other than numbers, worked out by the game and handed to `every`/, on: :compiled) do
+      a = 0
+      game_loop do
+        a += 1
+        every([a > 2]) { a += 1 }
+      end
+    end
+  end
+
   # A written-out Array is handed on as its numbers, as to a verb that takes no block, and the verb says what is wrong.
   def test_a_verb_with_a_block_given_an_array_says_what_it_takes
     refused("every", /every needs a positive number of frames/, on: :compiled) do
