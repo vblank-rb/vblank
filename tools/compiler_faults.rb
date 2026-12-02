@@ -170,7 +170,7 @@ module CompilerFaults
     fault("a local of a method setup calls is taken as a constant", "reading_verbs", "!ReadingVerbs.locals_read(node).empty? || ", "", "reading_verbs"),
     # What a once may do while building, read from its code.
     fault("a once runs while building whatever its code does", "once", "        reason ||= allow_list_reason(node, binding)\n", "", "once_allow_list"),
-    fault("a once changes a part it did not make while building", "once_allow_list", "owner&.held == :made or disallow!", "true or disallow!", "once_allow_list"),
+    fault("a once changes a part it did not make while building", "once_allow_list", "owner.held == :made or disallow!", "true or disallow!", "once_allow_list"),
     fault("a local set to two kinds is read as the first", "once_allow_list", "check_assumed!(@top.assumed)", "check_assumed!([])", "once_allow_list"),
     fault("a field set to two kinds is read as the first", "once_allow_list", "check_assumed!(@field_reads)", "check_assumed!([])", "once_allow_list"),
     fault("a once changes a local around it while building", "once_allow_list",
@@ -185,7 +185,11 @@ module CompilerFaults
     fault("a game class's own each is taken as Ruby's", "once_allow_list", "[Enumerable, Comparable].include?(found.owner) &&", "false &&", "once_allow_list"),
     fault("rescue in a once is read as its body", "once_allow_list", 'disallow!("uses `rescue` or `ensure`")', "nil", "once_allow_list"),
     fault("a part put in a String is taken as Ruby's own words", "once_allow_list", "plain?(value(part.statements, frame)) or", "value(part.statements, frame) or", "once_allow_list"),
-    fault("a part keying a Hash is taken as Ruby's own hash", "once_allow_list", "elements.each { |each| plain?(value(each.key, frame)) or", "elements.each { |each| value(each.key, frame) or", "once_allow_list")
+    fault("a part keying a Hash is taken as Ruby's own hash", "once_allow_list", "elements.each { |each| plain?(value(each.key, frame)) or", "elements.each { |each| value(each.key, frame) or", "once_allow_list"),
+    fault("a field set by ||= before any line is read as nil after", "once_allow_list", "entry[1] = given if entry && UNSET.equal?(entry[1])", "", "once_allow_list"),
+    fault("a member a Struct reads is no member", "once_allow_list", "return field if ruby_own?(found) &&", "return nil if ruby_own?(found) &&", "once_allow_list"),
+    fault("an object with no Kernel is reached as any other", "places", "unless Kernel === object", "if false", "once_allow_list"),
+    fault("a constant read off a value is looked up where it is written", "setup_watch", " || SetupWatch.read_off_value?(node)", "", "once_allow_list")
   ].freeze
 
   module_function
