@@ -1,0 +1,287 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # What the game keeps outside its build, as setup first found it: the objects in constants written in the game's
+    # files, the variables of the game's own classes and modules (`@cache`, `@@count`), the globals its files set, and
+    # everything those reach.
+    #
+    # Ruby runs setup once. The compiler runs it again each time a build learns more about the game (GameBlock), and
+    # what setup keeps in a local is made afresh each time. What it keeps outside is not: an Array a module holds would
+    # get what each run adds, and the game would read it added once for each build. So the first build notes what is
+    # outside, and each later build puts it back first, in place, so every run of setup starts where Ruby's one run
+    # did. A module's `@cache ||= ...` fills again on each build, as it did on the first.
+    #
+    # Each build copies what is outside, so big data a game keeps unfrozen costs a copy on each build: data read from a
+    # file of a few megabytes takes most of a second. Deeply frozen data is never copied.
+    #
+    # What cannot be put back exactly is refused, naming it: a constant set to another object, an object frozen since,
+    # a Random's state, and an object whose state no Ruby method shows (an Enumerator part way through).
+    #
+    # The game's files are those in the folder of the file its block is written in, and below. What is defined
+    # elsewhere is not looked at: an object of VBlank's own or of a library's keeps its own state from one build to
+    # the next. Nor is a deeply frozen object, which cannot change, nor a thread, a lock, a stream or a time, whose
+    # state no game reads back as a number. What setup keeps in a thread's or a Ractor's own storage, or a method it
+    # defines, is not seen.
+    class OutsideState
+      # A copy of a value that is compared by what it holds, not which object it is: a String's text, a Random's state.
+      Copy = Data.define(:value)
+
+      # What an object held: +items+, the things in it in order, and +fields+, each variable's name then its value.
+      Shape = Data.define(:items, :fields) do
+        def values = items + fields.each_slice(2).map(&:last)
+      end
+
+      # One object reached, how a person would name it (+words+), and what it held (Shape).
+      Seen = Data.define(:object, :words, :shape)
+
+      # One of the two tables of names the game keeps things under: its constants, and its globals.
+      Table = Data.define(:kind)
+
+      # An object of Ruby's own whose state no Ruby method shows, taken as changed each time it is asked.
+      Unseen = Data.define(:object)
+
+      # The globals Ruby and the libraries have, set before any game.
+      LIBRARY_GLOBALS = Ractor.make_shareable(global_variables.to_set)
+
+      # Kinds of Ruby's own object whose state no game reads back.
+      UNREAD = Ractor.make_shareable([IO, Thread, Thread::Mutex, Thread::Queue, Thread::ConditionVariable, Time, Method,
+                                      UnboundMethod, Regexp, Encoding])
+
+      # Notes what the game whose files are in +folder+ keeps outside it now, as its first build starts.
+      def initialize(folder)
+        @folder = File.join(File.expand_path(folder), "")
+        @seen = seen_now
+        @unseen = {}.compare_by_identity
+        @seen.each { |each| each.shape.items.grep(Unseen).each { |unseen| @unseen[unseen.object] = true } }
+        @touched = {}.compare_by_identity
+      end
+
+      # Runs the block, setup, noting each object whose state no Ruby method shows that a method is asked of while it
+      # runs: only one of those can have changed. One the game keeps but never asks of is left alone.
+      def watching_unseen(&)
+        return yield if @unseen.empty?
+
+        TracePoint.new(:call, :c_call) { |point| @unseen.key?(point.self) && @touched.store(point.self, true) }.enable(&)
+      end
+
+      # Puts back what changed outside the game since its first build started, before a later build runs setup, and
+      # refuses what cannot be put back exactly, at the game's block +setup+.
+      def put_back!(setup)
+        @seen.each { |each| put_back(each) unless same_shape?(each.shape, shape_of(each.object)) }
+        left = @seen.find { |each| !same_shape?(each.shape, shape_of(each.object)) } or return
+
+        file, line = setup.source_location
+        raise Refused.at("#{File.basename(file)}:#{line}", "#{changed_words(left).sub(/\A[a-z]/, &:upcase)}, changed while the game builds,",
+                         why: "The build runs setup again each time it learns more about the game, and it first puts back what " \
+                              "setup changed outside the game. It cannot put this back as it was.",
+                         fix: "To fix this, make the object in setup and keep it in a local.")
+      end
+
+      private
+
+      # How a person would name what changed in +seen+ (Seen): the name in a table, or the variable of a module, that
+      # holds something else now; or the object itself.
+      def changed_words(seen)
+        return seen.words unless Table === seen.object || Module === seen.object # rubocop:disable Style/CaseEquality -- the object's kind, whatever its class says
+
+        now = shape_of(seen.object)
+        before = (seen.shape.items + seen.shape.fields).each_slice(2).to_h
+        after = (now.items + now.fields).each_slice(2).to_h
+        name = (before.keys | after.keys).find { |each| !(before.key?(each) && after.key?(each) && before[each].equal?(after[each])) }
+        within(seen.object, seen.words, Shape.new(items: [name, nil], fields: [name, nil])).first.last
+      end
+
+      # Every object outside the game now (Seen), from the tables of its constants and globals.
+      def seen_now
+        found = []
+        reached = {}.compare_by_identity
+        # A game played in a Ractor of its own cannot change what is outside: it reads no global, no class variable and
+        # no constant that is not deeply frozen, and sets no module's variable. So it has nothing outside.
+        queue = [[Table.new(kind: :constants), "a constant of the game's"], [Table.new(kind: :globals), "a global of the game's"]].select { Ractor.main? }
+        until queue.empty?
+          object, words = queue.shift
+          next if reached.key?(object) || !looked_at?(object)
+
+          reached[object] = true
+          shape = shape_of(object)
+          found << Seen.new(object: object, words: words, shape: shape)
+          queue.concat(within(object, words, shape))
+        end
+        found
+      end
+
+      # The objects +object+ holds, by its +shape+, each with how a person would name it, given +words+ for +object+.
+      def within(object, words, shape)
+        case object
+        when Table then shape.items.each_slice(2).map { |name, value| [value, "`#{name}`"] }
+        when Module then shape.fields.each_slice(2).map { |name, value| [value, "`#{object.name}`'s `#{name}`"] }
+        else shape.values.grep_v(Copy).map { |value| [value, words.start_with?("what ") ? words : "what #{words} holds"] }
+        end
+      end
+
+      # Is +object+ one whose state the game keeps outside its build? Not a deeply frozen object, which cannot change,
+      # nor one of a library's, which keeps its own, nor one of Ruby's whose state no game reads back.
+      def looked_at?(object)
+        return true if Table === object || !(Kernel === object) # rubocop:disable Style/CaseEquality -- a kind's own test, whatever the object's class says
+        # A module is shareable whatever its variables hold, so it is looked at where a file of the game's names it.
+        return games?(file_naming(object)) if Module === object # rubocop:disable Style/CaseEquality -- as above
+        return false if Ractor.shareable?(object) || UNREAD.any? { |kind| kind === object } # rubocop:disable Style/CaseEquality -- as above
+
+        # An object is the game's where its class is, or Ruby's own.
+        file = defined_in(object.class)
+        file.nil? || games?(file)
+      end
+
+      # Is +file+ one of the game's?
+      def games?(file) = !file.nil? && File.expand_path(file).start_with?(@folder)
+
+      # The file that the nearest of +kind+'s superclasses written in Ruby is in, +kind+ itself first, or nil where all
+      # are Ruby's own. What a class mixes in says nothing of whose its objects are.
+      def defined_in(kind) = kind.ancestors.grep(Class).lazy.filter_map { |each| file_naming(each) }.first
+
+      # The file that names +kind+, or nil for one of Ruby's own or with no name.
+      def file_naming(kind)
+        file, = kind.name && Object.const_source_location(kind.name)
+        file if file && File.file?(file)
+      end
+
+      # What +object+ holds now (Shape).
+      def shape_of(object)
+        case object
+        when Table then Shape.new(items: object.kind == :constants ? constants_now : globals_now, fields: [])
+        when Module then Shape.new(items: [], fields: fields_of(object) + object.class_variables(false).flat_map { |name| [name, object.class_variable_get(name)] })
+        when Array then Shape.new(items: Array.instance_method(:[]).bind_call(object, 0..), fields: fields_of(object)) # rubocop:disable VBlank/ReachAround -- Ruby's own items, whatever the game's class says
+        when Hash then Shape.new(items: [*object.to_a.flatten(1), object.default, object.default_proc, object.compare_by_identity?], fields: fields_of(object))
+        when String then Shape.new(items: [Copy.new(value: String.new(object)), object.encoding], fields: fields_of(object))
+        when Struct then Shape.new(items: Struct.instance_method(:to_a).bind_call(object), fields: fields_of(object)) # rubocop:disable VBlank/ReachAround -- Ruby's own members, whatever the game's class says
+        when Data then Shape.new(items: object.to_h.values, fields: [])
+        when Set then Shape.new(items: object.to_a, fields: [])
+        when Random then Shape.new(items: [Copy.new(value: object.dup)], fields: [])
+        when Proc then Shape.new(items: [], fields: locals_of(object))
+        else Shape.new(items: Kernel === object && defined_in(object.class) ? [] : [Unseen.new(object: object)], fields: fields_of(object)) # rubocop:disable Style/CaseEquality -- an object with no Kernel has no class to ask
+        end
+      end
+
+      # Each instance variable of +object+, its name then its value: everything it keeps. None for an object with no
+      # Kernel to ask.
+      def fields_of(object)
+        return [] unless Kernel === object # rubocop:disable Style/CaseEquality -- as above
+
+        object.instance_variables.flat_map { |name| [name, object.instance_variable_get(name)] } # rubocop:disable VBlank/ReachAround -- everything an object keeps
+      end
+
+      # The locals a block can reach where it was made, with their values.
+      def locals_of(block)
+        held = block.binding
+        held.local_variables.flat_map { |name| [name, held.local_variable_get(name)] }
+      rescue ArgumentError
+        # A Proc made from a Symbol, which has no locals.
+        []
+      end
+
+      # Each constant written in one of the game's files, its full name then its value, the game's classes and modules
+      # gone into.
+      def constants_now
+        found = []
+        modules = [Object]
+        until modules.empty?
+          held = modules.shift
+          held.constants(false).each do |name|
+            file, = !held.autoload?(name) && held.const_source_location(name)
+            next unless games?(file || nil) && File.file?(file)
+
+            value = held.const_get(name, false)
+            modules << value if Module === value && !value.equal?(held) # rubocop:disable Style/CaseEquality -- a constant may hold an object with no Kernel
+            found.push(held.equal?(Object) ? name : :"#{held.name}::#{name}", value)
+          end
+        end
+        found
+      end
+
+      # Each global the game set, its name then its value. One that holds nil is as one never set, since a global
+      # cannot be taken away.
+      def globals_now
+        # A global Ruby has only met in a file it read is no global set: `defined?` asks without reading it.
+        (global_variables - LIBRARY_GLOBALS.to_a).sort.flat_map { |name| [name, TOPLEVEL_BINDING.eval("defined?(#{name}) ? #{name} : nil")] }
+                                                 .each_slice(2).reject { |_, value| value.nil? }.flatten(1)
+      end
+
+      # Do +shape+ and +other+ (Shape) hold the same things: each the same object, or a Copy equal to its own, or an
+      # object whose state no method shows that setup asked nothing of?
+      def same_shape?(shape, other)
+        [[shape.items, other.items], [shape.fields, other.fields]].all? do |was, now|
+          was.size == now.size && was.each_with_index.all? { |value, at| value.equal?(now[at]) || same_value?(value, now[at]) }
+        end
+      end
+
+      def same_value?(value, other)
+        case value
+        when Copy then value == other
+        when Unseen then value.object.equal?(other.object) && !@touched.key?(value.object)
+        else false
+        end
+      end
+
+      # Puts back what +seen+ (Seen) held, in place. What cannot be put back is left, and found changed after.
+      def put_back(seen)
+        object = seen.object
+        items = seen.shape.items
+        case object
+        when Table then object.kind == :constants ? put_back_constants(items) : put_back_globals(items)
+        when Array then Array.instance_method(:replace).bind_call(object, items) # rubocop:disable VBlank/ReachAround -- Ruby's own items, whatever the game's class says
+        when Hash then put_back_hash(object, items)
+        when String then object.replace(items.first.value).force_encoding(items.last)
+        when Struct then items.each_with_index { |value, at| Struct.instance_method(:[]=).bind_call(object, at, value) } # rubocop:disable VBlank/ReachAround -- Ruby's own members
+        when Set then object.replace(items)
+        end
+        put_back_fields(object, seen.shape.fields)
+      rescue FrozenError
+        # An object frozen since: it is found changed, and refused.
+        nil
+      end
+
+      # Takes away the constants set since the first build. One set to another object is left, and found changed.
+      def put_back_constants(items)
+        was = items.each_slice(2).to_h
+        constants_now.each_slice(2) do |name, _value|
+          next if was.key?(name)
+
+          holder, _, short = name.to_s.rpartition("::")
+          (holder.empty? ? Object : Object.const_get(holder)).module_exec { remove_const(short.to_sym) }
+        end
+      end
+
+      # Sets each global back, and to nil each one set since.
+      def put_back_globals(items)
+        was = items.each_slice(2).to_h
+        (globals_now.each_slice(2).map(&:first) | was.keys).each do |name|
+          TOPLEVEL_BINDING.local_variable_set(:vblank_global_value, was[name])
+          TOPLEVEL_BINDING.eval("#{name} = vblank_global_value")
+        end
+      end
+
+      def put_back_hash(hash, items)
+        default, default_proc, by_identity = items.last(3)
+        made = by_identity ? {}.compare_by_identity : {}
+        items[0...-3].each_slice(2) { |key, value| made[key] = value }
+        made.default = default
+        made.default_proc = default_proc if default_proc
+        hash.replace(made)
+      end
+
+      # Sets each variable of +object+ in +fields+ back, and takes away each one set since: a module's class variables
+      # too, and for a block, its locals.
+      def put_back_fields(object, fields)
+        was = fields.each_slice(2).to_h
+        return was.each { |name, value| object.binding.local_variable_set(name, value) } if Proc === object # rubocop:disable Style/CaseEquality -- as above
+
+        fields_of(object).each_slice(2) { |name, _| object.remove_instance_variable(name) unless was.key?(name) } # rubocop:disable VBlank/ReachAround -- everything an object keeps
+        (Module === object ? object.class_variables(false) : []).each { |name| object.remove_class_variable(name) unless was.key?(name) } # rubocop:disable Style/CaseEquality -- as above
+        was.each do |name, value|
+          name.start_with?("@@") ? object.class_variable_set(name, value) : object.instance_variable_set(name, value) # rubocop:disable VBlank/ReachAround -- everything an object keeps
+        end
+      end
+    end
+  end
+end

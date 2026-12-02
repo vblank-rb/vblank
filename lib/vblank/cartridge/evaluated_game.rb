@@ -42,9 +42,11 @@ module VBlank
         # place its per-frame code writes that the build did not know of (RubyCompiler.next_build),
         # or a once the game makes as it plays (RubyCompiler.build_onces_known). A game on today's
         # front end is built once.
-        loop do
-          again = RubyCompiler.build_onces_known(block) { run_block(block, make) }
-          block = again || RubyCompiler.next_build(block, @builder) or break
+        RubyCompiler.serializing_build(block) do
+          loop do
+            again = RubyCompiler.build_onces_known(block) { run_block(block, make) }
+            block = again || RubyCompiler.next_build(block, @builder) or break
+          end
         end
         # Nothing changes the tree after this, so every pass that reads it can read an index
         # rather than walking it again (see IR::Node#mark_written!).

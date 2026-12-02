@@ -186,9 +186,12 @@ module RubyAnswers
     # `capacity:` and other settings of `Array.new` are taken off as a build takes them off: plain Ruby grows
     # an Array, and the setting only says how much room the console sets aside.
     VBlank::RubyCompiler::ArraySettings.keeping({}) do
-      VBlank::Builder::Session.running_as_plain_ruby do
-        stage.instance_eval(&game)
-        stage.play
+      # Alone, as a build on the compiler is: setup may change what a game keeps outside it, which a build puts back.
+      VBlank::RubyCompiler.building_alone do
+        VBlank::Builder::Session.running_as_plain_ruby do
+          stage.instance_eval(&game)
+          stage.play
+        end
       end
     end
     stage

@@ -212,7 +212,26 @@ module CompilerFaults
           "true if frame.path == setup.file && scope.location.start_offset == setup.node.location.start_offset", "nil", "below_loop"),
     fault("a part's initialize is looked for as a call of that name", "below_loop", "CALLED_AS.fetch(name, name)", "name", "below_loop", "block_selves"),
     fault("an Array of worked-out values is taken as a plain setting", "below_loop",
-          "when Prism::ArrayNode then node.elements.all? { |each| literal?(each) }", "when Prism::ArrayNode then true", "below_loop")
+          "when Prism::ArrayNode then node.elements.all? { |each| literal?(each) }", "when Prism::ArrayNode then true", "below_loop"),
+    # What setup changes outside the game, put back before each build after the first.
+    fault("nothing outside is put back", "../ruby_compiler", "return @outside.put_back!(@setup) if @outside", "return if @outside", "outside_state"),
+    fault("an Array is not put back", "outside_state", "when Array then Array.instance_method(:replace)", "when Array then nil && Array.instance_method(:replace)", "outside_state"),
+    fault("a Hash is not put back", "outside_state", "when Hash then put_back_hash(object, items)", "when Hash then nil", "outside_state"),
+    fault("a Hash's default block is lost", "outside_state", "made.default_proc = default_proc if default_proc", "nil", "outside_state"),
+    fault("a String is not put back", "outside_state", "when String then object.replace", "when String then nil && object.replace", "outside_state"),
+    fault("a Struct is not put back", "outside_state", "when Struct then items.each_with_index", "when Struct then nil && items.each_with_index", "outside_state"),
+    fault("a Set is not put back", "outside_state", "when Set then object.replace(items)", "when Set then nil", "outside_state"),
+    fault("a variable set since is kept", "outside_state", "object.remove_instance_variable(name) unless was.key?(name)", "nil", "outside_state"),
+    fault("a class variable set since is kept", "outside_state", "object.remove_class_variable(name) unless was.key?(name)", "nil", "outside_state"),
+    fault("a block's locals are not put back", "outside_state", "return was.each { |name, value| object.binding.local_variable_set(name, value) } if Proc === object",
+          "return if Proc === object", "outside_state"),
+    fault("a constant set since is kept", "outside_state", "module_exec { remove_const(short.to_sym) }", "itself", "outside_state"),
+    fault("a global is not put back", "outside_state", 'TOPLEVEL_BINDING.eval("#{name} = vblank_global_value")', "nil", "outside_state"),
+    fault("an object whose state Ruby does not show is not noted when asked of", "outside_state", "@unseen.key?(point.self) && @touched.store(point.self, true)", "nil",
+          "outside_state"),
+    fault("a String is compared by which object it is", "outside_state", "Copy.new(value: String.new(object))", "object", "outside_state"),
+    fault("a module is taken as deeply frozen", "outside_state", "return games?(file_naming(object)) if Module === object", "nil", "outside_state"),
+    fault("an object whose state Ruby does not show is taken as unchanged", "outside_state", "[Unseen.new(object: object)]", "[]", "outside_state")
   ].freeze
 
   module_function
