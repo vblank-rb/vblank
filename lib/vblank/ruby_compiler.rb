@@ -6,7 +6,6 @@ require_relative "ruby_compiler/refused"          # The one compiler error
 require_relative "ruby_compiler/node_table"       # What each kind of Prism node is in per-frame code and in setup
 require_relative "ruby_compiler/source"           # A block's tree, found from where Ruby says it was written
 require_relative "ruby_compiler/below_loop"       # The lines of setup below `game_loop`, which Ruby never runs
-require_relative "ruby_compiler/outside_state"    # What the game keeps outside its build, put back before each rebuild
 require_relative "ruby_compiler/constants"        # The rule for a constant named in per-frame code
 require_relative "ruby_compiler/core_effects"     # Which core methods are pure
 require_relative "ruby_compiler/kinds"            # The kinds of value a played place holds
@@ -38,6 +37,8 @@ require_relative "ruby_compiler/fractions"        # A whole number and a fractio
 require_relative "ruby_compiler/procs"            # A Proc setup made, called by per-frame code
 require_relative "ruby_compiler/own_blocks"       # A block given to a method of the game's own
 require_relative "ruby_compiler/setup_watch"      # What a once run while building is watched for
+require_relative "ruby_compiler/outside_reach"    # What a game's setup can reach outside its build, read from its code
+require_relative "ruby_compiler/outside_state"    # What the game keeps outside its build, put back before each rebuild
 require_relative "ruby_compiler/once_allow_list"  # Whether a once may run while the game builds
 require_relative "ruby_compiler/once"             # Parts made once in per-frame code
 require_relative "ruby_compiler/order"            # Ruby's order of evaluation, kept for values read later
@@ -164,8 +165,26 @@ module VBlank
     end
 
     # Runs the block while no other thread of this Ractor builds a game on the compiler: a test that plays a game as
-    # Ruby, or sets what a game keeps outside it, asks for this too.
-    def building_alone(&) = (Ractor.current[:vblank_compiled_builds] ||= Monitor.new).synchronize(&)
+    # Ruby, or sets what a game keeps outside it, asks for this too. A thread started while a build ran (it inherits the
+    # mark the build sets in Fiber storage) that would wait for that build is refused: the build may be waiting for it.
+    def building_alone
+      lock = Ractor.store_if_absent(:vblank_compiled_builds) { Monitor.new }
+      refuse_build_inside_build! if Fiber[:vblank_building] && lock.mon_locked? && !lock.mon_owned?
+      lock.synchronize do
+        outer = Fiber[:vblank_building]
+        Fiber[:vblank_building] = true
+        yield
+      ensure
+        Fiber[:vblank_building] = outer
+      end
+    end
+
+    # Refuses a build started on a thread that a build in this process started, while that build runs.
+    def refuse_build_inside_build!
+      raise BuildError, "A game was built on a thread that the build of another game started. A build waits for any other " \
+                        "build to end, and the first build may be waiting for this thread. To fix this, build the game " \
+                        "after setup ends, or on the same thread."
+    end
 
     # What a game runs for +block+, its `VBlank.game` block, given its +settings+ (Settings): a block
     # that runs +block+'s setup as Ruby on the builder it is run on, compiling its per-frame code.

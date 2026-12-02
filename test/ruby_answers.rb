@@ -26,6 +26,7 @@ module RubyAnswers
     attr_reader :count
 
     def initialize = @count = 0
+    def clear = @count = 0
 
     def <<(_built)
       @count += 1
