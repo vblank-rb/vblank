@@ -98,11 +98,10 @@ module VBlank
       #
       # ### Which scene's parts show
       #
-      # As a pass starts, `up` takes what `ran` held for the pass before, and `ran` goes back to 0
-      # (#emit_scene_pass_start). So the scene that ran is up from its `update` until the next pass starts, and then
-      # stays up only if that pass ran it. A wait the game writes before `update` in a pass shows the scene of the pass
-      # before, as a `case` that picks scenes shows its scene. A pass that runs no scene's `update` shows the scene of
-      # the pass before on its own frame, and none after it.
+      # `up` changes only where a scene's `update` runs. So the scene whose `update` ran last is the one up, until
+      # another scene's `update` runs: a pass, or many, that run none change nothing, as a `case` that picks scenes
+      # left unrun leaves its scene up, and a wait the game writes before `update` shows the scene that ran before.
+      # Only `ran` goes back to 0 as a pass starts (#emit_scene_pass_start).
       #
       # A second scene run in one pass stops the game, naming the line: the parts on screen are one scene's, and
       # the build cannot choose which scene's the player was meant to see. A run inside a scene or a `func` is
@@ -120,13 +119,9 @@ module VBlank
         emit_scene_case(up, [[[number], scene_objects.fetch(scene)]])
       end
 
-      # As a pass starts, the scene that ran in the pass before is the one up, and none has run in this one
-      # (#emit_scene_object_run).
+      # As a pass starts, no scene has run in it (#emit_scene_object_run).
       def emit_scene_pass_start
-        return unless @ruby_compiler_scene_up
-
-        record(IR::Build.set(@ruby_compiler_scene_up.node.name, IR::Build.var_ref(@ruby_compiler_scene_ran.node.name)))
-        record(IR::Build.set(@ruby_compiler_scene_ran.node.name, IR::Build.int(0)))
+        record(IR::Build.set(@ruby_compiler_scene_ran.node.name, IR::Build.int(0))) if @ruby_compiler_scene_ran
       end
 
       # The `update` +scene_class+ defines: the scene's body.

@@ -326,9 +326,10 @@ module CompilerFaults
           "        return name_error_stop(node) if node.variable_call? && @self.equal?(@builder) && !@builder.respond_to?(node.name, true)\n", "", "errors"),
     # A scene written as a class.
     fault("the scene that ran is still up on the next pass", "per_frame_verbs", "          emit_scene_pass_start\n", "", "scene_classes"),
-    fault("a wait before update shows no scene", "per_frame_verbs",
-          "IR::Build.set(@ruby_compiler_scene_up.node.name, IR::Build.var_ref(@ruby_compiler_scene_ran.node.name))",
-          "IR::Build.set(@ruby_compiler_scene_up.node.name, IR::Build.int(0))", "scene_classes"),
+    fault("a pass with no update shows no scene", "per_frame_verbs",
+          "        record(IR::Build.set(@ruby_compiler_scene_ran.node.name, IR::Build.int(0))) if @ruby_compiler_scene_ran\n",
+          "        record(IR::Build.set(@ruby_compiler_scene_ran.node.name, IR::Build.int(0))) if @ruby_compiler_scene_ran\n" \
+          "        record(IR::Build.set(@ruby_compiler_scene_up.node.name, IR::Build.int(0))) if @ruby_compiler_scene_up\n", "scene_classes"),
     fault("a scene's numbers are in no part open at its scene line", "per_frame_verbs", "owners = [name, *part_owners_here].uniq", "owners = [name]", "scene_classes"),
     fault("a second scene run in a pass goes on", "per_frame_verbs",
           "IR::Build.binop(:!=, IR::Build.var_ref(ran.node.name), IR::Build.int(0))", "IR::Build.int(0)", "scene_classes"),

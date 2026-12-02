@@ -35,8 +35,9 @@ module VBlank
     #
     # `scene Sea, ...` in the game's block declares the scene and gives the scene back. The game holds
     # the scene and uses it as an object; it never names it. `sea.update` in the game loop runs the
-    # scene for that pass: it is the one on screen, and what it declared shows, until a pass runs
-    # another scene or runs none. A local or an instance variable that holds one of
+    # scene for that pass: it is the one on screen, and what it declared shows, until another
+    # scene's `update` runs. A pass that runs no `update` changes nothing, so a pause that skips
+    # `update` leaves the scene on screen. A local or an instance variable that holds one of
     # several scenes (`current` above) runs the one it holds. The scene's other public methods
     # (`sea.landed?`) are a part's methods, as any object's are.
     #
