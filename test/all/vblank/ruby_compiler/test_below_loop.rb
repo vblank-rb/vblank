@@ -160,6 +160,18 @@ class TestBelowLoop < Minitest::Test
     end
   end
 
+  # A part's `initialize` that runs the loop goes back to the line that made the part.
+  def test_code_after_making_a_part_that_runs_the_loop_is_refused
+    refused("BelowLooper.new(self) { }; box.v = 5", /test_below_loop\.rb:#{__LINE__ + 5}: `game_loop` with more code on its line/, on: :compiled) do
+      box = BelowBox.new(3)
+      n = 0
+      func(:first) { n = box.v }
+      # rubocop:disable Style/Semicolon -- the line refused
+      BelowLooper.new(self) { call :first }; box.v = 5
+      # rubocop:enable Style/Semicolon
+    end
+  end
+
   def test_the_answer_of_a_method_that_runs_the_loop_kept_is_refused
     refused("kept = BelowHelper.loop_multi(self) { }", /`game_loop` with more code on its line/, on: :compiled) do
       n = 0
@@ -257,5 +269,12 @@ class TestBelowLoop < Minitest::Test
         game_loop { n += 2 }
       end
     end
+  end
+end
+
+# A part whose `initialize` runs the game loop with the block given.
+class BelowLooper
+  def initialize(game, &body)
+    game.game_loop(&body)
   end
 end
