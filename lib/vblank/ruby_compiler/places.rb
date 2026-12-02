@@ -838,6 +838,8 @@ module VBlank
           # The builder holds every field of the game block, and only code whose `self` it is names
           # them; those fields are roots of their own where a tree names them (Once#played_reach).
           next if objects.key?(object) || unchanging?(object) || object.equal?(@builder)
+          # The compiler asks every object it reaches what it is and holds, by Kernel's methods.
+          raise Refused.not_built_yet("setup", "An object of a class with no Kernel (a BasicObject)") unless Kernel === object # rubocop:disable Style/CaseEquality -- any object, a BasicObject too
 
           held = held_copy(object)
           objects[object] = Reached.new(parent, step, held)

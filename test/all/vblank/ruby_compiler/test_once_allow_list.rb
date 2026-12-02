@@ -147,6 +147,11 @@ class AllowCovered
   end
 end
 
+# A part with no Kernel at all.
+class AllowBare < BasicObject
+  def initialize = @n = 1
+end
+
 # Parts whose methods the reading cannot follow: one made by `define_method`, one whose `super` is Ruby's
 # own Array, one that hands `super` a block.
 class AllowMadeByBlock
@@ -560,5 +565,13 @@ class TestOnceAllowList < Minitest::Test
   def test_a_once_whose_super_reaches_ruby_or_takes_a_block_is_played
     assert_played(/calls `super`, which reaches a method this reading cannot follow/) { game_loop { once { AllowRow.new } } }
     assert_played(/hands `super` a block/) { game_loop { once { AllowBlockAbove.new.hand } } }
+  end
+
+  def test_a_once_that_holds_an_object_with_no_kernel_is_refused
+    refused("once { Box.new(bare) }.marked", /An object of a class with no Kernel/, on: :compiled) do
+      bare = AllowBare.new
+      m = 0
+      game_loop { m = once { AllowBox.new(bare) }.marked }
+    end
   end
 end
