@@ -40,6 +40,16 @@ class TestSpritePlaces < Minitest::Test
     assert_equal([50, 8], places_after(1) { |dot| game_loop { was = dot.x; dot.x = 50; dot.y = was } })
   end
 
+  # The assignment gives the number stored, as it was then: a later change to the sprite's own number is not in it.
+  def test_the_answer_is_the_number_stored_then
+    assert_equal([14, 14], places_after(3) { |dot| t = 0; game_loop { t += 1; dot.y = (dot.x = dot.x + 2) + (t % 3) } })
+  end
+
+  # Ruby reads `dot.x += 1` as it is set, then reads `dot.x` again, before the outer assignment stores.
+  def test_an_assignment_inside_an_assignment_to_the_same_number
+    assert_equal(78, places_after(3) { |dot| game_loop { dot.x = (dot.x += 1) + dot.x } }.first)
+  end
+
   # Setup is plain Ruby: the writer places the sprite where the game starts, as `move_to` does.
   def test_a_sprite_is_placed_in_setup
     assert_equal([40, 12], places_after(2) { |dot| dot.x = 40; dot.y = 12; game_loop { wait_vblank } })

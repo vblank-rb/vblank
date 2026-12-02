@@ -754,6 +754,8 @@ module VBlank
       def call(node)
         refuse_reflection!(node)
         return raise_as_stop(node) if node.name == :raise && node.receiver.nil? && !node.block && core_method?(@self, :raise, Kernel)
+        return name_error_stop(node) if node.variable_call? && @self.equal?(@builder) && !@builder.respond_to?(node.name, true)
+
         refuse_call!(node) if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
         return safe_call(node) if node.safe_navigation?
         return call_with_block(node) if node.block.is_a?(Prism::BlockNode)
@@ -901,11 +903,14 @@ module VBlank
           PLACED_SPRITES.any? { |kind| receiver.instance_of?(kind) }
       end
 
-      # The sprite's number changed at +node+, and what the assignment gives.
+      # The sprite's number changed at +node+, and what the assignment gives: the number stored, as it was then. A
+      # number the game works out is read where it is used, so where the answer is used it is kept first, or a
+      # working-out that reads the sprite's own number (`d.y = (d.x = d.x + 2)`) would read it after the store.
       def place_sprite(node, sprite, name, given)
         Fractions.refuse_unkept_place!(given, place(node))
-        (name == :x= ? sprite.x : sprite.y).store!(given)
-        given
+        kept = played?(given) && !unused?(node) ? @builder.hidden_variable(:copy, like: given).tap { |copy| copy.store!(given) } : given
+        (name == :x= ? sprite.x : sprite.y).store!(kept)
+        kept
       end
 
       def known_answer?(answer) = [true, false].include?(answer) || answer.is_a?(Integer)
@@ -1176,6 +1181,13 @@ module VBlank
 
       # A method the receiver has not, called on it: Ruby's NoMethodError, a stop where the line
       # runs. +receiver_words+ is how Ruby names the receiver: "nil", "an instance of Symbol".
+      # A bare name in the game's block that is no local and no method of the game's (`q` read after the block that set
+      # its own `q`): Ruby's NameError, where the line runs. Only there: inside a method of the game's own objects,
+      # `self` may be the walk's stand-in for the object, which answers none of its methods.
+      def name_error_stop(node)
+        @builder.stop_here!("#{place(node)}: undefined local variable or method '#{node.name}' for an instance of #{@builder.class} (NameError)")
+      end
+
       def no_method_stop(node, name, receiver_words = "nil")
         @builder.stop_here!("#{place(node)}: undefined method '#{name}' for #{receiver_words} (NoMethodError)")
       end
