@@ -1,0 +1,345 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "ruby_answers"
+require "stringio"
+
+# A part made only of what it is handed and literals: what a once may make while the game builds.
+class AllowShip
+  attr_reader :speed, :name, :marks
+
+  def initialize(game, speed = 2, name: :ship)
+    @game = game
+    @speed = speed * 3
+    @name = name
+    @marks = [1, 2, 3].map { |each| each * speed }
+    @game.colors(name, %i[transparent white])
+  end
+
+  def fast? = @speed > 5
+end
+
+# A ship that adds a field to what its superclass sets, by `super` and by `super(...)`.
+class AllowBigShip < AllowShip
+  def initialize(game, speed = 2, name: :bigger)
+    super
+    @size = speed + 1
+  end
+end
+
+AllowPoint = Struct.new(:x, :y)
+
+# A point that sets a field of its own beside the Struct's.
+class AllowNamedPoint < AllowPoint
+  def initialize(x, y)
+    super(x, y)
+    @label = :named
+  end
+end
+
+# A part setup makes and the game changes; its methods mark it, read it, and hand values on.
+class AllowBox
+  attr_accessor :v
+
+  def initialize(v = 1) = @v = v
+  def mark = @marked = true
+  def marked = @marked ? 1 : 2
+  def hand = yield(@v)
+  def keep(*given) = given
+  def take(&given) = given
+
+  private def hidden = 1
+end
+
+# A part whose field is set to two kinds of thing, read between them.
+class AllowTwoKinds
+  def initialize
+    @kind = 1
+    @first = @kind + 1
+    @kind = :one
+  end
+end
+
+# A part that numbers itself from a counter its class keeps.
+class AllowCounted
+  @made = 0
+  class << self
+    attr_accessor :made
+  end
+
+  attr_reader :id
+
+  def initialize
+    AllowCounted.made += 1
+    @id = AllowCounted.made
+  end
+end
+
+# A part whose `initialize` calls a method of its own, which reads a field the once set.
+class AllowGauge
+  attr_reader :top
+
+  def initialize(size)
+    @size = size
+    @top = measure(2)
+  end
+
+  def measure(by) = (@size * by) + 1
+end
+
+# A once runs while the game builds only where its code, read and never run, is on the list
+# (OnceAllowList): anything else runs as the game plays, as Ruby runs it, on the first pass that
+# reaches it. Each case below gave a wrong answer while it ran as the game was built.
+class TestOnceAllowList < Minitest::Test
+  include RubyAnswers
+
+  # Counters a class keeps are the whole process's, which a test in a Ractor cannot change.
+  runs_on_the_main_ractor!
+
+  # Why each once of +game+ runs as the game plays, as the build warns, or as the refusal of one that cannot says.
+  private def played_reasons(&game)
+    err = StringIO.new
+    VBlank.build("ONCES", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err, &game)
+    err.string.scan(/runs while the game plays, on the first pass that gets to it\. It (.*?)\. This costs/m).flatten
+  rescue VBlank::RubyCompiler::Refused => e
+    found = e.message.scan(/because it (.*?)\. To make the part/m).flatten
+    found.empty? ? raise : found
+  end
+
+  private def assert_played(reason, &game) = assert_match(reason, played_reasons(&game).join("\n"))
+  private def assert_built(&game) = assert_empty(played_reasons(&game))
+
+  # --- what Ruby answers ---
+
+  def test_a_once_that_counts_in_its_class_is_refused
+    AllowCounted.made = 0
+    refused("n = once { Counted.new }.id, the onces reached in another order than they are written", /no local of setup holds/, on: :compiled) do
+      m = n = 0
+      game_loop do
+        m += 1
+        n = once { AllowCounted.new }.id if m > 2
+        n = once { AllowCounted.new }.id * 10 if m < 3
+      end
+    end
+  ensure
+    AllowCounted.made = 0
+  end
+
+  def test_a_once_that_marks_a_part_marks_it_on_the_pass_it_runs
+    agrees("m = box.marked; once { box.mark } if k > 1", reads: %i[m], passes: 4, on: COMPILER) do
+      box = AllowBox.new
+      k = m = 0
+      game_loop do
+        k += 1
+        m = box.marked
+        once { box.mark } if k > 1
+      end
+    end
+  end
+
+  def test_a_once_that_freezes_a_list_setup_made_is_refused
+    refused("once { list.freeze } if k > 1", /reads an object it did not make with `freeze`/, on: :compiled) do
+      list = [1, 2]
+      k = m = 0
+      game_loop do
+        k += 1
+        m = list.frozen? ? 1 : 2
+        once { list.freeze } if k > 1
+      end
+    end
+  end
+
+  def test_a_once_that_reads_what_setup_made_is_made_while_building
+    agrees("once { box.v + list.size + @n + point.x + list.first }", reads: %i[n], passes: 2, on: COMPILER) do
+      box = AllowBox.new(3)
+      list = [1, 2]
+      point = AllowPoint.new(4, 5)
+      @n = 7
+      n = 0
+      game_loop { n = once { box.v + list.size + @n + point.x + list.first } }
+    end
+  end
+
+  # A once runs while building where Ruby runs it, so what setup changes on a later line is no part of its answer:
+  # each case below changes, after the once's line and above or below `game_loop`, a field the once reads.
+
+  def test_a_once_in_the_loop_reads_a_field_setup_changes_below_the_loop
+    agrees("game_loop { n = once { box.v } }; box.v = 4", reads: %i[n], passes: 3, on: COMPILER) do
+      box = AllowBox.new(3)
+      n = 0
+      game_loop do
+        n = once { box.v }
+      end
+      box.v = 4
+    end
+  end
+
+  def test_a_once_in_a_scene_reads_a_field_setup_changes_below_it
+    agrees("scene(:s) { n = once { box.v } }; box.v = 4", reads: %i[n], passes: 3, on: COMPILER) do
+      box = AllowBox.new(3)
+      n = m = 0
+      now = 1
+      scene(:s) do
+        n = once { box.v }
+      end
+      box.v = 4
+      game_loop do
+        case now when 1 then call :s end
+        m += 1
+        now = 2 if m > 100
+      end
+    end
+  end
+
+  def test_a_once_in_a_func_reads_a_field_setup_changes_below_it
+    agrees("func(:f) { n = once { box.v } }; box.v = 4", reads: %i[n], passes: 3, on: COMPILER) do
+      box = AllowBox.new(3)
+      n = 0
+      func(:first) do
+        n = once { box.v }
+      end
+      box.v = 4
+      game_loop { call :first }
+    end
+  end
+
+  def test_a_once_in_every_and_after_reads_a_field_setup_changes_below_them
+    agrees("every(1) { n = once { box.v } }; after(1) { m = once { box.v } }; box.v = 4", reads: %i[m n], passes: 3, on: COMPILER) do
+      box = AllowBox.new(3)
+      m = n = 0
+      every(1) do
+        n = once { box.v }
+      end
+      after(1) do
+        m = once { box.v * 10 }
+      end
+      box.v = 4
+      game_loop { n += 0 }
+    end
+  end
+
+  # --- made while building ---
+
+  def test_a_part_made_of_what_it_is_handed_is_made_while_building
+    assert_built do
+      screen :bitmap
+      game_loop do
+        ship = once { AllowShip.new(self, 3, name: :big) }
+        big = (@big ||= AllowBigShip.new(self))
+        point = once { AllowNamedPoint.new(1, 2) }
+        gauge = once { AllowGauge.new(4) }
+        fill_rect 0, 0, ship.fast? ? 4 : 2, big.speed + point.x + gauge.top, :white
+      end
+    end
+  end
+
+  def test_core_methods_on_values_the_once_made_are_made_while_building
+    assert_built do
+      screen :bitmap
+      game_loop do
+        rows = once do
+          list = Array.new(3) { |at| at * 2 }
+          list << 7
+          table = { a: list.size, b: "#{list.first}x".size }
+          total = 0
+          pairs = [1, 2]
+          (1..3).each { |at| total += at }
+          pairs.each_with_index { |item, at| total += item * at } while total > 100
+          kind = case total when 1..3 then :low else :high end
+          total.clamp(0, 9) + table[:a] + (kind == :low ? 1 : 2) + list.sum + (total.even? ? 1 : 0)
+        end
+        fill_rect 0, 0, rows, 2, :white
+      end
+    end
+  end
+
+  # --- played, and why ---
+
+  def test_a_once_that_changes_a_part_it_did_not_make_is_played
+    assert_played(/changes `@marked` of an object it did not make/) do
+      box = AllowBox.new
+      game_loop { once { box.mark } }
+    end
+  end
+
+  def test_a_once_that_changes_a_local_around_it_is_played
+    assert_played(/changes `x`, a local of the code around it/) do
+      x = 0
+      game_loop { once { x = 3 } }
+    end
+  end
+
+  def test_a_once_that_asks_a_verb_that_does_not_declare_is_played
+    assert_played(/asks the game's `rand`/) { game_loop { once { rand(0..3) } } }
+  end
+
+  def test_a_once_that_calls_a_core_method_not_on_the_list_is_played
+    assert_played(/calls `rotate`, which a once that runs while the game builds cannot call/) { game_loop { once { [1, 2].rotate.size } } }
+  end
+
+  def test_a_once_that_names_a_global_is_played
+    assert_played(/uses `\$allow_unset`/) { game_loop { once { $allow_unset } } } # rubocop:disable Style/GlobalVars -- a global a once names
+  end
+
+  def test_a_once_with_rescue_is_played
+    assert_played(/uses `rescue` or `ensure`/) do
+      game_loop do
+        once do
+          1
+        rescue StandardError
+          2
+        end
+      end
+    end
+  end
+
+  def test_a_once_that_hands_a_block_is_played
+    assert_played(/hands `hand` a block/) do
+      box = AllowBox.new
+      game_loop { once { box.hand { |v| v } } }
+    end
+  end
+
+  def test_a_once_that_spreads_arguments_is_played
+    assert_played(/spreads its arguments/) do
+      box = AllowBox.new
+      game_loop { once { box.keep(*[1, 2]) } }
+    end
+  end
+
+  def test_a_once_that_calls_a_private_method_is_played
+    assert_played(/calls `hidden`, which is private/) do
+      box = AllowBox.new
+      game_loop { once { box.hidden } }
+    end
+  end
+
+  def test_a_once_that_calls_with_safe_navigation_is_played
+    assert_played(/calls `size` with `&\.`/) { game_loop { once { [1]&.size } } }
+  end
+
+  def test_a_once_that_makes_what_it_cannot_follow_is_played
+    assert_played(/makes Object, which this reading cannot follow/) { game_loop { once { Object.new(1) } } }
+  end
+
+  def test_a_once_whose_local_holds_two_kinds_is_played
+    assert_played(/reads `a`, set to more than one kind of thing/) do
+      game_loop do
+        once do
+          a = AllowBox.new
+          b = a.v
+          a = AllowPoint.new(1, 2)
+          b
+        end
+      end
+    end
+  end
+
+  def test_a_once_whose_part_holds_two_kinds_in_a_field_is_played
+    assert_played(/reads `@kind`, set to more than one kind of thing/) { game_loop { once { AllowTwoKinds.new } } }
+  end
+
+  def test_a_once_that_names_a_constant_not_set_is_played
+    assert_played(/names `AllowNotSet`, which is not set yet/) { game_loop { once { AllowNotSet if false } } }
+  end
+end

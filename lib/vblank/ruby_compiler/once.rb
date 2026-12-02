@@ -273,6 +273,7 @@ module VBlank
         reason = played_reach(node, reads, binding, roots, read)
         reached = @places.reach(roots)
         reason ||= @places.played_in(reached)&.then { |found| "reaches #{found}, which the game changes as it plays" }
+        reason ||= allow_list_reason(node, binding)
         before = @self.equal?(@builder) ? reached : reached.merge(@places.reach([[@self, [:self]]]))
         made_as_played!(node, site, before, reason) if reason
 
@@ -318,6 +319,13 @@ module VBlank
 
       # The code of the once or the make-once at +node+ that runs as setup.
       def once_code(node) = node.is_a?(Prism::CallNode) ? node.block : node.value
+
+      # Why the once at +node+, whose setup code would run in +binding+, does what only the game playing can
+      # do, read from its code (OnceAllowList), or nil where it may run while the game builds.
+      def allow_list_reason(node, binding)
+        OnceAllowList.new(builder: @builder, self_object: @self, nesting: @found.nesting,
+                          outer: ->(name) { local_held(name, binding) }, missing: [PLAYED_LOCAL, NOT_A_LOCAL]).reason(once_code(node))
+      end
 
       # Why the once at +node+ whose tree reads +reads+ (SetupWatch::Reads), to run in +binding+, is made as
       # the game plays before it runs, or nil: a played local or field it names, or a call that
@@ -434,7 +442,7 @@ module VBlank
           given = nil
           in_played_loop_or_branch do
             in_scope(block_locals(block, [])) do
-              given = block.body && value(block.body)
+              given = block.body && with_once_advice(key[1]) { value(block.body) }
               reached = true
             end
           end
@@ -471,7 +479,7 @@ module VBlank
         played_branch(node, !record.ran.read, [node.value], wanted: false) do |first|
           next unless first
 
-          given = value(node.value)
+          given = with_once_advice(Site.new(file: @found.file, offset: node.location.start_offset)) { value(node.value) }
           if falsy_answer?(given) || made_here_array?(given) || given.is_a?(Walk::PlayedArray) ||
              (made_array?(given) && record.answered && !record.known.equal?(given)) || choice_of(given)&.rooms? || (made?(given) && (given.in_room? || !given.fresh?))
             @places.share_make_once(@self, name, place(node))
@@ -538,6 +546,20 @@ module VBlank
       def refuse_leaving_once!(node)
         found = leaving_jump(node) or return
         refuse_not_built!(found, "`#{found.slice.split.first}` out of a `once` made as the game plays")
+      end
+
+      # What a refusal met in a once that runs as the game plays adds: where else the part can be made.
+      PLAYED_ONCE_ADVICE = "To make the part while the game builds, make it with `in_scene` in setup, or above `game_loop`."
+
+      # Runs the walk of the once at +site+, which runs as the game plays, adding why it does and PLAYED_ONCE_ADVICE
+      # to a refusal it meets.
+      def with_once_advice(site)
+        yield
+      rescue Refused => e
+        raise if e.message.include?(PLAYED_ONCE_ADVICE)
+
+        note = @builder.played_once_note(site)
+        raise e.exception("#{e.message}\nThis line is in a `once` that runs while the game plays, because it #{note.reason}. #{PLAYED_ONCE_ADVICE}")
       end
 
       def leaving_jump(node)

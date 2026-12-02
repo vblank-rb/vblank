@@ -543,6 +543,9 @@ module VBlank
       # Is the once at +site+ (Once::Site) made as the game plays in this build?
       def once_played?(site) = @ruby_compiler_played_onces.include?(site)
 
+      # Why the once at +site+ is made as the game plays in this build (a Once::Note), or nil.
+      def played_once_note(site) = @ruby_compiler_played_onces[site]
+
       # Each once made as the game plays in this build, as a Once::Note: what the build warns of
       # (IR::Guardrails::Checks::OnceMadeAsPlayed).
       def played_once_notes = @ruby_compiler_played_onces.values

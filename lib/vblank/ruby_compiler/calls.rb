@@ -23,7 +23,7 @@ module VBlank
       end.freeze
 
       # The compiler's own methods on a builder, which no game calls.
-      COMPILER_METHODS = %i[start_compiling compiled_places state_number made_once once_played? played_once_notes undo_mark undo_to
+      COMPILER_METHODS = %i[start_compiling compiled_places state_number made_once once_played? played_once_note played_once_notes undo_mark undo_to
                             recorded_after record_stop stop_here! compiler_settings changing_site? note_routine_call
                             refuse_recursive_calls! room_class? object_room_for object_room_holding object_rooms
                             room_pass_number record_at_boot guessed_object_rooms
