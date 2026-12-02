@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "ruby_answers"
+require "forwardable"
 
 # Functions of the game's own, each way they are written.
 module FunctionsOfAModule
@@ -45,6 +46,20 @@ class FunctionsOfAClass
 
   def self.hidden = 1
   private_class_method :hidden
+end
+
+# A function that asks VBlank's own for an answer.
+module FunctionsAskingTheLibrary
+  RED_LINE = __LINE__ + 1
+  def self.red = VBlank::Graphics::Color.resolve(:red)
+end
+
+# A class whose `size` is a method Ruby's library writes for it.
+class FunctionsDelegating
+  extend Forwardable
+  def_delegator :@items, :size
+
+  def initialize = @items = [1, 2]
 end
 
 # A module that keeps a number of its own.
@@ -177,6 +192,24 @@ class TestModuleMethods < Minitest::Test
 
   def test_vblank_s_own_are_refused
     refused("VBlank's", /`resolve`, a method of VBlank's own,/, on: :compiled) { m = 0; game_loop { m += VBlank::Graphics::Color.resolve(:red) } }
+  end
+
+  # The refusal names the game's line that called the method, not the library's line that defines it.
+  def test_vblank_s_own_called_by_a_game_method_is_refused_at_the_game_s_line
+    line = FunctionsAskingTheLibrary::RED_LINE
+    refused("VBlank's", /test_module_methods\.rb:#{line}: `resolve`, a method of VBlank's own,/, on: :compiled) do
+      m = 0
+      game_loop { m += FunctionsAskingTheLibrary.red }
+    end
+  end
+
+  def test_a_method_ruby_s_library_made_is_refused_at_the_game_s_line
+    line = __LINE__ + 4
+    refused("Ruby's", /test_module_methods\.rb:#{line}: `size`, a method made by Ruby's `forwardable`,/, on: :compiled) do
+      m = 0
+      kept = FunctionsDelegating.new
+      game_loop { m += kept.size }
+    end
   end
 
   def test_ruby_s_own_are_refused

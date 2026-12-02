@@ -316,7 +316,7 @@ module VBlank
       def walk_method(node, receiver, method, arguments, keywords = {})
         building = receiver.is_a?(Kinds::Made) && receiver.building?
         read_made_fields!(receiver, node) if building
-        answer = in_called_walk(node, Source.method_tree(method), nil, carried(receiver), arguments, keywords) do |walk, given, given_keywords|
+        answer = in_called_walk(node, Source.method_tree(method, called_at: place(node)), nil, carried(receiver), arguments, keywords) do |walk, given, given_keywords|
           walk.call_method(given, node, wanted: answer_wanted?(node, method), keywords: given_keywords)
         end
         made_fields_taken!(receiver) if building
