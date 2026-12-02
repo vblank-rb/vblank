@@ -51,9 +51,9 @@ module VBlank
         class_eval(<<~RUBY, __FILE__, __LINE__ + 1)
           def #{name}(*given, **settings, &block)
             walked = arguments_read_again(:#{name}, given, settings, caller_locations(1, 1).first)
-            return super unless walked
+            return verb_given_game_numbers { super(*walked.first, **walked.last, &block) } if walked
 
-            verb_given_game_numbers { super(*walked.first, **walked.last, &block) }
+            super.tap { check_method_frame }
           end
         RUBY
       end
@@ -172,9 +172,9 @@ module VBlank
       def running_setup(setup)
         @ruby_compiler_in_setup = true
         @ruby_compiler_setup = setup
-        @ruby_compiler_shown_locals = []
+        @ruby_compiler_shown_arguments = []
         TracePoint.new(:b_call) { |point| @ruby_compiler_setup_binding ||= point.binding }.enable(target: setup) { yield }
-        refuse_changed_shown_locals!
+        refuse_changed_shown_arguments!
         refuse_tested_shows!
         @ruby_compiler_in_setup = false
       end
