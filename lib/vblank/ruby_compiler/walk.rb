@@ -539,11 +539,18 @@ module VBlank
         refuse_not_built!(node, "`#{node.slice}`") unless owner.is_a?(Module)
         return constant(node.name, node) if owner.equal?(Object)
 
-        found = owner.const_get(node.name, false)
+        found = owner_constant(owner, node.name)
         Constants.refuse_with_own_words!(found.name.to_sym, place(node)) if found.is_a?(Module) && found.name
         @builder.made_arrays.note_constant(found, node.slice) if found.instance_of?(Array)
         @places.note_constant_part(found, owner, node.name) if Kinds::MadeVariable.keepable?(found) && owner.name
         found
+      end
+
+      # The constant +name+ of +owner+, a module other than Object, as `owner::NAME` finds it: in +owner+ or a
+      # module it inherits or includes, but not in Object or what is above it, so not a constant of the file's top.
+      def owner_constant(owner, name)
+        holder = owner.ancestors.take_while { |each| !each.equal?(Object) }.find { |each| each.const_defined?(name, false) }
+        (holder || owner).const_get(name, false)
       end
 
       # --- values made of others ---

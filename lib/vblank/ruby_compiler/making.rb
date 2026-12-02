@@ -428,7 +428,7 @@ module VBlank
 
         owner = method_of(receiver, name)&.owner
         case name
-        when :nil? then arguments.empty? && owner.equal?(Kernel)
+        when :nil?, :class then arguments.empty? && owner.equal?(Kernel)
         when :! then arguments.empty? && owner.equal?(BasicObject)
         when :==, :eql? then arguments.size == 1 && RUBY_EQUALITY_OWNERS.include?(owner)
         when :=== then arguments.size == 1 && owner.equal?(Kernel)
@@ -444,6 +444,7 @@ module VBlank
         when :nil?, :! then false
         when :is_a?, :kind_of? then arguments.first === object # rubocop:disable Style/CaseEquality -- Ruby's own test of a class
         when :instance_of? then object.class.equal?(arguments.first)
+        when :class then object.class
         when :!= then !truth(apply(node, object, :==, arguments, {}))
         when :=== then member_test(node, object, arguments.first, :==)
         else
