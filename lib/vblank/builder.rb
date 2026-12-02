@@ -151,6 +151,10 @@ module VBlank
     # A line outside game code that keeps a button's answer in +local+ for game code to read.
     KeptButton = Data.define(:local, :source)
 
+    # Short, for a message or a debugger: Ruby's own prints every part of the build, which on a
+    # large game takes minutes, and any object that holds the builder prints it too.
+    def inspect = "#<VBlank::Builder>" # :nodoc:
+
     # @param options [Cartridge::Options] how the game is built; the Builder reads its frame
     #   pacing and the save memory it named
     # @param progress [VBlank::Messages::Progress] what a build says it is doing (see {#progress})

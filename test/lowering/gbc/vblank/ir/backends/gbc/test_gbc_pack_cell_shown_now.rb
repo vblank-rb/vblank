@@ -41,7 +41,8 @@ class TestGBCPackCellShownNow < Minitest::Test
 
   # The field from the pack, a map of map cells all tile 1, which on a press of Down has the light
   # written into two cells: by its number, or with +by_place+ by its place in a slot of told cells.
-  private def pack_game(folder, now:, by_place: false)
+  # A button for +now+ hands on whether it is held as the game plays; +verb+ is :set_cell or :set_tile.
+  private def pack_game(folder, now:, by_place: false, verb: :set_cell)
     from = original(folder)
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     b.instance_eval do
@@ -63,8 +64,14 @@ class TestGBCPackCellShownNow < Minitest::Test
       worked = var :worked, light
       game_loop do
         if pressed(:down)
-          field.set_cell(*WRITTEN, light, now: now)
-          field.set_cell(*WORKED, worked, now: now)
+          flag = now.is_a?(Symbol) ? pressed(now) : now
+          if verb == :set_cell
+            field.set_cell(*WRITTEN, light, now: flag)
+            field.set_cell(*WORKED, worked, now: flag)
+          else
+            field.set_tile(*WRITTEN, light, now: flag)
+            field.set_tile(*WORKED, worked, now: flag)
+          end
         end
       end
     end
@@ -90,6 +97,24 @@ class TestGBCPackCellShownNow < Minitest::Test
     end
     b.finalize_program
     b.program
+  end
+
+  # The answer key's game compiled from plain Ruby, its light written with `now:` handed whether +button+ is held
+  # as the game plays.
+  private def compiled_own_game(button)
+    VBlank.game("NOW", consoles: %i[gbc], plain_ruby: :compiled) do
+      screen :tiled
+      image(:field_tile, "#" => :red) { "########\n" * 8 }
+      image(:light_tile, "#" => :blue) { "########\n" * 8 }
+      tiles :set, "f" => :field_tile, "l" => :light_tile
+      field = background :field, tiles: :set, map: Array.new(ROWS) { "f" * COLS }
+      game_loop do
+        if pressed(:down)
+          now = pressed(button)
+          field.set_tile(3, 16, "l", now: now)
+        end
+      end
+    end.program
   end
 
   # The first frame, numbered from 1 at power-on, on which the cell at +at+ shows something other
@@ -128,7 +153,25 @@ class TestGBCPackCellShownNow < Minitest::Test
     end
   end
 
-  def test_a_told_cell_written_now_plays_as_the_interpreter_plays_it
+  # A true or false the game works out as it plays, held on the frame the cell is written, writes it as that
+  # answer does: a press held is now, one not held is the gap, through set_cell and through set_tile alike, and
+  # in a game compiled from plain Ruby, which hands the verb the press itself.
+  def test_a_cell_written_with_a_played_flag_shows_as_the_flag_held
+    Dir.mktmpdir do |folder|
+      own_now = frame_lit(own_game(now: true), WRITTEN)
+
+      assert_equal own_now, frame_lit(compiled_own_game(:down), WRITTEN), "compiled, held"
+      assert_equal own_now + 1, frame_lit(compiled_own_game(:up), WRITTEN), "compiled, not held"
+      %i[set_cell set_tile].each do |verb|
+        assert_equal own_now, frame_lit(pack_game(folder, now: :down, verb: verb), WRITTEN), "#{verb}, held"
+        assert_equal own_now, frame_lit(pack_game(folder, now: :down, verb: verb), WORKED), "#{verb}, held, worked out"
+        assert_equal own_now + 1, frame_lit(pack_game(folder, now: :up, verb: verb), WRITTEN), "#{verb}, not held"
+        assert_equal own_now + 1, frame_lit(pack_game(folder, now: :up, verb: verb), WORKED), "#{verb}, not held, worked out"
+      end
+    end
+  end
+
+def test_a_told_cell_written_now_plays_as_the_interpreter_plays_it
     Dir.mktmpdir do |folder|
       [pack_game(folder, now: true), pack_game(folder, now: true, by_place: true)].each do |program|
         game_player.input_each_frame { |frame| frame == 5 ? [:down] : [] }.run(program, frames: 10)

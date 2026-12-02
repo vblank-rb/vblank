@@ -196,6 +196,50 @@ class TestVerbsInGameCode < Minitest::Test
     end
   end
 
+  # --- a played true or false handed to a verb's setting ---
+
+  # A press read as the game plays, handed to `now:`, picks each pass whether the cell is written at once or in the
+  # gap between frames, as an `if` written around the two writes would.
+  def test_a_played_flag_handed_to_now_writes_the_cell
+    plays_alike(keys: { 3 => [:a], 4 => [:a], 11 => [:a] }) do
+      screen :tiled
+      image(:dark, "#" => :blue) { "########\n" * 8 }
+      image(:light, "#" => :white) { "########\n" * 8 }
+      tiles :set, "d" => :dark, "l" => :light
+      bar = status_bar :bar, tiles: :set, top: 100, map: ["dddd"]
+      step = 0
+      game_loop do
+        step += 1
+        now = pressed(:a)
+        if step % 8 < 4
+          bar.set_tile step % 4, 0, "l", now: now
+        else
+          bar.set_tile step % 4, 0, "d", now: now
+        end
+      end
+    end
+  end
+
+  # A number is no answer to `now:`, and the refusal names it in plain words, never as a Ruby object: printing the
+  # game's own objects took minutes on a large game.
+  def test_a_played_number_handed_to_now_is_refused_in_plain_words
+    error = assert_raises(ArgumentError) do
+      built_program(:compiled) do
+        screen :tiled
+        image(:dark, "#" => :blue) { "########\n" * 8 }
+        tiles :set, "d" => :dark
+        bar = status_bar :bar, tiles: :set, top: 100, map: ["dddd"]
+        step = 0
+        game_loop do
+          step += 1
+          bar.set_tile 0, 0, "d", now: step
+        end
+      end
+    end
+    assert_match(/true or false/, error.message)
+    refute_match(/#</, error.message, "the refusal names no Ruby object")
+  end
+
   private
 
   # +game+ plays on the compiler as on today's front end: each pass's picture and the sounds it adds, alike, and

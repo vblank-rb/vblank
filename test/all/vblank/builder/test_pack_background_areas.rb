@@ -813,7 +813,8 @@ class TestPackBackgroundAreas < Minitest::Test
 
   # A background declared by area with one area only, as a game's one-room test cartridge is: its
   # cell is written straight, as the same background declared without areas writes it.
-  private def one_area_game(from, by_area:)
+  # With +played_now+ the cell's `now:` is a test the game makes as it plays.
+  private def one_area_game(from, by_area:, played_now: false)
     word = PackBackgroundAreaGames.advance_word(*WRITTEN)
     b = VBlank::Builder.new
     b.instance_eval do
@@ -829,7 +830,7 @@ class TestPackBackgroundAreas < Minitest::Test
       tick = var :tick, 0
       game_loop do
         tick += 1
-        world.set_cell 0, 0, word if tick == 2
+        world.set_cell 0, 0, word, now: played_now && tick > 1 if tick == 2
       end
     end
     b.finalize_program
@@ -841,6 +842,15 @@ class TestPackBackgroundAreas < Minitest::Test
       from = areas_original(folder)
 
       assert_equal screen_at(one_area_game(from, by_area: false), 4), screen_at(one_area_game(from, by_area: true), 4)
+    end
+  end
+
+  # A `now:` the game works out as it plays writes the cell as a plain one does.
+  def test_a_cell_written_by_area_with_a_played_now_shows_as_written
+    Dir.mktmpdir do |folder|
+      from = areas_original(folder)
+
+      assert_equal screen_at(one_area_game(from, by_area: true), 4), screen_at(one_area_game(from, by_area: true, played_now: true), 4)
     end
   end
 
