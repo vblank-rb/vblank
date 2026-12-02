@@ -310,7 +310,7 @@ class TestReadingVerbs < Minitest::Test
   end
 
   def test_words_under_a_test_of_a_number_the_game_changes_are_refused
-    refused("draw_text ... if blink == 1", /`draw_text` under a test of a number the game changes/, on: :compiled) do
+    refused("draw_text ... if blink == 1", /`draw_text` under a test of a number that the game changes/, on: :compiled) do
       screen :tiled
       blink = 1
       draw_text "B", 140, 20, :white if blink == 1
@@ -319,7 +319,7 @@ class TestReadingVerbs < Minitest::Test
   end
 
   def test_a_number_setup_changes_after_it_is_shown_is_refused
-    refused("score = 5 after draw_number score", /setup changes on a later line \(`score`\)/, on: :compiled) do
+    refused("score = 5 after draw_number score", /setup changes on a later line \(`score`\), shown here/, on: :compiled) do
       screen :tiled
       score = 0
       draw_number score, 8, 8, :white
@@ -381,7 +381,7 @@ class TestReadingVerbs < Minitest::Test
 
   # Each way a test can pick whether a HUD line runs.
   def test_words_under_each_kind_of_test_are_refused
-    words = /`draw_text` under a test of a number the game changes/
+    words = /`draw_text` under a test of a number that the game changes/
     refused("blink == 1 && draw_text", words, on: :compiled) do
       screen :tiled
       blink = 1
@@ -439,7 +439,7 @@ class TestReadingVerbs < Minitest::Test
   end
 
   def test_a_number_worked_out_by_code_that_changes_the_game_is_refused
-    refused("draw_number hud.gain", /given a number worked out by code that changes the game/, on: :compiled) do
+    refused("draw_number hud.gain", /given a number from code that changes the game/, on: :compiled) do
       screen :tiled
       hud = AnswerReadingHud.new
       draw_number hud.gain, 8, 8, :white
