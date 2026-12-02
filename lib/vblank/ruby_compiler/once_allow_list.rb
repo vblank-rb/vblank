@@ -48,60 +48,37 @@ module VBlank
       DECLARATIONS = %i[image mirror upside_down colors color rgb rgb8 table define_sound song songs sound_effects
                         sample instrument font tiles tile_pictures].freeze
 
-      ARITHMETIC = %i[+ - * / % & | ^ << >> div].to_h { |name| [name, rule(:number, :number_args)] }.freeze
+      ARITHMETIC = %i[+ - * / % & | ^ << >>].to_h { |name| [name, rule(:number, :number_args)] }.freeze
       COMPARING = %i[< > <= >= == != <=> ===].to_h { |name| [name, rule(:none, :number_args)] }.freeze
-      ROUNDING = %i[-@ ~ abs succ pred to_i floor ceil round].to_h { |name| [name, rule(:int, :no_args)] }.freeze
-      MADE_ONLY = %i[<< push append unshift concat clear fill].to_h { |name| [name, rule(:same, :made)] }.freeze
-      ITEMS = { each: rule(:same, yields: :items), map: rule(:mapped, yields: :items), collect: rule(:mapped, yields: :items),
-                select: rule(:list_items, yields: :items), filter: rule(:list_items, yields: :items),
+      ROUNDING = %i[-@ abs to_i floor ceil round].to_h { |name| [name, rule(:int, :no_args)] }.freeze
+      ITEMS = { each: rule(:same, yields: :items), map: rule(:mapped, yields: :items), select: rule(:list_items, yields: :items),
                 reject: rule(:list_items, yields: :items), each_with_index: rule(:same, yields: :item_index),
-                find: rule(:item, :no_args, yields: :items), any?: rule(:none, :no_args, yields: :items),
-                all?: rule(:none, :no_args, yields: :items), none?: rule(:none, :no_args, yields: :items),
-                count: rule(:int, :no_args, yields: :items), to_a: rule(:list_items, :no_args),
+                any?: rule(:none, :no_args, yields: :items), all?: rule(:none, :no_args, yields: :items),
+                count: rule(:int, :no_args, yields: :items), to_a: rule(:list_items, :no_args), first: rule(:item, :no_args),
                 sum: rule(:sum, :plain_items, :no_args, yields: :items), min: rule(:item, :plain_items, :no_args, :no_block),
-                max: rule(:item, :plain_items, :no_args, :no_block), first: rule(:item, :no_args),
-                include?: rule(:none, :plain_items, :plain_args), sort: rule(:list_items, :plain_items, :no_block),
-                each_slice: rule(:none, :int_args, yields: :slices) }.freeze
+                max: rule(:item, :plain_items, :no_args, :no_block), include?: rule(:none, :plain_items, :plain_args) }.freeze
 
       CORE = Ractor.make_shareable({
         Integer => { **ARITHMETIC, **COMPARING, **ROUNDING, to_f: rule(:float, :no_args), to_s: rule(:string, :no_args),
-                     zero?: rule(:none), even?: rule(:none), odd?: rule(:none), fdiv: rule(:float, :number_args),
-                     times: rule(:same, :no_args, yields: :ints), upto: rule(:same, :int_args, yields: :ints),
-                     downto: rule(:same, :int_args, yields: :ints) },
-        Float => { **ARITHMETIC.slice(:+, :-, :*, :/, :%), **COMPARING, **ROUNDING, to_f: rule(:float, :no_args),
-                   zero?: rule(:none) },
-        Comparable => { clamp: rule(:number, :plain_receiver, :number_args), between?: rule(:none, :plain_receiver, :number_args) },
-        Symbol => { to_sym: rule(:same), size: rule(:int), length: rule(:int), :== => rule(:none, :plain_args),
-                    :=== => rule(:none, :plain_args) },
-        String => { :+ => rule(:string, :string_args), :* => rule(:string, :int_args), size: rule(:int), length: rule(:int),
-                    empty?: rule(:none), dup: rule(:string), to_sym: rule(:symbol), upcase: rule(:string), downcase: rule(:string),
-                    capitalize: rule(:string), reverse: rule(:string), strip: rule(:string), :== => rule(:none, :plain_args),
-                    :=== => rule(:none, :plain_args), :<< => rule(:same, :made, :plain_args), center: rule(:string, :plain_args),
-                    ljust: rule(:string, :plain_args), rjust: rule(:string, :plain_args), to_i: rule(:int, :no_args),
-                    chars: rule(:strings), start_with?: rule(:none, :string_args), end_with?: rule(:none, :string_args) },
-        Array => { **ITEMS.slice(:each, :map, :collect, :select, :filter, :reject, :any?, :all?, :none?, :count, :sum, :min,
-                                 :max, :first, :include?, :sort, :find), **MADE_ONLY,
-                   size: rule(:int), length: rule(:int), empty?: rule(:none), last: rule(:item, :no_args),
-                   :[] => rule(:item, :int_args), index: rule(:none, :plain_items, :plain_args), to_a: rule(:same),
-                   :+ => rule(:copy, :array_args), :* => rule(:copy, :int_args), dup: rule(:copy), reverse: rule(:copy),
-                   compact: rule(:copy), uniq: rule(:copy, :plain_items, :no_block), take: rule(:copy, :int_args),
-                   drop: rule(:copy, :int_args), join: rule(:string, :plain_items, :plain_args), freeze: rule(:same, :made),
-                   :[]= => rule(:none, :made, :int_first), pop: rule(:item, :made, :no_args), shift: rule(:item, :made, :no_args) },
+                     zero?: rule(:none), even?: rule(:none), odd?: rule(:none), times: rule(:same, :no_args, yields: :ints),
+                     upto: rule(:same, :int_args, yields: :ints), downto: rule(:same, :int_args, yields: :ints) },
+        Float => { **ARITHMETIC.slice(:+, :-, :*, :/), **COMPARING, **ROUNDING, to_f: rule(:float, :no_args) },
+        Comparable => { clamp: rule(:number, :number_args) },
+        Symbol => { :== => rule(:none, :plain_args), :=== => rule(:none, :plain_args) },
+        String => { :+ => rule(:string, :plain_args), size: rule(:int), :== => rule(:none, :plain_args), :=== => rule(:none, :plain_args),
+                    to_sym: rule(:symbol), :<< => rule(:same, :made, :plain_args) },
+        Array => { **ITEMS.except(:to_a), size: rule(:int), length: rule(:int), empty?: rule(:none), last: rule(:item, :no_args),
+                   :[] => rule(:item, :int_args), dup: rule(:copy), to_a: rule(:same), freeze: rule(:same, :made),
+                   :<< => rule(:same, :made), push: rule(:same, :made) },
         Hash => { :[] => rule(:item, :plain_args), fetch: rule(:item, :plain_args, :no_block), key?: rule(:none, :plain_args),
-                  size: rule(:int), length: rule(:int), empty?: rule(:none), keys: rule(:list), values: rule(:list_items),
-                  each: rule(:same, yields: :pairs), each_pair: rule(:same, yields: :pairs), dup: rule(:copy),
-                  merge: rule(:copy, :hash_args, :no_block), freeze: rule(:same, :made), :[]= => rule(:none, :made, :plain_first),
-                  store: rule(:none, :made, :plain_first) },
-        Range => { **ITEMS.slice(:each, :sum, :min, :max, :first, :count, :include?), to_a: rule(:list_items), size: rule(:int),
+                  size: rule(:int), each: rule(:same, yields: :pairs), values: rule(:list_items), dup: rule(:copy),
+                  freeze: rule(:same, :made) },
+        Range => { **ITEMS.slice(:each, :sum, :first, :include?), to_a: rule(:list_items), size: rule(:int),
                    step: rule(:same, :int_args, yields: :items), :=== => rule(:none, :plain_args) },
         Enumerable => ITEMS,
-        Kernel => { format: rule(:string, :plain_args), sprintf: rule(:string, :plain_args), freeze: rule(:same, :made),
-                    Integer: rule(:int, :number_args), Float: rule(:float, :number_args), itself: rule(:same, :any_receiver),
-                    nil?: rule(:none, :any_receiver), frozen?: rule(:none) },
-        BasicObject => { :! => rule(:none, :any_receiver), :== => rule(:none, :any_receiver), equal?: rule(:none, :any_receiver),
-                         :!= => rule(:none, :plain_receiver, :plain_args) },
-        Module => { :=== => rule(:none, :any_receiver) },
-        NilClass => { to_a: rule(:list), to_s: rule(:string), to_i: rule(:int), :& => rule(:none), :| => rule(:none) }
+        Kernel => { freeze: rule(:same, :made), itself: rule(:same, :any_receiver), nil?: rule(:none, :any_receiver) },
+        BasicObject => { :! => rule(:none, :any_receiver), :== => rule(:none, :any_receiver), equal?: rule(:none, :any_receiver) },
+        Module => { :=== => rule(:none, :any_receiver) }
       })
 
       # Methods Ruby's own code calls on a value inside a core method, which a game may not have changed.
@@ -431,21 +408,15 @@ module VBlank
         when :no_block then block.nil?
         when :plain_args then positional.all? { |each| plain?(each) }
         when :number_args then positional.all? { |each| [Integer, Float].include?(each&.kind) }
-        when :int_args, :int_first then positional.first(need == :int_first ? 1 : positional.size).all? { |each| each&.kind == Integer }
-        when :string_args then positional.all? { |each| each&.kind == String }
-        when :array_args then positional.all? { |each| each&.kind == Array }
-        when :hash_args then positional.all? { |each| each&.kind == Hash }
-        when :plain_first then plain?(positional.first)
+        when :int_args then positional.all? { |each| each&.kind == Integer }
         when :plain_items then plain?(receiver.item)
-        when :plain_receiver then plain?(receiver)
         else true
         end
       end
 
       def yielded(yields, receiver)
         return [of(Array, :made), nil] if receiver.kind == Hash && yields == :items
-        { items: [receiver.item], item_index: [receiver.item, of(Integer)], ints: [of(Integer)], pairs: [nil, receiver.item],
-          slices: [of(Array, :made, receiver.item)] }.fetch(yields)
+        { items: [receiver.item], item_index: [receiver.item, of(Integer)], ints: [of(Integer)], pairs: [nil, receiver.item] }.fetch(yields)
       end
 
       def gives(gives, receiver, positional, given)
@@ -457,8 +428,6 @@ module VBlank
         when :float then of(Float)
         when :string then of(String, :made)
         when :symbol then of(Symbol)
-        when :strings then of(Array, :made, of(String, :made))
-        when :list then of(Array, :made)
         when :list_items then of(Array, :made, receiver.item)
         when :mapped then of(Array, :made, given)
         when :sum then [Integer, Float].include?((given || receiver.item)&.kind) ? given || receiver.item : nil
