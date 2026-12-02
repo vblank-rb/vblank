@@ -40,7 +40,7 @@ class TestIRGuardrailOnceMadeAsPlayed < Minitest::Test
     end
 
     assert_match(/:#{line_of('# draws')}/, said)
-    assert_match(/draws, or changes the game/, said)
+    assert_match(/asks the game.s `clear_screen`, which is not a verb that only declares/, said)
   end
 
   def test_a_once_that_runs_while_building_says_nothing

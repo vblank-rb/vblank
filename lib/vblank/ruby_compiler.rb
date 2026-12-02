@@ -34,6 +34,7 @@ require_relative "ruby_compiler/fractions"        # A whole number and a fractio
 require_relative "ruby_compiler/procs"            # A Proc setup made, called by per-frame code
 require_relative "ruby_compiler/own_blocks"       # A block given to a method of the game's own
 require_relative "ruby_compiler/setup_watch"      # What a once run while building is watched for
+require_relative "ruby_compiler/once_allow_list"  # Whether a once may run while the game builds
 require_relative "ruby_compiler/once"             # Parts made once in per-frame code
 require_relative "ruby_compiler/order"            # Ruby's order of evaluation, kept for values read later
 require_relative "ruby_compiler/exits"            # Leaving a method or block part way

@@ -9,12 +9,13 @@ module VBlank
         #
         # > The `once` at <file:line> runs while the game plays, on the first pass that gets to it.
         # > It <reads `level`, which the game changes as it plays>. This costs one flag and
-        # > one test on each pass. To run it while the game builds, change it so that it uses only
-        # > values that the game does not change.
+        # > one test on each pass. To run it while the game builds, make the part with `in_scene` in
+        # > setup, or above `game_loop`.
         #
-        # A `once` that uses only values setup made runs while the game is built, and costs the
-        # game nothing. One that reads or changes a value the game works out, or draws, is one
-        # Ruby runs on the pass it is first reached, and the game does the same.
+        # A `once` that only makes new things from values setup made runs while the game is built,
+        # and costs the game nothing (RubyCompiler::OnceAllowList). One that reads or changes a
+        # value the game works out, draws, or does anything else, is one Ruby runs on the pass it
+        # is first reached, and the game does the same.
         #
         #--
         # Reports from data rather than from the tree: the build learned which onces it made as
@@ -39,7 +40,7 @@ module VBlank
           def message(note)
             "The `once` at #{note.place} runs while the game plays, on the first pass that gets to it. It " \
               "#{note.reason}. This costs one flag and one test on each pass. To run it while the game builds, " \
-              "change it so that it uses only values that the game does not change."
+              "make the part with `in_scene` in setup, or above `game_loop`."
           end
         end
       end
