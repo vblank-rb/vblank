@@ -14,7 +14,26 @@ class TestAnswerBlocksCost < Minitest::Test
 
   ARM_INSTRUCTION_BYTES = 4
 
+  # Which sprite the order asks about is known while building, so the test of it costs nothing.
+  def test_an_order_costs_what_it_does_on_todays_front_end
+    assert_equal order_size(:rewritten), order_size(:compiled)
+  end
+
   private
+
+  # The bytes of a game built on +front_end+ that puts two sprites in an order by a number per-frame code changes.
+  def order_size(front_end)
+    built = VBlank.game("COST", consoles: %i[gba], plain_ruby: front_end) do
+      screen :tiled
+      image(:red, "#" => :red) { "################\n" * 16 }
+      hero = sprite :red, at: [100, 60]
+      guard = sprite :red, at: [108, 64]
+      lift = 0
+      draw_in_order(hero, guard) { |thing| thing == hero ? thing.bottom + lift : thing.bottom }
+      game_loop { lift = (lift + 3) % 12 }
+    end
+    VBlank::IR::Backends::GBA.new.lower(built.program).bytesize
+  end
 
   # The bytes of a tiled game built on +front_end+ whose background bends by a number per-frame code changes.
   def bend_size(front_end)

@@ -12,11 +12,12 @@ module VBlank
       # power-on, as it would be without the verb. The cartridge runs none of it again.
       SETUP = %i[image border song font data_pack save_data place part layer inside shell_screen entry in_scene].freeze
 
-      # The verbs whose block is compiled (PerFrameVerbs).
-      GAME_CODE = %i[game_loop scene func once_a_frame every after repeat each_pass].freeze
+      # The verbs whose block is compiled (PerFrameVerbs): walked where the verb runs it, or, for `draw_in_order`, each time
+      # the verb asks it for a thing's number (PerFrameVerbs#game_answer_block).
+      GAME_CODE = %i[game_loop scene func once_a_frame every after repeat each_pass draw_in_order].freeze
 
       # The verbs whose block is game code that the compiler does not build yet, or that take none.
-      NOT_BUILT = %i[draw_in_order pressed pulled held drawing_for_local_player].freeze
+      NOT_BUILT = %i[pressed pulled held drawing_for_local_player].freeze
 
       # What the library itself hands a block of its own, and no game calls.
       LIBRARYS_OWN = %i[record_at register_statements_for_value once_for_part record_conditional record_else with_expressions_untracked

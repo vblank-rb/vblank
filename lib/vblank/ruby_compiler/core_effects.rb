@@ -35,8 +35,13 @@ module VBlank
         NilClass => [*KIND_QUESTIONS, *SAMENESS, :==, :!=].freeze
       }.freeze
 
-      # The pure methods of VBlank's own values that never change once made, by class: a font's measures.
-      LIBRARY_READERS = { Graphics::Font => %i[height spacing width cell_w text_width].freeze }.freeze
+      # Whether it is the same object as another, where `==` is Ruby's own and asks just that.
+      IDENTITY = %i[== != equal?].freeze
+
+      # The pure methods of VBlank's own values that never change once made, by class: a font's measures, and which
+      # sprite a sprite is (`thing == hero` in a `draw_in_order` block).
+      LIBRARY_READERS = { Graphics::Font => %i[height spacing width cell_w text_width].freeze, DSL::HardwareSprite => IDENTITY,
+                          DSL::Sprite => IDENTITY }.freeze
 
       # The pure methods of an Array whose items are all numbers or nil. Of any other Array they may call
       # a game's own `<=>` or `==`, which is per-frame code.
