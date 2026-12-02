@@ -63,8 +63,9 @@ class TestUnknownYet < Minitest::Test
     error = assert_raises(ZeroDivisionError) do
       built_program(:compiled) do
         name = "ab"
-        game_loop { name.reverse }
+        repeat(1) { name.reverse }
         7 / 0 # rubocop:disable Lint/Void -- setup's own error
+        game_loop { name.reverse }
       end
     end
 
@@ -72,9 +73,9 @@ class TestUnknownYet < Minitest::Test
     assert_raises(VBlank::IR::InvariantError) do
       built_program(:compiled) do
         name = "ab"
+        define_singleton_method(:finalize_program) { raise VBlank::IR::InvariantError, "a fault" }
         game_loop { name.reverse }
         func(:late) { screen }
-        define_singleton_method(:finalize_program) { raise VBlank::IR::InvariantError, "a fault" }
       end
     end
   end

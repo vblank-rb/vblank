@@ -128,18 +128,18 @@ class TestBlockSelves < Minitest::Test
     assert_equal 1120, played { |total, shown| loops = BlockSelfLoop.new(self, total, shown); loops.run }
   end
 
-  # The last part is past where the search for a path gives up, and a method that declares a `func` below has a local that
-  # holds it. Ruby reads 2 on the first pass: the line was read as setup left it.
+  # The last part is past where the search for a path gives up, and a method that declares a `func` on a later line has a
+  # local that holds it.
   def test_a_part_only_a_block_below_reaches_is_refused_where_a_line_above_reads_it
     cells = VBlank::RubyCompiler::Places::MOST_OBJECTS_SEARCHED + 1
     refused("m = cells.last.n", /A field of a part that only a block below this line reaches/, on: :compiled) do
       store = Array.new(cells) { BlockSelfCell.new }
       m = 0
+      repeat(1) { m = store.last.n }
+      BlockSelfBelow.new(store.last).declare(self)
       game_loop do
         call :bump_below
-        m = store.last.n
       end
-      BlockSelfBelow.new(store.last).declare(self)
     end
   end
 
