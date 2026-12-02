@@ -43,15 +43,17 @@ module VBlank
       # The tree of +method+, an UnboundMethod written with `def` in a file: the `def` of its name
       # on the line Ruby gives. A file changed after it was loaded holds no such `def` there, and is
       # refused rather than read again, since the methods Ruby holds are the old code.
-      def method_tree(method)
+      #
+      # A method of VBlank's own or of Ruby's library is refused at +called_at+, the game's line that calls it ("game.rb:42"),
+      # where it is given: the library's line is no line the author can change.
+      def method_tree(method, called_at: nil)
         file, line = method.source_location
-        if file.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
-          raise Refused.not_built_yet("#{File.basename(file)}:#{line}", "`#{method.name}`, a method of VBlank's own,")
-        end
-
         place = "#{File.basename(file)}:#{line}"
+        if file.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
+          raise Refused.not_built_yet(called_at || place, "`#{method.name}`, a method of VBlank's own,")
+        end
         if file.start_with?(RUBY_LIBRARY)
-          raise Refused.not_built_yet(place, "`#{method.name}`, a method made by Ruby's `#{File.basename(file, '.rb')}`,")
+          raise Refused.not_built_yet(called_at || place, "`#{method.name}`, a method made by Ruby's `#{File.basename(file, '.rb')}`,")
         end
 
         refuse_refinements!(file)

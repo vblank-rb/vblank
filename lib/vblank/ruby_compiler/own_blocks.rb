@@ -131,7 +131,7 @@ module VBlank
 
         arguments, keywords = arguments(node)
         ready_locals_of!(node, block)
-        in_called_walk(node, Source.method_tree(method), nil, receiver, arguments, keywords) do |walk, given, given_keywords|
+        in_called_walk(node, Source.method_tree(method, called_at: place(node)), nil, receiver, arguments, keywords) do |walk, given, given_keywords|
           walk.call_method_with_block(given, node, block, wanted: answer_wanted?(node, method), keywords: given_keywords)
         end
       end
