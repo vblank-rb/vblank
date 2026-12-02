@@ -23,17 +23,6 @@ module RubyAnswers
   COMPILER = %i[compiled].freeze
   BOTH = %i[rewritten compiled].freeze
 
-  # Ruby's own `Array.new` with VBlank's `capacity:` and other settings taken off, while Stage runs a
-  # case: plain Ruby grows an Array, and the setting only says how much room the console sets aside.
-  module CapacityIgnored
-    def new(*given, **settings, &)
-      return super unless Thread.current[:ruby_answers_stage]
-
-      super(*given, &)
-    end
-  end
-  Array.singleton_class.prepend(CapacityIgnored)
-
   # The game's verbs a case may use, as plain Ruby has them with nothing on screen and no button
   # down: a button is never pressed, drawing does nothing, `var` answers its start, and `func` and `call` keep and run a
   # block, and `in_scene` runs its block. `game_loop` runs its body once for each pass and keeps where it was written, which is
@@ -189,13 +178,12 @@ module RubyAnswers
   end
 
   private def run_as_ruby(stage, &game)
-    Thread.current[:ruby_answers_stage] = true
     # Plain Ruby, with no game being built: a builder an earlier test made by hand on this thread
-    # would take the parts' instance variables for game code's, and a part's Array is Ruby's.
-    begin
+    # would take the parts' instance variables for game code's, and a part's Array is Ruby's. VBlank's
+    # `capacity:` and other settings of `Array.new` are taken off as a build takes them off: plain Ruby grows
+    # an Array, and the setting only says how much room the console sets aside.
+    VBlank::RubyCompiler::ArraySettings.keeping({}) do
       VBlank::Builder::Session.running_as_plain_ruby { stage.instance_eval(&game) }
-    ensure
-      Thread.current[:ruby_answers_stage] = nil
     end
     stage
   end
