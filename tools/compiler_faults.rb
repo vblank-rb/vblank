@@ -73,7 +73,7 @@ module CompilerFaults
     fault("an unpacking routine runs as plain Ruby", "../ruby_compiler", "routine = routines.find { |each| !library_block?(each.block) && !read.key?(each.block.source_location&.first) } or return", "return", "block_takers"),
     fault("a local a method's block writes is known as before the call", "own_blocks", "        promote_written!(node, block.node)\n", "", "own_blocks"),
     fault("a method's block runs as the method's self", "own_blocks", "self_object: @self, calls_deep: from.calls_deep", "self_object: @builder, calls_deep: from.calls_deep", "own_blocks"),
-    fault("a method's block is kept past the call", "own_blocks", "return if @block_reads.key?(node)", "return", "own_blocks"),
+    fault("a method's block is kept past the call", "own_blocks", "return if @block_reads.key?(node) || HandedBlocks.handed_read?(node)", "return", "own_blocks"),
     fault("a block in a method's block yields to the wrong block", "own_blocks", "walk.enter_own_block(@scopes, @scope_starts, @scope_depths, @own_block,", "walk.enter_own_block(@scopes, @scope_starts, @scope_depths, from.own_block,", "own_blocks"),
     fault("an object of the pass is read in a method's block", "own_blocks", "return if @outer_scopes.nil? || @scopes.size - 1 - depth >= @outer_scopes || plain_local?(held)", "return", "own_blocks"),
     fault("a local only a method's block sets is set whether it ran", "own_blocks", "if slot.nil? || slot.value.is_a?(Branches::Unset)\n        end", "if false\n        end", "own_blocks"),
@@ -246,7 +246,45 @@ module CompilerFaults
           "outside_state"),
     fault("a String is compared by which object it is", "outside_state", "Copy.new(value: String.new(object))", "object", "outside_state"),
     fault("a module is taken as deeply frozen", "outside_state", "return games?(OutsideReach.file_of(object)) if Module === object", "nil", "outside_state"),
-    fault("an object whose state Ruby does not show is taken as unchanged", "outside_state", "[Unseen.new(object: object)]", "[]", "outside_state")
+    fault("an object whose state Ruby does not show is taken as unchanged", "outside_state", "[Unseen.new(object: object)]", "[]", "outside_state"),
+    # Keywords of the game's own methods.
+    fault("a keyword the method does not take is taken", "methods", "return if names.empty?", "return", "methods"),
+    fault("keywords given to a method that takes none are walked", "methods", 'which takes none,") if parameters.nil? || parameters.keywords.empty?',
+          'which takes none,") if false', "methods"),
+    fault("a keyword's default reads none of the parameters before it", "methods", "keywords.fetch(keyword.name) { in_scope(locals) {",
+          "keywords.fetch(keyword.name) { in_scope({}) {", "methods"),
+    fault("the keywords of a call are left behind", "methods", "keywords: given_keywords)", "keywords: {})", "methods"),
+    fault("a lambda's keywords are left behind", "procs", "{ proc_locals(block, arguments, node, keywords) }", "{ proc_locals(block, arguments, node, {}) }", "procs"),
+    # A Symbol or a block handed on to a walk of Ruby's own.
+    fault("a walk that hands two values takes a handed block", "own_blocks", "ONE_VALUE_WALKS.include?(name) : false", "true : false", "own_blocks"),
+    fault("a Hash's pairs take a handed block", "own_blocks", "return HASH_ONE_VALUE_WALKS.include?(name) if", "return true if", "own_blocks"),
+    fault("a walk given an argument takes a handed block", "own_blocks", "unless node.arguments.nil? && one_value_walk?", "unless one_value_walk?", "own_blocks"),
+    fault("a block read from anything but a local is handed on", "own_blocks",
+          "return false unless argument.expression.is_a?(Prism::LocalVariableReadNode)", "", "own_blocks"),
+    fault("a handed block's read is taken for a block kept", "own_blocks", "return if @block_reads.key?(node) || HandedBlocks.handed_read?(node)",
+          "return if @block_reads.key?(node)", "own_blocks"),
+    fault("nil handed on is taken for a block", "own_blocks", "!block_handed_on(argument).nil?", "true", "own_blocks"),
+    # A method's ensure.
+    fault("an ensure that can stop is built", "methods", "unless lines.all? { |line| plain_setting?(line) }", "unless true", "methods"),
+    fault("a rescue is taken for an ensure", "methods", "if body.rescue_clause || body.else_clause", "if false", "methods"),
+    fault("an ensure is walked only where the body runs to its end", "methods",
+          "          ensure\n            clause.statements && statement(clause.statements)\n          end\n        settled",
+          "          end\n        clause.statements && statement(clause.statements)\n        settled", "methods", "own_blocks"),
+    fault("the answer of a method with an ensure is read after the ensure", "methods", "            taken(yield)\n          ensure", "            yield\n          ensure",
+          "methods"),
+    # A part's class, and the constants reached through it.
+    fault("the class of a part setup made is refused", "making", "when :nil?, :class then", "when :nil? then", "methods"),
+    fault("Owner::X is looked for in Owner alone", "walk", "holder = owner.ancestors.take_while", "holder = nil && owner.ancestors.take_while", "methods"),
+    fault("a constant outside the game's folder that is no number is read", "constants",
+          "def plain_value?(value) = PLAIN_VALUES.any? { |kind| value.instance_of?(kind) }", "def plain_value?(value) = true", "game_block"),
+    fault("a number constant outside the game's folder is refused", "walk", "return written if !written.equal?(NOT_WRITTEN) && Constants.plain_value?(written)",
+          "", "game_block"),
+    # return and break out of a block given to a game's method.
+    fault("a way out of a block under a test or in a loop the game makes is taken at once", "own_blocks",
+          "@builder.statement_mark.container.equal?(@running.container) &&", "", "own_blocks"),
+    fault("a return out of a block under a test of its method is taken at once", "own_blocks", "def known_way_out? = @played_depth.zero? && @exit.taken.zero?",
+          "def known_way_out? = true", "own_blocks"),
+    fault("a break gives the call nothing", "own_blocks", "throw @running.broken, answer", "throw @running.broken, nil", "own_blocks")
   ].freeze
 
   module_function
