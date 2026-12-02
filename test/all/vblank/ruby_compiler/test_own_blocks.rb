@@ -244,6 +244,9 @@ class TestOwnBlocks < Minitest::Test
     "return out of a block under a test the game makes" => [/`return` out of a block given to `once_each`, under a test the game makes,/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; m += OwnBlockReturner.when_over(part, m) } }],
     "break out of a block under a test the game makes" => [/`break` out of a block given to `twice`, under a test the game makes,/, proc { part = OwnBlockPart.new; m = 0; game_loop { part.twice { break if m > 2; m += 1 } } }],
     "return out of a game block" => [/`return` out of a game block/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; part.once_each { return } } }],
+    "break out of a block a loop of the game runs" => [/`break` out of a block given to `up_to_n`, under a test the game makes,/, proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m += 1; part.up_to_n { break } } }],
+    "return out of a block given under a test of the method" => [/`return` out of a block given to `once_each`, under a test the game makes,/, proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m += OwnBlockReturner.under_test(part) } }],
+    "return out of a block after a way out of the method" => [/`return` out of a block given to `once_each`, under a test the game makes,/, proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m += OwnBlockReturner.after_way_out(part) } }],
     "keywords" => [/Keywords given/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.with_one(given: 1) { 2 } } }],
     "a local first set" => [/`t`, which a block given/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; t = 1 if m > 2; part.once_each { t = 3 }; m += t || 0 } }],
     "an Array of the pass" => [/read in a block given/, proc { part = OwnBlockPart.new; m = 0; game_loop { xs = [m, 1]; xs << 2; m = part.once_each { xs.size } } }],
@@ -298,6 +301,18 @@ module OwnBlockReturner
   def self.through_ensure(part)
     part.flagged { return 4 }
     7
+  end
+
+  def self.after_way_out(part)
+    return 1 if part.n > 2
+
+    part.once_each { return 3 }
+    4
+  end
+
+  def self.under_test(part)
+    part.once_each { return 3 } if part.n > 1
+    4
   end
 
   def self.when_over(part, limit)

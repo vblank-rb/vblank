@@ -359,9 +359,11 @@ class MethodEnsured
 
   def either(limit)
     @now = 4
-    return 1 if @n > limit
-
-    return 2
+    if @n > limit
+      return 1
+    else
+      return 2
+    end
   ensure
     @now = 3
   end
@@ -385,6 +387,12 @@ class MethodEnsured
     @now += 1
   ensure
     @n += 1
+  end
+
+  def refused_inside
+    @now = @n.frozen? ? 1 : 0
+  ensure
+    @now = 0
   end
 
   def rescued
@@ -1055,6 +1063,11 @@ class TestMethods < Minitest::Test
       part = MethodEnsured.new
       m = 0
       game_loop { m += part.counted }
+    end
+    refused("a line of the body refused", /`frozen\?` on Integer cannot run|cannot run on the console yet/, on: :compiled) do
+      part = MethodEnsured.new
+      m = 0
+      game_loop { m += part.guarded(9); part.refused_inside }
     end
     refused("rescue in a method", /`rescue` in a method/, on: :compiled) do
       part = MethodEnsured.new
