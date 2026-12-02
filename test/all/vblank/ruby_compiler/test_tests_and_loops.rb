@@ -460,6 +460,32 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
+  # The last value of an exclusive Range is one below its end, whatever the step.
+  def test_a_step_over_a_range_that_leaves_out_its_end
+    agrees("(0...10).step(3)", reads: %i[m n], passes: 2, on: COMPILER) do
+      m = 0
+      n = 0
+      game_loop do
+        (0...10).step(3) { |at| m += at }
+        (1...10).step(4) { |at| n += at }
+      end
+    end
+    agrees("negative steps", reads: %i[m n o p q], passes: 2, on: COMPILER) do
+      m = 0
+      n = 0
+      o = 0
+      p = 0
+      q = 0
+      game_loop do
+        (10...0).step(-1) { |at| m += at; n += 1 }
+        (10...0).step(-2) { |at| o += at }
+        (10..0).step(-3) { |at| p += at }
+        (10...0).step(-1).each { |at| q += at }
+        (10..0).step(-2).each { |at| q += at * 100 }
+      end
+    end
+  end
+
   def test_counted_walks_over_a_number_the_game_works_out
     agrees("n.times, 1.upto(n), (0...n).each and for", reads: %i[m o p q], passes: 4, on: COMPILER) do
       n = 0
