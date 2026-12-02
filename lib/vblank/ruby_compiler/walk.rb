@@ -548,12 +548,13 @@ module VBlank
         found
       end
 
-      # What a path of constants names where nothing on it is defined.
+      # What a path of constants names where the walk reads it by the rule alone.
       NOT_WRITTEN = Object.new.freeze
 
       # What the path of constant names at +node+ (`A::B::C`) holds, found as Ruby finds it, with no rule asked
       # of the modules on the way: the rule is asked of what is reached (Constants.plain_value?). NOT_WRITTEN
-      # where a name on it is not defined, or names no module where one is needed.
+      # where its first name is not defined, where it starts from the top, or where a name on it is no module and one is
+      # needed. A later name not defined raises Ruby's NameError while building, as #owner_constant does.
       def written_constant(node)
         case node
         when Prism::ConstantReadNode
@@ -561,10 +562,10 @@ module VBlank
           owner.const_defined?(node.name) ? owner.const_get(node.name) : NOT_WRITTEN
         when Prism::ConstantPathNode
           owner = node.parent ? written_constant(node.parent) : Object
-          return NOT_WRITTEN unless owner.is_a?(Module)
+          # A path from the top is a constant of the top, which the rule reads by its name (#constant).
+          return NOT_WRITTEN if !owner.is_a?(Module) || owner.equal?(Object)
 
-          holder = owner.equal?(Object) ? Object : owner.ancestors.take_while { |each| !each.equal?(Object) }.find { |each| each.const_defined?(node.name, false) }
-          holder&.const_defined?(node.name, false) ? holder.const_get(node.name, false) : NOT_WRITTEN
+          owner_constant(owner, node.name)
         else NOT_WRITTEN
         end
       end

@@ -219,6 +219,7 @@ class TestOwnBlocks < Minitest::Test
   # `return` and `break` out of a block given to a method of the game's own, on a path the build knows.
   LEAVING = {
     "return out of a block" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m += OwnBlockReturner.run(part) } },
+    "return out of a block, the answer unread" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; OwnBlockReturner.run(part); m += part.n } },
     "return out of a block in a loop of the method" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m += OwnBlockReturner.first_over(part, 1) } },
     "return of what the method reads" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m += OwnBlockReturner.n_of(part) } },
     "break with a value" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m += part.twice { break part.n * 3 } } },
@@ -274,6 +275,10 @@ class TestOwnBlocks < Minitest::Test
     "a block read from a field" => [/`&@add`/, proc { part = OwnBlockHolder.new; m = 0; game_loop { m += part.walk } }],
     "no block handed on" => [/`&nil`|`&none`/, proc { m = 0; none = nil; game_loop { m += 1; [1].each(&none) } }],
     "a Symbol to map" => [/A block given to `map`/, proc { parts = [OwnBlockPart.new]; m = 0; game_loop { m += parts.map(&:n).size } }],
+    "a Symbol to a walk of a String" => [/`&:upcase` given to `each_char`/, proc { m = 0; game_loop { m += 1; "ab".each_char(&:upcase) } }],
+    "a Symbol to what may be nil" => [/`&:succ` given to `each`/, proc { m = 0; game_loop { m += 1; xs = m > 2 ? [1, 2] : nil; xs.each(&:succ) } }],
+    "a break of two values" => [/`break` of more than one value/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; part.once_each { break 1, 2 } } }],
+    "a break that gives an object" => [/A `break` that gives/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; part.once_each { break AnswerOwnBlock.new(m) } } }],
     "an Array to take apart" => [/taken apart/, proc { part = OwnBlockPart.new; m = 0; game_loop { m = part.with_one([1, 2]) { |a, b| a + b } } }]
   }.freeze
 
