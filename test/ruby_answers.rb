@@ -82,7 +82,7 @@ module RubyAnswers
       # them is kept for `start_over`.
       made = name.new_in_game(self, *given, **settings)
       # Saving whatever the scene holds, which `start_over` puts back: the point is to reach every instance variable.
-      (@scene_starts ||= {}.compare_by_identity)[made] = Stage.held_by(made)
+      (@scene_starts ||= {}.compare_by_identity)[made] = made.instance_variables.to_h { |each| [each, made.instance_variable_get(each)] } # rubocop:disable VBlank/ReachAround -- saving whatever the scene holds
       (@part_scenes ||= Hash.new { |parts, part| parts[part] = [] })[@part_open] << made if @part_open
       made
     end
@@ -95,33 +95,9 @@ module RubyAnswers
     def start_over(*names)
       scenes = names.flat_map { |name| name.is_a?(Symbol) ? @part_scenes.fetch(name) : [name] }
       scenes.each do |scene|
-        @scene_starts.fetch(scene).each do |object, fields|
-          # Putting back whatever the scene and its parts held, as saved above.
-          fields.each { |name, value| object.instance_variable_set(name, value) } # rubocop:disable VBlank/ReachAround -- putting back whatever was held
-        end
+        # Putting back whatever the scene held, as saved above.
+        @scene_starts.fetch(scene).each { |name, value| scene.instance_variable_set(name, value) } # rubocop:disable VBlank/ReachAround -- putting back whatever the scene held
       end
-    end
-
-    # The instance variables of +scene+ and of each plain object its instance variables reach (another scene
-    # stops the walk), by object: what `start_over` of the scene puts back.
-    def self.held_by(scene)
-      found = {}.compare_by_identity
-      queue = [scene]
-      until queue.empty?
-        object = queue.shift
-        next if found.key?(object)
-
-        # Saving whatever the object holds: the point is to reach every instance variable.
-        found[object] = object.instance_variables.to_h { |name| [name, object.instance_variable_get(name)] } # rubocop:disable VBlank/ReachAround -- saving whatever is held
-        found[object].each_value { |held| queue << held if part_held?(held) }
-      end
-      found
-    end
-
-    # Is +held+ a plain object of the game's, and no scene, number or VBlank's own?
-    def self.part_held?(held)
-      !held.is_a?(VBlank::Scene) && !held.is_a?(Stage) && held.class.name.to_s.then { |name| !name.empty? && !name.start_with?("VBlank::") } &&
-        [Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Array, Hash, Module, Proc].none? { |kind| held.is_a?(kind) }
     end
 
     def in_scene(_name) = yield
