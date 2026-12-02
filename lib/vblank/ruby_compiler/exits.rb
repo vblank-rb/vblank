@@ -46,7 +46,7 @@ module VBlank
       # test may leave. Gives the block's answer, or the answer every way out wrote.
       def leaving_on_played_tests(kind)
         @exit = Exit.new(@builder.statement_mark, kind)
-        @places_in_expressions = expression_places(@found.node.body)
+        @places_in_expressions = expression_places(body_lines(@found.node))
         answer =
           begin
             yield
@@ -216,7 +216,7 @@ module VBlank
       end
 
       # Is +node+ the lines of the method this walk is of, or the last of them?
-      def method_body?(node) = @exit.kind == :method && (node.is_a?(Lines) ? node.from : node).equal?(@found.node.body)
+      def method_body?(node) = @exit.kind == :method && (node.is_a?(Lines) ? node.from : node).equal?(body_lines(@found.node))
 
       # The last line of +node+ may have left: what it gives, or where it is the method's, kept as the
       # method's answer where the game did not leave, so nothing is left to keep.
