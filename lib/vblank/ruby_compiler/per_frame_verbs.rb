@@ -259,7 +259,8 @@ module VBlank
         @ruby_compiler_present = {}.compare_by_identity
         @ruby_compiler_asking_open = false
         @ruby_compiler_verb_error = nil
-        @ruby_compiler_kept_error = nil
+        @ruby_compiler_kept_errors = []
+        @ruby_compiler_whole_walks = 0
         @ruby_compiler_hash_items = {}.compare_by_identity
         @ruby_compiler_var_copies = VarCopies.new
         @ruby_compiler_scene_case_fault = nil
@@ -294,9 +295,9 @@ module VBlank
       # The places that take a variable's number.
       def var_copies = @ruby_compiler_var_copies
 
-      # The first error that stopped the walk of a line of per-frame code, kept while the rest of the game is walked,
-      # or nil.
-      def kept_error = @ruby_compiler_kept_error
+      # The errors that stopped the walks of lines of per-frame code, kept while the rest of the game is walked, as
+      # one (Refused.listing), or nil where there are none.
+      def kept_error = @ruby_compiler_kept_errors.empty? ? nil : Refused.listing(@ruby_compiler_kept_errors)
 
       # Runs the block, the game's setup, +setup+ the game's block: its locals, where a verb that goes on reading a
       # number reads them (ReadingVerbs), are those of the one run of the block, taken as it starts.
@@ -319,23 +320,58 @@ module VBlank
 
       # May +error+ have been raised, as the game was finished, for a line whose walk was stopped?
       def error_for_lines_left_out?(error)
-        !@ruby_compiler_kept_error.nil? && !@ruby_compiler_in_setup && !error.is_a?(IR::InvariantError)
+        !@ruby_compiler_kept_errors.empty? && !@ruby_compiler_in_setup && !error.is_a?(IR::InvariantError)
       end
 
       # Runs the block, the walk of a line or a block of per-frame code. What stops it may be what the build does not
       # know yet, which a line not walked so far changes, so the error is kept, the line is left out, and the build goes
-      # on (RubyCompiler.build_onces_known raises the error where nothing more is learnt). Was it left out?
-      def keeping_walk_error
+      # on (RubyCompiler.build_onces_known raises the errors where nothing more is learnt). Was it left out?
+      #
+      # Every line so stopped is kept, so one build names them all. A line walked again (a method called twice) is
+      # kept once. A refusal that only follows from a line left out before it (Refused::LeftOut) is not kept: the
+      # line it names is fine. Where +passing+ is given, an error of that class is not kept here but goes on to the
+      # walk around (a call too deep, which a line walked alone would walk again at every depth).
+      def keeping_walk_error(passing: nil)
         mark = undo_mark
         yield
         false
       rescue StandardError => e
         raise unless e.is_a?(Refused) || verb_error?(e)
+        raise if passing && e.is_a?(passing)
 
-        @ruby_compiler_kept_error ||= e
+        # Lines inside this one that were left out are refused whatever this line does, so their errors stay.
+        inside = @ruby_compiler_kept_errors.drop(mark.kept_errors)
         undo_to(mark)
+        inside.each { |kept| keep_walk_error(kept) }
+        keep_walk_error(e)
         true
       end
+
+      # A line walked twice is kept once, though what it was handed may differ (a String, then an Array) and with it
+      # the words: the line is the same.
+      def keep_walk_error(error)
+        return if error.is_a?(Refused::LeftOut) && !@ruby_compiler_kept_errors.empty?
+        return if @ruby_compiler_kept_errors.any? { |kept| kept_error_key(kept) == kept_error_key(error) }
+
+        @ruby_compiler_kept_errors << error
+      end
+
+      def kept_error_key(error) = error.message[Refused::PLACE] || error.message
+      private :keep_walk_error, :kept_error_key
+
+      # Runs the block, a walk whose refusal must reach the code around it whole: a `once` made as the game plays adds
+      # its advice to it (Once#with_once_advice), a trial walk answers by it (ReadingVerbs::Setup#played_input?), and a
+      # walk that tries one way walks another on it (ChoiceCalls#choice_test, NilOperators#asked_open).
+      # No line inside is left out on its own (Exits#line_statement), so the refusal of any line stops the walk.
+      def walking_whole
+        @ruby_compiler_whole_walks += 1
+        yield
+      ensure
+        @ruby_compiler_whole_walks -= 1
+      end
+
+      # May a line of the walk be left out on its own where it is refused (#walking_whole)?
+      def lines_left_out? = @ruby_compiler_whole_walks.zero?
 
       # Records the dispatch that runs one scene of +arms+ ([[numbers], scene]) by +subject+, as today's front
       # end does for a `case` that picks scenes, or gives false where they are none (Scenes#scene_case?).
@@ -777,11 +813,12 @@ module VBlank
         end
       end
 
-      # Where the build stands, for #undo_to: what is recorded, the expressions and tests made, and what
-      # is known not to be nil.
-      UndoMark = Data.define(:statements, :expressions, :conditions, :present)
+      # Where the build stands, for #undo_to: what is recorded, the expressions and tests made, what
+      # is known not to be nil, and how many errors of lines left out are kept.
+      UndoMark = Data.define(:statements, :expressions, :conditions, :present, :kept_errors)
 
-      def undo_mark = UndoMark.new(statement_mark, @expressions.dup, @pending_conditions.dup, @ruby_compiler_present.dup)
+      def undo_mark = UndoMark.new(statement_mark, @expressions.dup, @pending_conditions.dup, @ruby_compiler_present.dup,
+                                   @ruby_compiler_kept_errors.size)
 
       # Takes back what was recorded and made since +mark+: a known loop the walk went round that
       # turned out to be one the game runs (Loops#known_loop), or a test worked out again.
@@ -791,8 +828,10 @@ module VBlank
       # place noted as written is played, which only costs a variable where it was known; the loop
       # walked again as the game's writes the same places. A copy put at the mark itself (Order: a
       # value taken before the loop and copied while it was walked) belongs before it and stays,
-      # since what took it keeps reading the copy.
+      # since what took it keeps reading the copy. An error kept for a line left out in what is taken
+      # back goes too: what is taken back is walked again, or another way, and keeps its own.
       def undo_to(mark)
+        @ruby_compiler_kept_errors.slice!(mark.kept_errors..)
         take_round_since(mark.statements)
         @expressions.replace(mark.expressions)
         @pending_conditions.replace(mark.conditions)

@@ -547,8 +547,8 @@ module VBlank
 
       # Runs the walk of the once at +site+, which runs as the game plays, adding why it does and PLAYED_ONCE_ADVICE
       # to a refusal it meets.
-      def with_once_advice(site)
-        yield
+      def with_once_advice(site, &)
+        @builder.walking_whole(&)
       rescue Refused => e
         note = @builder.played_once_note(site)
         raise e.exception("#{e.message}\nThis line is in a `once` that runs while the game plays, because it #{note.reason}. #{PLAYED_ONCE_ADVICE}")

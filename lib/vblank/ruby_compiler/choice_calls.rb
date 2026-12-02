@@ -139,7 +139,10 @@ module VBlank
       def choice_test(node, choice)
         mark = @builder.undo_mark
         begin
-          answers = @builder.asking_open { choice.members.map { |member| in_choice_arm(choice, member) { |object| truth(yield(object)) } } }
+          # Whole: a refusal of a line inside must reach the rescue below, which asks each again on its own side.
+          answers = @builder.walking_whole do
+            @builder.asking_open { choice.members.map { |member| in_choice_arm(choice, member) { |object| truth(yield(object)) } } }
+          end
           unless @builder.recorded_since?(mark.statements) || (choice.rooms? && answers.any? { |each| reads_list?(each) })
             @builder.forget_present_since(mark)
             return joined_member_tests(choice, answers)

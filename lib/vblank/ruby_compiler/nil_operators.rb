@@ -147,7 +147,8 @@ module VBlank
           asked = known_where(test)
           present = either ? asked.failed : asked.held
           note_on_side(present)
-          given = @builder.asking_open { yield }
+          # Whole: a refusal of a line inside must reach the rescue below, which walks it again on its own path.
+          given = @builder.walking_whole { @builder.asking_open { yield } }
           lists = present.any? && reads_list?(given.is_a?(FalseSide) ? given.test : given)
           unless given.equal?(NOT_JOINED) || lists || @builder.recorded_since?(mark.statements)
             @builder.forget_present_since(mark)

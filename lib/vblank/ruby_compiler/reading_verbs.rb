@@ -386,7 +386,7 @@ module VBlank
         # work it out in steps?
         def played_input?(site, file, input, binding = @ruby_compiler_setup_binding)
           mark = undo_mark
-          given = setup_walk(site, file, binding).setup_argument(input)
+          given = walking_whole { setup_walk(site, file, binding).setup_argument(input) }
           recorded_since?(mark.statements) || !ReadingVerbs.known_value?(given)
         rescue Refused
           true

@@ -22,12 +22,12 @@ require "rbconfig"
 class TestExamplesOnTheCompiler < Minitest::Test
   runs_on_the_main_ractor!
 
-  # The examples that do not build, each with the first thing that stops it, as the build gives it
+  # The examples that do not build, each with the first line the build lists as stopping it, as the build gives it
   # with the line's number left out.
   NOT_BUILT = {
     breakout: "breakout.rb: `[]=` on Hash cannot run on the console yet.",
     buffered_bounce: "buffered_bounce.rb: `[]=` on Hash cannot run on the console yet.",
-    dive: "title.rb: A block given to `image` cannot run on the console yet.",
+    dive: "dive.rb: A block given to `layer` cannot run on the console yet.",
     floating_digits: "floating_digits.rb: `[]=` on Hash cannot run on the console yet.",
     grid_cursor: "grid_cursor.rb: `[]=` on Hash cannot run on the console yet.",
     hero: "save_data :file was asked to keep 120. A record keeps the game's own state: a number the game changes, an Array the game changes, or an Array of Structs. To fix this, give it one of those.",

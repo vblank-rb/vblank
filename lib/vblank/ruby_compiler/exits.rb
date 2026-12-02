@@ -133,12 +133,15 @@ module VBlank
         end
       end
 
-      # +line+, a statement of a game block, walked. What stops its walk is kept, and the lines after are walked
-      # (PerFrameVerbs#keeping_walk_error), but where a loop walked round by round may wait for what the line does.
+      # +line+, a statement of a game block or method, walked. What stops its walk is kept, and the lines after are
+      # walked (PerFrameVerbs#keeping_walk_error), but where a loop walked round by round may wait for what the line
+      # does, or inside a walk whose refusal must reach the code around it whole (PerFrameVerbs#walking_whole). A call
+      # too deep goes on to the walk around: kept here, a method that calls itself twice would be walked again at
+      # every depth.
       def line_statement(line)
-        return statement(line) if @exit&.kind != :block || !@loops.all?(&:played)
+        return statement(line) if @exit.nil? || !@loops.all?(&:played) || !@builder.lines_left_out?
 
-        left_out = @builder.keeping_walk_error { statement(line) }
+        left_out = @builder.keeping_walk_error(passing: Refused::TooDeep) { statement(line) }
         note_locals_left_out(line) if left_out
       end
 
@@ -150,7 +153,9 @@ module VBlank
       end
 
       def refuse_local_left_out!(node, scope, name)
-        refuse_not_built!(node, "`#{name}`, which a line that cannot run sets,") if @locals_left_out.fetch(scope, []).include?(name)
+        return unless @locals_left_out.fetch(scope, []).include?(name)
+
+        raise Refused::LeftOut.not_built_yet(place(node), "`#{name}`, which a line that cannot run sets,")
       end
 
       # +lines+ inside an expression, walked in turn: the loop or line around them is broken out of where
