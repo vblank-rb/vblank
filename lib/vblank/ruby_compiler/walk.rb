@@ -546,7 +546,7 @@ module VBlank
       # `left = 64` on a side of a test the game makes, where `left` is new there, holds 64 on that side as the walk goes,
       # so what reads it there (`draw_number n, left, ...`, which wants a number written in the program) is given the
       # number. Code after the side reads it as a variable, the value or nil, as for any local a side makes
-      # (Branches#merge_made): the variable is made where the side ends (#settle_known_on_side!), its store put where the
+      # (Branches#merge_made): the variable is made where the side ends (#make_known_on_side_variables!), its store put where the
       # line that set the local was, so the game holds what Ruby holds there. A nested test or loop that writes the local
       # makes it a variable before it, as for any known local (Branches#promote_written!).
       #
@@ -576,7 +576,7 @@ module VBlank
 
       # Each local kept known on a side (#keep_known_on_side) that a side ending now holds, made the variable code after
       # it reads: its store put where the line that last set it was.
-      def settle_known_on_side!
+      def make_known_on_side_variables!
         return if @known_on_side.empty?
 
         @scopes.each do |scope|
