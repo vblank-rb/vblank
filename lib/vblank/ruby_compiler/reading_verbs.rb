@@ -302,10 +302,9 @@ module VBlank
               next
             end
 
-            held = what.is_a?(Integer) ? given[what] : settings[what]
             walked = setup_argument(walk, node, name, place)
             refuse_words_worked_out!(node, site.scopes, location.path, place) if name == :draw_text && what == 0 && !Kinds.played?(walked)
-            @ruby_compiler_shown_arguments << [node, held.inspect, place, name]
+            note_shown_reads(node, name, place)
             what.is_a?(Integer) ? given[what] = walked : settings[what] = walked
           end
           [given, settings]
@@ -395,15 +394,36 @@ module VBlank
           undo_to(mark)
         end
 
-        # Refuses each argument a verb of ARGUMENTS read that setup changed after: the verb took the number as it was
-        # then, and the game starts from what setup left. Each is worked out again, as Ruby works it out where it is.
-        def refuse_changed_shown_arguments!
-          @ruby_compiler_shown_arguments.each do |node, held, place, name|
-            # The game's own code, read from its file, worked out again where setup wrote it.
-            now = @ruby_compiler_setup_binding.eval(node.slice) # rubocop:disable Security/Eval -- setup code the game wrote
-            next if now.inspect == held
+        # What an argument a verb of ARGUMENTS was handed read as setup left it, noted where the verb took it: each local
+        # and field of `self` it names with what it held, and every object those and the constants it names reach, as
+        # they were (Places#reach).
+        ShownReads = Data.define(:name, :place, :locals, :fields, :reached)
 
-            raise Refused.at(place, "`#{name}` given a number that setup changes on a later line",
+        # Notes what +node+, an argument of +name+ at +place+, reads (ShownReads), for #refuse_changed_shown_arguments!.
+        # The walk refused a call that reaches places by a name given as a value (Walk::REFLECTION), so its tree names
+        # each place it starts from.
+        def note_shown_reads(node, name, place)
+          reads = SetupWatch.reads_of(node)
+          binding = @ruby_compiler_setup_binding
+          locals = reads.locals.filter_map { |local| [local, binding.local_variable_get(local)] if binding.local_variable_defined?(local) }
+          fields = reads.fields.map { |field| [field, Places.field_start(binding.receiver, field)] }
+          roots = [*locals, *fields].map { |named, held| [held, [named]] }
+          roots.concat(reads.looked_up.filter_map { |written| SetupWatch.looked_up_root(binding, written) })
+          @ruby_compiler_shown_arguments << ShownReads.new(name: name, place: place, locals: locals, fields: fields, reached: @ruby_compiler_places.reach(roots))
+        end
+
+        # Refuses each argument a verb of ARGUMENTS read that setup changed after: the verb took the number as it was
+        # then, and the game starts from what setup left. What it read is compared with what is there now, and nothing
+        # of the argument runs again.
+        def refuse_changed_shown_arguments!
+          binding = @ruby_compiler_setup_binding
+          @ruby_compiler_shown_arguments.each do |shown|
+            changed = shown.locals.any? { |local, held| !binding.local_variable_get(local).equal?(held) } ||
+                      shown.fields.any? { |field, held| !Places.field_start(binding.receiver, field).equal?(held) } ||
+                      !@ruby_compiler_places.changed_part(shown.reached).nil?
+            next unless changed
+
+            raise Refused.at(shown.place, "`#{shown.name}` given a number that setup changes on a later line",
                              why: "The line shows the number as it is here, and the game starts from what setup leaves.",
                              fix: "To fix this, give the number its first value before this line.")
           end
