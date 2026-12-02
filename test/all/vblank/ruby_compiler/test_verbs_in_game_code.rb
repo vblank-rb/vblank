@@ -99,6 +99,113 @@ class TestVerbsInGameCode < Minitest::Test
     end
   end
 
+  # --- a block setup hands a verb, run for every row as the screen is drawn ---
+
+  # The block is game code, asked for each row of every frame: the numbers of setup's that per-frame code changes are
+  # read as they are on that pass, never as they were while building.
+  def test_scroll_each_row_reads_the_numbers_the_game_changes
+    plays_alike do
+      screen :tiled
+      image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+      tiles :stripes, "#" => :bar
+      logo = background :logo, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      split_line = 40
+      upper_x = 0
+      lower_x = 0
+      logo.scroll_each_row { |row| row >= split_line ? lower_x - upper_x : 0 }
+      game_loop do
+        upper_x += 1
+        lower_x += 3
+        split_line = (split_line + 7) % 160
+      end
+    end
+  end
+
+  # `next` under a test the game makes gives the row's answer there, and the lines below it are left on those rows, as
+  # the same block written with `if` and `else` on today's front end, which refuses `next`.
+  def test_scroll_each_row_answers_with_next
+    with_else = proc do
+      screen :tiled
+      image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+      tiles :stripes, "#" => :bar
+      logo = background :logo, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      step = 0
+      logo.scroll_each_row { |row| row > 80 ? step : row % 4 }
+      game_loop { step = (step + 1) % 8 }
+    end
+    plays_as(with_else) do
+      screen :tiled
+      image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+      tiles :stripes, "#" => :bar
+      logo = background :logo, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      step = 0
+      logo.scroll_each_row do |row|
+        next step if row > 80
+
+        row % 4
+      end
+      game_loop { step = (step + 1) % 8 }
+    end
+  end
+
+  # The row is the bend's own number, read where it is; a block that gives its name another number changes only its own.
+  def test_scroll_each_row_changes_its_own_row_name
+    plays_alike do
+      screen :tiled
+      image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+      tiles :stripes, "#" => :bar
+      logo = background :logo, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      step = 0
+      logo.scroll_each_row do |row|
+        row /= 8
+        row + step
+      end
+      game_loop { step = (step + 1) % 8 }
+    end
+  end
+
+  # A number the block adds to is added to once for each row it is asked, as the game plays.
+  def test_scroll_each_row_counts_the_rows_it_is_asked
+    plays_alike do
+      screen :tiled
+      image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+      tiles :stripes, "#" => :bar
+      logo = background :logo, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      dot = sprite :dot, at: [0, 140]
+      asked = 0
+      logo.scroll_each_row do |row|
+        asked += 1
+        row % 4
+      end
+      game_loop { dot.x = asked / 100 % 200 }
+    end
+  end
+
+  # Ruby's `break` would leave the verb, which runs for every row as the game plays.
+  def test_scroll_each_row_with_break_is_refused_naming_the_line
+    refused("scroll_each_row", /test_verbs_in_game_code\.rb:\d+: `break` out of a game block cannot run/, on: :compiled) do
+      screen :tiled
+      image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+      tiles :stripes, "#" => :bar
+      logo = background :logo, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      logo.scroll_each_row { |row| row > 9 ? break : row }
+      game_loop { wait_vblank }
+    end
+  end
+
+  # A bend is declared once, where the background is made; written in per-frame code it would be declared again on
+  # every pass.
+  def test_scroll_each_row_in_game_code_is_refused
+    refused("scroll_each_row", /A block given to `scroll_each_row` cannot run on the console yet/, on: :compiled) do
+      screen :tiled
+      image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+      tiles :stripes, "#" => :bar
+      logo = background :logo, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      game_loop { logo.scroll_each_row { |row| row } }
+    end
+  end
+
   # --- the effect packs' verbs ---
 
   def test_iris_closes_and_opens
@@ -249,6 +356,15 @@ class TestVerbsInGameCode < Minitest::Test
     assert_operator expected.uniq.size, :>, 1, "the game must change as it plays"
     got = passes_seen(:compiled, passes, keys, &game)
     differs = expected.each_index.find { |at| expected[at] != got[at] }
+    assert_nil differs, "built on the compiler, the game plays otherwise from pass #{differs}"
+  end
+
+  # +game+ plays on the compiler as +expected+, another spelling of it, plays on today's front end.
+  def plays_as(expected, passes: PASSES, &game)
+    wanted = passes_seen(:rewritten, passes, {}, &expected)
+    assert_operator wanted.uniq.size, :>, 1, "the game must change as it plays"
+    got = passes_seen(:compiled, passes, {}, &game)
+    differs = wanted.each_index.find { |at| wanted[at] != got[at] }
     assert_nil differs, "built on the compiler, the game plays otherwise from pass #{differs}"
   end
 

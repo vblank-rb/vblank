@@ -156,6 +156,9 @@ module VBlank
       def repeat(*, **, &) = super(*, **, &per_frame_block(&))
       def each_pass(*, &) = super(*, &per_frame_block(&))
 
+      # A bend asks its block each row's offset as the game plays (`Background#scroll_each_row`).
+      def record_row_bend(name, row_var, &) = super(name, row_var, &game_answer_block(&))
+
       # A block of the game's, handed to any other verb that takes one (BlockTakers), is refused. Made of text, since a
       # method made from a block cannot run in another Ractor.
       BlockTakers.refusing.each do |name|
@@ -1009,6 +1012,26 @@ module VBlank
             builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, self_object: binding.receiver, routine: routine).compile(given) }
           end
           nil
+        end
+      end
+
+      # A block that walks +block+ as game code each time the verb asks it for an answer, handed what the verb hands
+      # it, and gives the block's answer: for a verb that keeps asking as the game plays, a bend asking each row how
+      # far it moves (Builder#record_row_bend). The locals of setup it reads are the game's, as they are on that pass.
+      # A refusal inside it stops the build there, as no answer can stand in for one that was not built.
+      def game_answer_block(&block)
+        return block if block.nil? || block.is_a?(WalkedBlock) || RubyCompiler.library_block?(block)
+
+        found = Source.tree_of(block)
+        binding = block.binding
+        builder = self
+        settings = @ruby_compiler_settings
+        places = @ruby_compiler_places
+        places.note_root(binding)
+        WalkedBlock.new do |*given|
+          builder.walking_whole do
+            builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, self_object: binding.receiver).compile_answer(given) }
+          end
         end
       end
     end
