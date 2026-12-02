@@ -82,6 +82,13 @@ module CompilerFaults
     fault("a Hash whose default is a block is read while building", "known_hashes", "hash.default_proc.nil? && ", "", "known_hashes"),
     fault("a key with an eql? of its own is looked up while building", "known_hashes", "return true if VALUE_KEYS.any? { |kind| key.instance_of?(kind) }", "return true", "known_hashes"),
     fault("a Hash hands its walk the values for its keys", "known_hashes", "each_key: :key, each_value: :value", "each_key: :value, each_value: :key", "known_hashes"),
+    fault("a var's number a Hash holds is read from a table at a key the game works out", "known_hashes", "slots.items.none? { |item| played?(item) } && ", "", "known_hashes"),
+    fault("a Hash of String keys is read at a key the game works out", "known_hashes", "def looked_up_key?(key) = ", "def looked_up_key?(key) = true || ", "known_hashes"),
+    fault("a fraction is a key looked up", "known_hashes", "WORKED_OUT_KEYS = %i[number state flag]", "WORKED_OUT_KEYS = %i[number state flag fraction]", "known_hashes"),
+    fault("keys in a run are counted from nought", "known_hashes", "at.store!(keys.first.zero? ? key : key - keys.first)", "at.store!(key)", "known_hashes"),
+    fault("a key past a run is a key's slot", "known_hashes", "        at.store!(keys.size)\n        @builder.close_branch\n        at\n      end\n\n      # The slot of a flag", "        @builder.close_branch\n        at\n      end\n\n      # The slot of a flag", "known_hashes"),
+    fault("a flag key false is looked up as true", "known_hashes", "at.store!(keys.index(false) || keys.size)", "at.store!(keys.index(true) || keys.size)", "known_hashes"),
+    fault("a key found by a search of a table gives the fallback", "known_hashes", "{ known_array_call(node, slots.items, :[], [each], {}) }, place(node))", "{ otherwise }, place(node))", "known_hashes"),
     fault("a key that is not there is nil by fetch", "known_hashes", "in [:fetch, key] if known_key?(key) then hash.fetch(key) {", "in [:fetch, key] if known_key?(key) then hash.fetch(key) { next nil;", "known_hashes"),
     fault("a sprite's y= moves it across", "walk", "(name == :x= ? sprite.x : sprite.y).store!(kept)", "sprite.x.store!(kept)", "sprite_places"),
     # Nil beside a value.
