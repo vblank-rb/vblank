@@ -92,10 +92,7 @@ module VBlank
       #   yet show the change. Each such cell waits for moments the display is not reading, so it
       #   is for a few cells, not a whole bar.
       def set_tile(col, row, tile, now: false)
-        unless [true, false].include?(now)
-          raise ArgumentError, "`now:` is #{now.inspect}. It must be true or false."
-        end
-
+        @background.refuse_now_not_flag!("set_tile", now) unless PlainRuby::Steps.game_test?(now)
         @background.set_tile(col, row, tile, now: now || nil)
         self
       end

@@ -50,6 +50,10 @@ module VBlank
       # pinned down — used to point the orphaned-Condition diagnostic at their code.
       attr_reader :source # :nodoc:
 
+      # Plain words, for a message: Ruby's own would print the whole build this test belongs to,
+      # which on a large game takes minutes.
+      def inspect = "a test the game makes as it plays" # :nodoc:
+
       # A test that holds when both tests hold.
       #
       # Put each side in parentheses, because `&` is worked out before the comparisons are:
