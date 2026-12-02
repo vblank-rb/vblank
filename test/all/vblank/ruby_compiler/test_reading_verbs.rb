@@ -18,7 +18,9 @@ class AnswerReadingHud
   def shown = @lives * 10
   def amount = shown - 5
   def show(game) = game.draw_number(@score, 8, 8, :white)
-  def label(game) = game.draw_text("HP", 8, 20, :white)
+  LABEL = "HP"
+
+  def label(game) = game.draw_text(LABEL, 8, 20, :white)
 end
 
 # A number setup hands a verb that goes on showing it (RubyCompiler::ReadingVerbs): on the compiler it follows the
