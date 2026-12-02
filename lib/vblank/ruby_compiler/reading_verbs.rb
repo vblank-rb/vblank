@@ -25,6 +25,27 @@ module VBlank
         sprite: %i[rate].freeze                             # A flipbook's beat
       }.freeze
 
+      # The declarations of the IR that hold a value the console reads every frame (a value operand).
+      KEPT_KINDS = %i[object see_through_layer].freeze
+
+      # The builder's lists of what it steps every frame, read when the program is finished
+      # (Builder#finalize_animation_steps).
+      FRAME_LISTS = %i[@animations @pool_animations].freeze
+
+      # Each method of the builder that records one of KEPT_KINDS or adds to one of FRAME_LISTS, and the verbs of
+      # ARGUMENTS a game's number reaches it through. One that a game's number does not reach says why.
+      RECORDERS = Ractor.make_shareable({
+        hud_glyph_object: %i[draw_number draw_text],
+        make_layer_transparent: %i[layer],
+        mark: %i[mark],
+        register_animation: %i[sprite],
+        hardware_sprite: "A sprite's place is its own variables, which `at:` sets once, as the game starts.",
+        clip_hardware_sprite: "A sprite of clips takes its frames and holds from a file.",
+        setup_clip_animation: "A sprite of clips takes its frames and holds from a file.",
+        setup_pool_art: "A pool's place and pose are its own fields.",
+        register_pool_animation: "A pool's beat is `drawn_as rate:`, written in its Struct, where no local of setup is."
+      })
+
       # The verbs whose number is read again only on a tiled screen, where the HUD is sprites the console
       # draws every frame. On a painted screen they draw once, where they are written.
       ON_TILED_SCREENS = %i[draw_number draw_text].freeze
