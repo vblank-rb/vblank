@@ -28,6 +28,10 @@ module VBlank
     # game's methods and blocks it enters, and the verbs it asks, are held to the same rule
     # (SetupWatch).
     #
+    # Then the block's code, and every method of the game's it can call, is read (OnceAllowList): a
+    # once that does anything but make new things out of what it reads (changes a part it did not
+    # make, draws, calls what the list does not name) is made as the game plays.
+    #
     # The rule asks what the block could read, never what it does read: a block that reaches a
     # played place it never looks at is made as the game plays too, which costs a flag and a test
     # on every pass and never a wrong answer. A place found played only after a once ran builds the
@@ -47,9 +51,8 @@ module VBlank
     #
     # ### Made as the game plays
     #
-    # A once whose block reads a played value, changes a played place or a part setup made, or
-    # records game code where it is written (a verb that draws), is one Ruby runs on the pass it is
-    # first reached and not before. The build stops (MadeAsPlayed) and the game is built again from
+    # A once whose block reads a played value, or does what OnceAllowList does not name, is one Ruby
+    # runs on the pass it is first reached and not before. The build stops (MadeAsPlayed) and the game is built again from
     # the start with that once's Site marked (RubyCompiler.build_onces_known): starting again takes
     # back what the half-run block declared or changed. In that build the block is walked as
     # per-frame code behind a flag of its own (#played_once): the first pass that reaches the line
@@ -278,9 +281,7 @@ module VBlank
         made_as_played!(node, site, before, reason) if reason
 
         @places.note_once_reach(before, place(node))
-        restore = put_locals(binding, reads)
-        mark = @builder.statement_mark
-        changed = []
+        restore = put_locals(binding)
         raised = nil
         made =
           begin
@@ -290,30 +291,17 @@ module VBlank
             end
           rescue ReachesPlayed => e
             reason = e.reason
-          rescue FrozenError => e
-            # One that per-frame code makes is its items while nothing changes it (MadeArrays).
-            raise unless made_array?(e.receiver)
-
-            @builder.made_arrays.note_needed(e.receiver)
-            reason = "changes an Array that the game makes as it plays"
           rescue NoMethodError, TypeError, ZeroDivisionError => e
             # Ruby's own error, of a line of the game's. One that VBlank's code raises is a fault here.
             raise if e.backtrace_locations&.first&.path.to_s.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
 
             raised = e
-          rescue StandardError
-            @places.put_back(before)
-            raise
           ensure
-            changed = restore.filter_map(&:call)
+            restore.each(&:call)
           end
-        reason ||= played_reason(changed, before, mark)
         made_as_played!(node, site, before, reason) if reason
-        if raised
-          @places.put_back(before)
-          # ...which stops the game on the pass the line runs, as Ruby would.
-          @builder.stop_here!("#{place(node)}: #{raised.message} (#{raised.class})")
-        end
+        # ...which stops the game on the pass the line runs, as Ruby would.
+        @builder.stop_here!("#{place(node)}: #{raised.message} (#{raised.class})") if raised
         made
       end
 
@@ -385,17 +373,6 @@ module VBlank
       def played_local?(held)
         [Kinds::Variable, Branches::Unset, Walk::PlayedArray, Walk::PlayedRange].any? { |kind| held.is_a?(kind) } ||
           played?(held) || holds_made?(held) || holds_array_room?(held)
-      end
-
-      # Why a once that ran as setup code is one Ruby runs as the game plays (Note#reason), or nil
-      # where it is not: +changed+ names the locals and fields it wrote, +before+ is what it could
-      # reach before it ran, +mark+ where the build stood.
-      def played_reason(changed, before, mark)
-        part = @places.changed_part(before)
-        if changed.any? then "changes `#{changed.first}`"
-        elsif part then "changes `#{part.join('.')}`, a part that setup made"
-        elsif @builder.recorded_since?(mark) then "draws, or changes the game, where it is written"
-        end
       end
 
       # The once at +node+ and +site+ is made as the game plays, for +reason+: setup's parts as
@@ -556,8 +533,6 @@ module VBlank
       def with_once_advice(site)
         yield
       rescue Refused => e
-        raise if e.message.include?(PLAYED_ONCE_ADVICE)
-
         note = @builder.played_once_note(site)
         raise e.exception("#{e.message}\nThis line is in a `once` that runs while the game plays, because it #{note.reason}. #{PLAYED_ONCE_ADVICE}")
       end
@@ -576,12 +551,9 @@ module VBlank
 
       # --- locals ---
 
-      # Puts the pass's known locals in +binding+, and gives a lambda for each local and for each
-      # field of the builder +reads+ names, which puts back what it held, and answers the name
-      # where the block wrote it: a once that writes a local or the game's field writes it on the
-      # pass it runs.
-      def put_locals(binding, reads)
-        restore = []
+      # Puts the pass's known locals in +binding+, and gives a lambda for each, which puts back what it
+      # held. A once that writes a local is made as the game plays (OnceAllowList), so none is written here.
+      def put_locals(binding)
         given_here = @scopes.each_with_object({}) do |scope, given_by_name|
           scope.each do |name, slot|
             held = slot.value
@@ -589,33 +561,10 @@ module VBlank
           end
         end
         (binding.local_variables - given_here.keys).each { |name| given_here[name] = binding.local_variable_get(name) }
-        given_here.each do |name, given|
-          restore << put_back(binding, name, given)
+        given_here.map do |name, given|
+          held = binding.local_variable_defined?(name) ? binding.local_variable_get(name) : nil
           binding.local_variable_set(name, given)
-        end
-        reads.fields.each { |name| restore << put_field_back(name) } if @self.equal?(@builder)
-        restore
-      end
-
-      # What puts the local +name+ back as it is now, answering its name where it no longer holds
-      # +given+, what was put in it.
-      def put_back(binding, name, given)
-        held = binding.local_variable_defined?(name) ? binding.local_variable_get(name) : nil
-        lambda do
-          now = binding.local_variable_get(name)
-          binding.local_variable_set(name, held)
-          name if now.__id__ != given.__id__
-        end
-      end
-
-      # The same for the builder's field +name+, a game's instance variable.
-      def put_field_back(name)
-        set = Places.field_set?(@builder, name)
-        held = Places.field_start(@builder, name)
-        lambda do
-          now = Places.field_start(@builder, name)
-          set ? Places.set_field(@builder, name, held) : Places.remove_field(@builder, name) if Places.field_set?(@builder, name)
-          name if now.__id__ != held.__id__
+          -> { binding.local_variable_set(name, held) }
         end
       end
 

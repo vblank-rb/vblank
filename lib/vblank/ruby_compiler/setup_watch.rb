@@ -9,11 +9,11 @@ module VBlank
     # if that holds a played place, the once is made as the game plays. A method or block of the
     # game's that the block calls can reach more, through what its own tree names. So the block
     # runs under a TracePoint, and each method or block of a game file it enters is held to the
-    # same rule: a played local of setup or played field of its `self` that the tree names, a local,
+    # same rule: a played local of setup or played field of its `self` that the tree names, or a local,
     # field, constant, global or class variable it names that holds something reaching a played
-    # place, or a call that finds places or objects by a name or a value given (`send`, `eval`,
-    # `const_get`, `ObjectSpace`). VBlank's own methods are not looked at: the verbs reach no place
-    # of the game's, and where one calls back into the game's code, that is a frame of its own.
+    # place. A call that finds places or objects by a name or a value given (`send`, `const_get`) is
+    # never run: OnceAllowList plays the once before. VBlank's own methods are not looked at: the verbs
+    # reach no place of the game's, and where one calls back into the game's code, that is a frame of its own.
     #
     # A field a make-once sets is nil to Ruby until that runs, so what the code reads of one is noted, and one
     # that may still be nil makes the once played (Places#share_make_once): by a method of the game's, whose
@@ -115,7 +115,6 @@ module VBlank
 
         # An `initialize` sets the fields of an object no line holds yet. A block written in one may run later.
         reads.read_fields.each { |name| note_read!(receiver, name) } unless point.event == :call && point.method_id == :initialize
-        raise Once::ReachesPlayed, "reaches places by a name given as a value" if reads.by_name
 
         binding = point.binding
         roots = reads.looked_up.filter_map { |written| SetupWatch.looked_up_root(binding, written) }
