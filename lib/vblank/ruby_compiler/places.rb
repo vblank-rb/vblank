@@ -605,6 +605,7 @@ module VBlank
       # not: another scene or the game may hold it too.
       def field_part_owners(key, object, name, place)
         owners = @builder.scene_object_owners[object] and return owners
+        scene = scene_holding_alone(object) and return @builder.scene_object_owners.fetch(scene)
 
         holder = key.path.first
         if key.path.size == 1 && holder.is_a?(Symbol) && only_holder?(holder, object) && game_block_local?(holder)
@@ -614,6 +615,42 @@ module VBlank
         @builder.note_unplaced_part(place, SetupParts::Unknown.new(words: "where setup makes a field the game changes (`#{name}`)",
                                                                    fix: "To fix this, keep the object in one local of the game block."))
         []
+      end
+
+      # What the scene objects hold alone (#scene_holding_alone): each object's scene, and the walks that found them.
+      ScenesAlone = Data.define(:scenes, :walks)
+
+      # The scene object whose own part +object+ is, or nil: a part that one scene object's instance variables reach,
+      # and that no other scene reaches, nor anything outside the scenes (a local of a game block, a field of the
+      # builder, an object made once, a part that is the `self` of a game block). A walk stops at a scene object, since a
+      # part that holds a scene to hand it verbs (`Diver.new(self)`) does not make the scene's parts its own. Such a part
+      # is made in the scene's `initialize`, or handed only to it, so its fields start as the scene's `scene` line left
+      # them, and `start_over` of the scene puts them back there.
+      #
+      # Worked out from the objects as they are when asked, and kept while no object of the walks has changed
+      # (#changed_part).
+      def scene_holding_alone(object)
+        scenes = @builder.scene_objects.keys
+        return nil if scenes.empty?
+
+        kept = @scenes_alone
+        @scenes_alone = scenes_alone(scenes) if kept.nil? || kept.walks.any? { |walk| changed_part(walk) }
+        @scenes_alone.scenes[object]
+      end
+
+      def scenes_alone(scenes)
+        outside = reach_uncached([*root_objects, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made, *block_self_objects],
+                                 stops: scenes)
+        walks = [outside]
+        holders = {}.compare_by_identity
+        scenes.each do |scene|
+          inside = reach_uncached([[scene, nil]], stops: scenes.reject { |other| other.equal?(scene) })
+          walks << inside
+          inside.each_key { |part| (holders[part] ||= []) << scene unless part.equal?(scene) || outside.key?(part) }
+        end
+        alone = {}.compare_by_identity
+        holders.each { |part, held_by| alone[part] = held_by.first if held_by.one? }
+        ScenesAlone.new(scenes: alone, walks: walks)
       end
 
       # Is +name+ a local of the game block itself, which every game block that has a local of that name reaches (a block
@@ -878,15 +915,16 @@ module VBlank
         @reached[key] = reach_uncached(roots)
       end
 
-      # #reach made again, kept for none: every object +roots+ reach walked and copied now.
-      def reach_uncached(roots)
+      # #reach made again, kept for none: every object +roots+ reach walked and copied now. A walk goes no further
+      # than an object of +stops+, and takes in none of them.
+      def reach_uncached(roots, stops: [].freeze)
         objects = {}.compare_by_identity
         queue = roots.map { |object, path| [object, nil, path] }
         until queue.empty?
           object, parent, step = queue.shift
           # The builder holds every field of the game block, and only code whose `self` it is names
           # them; those fields are roots of their own where a tree names them (Once#played_reach).
-          next if objects.key?(object) || unchanging?(object) || object.equal?(@builder)
+          next if objects.key?(object) || unchanging?(object) || object.equal?(@builder) || stops.any? { |stop| stop.equal?(object) }
           # The compiler asks every object it reaches what it is and holds, by Kernel's methods.
           raise Refused.not_built_yet("setup", "An object of a class with no Kernel (a BasicObject)") unless Kernel === object # rubocop:disable Style/CaseEquality -- any object, a BasicObject too
 
