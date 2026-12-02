@@ -222,6 +222,10 @@ class TestGameBlock < Minitest::Test
       m = 0
       game_loop { m += ElsewhereMasks::ROWS.first }
     end
+    refused("ElsewhereNone::BYTE", /`ElsewhereNone` is not part of your game/, on: :compiled) do
+      m = 0
+      game_loop { m += ElsewhereNone::BYTE }
+    end
   end
 
   def test_an_unknown_constant_in_per_frame_code_is_refused_naming_its_line

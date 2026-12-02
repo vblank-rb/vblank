@@ -395,6 +395,11 @@ class MethodEnsured
     @now = 0
   end
 
+  def emptied
+    @n += 1
+  ensure # rubocop:disable Lint/EmptyEnsure -- an ensure with nothing in it
+  end
+
   def rescued
     @n += 1
   rescue StandardError
@@ -978,12 +983,12 @@ class TestMethods < Minitest::Test
   end
 
   def test_a_keyword_the_method_does_not_take_stops_as_ruby_raises
-    stops("part.show(1, later: 2)", /unknown keyword: :later \(ArgumentError\)/, passes: 3, on: COMPILER) do
+    stops("part.show(1, later: 2, sooner: 3)", /unknown keywords: :later, :sooner \(ArgumentError\)/, passes: 3, on: COMPILER) do
       part = MethodKeywords.new(0)
       n = 0
       game_loop do
         n += 1
-        part.show(1, later: 2, now: true) if n > 1
+        part.show(1, later: 2, now: true, sooner: 3) if n > 1
       end
     end
   end
@@ -1042,7 +1047,7 @@ class TestMethods < Minitest::Test
       m = 0
       game_loop do
         part.guarded(9)
-        m += part.kept + part.n
+        m += part.kept + part.n + part.emptied
       end
     end
   end
