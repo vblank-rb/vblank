@@ -29,7 +29,7 @@ module VBlank
       Port = Data.define(:handle, :record, :repeat, :at_boot, :ensure_var, :declare_func, :run_each_pass,  # :nodoc:
                          :start_value, :list_new_node, :save_var, :saved_vars, :pool_refill, :save_memory,
                          :save_memories, :console, :fraction_bits, :loop_counter, :chosen_list_start,
-                         :emit_list_start)
+                         :emit_list_start, :kept_part_name)
 
       include SaveProgram
       include SaveRecords
@@ -360,8 +360,13 @@ module VBlank
           fraction_bits: ->(name) { @fraction_vars[name] || @fraction_lists[name] },
           chosen_list_start: ->(name) { chosen_list_start?(name) },
           emit_list_start: ->(name) { emit_list_start(name) },
+          kept_part_name: ->(part) { kept_part_name(part) },
         ))
       end
+
+      # The name of the part a save record keeps whole (`keep part: :play`), as the game gave it. The builder of a game on
+      # the plain Ruby compiler notes it too (RubyCompiler::PerFrameVerbs#kept_part_name).
+      private def kept_part_name(part) = part
     end
   end
 end

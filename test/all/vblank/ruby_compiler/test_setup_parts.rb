@@ -219,6 +219,23 @@ class TestSetupParts < Minitest::Test
     end
   end
 
+  # A save that keeps the part whole asks the same of the game as `start_over`: which part each number is in. Kept
+  # without `b`, a load would leave `b` as it was.
+  def test_keep_part_of_a_local_made_under_a_test_of_setup_is_refused
+    refused("b made under a test, kept", /`start_over` or `keep part:` in a game where setup makes `b` inside a block or a test/, on: :compiled) do
+      ready = true
+      part :play
+      a = 0
+      b = 0 if ready
+      files = save_data(:game) { keep part: :play }
+      game_loop do
+        a += 1
+        b += 1
+        files[0].save if b == 3
+      end
+    end
+  end
+
   # Today's front end does not keep a field of a plain object as a variable here, so the rule alone is the answer.
   def test_a_field_of_an_object_made_below_the_part_line_goes_back
     puts_back("ball below", [2], %i[m], on: COMPILER) do

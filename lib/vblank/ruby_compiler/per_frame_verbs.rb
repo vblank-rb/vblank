@@ -66,10 +66,11 @@ module VBlank
 
       # A save record's `keep part:`, noted where it is written: a game whose objects live in a
       # room refuses it (#refuse_unplaceable_parts!), as it refuses `start_over` (#note_part_reset).
-      def save_data_keep(name, things)
-        @ruby_compiler_part_resets << Messages::AuthorSource.author_file_and_line if things.any?(SaveRecords::KeptPart)
+      def kept_part_name(part)
+        @ruby_compiler_part_resets << Messages::AuthorSource.author_file_and_line
         super
       end
+      private :kept_part_name
 
       # A `call` per-frame code makes: the routine it is written in (+from+, a `func` or `scene`
       # name, or nil outside one), the routines it may run (+to+, names, or ANY_ROUTINE for a name
