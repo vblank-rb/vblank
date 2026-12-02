@@ -18,6 +18,21 @@
 #
 # Included by test/all/vblank/dsl/test_plain_ruby_answers.rb, which holds the cases.
 module RubyAnswers
+  # A count of the times a game is built, which the game's setup adds to (`builds << :built`). A build puts back what a
+  # game keeps outside it before it runs setup again (RubyCompiler::OutsideState), a local around the game's block and
+  # an Array it holds among them, so a count kept in one would read one build. This class is written outside the
+  # folder of any game a test builds, so its objects are not put back.
+  class Builds
+    attr_reader :count
+
+    def initialize = @count = 0
+
+    def <<(_built)
+      @count += 1
+      self
+    end
+  end
+
   # The front ends a case can be played on.
   REWRITE = %i[rewritten].freeze
   COMPILER = %i[compiled].freeze

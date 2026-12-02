@@ -728,8 +728,8 @@ class TestArrayTables < Minitest::Test
 
   # How many times the game is built, each a run of its setup, which counts them.
   def builds_of(&game)
-    builds = []
+    builds = RubyAnswers::Builds.new
     built_program(:compiled) { instance_exec(builds, &game) }
-    builds.size
+    builds.count
   end
 end

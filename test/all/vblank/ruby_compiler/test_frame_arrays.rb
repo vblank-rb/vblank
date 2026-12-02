@@ -397,12 +397,12 @@ class TestFrameArrays < Minitest::Test
     path = File.join(Dir.mktmpdir, "many_lines.rb")
     File.write(path, source)
     game = eval(source, binding, path, 1) # rubocop:disable Security/Eval -- the program this test made
-    builds = 0
+    builds = RubyAnswers::Builds.new
     built_program(:compiled) do
-      builds += 1
+      builds << :built
       instance_exec(&game)
     end
-    assert_equal 2, builds
+    assert_equal 2, builds.count
   end
 
   FRAME_ITEMS = [4, 5].freeze

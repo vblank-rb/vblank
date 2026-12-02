@@ -3,8 +3,8 @@
 module VBlank
   module RubyCompiler
     # What the game keeps outside its build, as setup first found it: the objects in constants written in the game's
-    # files, the variables of the game's own classes and modules (`@cache`, `@@count`), the globals its files set, and
-    # everything those reach.
+    # files, the variables of the game's own classes and modules (`@cache`, `@@count`), the globals its files set, the
+    # locals around the game's block (in a game's file, the file's own), and everything those reach.
     #
     # Ruby runs setup once. The compiler runs it again each time a build learns more about the game (GameBlock), and
     # what setup keeps in a local is made afresh each time. What it keeps outside is not: an Array a module holds would
@@ -48,10 +48,11 @@ module VBlank
       UNREAD = Ractor.make_shareable([IO, Thread, Thread::Mutex, Thread::Queue, Thread::ConditionVariable, Time, Method,
                                       UnboundMethod, Regexp, Encoding])
 
-      # Notes what the game whose files are in +folder+ keeps outside it now, as its first build starts.
-      def initialize(folder)
+      # Notes what the game whose block is +setup+ and whose files are in +folder+ keeps outside it now, as its first
+      # build starts.
+      def initialize(setup, folder)
         @folder = File.join(File.expand_path(folder), "")
-        @seen = seen_now
+        @seen = seen_now(setup)
         @unseen = {}.compare_by_identity
         @seen.each { |each| each.shape.items.grep(Unseen).each { |unseen| @unseen[unseen.object] = true } }
         @touched = {}.compare_by_identity
@@ -92,13 +93,15 @@ module VBlank
         within(seen.object, seen.words, Shape.new(items: [name, nil], fields: [name, nil])).first.last
       end
 
-      # Every object outside the game now (Seen), from the tables of its constants and globals.
-      def seen_now
+      # Every object outside the game now (Seen), from the tables of its constants and globals, and the locals around its
+      # block +setup+ (in a game's file, the file's own).
+      def seen_now(setup)
         found = []
         reached = {}.compare_by_identity
-        # A game played in a Ractor of its own cannot change what is outside: it reads no global, no class variable and
-        # no constant that is not deeply frozen, and sets no module's variable. So it has nothing outside.
+        # A game played in a Ractor of its own cannot change what is outside but the locals around its block: it reads no
+        # global, no class variable and no constant that is not deeply frozen, and sets no module's variable.
         queue = [[Table.new(kind: :constants), "a constant of the game's"], [Table.new(kind: :globals), "a global of the game's"]].select { Ractor.main? }
+        queue << [setup, "a local around the game's block"]
         until queue.empty?
           object, words = queue.shift
           next if reached.key?(object) || !looked_at?(object)

@@ -677,7 +677,7 @@ class TestMakeOnce < Minitest::Test
   # The game whose setup runs the block above its loop, given how many times it was built, stops with +error+ after
   # +builds+ builds. Its per-frame code gives a verb too little.
   private def assert_builds(builds, error)
-    log = []
+    log = RubyAnswers::Builds.new
     game = proc do
       log << :built
       k = 0
@@ -689,19 +689,19 @@ class TestMakeOnce < Minitest::Test
     ended = proc do
       log << :built
       k = 0
-      yield log.size
+      yield log.count
       game_loop { k += 1 }
     end
     assert_raises(error) { built_program(:compiled, &(builds == 1 ? ended : game)) }
-    assert_equal builds, log.size
+    assert_equal builds, log.count
   end
 
   # How many times the game is built, its setup run with an Array to note each in.
   private def builds_of(&game)
-    builds = []
+    builds = RubyAnswers::Builds.new
     noted = proc { instance_exec(builds, &game) }
     built_program(:compiled, &noted)
-    builds.size
+    builds.count
   end
 
   private def answer_parts = [*super, "LazyFoe", "LazyPart", "LazyField", "LazySub", "LazyAsker"]

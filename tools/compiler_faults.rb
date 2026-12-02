@@ -226,6 +226,8 @@ module CompilerFaults
     fault("a block's locals are not put back", "outside_state", "return was.each { |name, value| object.binding.local_variable_set(name, value) } if Proc === object",
           "return if Proc === object", "outside_state"),
     fault("a constant set since is kept", "outside_state", "module_exec { remove_const(short.to_sym) }", "itself", "outside_state"),
+    fault("a local around the game's block is not put back", "outside_state", "queue << [setup, \"a local around the game's block\"]", "nil",
+          "outside_state"),
     fault("a global is not put back", "outside_state", 'TOPLEVEL_BINDING.eval("#{name} = vblank_global_value")', "nil", "outside_state"),
     fault("an object whose state Ruby does not show is not noted when asked of", "outside_state", "@unseen.key?(point.self) && @touched.store(point.self, true)", "nil",
           "outside_state"),
