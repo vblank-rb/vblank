@@ -24,11 +24,17 @@ module VBlank
                         keeping_part record_light_shape record_row_bend with_test declare_instance_routine
                         declare_routine_once].freeze
 
+      # The methods of handles whose block is game code the walk builds where the method is written
+      # (Loops::HANDLE_BLOCK_METHODS). Handed a block in setup, each refuses it (RubyCompiler.refuse_game_block!).
+      HANDLES_GAME_CODE = { "Value" => %i[bounce!] }.transform_values(&:freeze).freeze
+
       # The methods of handles whose block is game code that the compiler does not build yet: each refuses the game's
       # block where it is called (RubyCompiler.refuse_game_block!). `fill_from_copy` takes one that today's front end read.
+      # A menu's row is handed its block only inside `menu`'s, which the walk runs, and refuses it there.
       HANDLES_NOT_BUILT = {
-        "Value" => %i[bounce!], "Branch" => %i[else], "List" => %i[each each_with_index sort! sort_by!], "Background" => %i[scroll_each_row],
-        "PackSlots" => %i[fill_from_copy], "Timer" => %i[on_tick], "Pool" => %i[each func], "Spotlight" => %i[shape]
+        "Branch" => %i[else], "List" => %i[each each_with_index sort! sort_by!], "Background" => %i[scroll_each_row],
+        "PackSlots" => %i[fill_from_copy], "Timer" => %i[on_tick], "Pool" => %i[each func], "Spotlight" => %i[shape],
+        "Items" => %i[item]
       }.transform_values(&:freeze).freeze
 
       # The methods of handles that run no block of a game's: they raise an error that says so, belong to the library, or
@@ -39,8 +45,12 @@ module VBlank
         "StructArray" => %i[max min method_missing each sort! sort_by! delete_if reject! count any? minmax each_with_index reverse_each]
       }.transform_values(&:freeze).freeze
 
+      # The methods of effect packs whose block is game code the compiler builds: `redraw_on_change` hands it to `func`,
+      # and the walk runs `menu`'s where it is written (Loops::BLOCK_VERBS).
+      EFFECTS_GAME_CODE = %i[redraw_on_change menu].freeze
+
       # The methods of effect packs whose block is game code that the compiler does not build yet.
-      EFFECTS_NOT_BUILT = %i[menu redraw_on_change].freeze
+      EFFECTS_NOT_BUILT = %i[].freeze
 
       # The modules whose methods are verbs: the builder and its concerns.
       VERB_MODULES = [Builder, *Builder.constants(false).map { |name| Builder.const_get(name, false) }
