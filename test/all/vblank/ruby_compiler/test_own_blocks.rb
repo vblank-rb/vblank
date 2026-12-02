@@ -110,6 +110,26 @@ class OwnBlockHolder
   def initialize = @add = proc { |x| x }
   def walk = [1].each(&@add).size
 end
+# A part whose method hands a Symbol naming its own protected method, and one naming a public one.
+class OwnBlockPoker
+  def initialize = @pokes = 0
+  attr_reader :pokes
+
+  def poke_all(others)
+    others.each(&:poke)
+    1
+  end
+
+  def bump_all(others)
+    others.each(&:bump)
+    1
+  end
+
+  def bump = @pokes += 1
+
+  protected def poke = @pokes += 1
+end
+
 
 # A part made as the game plays.
 class AnswerOwnBlock
@@ -232,6 +252,27 @@ class TestOwnBlocks < Minitest::Test
 
   LEAVING.each do |name, game|
     define_method(:"test_#{name.tr(' ', '_')}") { agrees(name, reads: %i[m], passes: 3, on: COMPILER, &game) }
+  end
+
+  # Ruby's Symbol#to_proc calls the method from outside the object, so only a public one: a protected one raises even
+  # where the Symbol is written inside its class.
+  def test_a_symbol_naming_a_protected_method_stops_as_ruby_raises
+    stops("others.each(&:poke), poke protected", /protected method 'poke' called for an instance of OwnBlockPoker \(NoMethodError\)/,
+          passes: 3, on: COMPILER) do
+      poker = OwnBlockPoker.new
+      others = [OwnBlockPoker.new]
+      m = 0
+      game_loop { m += 1; m += poker.poke_all(others) if m > 1 }
+    end
+  end
+
+  def test_a_symbol_naming_a_public_method_written_inside_its_class
+    agrees("others.each(&:bump), bump public", reads: %i[m], passes: 3, on: COMPILER) do
+      poker = OwnBlockPoker.new
+      other = OwnBlockPoker.new
+      m = 0
+      game_loop { m += poker.bump_all([other]) + other.pokes }
+    end
   end
 
   def test_yield_with_no_block_stops_as_ruby_does

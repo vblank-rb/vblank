@@ -208,8 +208,11 @@ module VBlank
       end
 
       # Is +method+ one Ruby refuses to call at +node+: private, called on a receiver written out
-      # other than `self`, or protected, called from outside its class?
+      # other than `self`, or protected, called from outside its class? The call a Symbol stands for reaches a
+      # public method alone (HandedBlocks.symbol_call?).
       def hidden_from?(node, receiver, method)
+        return !method.owner.public_instance_methods(false).include?(method.name) if HandedBlocks.symbol_call?(node)
+
         written = node.respond_to?(:receiver) ? node.receiver : nil
         return false if written.nil? || written.is_a?(Prism::SelfNode)
         return true if method.owner.private_instance_methods(false).include?(method.name)
