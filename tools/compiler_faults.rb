@@ -158,15 +158,15 @@ module CompilerFaults
     # A number setup hands a verb that goes on reading it.
     fault("a verb that goes on reading is handed the value Ruby gave", "reading_verbs",
           "what.is_a?(Integer) ? given[what] = walked : settings[what] = walked", "walked", "reading_verbs"),
-    fault("a number setup changes after a verb took it starts from the first", "reading_verbs",
-          "next if @ruby_compiler_setup_binding.local_variable_get(local).equal?(held)", "next", "reading_verbs"),
+    fault("a number setup changes after a verb took it starts from the first", "reading_verbs", "next if now.inspect == held", "next", "reading_verbs"),
     fault("a HUD line under a test of a changing number is decided while building", "reading_verbs",
           "next unless played_test?(setup, test)", "next", "reading_verbs"),
     fault("a HUD line's own when is no test", "reading_verbs", "return node.conditions if node.is_a?(Prism::WhenNode)", "return [] if node.is_a?(Prism::WhenNode)", "reading_verbs"),
-    fault("a number worked out by code that changes the game is worked out twice", "reading_verbs",
-          " if recorded_since?(mark)", " if false", "reading_verbs"),
-    fault("a local of a block inside setup is read through setup's binding", "reading_verbs",
-          "reads.any? { |depth, _local| depth < setup_depth } || ", "", "reading_verbs")
+    fault("a number worked out in steps is worked out once", "reading_verbs", "return walked unless recorded_since?(mark)", "return walked", "reading_verbs"),
+    fault("a block of setup handed a changing number hands a constant", "reading_verbs",
+          "played ||= (0...setup_depth).any? { |at| played_block_input?(site, file, at, setup_depth) }", "", "reading_verbs"),
+    fault("words setup works out are taken as written out", "reading_verbs", "return if ReadingVerbs.words_written_out?(node, scopes)", "return", "reading_verbs"),
+    fault("a local of a method setup calls is taken as a constant", "reading_verbs", "!ReadingVerbs.locals_read(node).empty? || ", "", "reading_verbs")
   ].freeze
 
   module_function

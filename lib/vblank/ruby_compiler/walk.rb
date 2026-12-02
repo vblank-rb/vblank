@@ -116,6 +116,9 @@ module VBlank
         @own_block = OwnBlocks::NO_METHOD
         @outer_scopes = nil
         @block_reads = nil
+        # How many of the scopes the walk holds are its own, and no scope of the tree: the one a setup argument is
+        # walked in (#setup_argument).
+        @scopes_of_no_tree = 0
       end
 
       # Walks the block's body, given what the verb handed the block.
@@ -129,9 +132,11 @@ module VBlank
 
       # +node+, an argument setup hands a verb that goes on reading it (ReadingVerbs), or a test around one, walked as
       # game code where it is written: the game's number where it reads a place the game changes, and what Ruby gives
-      # where it does not. The walk's scopes are none, so every local it reads is setup's.
+      # where it does not. Every local it reads is of the tree's scopes, setup's; the scope the walk holds for a branch to
+      # keep its locals in is none of them.
       def setup_argument(node)
-        given = value(node)
+        @scopes_of_no_tree = 1
+        given = in_scope({}) { value(node) }
         given.is_a?(PlayedArray) ? given.items.map { |item| settled(item, node) } : settled(given, node)
       end
 
@@ -377,7 +382,10 @@ module VBlank
       # The scope +depth+ scopes out from the innermost, where it is one of the pass's.
       def pass_scope(depth) = @scopes[-1 - depth]
 
-      def pass_local?(depth) = depth < @scopes.size
+      def pass_local?(depth) = depth < pass_scope_count
+
+      # How many of the scopes the walk holds are the pass's own, each a scope of the tree.
+      def pass_scope_count = @scopes.size - @scopes_of_no_tree
 
       def pass_local(depth, name, node)
         slot = pass_scope(depth)[name]
@@ -405,7 +413,7 @@ module VBlank
 
       # The Key of setup's local +name+, +depth+ scopes out: the scope Prism's depth names, counted
       # past the pass's own scopes.
-      def place_key(depth, name) = Places.key(@found.file, @found.scopes.fetch(depth - @scopes.size), name)
+      def place_key(depth, name) = Places.key(@found.file, @found.scopes.fetch(depth - pass_scope_count), name)
 
       def setup_variable(node, depth, name) = @places.write(place_key(depth, name), @binding, place(node))
 
