@@ -559,7 +559,10 @@ module VBlank
 
       def range_span(node, range, by, with_index: false)
         refuse_not_built!(node, "A walk of a Range with no end") if range.end.nil? || range.begin.nil?
-        to = range.exclude_end? ? range.end - by : range.end
+        # The last value an exclusive Range walks is one short of its end, whatever the step's size, on the side the
+        # walk comes from: (0...10).step(3) reaches 9, and (10...0).step(-1) reaches 1.
+        short_of_end = by.is_a?(Integer) && by.negative? ? range.end + 1 : range.end - 1
+        to = range.exclude_end? ? short_of_end : range.end
         rounds = span(node, range.begin, to, by)
         return rounds unless with_index
 
