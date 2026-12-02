@@ -258,7 +258,7 @@ module VBlank
 
           mark = statement_mark
           walked = walk.setup_argument(node)
-          raise Refused.not_built_yet(place, "`#{name}` given a number worked out by code that changes the game") if recorded_since?(mark)
+          raise Refused.not_built_yet(place, "`#{name}` given a number from code that changes the game") if recorded_since?(mark)
 
           reads.each { |_depth, local| @ruby_compiler_shown_locals << [local, @ruby_compiler_setup_binding.local_variable_get(local), place] }
           walked
@@ -270,7 +270,7 @@ module VBlank
           @ruby_compiler_shown_locals.each do |local, held, place|
             next if @ruby_compiler_setup_binding.local_variable_get(local).equal?(held)
 
-            raise Refused.not_built_yet(place, "A number shown here that setup changes on a later line (`#{local}`)")
+            raise Refused.not_built_yet(place, "A number that setup changes on a later line (`#{local}`), shown here,")
           end
         end
 
@@ -284,9 +284,8 @@ module VBlank
             place = Source.place(setup.file, call)
             next unless played_test?(setup, test)
 
-            raise Refused.at(place, "`#{call.name}` under a test of a number the game changes, above `game_loop`,",
-                             why: "Setup runs one time, so the test picks one time whether it shows.",
-                             fix: "To fix this, write the test in a `scene` or in `game_loop`, and show the words there.")
+            # Setup runs one time, so Ruby would pick one time whether the line shows.
+            raise Refused.not_built_yet(place, "`#{call.name}` under a test of a number that the game changes, above `game_loop`,")
           end
         end
 
