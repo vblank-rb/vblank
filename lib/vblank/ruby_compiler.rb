@@ -30,6 +30,7 @@ require_relative "ruby_compiler/per_frame_verbs"  # The builder of a game built 
 require_relative "ruby_compiler/calls"            # A call per-frame code makes, run for real
 require_relative "ruby_compiler/branches"         # The tests of per-frame code
 require_relative "ruby_compiler/loops"            # The loops of per-frame code
+require_relative "ruby_compiler/setup_parts"      # Which part a local of setup belongs to
 require_relative "ruby_compiler/methods"          # The methods of the game's own objects
 require_relative "ruby_compiler/var_copies"       # The places that take a `var` line's number
 require_relative "ruby_compiler/past_numbers"     # A known number past what the number beside it can hold
@@ -204,7 +205,7 @@ module VBlank
 
       # Every routine is recorded by now, so every call that can come back is known.
       builder.refuse_recursive_calls!
-      builder.refuse_parts_with_rooms!
+      builder.refuse_unplaceable_parts!
       builder.refuse_rooms_between_lines!
       builder.refuse_funcs_called_as_scenes!
       builder.compiled_places.share_unproven_reads(builder.program)
@@ -215,6 +216,7 @@ module VBlank
         return block.rebuilt_with(known: block.known | builder.compiled_places.written) if builder.compared_nil_answers_found?
 
         builder.compiled_places.refuse_changed_unreached!
+        builder.refuse_unplaced_parts!
         builder.compiled_places.refuse_unplaceable!
         builder.compiled_places.refuse_names_given_twice!
         builder.choices.refuse_writes_left_out!

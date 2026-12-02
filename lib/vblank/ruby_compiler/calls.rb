@@ -27,7 +27,7 @@ module VBlank
                             recorded_after record_stop stop_here! compiler_settings changing_site? note_routine_call
                             refuse_recursive_calls! room_class? object_room_for object_room_holding object_rooms
                             room_pass_number record_at_boot guessed_object_rooms
-                            refuse_parts_with_rooms! note_part_reset parameter_copy_variable
+                            refuse_unplaceable_parts! refuse_unplaced_parts! note_part_reset with_part_owners setup_part_owners setup_made_part_owners setup_binding game_block_key note_unplaced_part note_list_start_pushes parameter_copy_variable
                             keeping_array_settings compiled_array_settings compiled_array_name compiled_array_rooms made_arrays array_pools most_rounds boot_statements guessed_array_rooms compiled_list? refuse_unchanged_array_reads!
                             choices nil_answers nil_answer_site? compared_nil_answers_found? nil_unknown_yet? nil_answers_found? counting_below place_below
                             variable_site in_call_at or_nil? note_or_nil held_kind note_held_kind nil_state_number object_room_named object_room_known? room_fields_learnt present_notes note_present

@@ -65,7 +65,7 @@ module VBlank
       include ReadingVerbs::Setup
 
       # A save record's `keep part:`, noted where it is written: a game whose objects live in a
-      # room refuses it (#refuse_parts_with_rooms!), as it refuses `start_over` (#note_part_reset).
+      # room refuses it (#refuse_unplaceable_parts!), as it refuses `start_over` (#note_part_reset).
       def save_data_keep(name, things)
         @ruby_compiler_part_resets << Messages::AuthorSource.author_file_and_line if things.any?(SaveRecords::KeptPart)
         super
@@ -117,6 +117,9 @@ module VBlank
         @ruby_compiler_pass_starts = []
         @ruby_compiler_pass = nil
         @ruby_compiler_part_resets = []
+        @ruby_compiler_part_calls = 0
+        @ruby_compiler_unplaced_parts = []
+        @ruby_compiler_list_starts = {}
         @ruby_compiler_object_steps = {}
         @ruby_compiler_array_settings = {}.compare_by_identity
         @array_tables = ArrayTables.new(self)
@@ -176,6 +179,7 @@ module VBlank
       def running_setup(setup)
         @ruby_compiler_in_setup = true
         @ruby_compiler_setup = setup
+        @ruby_compiler_setup_parts = SetupParts.new(Source.tree_of(setup))
         @ruby_compiler_shown_arguments = []
         begin
           TracePoint.new(:b_call) { |point| @ruby_compiler_setup_binding ||= point.binding }.enable(target: setup) { yield }
@@ -465,21 +469,95 @@ module VBlank
       # A `start_over` per-frame code makes, at +place+ (Walk#apply).
       def note_part_reset(place) = @ruby_compiler_part_resets << place
 
-      # Refuses `start_over` and `keep part:` in a game whose objects live in a room of many slots
-      # (ObjectRoom). Putting a part back as it was declared would have to put back each slot's
-      # fields and holders with the places that hold them, which the room does not do yet.
-      def refuse_parts_with_rooms!
+      # `part`, counted: SetupParts tells a local's part from the `part` lines of the game block, which holds only where
+      # those are every `part` the build ran.
+      def part(name, &)
+        @ruby_compiler_part_calls += 1
+        super
+      end
+
+      # Runs the block with +owners+, the parts and scenes, as all that is in force (Parts#part_owners_here): what it
+      # declares belongs to those alone. A place of setup is declared as per-frame code is walked, where whatever part
+      # setup left open, or the scene being walked, says nothing about it.
+      def with_part_owners(owners)
+        around = @part_owners_named
+        @part_owners_named = owners
+        yield
+      ensure
+        @part_owners_named = around
+      end
+
+      # The parts the local of setup +key+ (Places::Key) belongs to, by the line of setup that first sets it
+      # (SetupParts). Where that cannot be told, none, and noted at +place+: a game that puts a part back is refused.
+      def setup_part_owners(key, place)
+        found = @ruby_compiler_setup_parts.own_local?(key) ? @ruby_compiler_setup_parts.owners(key.name, @ruby_compiler_part_calls) : nil
+        return found if found.is_a?(Array)
+
+        found ||= SetupParts::Unknown.new(words: "where setup makes `#{key.name}` inside a block",
+                                          fix: "To fix this, give `#{key.name}` its first value on a line of its own in the game block.")
+        note_unplaced_part(place, found)
+        []
+      end
+
+      # The binding of the game block's one run of setup, or nil before it runs.
+      def setup_binding = @ruby_compiler_setup_binding
+
+      # The Places::Key of the game block's own local +name+.
+      def game_block_key(name) = @ruby_compiler_setup_parts.key(name)
+
+      # The parts the object the game block's local +name+ holds belongs to (SetupParts#made_owners), as
+      # #setup_part_owners has them.
+      def setup_made_part_owners(name, place)
+        found = @ruby_compiler_setup_parts.made_owners(name, @ruby_compiler_part_calls)
+        return found if found.is_a?(Array)
+
+        note_unplaced_part(place, found)
+        []
+      end
+
+      # A place the game changes, at +place+, whose part cannot be told, and why (SetupParts::Unknown).
+      def note_unplaced_part(place, unknown) = @ruby_compiler_unplaced_parts << [place, unknown]
+
+      # The list +name+, made at power-on and then given +pushes+ (statements), as `start_over` makes it again: the
+      # same pushes after it is made, as a build started in a chosen state does (ChosenStarts).
+      def note_list_start_pushes(name, pushes) = @ruby_compiler_list_starts[name] = pushes
+
+      # The list +name+ made again as power-on made it (Parts#emit_list_start), with the items setup's Array gave it.
+      def emit_list_start(name)
+        pushes = @ruby_compiler_list_starts[name]
+        return super if pushes.nil? || chosen_list_start?(name)
+
+        record(IR::Build.list_new_like(declared_list_node(name)))
+        pushes.each { |push| record(push.copy) }
+      end
+      private :emit_list_start
+
+      # Refuses `start_over` and `keep part:` in a game that changes an Array made in per-frame code, or whose objects
+      # live in a room of many slots (ObjectRoom). Putting a part back as it was declared would have to put
+      # back each slot's fields and holders with the places that hold them, which the room does not do yet.
+      def refuse_unplaceable_parts!
         return if @ruby_compiler_part_resets.empty?
 
-        if (array = compiled_array_rooms.first)
+        if (array = [*@made_arrays.all_rooms, *@array_pools.all_pools].first)
           raise Refused.not_built_yet(@ruby_compiler_part_resets.compact.first || array.place,
                                       "`start_over` or `keep part:` in a game that changes an Array (`#{array.written}`),")
         end
-        return if @ruby_compiler_rooms.empty?
+        unless @ruby_compiler_rooms.empty?
+          raise Refused.not_built_yet(@ruby_compiler_part_resets.compact.first || object_rooms.first.made_at,
+                                      "`start_over` or `keep part:` in a game whose objects live in a room (#{object_rooms.first.kind.name} objects " \
+                                      "kept after the pass),")
+        end
+      end
 
-        raise Refused.not_built_yet(@ruby_compiler_part_resets.compact.first || object_rooms.first.made_at,
-                                    "`start_over` or `keep part:` in a game whose objects live in a room (#{object_rooms.first.kind.name} objects " \
-                                    "kept after the pass),")
+      # Refuses `start_over` and `keep part:` in a game with a place whose part cannot be told (SetupParts). Asked of the
+      # settled build, since a field an earlier build met may live in a room the settled one finds.
+      def refuse_unplaced_parts!
+        place, unknown = @ruby_compiler_unplaced_parts.first
+        return if @ruby_compiler_part_resets.empty? || unknown.nil?
+
+        raise Refused.at(place, "`start_over` or `keep part:` in a game #{unknown.words}",
+                         why: "The game puts back a part, and the build finds which part holds a value by the line of setup that makes it.",
+                         fix: unknown.fix)
       end
 
       # The words a refusal names each block by that runs between any two lines of the game.
