@@ -37,7 +37,9 @@ Gem::Specification.new do |spec|
   # `vblank run` reaches SDL3 through Fiddle. It comes with Ruby, but a game's bundle can load only
   # what a gem names.
   spec.add_dependency "fiddle"
-  spec.add_dependency "prism"
+  # The plain Ruby compiler walks Prism's trees and copies their nodes, so it is held to the series
+  # it is tested on. Gemfile.lock is not committed, so this range is all a fresh install goes by.
+  spec.add_dependency "prism", ">= 1.9", "< 3"
   # Runs ext/vblank/Rakefile when the gem is installed.
   spec.add_dependency "rake", "~> 13.0"
   spec.add_dependency "thor", "~> 1.3"
