@@ -118,6 +118,49 @@ class AllowNamedPair < Struct.new(:a, :b) # rubocop:disable Style/StructInherita
   end
 end
 
+# A part whose making walks most of what the reading follows: its own constant, fields set by `||=` and `+=`,
+# a method of its own called twice, a `return` of nothing, a field that `super` leaves to Object.
+class AllowCovered
+  LIMIT = 4
+  FROZEN_POINTS = [AllowPoint.new(1, 2)].freeze
+
+  attr_reader :total
+
+  def initialize(table)
+    super()
+    @total ||= 0
+    @total += table.fetch(:a) + LIMIT + AllowCovered::LIMIT + ::AllowCovered::LIMIT
+    @count = sum_of(3) + sum_of(3) + sum_of(4.5).floor
+    @early = early(false)
+  end
+
+  def sum_of(count)
+    sum = 0
+    sum ||= 1
+    sum + count
+  end
+
+  def early(stop)
+    return if stop
+
+    FROZEN_POINTS.map { |point| point.x }.size
+  end
+end
+
+# Parts whose methods the reading cannot follow: one made by `define_method`, one whose `super` is Ruby's
+# own Array, one that hands `super` a block.
+class AllowMadeByBlock
+  define_method(:size) { 1 }
+end
+
+class AllowRow < Array
+  def initialize = super(2)
+end
+
+class AllowBlockAbove < AllowBox
+  def hand = super { |v| v }
+end
+
 # A once runs while the game builds only where its code, read and never run, is on the list
 # (OnceAllowList): anything else runs as the game plays, as Ruby runs it, on the first pass that
 # reaches it. Each case below gave a wrong answer while it ran as the game was built.
@@ -432,5 +475,90 @@ class TestOnceAllowList < Minitest::Test
 
   def test_a_once_that_hands_a_block_made_elsewhere_is_played
     assert_played(/hands `map` a block made elsewhere/) { game_loop { once { [1].map(&:to_s) } } }
+  end
+
+  def test_more_shapes_on_the_list_are_made_while_building
+    assert_built do
+      screen :bitmap
+      table = { a: 1 }
+      mixed = [1, :a]
+      game_loop do
+        size = once do
+          made = AllowCovered.new(table)
+          box = AllowBox.new
+          box.v = 2
+          begin
+            flag = !box.nil? && true && !false && nil.equal?(nil)
+          end
+          word = "w"
+          tag = :"a#{1}"
+          late = __LINE__
+          empty = []
+          pairs = table.map { |key, value| value }
+          span = (1.5..2.5)
+          floats = (1..3).include?(2) && span ? 1.5 + 1 : 0.5 # rubocop:disable Performance/RangeInclude -- Range#include? on the list
+          picked = [1, 2].select { |each| each > 1 }
+          words = [late.to_s, word, tag]
+          count = 0
+          3.times { count += 1 }
+          [4].each { count += it }
+          [5].each { count += _1 }
+          [6].each { || count += 1 }
+          [7].map { |each| next 2 if each > 9; each }
+          count += [1, 2][0] + 5.to_f.floor + mixed.size + table.size
+          [made.total, box.v, floats.floor, picked.size, words.size, empty.size, pairs.size, count, flag ? 1 : 0].sum
+        end
+        fill_rect 0, 0, size, 2, :white
+      end
+    end
+  end
+
+  def test_a_once_that_declares_a_picture_with_a_block_is_made_while_building
+    assert_built do
+      screen :bitmap
+      game_loop do
+        once { image(:allow_dot, "." => :transparent, "#" => :white) { "#.\n.#" } }
+      end
+    end
+  end
+
+  def test_a_once_that_reads_a_local_before_it_is_set_is_played
+    assert_played(/reads `c`, set to more than one kind of thing/) { game_loop { once { c = c } } }
+  end
+
+  def test_a_once_that_adds_what_it_cannot_tell_is_played
+    assert_played(/calls `\+` with what it cannot read/) do
+      game_loop { once { 1 + { a: 1, b: :x }[:a] } }
+    end
+  end
+
+  def test_a_once_that_spreads_an_array_or_a_hash_is_played
+    assert_played(/spreads an Array with `\*`/) { game_loop { once { [*[1]] } } }
+    assert_played(/spreads a Hash with `\*\*`/) { game_loop { once { { **{ a: 1 } } } } }
+  end
+
+  def test_a_once_that_calls_a_method_of_a_class_not_on_the_list_is_played
+    assert_played(/calls `to_a`, which a once that runs while the game builds cannot call/) { game_loop { once { nil.to_a } } }
+  end
+
+  def test_a_once_that_hands_a_core_method_a_block_it_does_not_take_is_played
+    assert_played(/hands `size` a block/) { game_loop { once { [1].size { 2 } } } }
+  end
+
+  def test_a_once_that_takes_two_values_from_one_is_played
+    assert_played(/takes more from a block than it is handed/) { game_loop { once { [1].each { |one, two| one } } } }
+  end
+
+  def test_a_once_that_hands_a_member_it_does_not_have_is_played
+    assert_played(/names a member AllowPair does not have/) { game_loop { once { AllowPair.new(a: 1, c: 2) } } }
+  end
+
+  def test_a_once_that_calls_a_method_made_by_a_block_is_played
+    assert_played(/calls `size`, which this reading cannot read/) { game_loop { once { AllowMadeByBlock.new.size } } }
+  end
+
+  def test_a_once_whose_super_reaches_ruby_or_takes_a_block_is_played
+    assert_played(/calls `super`, which reaches a method this reading cannot follow/) { game_loop { once { AllowRow.new } } }
+    assert_played(/hands `super` a block/) { game_loop { once { AllowBlockAbove.new.hand } } }
   end
 end

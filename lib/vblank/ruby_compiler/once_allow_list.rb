@@ -68,10 +68,10 @@ module VBlank
         String => { :+ => rule(:string, :plain_args), size: rule(:int), :== => rule(:boolean, :plain_args), :=== => rule(:boolean, :plain_args),
                     to_sym: rule(:symbol), :<< => rule(:same, :made, :plain_args) },
         Array => { **ITEMS.except(:to_a), size: rule(:int), length: rule(:int), empty?: rule(:boolean), last: rule(:item, :no_args),
-                   :[] => rule(:item, :int_args), dup: rule(:copy), to_a: rule(:same), freeze: rule(:frozen, :made),
+                   :[] => rule(:item, :int_args), to_a: rule(:same), freeze: rule(:frozen, :made),
                    :<< => rule(:same, :made), push: rule(:same, :made) },
         Hash => { :[] => rule(:item, :plain_args), fetch: rule(:item, :plain_args, :no_block), key?: rule(:boolean, :plain_args),
-                  size: rule(:int), each: rule(:same, yields: :pairs), values: rule(:list_items), dup: rule(:copy),
+                  size: rule(:int), each: rule(:same, yields: :pairs), values: rule(:list_items),
                   freeze: rule(:frozen, :made) },
         Range => { **ITEMS.slice(:each, :sum, :first, :include?), to_a: rule(:list_items), size: rule(:int),
                    step: rule(:same, :int_args, yields: :items), :=== => rule(:boolean, :plain_args) },
@@ -80,9 +80,6 @@ module VBlank
         BasicObject => { :! => rule(:boolean, :any_receiver), :== => rule(:boolean, :any_receiver), equal?: rule(:boolean, :any_receiver) },
         Module => { :=== => rule(:boolean, :any_receiver) }
       })
-
-      # Methods Ruby's own code calls on a value inside a core method, which a game may not have changed.
-      INNER = %i[hash eql? == <=> to_s coerce to_str to_int to_ary].freeze
 
       # A method or block being read: what `self` is, the names its own locals have (+own+), what each
       # holds so far, each read's [name, Type] as it was assumed, the modules it is written in, the
@@ -106,7 +103,6 @@ module VBlank
       # Why the code at +node+ must run as the game plays (words that follow "It"), or nil where it is on the list.
       def reason(node)
         catch(:disallowed) do
-          disallow!("runs where a method of Ruby's own numbers or Strings is changed") if PLAIN.any? { |kind| changed_inside?(kind) }
           @top.own = node.is_a?(Prism::BlockNode) ? node.locals : []
           value(node.is_a?(Prism::BlockNode) ? node.body : node, @top)
           check_assumed!(@top.assumed) { |name| @top.locals.fetch(name, UNSET) }
@@ -119,8 +115,6 @@ module VBlank
 
       def disallow!(words) = throw(:disallowed, words)
 
-      def changed_inside?(kind) = INNER.any? { |name| kind.method_defined?(name) && !ruby_own?(kind.instance_method(name)) }
-
       # Every read of a local or field met before a line that set it another way read something else.
       def check_assumed!(reads)
         reads.each { |key, type| same?(type, yield(key)) or disallow!("reads `#{Array(key).last}`, set to more than one kind of thing") }
@@ -130,8 +124,6 @@ module VBlank
       def known(object)
         kind = Kernel.instance_method(:class).bind_call(object)
         Type.new(kind, object, Module === object || !Ractor.shareable?(object) ? :held : :fixed, known_item(object, kind)) # rubocop:disable Style/CaseEquality -- any value
-      rescue TypeError
-        disallow!("holds an object with no Kernel")
       end
 
       # What each item of a frozen Array or Hash setup holds is, where they are all of one class.
@@ -175,7 +167,7 @@ module VBlank
         when Prism::TrueNode then of(TrueClass)
         when Prism::FalseNode then of(FalseClass)
         when Prism::SourceLineNode then of(Integer)
-        when Prism::StringNode then of(String, node.frozen? ? :fixed : :made)
+        when Prism::StringNode then of(String)
         when Prism::InterpolatedStringNode, Prism::InterpolatedSymbolNode then interpolated(node, frame)
         when Prism::ArrayNode then of(Array, :made, items(node.elements, frame))
         when Prism::HashNode then hash_literal(node.elements, frame)
@@ -193,23 +185,37 @@ module VBlank
         when Prism::CaseNode then case_value(node, frame)
         when Prism::ReturnNode, Prism::NextNode, Prism::BreakNode then leave(node, frame)
         when Prism::LocalVariableReadNode then read_local(node.name, frame)
+        when Prism::ItLocalVariableReadNode then read_local(:it, frame)
         when Prism::LocalVariableWriteNode then write_local(node.name, value(node.value, frame), frame)
         when Prism::LocalVariableOperatorWriteNode
           write_local(node.name, core_operator(read_local(node.name, frame), node.binary_operator, value(node.value, frame), frame), frame)
         when Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode
-          write_local(node.name, join(read_local(node.name, frame), value(node.value, frame)), frame)
+          write_local(node.name, or_write_type(node, frame.assumed, frame) { read_local(node.name, frame) }, frame)
         when Prism::InstanceVariableReadNode then read_field(frame.self_type, node.name)
         when Prism::InstanceVariableWriteNode then write_field(frame.self_type, node.name, value(node.value, frame))
         when Prism::InstanceVariableOperatorWriteNode
           write_field(frame.self_type, node.name, core_operator(read_field(frame.self_type, node.name), node.binary_operator, value(node.value, frame), frame))
         when Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode
-          write_field(frame.self_type, node.name, join(read_field(frame.self_type, node.name), value(node.value, frame)))
+          write_field(frame.self_type, node.name, or_write_type(node, @field_reads, frame) { read_field(frame.self_type, node.name) })
         when Prism::ConstantReadNode then known(constant(frame.nesting, node.name))
         when Prism::ConstantPathNode then constant_path(node, frame)
         when Prism::CallNode then call(node, frame)
         when Prism::SuperNode, Prism::ForwardingSuperNode then super_call(node, frame)
         else disallow!("uses `#{node.slice[/\A[\w@$:]+|\A\S+/]}`, which a once that runs while the game builds cannot use")
         end
+      end
+
+      # What `x ||= given` or `x &&= given` at +node+ leaves in x, read by the block into +assumed+ (a list of reads).
+      # `||=` on nil gives what it is given. An x no line set yet is nil the first time and what this line set
+      # after, so the read is assumed to give that.
+      def or_write_type(node, assumed, frame)
+        count = assumed.size
+        held = yield
+        entry = assumed[count]
+        given = value(node.value, frame)
+        given = node.operator_loc.slice == "||=" && kind_of(held) == NilClass ? given : join(held, given)
+        entry[1] = given if entry && UNSET.equal?(entry[1])
+        given
       end
 
       def either(paths, frame) = paths.map { |path| value(path, frame) }.reduce { |one, other| join(one, other) }
@@ -220,7 +226,7 @@ module VBlank
 
           plain?(value(part.statements, frame)) or disallow!("puts in a String what may turn itself into words its own way")
         end
-        node.is_a?(Prism::InterpolatedSymbolNode) ? of(Symbol) : of(String, node.frozen? ? :fixed : :made)
+        of(node.is_a?(Prism::InterpolatedSymbolNode) ? Symbol : String)
       end
 
       def items(nodes, frame)
@@ -262,7 +268,7 @@ module VBlank
           disallow!("reads `#{name}`, which the game changes as it plays") if @missing.include?(held)
           return known(held)
         end
-        frame.locals.fetch(name, UNSET).tap { |type| frame.assumed << [name, type] }.then { |type| UNSET.equal?(type) ? nil : type }
+        frame.locals.fetch(name, UNSET).tap { |type| frame.assumed << [name, type] }.then { |type| UNSET.equal?(type) ? of(NilClass) : type }
       end
 
       def write_local(name, type, frame)
@@ -283,7 +289,7 @@ module VBlank
       end
 
       def write_field(owner, name, type)
-        owner&.held == :made or disallow!("changes `#{name}` of an object it did not make")
+        owner.held == :made or disallow!("changes `#{name}` of an object it did not make")
         @fields[[owner.kind, name]] = join(@fields.fetch([owner.kind, name], UNSET), type)
         type
       end
@@ -298,8 +304,6 @@ module VBlank
 
       def constant_path(node, frame)
         scope = node.parent ? value(node.parent, frame) : known(Object)
-        Module === scope&.object or disallow!("names a constant inside what is no module") # rubocop:disable Style/CaseEquality -- any value
-        scope.object.const_defined?(node.name) or disallow!("names `#{node.slice}`, which is not set yet")
         known(scope.object.const_get(node.name))
       end
 
@@ -321,10 +325,10 @@ module VBlank
         (node&.arguments || []).each do |argument|
           case argument
           when Prism::KeywordHashNode
-            argument.elements.each do |pair|
-              pair.is_a?(Prism::AssocNode) && pair.key.is_a?(Prism::SymbolNode) or disallow!("hands a method keywords made elsewhere")
-              keywords[pair.key.unescaped.to_sym] = value(pair.value, frame)
-            end
+            # Keys that are not all Symbols are one Hash, handed as the last value.
+            next positional << hash_literal(argument.elements, frame) unless argument.elements.all? { |pair| pair.key.is_a?(Prism::SymbolNode) }
+
+            argument.elements.each { |pair| keywords[pair.key.unescaped.to_sym] = value(pair.value, frame) }
           when Prism::SplatNode, Prism::ForwardingArgumentsNode then disallow!("spreads its arguments with `*`")
           else positional << value(argument, frame)
           end
@@ -342,8 +346,10 @@ module VBlank
         return game_method(found, receiver, positional, keywords, block) if game_method?(found)
         return declaration(name, block, frame) if receiver.object.equal?(@builder) && !ruby_own?(found)
 
-        disallow!("hands `#{name}` a block") if block && !ruby_own?(found)
-        member_call(found, receiver, name, positional) || core_call(found, receiver, name, positional, keywords, block, frame)
+        field = member_field(found, name)
+        return core_call(found, receiver, name, positional, keywords, block, frame) unless field
+
+        name.end_with?("=") ? write_field(receiver, field, positional.first) : read_field(receiver, field)
       end
 
       # The UnboundMethod a call of +name+ on +receiver+ reaches. Kernel's `method` is bound by hand, so an
@@ -371,15 +377,12 @@ module VBlank
         own_block(block, frame, []) && nil
       end
 
-      # A reader or writer made by `attr_*`, Struct or Data.
-      def member_call(found, receiver, name, positional)
+      # The field a reader or writer made by `attr_*`, Struct or Data reads or sets, or nil where +found+ is none.
+      def member_field(found, name)
         field = name.to_s.chomp("=").to_sym
-        made_by_attr = !ruby_own?(found) && RubyVM::InstructionSequence.of(found).nil?
-        member = ruby_own?(found) && [Struct, Data].any? { |base| found.owner < base } && members(found.owner).include?(field)
-        field = :"@#{field}" unless member
-        return nil unless made_by_attr || member
+        return field if ruby_own?(found) && [Struct, Data].any? { |base| found.owner < base } && members(found.owner).include?(field)
 
-        name.end_with?("=") ? write_field(receiver, field, positional.first) : read_field(receiver, field)
+        :"@#{field}" if !ruby_own?(found) && RubyVM::InstructionSequence.of(found).nil?
       end
 
       def members(kind) = kind.members
@@ -396,9 +399,12 @@ module VBlank
         [Enumerable, Comparable].include?(found.owner) && ![Array, Range, Hash, Integer, Float].include?(receiver.kind) and
           disallow!("calls `#{name}` of a class that walks itself its own way")
         refuse_contents_read!(receiver, name, rule) unless readable?(receiver) || rule.needs.include?(:any_receiver)
-        rule.needs.each { |need| need_met?(need, receiver, positional, block) or disallow!("calls `#{name}` with what it cannot read") }
         disallow!("hands `#{name}` a block") if block && !rule.yields
-        given = block ? own_block(block, frame, yielded(rule.yields, receiver)) : nil
+        yielded = yielded(rule.yields, receiver)
+        # Enumerable walks a Hash as its [key, value] pairs.
+        receiver = receiver.with(item: of(Array, :made)) if receiver.kind == Hash && found.owner == Enumerable
+        rule.needs.each { |need| need_met?(need, receiver, positional, block) or disallow!("calls `#{name}` with what it cannot read") }
+        given = block ? own_block(block, frame, yielded) : nil
         gives(rule.gives, receiver, positional, given)
       end
 
@@ -415,9 +421,10 @@ module VBlank
         end
       end
 
+      # What a block handed to a core method is given, by its rule's +yields+: a Hash's key and value as two.
       def yielded(yields, receiver)
-        return [of(Array, :made), nil] if receiver.kind == Hash && yields == :items
-        { items: [receiver.item], item_index: [receiver.item, of(Integer)], ints: [of(Integer)], pairs: [nil, receiver.item] }.fetch(yields)
+        yields = :pairs if receiver.kind == Hash && yields == :items
+        { items: [receiver.item], item_index: [receiver.item, of(Integer)], ints: [of(Integer)], pairs: [nil, receiver.item], nil => [] }.fetch(yields)
       end
 
       def gives(gives, receiver, positional, given)
@@ -425,7 +432,6 @@ module VBlank
         when :same then receiver
         when :frozen then receiver.with(held: :fixed)
         when :boolean then of(TrueClass) # true and false answer the same methods of the list
-        when :copy then of(receiver.kind, :made, receiver.item)
         when :item then receiver.item
         when :int then of(Integer)
         when :float then of(Float)
@@ -434,7 +440,7 @@ module VBlank
         when :list_items then of(Array, :made, receiver.item)
         when :mapped then of(Array, :made, given)
         when :sum then [Integer, Float].include?(kind_of(given || receiver.item)) ? given || receiver.item : nil
-        when :number then [receiver, *positional].all? { |each| kind_of(each) == Integer } ? of(Integer) : of(Float)
+        else [receiver, *positional].all? { |each| kind_of(each) == Integer } ? of(Integer) : of(Float) # :number
         end
       end
 
@@ -517,7 +523,7 @@ module VBlank
         parameters(tree.node.parameters, positional, keywords, frame)
         type = value(tree.node.body, frame)
         check_assumed!(frame.assumed) { |name| frame.locals.fetch(name, UNSET) }
-        record[1] = frame.returns.reduce(type) { |one, other| join(one, other) }.then { |given| UNSET.equal?(given) ? nil : given }
+        record[1] = frame.returns.reduce(type) { |one, other| join(one, other) }
       end
 
       def same_key?(one, other)
@@ -556,7 +562,7 @@ module VBlank
 
       # `super`: the method above the one +frame+ reads, handed what the parameters hold now where it names nothing.
       def super_call(node, frame)
-        above = frame.method&.super_method or disallow!("calls `super` with no method above")
+        above = frame.method.super_method or disallow!("calls `super` with no method above")
         disallow!("hands `super` a block") if node.block
         positional, keywords =
           if node.is_a?(Prism::ForwardingSuperNode)
