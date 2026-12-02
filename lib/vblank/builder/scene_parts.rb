@@ -92,8 +92,6 @@ module VBlank
                        list_drop list_sort list_pack if else repeat break_repeat next_repeat stop_full enable_sound
                        scroll_background background_colors place_bar color_list_holds copy_tiles load_sprite_tiles].freeze # :nodoc:
 
-      HOLDERS = %i[if else repeat].freeze # :nodoc: The statements that hold others
-
       # What a verb that a block cannot use is told, where the verb records no statement to be told by.
       WHY_REFUSED = {
         frames: "is for code that runs each frame",
@@ -119,7 +117,6 @@ module VBlank
         @scene_laid_out = setup.name
         @container_stack = [setup.node]
         open_scene_screen(setup.screen || screen.with(size_read: nil, line_written: false))
-        error_around = $!
         yield
       ensure
         if around
@@ -127,8 +124,6 @@ module VBlank
           @scene_setup, @building_scene, @current_scene_gate, @scene_laid_out, @container_stack = around
           open_scene_screen(screen)
           @shown_while.slice!(tests_open..) # an error leaves open the test it is under
-          # However the block was left, but for an error of its own, which says what is wrong first.
-          refuse_mixed_test!(setup, shown) if $!.equal?(error_around)
           move_setup_lines_out(setup, shown)
         end
       end
@@ -164,16 +159,16 @@ module VBlank
           (statement.kind == :set && statement.var == IR::Nodes::Program::SHOWN_SCREEN_VARIABLE)
       end
 
-      # A test is run each pass in the scene, and one time in setup, so what is under one is all the scene's or all setup.
-      def refuse_mixed_test!(setup, shown)
-        setup.node.children.drop(shown).each do |statement|
-          lines = statement.each.reject { |inner| HOLDERS.include?(inner.kind) || (inner.class.role == :declaration && !declared_by_scene?(inner)) }
-          next if lines.all? { |inner| declared_by_scene?(inner) } || lines.none? { |inner| declared_by_scene?(inner) }
+      # A test or a loop of the game's own, in a block, on a number the game changes. Today's front end records it, so the
+      # scene would ask it on every pass, where the plain Ruby compiler runs the block as Ruby and decides it one time.
+      # Asked as one is opened (Builder#push_container, #open_container); a handle's own tests come built and are not.
+      def refuse_game_test_in_scene_setup!(node)
+        return unless @scene_setup && %i[if repeat loop].include?(node.kind)
+        return unless node.attrs.values.grep(IR::Node).any? { |operand| operand.walk.any? { |inner| !%i[int binop].include?(inner.kind) } }
 
-          raise ArgumentError, "`in_scene(:#{setup.name})` at #{setup.at} has a test that the game makes, and under it is a sprite, a " \
-                               "background or text, and also a line that changes a number or an Array. To fix this, put that " \
-                               "line outside the test, or in `scene :#{setup.name}`."
-        end
+        raise ArgumentError, scene_setup_refusal("A test or a loop in `in_scene(:#{@scene_setup.name})` reads a number that the game " \
+                                                 "changes. A block is run one time, while the game is built, so on the plain Ruby " \
+                                                 "compiler it is decided then", "in `scene :#{@scene_setup.name}`")
       end
 
       # Asked of each statement recorded (#attach).
