@@ -159,6 +159,9 @@ module VBlank
       # A bend asks its block each row's offset as the game plays (`Background#scroll_each_row`).
       def record_row_bend(name, row_var, &) = super(name, row_var, &game_answer_block(&))
 
+      # An order asks its block each thing's number before every frame is drawn.
+      def draw_in_order(*, **, &) = super(*, **, &game_answer_block(answer_only: :draw_in_order, &))
+
       # A block of the game's, handed to any other verb that takes one (BlockTakers), is refused. Made of text, since a
       # method made from a block cannot run in another Ractor.
       BlockTakers.refusing.each do |name|
@@ -852,6 +855,30 @@ module VBlank
         start ? children.drop(start + 1) : nil
       end
 
+      # Refuses the block +found+ that +verb+ asked for an answer where what it recorded since +mark+ changes anything
+      # of the game's (#game_answer_block). What a block that only works its answer out records is tests and the
+      # variables of its own the walk made, which hold the answer and its locals: those made since the build had made
+      # +names_before+ names of its own. A stop is no change either.
+      def refuse_changes_by_answer_block!(verb, found, mark, names_before)
+        own = unique_names.drop(names_before)
+        recorded = recorded_after(mark)
+        return if recorded && recorded.flat_map { |statement| statement.walk.to_a }.none? { |node| changes_game?(node, own) }
+
+        raise Refused.not_built_yet("#{File.basename(found.file)}:#{found.node.location.start_line}", "A `#{verb}` block that changes the game")
+      end
+
+      # What a block that only works an answer out records besides setting its own variables (#refuse_changes_by_answer_block!).
+      ANSWER_BLOCK_STATEMENTS = %i[if else stop].freeze
+
+      # Does +node+, recorded by a block asked for an answer, change the game: set a variable not among +own+, or do
+      # anything but work a value out, test or stop?
+      def changes_game?(node, own)
+        return !own.include?(node.var) if node.kind == :set
+
+        node.category != :value && !ANSWER_BLOCK_STATEMENTS.include?(node.kind)
+      end
+      private :changes_game?
+
       # The game stops here with +message+ (IR::Nodes::Stop): an error Ruby raises as the line runs.
       # +checked+ where it is a check of a number the game works out.
       def record_stop(message, checked: false) = record(IR::Build.stop(message, checked: checked))
@@ -1017,9 +1044,14 @@ module VBlank
 
       # A block that walks +block+ as game code each time the verb asks it for an answer, handed what the verb hands
       # it, and gives the block's answer: for a verb that keeps asking as the game plays, a bend asking each row how
-      # far it moves (Builder#record_row_bend). The locals of setup it reads are the game's, as they are on that pass.
+      # far it moves (Builder#record_row_bend), an order asking each sprite's number (Builder#draw_in_order). The locals
+      # of setup it reads are the game's, as they are on that pass.
       # A refusal inside it stops the build there, as no answer can stand in for one that was not built.
-      def game_answer_block(&block)
+      #
+      # +answer_only+ names a verb that also asks the block while building, as an order asks each thing's number to learn
+      # its kind (Builder#refuse_mixed_key_kinds!): what such a block changed would be changed once before the game
+      # starts, so a block of that verb that changes anything of the game's is refused (#refuse_changes_by_answer_block!).
+      def game_answer_block(answer_only: nil, &block)
         return block if block.nil? || block.is_a?(WalkedBlock) || RubyCompiler.library_block?(block)
 
         found = Source.tree_of(block)
@@ -1030,7 +1062,13 @@ module VBlank
         places.note_root(binding)
         WalkedBlock.new do |*given|
           builder.walking_whole do
-            builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, self_object: binding.receiver).compile_answer(given) }
+            builder.with_unused_tests_dropped do
+              mark = builder.statement_mark
+              names_before = builder.unique_names.size
+              answer = Walk.new(builder, found, binding, places, settings, self_object: binding.receiver).compile_answer(given)
+              builder.refuse_changes_by_answer_block!(answer_only, found, mark, names_before) if answer_only
+              answer
+            end
           end
         end
       end

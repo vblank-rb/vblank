@@ -206,6 +206,143 @@ class TestVerbsInGameCode < Minitest::Test
     end
   end
 
+  # --- a block setup hands a verb, asked each thing's number as the game plays ---
+
+  # The block is asked a number for each sprite before every frame is drawn: a test of which sprite it is, its place,
+  # and a number of setup's that per-frame code changes, read as it is on that pass.
+  def test_draw_in_order_reads_the_numbers_the_game_changes
+    plays_alike do
+      screen :tiled
+      image(:red, "#" => :red) { "################\n" * 16 }
+      image(:blue, "#" => :blue) { "################\n" * 16 }
+      hero = sprite :red, at: [100, 60]
+      guard = sprite :blue, at: [108, 64]
+      lift = 0
+      draw_in_order(hero, guard) { |thing| thing == hero ? thing.bottom + lift : thing.bottom }
+      game_loop { lift = (lift + 3) % 12 }
+    end
+  end
+
+  # With no block, the order is by the bottoms of the sprites, as on today's front end.
+  def test_draw_in_order_with_no_block_orders_by_the_bottoms
+    plays_alike do
+      screen :tiled
+      image(:red, "#" => :red) { "################\n" * 16 }
+      image(:blue, "#" => :blue) { "################\n" * 16 }
+      hero = sprite :red, at: [100, 60]
+      guard = sprite :blue, at: [108, 64]
+      draw_in_order hero, guard
+      t = 0
+      game_loop do
+        t += 1
+        hero.y = 60 + (t % 9)
+      end
+    end
+  end
+
+  # Numbers kept by sprite in Hashes setup made, asked of each sprite the Hash holds, and a number per-frame code
+  # changes for the one it does not: each sprite's live place.
+  def test_draw_in_order_reads_hashes_of_sprites
+    plays_alike do
+      screen :tiled
+      image(:red, "#" => :red) { "################\n" * 16 }
+      image(:blue, "#" => :blue) { "################\n" * 16 }
+      image(:green, "#" => :green) { "################\n" * 16 }
+      hero = sprite :red, at: [100, 60]
+      guard = sprite :blue, at: [108, 64]
+      bat = sprite :green, at: [104, 56]
+      walker_top = 50
+      tops = { hero => walker_top, guard => walker_top }.compare_by_identity
+      turns = { hero => 1, guard => 0 }.compare_by_identity
+      lift = 0
+      draw_in_order(hero, guard, bat) do |thing|
+        if tops.key?(thing)
+          ((thing.y - tops.fetch(thing)) << 2) + turns.fetch(thing)
+        else
+          (thing.bottom - walker_top + lift) << 2
+        end
+      end
+      t = 0
+      game_loop do
+        t += 1
+        hero.y = 60 + (t % 9)
+        lift = (t * 5) % 23
+      end
+    end
+  end
+
+  # A test the game makes picks the number. Today's front end cannot build such a test in this block, so the answer key
+  # works the order out with arithmetic alone: for `lift` from 0 to 8, `lift / 5 * 100` is 100 just where `lift > 4`.
+  def test_draw_in_order_picks_a_number_by_a_test_the_game_changes
+    by_arithmetic = proc do
+      screen :tiled
+      image(:red, "#" => :red) { "################\n" * 16 }
+      image(:blue, "#" => :blue) { "################\n" * 16 }
+      hero = sprite :red, at: [100, 60]
+      guard = sprite :blue, at: [108, 64]
+      lift = 0
+      draw_in_order(hero, guard) { |thing| thing == hero ? thing.bottom + (lift / 5 * 100) : thing.bottom }
+      game_loop { lift = (lift + 1) % 9 }
+    end
+    plays_as(by_arithmetic) do
+      screen :tiled
+      image(:red, "#" => :red) { "################\n" * 16 }
+      image(:blue, "#" => :blue) { "################\n" * 16 }
+      hero = sprite :red, at: [100, 60]
+      guard = sprite :blue, at: [108, 64]
+      lift = 0
+      draw_in_order(hero, guard) do |thing|
+        place = thing.bottom
+        thing == hero && lift > 4 ? 200 : place
+      end
+      game_loop { lift = (lift + 1) % 9 }
+    end
+  end
+
+  # The order asks its block while building too, to learn what kind of number each thing has, so a block that changed
+  # the game would change it before the game starts. A block of an order works a number out and does nothing else.
+  def test_draw_in_order_writing_a_local_of_setup_is_refused_naming_the_line
+    refused("draw_in_order", /test_verbs_in_game_code\.rb:\d+: A `draw_in_order` block that changes the game cannot run/, on: :compiled) do
+      screen :tiled
+      image(:red, "#" => :red) { "################\n" * 16 }
+      hero = sprite :red, at: [100, 60]
+      guard = sprite :red, at: [108, 64]
+      asked = 0
+      draw_in_order(hero, guard) do |thing|
+        asked += 1
+        thing.bottom
+      end
+      game_loop { hero.x = asked % 100 }
+    end
+  end
+
+  def test_draw_in_order_moving_a_sprite_is_refused_naming_the_line
+    refused("draw_in_order", /test_verbs_in_game_code\.rb:\d+: A `draw_in_order` block that changes the game cannot run/, on: :compiled) do
+      screen :tiled
+      image(:red, "#" => :red) { "################\n" * 16 }
+      hero = sprite :red, at: [100, 60]
+      guard = sprite :red, at: [108, 64]
+      lift = 0
+      draw_in_order(hero, guard) do |thing|
+        thing.x = 100 if lift > 3
+        thing.bottom
+      end
+      game_loop { lift = (lift + 1) % 9 }
+    end
+  end
+
+  # Ruby's `return` would leave the code the block was written in, long gone when the order asks.
+  def test_draw_in_order_with_return_is_refused_naming_the_line
+    refused("draw_in_order", /test_verbs_in_game_code\.rb:\d+: `return` out of a game block cannot run/, on: :compiled) do
+      screen :tiled
+      image(:red, "#" => :red) { "################\n" * 16 }
+      hero = sprite :red, at: [100, 60]
+      guard = sprite :red, at: [108, 64]
+      draw_in_order(hero, guard) { |thing| return 1 if thing == hero; thing.bottom } # rubocop:disable Style/Semicolon -- the refused line is one line
+      game_loop { wait_vblank }
+    end
+  end
+
   # --- the effect packs' verbs ---
 
   def test_iris_closes_and_opens
