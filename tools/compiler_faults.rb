@@ -74,7 +74,7 @@ module CompilerFaults
     fault("a local a method's block writes is known as before the call", "own_blocks", "        promote_written!(node, block.node)\n", "", "own_blocks"),
     fault("a method's block runs as the method's self", "own_blocks", "self_object: @self, calls_deep: from.calls_deep", "self_object: @builder, calls_deep: from.calls_deep", "own_blocks"),
     fault("a method's block is kept past the call", "own_blocks", "return if @block_reads.key?(node) || HandedBlocks.handed_read?(node)", "return", "own_blocks"),
-    fault("a block in a method's block yields to the wrong block", "own_blocks", "walk.enter_own_block(@scopes, @scope_starts, @scope_depths, @own_block,", "walk.enter_own_block(@scopes, @scope_starts, @scope_depths, from.own_block,", "own_blocks"),
+    fault("a block in a method's block yields to the wrong block", "own_blocks", "@scope_depths.first(made_in), @own_block,", "@scope_depths.first(made_in), from.own_block,", "own_blocks"),
     fault("an object of the pass is read in a method's block", "own_blocks", "return if @outer_scopes.nil? || @scopes.size - 1 - depth >= @outer_scopes || plain_local?(held)", "return", "own_blocks"),
     fault("a local only a method's block sets is set whether it ran", "own_blocks", "if slot.nil? || slot.value.is_a?(Branches::Unset)\n        end", "if false\n        end", "own_blocks"),
     fault("the answer of a method's block that next gives is lost", "own_blocks", "        @next_answers = true\n", "", "own_blocks"),
@@ -288,7 +288,30 @@ module CompilerFaults
           "@builder.statement_mark.container.equal?(@running.container) &&", "", "own_blocks"),
     fault("a return out of a block under a test of its method is taken at once", "own_blocks", "def known_way_out? = @played_depth.zero? && @exit.taken.zero?",
           "def known_way_out? = true", "own_blocks"),
-    fault("a break gives the call nothing", "own_blocks", "throw @running.broken, answer", "throw @running.broken, nil", "own_blocks")
+    fault("a break gives the call nothing", "own_blocks", "throw @running.broken, answer", "throw @running.broken, nil", "own_blocks"),
+    # Which part a place of setup belongs to.
+    fault("a local of setup joins the part open when the walk declares it", "places",
+          "@variables[key] = @builder.with_part_owners(owners) do\n          kept_start(Kinds::Variable.started(@builder, key.name,",
+          "@variables[key] = begin\n          kept_start(Kinds::Variable.started(@builder, key.name,", "setup_parts"),
+    fault("a local first set under a test takes the part open there", "setup_parts", "if assigns?(line, name)", "if true", "setup_parts"),
+    fault("a part line in a method is taken as a line of the game block", "setup_parts", "unless part_calls == @part_lines", "unless true", "setup_parts"),
+    fault("an object setup may swap gives its field the part of its line", "setup_parts", "writes_of(@block.body, name, 0) == 1 && ", "", "setup_parts"),
+    fault("an Array put back is made empty", "per_frame_verbs", "pushes.each { |push| record(push.copy) }", "", "setup_parts"),
+    # Counted walks.
+    fault("an exclusive Range walked by a step ends a step short", "loops", "range.exclude_end? ? short_of_end : range.end", "range.exclude_end? ? range.end - by : range.end", "tests_and_loops"),
+    fault("an exclusive Range walked by a negative step goes past its end", "loops", "by.negative? ? range.end + 1 : range.end - 1", "by.negative? ? range.end - 1 : range.end - 1", "tests_and_loops"),
+    fault("with_index counts from nought whatever it is given", "loops", "[*walked_values, index_from(node, index, offset)]", "[*walked_values, index]", "counted_walk_shapes"),
+    fault("the answer of a step walked by each is kept", "loops", "refuse_not_built!(node, \"The answer of `each` on `step`\") unless unused?(node)", "", "counted_walk_shapes"),
+    fault("a name taken apart past the end of its Array is refused", "walk", "taken_apart(node, left.is_a?(Prism::MultiTargetNode) ? left : left.name, items[at])",
+          "taken_apart(node, left.is_a?(Prism::MultiTargetNode) ? left : left.name, items.fetch(at))", "counted_walk_shapes"),
+    # A proc made in per-frame code.
+    fault("a proc made on the pass writes its locals with no variable made first", "own_blocks", "        ready_locals_of!(node, made)\n", "", "procs"),
+    fault("a proc made on the pass is kept in a local of setup", "own_blocks", "unless pass_local?(node.depth)\n          raise Refused.at(place(node), \"A proc made as the game plays",
+          "if false\n          raise Refused.at(place(node), \"A proc made as the game plays", "procs"),
+    fault("a proc called inside a walk reads the walk's own scopes as its own", "own_blocks", "walk.enter_own_block(@scopes.first(made_in),", "walk.enter_own_block(@scopes,", "procs"),
+    fault("a lambda made on the pass is walked as a proc", "own_blocks", "lambda = @running.kind == :lambda", "lambda = false", "procs"),
+    # A local first set to a known value under a played test.
+    fault("a local known on a side is never made the variable code after reads", "branches", "          settle_known_on_side!\n", "", "tests_and_loops")
   ].freeze
 
   module_function
