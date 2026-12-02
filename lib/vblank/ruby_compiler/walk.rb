@@ -533,6 +533,8 @@ module VBlank
       # `A::B::C`: each name by the constant rule. A path from the top (`::File`, `Object::File`)
       # is the constant of that name, and a name inside a module the rule allowed is that module's.
       def constant_path(node)
+        written = written_constant(node)
+        return written if !written.equal?(NOT_WRITTEN) && Constants.plain_value?(written)
         return constant(node.name, node) if node.parent.nil?
 
         owner = value(node.parent)
@@ -544,6 +546,27 @@ module VBlank
         @builder.made_arrays.note_constant(found, node.slice) if found.instance_of?(Array)
         @places.note_constant_part(found, owner, node.name) if Kinds::MadeVariable.keepable?(found) && owner.name
         found
+      end
+
+      # What a path of constants names where nothing on it is defined.
+      NOT_WRITTEN = Object.new.freeze
+
+      # What the path of constant names at +node+ (`A::B::C`) holds, found as Ruby finds it, with no rule asked
+      # of the modules on the way: the rule is asked of what is reached (Constants.plain_value?). NOT_WRITTEN
+      # where a name on it is not defined, or names no module where one is needed.
+      def written_constant(node)
+        case node
+        when Prism::ConstantReadNode
+          owner = @found.nesting.find { |mod| mod.const_defined?(node.name, false) } || @found.nesting.first || Object
+          owner.const_defined?(node.name) ? owner.const_get(node.name) : NOT_WRITTEN
+        when Prism::ConstantPathNode
+          owner = node.parent ? written_constant(node.parent) : Object
+          return NOT_WRITTEN unless owner.is_a?(Module)
+
+          holder = owner.equal?(Object) ? Object : owner.ancestors.take_while { |each| !each.equal?(Object) }.find { |each| each.const_defined?(node.name, false) }
+          holder&.const_defined?(node.name, false) ? holder.const_get(node.name, false) : NOT_WRITTEN
+        else NOT_WRITTEN
+        end
       end
 
       # The constant +name+ of +owner+, a module other than Object, as `owner::NAME` finds it: in +owner+ or a

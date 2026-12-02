@@ -39,14 +39,22 @@ module VBlank
       # names the game allows.
       def read(name, place:, nesting:, folders:, allow:)
         refuse_with_own_words!(name, place)
+        # Ruby looks in each module around the line, then in the ancestors of the innermost.
+        owner = nesting.find { |mod| mod.const_defined?(name, false) } || nesting.first || Object
+        return owner.const_get(name) if owner.const_defined?(name) && plain_value?(owner.const_get(name))
+
         if !NIL_TRUE_AND_FALSE.include?(name) && DSL::PlainRuby::BlockChecks.outside_constant?(name, nesting: nesting, folders: folders, allow: allow)
           raise Refused, DSL::PlainRuby::BlockChecks.outside_constant_message(name, place)
         end
 
-        # Ruby looks in each module around the line, then in the ancestors of the innermost.
-        owner = nesting.find { |mod| mod.const_defined?(name, false) } || nesting.first || Object
         owner.const_get(name)
       end
+
+      # The values the console holds as they are, whatever file their constant is written in: a number, a Symbol,
+      # true, false and nil. Nothing is reached through one, so a constant holding one needs no `allow:`.
+      PLAIN_VALUES = [Integer, Float, Symbol, TrueClass, FalseClass, NilClass].freeze
+
+      def plain_value?(value) = PLAIN_VALUES.any? { |kind| value.instance_of?(kind) }
 
       def refuse_with_own_words!(name, place)
         why, fix = OWN_WORDS[name]

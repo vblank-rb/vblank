@@ -1,12 +1,30 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "ruby_answers"
+
+# A module written in a file of another folder than the game's, as a library's is: Ruby is told its code is there.
+Object.class_eval(<<~RUBY, "/elsewhere/masks.rb", 1) # rubocop:disable Style/DocumentDynamicEvalDefinition -- a module given a file outside the game's folder
+  ELSEWHERE_STEP = 4
+
+  module ElsewhereMasks
+    BYTE = 0xFF
+    LEFT = :left
+    ROWS = [1, 2].freeze
+
+    module Inner
+      STEP = 3
+    end
+  end
+RUBY
 
 # A game that opts in with `plain_ruby: :compiled` is built by the compiler from plain Ruby to the
 # IR: its setup runs as Ruby, and its per-frame code is compiled from its tree. It plays as the same
 # game plays on the default front end, and what a console cannot run stops the build with the one
 # compiler error, naming the line.
 class TestGameBlock < Minitest::Test
+  include RubyAnswers
+
   Refused = VBlank::RubyCompiler::Refused
 
   CONSOLES = %i[gba gbc snes genesis ps1].freeze
@@ -189,6 +207,21 @@ class TestGameBlock < Minitest::Test
 
     error = assert_raises(Refused) { game.program }
     assert_match(/`IO` cannot run on the console/, error.message)
+  end
+
+  # A number is held by the console wherever its constant is written, so it needs no `allow:`.
+  def test_a_number_constant_of_a_module_outside_the_game_s_folder
+    agrees("ElsewhereMasks::BYTE and ElsewhereMasks::Inner::STEP", reads: %i[m], passes: 3, on: COMPILER) do
+      m = 1
+      game_loop { m = ((m * 300) & ElsewhereMasks::BYTE) + ElsewhereMasks::Inner::STEP + (ElsewhereMasks::LEFT == :left ? 1 : 0) + ELSEWHERE_STEP }
+    end
+  end
+
+  def test_a_constant_outside_the_game_s_folder_that_is_no_number_is_refused
+    refused("ElsewhereMasks::ROWS", /`ElsewhereMasks` is not part of your game/, on: :compiled) do
+      m = 0
+      game_loop { m += ElsewhereMasks::ROWS.first }
+    end
   end
 
   def test_an_unknown_constant_in_per_frame_code_is_refused_naming_its_line
