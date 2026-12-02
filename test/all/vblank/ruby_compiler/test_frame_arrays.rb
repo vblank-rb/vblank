@@ -426,7 +426,6 @@ class TestFrameArrays < Minitest::Test
     "Symbols of one of several parts" => [/An Array that holds a Symbol, in a place that holds several Arrays/, proc { a = 0; p = FrameArrayBox.new([:a], 1); q = FrameArrayBox.new([:b], 1); game_loop { a += 1; r = a.odd? ? p : q; a += 1 if r.items[0] == :a } }],
     "a constant's among several" => [/The Array of the constant `FRAME_ITEMS`, that no local of setup holds, in a place that holds several/, proc { a = 0; q = [1]; game_loop { a += 1; q = FRAME_ITEMS if a > 2; a += q.size } }],
     "a verb with a block given one" => [/An Array, handed to `repeat`/, proc { a = 0; game_loop { a += 1; q = [a]; q << 1; repeat(q) { a += 1 } } }],
-    "a verb with a block given its items" => [/An Array, handed to `every`/, proc { a = 0; game_loop { a += 1; every([a]) { a += 1 } } }],
     "== of one only read" => [/`==` on an Array of values the game works out, written this way/, proc { a = 0; game_loop { a += 1; a += 1 if [a] == [2] } }],
     "a once's" => [/A `once` made as the game plays whose answer is an Array/, proc { a = 0; game_loop { a += 1; y = once { [a, 1] }; y << 2 } }],
     "next in the block of Array.new" => [/`next` out of the block of `Array\.new`/, proc { a = 0; game_loop { a += 1; q = Array.new(3) { |i| next 2 if i == a; i }; q << 1 } }],

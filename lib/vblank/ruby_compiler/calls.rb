@@ -12,15 +12,18 @@ module VBlank
     # so it never runs while building.
     module Calls
       # The modules whose methods are the builder's verbs: Builder itself and the concern modules
-      # written inside it that it includes, and the builder of a game on the compiler.
-      VERB_MODULES = [*BlockTakers::VERB_MODULES, PerFrameVerbs].freeze
+      # written inside it that it includes, the effect packs VBlank ships (Effects::VERBS, written in
+      # public verbs and read by today's front end as a library file, so run while building as any verb
+      # is), and the builder of a game on the compiler.
+      VERB_MODULES = [*BlockTakers::VERB_MODULES, Effects::VERBS, PerFrameVerbs].freeze
 
-      # The classes and modules of the handles the DSL hands a game. Today's front end, which a
+      # The classes and modules of the handles the DSL hands a game, and those the effect packs hand it
+      # (`redraw_on_change`'s, `menu`'s and the rows its block is given). Today's front end, which a
       # handle is not, is left out.
       HANDLE_MODULES = DSL.constants(false).filter_map do |name|
         found = DSL.const_get(name, false)
         found if found.is_a?(Module) && !found.equal?(DSL::PlainRuby)
-      end.freeze
+      end.push(Effects::Packs::RedrawOnChange::Shown, Effects::Packs::Menus::Menu, Effects::Packs::Menus::Items).freeze
 
       # The compiler's own methods on a builder, which no game calls.
       COMPILER_METHODS = %i[start_compiling compiled_places state_number made_once once_played? played_once_note played_once_notes undo_mark undo_to

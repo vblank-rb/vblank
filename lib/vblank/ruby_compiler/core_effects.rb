@@ -35,6 +35,9 @@ module VBlank
         NilClass => [*KIND_QUESTIONS, *SAMENESS, :==, :!=].freeze
       }.freeze
 
+      # The pure methods of VBlank's own values that never change once made, by class: a font's measures.
+      LIBRARY_READERS = { Graphics::Font => %i[height spacing width cell_w text_width].freeze }.freeze
+
       # The pure methods of an Array whose items are all numbers or nil. Of any other Array they may call
       # a game's own `<=>` or `==`, which is per-frame code.
       ARRAY_OF_NUMBERS = %i[max min sum size length first last include? count index].freeze
@@ -53,7 +56,7 @@ module VBlank
 
         return pure_of_range?(receiver, name) if receiver.instance_of?(Range)
 
-        kept = PURE[receiver.class] or return false
+        kept = PURE[receiver.class] || LIBRARY_READERS[receiver.class] or return false
 
         name == :! || kept.include?(name)
       end

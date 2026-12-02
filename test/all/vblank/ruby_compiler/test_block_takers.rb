@@ -29,7 +29,7 @@ class TestBlockTakers < Minitest::Test
     taking = VBlank::RubyCompiler::Calls::HANDLE_MODULES.flat_map do |each|
       block_methods(each, each.public_instance_methods(false)).map { |name| [each.name.split("::").last, name] }
     end
-    known = [TAKERS::HANDLES_NOT_BUILT, TAKERS::HANDLES_TAKING_NONE].flat_map { |list| list.flat_map { |owner, names| names.map { |name| [owner, name] } } }
+    known = [TAKERS::HANDLES_GAME_CODE, TAKERS::HANDLES_NOT_BUILT, TAKERS::HANDLES_TAKING_NONE].flat_map { |list| list.flat_map { |owner, names| names.map { |name| [owner, name] } } }
 
     assert_empty taking - known, "say in BlockTakers what its block is, and refuse the game's block in the method"
     assert_empty known - taking, "BlockTakers lists what takes no block"
@@ -39,7 +39,7 @@ class TestBlockTakers < Minitest::Test
     packs = VBlank::Effects.constants.map { |name| VBlank::Effects.const_get(name) }.grep(Module)
     taking = packs.flat_map { |each| block_methods(each, each.public_instance_methods(false)) }.uniq
 
-    assert_equal TAKERS::EFFECTS_NOT_BUILT.sort, taking.sort
+    assert_equal (TAKERS::EFFECTS_NOT_BUILT + TAKERS::EFFECTS_GAME_CODE).sort, taking.sort
   end
 
   # --- what is not built is refused ---
@@ -55,8 +55,7 @@ class TestBlockTakers < Minitest::Test
     "sort_by!" => proc { l = list(:l, capacity: 2); l.sort_by! { |item| -item }; game_loop { l.length } },
     "pressed" => proc { n = 0; pressed(:a) { n += 1 }; game_loop { n = 0 } },
     "draw_in_order" => proc { draw_in_order(1, 2) { |thing| thing }; game_loop { clear_screen :red } },
-    "drawing_for_local_player" => proc { n = 0; drawing_for_local_player { |me| n += me }; game_loop { n = 0 } },
-    "redraw_on_change" => proc { n = 0; redraw_on_change(:hud) { n += 1 }; game_loop { n = 0 } }
+    "drawing_for_local_player" => proc { n = 0; drawing_for_local_player { |me| n += me }; game_loop { n = 0 } }
   }.freeze
 
   # Those whose verb is asked of a handle a small game cannot make are refused by the method itself.

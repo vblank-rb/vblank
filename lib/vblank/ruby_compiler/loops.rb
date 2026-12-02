@@ -513,28 +513,59 @@ module VBlank
       end
 
       # The verbs whose block runs where the verb is written, on some passes or some rounds: their
-      # block is walked here, inside the walk's scopes, as a played branch's side is.
-      BLOCK_VERBS = %i[every after repeat].freeze
+      # block is walked here, inside the walk's scopes, as a played branch's side is. `inside` runs its
+      # block once, at once, drawing in an area of the screen: walked as a played side too, which asks no
+      # more of the block than Ruby's single run does, but keeps a local it sets as a variable. `layer` is
+      # not here: what its block declares is setup, and in per-frame code it is refused. `menu` runs its
+      # block once, at once, handed the rows to add to; a row's own block is refused (BlockTakers).
+      BLOCK_VERBS = %i[every after repeat inside menu].freeze
+
+      # The methods of handles whose block runs where the method is written, under the method's own
+      # tests: `bounce!` runs it at each turn.
+      HANDLE_BLOCK_METHODS = Ractor.make_shareable({ DSL::Value => %i[bounce!] })
 
       # Is +name+ on +receiver+ a verb that takes a block of per-frame code run where it is written?
-      def block_verb?(receiver, name) = receiver.equal?(@builder) && BLOCK_VERBS.include?(name) && Calls.verb?(receiver, name)
+      def block_verb?(receiver, name)
+        receiver = receiver.value if receiver.is_a?(Order::Taken)
+        listed = if receiver.equal?(@builder)
+                   BLOCK_VERBS.include?(name)
+                 else
+                   HANDLE_BLOCK_METHODS.any? { |kind, names| receiver.instance_of?(kind) && names.include?(name) }
+                 end
+        listed && Calls.verb?(receiver, name)
+      end
 
       # A verb given a block of per-frame code: the block is walked when the verb runs it, with what
       # the verb hands it, the locals it may write made variables first.
       def verb_with_block(node, receiver, block)
         promote_written!(node, block)
         arguments, keywords = arguments(node)
-        refuse_not_built!(node, "An Array, handed to `#{node.name}`,") if [*arguments, *keywords.values].any? { |given| @builder.made_arrays.array?(given) }
+        arguments = arguments.map { |given| verb_argument(node, node.name, given) }
+        keywords = keywords.transform_values { |given| verb_argument(node, node.name, given) }
+        # A written-out Array of numbers is handed on as its numbers (Walk#verb_argument); one the game changes is refused.
+        refuse_not_built!(node, "An Array, handed to `#{node.name}`,") if [*arguments, *keywords.values].any? { |given| given.is_a?(ArrayRoom) }
         if [*arguments, *keywords.values].any? { |given| or_nil?(given) }
           refuse_not_built!(node, "`#{node.name}` given a value that may be nil") unless stops_given_nil?(receiver, node.name, arguments, keywords)
           arguments = arguments.map { |given| given_or_stop(node, given, node.name) }
           keywords = keywords.transform_values { |given| given_or_stop(node, given, node.name) }
         end
+        receiver = receiver_changed_by_method(node, receiver)
         walk = self
         inner = WalkedBlock.new do |*given|
           walk.walk_block_played(block, given)
         end
         @builder.noting_verb_error { Calls.apply(receiver, node.name, arguments, keywords, &inner) }
+      end
+
+      # The handle +receiver+, Taken, whose method at +node+ changes the handle itself (`x.bounce!`). Ruby reads the
+      # receiver before the arguments, and the method changes that object: where an argument changed the handle first,
+      # the walk holds only a copy of what Ruby read, which the method would change in its place.
+      def receiver_changed_by_method(node, receiver)
+        return receiver unless receiver.is_a?(Order::Taken)
+
+        settled = settled(receiver, node)
+        refuse_not_built!(node, "`#{node.name}` on a number its own arguments change") unless settled.equal?(receiver.value)
+        settled
       end
 
       public
