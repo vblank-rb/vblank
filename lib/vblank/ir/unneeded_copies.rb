@@ -48,21 +48,88 @@ module VBlank
       # module), and answer whether it was. +outside+ is #names_outside_main_flow's answer. The block
       # answers whether a list, by name, is never read past its end; with +worked_out_once+ a copy that is
       # read more than once as its block runs is kept.
-      def drop!(program, name, outside, worked_out_once: false)
-        set, reads = writer_and_reads(program, name)
-        return false if set.nil? || outside.nil? || (worked_out_once && reads > 1)
+      def drop!(program, name, outside, worked_out_once: false, &list_kept_to)
+        drop_each!(program, [name], outside, worked_out_once: worked_out_once, &list_kept_to).any?
+      end
+
+      # Leave out each copy in +names+ that is not needed, in turn, as #drop! does, and answer the names
+      # left out. The program is walked once for them all (Copies), not once for each: a big game makes
+      # thousands of copies.
+      def drop_each!(program, names, outside, worked_out_once: false, &list_kept_to)
+        return [] if outside.nil?
+
+        copies = Copies.new(program, names)
+        names.select { |name| drop_copy!(copies, name, outside, worked_out_once, &list_kept_to) }
+      end
+
+      def drop_copy!(copies, name, outside, worked_out_once)
+        set, reads = copies.writer_and_reads(name)
+        return false if set.nil? || (worked_out_once && reads > 1)
 
         read = Unchanging.reads(set.value) { |list| block_given? && yield(list) }
         return false if read.nil? || [*read.variables, *read.lists].any? { |each_name| outside.include?(each_name) }
 
-        container = program.walk.find { |node| node.children.any? { |child| child.equal?(set) } }
-        slots = slots_before_change(container, set, name, read)
+        container = copies.container(set)
+        slots = slots_before_change(container, set, name, read, reads)
         return false unless slots && slots.length == reads
         return false if worked_out_once && slots.any? { |slot| in_loop?(slot.node, container) }
 
         slots.each { |slot| fill_slot(slot, set.value) }
         container.children.delete_if { |child| child.equal?(set) }
+        copies.note_dropped(name, set.value, slots.length)
         true
+      end
+
+      # What a program holds of each copy by name, from one walk: its `set`s, how many times it is
+      # read, how many other nodes name it, and the statement each `set` is a line of. Kept true as
+      # copies are left out (#note_dropped), so each answer is the one a fresh walk would give.
+      class Copies
+        def initialize(program, names)
+          @wanted = names.to_set
+          @sets = Hash.new { |sets, name| sets[name] = [] }
+          @reads = Hash.new(0)
+          @others = Hash.new(0)
+          @containers = {}.compare_by_identity
+          program.walk do |node|
+            count(node, 1)
+            node.children.each { |child| @containers[child] ||= node if wanted_set?(child) }
+          end
+        end
+
+        # The one `set` of +name+ and how many times +name+ is read, or nil where anything else names it.
+        def writer_and_reads(name)
+          return nil if @others[name].positive? || !@sets[name].one?
+
+          [@sets[name].first, @reads[name]]
+        end
+
+        # The statement whose lines hold +set+: the first met in the walk.
+        def container(set) = @containers.fetch(set)
+
+        # The copy +name+ is left out: its `set` is gone and its reads became +filled+ fresh copies of
+        # +working_out+, so what that reads is read +filled+ times where it was read once.
+        #--
+        # A working-out reads only variables and lists (Unchanging.reads), so it holds no `set`.
+        #++
+        def note_dropped(name, working_out, filled)
+          [@sets, @reads, @others].each { |counts| counts.delete(name) }
+          working_out.walk { |node| count(node, filled - 1) }
+        end
+
+        private
+
+        def wanted_set?(node) = node.kind == :set && @wanted.include?(node.var)
+
+        def count(node, times)
+          UnneededCopies.names_in(node).uniq.each do |name|
+            next unless @wanted.include?(name)
+
+            if node.kind == :var_ref && node.name == name then @reads[name] += times
+            elsif node.kind == :set && node.var == name then @sets[name] << node
+            else @others[name] += times
+            end
+          end
+        end
       end
 
       # Is +node+ in lines inside +container+ that may run more than once as it runs: those of anything but a test?
@@ -124,30 +191,20 @@ module VBlank
         containers.each { |node| node.children.delete_if(&removed) }
       end
 
-      # The one `set` of +name+ and how many times +name+ is read, or nil where anything else names it.
-      def writer_and_reads(program, name)
-        sets = []
-        reads = 0
-        program.walk do |node|
-          if node.kind == :var_ref && node.name == name then reads += 1
-          elsif node.kind == :set && node.var == name then sets << node
-          elsif names_in(node).include?(name) then return nil
-          end
-        end
-        sets.one? ? [sets.first, reads] : nil
-      end
-
       # Where +name+ is read in the lines after +set+ in +container+, each a Slot, or nil where it is
       # read after a line that may change what +read+ (Unchanging::Reads) names. A line that changes one and reads
       # +name+ too works the number out first only where it holds no lines of its own, and is no
       # loop: a `repeat` sets its index before it asks its stop test (Reference#exec_repeat), so
       # a stop test reads after the write. A line that changes a list works its numbers out first
-      # where it only puts one in an item.
-      def slots_before_change(container, set, name, read)
+      # where it only puts one in an item. Once the +reads+ the whole program holds are found, no later
+      # line can hold one, so the lines after are not looked at.
+      def slots_before_change(container, set, name, read, reads)
         after = container.children.drop_while { |child| !child.equal?(set) }.drop(1)
         slots = []
         open = true
         after.each do |statement|
+          break if slots.length == reads
+
           found = slots_holding(statement, name)
           return nil if !found.empty? && !open
 
