@@ -80,7 +80,7 @@ module VBlank
         things.each do |thing|
           # An Array of Structs is kept as the pool it is built as (DSL::StructArray).
           thing = thing.pool if thing.is_a?(DSL::StructArray)
-          next @save_data_keeping.fetch(name) << thing if thing.is_a?(KeptPart)
+          next @save_data_keeping.fetch(name) << thing.with(name: @port.kept_part_name.call(thing.name)) if thing.is_a?(KeptPart)
           next @save_data_keeping.fetch(name) << keep_pool_part(name, thing) if pool_part?(thing)
 
           @save_data_keeping.fetch(name) << claim_kept_item!(name, thing)
