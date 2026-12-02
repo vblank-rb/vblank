@@ -305,8 +305,8 @@ module VBlank
         music_volume: works,
         fade_music_in: works,
         fade_music_out: works,
-        sound_driver: works("`effects_start: :on_next_tick` and `silent_music_stops_ticks: true` are refused: this build " \
-                            "does not make them yet."),
+        sound_driver: works("`effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's " \
+                            "`sent_after_rows:` are refused: this build does not make them yet."),
         songs: works("see `song`. #{Answers::GLIDES_CARRY_ON} It moves to the nearest speaker, as `song` says, and its " \
                      "new loudness is not heard, as no recording's is. #{Answers::NOTE_VOICES_NOT_UNDER_VOLUME}"),
         sound_effects: works("see `song`. A recording has no shape here, so a part's next note takes its " \

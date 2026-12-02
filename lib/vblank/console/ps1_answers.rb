@@ -267,8 +267,8 @@ module VBlank
         music_volume: works,
         fade_music_in: works,
         fade_music_out: works,
-        sound_driver: works("`effects_start: :on_next_tick` and `silent_music_stops_ticks: true` are refused: this build " \
-                            "does not make them yet."),
+        sound_driver: works("`effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's " \
+                            "`sent_after_rows:` are refused: this build does not make them yet."),
         songs: works("see `song`. #{Answers::GLIDES_CARRY_ON} #{Answers::NOTE_VOICES_NOT_UNDER_VOLUME}"),
         sound_effects: works("see `song`. #{Answers::NOTE_FADE_MIXED}"),
         sample: works("the sound chip plays recordings itself, each on a voice of its own with its own loudness and " \
