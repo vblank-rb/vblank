@@ -22,6 +22,7 @@ require_relative "ruby_compiler/places"           # The places per-frame code wr
 require_relative "ruby_compiler/arithmetic"       # Ruby's division, and what a played number answers
 # Must load before calls: its verbs are among the builder's.
 require_relative "ruby_compiler/block_takers"     # What each verb does with the block it takes
+require_relative "ruby_compiler/reading_verbs"    # The verbs that go on reading a number setup hands them
 require_relative "ruby_compiler/per_frame_verbs"  # The builder of a game built on the compiler
 require_relative "ruby_compiler/calls"            # A call per-frame code makes, run for real
 require_relative "ruby_compiler/branches"         # The tests of per-frame code
@@ -103,7 +104,7 @@ module VBlank
           block.note_builder(self)
           start_compiling(settings, known, played_onces, changing_sites, room_classes)
           note_game_folder(File.dirname(File.expand_path(setup.source_location.first)))
-          keeping_array_settings { running_setup { instance_exec(&setup) } }
+          keeping_array_settings { running_setup(setup) { instance_exec(&setup) } }
         end
         block.keep(setup, settings, known, played_onces, changing_sites, room_classes)
       end

@@ -127,6 +127,14 @@ module VBlank
         nil
       end
 
+      # +node+, an argument setup hands a verb that goes on reading it (ReadingVerbs), or a test around one, walked as
+      # game code where it is written: the game's number where it reads a place the game changes, and what Ruby gives
+      # where it does not. The walk's scopes are none, so every local it reads is setup's.
+      def setup_argument(node)
+        given = value(node)
+        given.is_a?(PlayedArray) ? given.items.map { |item| settled(item, node) } : settled(given, node)
+      end
+
       private
 
       # The kinds of node that make less of an answer nothing uses (#unused?).
