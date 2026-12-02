@@ -121,7 +121,6 @@ module CompilerFaults
     fault("a copy nothing needs is kept", "methods", "copy = @builder.parameter_copy_variable(like: given)", "copy = @builder.hidden_variable(:copy, like: given)", "made_objects_cost"),
     # What stops a walk that knows too little.
     fault("a local set by a line left out reads as nil", "walk", "          refuse_local_left_out!(node, pass_scope(depth), name)\n", "", "unknown_yet"),
-    fault("what a once's setup changed stays where its verb raised", "once", "            @places.put_back(before)\n            raise\n", "            raise\n", "unknown_yet"),
     fault("the error of a build that learnt more is raised at once", "../ruby_compiler", "kept = block.is_a?(GameBlock) && block.builder.kept_error", "kept = nil", "unknown_yet"),
     # Procs and known values.
     fault("next in a lambda leaves the code around it", "procs", "@next_answers = true", "@next_answers = false", "procs"),
@@ -131,7 +130,6 @@ module CompilerFaults
     fault("a Proc's self is its caller's", "procs", "binding, binding.receiver, arguments", "binding, @self, arguments", "procs"),
     fault("a proc's parameter is its caller's place", "procs", "[name, parameter(name, arguments[at], node)]", "[name, arguments[at]]", "procs"),
     fault("an endless Range is counted", "core_effects", "(RANGE_COUNTS.include?(name) && ends.none?(&:nil?))", "RANGE_COUNTS.include?(name)", "known_core_methods"),
-    fault("a method a once calls reaches a part by name unseen", "setup_watch", 'raise Once::ReachesPlayed, "reaches places by a name given as a value" if reads.by_name', "", "once"),
     fault("a changing word changes the copy of a variable", "walk", '@builder.var_copies.note_change(receiver, name, place(node)) if name.end_with?("!")', "", "var_copies"),
     fault("a copy of a copy is no copy", "var_copies", "waiting.concat(taken[each_name].to_a)", "waiting.clear", "var_copies"),
     fault("an Array's item is no copy", "var_copies", "when :list_get then [[value.name]]", "when :list_get then []", "var_copies"),
@@ -169,7 +167,25 @@ module CompilerFaults
           "played ||= (0...setup_depth).any? { |at| played_block_input?(site, file, at, setup_depth) }", "", "reading_verbs"),
     fault("words setup works out are taken as written out", "reading_verbs", "return if ReadingVerbs.words_written_out?(node, scopes) {", "return; [].each {", "reading_verbs"),
     fault("a test picking the words is taken as fixed", "reading_verbs", " && fixed_test.call(node.predicate)", "", "reading_verbs"),
-    fault("a local of a method setup calls is taken as a constant", "reading_verbs", "!ReadingVerbs.locals_read(node).empty? || ", "", "reading_verbs")
+    fault("a local of a method setup calls is taken as a constant", "reading_verbs", "!ReadingVerbs.locals_read(node).empty? || ", "", "reading_verbs"),
+    # What a once may do while building, read from its code.
+    fault("a once runs while building whatever its code does", "once", "        reason ||= allow_list_reason(node, binding)\n", "", "once_allow_list"),
+    fault("a once changes a part it did not make while building", "once_allow_list", "owner&.held == :made or disallow!", "true or disallow!", "once_allow_list"),
+    fault("a local set to two kinds is read as the first", "once_allow_list", "check_assumed!(@top.assumed)", "check_assumed!([])", "once_allow_list"),
+    fault("a field set to two kinds is read as the first", "once_allow_list", "check_assumed!(@field_reads)", "check_assumed!([])", "once_allow_list"),
+    fault("a once changes a local around it while building", "once_allow_list",
+          'disallow!("changes `#{name}`, a local of the code around it") unless frame.own.include?(name)', "", "once_allow_list"),
+    fault("a core method that changes its receiver changes one the once did not make", "once_allow_list",
+          "when :made then receiver.held == :made", "when :made then true", "once_allow_list"),
+    fault("a frozen Array the once made is still changeable", "once_allow_list", "when :frozen then receiver.with(held: :fixed)", "when :frozen then receiver", "once_allow_list"),
+    fault("any verb runs in a once while building", "once_allow_list", "DECLARATIONS.include?(name) or", "true or", "once_allow_list"),
+    fault("a private method is followed", "once_allow_list", 'disallow!("calls `#{name}`, which is private") if explicit && visibility', "", "once_allow_list"),
+    fault("a block handed to a game method is not read", "once_allow_list", 'disallow!("hands `#{found.name}` a block") if block', "", "once_allow_list"),
+    fault("a core method reads any object setup made", "once_allow_list", "refuse_contents_read!(receiver, name, rule) unless", "nil unless", "once_allow_list"),
+    fault("a game class's own each is taken as Ruby's", "once_allow_list", "[Enumerable, Comparable].include?(found.owner) &&", "false &&", "once_allow_list"),
+    fault("rescue in a once is read as its body", "once_allow_list", 'disallow!("uses `rescue` or `ensure`")', "nil", "once_allow_list"),
+    fault("a part put in a String is taken as Ruby's own words", "once_allow_list", "plain?(value(part.statements, frame)) or", "value(part.statements, frame) or", "once_allow_list"),
+    fault("a part keying a Hash is taken as Ruby's own hash", "once_allow_list", "elements.each { |each| plain?(value(each.key, frame)) or", "elements.each { |each| value(each.key, frame) or", "once_allow_list")
   ].freeze
 
   module_function
