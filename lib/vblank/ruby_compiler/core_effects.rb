@@ -69,9 +69,11 @@ module VBlank
 
       # Is +receiver+ one of VBlank's own values, a handle a verb gave setup (a status bar, a list of sounds) or a
       # font, whose `nil?` is Kernel's? Asked as the game plays, it answers what it answered in setup: a game tests
-      # whether setup made one (`return if @effects.nil?`).
+      # whether setup made one (`return if @effects.nil?`). A number the game works out is VBlank's too, and is not
+      # one: it stands for the Integer it holds as the game plays.
       def library_value?(receiver)
-        receiver.class.name.to_s.start_with?("VBlank::") && receiver.class.instance_method(:nil?).owner.equal?(Kernel)
+        receiver.class.name.to_s.start_with?("VBlank::") && !Kinds.played?(receiver) &&
+          receiver.class.instance_method(:nil?).owner.equal?(Kernel)
       end
 
       # The methods that ask their arguments nothing.
