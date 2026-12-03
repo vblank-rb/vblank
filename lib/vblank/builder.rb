@@ -178,6 +178,7 @@ module VBlank
       @has_paced_loop = false  # set once a game_loop is pacing the program
       @dropped_syncs = 0       # `wait_vblank` calls the game loop already covers
       @variables = Set.new     # every variable's name, in the order the game first named it
+      @free_name_numbers = {}  # name → the number #free_variable_name last found free for it
       @fraction_vars = {}      # name → fraction bits, for variables that hold a fraction (see Fraction)
       @fraction_lists = {}     # ...and the same for lists, from what `holds:` showed
       @name_vars = {}          # name → the NameSet, for variables that hold one of a set of names
@@ -1303,7 +1304,7 @@ module VBlank
       @program.walk { |node| node.named_operands.each { |_field, held| named.merge(Array(held).flatten.grep(Symbol)) } }
       (made - named.to_a).each do |name|
         @hidden_variable_notes.reject! { |note| note.name == name }
-        @variables.delete(name)
+        forget_variable_name(name)
         @unique_names.delete(name)
         @fraction_vars.delete(name)
       end
@@ -1425,11 +1426,23 @@ module VBlank
       value
     end
 
-    # +name+, or the first of name_2, name_3... that no variable has.
+    # +name+, or the first of name_2, name_3... that no variable has. A big game takes thousands of
+    # names under one, so the search starts at the number it last found for +name+: every number
+    # below it is taken, until a variable is forgotten (#forget_variable_name).
     def free_variable_name(name)
       return name unless @variables.include?(name)
 
-      (2..).lazy.map { |number| :"#{name}_#{number}" }.find { |each_name| !@variables.include?(each_name) }
+      number = @free_name_numbers.fetch(name, 2)
+      number += 1 while @variables.include?(:"#{name}_#{number}")
+      @free_name_numbers[name] = number
+      :"#{name}_#{number}"
+    end
+
+    # Takes +name+ out of the variables, which frees it and those below the numbers
+    # #free_variable_name kept.
+    def forget_variable_name(name)
+      @free_name_numbers.clear
+      @variables.delete(name)
     end
 
     # #free_variable_name, for a variable about to be made under it: the name is one of
@@ -1573,7 +1586,7 @@ module VBlank
 
     # A hidden variable nothing came to need, which then takes no memory and is not reported.
     def forget_hidden_variable(name)
-      @variables.delete(name) if @hidden_variable_notes.reject! { |note| note.name == name }
+      forget_variable_name(name) if @hidden_variable_notes.reject! { |note| note.name == name }
     end
 
     # A hidden variable for a loop to count in, declared and named: a `repeat`'s, the one a step
@@ -1589,7 +1602,7 @@ module VBlank
 
     # A loop counter whose loop was dropped, which then takes no memory: the rounds after the first
     # of a counted Ruby loop the build made a loop (PlainRuby::Counts::KnownRounds).
-    def forget_loop_counter(name) = @variables.delete(name)
+    def forget_loop_counter(name) = forget_variable_name(name)
 
     # One counted Ruby loop of game code whose count was known while building, and what the build
     # made of it (PlainRuby::Counts::KnownRounds): +rounds+ times round, +written_size+ the IR nodes
