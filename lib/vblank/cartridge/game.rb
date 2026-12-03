@@ -598,15 +598,12 @@ module VBlank
     # since the rewrite is most of what loading it costs. A game's file is checked as well as
     # rewritten, and that depends on the game, so it is always rewritten.
     #
-    # Where games are read by the compiler (VBlank.plain_ruby_front_end), a game's file is Ruby's own
-    # `require`, since the compiler reads the file as it was written. A game that names
-    # `plain_ruby: :rewritten` in a file that brought this one in has its files rewritten all the same.
+    # Where a game is read by the compiler (#game_file_compiled?), its file is Ruby's own `require`,
+    # since the compiler reads the file as it was written.
     def require_game_file(name)
       from = caller_locations(1, 1).first.path
       path = File.expand_path("#{name}.rb", File.dirname(from))
-      if plain_ruby_front_end == :compiled && !DSL::PlainRuby.library_file?(path) && !game_rewritten?(from)
-        return require(path)
-      end
+      return require(path) if !DSL::PlainRuby.library_file?(path) && game_file_compiled?(from)
 
       # Every file running now brought this one in: a game's writer names are those of the files
       # its own file brought in (DSL::PlainRuby::InstanceVariables.changing_attributes_loaded_by).
@@ -619,20 +616,35 @@ module VBlank
       true
     end
 
-    private
-
-    # Does the file +from+, or one that brought it in, hold a game that names `plain_ruby: :rewritten`?
-    def game_rewritten?(from)
+    # Is a game's file +from+ the compiler's to read? Not where a `VBlank.game` in a file running now (+from+ itself,
+    # and each file that brought it in) names `plain_ruby: :rewritten`, whatever else names :compiled; else it is
+    # where one names `plain_ruby: :compiled`; and where none names a front end, where VBLANK_PLAIN_RUBY does. A
+    # game's file usually brings in its other files above the `VBlank.game` that names the front end, so the game
+    # cannot have said it yet when they load. Public for Module#game_variables, which asks the same of the file it is
+    # written in.
+    def game_file_compiled?(from)
       loaders = [from, *caller_locations.filter_map(&:absolute_path)].uniq
-      loaders.any? { |file| File.file?(file) && !DSL::PlainRuby.library_file?(file) && names_rewritten?(Prism.parse_file(file).value) }
+      named = loaders.flat_map do |file|
+        File.file?(file) && !DSL::PlainRuby.library_file?(file) ? front_ends_named(Prism.parse_file(file).value) : []
+      end
+      return false if named.include?(:rewritten)
+      return true if named.include?(:compiled)
+
+      plain_ruby_front_end == :compiled
     end
 
-    def names_rewritten?(node)
+    private
+
+    # The front ends the `game` calls in +node+ name with `plain_ruby:` (:compiled, :rewritten). A setting that is not
+    # a Symbol written out (`plain_ruby: mode`) cannot be read from the source, so it names none.
+    def front_ends_named(node)
+      found = []
       if node.is_a?(Prism::CallNode) && node.name == :game && node.arguments
         named = node.arguments.arguments.grep(Prism::KeywordHashNode).flat_map(&:elements).grep(Prism::AssocNode)
-        return true if named.any? { |each| each.slice.match?(/\Aplain_ruby:\s*:rewritten\z/) }
+        setting = named.find { |each| each.key.is_a?(Prism::SymbolNode) && each.key.unescaped == "plain_ruby" && each.value.is_a?(Prism::SymbolNode) }
+        found << setting.value.unescaped.to_sym if setting && %w[compiled rewritten].include?(setting.value.unescaped)
       end
-      node.compact_child_nodes.any? { |child| names_rewritten?(child) }
+      found + node.compact_child_nodes.flat_map { |child| front_ends_named(child) }
     end
 
     def rewritten_game_file(path, loaded_from)

@@ -2644,7 +2644,7 @@ end
 class Module
   private def game_variables(*names, **settings)
     marks = VBlank::DSL::PlainRuby::InstanceVariables
-    marks.refuse_unread_file!(caller_locations(1, 1).first) unless VBlank.plain_ruby_front_end == :compiled
+    marks.refuse_unread_file!(caller_locations(1, 1).first) unless VBlank.game_file_compiled?(caller_locations(1, 1).first.path)
     marks.name_game_variables(self, *names, **settings)
   end
 end
