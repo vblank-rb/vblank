@@ -168,6 +168,25 @@ module VBlank
         dropped.keys
       end
 
+      # Leave out each variable in +names+ that nothing reads: every node naming it is a `set` whose working-out
+      # changes nothing (Unchanging.value?), so the sets go and nothing else changes. Answers the names left out.
+      def drop_unread!(program, names)
+        wanted = names.to_set
+        sets = Hash.new { |found, name| found[name] = [] }
+        named = Set.new
+        program.walk do |node|
+          if node.kind == :set && wanted.include?(node.var) && Unchanging.value?(node.value)
+            sets[node.var] << node
+            names_in(node.value).each { |name| named << name if wanted.include?(name) }
+          else
+            names_in(node).each { |name| named << name if wanted.include?(name) }
+          end
+        end
+        unread = sets.keys.reject { |name| named.include?(name) }
+        remove_sets(program, unread.flat_map { |name| sets[name] }) unless unread.empty?
+        unread
+      end
+
       # Each read of a name in +sets+ becomes a read of what its `set` gave it.
       def replace_reads(program, sets)
         program.walk do |node|

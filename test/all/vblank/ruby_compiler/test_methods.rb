@@ -98,6 +98,14 @@ class CompiledQueuer
 
   def show_own = show(@lit * 2)
 
+  # A local set on a side of a test to a number written in the program, and read on that side alone.
+  def show_first
+    if @lit == 1
+      first = 3
+      @queue << first
+    end
+  end
+
   # The same tests, of a local of the method's own.
   def show_kept
     state = @lit * 2
@@ -1062,6 +1070,30 @@ class TestMethods < Minitest::Test
       end
     end
     assert_equal one, four, "4 calls kept #{four - one} more variables than 1"
+  end
+
+  # A local set on a side of a test is a variable for the code after the side, which reads nothing of it here: no
+  # variable is kept for it.
+  def test_a_local_set_on_a_side_and_never_read_after_it_keeps_no_variable
+    none = variable_count do
+      part = CompiledQueuer.new
+      game_loop do
+        part.clear
+        part.toggle
+      end
+    end
+    four = variable_count do
+      part = CompiledQueuer.new
+      game_loop do
+        part.clear
+        part.toggle
+        part.show_first
+        part.show_first
+        part.show_first
+        part.show_first
+      end
+    end
+    assert_equal none, four, "4 calls kept #{four - none} more variables than none"
   end
 
   def test_a_parameter_read_after_an_item_is_put_in_an_array_answers_as_ruby_does
