@@ -55,14 +55,16 @@ module VBlank
       # Lined up by the pictures, not by a count of frames per console: the game's cartridge is played in
       # the emulator beside the interpreter, and the frames held back are the first offset at which the
       # cartridge's pictures are the interpreter's, from the interpreter's first, for PICTURES_MATCHED
-      # pictures that are not all one picture (so a still start cannot match early). A game whose first
-      # STILL_PICTURES_SEARCHED pictures are all one is lined up on the first of them: before anything
-      # moves, any offset looks the same. One whose cartridge never shows the interpreter's pictures in
-      # LONGEST_START_FRAMES (a Genesis cartridge shows a sprite a pass after the interpreter does) is
-      # lined up on the first frame its cartridge shows the interpreter's first picture, else not held
-      # back at all.
+      # pictures that are not all one picture (so a still start cannot match early). A game that starts
+      # still is searched until its picture first changes, so the frame something first moves is lined
+      # up: a game that shows white for its first ninety passes, the picture a switched-off screen
+      # shows, matches a cartridge still setting up at any offset until then, and a film lined up there
+      # shows one side move frames before the other. A game whose pictures are all one for
+      # LONGEST_START_FRAMES is lined up on the first of them. One whose cartridge never shows the
+      # interpreter's pictures in LONGEST_START_FRAMES (a Genesis cartridge shows a sprite a pass after
+      # the interpreter does) is lined up on the first frame its cartridge shows the interpreter's first
+      # picture, else not held back at all.
       PICTURES_MATCHED = 4
-      STILL_PICTURES_SEARCHED = 60
       LONGEST_START_FRAMES = 600
 
       # The folder this cartridge's save memory is kept in while it runs.
@@ -209,7 +211,9 @@ module VBlank
           LONGEST_START_FRAMES.times do |played|
             recent = (recent << reader.step(1, keys: 0).frame_gba).last(expected.size)
             first_alike ||= played if recent.last == expected.first
-            return played + 1 - expected.size if recent == expected
+            # The last picture first: a long still start makes every other comparison a whole run of
+            # pictures that match.
+            return played + 1 - expected.size if recent.last == expected.last && recent == expected
           end
           first_alike || 0
         ensure
@@ -218,12 +222,12 @@ module VBlank
       end
 
       # The interpreter's first pictures of +program+: PICTURES_MATCHED, or more until one differs from the
-      # rest, up to STILL_PICTURES_SEARCHED; the first alone when they never differ.
+      # rest, up to LONGEST_START_FRAMES; the first alone when they never differ.
       def interpreter_pictures(program)
         interpreter = Playthroughs::LoweredGame.new(program, "interpreter")
         pictures = []
         until pictures.size >= PICTURES_MATCHED && pictures.uniq.size > 1
-          return pictures.first(1) if pictures.size >= STILL_PICTURES_SEARCHED
+          return pictures.first(1) if pictures.size >= LONGEST_START_FRAMES
 
           pictures << interpreter.step(1, keys: 0).frame_gba.dup
         end
