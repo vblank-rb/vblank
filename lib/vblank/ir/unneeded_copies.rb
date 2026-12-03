@@ -200,31 +200,44 @@ module VBlank
       # line can hold one, so the lines after are not looked at.
       def slots_before_change(container, set, name, read, reads)
         after = container.children.drop_while { |child| !child.equal?(set) }.drop(1)
+        slots_in_lines(after, name, read, reads)
+      end
+
+      # Where +name+ is read in +lines+, run in turn, each a Slot, or nil where one is read after a line that may change
+      # what +read+ names (#slots_before_change). The walk stops once +reads+ are found, where it is given.
+      def slots_in_lines(lines, name, read, reads = nil)
         slots = []
         open = true
-        after.each do |statement|
-          break if slots.length == reads
+        lines.each do |statement|
+          break if reads && slots.length == reads
 
           found = slots_holding(statement, name)
           return nil if !found.empty? && !open
+          next slots.concat(found) if Unchanging.reads_left_alone_by?(statement, read)
 
-          slots.concat(found)
-          next if Unchanging.reads_left_alone_by?(statement, read)
-          return nil if !found.empty? && !asked_by_test_alone?(statement, found) && (!statement.leaf? || !works_out_first?(statement, read))
-
+          unless found.empty?
+            read_first = slots_read_first(statement, name, read, found) or return nil
+            slots.concat(read_first)
+          end
           open = false
         end
         slots
       end
 
-      # Is every read in +found+ (Slots of +statement+) in the question of +statement+, a test? A test works its
-      # question out before either side runs, so nothing its sides do comes before those reads. A loop's test is asked
-      # again after its lines run, so it is not one of these.
-      def asked_by_test_alone?(statement, found)
-        return false unless statement.kind == :if
+      # The reads +found+ of +name+ in +statement+, a line that may change what +read+ names, where each comes before
+      # any change: or nil. A line with no lines of its own does where it works its numbers out first. A test works its
+      # question out before either side runs, and each side's lines run in turn, so a read in the question, or in a
+      # side before the side's first line that may change them, comes first too. A loop's test is asked again after
+      # its lines run, so a loop is none of these.
+      def slots_read_first(statement, name, read, found)
+        return found if statement.leaf? && works_out_first?(statement, read)
+        return nil unless statement.kind == :if
 
-        question = statement.cond.walk.to_a
-        found.all? { |slot| question.any? { |node| node.equal?(slot.node) } }
+        sides = [statement.children, statement.else&.children || []].map { |lines| slots_in_lines(lines, name, read) }
+        return nil if sides.any?(&:nil?)
+
+        read_first = [*slots_holding(statement.cond, name), *sides.flatten]
+        read_first.length == found.length ? read_first : nil
       end
 
       # The statements that put a number in a variable or a list, once it is worked out.

@@ -49,21 +49,34 @@ class CompiledFlagChanger
   def flip = @white = !@white
 end
 
-# A part whose method tests a true or false it is handed before it plays a sound, which the build cannot prove
-# leaves the part's numbers alone.
+# A part whose method tests a true or false it is handed before it calls a routine of the game, which the build
+# cannot prove leaves the part's numbers alone.
 class CompiledRinger
   def initialize(game)
     @game = game
     @on = false
+    @n = 0
   end
 
   def toggle = @on = !@on
 
   def ring(now:)
-    @game.beep :blip if now
+    @game.call :tick if now
   end
 
   def ring_own = ring(now: @on)
+
+  attr_reader :n
+
+  # Reads the number it is handed on one side of a test, before it calls a routine there.
+  def chime(pitch)
+    if @on
+      @n = pitch
+      @game.call :tick
+    end
+  end
+
+  def chime_own = chime(@n + 1)
 end
 
 class CompiledLamp
@@ -934,12 +947,53 @@ class TestMethods < Minitest::Test
     assert_equal one, eight, "8 calls kept #{eight - one} more variables than 1"
   end
 
+  # A side of a test that reads the parameter in its first lines reads it before anything the side goes on to do.
+  def test_a_parameter_read_first_on_a_side_of_a_test_keeps_no_variable_for_each_call
+    one = variable_count do
+      ticks = 0
+      func(:tick) { ticks += 1 }
+      part = CompiledRinger.new(self)
+      game_loop do
+        part.toggle
+        part.chime_own
+      end
+    end
+    four = variable_count do
+      ticks = 0
+      func(:tick) { ticks += 1 }
+      part = CompiledRinger.new(self)
+      game_loop do
+        part.toggle
+        part.chime_own
+        part.chime_own
+        part.chime_own
+        part.chime_own
+      end
+    end
+    assert_equal one, four, "4 calls kept #{four - one} more variables than 1"
+  end
+
+  def test_a_parameter_read_first_on_a_side_of_a_test_answers_as_ruby_does
+    agrees("chime(@n + 1) twice, on every other pass", reads: %i[m], passes: 5, on: COMPILER) do
+      ticks = 0
+      func(:tick) { ticks += 1 }
+      part = CompiledRinger.new(self)
+      m = 0
+      game_loop do
+        part.toggle
+        part.chime_own
+        part.chime_own
+        m = part.n
+      end
+    end
+  end
+
   # A test that reads the parameter works it out before either side runs, so what a side does cannot change the
   # answer, and the parameter needs no variable for each call either.
   def test_a_flag_parameter_read_by_a_test_keeps_no_variable_for_each_call
     one = variable_count do
-      enable_sound
-      define_sound :blip, frequency: 440
+      ticks = 0
+      func(:tick) { ticks += 1 }
       part = CompiledRinger.new(self)
       game_loop do
         part.toggle
@@ -947,8 +1001,8 @@ class TestMethods < Minitest::Test
       end
     end
     eight = variable_count do
-      enable_sound
-      define_sound :blip, frequency: 440
+      ticks = 0
+      func(:tick) { ticks += 1 }
       part = CompiledRinger.new(self)
       game_loop do
         part.toggle

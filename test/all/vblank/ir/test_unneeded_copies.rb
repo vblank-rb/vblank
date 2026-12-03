@@ -129,6 +129,23 @@ class TestUnneededCopies < Minitest::Test
     assert_equal [1, 5], [game_player.run(asked)[:y], game_player.run(read_in_side)[:y]]
   end
 
+  # Each side's lines run in turn, so a copy read on a side before the side changes what it copied is not needed. Read
+  # after the side's change, or after the test, it is.
+  def test_a_copy_read_on_a_side_of_a_test
+    first_on_sides = program(set(:x, int(5)), set(:t, var_ref(:x)),
+                             if_(binop(:==, var_ref(:x), int(5)), set(:y, var_ref(:t)), set(:x, int(9)))
+                               .tap { |test| test.else = else_(set(:y, binop(:+, var_ref(:t), int(1))), set(:x, int(8))) },
+                             halt)
+    after_change = program(set(:x, int(5)), set(:t, var_ref(:x)), if_(binop(:==, var_ref(:x), int(5)), set(:x, int(9)), set(:y, var_ref(:t))), halt)
+    after_test = program(set(:x, int(5)), set(:t, var_ref(:x)), if_(binop(:==, var_ref(:x), int(5)), set(:y, var_ref(:t)), set(:x, int(9))),
+                         set(:z, var_ref(:t)), halt)
+
+    assert VBlank::IR::UnneededCopies.drop!(first_on_sides, :t, Set.new), "the copy read first on each side was kept"
+    refute VBlank::IR::UnneededCopies.drop!(after_change, :t, Set.new), "the copy read after a side changes x was left out"
+    refute VBlank::IR::UnneededCopies.drop!(after_test, :t, Set.new), "the copy read after a test that changes x was left out"
+    assert_equal [5, 5, 5], [game_player.run(first_on_sides)[:y], game_player.run(after_change)[:y], game_player.run(after_test)[:z]]
+  end
+
   # A copy left out first puts its working-out in its reads' place, and that reads another copy: the
   # other is then read where each of those reads was, and is left out from all of them.
   def test_a_copy_read_by_a_copy_left_out_before_it_is_left_out_from_every_read
