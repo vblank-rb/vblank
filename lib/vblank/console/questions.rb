@@ -57,10 +57,12 @@ module VBlank
       end
 
       # A cell written on the frame being drawn: a bar's is asked under the status bar's answer, a
-      # plain background's under its own words, which say why the console cannot.
-      def cell_written_now_question(node, console)
-        bar = node.root.walk.any? { |named| named.kind == :background && named.name == node.name && named.bar? }
-        if bar
+      # plain background's under its own words, which say why the console cannot. +bars+ keeps the
+      # names of each program's bars (#bar_names) for a caller asking of many cells.
+      def cell_written_now_question(node, console, bars = nil)
+        root = node.root
+        names = bars ? (bars[root] ||= bar_names(root)) : bar_names(root)
+        if names.include?(node.name)
           return Question.new(:status_bar, "This line shows a bar's cell on the frame being drawn (`now: true`)",
                               console.changes_cells_while_drawing)
         end
@@ -71,12 +73,15 @@ module VBlank
                      "To fix this, take away `now: true`.")
       end
 
+      # The names of the status bars of the program +root+.
+      def bar_names(root) = root.walk.filter_map { |named| named.name if named.kind == :background && named.bar? }
+
       # The verb whose steps +verb+ is made of, or nil for a verb with steps of its own.
       def made_of(verb) = WRITTEN_VERBS[verb]&.made_of
 
       # The Question +node+ asks of +console+ (a Console::Description), or nil for a line that asks
-      # for nothing a console could lack.
-      def question_for(node, console)
+      # for nothing a console could lack. +bars+ is #cell_written_now_question's.
+      def question_for(node, console, bars = nil)
         case node.kind
         when :raw then Question.new(:entry, "This line hands the Advance's processor raw instructions (`entry`)", nil)
         when :shade_outside then Question.new(:spotlight, "This game has a light (`spotlight`)", nil)
@@ -98,7 +103,7 @@ module VBlank
           Question.new(:layers, "This game changes how much one layer shows through another as the game runs",
                        console.blends || (console.mixes_by_half && node.added == true))
         when :set_tile
-          cell_written_now_question(node, console) if node.now
+          cell_written_now_question(node, console, bars) if node.now
         when :held, :pressed, :pulled then button_question(node, console)
         when :players_connected
           Question.new(:players_connected, "This line asks how many players are connected (`players_connected`)", nil)

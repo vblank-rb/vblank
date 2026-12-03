@@ -140,8 +140,9 @@ module VBlank
                    .map { |question| [question.verb, Refusal.new(program, refusal_words(question, console))] }
         end
         stood_in_for = written.filter_map { |verb, _| Questions.made_of(verb) }
+        bars = {}.compare_by_identity
         written.map(&:last) + nodes.filter_map do |node|
-          question = Questions.question_for(node, console) or next
+          question = Questions.question_for(node, console, bars) or next
           verdict = answer(question.verb)
           next if question.can.nil? ? verdict.works? : question.can
           next if stood_in_for.include?(question.verb)
