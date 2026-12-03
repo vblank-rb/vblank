@@ -1542,6 +1542,13 @@ module VBlank
       hidden_variable(:parameter, like: like).tap { |copy| (@field_copies ||= []) << copy.name }
     end
 
+    # A hidden variable that keeps the number a local of game code was given, on the plain Ruby
+    # compiler (RubyCompiler::Kinds::Variable.made), noted as a parameter's copy is: left out where it
+    # is written once and read before the number it copied can change.
+    def local_copy_variable(like:)
+      hidden_variable(:copy, like: like).tap { |copy| (@field_copies ||= []) << copy.name }
+    end
+
     # Each field copy whose number cannot change before its reads is left out, its reads given the
     # working-out it copied (IR::UnneededCopies). Run once every line of game code is recorded, so
     # every timer's handler and bend is known.
