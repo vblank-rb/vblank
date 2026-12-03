@@ -1565,7 +1565,7 @@ module VBlank
       return if @pass_locals.nil?
 
       candidates = @kept_pass_locals ? @pass_locals.reject { |name| @kept_pass_locals.include?(name) } : @pass_locals
-      IR::UnneededCopies.drop_unread!(@program, candidates).each { |name| forget_hidden_variable(name) || forget_variable_name(name) }
+      IR::UnneededCopies.drop_unread!(@program, candidates).each { |name| forget_dropped_variable(name) }
     end
 
     # Each field copy whose number cannot change before its reads is left out, its reads given the
@@ -1575,7 +1575,7 @@ module VBlank
       return if @field_copies.nil?
 
       outside = IR::UnneededCopies.names_outside_main_flow(@program)
-      IR::UnneededCopies.drop_each!(@program, @field_copies, outside).each { |name| forget_hidden_variable(name) }
+      IR::UnneededCopies.drop_each!(@program, @field_copies, outside).each { |name| forget_dropped_variable(name) }
     end
 
     # The hidden variable +name+ keeps an item of a walk of an Array, on the plain Ruby compiler
@@ -1588,7 +1588,7 @@ module VBlank
 
       outside = IR::UnneededCopies.names_outside_main_flow(@program)
       dropped = IR::UnneededCopies.drop_each!(@program, @item_copies, outside, worked_out_once: true, &list_kept_to)
-      dropped.each { |name| forget_hidden_variable(name) }
+      dropped.each { |name| forget_dropped_variable(name) }
     end
 
     # A hidden variable an instance variable keeps of its own, holding the number of the variable
@@ -1603,11 +1603,15 @@ module VBlank
     def drop_unwritten_handed_copies
       return if @handed_copies.nil?
 
-      IR::UnneededCopies.drop_unwritten!(@program, @handed_copies).each do |name|
-        forget_hidden_variable(name)
-        @unique_names.delete(name)
-        @fraction_vars.delete(name)
-      end
+      IR::UnneededCopies.drop_unwritten!(@program, @handed_copies).each { |name| forget_dropped_variable(name) }
+    end
+
+    # A variable a pass left out of the program, forgotten everywhere the builder keeps it: its name, its note
+    # where it is hidden, and its place among the unique names and the fractions, which the program is handed.
+    def forget_dropped_variable(name)
+      forget_hidden_variable(name) || forget_variable_name(name)
+      @unique_names.delete(name)
+      @fraction_vars.delete(name)
     end
 
     # A hidden variable nothing came to need, which then takes no memory and is not reported.

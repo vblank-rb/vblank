@@ -1096,6 +1096,30 @@ class TestMethods < Minitest::Test
     assert_equal none, four, "4 calls kept #{four - none} more variables than none"
   end
 
+  # A variable left out is left out of everything the program says of its variables: a fraction's place among them.
+  def test_a_fraction_left_out_is_no_fraction_of_the_program
+    program = built_program(:compiled) do
+      m = 0
+      game_loop do
+        m += 1
+        if m > 3
+          f = 1.5
+          g = m
+        end
+        k = m * 0.5
+        m += 1 if k > 100
+      end
+    end
+    named = Set.new
+    program.walk do |node|
+      case node.kind
+      when :set then named << node.var
+      when :var_ref then named << node.name
+      end
+    end
+    assert_empty program.fraction_vars.to_a.map(&:first).reject { |name| named.include?(name) }, "a fraction no node names: #{program.fraction_vars.inspect}"
+  end
+
   def test_a_parameter_read_after_an_item_is_put_in_an_array_answers_as_ruby_does
     agrees("show(@lit * 2) twice a pass", reads: %i[m], passes: 5, on: COMPILER) do
       part = CompiledQueuer.new
