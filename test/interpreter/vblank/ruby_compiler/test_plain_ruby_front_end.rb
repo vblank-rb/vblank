@@ -40,24 +40,31 @@ class TestPlainRubyFrontEnd < Minitest::Test
     assert_equal REWRITTEN, answer("compiled", ", plain_ruby: :rewritten")
   end
 
+  # A file holding a game of each front end has its files rewritten, whichever game comes first in it.
+  def test_a_file_with_a_game_that_names_the_rewrite_beside_a_compiled_one_has_its_files_rewritten
+    compiled_first = %(VBlank.game("OTHER", consoles: %i[gba], plain_ruby: :compiled) { game_loop { } }\n)
+
+    assert_equal REWRITTEN, answer(nil, ", plain_ruby: :rewritten", before: compiled_first)
+  end
+
   def test_another_name_is_refused
     assert_match(/plain_ruby: is :other\. It must be :rewritten/, answer("other"))
   end
 
   # What the game's number comes to, or the error.
-  private def answer(front_end, setting = "")
+  private def answer(front_end, setting = "", before: "")
     Dir.mktmpdir do |folder|
       File.write(File.join(folder, "part.rb"), PART)
-      File.write(File.join(folder, "main.rb"), game(setting))
+      File.write(File.join(folder, "main.rb"), game(setting, before))
       out, = Open3.capture2e({ "VBLANK_PLAIN_RUBY" => front_end }, RUBY, "-I#{VBlank.root.join('lib')}", File.join(folder, "main.rb"))
       out.lines.grep(/\A-?\d+$|plain_ruby: is/).first.to_s.strip
     end
   end
 
-  private def game(setting)
+  private def game(setting, before)
     <<~RUBY
       require "vblank"
-      VBlank.require_game_file "part"
+      #{before}VBlank.require_game_file "part"
       game = VBlank.game("FRONT", consoles: %i[gba]#{setting}) do
         screen :bitmap
         part = FrontEndPart.new
