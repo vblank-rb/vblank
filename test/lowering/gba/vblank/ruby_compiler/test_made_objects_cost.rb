@@ -111,7 +111,10 @@ class TestMadeObjectsCost < Minitest::Test
   # A field made from a number written in the game is set where the object is made, three
   # instructions, where a number by hand stays known to the build until it is first written.
   # Mending it means keeping a slot's known fields known, as the walk keeps a local of the pass.
-  KNOWN_FIELD_SET = 12
+  #
+  # By hand, the local given `k` after it was known keeps no copy of `k`, which its one read comes before `k` can
+  # change (IR::UnneededCopies); the slot's field is written twice and keeps its word, two instructions more.
+  KNOWN_FIELD_SET = 20
 
   # An object changed after it is made is a slot of its site's room: a variable for each field,
   # which the change writes, as a number of the game's own is.
