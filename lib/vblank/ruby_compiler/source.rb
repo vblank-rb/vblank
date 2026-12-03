@@ -96,37 +96,51 @@ module VBlank
       end
 
       # Which column +block+, a Proc or a method, starts at. Asking Ruby from several Ractors at once crashes or hangs
-      # it, since they share the block's code, and a held file lock is the one lock Ractors share.
+      # it, since they share the block's code, and a held file lock is the one lock Ractors share. A
+      # build asks once a block (#checking_files_once): its column never changes.
       def block_start_column(block)
+        build = Ractor.current[THIS_BUILD] or return column_asked_of_ruby(block)
+
+        build.columns.fetch(block) { build.columns[block] = column_asked_of_ruby(block) }
+      end
+
+      # Which column +block+ starts at, asked of Ruby under the lock.
+      def column_asked_of_ruby(block)
         File.open(__FILE__) do |lock|
           lock.flock(File::LOCK_EX)
           RubyVM::InstructionSequence.of(block).to_a[4][:code_location][1]
         end
       end
 
-      # Where a build keeps the time each file it read was last changed, asked once a build.
-      CHANGED_THIS_BUILD = :vblank_ruby_compiler_changed_this_build
+      # What one build has asked of the file system and of Ruby, kept for the rest of it: when each
+      # file was last changed (#changed_at), by path, and the column each block or method starts at
+      # (#block_start_column), by the block.
+      ThisBuild = Data.define(:changed, :columns)
+
+      # Where the Ractor keeps the ThisBuild of the build it runs, or nil.
+      THIS_BUILD = :vblank_ruby_compiler_this_build
 
       # Runs the block as one build of a game: in it, whether a game's file changed is asked of the
-      # file system once (#changed_at), however many trees the build looks up. A build nested in it is
-      # the same build. The answer goes with the build, so the next build asks again.
+      # file system once (#changed_at), and where a block starts once a block, however many trees the
+      # build looks up. A build nested in it is the same build. The answers go with the build, so the
+      # next build asks again.
       def checking_files_once
-        return yield if Ractor.current[CHANGED_THIS_BUILD]
+        return yield if Ractor.current[THIS_BUILD]
 
-        Ractor.current[CHANGED_THIS_BUILD] = {}
+        Ractor.current[THIS_BUILD] = ThisBuild.new(changed: {}, columns: {})
         begin
           yield
         ensure
-          Ractor.current[CHANGED_THIS_BUILD] = nil
+          Ractor.current[THIS_BUILD] = nil
         end
       end
 
       # When +file+ was last changed: asked of the file system once a build (#checking_files_once),
       # and on every call outside one.
       def changed_at(file)
-        changed = Ractor.current[CHANGED_THIS_BUILD] or return File.mtime(file)
+        build = Ractor.current[THIS_BUILD] or return File.mtime(file)
 
-        changed.fetch(file) { changed[file] = File.mtime(file) }
+        build.changed.fetch(file) { build.changed[file] = File.mtime(file) }
       end
 
       # A file's blocks by line, parsed again when the file changed since it was last parsed (a

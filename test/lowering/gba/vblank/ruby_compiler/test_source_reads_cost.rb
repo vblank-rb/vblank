@@ -40,16 +40,56 @@ class TestSourceReadsCost < Minitest::Test
     assert_equal few, many, "the build checked its files #{few} times for 2 calls and #{many} for 8"
   end
 
+  # Two lambdas on one line are told apart by the column each starts at, which Ruby gives only from
+  # the block's compiled code, under a lock Ractors share (Source.block_start_column). A build asks
+  # it once a lambda, however often per-frame code calls it.
+  def test_the_columns_asked_do_not_grow_with_the_calls
+    few = columns_asked do
+      k = 0
+      up, down = -> { k += 2 }, -> { k -= 1 }
+      game_loop do
+        up.call
+        down.call
+      end
+    end
+    many = columns_asked do
+      k = 0
+      up, down = -> { k += 2 }, -> { k -= 1 }
+      game_loop do
+        up.call
+        down.call
+        up.call
+        down.call
+        up.call
+        down.call
+        up.call
+        down.call
+      end
+    end
+
+    assert_equal few, many, "the build asked #{few} columns for 2 calls and #{many} for 8"
+  end
+
   private
 
+  # The times the lock Ractors share is taken while +game+ is built.
+  def columns_asked(&)
+    counted(proc { |point| point.method_id == :flock }, &)
+  end
+
   # The times File.mtime is asked while +game+ is built.
-  def file_checks(&game)
+  def file_checks(&)
+    counted(proc { |point| point.method_id == :mtime && point.self == File }, &)
+  end
+
+  # The C calls +wanted+ picks while +game+ is built.
+  def counted(wanted, &game)
     built = VBlank.game("COST", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap
       instance_exec(&game)
     end
     asked = 0
-    trace = TracePoint.new(:c_call) { |point| asked += 1 if point.method_id == :mtime && point.self == File }
+    trace = TracePoint.new(:c_call) { |point| asked += 1 if wanted.call(point) }
     trace.enable(target_thread: Thread.current) { built.program }
     asked
   end
