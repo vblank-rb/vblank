@@ -97,6 +97,13 @@ class CompiledQueuer
   end
 
   def show_own = show(@lit * 2)
+
+  # The same tests, of a local of the method's own.
+  def show_kept
+    state = @lit * 2
+    @queue << 1 if state == 0
+    @queue << 2 if state == 2
+  end
 end
 
 class CompiledLamp
@@ -1027,6 +1034,31 @@ class TestMethods < Minitest::Test
         part.show_own
         part.show_own
         part.show_own
+      end
+    end
+    assert_equal one, four, "4 calls kept #{four - one} more variables than 1"
+  end
+
+  # A local given a number keeps it in a copy as a parameter does, and needs none where it is read before what it was
+  # worked out from can change.
+  def test_a_local_read_before_its_number_can_change_keeps_no_variable_for_each_call
+    one = variable_count do
+      part = CompiledQueuer.new
+      game_loop do
+        part.clear
+        part.toggle
+        part.show_kept
+      end
+    end
+    four = variable_count do
+      part = CompiledQueuer.new
+      game_loop do
+        part.clear
+        part.toggle
+        part.show_kept
+        part.show_kept
+        part.show_kept
+        part.show_kept
       end
     end
     assert_equal one, four, "4 calls kept #{four - one} more variables than 1"

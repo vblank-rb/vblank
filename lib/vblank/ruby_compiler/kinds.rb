@@ -251,7 +251,7 @@ module VBlank
           name = builder.compiled_places.name_beside_setup(name)
           handle =
             case value
-            when DSL::Value then builder.hidden_variable(:copy, like: value)
+            when DSL::Value then builder.local_copy_variable(like: value)
             when DSL::Condition then builder.var(builder.reserve_free_variable_name(name), false)
             when Symbol, State then state_variable(builder, name, 0, place)
             else builder.var(builder.reserve_free_variable_name(name), value)
