@@ -63,10 +63,11 @@ class TestPS1Film < Minitest::Test
       program = FilmCartridge.open(game)
       lowered = FilmCartridge.open(game, lowering: lowering)
       # A press reaches a PlayStation program a frame after its pad saw it, as it reaches the console's
-      # own games (PS1::Runtime::Pads), so the lowering's side is handed the same presses a frame later.
+      # own games (PS1::Runtime::Pads), and the lowering's side is handed it that much later
+      # (PS1Reading::BUTTONS_TO_PICTURE_FRAMES): both sides are given the same presses.
       (1..12).each do |frame|
-        keys = [frame.between?(4, 8) ? RIGHT : 0, frame.between?(5, 9) ? RIGHT : 0]
-        shown = [program, lowered].zip(keys).map do |side, held|
+        held = frame.between?(4, 8) ? RIGHT : 0
+        shown = [program, lowered].map do |side|
           File.binread(side.step(1, keys: held).screenshot(File.join(scratch, "side.png")))
         end
         # Frames 1 and 2 are the console's own start, before the program's first picture: it waits two

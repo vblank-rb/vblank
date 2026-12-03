@@ -8,4 +8,8 @@ class TestFilmPressesOnTheGenesis < Minitest::Test
   include FilmPressTests
 
   private def console = :genesis
+
+  # A Genesis cartridge's painted picture does not line up with the interpreter's in a film, and its
+  # sprites do.
+  private def pressing_game = sprite_pressing_game
 end

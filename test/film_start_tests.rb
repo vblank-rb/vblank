@@ -5,8 +5,8 @@ require "tmpdir"
 # A press on a film's two sides of one game, the cartridge and the interpreter, moves the game on the
 # same frame (Diagnostics::FilmCartridge): the interpreter's side is handed each frame's buttons as
 # late as the cartridge's pass acts on them (the reading's BUTTONS_TO_PICTURE_FRAMES). Played by every
-# console, the Genesis too, whose sprite game lines up from its first frame. Each including test says
-# +console+.
+# console. Each including test says +console+, and the Genesis's plays the game of sprites
+# (#sprite_pressing_game), since its painted picture does not line up in a film.
 module FilmPressTests
   FRAMES = 30
 
@@ -14,8 +14,23 @@ module FilmPressTests
   # a few frames after the game shows, and held for two.
   PRESS_FRAMES = [12, 13].freeze
 
-  # A sprite a pixel further right each pass, and a row lower on each pass A is held.
+  # A square the game paints a pixel further right each pass, and a row lower on each pass A is held.
   private def pressing_game
+    VBlank.build("PRESSED", console: console, out: StringIO.new, err: StringIO.new) do
+      screen :bitmap
+      x = var :x, 8
+      y = var :y, 16
+      game_loop do
+        x += 1
+        y += 1 if held(:a)
+        clear_screen :blue
+        draw_rect_at x, y, 8, 8, :red
+      end
+    end
+  end
+
+  # The same with a sprite the framework draws over a background.
+  private def sprite_pressing_game
     VBlank.build("PRESSED", console: console, out: StringIO.new, err: StringIO.new) do
       screen :tiled
       image(:dot, "#" => :red) { "########\n" * 8 }
