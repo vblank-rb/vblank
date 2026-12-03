@@ -994,7 +994,10 @@ module VBlank
         refuse_not_built!(node, "A state handed to `#{name}`") if [*arguments, *keywords.values].any?(Kinds::State)
         arguments = arguments.map { |given| verb_argument(node, name, given) }
         keywords = keywords.transform_values { |given| verb_argument(node, name, given) }
-        @builder.var_copies.note_change(receiver, name, place(node)) if name.end_with?("!")
+        if name.end_with?("!")
+          @builder.var_copies.note_change(receiver, name, place(node))
+          @builder.keep_pass_local(receiver.name) if receiver.is_a?(DSL::Value) && receiver.handle?
+        end
         calls_routine = name == :call && receiver.equal?(@builder)
         note_routine_call(node, arguments) if calls_routine
         @builder.note_part_reset(place(node)) if name == :start_over && receiver.equal?(@builder)

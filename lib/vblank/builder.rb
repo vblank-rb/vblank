@@ -817,6 +817,7 @@ module VBlank
       initialize_rng_stream
       register_save_init
       emit_boot_inits
+      drop_unread_pass_locals # after the boot sets join the program, and after the copies a local fed
       declare_save_memory
       resolve_save_data_peeks
       swap_save_stores_for_change_flags
@@ -1547,6 +1548,24 @@ module VBlank
     # is written once and read before the number it copied can change.
     def local_copy_variable(like:)
       hidden_variable(:copy, like: like).tap { |copy| (@field_copies ||= []) << copy.name }
+    end
+
+    # A variable a local of game code, or another place a walk of game code makes, is kept in, on the
+    # plain Ruby compiler (RubyCompiler::Kinds::Variable.made): noted so that #drop_unread_pass_locals
+    # can leave it out where nothing reads it. Nothing outside the pass names one.
+    def note_pass_local(name) = (@pass_locals ||= []) << name
+
+    # The pass local +name+ stays even where nothing reads it: a changing word (`store!`) was asked of it, and
+    # RubyCompiler::VarCopies reads the finished program's sets of it to refuse a change Ruby would make elsewhere.
+    def keep_pass_local(name) = (@kept_pass_locals ||= Set.new) << name
+
+    # Each noted pass local that nothing reads is left out, its sets with it (IR::UnneededCopies.drop_unread!):
+    # a local set on a side of a test is a variable for the lines after the side, which may never read it.
+    def drop_unread_pass_locals
+      return if @pass_locals.nil?
+
+      candidates = @kept_pass_locals ? @pass_locals.reject { |name| @kept_pass_locals.include?(name) } : @pass_locals
+      IR::UnneededCopies.drop_unread!(@program, candidates).each { |name| forget_hidden_variable(name) || forget_variable_name(name) }
     end
 
     # Each field copy whose number cannot change before its reads is left out, its reads given the

@@ -256,6 +256,7 @@ module VBlank
             when Symbol, State then state_variable(builder, name, 0, place)
             else builder.var(builder.reserve_free_variable_name(name), value)
             end
+          builder.note_pass_local(handle.name)
           new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if builder.or_nil?(site) }.write(value, place)
         end
 
