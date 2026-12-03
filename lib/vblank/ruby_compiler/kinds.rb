@@ -27,6 +27,10 @@ module VBlank
       # DSL::Condition, State), one that may be nil (OrNil), or one of several objects (Choice).
       def self.played?(value) = [DSL::Value, DSL::Condition, State, OrNil, Choice].any? { |kind| value.is_a?(kind) }
 
+      # Is +value+ a handle of the game's own that it reads and never changes, such as a table in the cartridge? A place
+      # that holds one of several is a choice (Choices), each a part setup made, and a read of it a branch on which.
+      def self.read_only_handle?(value) = value.is_a?(DSL::Table)
+
       # The kind of +value+ (:number, :fraction, :flag, :state or :choice), or nil for a value no place
       # holds yet. A fraction is a kind of its own: a place holding whole numbers cannot hold one.
       def self.of(value)
@@ -267,7 +271,7 @@ module VBlank
         def self.choice_made?(builder, value, site)
           return true if builder.choices.choice?(site) || value.is_a?(Choice) || (value.is_a?(OrNil) && value.choice)
 
-          MadeVariable.keepable?(value) && !builder.room_class?(value.class)
+          Kinds.read_only_handle?(value) || (MadeVariable.keepable?(value) && !builder.room_class?(value.class))
         end
 
         # A new variable holding +value+, which may be nil (OrNil).
@@ -441,6 +445,8 @@ module VBlank
         # +kind+, a class, with its article.
         def self.kind_words(kind)
           return "an object of a class with no name" if kind.name.nil?
+          # A game writes `table`, never the class it hands back.
+          return "a table" if kind <= DSL::Table
 
           shown = kind.name.to_s
           "#{shown.match?(/\A[AEIOU]/) ? 'an' : 'a'} #{shown}"

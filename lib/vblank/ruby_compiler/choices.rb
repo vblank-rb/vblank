@@ -421,6 +421,7 @@ module VBlank
         # +value+, given to the place at +site+, or its slot where it is an object setup made whose class has a room. Refused
         # where it is no object, or one that no number is given.
         def self.accepted(builder, site, value, place)
+          return value if Kinds.read_only_handle?(value)
           if MadeVariable.keepable?(value)
             room = builder.object_room_holding(value, place) or return value
             return Made.in_room(room, room.held_start_slot(value, place))
