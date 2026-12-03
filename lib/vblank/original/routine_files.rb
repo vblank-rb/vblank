@@ -120,7 +120,9 @@ module VBlank
       # set by Ruby or a gem is not looked into: no game's code is inside it, and reading some of
       # them prints that they are deprecated.
       def self.note_constant_files(mod, files, waiting)
-        mod.constants(false).each do |name|
+        # Module#constants itself, called round the module: a game's module may answer `constants` with a table
+        # of its own (`module_function`, `def constants`), which is no list of its constants.
+        Module.instance_method(:constants).bind_call(mod, false).each do |name|
           file = mod.const_source_location(name)&.first
           next unless file
 

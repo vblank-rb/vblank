@@ -229,7 +229,9 @@ module VBlank
         modules = [Object]
         until modules.empty?
           held = modules.shift
-          held.constants(false).each do |name|
+          # Module#constants itself, called round the module: a game's module may answer `constants` with a table of
+          # its own (`module_function`, `def constants`), which is no list of its constants.
+          Module.instance_method(:constants).bind_call(held, false).each do |name|
             file, = !held.autoload?(name) && held.const_source_location(name)
             next unless file && in_table?(file) && File.file?(file)
 
