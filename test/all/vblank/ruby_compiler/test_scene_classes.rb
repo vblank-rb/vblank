@@ -309,6 +309,27 @@ class TestSceneClasses < Minitest::Test
     end
   end
 
+  # A `case` that runs one scene's update in each branch runs one a pass, so the build warns of no stop: the check is the
+  # compiler's own, as a check of a place in an Array is, and stops the game only where two run.
+  def test_a_case_that_picks_one_scene_a_pass_warns_of_no_stop
+    game = proc do
+      total = SceneClassTotal.new
+      one = scene SceneClassOne, total
+      two = scene SceneClassTwo, total
+      k = 0
+      game_loop do
+        k += 1
+        case k % 2
+        when 0 then one.update
+        when 1 then two.update
+        end
+      end
+    end
+    evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, game))
+    found = VBlank::IR::ProgramChecks.findings_for!(evaluated.program, checks: evaluated.checks)
+    assert_empty found.warnings.map(&:message).grep(/Two scenes ran/)
+  end
+
   def test_a_scene_run_from_another_scenes_update_is_refused
     refused("@inner.update", /`update` of a scene inside another scene.s `update` or a `func` cannot run on the console/, on: :compiled) do
       total = SceneClassTotal.new

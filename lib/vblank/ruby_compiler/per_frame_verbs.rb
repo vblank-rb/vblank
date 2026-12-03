@@ -106,13 +106,17 @@ module VBlank
       # A second scene run in one pass stops the game, naming the line: the parts on screen are one scene's, and
       # the build cannot choose which scene's the player was meant to see. A run inside a scene or a `func` is
       # refused before this (Walk#scene_update).
+      #
+      # The stop is the compiler's own check, not a raise of Ruby's, so it is marked checked, as a check of a place in an
+      # Array is: the build does not warn of it at every `update`. A `case` that picks one scene a pass is how a game
+      # runs its scenes, and never reaches it.
       def emit_scene_object_run(scene, place)
         number = scene_objects.keys.index { |each| each.equal?(scene) } + 1
         up = @ruby_compiler_scene_up
         ran = @ruby_compiler_scene_ran
         DSL::Condition.new(self, IR::Build.binop(:!=, IR::Build.var_ref(ran.node.name), IR::Build.int(0))).open_branch
         record_stop("#{place}: Two scenes ran `update` in one pass. The screen shows the parts of one scene. To fix this, " \
-                    "run the `update` of one scene in each pass.")
+                    "run the `update` of one scene in each pass.", checked: true)
         close_branch
         record(IR::Build.set(ran.node.name, IR::Build.int(number)))
         record(IR::Build.set(up.node.name, IR::Build.int(number)))
