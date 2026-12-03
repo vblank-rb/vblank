@@ -506,8 +506,11 @@ module VBlank
 
       # The variable a read of +object+'s field +name+ reads, or nil where it is not played.
       # A field of an object no local of setup reaches cannot be played, since no write of it can
-      # be kept (#field_key), so it reads as setup left it.
+      # be kept (#field_key), so it reads as setup left it. Nor can a field of a frozen object, which
+      # no write changes (Methods#refuse_frozen!), so no search looks for one through all setup made.
       def read_field(object, name, place)
+        return nil if object.frozen? && !Places.same?(object, @builder)
+
         unless path_of(object)
           @unreached_reads << UnreachedRead.new(object: object, name: name, place: place)
           return nil
