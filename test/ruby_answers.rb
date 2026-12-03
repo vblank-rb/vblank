@@ -74,6 +74,8 @@ module RubyAnswers
     def draw_number(*, **) = nil
     def draw_text(*, **) = nil
     def var(_name, start, **) = start
+    # A table read inside its ends answers as a frozen Array of its numbers does.
+    def table(_name, items, **) = items.dup.freeze
     def func(name, &body) = @funcs[name] = body
     def scene(name, *given, **settings, &body)
       return @funcs[name] = body unless name.is_a?(Class)

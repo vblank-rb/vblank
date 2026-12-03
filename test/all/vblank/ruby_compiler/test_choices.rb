@@ -229,6 +229,33 @@ end
 CHOICE_IDLE = ChoiceIdle.new
 CHOICE_WALK = ChoiceWalk.new
 
+# A line of text the game reads from one of its tables, named by slot.
+ChoiceLine = Data.define(:slot, :letters)
+CHOICE_LINES = [ChoiceLine.new(slot: :a, letters: 2), ChoiceLine.new(slot: :b, letters: 3)].freeze
+
+# A screen of text whose tables setup keeps in a Hash, by slot, and that reads one of them a pass.
+class ChoiceTextScreen
+  def initialize(game)
+    @tables = CHOICE_LINES.to_h { |line| [line.slot, game.table(line.slot, Array.new(line.letters) { |at| (at * 4) + line.letters })] }
+    @shown = 0
+    @k = 0
+  end
+
+  attr_reader :shown
+
+  def step
+    @k += 1
+    if @k.odd?
+      string = @tables.fetch(:a)
+      @shown = (@shown * 3) + string[1]
+    end
+    return unless @k > 2
+
+    string = @tables.fetch(:b)
+    @shown = (@shown * 3) + string[@k % string.length]
+  end
+end
+
 # A place that holds one of several parts setup made, of one class or more, and nil among them.
 class TestChoices < Minitest::Test
   include RubyAnswers
@@ -985,6 +1012,79 @@ class TestChoices < Minitest::Test
         k += 1
         @scene = @play if k == 2
         draw_number @scene, 0, 0, color: :white
+      end
+    end
+  end
+
+  # A table is a part setup made, so a place may hold one of several.
+  def test_one_of_two_tables_given_under_tests_the_game_plays
+    agrees("string = tables.fetch(:a) under a played test", reads: %i[m], passes: 4, on: COMPILER) do
+      tables = { a: table(:ta, [1, 2]), b: table(:tb, [3, 4, 5]) }
+      m = k = 0
+      game_loop do
+        k += 1
+        if k.odd?
+          string = tables.fetch(:a)
+          m = (m * 3) + string[1]
+        end
+        if k > 2
+          string = tables.fetch(:b)
+          m = (m * 3) + string[2] + string.length
+        end
+      end
+    end
+  end
+
+  def test_one_of_two_tables_a_part_keeps_in_a_hash
+    agrees("string = @tables.fetch(:b) in a part's method", reads: %i[m], passes: 5, on: COMPILER) do
+      screen = ChoiceTextScreen.new(self)
+      m = 0
+      game_loop do
+        screen.step
+        m = screen.shown
+      end
+    end
+  end
+
+  def test_one_of_two_tables_then_an_array_is_refused
+    refused("string = [9, 9] after a table", /holds a table, then is given an Array/, on: :compiled) do
+      tables = { a: table(:ta, [1, 2]), b: table(:tb, [3, 4, 5]) }
+      m = k = 0
+      game_loop do
+        k += 1
+        string = k.odd? ? tables.fetch(:a) : tables.fetch(:b)
+        string = [9, 9] if k > 2
+        m += string[1]
+      end
+    end
+  end
+
+  def test_one_of_two_tables_read_at_a_played_index_round_by_round
+    agrees("string = tables.fetch(line.slot) in CHOICE_LINES.each", reads: %i[m], passes: 3, on: COMPILER) do
+      tables = { a: table(:ta, [1, 2]), b: table(:tb, [3, 4, 5]) }
+      m = 0
+      game_loop do
+        CHOICE_LINES.each do |line|
+          string = tables.fetch(line.slot)
+          i = 0
+          while i < line.letters
+            m = ((m * 3) + string[i]) % 10_007
+            i += 1
+          end
+        end
+      end
+    end
+  end
+
+  def test_one_of_two_tables_or_nil_kept_past_the_pass
+    agrees("@string nil, then one of two tables", reads: %i[m], passes: 5, on: COMPILER) do
+      tables = { a: table(:ta, [1, 2]), b: table(:tb, [3, 4, 5]) }
+      @string = nil
+      m = k = 0
+      game_loop do
+        k += 1
+        m = (m * 3) + (@string.nil? ? 7 : @string[1])
+        @string = k.odd? ? tables.fetch(:a) : tables.fetch(:b) if k > 1
       end
     end
   end

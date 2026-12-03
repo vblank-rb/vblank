@@ -107,6 +107,14 @@ class TestChoicesCost < Minitest::Test
     end
   end
 
+  # --- one table ---
+
+  # The only table a local is ever given is that table: no number says which, and no test of one.
+  def test_a_local_given_one_table_costs_what_reading_the_table_costs
+    assert_operator one_table_size(true), :<=, one_table_size(false),
+                    "string = tables.fetch(:a); m += string[k & 3] emits more than m += tables.fetch(:a)[k & 3]"
+  end
+
   private
 
   # What +work+ adds to a game.
@@ -182,6 +190,22 @@ class TestChoicesCost < Minitest::Test
           play += 3
         end
         m += 1
+      end
+    end
+  end
+
+  def one_table_size(through_local)
+    emitted_size do
+      tables = { a: table(:ta, [1, 2, 3, 4]), b: table(:tb, [3, 4, 5]) }
+      m = k = 0
+      game_loop do
+        k += 1
+        if through_local
+          string = tables.fetch(:a)
+          m += string[k & 3]
+        else
+          m += tables.fetch(:a)[k & 3]
+        end
       end
     end
   end
