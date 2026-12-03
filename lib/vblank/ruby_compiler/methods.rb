@@ -409,13 +409,18 @@ module VBlank
         return taken(given) if given.is_a?(PooledArray)
         return given unless played?(given)
         site = @builder.variable_site(name, place(node))
-        return Kinds::Variable.made(@builder, name, given, place(node)) if !given.is_a?(DSL::Value) || @builder.or_nil?(site)
+        return Kinds::Variable.made(@builder, name, given, place(node)) if !copied_parameter?(given) || @builder.or_nil?(site)
 
         # A copy the build leaves out once it proves the method reads it before the number it was
-        # given from can change (IR::UnneededCopies).
-        copy = @builder.parameter_copy_variable(like: given)
+        # given from can change (IR::UnneededCopies). A true or false is kept as the 1 or 0 its test
+        # works out, which its reads test again, so it is left out the same way: a method called
+        # thousands of times with one would otherwise keep a variable for each call.
+        copy = @builder.parameter_copy_variable(like: given.is_a?(DSL::Value) ? given : nil)
         Kinds::Variable.new(@builder, copy, Kinds.of(given), site: site).write(given, place(node))
       end
+
+      # Is +given+, a played value, one a parameter keeps in a copy the build may leave out: a number or a true or false?
+      def copied_parameter?(given) = given.is_a?(DSL::Value) || given.is_a?(DSL::Condition)
 
       def refuse_arity!(node, arguments)
         refuse_not_built!(node, "`#{@found.node.is_a?(Prism::DefNode) ? @found.node.name : call_word(node)}` given #{arguments.size} arguments, which it does not take,")

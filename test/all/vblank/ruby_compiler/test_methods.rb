@@ -24,6 +24,31 @@ class CompiledArgumentChanger
   def keep_own = keep(@x)
 end
 
+# A part whose method is handed a true or false worked out from its own field: one method changes the field
+# before it reads what it was handed, the other reads it first.
+class CompiledFlagChanger
+  def initialize
+    @white = false
+    @m = 0
+  end
+
+  attr_reader :m
+
+  def flip_then_read(now:)
+    @white = !@white
+    read(now: now)
+  end
+
+  def read(now:)
+    @m *= 2
+    @m += 1 if now
+  end
+
+  def flip_own = flip_then_read(now: !@white)
+  def read_own = read(now: !@white)
+  def flip = @white = !@white
+end
+
 class CompiledLamp
   def initialize
     @lit = 0
@@ -848,6 +873,50 @@ class TestMethods < Minitest::Test
     end
   end
 
+  # A true or false handed to a parameter is kept as Ruby keeps it, where the method changes what it was worked out
+  # from before it reads it, and where it does not.
+  def test_a_flag_parameter_keeps_its_answer_when_the_method_changes_what_it_was_given_from
+    agrees("flip_then_read(now: !@white), read(now: !@white)", reads: %i[m], passes: 4, on: COMPILER) do
+      part = CompiledFlagChanger.new
+      m = 0
+      game_loop do
+        part.flip_own
+        part.read_own
+        part.flip
+        part.read_own
+        m = part.m
+      end
+    end
+  end
+
+  # A true or false handed to a parameter at many calls needs no variable for each call where the method reads it
+  # before what it was worked out from can change, as a number handed to one needs none (IR::UnneededCopies): a game
+  # that hands one to a method it calls many times would otherwise fill the console's memory.
+  def test_a_flag_parameter_read_at_once_keeps_no_variable_for_each_call
+    one = variable_count do
+      part = CompiledFlagChanger.new
+      game_loop do
+        part.flip
+        part.read_own
+      end
+    end
+    eight = variable_count do
+      part = CompiledFlagChanger.new
+      game_loop do
+        part.flip
+        part.read_own
+        part.read_own
+        part.read_own
+        part.read_own
+        part.read_own
+        part.read_own
+        part.read_own
+        part.read_own
+      end
+    end
+    assert_equal one, eight, "8 calls kept #{eight - one} more variables than 1"
+  end
+
   # Ruby's number asks the object, which may have an `==` of its own; a flag, a Symbol and nil never do.
   def test_numbers_compared_with_objects
     agrees("k == plain; near == k; k == near; 2 == near; k != near; case k when near", reads: %i[e f], passes: 4, on: COMPILER) do
@@ -1093,5 +1162,18 @@ class TestMethods < Minitest::Test
       m = 0
       game_loop { m += part.show(1, "now" => true) }
     end
+  end
+
+  # How many variables +game+, built on the compiler, keeps: each name the program reads or writes, as the build's
+  # memory check counts them.
+  private def variable_count(&game)
+    names = Set.new
+    built_program(:compiled, &game).walk do |node|
+      case node.kind
+      when :set then names << node.var
+      when :var_ref then names << node.name
+      end
+    end
+    names.size
   end
 end
