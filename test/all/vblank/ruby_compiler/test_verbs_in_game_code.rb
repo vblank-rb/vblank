@@ -440,6 +440,27 @@ class TestVerbsInGameCode < Minitest::Test
     end
   end
 
+  # A handle a verb gave in setup, or nil where setup gave none, is asked `nil?` as Ruby asks it.
+  def test_a_handle_from_setup_asked_nil
+    plays_alike do
+      screen :tiled
+      image(:dark, "#" => :blue) { "########\n" * 8 }
+      image(:light, "#" => :white) { "########\n" * 8 }
+      tiles :set, "d" => :dark, "l" => :light
+      bar = status_bar :bar, tiles: :set, top: 100, map: ["dddd"]
+      letters = VBlank::Graphics::Fonts.default
+      none = nil
+      step = 0
+      game_loop do
+        step += 1
+        step += 2 unless bar.nil?
+        step += 4 unless letters.nil?
+        step += 8 if none.nil?
+        bar.set_tile((step / 15) % 4, 0, "l")
+      end
+    end
+  end
+
   # --- a played true or false handed to a verb's setting ---
 
   # A press read as the game plays, handed to `now:`, picks each pass whether the cell is written at once or in the
