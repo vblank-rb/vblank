@@ -106,7 +106,7 @@ module VBlank
     include Drawing    # screen, pixel, fill_rect, clear_screen, draw_rect_at
     include Places     # place, viewer, draw_place (a first-person view of a place made of flat faces)
     include Variables  # set/var, add, sub, negate/flip, copy, abs, negate_abs, clamp, variables
-    include ControlFlow # game_loop, wait_vblank, repeat, every, after, halt, debug_halt
+    include ControlFlow # game_loop, wait_vblank, hold_frame, repeat, every, after, halt, debug_halt
     include Scenes     # func, call, scene, dump_func
     include SceneParts # in_scene (a scene's parts, made in setup)
     include Collision  # box (overlaps? lives on the shape — Box/Sprite via Bounds)

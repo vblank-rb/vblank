@@ -62,6 +62,7 @@ module VBlank
         debug_halt: works("the game stops there, as `halt` does; the cartridge is not cut short."),
         game_loop: works,
         once_a_frame: works,
+        hold_frame: works,
         frames_since_power_on: works("the number includes the frames that the console uses to set up the game."),
         each_pass: works("a step can start its own job again. A step that starts its own job through a " \
                          "routine it calls, or two jobs whose steps start each other, is refused for now: " \

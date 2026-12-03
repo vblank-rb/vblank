@@ -70,6 +70,7 @@ module VBlank
         debug_halt: works("the game stops there, as `halt` does; the program is not cut short."),
         game_loop: works,
         once_a_frame: works,
+        hold_frame: works,
         frames_since_power_on: works,
         each_pass: works,
         every: works,

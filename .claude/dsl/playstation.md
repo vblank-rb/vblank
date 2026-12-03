@@ -28,6 +28,7 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 - `debug_halt` — works: the game stops there, as `halt` does; the program is not cut short.
 - `game_loop` — works: the same as on the Advance.
 - `once_a_frame` — works: the same as on the Advance.
+- `hold_frame` — works: the same as on the Advance.
 - `frames_since_power_on` — works: the same as on the Advance.
 - `each_pass` — works: the same as on the Advance.
 - `every` — works: the same as on the Advance.
