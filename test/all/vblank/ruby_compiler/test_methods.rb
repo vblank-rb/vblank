@@ -49,6 +49,23 @@ class CompiledFlagChanger
   def flip = @white = !@white
 end
 
+# A part whose method tests a true or false it is handed before it plays a sound, which the build cannot prove
+# leaves the part's numbers alone.
+class CompiledRinger
+  def initialize(game)
+    @game = game
+    @on = false
+  end
+
+  def toggle = @on = !@on
+
+  def ring(now:)
+    @game.beep :blip if now
+  end
+
+  def ring_own = ring(now: @on)
+end
+
 class CompiledLamp
   def initialize
     @lit = 0
@@ -912,6 +929,37 @@ class TestMethods < Minitest::Test
         part.read_own
         part.read_own
         part.read_own
+      end
+    end
+    assert_equal one, eight, "8 calls kept #{eight - one} more variables than 1"
+  end
+
+  # A test that reads the parameter works it out before either side runs, so what a side does cannot change the
+  # answer, and the parameter needs no variable for each call either.
+  def test_a_flag_parameter_read_by_a_test_keeps_no_variable_for_each_call
+    one = variable_count do
+      enable_sound
+      define_sound :blip, frequency: 440
+      part = CompiledRinger.new(self)
+      game_loop do
+        part.toggle
+        part.ring_own
+      end
+    end
+    eight = variable_count do
+      enable_sound
+      define_sound :blip, frequency: 440
+      part = CompiledRinger.new(self)
+      game_loop do
+        part.toggle
+        part.ring_own
+        part.ring_own
+        part.ring_own
+        part.ring_own
+        part.ring_own
+        part.ring_own
+        part.ring_own
+        part.ring_own
       end
     end
     assert_equal one, eight, "8 calls kept #{eight - one} more variables than 1"
