@@ -22,6 +22,10 @@ module VBlank
       # Lowering::NOT_LOWERED_YET says).
       SAVE_FILE = Verifier::SaveFileLayout.new(whole: 0x20000, clock_bytes: 0)
 
+      # Frames between the one whose buttons a pass acts on and the one that shows it, as
+      # AdvanceReading::BUTTONS_TO_PICTURE_FRAMES says: two, measured in the emulator.
+      BUTTONS_TO_PICTURE_FRAMES = 2
+
       # Where the sprites are, by name (Reference#sprites): the rows the runtime keeps of the sprites the
       # last pass placed (IR::Backends::PS1::Runtime::Tiles::DRAWN), read off the program's RAM. A painted
       # screen's sprites are drawn into its picture, and none is kept.

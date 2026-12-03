@@ -109,6 +109,7 @@ module VBlank
         start = tape && tape.start_frame(starting_after || tape.frames)
         @save_dir = Dir.mktmpdir("film-save")
         @frames_held_back = 0
+        @buttons_late = nil # A lowering's buttons waiting to be handed over (#step_lowering)
         @blank = false
         @silent_step = false
         @lowered_without_sound = way && !sound
@@ -127,14 +128,19 @@ module VBlank
       end
 
       # Play +count+ frames with the buttons +keys+ down (IR::Buttons.mask). A lowering held back for the
-      # cartridge's start-up spends those frames first, with the game not yet running, so the buttons
-      # down then reach no game, as on the console.
+      # cartridge's start-up spends those frames first, with the game not yet running.
+      #
+      # A lowering is handed each frame's buttons as late as the cartridge's pass acts on them. A game
+      # built for a computer shows a pass on the frame it read the buttons in, and a cartridge shows
+      # it some frames after (the console's reading's BUTTONS_TO_PICTURE_FRAMES), so a press handed to
+      # both at once moved the lowering that much sooner. Buttons down in the last of the held-back
+      # frames reach the lowering's first pass, as they reach the cartridge's.
       def step(count = 1, keys: 0)
-        waiting = [@frames_held_back, count].min
-        @frames_held_back -= waiting
-        @reader.step(count - waiting, keys: keys) if count > waiting
-        @blank = false if count > waiting
-        @silent_step = count <= waiting
+        if @buttons_late
+          count.times { step_lowering(keys) }
+        else
+          @reader.step(count, keys: keys)
+        end
         self
       end
 
@@ -184,10 +190,23 @@ module VBlank
       def open_lowering(cartridge, way, sound)
         program = cartridge.source_program
         @frames_held_back = cartridge_start_frames(cartridge, program)
+        @buttons_late = Array.new(Console.for(cartridge.console).reading::BUTTONS_TO_PICTURE_FRAMES, 0)
         @blank = true
         lowered = Playthroughs::LoweredGame.new(program, way, speaker: sound)
         refuse_silent_lowering!(lowered, way) if sound
         lowered
+      end
+
+      # One frame of a lowering: held back, or played with the buttons of the frame
+      # BUTTONS_TO_PICTURE_FRAMES before it (#step).
+      def step_lowering(keys)
+        @buttons_late.push(keys)
+        late = @buttons_late.shift
+        @silent_step = @frames_held_back.positive?
+        return @frames_held_back -= 1 if @silent_step
+
+        @reader.step(1, keys: late)
+        @blank = false
       end
 
       # The interpreter keeps a log of what the game asked of the sound chip, and makes no samples.

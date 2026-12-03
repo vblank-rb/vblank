@@ -27,6 +27,10 @@ module VBlank
       # save memory on its odd bytes, and nothing after it.
       SAVE_FILE = Verifier::SaveFileLayout.new(whole: 0x10000, clock_bytes: 0, odd_bytes: true)
 
+      # Frames between the one whose buttons a pass acts on and the one that shows it, as
+      # AdvanceReading::BUTTONS_TO_PICTURE_FRAMES says: one, measured in the emulator.
+      BUTTONS_TO_PICTURE_FRAMES = 1
+
       # How far the video chip moves a sprite's place, across and down, so a sprite placed at nought
       # is off the screen.
       SPRITE_PLACE_OFFSET = 128
