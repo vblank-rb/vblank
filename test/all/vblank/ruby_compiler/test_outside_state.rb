@@ -277,6 +277,13 @@ class TestOutsideState < Minitest::Test
     end
   end
 
+  def test_a_module_answering_constants_itself_is_looked_through
+    require "fixtures/outside_labels_game"
+    alone do
+      agrees_from_the_start("Labels.constants", also: -> { OutsideLabelsGame.forget }, &OutsideLabelsGame::GAME)
+    end
+  end
+
   # Builds take turns, since each puts back what is outside: a build on a thread that setup starts and waits for would
   # wait for ever, so it is refused in words.
   def test_a_build_on_a_thread_setup_started_is_refused
