@@ -183,6 +183,19 @@ class TestModuleMethods < Minitest::Test
     end
   end
 
+  # A module a local of setup holds is a part like any other, and its field takes no name a class's `game_variables`
+  # gives.
+  def test_a_field_of_a_module_a_local_holds_that_the_game_changes
+    # Played as a game alone: Ruby's run plays in a Ractor, which may not change a module's field.
+    player = played_game(3, :compiled) do
+      tally = FunctionsWithAField
+      m = 0
+      game_loop { m += tally.add(1) }
+    end
+
+    assert_equal 1 + 2 + 3, player[:m]
+  end
+
   def test_a_field_of_a_module_that_the_game_reads
     agrees("a module's field, read", reads: %i[m], passes: 2, on: COMPILER) do
       m = 1
