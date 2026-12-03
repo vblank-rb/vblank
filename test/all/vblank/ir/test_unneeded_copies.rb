@@ -117,6 +117,18 @@ class TestUnneededCopies < Minitest::Test
     [twice, in_loop, in_test].each { |tree| assert_equal 5, game_player.run(tree)[:y] }
   end
 
+  # A test works its question out before either side runs, so a copy read in the question alone is not needed, whatever
+  # the sides do. A side that changes what it copied and then reads it keeps it.
+  def test_a_copy_read_by_a_test_whose_sides_change_what_it_copied
+    asked = program(set(:x, int(5)), set(:t, var_ref(:x)), if_(binop(:==, var_ref(:t), int(5)), set(:x, int(9)), set(:y, int(1))), halt)
+    read_in_side = program(set(:x, int(5)), set(:t, var_ref(:x)),
+                           if_(binop(:==, var_ref(:t), int(5)), set(:x, int(9)), set(:y, var_ref(:t))), halt)
+
+    assert VBlank::IR::UnneededCopies.drop!(asked, :t, Set.new), "the copy read by the test alone was kept"
+    refute VBlank::IR::UnneededCopies.drop!(read_in_side, :t, Set.new), "the copy read after a side changes x was left out"
+    assert_equal [1, 5], [game_player.run(asked)[:y], game_player.run(read_in_side)[:y]]
+  end
+
   # A copy left out first puts its working-out in its reads' place, and that reads another copy: the
   # other is then read where each of those reads was, and is left out from all of them.
   def test_a_copy_read_by_a_copy_left_out_before_it_is_left_out_from_every_read

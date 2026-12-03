@@ -210,11 +210,21 @@ module VBlank
 
           slots.concat(found)
           next if Unchanging.reads_left_alone_by?(statement, read)
-          return nil if !found.empty? && (!statement.leaf? || !works_out_first?(statement, read))
+          return nil if !found.empty? && !asked_by_test_alone?(statement, found) && (!statement.leaf? || !works_out_first?(statement, read))
 
           open = false
         end
         slots
+      end
+
+      # Is every read in +found+ (Slots of +statement+) in the question of +statement+, a test? A test works its
+      # question out before either side runs, so nothing its sides do comes before those reads. A loop's test is asked
+      # again after its lines run, so it is not one of these.
+      def asked_by_test_alone?(statement, found)
+        return false unless statement.kind == :if
+
+        question = statement.cond.walk.to_a
+        found.all? { |slot| question.any? { |node| node.equal?(slot.node) } }
       end
 
       # The statements that put a number in a variable or a list, once it is worked out.
