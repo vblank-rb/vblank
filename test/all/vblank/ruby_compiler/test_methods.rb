@@ -1120,6 +1120,35 @@ class TestMethods < Minitest::Test
     assert_empty program.fraction_vars.to_a.map(&:first).reject { |name| named.include?(name) }, "a fraction no node names: #{program.fraction_vars.inspect}"
   end
 
+  # A local's copy handed to a status bar and to a sprite, which the build places after the game's lines are recorded,
+  # shows what the same numbers handed straight show, pass by pass.
+  def test_a_local_handed_to_a_status_bar_and_a_sprite_shows_as_the_number_handed_straight
+    kept = passes_seen do
+      bar, ship, top = TestMethods.bar_and_ship(self)
+      k = 0
+      game_loop do
+        k += 1
+        row = top - (k % 8)
+        bar.move_to(row)
+        x = (k * 3) % 100
+        ship.x = x
+        ship.y = x / 2
+      end
+    end
+    straight = passes_seen do
+      bar, ship, top = TestMethods.bar_and_ship(self)
+      k = 0
+      game_loop do
+        k += 1
+        bar.move_to(top - (k % 8))
+        ship.x = (k * 3) % 100
+        ship.y = ((k * 3) % 100) / 2
+      end
+    end
+    assert_operator straight.uniq.size, :>, 2, "the picture must change as the game plays"
+    assert_equal straight, kept
+  end
+
   def test_a_parameter_read_after_an_item_is_put_in_an_array_answers_as_ruby_does
     agrees("show(@lit * 2) twice a pass", reads: %i[m], passes: 5, on: COMPILER) do
       part = CompiledQueuer.new
@@ -1409,6 +1438,32 @@ class TestMethods < Minitest::Test
       m = 0
       game_loop { m += part.show(1, "now" => true) }
     end
+  end
+
+  # A tiled screen of red under a green status bar two rows tall and a white sprite, set up by +game+: the bar, the
+  # sprite and the bar's lowest top.
+  def self.bar_and_ship(game)
+    game.instance_eval do
+      screen :tiled
+      image(:red_art, "#" => :red) { Minitest::Test::SOLID_TILE }
+      image(:green_art, "#" => :green) { Minitest::Test::SOLID_TILE }
+      image(:ship, "#" => :white) { Minitest::Test::SOLID_TILE }
+      tiles :field_tiles, "#" => :red_art
+      tiles :bar_tiles, "#" => :green_art
+      background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 }
+      top = screen_height - 16
+      [status_bar(:score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: top), sprite(:ship, at: [10, 10]), top]
+    end
+  end
+
+  # The picture of each of 20 passes of +game+, built on the compiler.
+  private def passes_seen(&game)
+    program = built_program(:compiled, &game)
+    seen = []
+    player = game_player
+    player.each_vblank { seen << player.screen.shown.hash }
+    player.run(program, frames: 20)
+    seen
   end
 
   # How many variables +game+, built on the compiler, keeps: each name the program reads or writes, as the build's
