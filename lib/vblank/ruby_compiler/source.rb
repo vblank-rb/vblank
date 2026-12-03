@@ -97,11 +97,14 @@ module VBlank
 
       # Which column +block+, a Proc or a method, starts at. Asking Ruby from several Ractors at once crashes or hangs
       # it, since they share the block's code, and a held file lock is the one lock Ractors share. A
-      # build asks once a block (#checking_files_once): its column never changes.
+      # build asks once a block's code (#checking_files_once): its column never changes. Each Proc
+      # made by one block written once has the same code, which Ruby hands back as the same object.
+      # Asking for that object needs no lock (Procs#walk_proc asks it too); dumping it does.
       def block_start_column(block)
         build = Ractor.current[THIS_BUILD] or return column_asked_of_ruby(block)
 
-        build.columns.fetch(block) { build.columns[block] = column_asked_of_ruby(block) }
+        code = RubyVM::InstructionSequence.of(block)
+        build.columns.fetch(code) { build.columns[code] = column_asked_of_ruby(block) }
       end
 
       # Which column +block+ starts at, asked of Ruby under the lock.
@@ -114,7 +117,7 @@ module VBlank
 
       # What one build has asked of the file system and of Ruby, kept for the rest of it: when each
       # file was last changed (#changed_at), by path, and the column each block or method starts at
-      # (#block_start_column), by the block.
+      # (#block_start_column), by the block's compiled code.
       ThisBuild = Data.define(:changed, :columns)
 
       # Where the Ractor keeps the ThisBuild of the build it runs, or nil.
