@@ -32,13 +32,18 @@ module VBlank
       VARIABLE_WRITERS = Ractor.make_shareable({ set: :var, add: :var, sub: :var, negate: :var, abs: :var,
                                                  negate_abs: :var, clamp: :var, copy: :dest, repeat: :index })
 
-      # The statements that only draw, changing no variable, list or anything a working-out reads.
+      # The statements that only draw, changing no variable, list or anything a working-out reads. A
+      # background's cell is part of the picture: no working-out reads one.
       ONLY_DRAWING = %i[pixel fill_rect draw_rect_at blit blit_pose draw_text draw_digit clear_screen
-                        draw_column_at fill_face].freeze
+                        draw_column_at fill_face set_tile].freeze
 
       # The statements that change one item of a list, and no variable: a list is no variable, and
       # an item past its end stops the game.
       LIST_ITEM_WRITES = %i[list_set].freeze
+
+      # The statements that put an item at the end of a list, changing its length and no variable. Not
+      # among the lines .leaves_variables? passes, whose callers also ask that no list's length changes.
+      LIST_GROWERS = %i[list_push].freeze
 
       # A test changes what its sides change, and nothing more.
       TESTS = %i[if else].freeze
@@ -80,9 +85,12 @@ module VBlank
       end
 
       # Does +statement+, and everything it holds, leave what +reads+ (Reads) names alone? Yes only
-      # with a proof, as in .left_alone_by?: a list is left alone by a change to an item of another.
+      # with a proof, as in .left_alone_by?: a list is left alone by a change to an item of another, or by an item put
+      # at the end of another.
       def self.reads_left_alone_by?(statement, reads)
         statement.walk.all? do |node|
+          next !reads.lists.include?(node.name) if LIST_GROWERS.include?(node.kind)
+
           leaves_variables?(node, reads.variables) && !(LIST_ITEM_WRITES.include?(node.kind) && reads.lists.include?(node.name))
         end
       end

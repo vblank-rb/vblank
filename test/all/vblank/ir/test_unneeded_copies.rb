@@ -146,6 +146,24 @@ class TestUnneededCopies < Minitest::Test
     assert_equal [5, 5, 5], [game_player.run(first_on_sides)[:y], game_player.run(after_change)[:y], game_player.run(after_test)[:z]]
   end
 
+  # An item put at the end of a list changes no variable, and only that list: a copy read across one is not needed,
+  # unless it copied an item or the length of that list.
+  def test_a_copy_read_across_an_item_put_at_the_end_of_a_list
+    across = program(list_new(:ys, 4), *copied_across(list_push(:ys, int(3))), halt)
+    of_the_list = program(list_new(:ys, 4), set(:t, list_len(:ys)), list_push(:ys, int(3)), set(:y, var_ref(:t)), halt)
+
+    assert VBlank::IR::UnneededCopies.drop!(across, :t, Set.new), "the copy of x read across a push to ys was kept"
+    refute VBlank::IR::UnneededCopies.drop!(of_the_list, :t, Set.new) { true }, "the copy of ys's length was left out across a push to ys"
+    assert_equal [5, 0], [game_player.run(across)[:y], game_player.run(of_the_list)[:y]]
+  end
+
+  # A cell of a background is part of the picture, which no working-out reads.
+  def test_a_copy_read_across_a_changed_cell_is_left_out
+    tree = program(set(:x, int(5)), set(:t, var_ref(:x)), set_tile(:sea, int(1), int(2), 0), set(:y, var_ref(:t)), halt)
+
+    assert VBlank::IR::UnneededCopies.drop!(tree, :t, Set.new), "the copy of x read across a set_tile was kept"
+  end
+
   # A copy left out first puts its working-out in its reads' place, and that reads another copy: the
   # other is then read where each of those reads was, and is left out from all of them.
   def test_a_copy_read_by_a_copy_left_out_before_it_is_left_out_from_every_read

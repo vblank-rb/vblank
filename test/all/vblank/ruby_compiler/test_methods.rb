@@ -79,6 +79,26 @@ class CompiledRinger
   def chime_own = chime(@n + 1)
 end
 
+# A part whose method asks two tests of the number it is handed, the first putting an item in an Array: what a
+# method that picks a picture by a state does.
+class CompiledQueuer
+  def initialize
+    @queue = Array.new(capacity: 16)
+    @lit = 0
+  end
+
+  def toggle = @lit = 1 - @lit
+  def size = @queue.size
+  def clear = @queue.clear
+
+  def show(state)
+    @queue << 1 if state == 0
+    @queue << 2 if state == 2
+  end
+
+  def show_own = show(@lit * 2)
+end
+
 class CompiledLamp
   def initialize
     @lit = 0
@@ -984,6 +1004,43 @@ class TestMethods < Minitest::Test
         part.chime_own
         part.chime_own
         m = part.n
+      end
+    end
+  end
+
+  # An item put in an Array changes no number, so a parameter read by a test after one needs no variable either.
+  def test_a_parameter_read_after_an_item_is_put_in_an_array_keeps_no_variable_for_each_call
+    one = variable_count do
+      part = CompiledQueuer.new
+      game_loop do
+        part.clear
+        part.toggle
+        part.show_own
+      end
+    end
+    four = variable_count do
+      part = CompiledQueuer.new
+      game_loop do
+        part.clear
+        part.toggle
+        part.show_own
+        part.show_own
+        part.show_own
+        part.show_own
+      end
+    end
+    assert_equal one, four, "4 calls kept #{four - one} more variables than 1"
+  end
+
+  def test_a_parameter_read_after_an_item_is_put_in_an_array_answers_as_ruby_does
+    agrees("show(@lit * 2) twice a pass", reads: %i[m], passes: 5, on: COMPILER) do
+      part = CompiledQueuer.new
+      m = 0
+      game_loop do
+        part.toggle
+        part.show_own
+        part.show_own
+        m = (m * 10) + part.size
       end
     end
   end
