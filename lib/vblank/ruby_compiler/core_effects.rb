@@ -60,10 +60,18 @@ module VBlank
         return receiver.all? { |item| item.nil? || item.is_a?(Numeric) } && ARRAY_OF_NUMBERS.include?(name) if receiver.instance_of?(Array)
 
         return pure_of_range?(receiver, name) if receiver.instance_of?(Range)
+        return true if name == :nil? && library_value?(receiver)
 
         kept = PURE[receiver.class] || LIBRARY_READERS[receiver.class] or return false
 
         name == :! || kept.include?(name)
+      end
+
+      # Is +receiver+ one of VBlank's own values, a handle a verb gave setup (a status bar, a list of sounds) or a
+      # font, whose `nil?` is Kernel's? Asked as the game plays, it answers what it answered in setup: a game tests
+      # whether setup made one (`return if @effects.nil?`).
+      def library_value?(receiver)
+        receiver.class.name.to_s.start_with?("VBlank::") && receiver.class.instance_method(:nil?).owner.equal?(Kernel)
       end
 
       # The methods that ask their arguments nothing.
