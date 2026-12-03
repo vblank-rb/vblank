@@ -46,6 +46,9 @@ module VBlank
       # The statements that end the game: nothing after one reads a variable again.
       ENDS_THE_GAME = %i[stop].freeze
 
+      # The jumps out of a loop's turn: they go to another statement and change no variable.
+      LOOP_JUMPS = %i[break_repeat next_repeat].freeze
+
       # Does +statement+, and everything it holds, leave every variable in +read+ alone? Yes only
       # with a proof: each node is a working-out, a test, a draw, or a change to a variable not in
       # +read+. Anything else counts as a change (a call can change anything, a wait lets the
@@ -87,7 +90,7 @@ module VBlank
       # Does +node+, met inside a statement, leave every variable in +read+ alone?
       def self.leaves_variables?(node, read)
         return true if node.value? || ONLY_DRAWING.include?(node.kind) || TESTS.include?(node.kind) || ENDS_THE_GAME.include?(node.kind) ||
-                       LIST_ITEM_WRITES.include?(node.kind)
+                       LIST_ITEM_WRITES.include?(node.kind) || LOOP_JUMPS.include?(node.kind)
 
         operand = VARIABLE_WRITERS[node.kind]
         !operand.nil? && !read.include?(node.operand_named(operand))

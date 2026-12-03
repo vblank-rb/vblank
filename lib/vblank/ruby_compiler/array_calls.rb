@@ -898,7 +898,7 @@ module VBlank
         walked.walk.all? do |node|
           next false if node.kind == :list_set && room.is_a?(PooledArray) && room.list_names.include?(node.name)
 
-          %i[break_repeat next_repeat].include?(node.kind) || IR::Unchanging.leaves_variables?(node, [])
+          IR::Unchanging.leaves_variables?(node, [])
         end
       end
     end
