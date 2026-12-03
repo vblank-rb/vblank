@@ -1,0 +1,56 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# A part whose method per-frame code calls many times: each call looks the method's tree up again
+# (RubyCompiler::Source.method_tree).
+class SourceCostNudger
+  def initialize = @x = 0
+  attr_reader :x
+
+  def nudge(by) = @x += by
+end
+
+# What finding a method's or a block's tree costs the build. A big game looks trees up a hundred
+# thousand times, so a look-up must not ask the file system each time: whether a game's file changed
+# is asked once a build, and a game with twice the calls asks it no more often.
+class TestSourceReadsCost < Minitest::Test
+  def test_the_files_checked_for_change_do_not_grow_with_the_calls
+    few = file_checks do
+      nudger = SourceCostNudger.new
+      game_loop do
+        nudger.nudge(1)
+        nudger.nudge(2)
+      end
+    end
+    many = file_checks do
+      nudger = SourceCostNudger.new
+      game_loop do
+        nudger.nudge(1)
+        nudger.nudge(2)
+        nudger.nudge(3)
+        nudger.nudge(4)
+        nudger.nudge(5)
+        nudger.nudge(6)
+        nudger.nudge(7)
+        nudger.nudge(8)
+      end
+    end
+
+    assert_equal few, many, "the build checked its files #{few} times for 2 calls and #{many} for 8"
+  end
+
+  private
+
+  # The times File.mtime is asked while +game+ is built.
+  def file_checks(&game)
+    built = VBlank.game("COST", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :bitmap
+      instance_exec(&game)
+    end
+    asked = 0
+    trace = TracePoint.new(:c_call) { |point| asked += 1 if point.method_id == :mtime && point.self == File }
+    trace.enable(target_thread: Thread.current) { built.program }
+    asked
+  end
+end

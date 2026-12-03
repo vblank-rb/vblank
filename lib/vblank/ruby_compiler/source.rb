@@ -104,11 +104,36 @@ module VBlank
         end
       end
 
+      # Where a build keeps the time each file it read was last changed, asked once a build.
+      CHANGED_THIS_BUILD = :vblank_ruby_compiler_changed_this_build
+
+      # Runs the block as one build of a game: in it, whether a game's file changed is asked of the
+      # file system once (#changed_at), however many trees the build looks up. A build nested in it is
+      # the same build. The answer goes with the build, so the next build asks again.
+      def checking_files_once
+        return yield if Ractor.current[CHANGED_THIS_BUILD]
+
+        Ractor.current[CHANGED_THIS_BUILD] = {}
+        begin
+          yield
+        ensure
+          Ractor.current[CHANGED_THIS_BUILD] = nil
+        end
+      end
+
+      # When +file+ was last changed: asked of the file system once a build (#checking_files_once),
+      # and on every call outside one.
+      def changed_at(file)
+        changed = Ractor.current[CHANGED_THIS_BUILD] or return File.mtime(file)
+
+        changed.fetch(file) { changed[file] = File.mtime(file) }
+      end
+
       # A file's blocks by line, parsed again when the file changed since it was last parsed (a
       # game reloaded by `vblank run`), so a tree is never read from a stale parse.
       def openings_by_line(file)
         files = (Ractor.current[:ruby_compiler_parsed_files] ||= {})
-        changed = File.mtime(file)
+        changed = changed_at(file)
         kept = files[file]
         return kept.last if kept&.first == changed
 
