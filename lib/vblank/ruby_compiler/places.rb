@@ -672,8 +672,17 @@ module VBlank
         @variables[key].tap { |variable| note_field_marks(variable, object, name) }
       end
 
-      # The variable name `game_variables` gives +object+'s field +name+, or nil.
-      def chosen_name(object, name) = object.is_a?(Module) ? nil : DSL::PlainRuby::InstanceVariables.chosen_names_of(object.class)[name]
+      # The variable name `game_variables` gives +object+'s field +name+, or nil. The game block's line names the
+      # builder's own fields (PerFrameVerbs#game_variables).
+      def chosen_name(object, name)
+        return nil if object.is_a?(Module)
+        return @builder.instance_variable_uses.chosen_name(object, name) if object.is_a?(Builder)
+
+        DSL::PlainRuby::InstanceVariables.chosen_names_of(object.class)[name]
+      end
+
+      # What a refusal calls the game block when it gave a field's name.
+      GAME_BLOCK_WORDS = "the game block"
 
       # +variable+ is made for +object+'s field +name+: a save record passes over one that `game_variables` marks
       # `saved: false`, and one given a name that another place of the game has is refused, since a test reading that
@@ -683,12 +692,24 @@ module VBlank
         return if object.is_a?(Module) || handle.nil?
 
         marks = DSL::PlainRuby::InstanceVariables
-        @builder.note_unsaved_variable(handle.name) if marks.names_in_module(object.class, constant: marks::UNSAVED_NAMES_CONSTANT).include?(name)
+        @builder.note_unsaved_variable(handle.name) if marked_unsaved?(object, name)
         chosen = chosen_name(object, name) or return
-        chooser = object.class.ancestors.find { |each| marks.chosen_names_of(each)[name] == chosen && each.const_defined?(marks::CHOSEN_NAMES_CONSTANT, false) }
+        chooser = if object.is_a?(Builder)
+                    GAME_BLOCK_WORDS
+                  else
+                    object.class.ancestors.find { |each| marks.chosen_names_of(each)[name] == chosen && each.const_defined?(marks::CHOSEN_NAMES_CONSTANT, false) }
+                  end
         owner = (@chosen_owners[chosen] ||= chooser)
         marks.refuse_chosen_name_taken!(name, chosen) if owner != chooser || (handle.name != chosen && @chosen_made.add?(chosen))
         @chosen_made << chosen
+      end
+
+      # Does a `game_variables` line mark +object+'s field +name+ `saved: false`?
+      def marked_unsaved?(object, name)
+        return @builder.instance_variable_uses.marked_unsaved?(object, name) if object.is_a?(Builder)
+
+        marks = DSL::PlainRuby::InstanceVariables
+        marks.names_in_module(object.class, constant: marks::UNSAVED_NAMES_CONSTANT).include?(name)
       end
 
       public

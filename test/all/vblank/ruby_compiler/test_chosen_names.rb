@@ -139,4 +139,52 @@ class TestChosenNames < Minitest::Test
     assert_match(/part_kept/, error.message)
     refute_match(/part_scratch/, error.message)
   end
+
+  # --- `game_variables` in the game block, for the block's own instance variables ---
+
+  def test_a_number_of_the_game_block_takes_the_name_the_block_gives_it
+    player = played_game(2, :compiled) do
+      game_variables :plain, hits: :block_hits
+      @hits = 1
+      @plain = 0
+      game_loop do
+        @hits += 2
+        @plain += 1
+      end
+    end
+
+    assert_equal 5, player[:block_hits]
+  end
+
+  def test_a_name_the_game_block_gives_that_a_local_has_is_refused
+    words = /gives `(?:@hits|a field of the game block)` the variable name :block_hits, and another variable/
+    refused("the block's", words, on: :compiled) do
+      game_variables hits: :block_hits
+      @hits = 0
+      block_hits = 0
+      game_loop do
+        @hits += 1
+        block_hits += 1
+      end
+    end
+  end
+
+  def test_a_number_of_the_game_block_marked_unsaved_is_none_a_save_must_keep
+    error = assert_raises(ArgumentError) do
+      built_program(:compiled) do
+        game_variables :scratch, saved: false
+        hearts = var :hearts, 3
+        save_data(:file) { keep hearts }
+        saves_keep_everything
+        @scratch = 0
+        @kept = 0
+        game_loop do
+          @scratch += 1
+          @kept += 1
+        end
+      end
+    end
+    assert_match(/kept/, error.message)
+    refute_match(/scratch/, error.message)
+  end
 end
