@@ -322,7 +322,7 @@ module CompilerFaults
     # VBlank's verbs and their blocks in per-frame code.
     fault("a handle method that changes its receiver changes a copy an argument made", "loops",
           "unless settled.equal?(receiver.value)", "if false", "verbs_in_game_code"),
-    fault("an Array the game changes is handed to a verb with a block", "loops", "any? { |given| given.is_a?(ArrayRoom) }", "any? { |given| false }", "frame_arrays"),
+    fault("an Array the game changes is handed to a verb with a block", "loops", "any?(ArrayRoom)", "any?(Prism::Node)", "frame_arrays"),
     fault("a written-out Array is handed to a verb with a block as the walk's own", "loops",
           "        arguments = arguments.map { |given| verb_argument(node, node.name, given) }\n", "", "verbs_in_game_code"),
     fault("a VBlank value's readers are walked as the game's own methods", "core_effects", "PURE[receiver.class] || LIBRARY_READERS[receiver.class]", "PURE[receiver.class]", "verbs_in_game_code"),
@@ -372,7 +372,18 @@ module CompilerFaults
     fault("a once's advice is lost for a line of a method it calls", "once",
           "        @builder.walking_whole(&)\n", "        yield\n", "unknown_yet"),
     fault("a line reading a refused line's local is named too", "per_frame_verbs",
-          "        return if error.is_a?(Refused::LeftOut) && !@ruby_compiler_kept_errors.empty?\n", "", "unknown_yet")
+          "        return if error.is_a?(Refused::LeftOut) && !@ruby_compiler_kept_errors.empty?\n", "", "unknown_yet"),
+    # The walks of an Array written out as `each`.
+    fault("a walk of objects leaves with a break the game decides", "array_calls",
+          "receiver.all? { |item| !played?(item) && ArrayTable::KINDS.key?(Kinds.of(item)) }", "true", "array_walks"),
+    fault("a walk of objects asks the block again once it has found", "array_walks",
+          "if !\#{done} && \#{test} then", "if \#{test} then", "array_walks"),
+    fault("min keeps a later item the block answers 0 for", "array_walks",
+          "node.name == :min ? '<' : '>'", "node.name == :min ? '<=' : '>='", "array_walks"),
+    fault("a block's write to a local outside it is not refused", "array_walks",
+          "return node.depth > scopes if", "return node.depth > scopes + 1 if", "array_walks"),
+    fault("a walk's block that grows an Array is built", "array_calls",
+          "          refuse_change_in_walk!(node) if @walks_open&.any?\n", "", "array_walks")
   ].freeze
 
   module_function

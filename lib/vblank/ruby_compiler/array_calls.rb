@@ -30,7 +30,7 @@ module VBlank
       CHANGING = [*SIZING, :[]=].freeze
 
       # The methods of an Array whose answer is known where the Array is, whatever its items are.
-      KNOWN = %i[size length empty? first last].freeze
+      KNOWN = %i[size length count empty? first last].freeze
 
       # What a call gives where it is none of these on an Array the game does not change.
       NOT_ANSWERED = Object.new.freeze
@@ -88,9 +88,11 @@ module VBlank
         # An object made here handed to an Array setup made is refused as it is handed to any core method.
         return NOT_ANSWERED if receiver.instance_of?(Array) && arguments.any? { |given| holds_made?(given) }
         if CHANGING.include?(name)
+          refuse_change_in_walk!(node) if @walks_open&.any?
           refuse_array_call!(node, name, receiver) unless keywords.empty?
           return changing_array_call(node, changed_array(node, receiver, name), name, arguments)
         end
+        return walk_written_out(node, receiver, arguments) if written_out_walk?(receiver, name, arguments, keywords, block: false)
         return known_array_call(node, receiver, name, arguments, keywords).tap { |item| note_item_used(item, receiver) } unless receiver.is_a?(ArrayRoom)
 
         refuse_array_call!(node, name, receiver) unless keywords.empty?
@@ -98,7 +100,7 @@ module VBlank
         in [:[] | :at | :slice | :dig, given] then read_array_item(node, receiver, given, name)
         in [:fetch, given] then fetch_array_item(node, receiver, given)
         in [:fetch, given, otherwise] then fetch_array_item_or(node, receiver, given, otherwise)
-        in [:size | :length] then receiver.size
+        in [:size | :length | :count] then receiver.size
         in [:empty?] then array_empty(receiver)
         in [:first] then read_array_item(node, receiver, 0, :first)
         in [:last] then read_array_item(node, receiver, -1, :last)
@@ -881,6 +883,58 @@ module VBlank
         counted_loop(node, block, rounds, answer) { walked = @builder.statement_mark.container }
         walk_to_size_now(room, walked) unless leaves_size_alone?(walked, room)
         room
+      end
+
+      # --- the walks that answer one value ---
+
+      # Is +name+ on +receiver+, given +arguments+ and +keywords+, and a block where +block+, one of the walks ArrayWalks
+      # writes out: on an Array setup made, or one the game changes?
+      def written_out_walk?(receiver, name, arguments, keywords, block:)
+        return false unless keywords.empty? && (receiver.instance_of?(Array) || receiver.is_a?(ArrayRoom))
+        # `count(nil)` of an Array that may hold nil is the count of its nils (#nil_count_or_index).
+        return false if name == :count && arguments.one? && arguments.first.nil?
+
+        ArrayWalks.walk?(name, arguments.size, block: block)
+      end
+
+      # The walk at +node+ of +receiver+, an Array, given +arguments+, walked as the `each` ArrayWalks writes it out as.
+      def walk_written_out(node, receiver, arguments)
+        refuse_walk_block!(ArrayWalks.refusal(node))
+        written = ArrayWalks.written(node, leaves_by_break?(receiver) ? :break : :flag, given: !arguments.empty?)
+        write_local(node, written.given.to_sym, 0, arguments.first) if written.given
+        written.starts.each { |line| statement(line) }
+        # What the `each` gives is never read, so a `break` out of it keeps no value (Loops#walk_answer).
+        @unused_calls[written.walk] = true
+        (@walks_open ||= []).push(node.name)
+        begin
+          iterate(written.walk, receiver)
+        ensure
+          @walks_open.pop
+          @unused_calls.delete(written.walk)
+        end
+        value(written.answer)
+      end
+
+      def refuse_walk_block!(refused)
+        return unless refused
+        refuse_not_built!(refused.node, refused.what) unless refused.changes
+
+        refuse_change_in_walk!(refused.node, refused.what)
+      end
+
+      # A call at +node+ that changes an Array, met in the block of a walk ArrayWalks writes out, where it is written: refused,
+      # as a write in the block is (ArrayWalks.refusal). A method the block calls is walked apart, and runs as Ruby runs it.
+      def refuse_change_in_walk!(node, what = "A block given to `#{@walks_open.last}` that changes the game")
+        raise Refused.at(place(node), what, why: "On the console this walk only reads the items, so its block must not change the game.",
+                                            fix: "To fix this, make the change in an `each` of its own.")
+      end
+
+      # Does a walk of +receiver+ leave with `break` where it is done? An Array of numbers, flags or Symbols, which the game
+      # can walk as a loop it runs. A walk of objects keeps a flag instead (ArrayWalks).
+      def leaves_by_break?(receiver)
+        return true if receiver.is_a?(ArrayRoom)
+
+        receiver.all? { |item| !played?(item) && ArrayTable::KINDS.key?(Kinds.of(item)) }
       end
 
       # The loop +walked+, made one that goes on while there is an item at its number.

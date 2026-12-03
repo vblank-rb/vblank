@@ -396,7 +396,11 @@ own Array verbs work on it as Ruby says: `<<`, `push`, `append`, `shift`, `pop`,
 an item, `size`, `length`, `empty?`, `first`, `last`, `each`, `each_with_index`, `sum`, `min`, `max`,
 `include?`, and `==`, `!=` and `eql?` with a Ruby Array, and `copy_from`, which is VBlank's (`lists.md`) and makes an Array a list as Ruby's
 changing verbs do. `sum`, `min`, `max` and `include?` walk the items as the game plays and keep the
-answer in a hidden variable; `min` and `max` of an empty list are 0, as Ruby's nil reads.
+answer in a hidden variable; `min` and `max` of an empty list are 0, as Ruby's nil reads. On the
+plain Ruby compiler, `find`, `any?`, `all?`, `count`, `sum`, `min` and `max` given a block, and
+`any?`, `all?`, `count(x)` and `sum(start)` given none, walk an Array of numbers or of the game's
+objects as the `each` a person would write (`RubyCompiler::ArrayWalks`); a block given to them that
+changes the game, or leaves with `next`, `break` or `return`, is refused naming the line.
 `trail == [1, 2]` is Ruby's Array#== as a test (`List#items_equal_test`, a hidden variable too):
 the length first, then each pair, so no item past the end is read. A named Array of game variables
 (`game_variables :counts`) and an Array literal holding a game number compare the same way, with
