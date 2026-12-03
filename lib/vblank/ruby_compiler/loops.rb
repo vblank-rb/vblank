@@ -438,6 +438,7 @@ module VBlank
           return make_array_with_block(node, block, arguments, keywords)
         end
         receiver = room_of_made(receiver) if receiver.is_a?(Walk::PlayedArray) && made_array?(receiver)
+        return walk_written_out(node, receiver, arguments) if written_out_walk?(receiver, node.name, arguments, keywords, block: true)
         if receiver.is_a?(ArrayRoom)
           refuse_array_call!(node, node.name, receiver) unless COUNTED.fetch(Array).include?(node.name) && arguments.empty?
           return walk_array(node, receiver, node.name, block)
@@ -544,7 +545,7 @@ module VBlank
         arguments = arguments.map { |given| verb_argument(node, node.name, given) }
         keywords = keywords.transform_values { |given| verb_argument(node, node.name, given) }
         # A written-out Array of numbers is handed on as its numbers (Walk#verb_argument); one the game changes is refused.
-        refuse_not_built!(node, "An Array, handed to `#{node.name}`,") if [*arguments, *keywords.values].any? { |given| given.is_a?(ArrayRoom) }
+        refuse_not_built!(node, "An Array, handed to `#{node.name}`,") if [*arguments, *keywords.values].any?(ArrayRoom)
         if [*arguments, *keywords.values].any? { |given| or_nil?(given) }
           refuse_not_built!(node, "`#{node.name}` given a value that may be nil") unless stops_given_nil?(receiver, node.name, arguments, keywords)
           arguments = arguments.map { |given| given_or_stop(node, given, node.name) }
