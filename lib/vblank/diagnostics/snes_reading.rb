@@ -117,6 +117,11 @@ module VBlank
         clock_bytes: 0
       )
 
+      # Frames between the one whose buttons a pass acts on and the one that shows it, as
+      # AdvanceReading::BUTTONS_TO_PICTURE_FRAMES says. One: the console reads the pads by itself in
+      # the blank at the end of a frame, and the pass that follows is shown a frame on.
+      BUTTONS_TO_PICTURE_FRAMES = 1
+
       # A Super FX cartridge that saves has 128K of the chip's RAM, and bsnes keeps all of it in
       # the file: the chip's working 64K, then the save, the other 64K (Cartridge::SNESROM::SUPER_FX).
       SUPER_FX_SAVE_FILE = Verifier::SaveFileLayout.new(whole: Cartridge::SNESROM::SUPER_FX.most_save_bytes, clock_bytes: 0,

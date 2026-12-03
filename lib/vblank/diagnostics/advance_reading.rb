@@ -119,6 +119,12 @@ module VBlank
       # it wrote them), and a save chip is a whole number of kilobytes.
       SAVE_FILE = Verifier::SaveFileLayout.new(whole: 1024, clock_bytes: 16)
 
+      # How many of the emulator's frames come between the frame whose buttons a pass acts on and the
+      # frame that shows that pass. A game built for a computer shows a pass on the frame it read the
+      # buttons in, so a film hands its side the buttons this many frames late (FilmCartridge). None
+      # here, measured in the emulator: FilmPressTests holds every console's number to its emulator.
+      BUTTONS_TO_PICTURE_FRAMES = 0
+
       # How many times round the game loop the console got, in the frames it ran (see
       # Verifier for what a pass is and why it is not the frame count). Build the Verifier with
       # `count_passes: true` to ask for it.
