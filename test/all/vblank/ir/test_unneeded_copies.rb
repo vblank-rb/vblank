@@ -31,6 +31,15 @@ class TestUnneededCopies < Minitest::Test
     assert_equal 5, game_player.run(tree)[:y]
   end
 
+  # Ruby's `break` and `next` in a loop go to another line and write no variable.
+  def test_a_copy_read_across_a_loop_that_leaves_its_variable_alone_and_breaks_is_left_out
+    body = [set(:z, var_ref(:i)), if_(binop(:==, var_ref(:i), int(1)), next_repeat), if_(binop(:==, var_ref(:i), int(2)), break_repeat)]
+    tree = program(*copied_across(repeat(int(3), :i, *body)), halt)
+
+    assert VBlank::IR::UnneededCopies.drop!(tree, :t, Set.new), "the copy of x read across a repeat that leaves x alone and breaks was kept"
+    assert_equal 5, game_player.run(tree)[:y]
+  end
+
   def test_a_copy_read_across_a_loop_that_writes_its_variable_is_kept
     tree = program(*copied_across(repeat(int(3), :i, add(:x, int(1)))), halt)
 
