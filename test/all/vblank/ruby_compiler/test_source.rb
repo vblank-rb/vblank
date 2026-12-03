@@ -14,6 +14,24 @@ class TestSource < Minitest::Test
     end
   end
 
+  # A build started inside another, as a game's setup can build a second game, is part of the outer
+  # one: it keeps what the outer build learnt of the file, and leaves it to the outer build to forget.
+  def test_a_build_inside_a_build_keeps_the_outer_build_s_answers
+    source = VBlank::RubyCompiler::Source
+    file = __FILE__
+    asked = 0
+    trace = TracePoint.new(:c_call) { |point| asked += 1 if point.method_id == :mtime && point.self == File }
+    trace.enable(target_thread: Thread.current) do
+      source.checking_files_once do
+        source.changed_at(file)
+        source.checking_files_once { source.changed_at(file) }
+        source.changed_at(file)
+      end
+    end
+
+    assert_equal 1, asked
+  end
+
   private
 
   # The top left pixel of the game written to +path+, painting +color+ every pass, its file marked
