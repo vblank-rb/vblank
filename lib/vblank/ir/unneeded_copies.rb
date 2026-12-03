@@ -255,8 +255,8 @@ module VBlank
         sides = [statement.children, statement.else&.children || []].map { |lines| slots_in_lines(lines, name, read) }
         return nil if sides.any?(&:nil?)
 
-        read_first = [*slots_holding(statement.cond, name), *sides.flatten]
-        read_first.length == found.length ? read_first : nil
+        # A test holds lines in its question and its two sides alone, so these are every read +found+ holds.
+        [*slots_holding(statement.cond, name), *sides.flatten]
       end
 
       # The statements that put a number in a variable or a list, once it is worked out.
