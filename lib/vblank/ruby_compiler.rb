@@ -164,7 +164,7 @@ module VBlank
     def serializing_build(block, &)
       return yield unless block.is_a?(GameBlock)
 
-      building_alone(&)
+      building_alone { Source.checking_files_once(&) }
     end
 
     # Runs the block while no other thread of this Ractor builds a game on the compiler: a test that plays a game as

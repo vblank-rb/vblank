@@ -147,7 +147,7 @@ module VBlank
       # The game's file +path+ parsed, once per file and Ractor, and again where it changed.
       def program(path)
         files = (Ractor.current[:ruby_compiler_reading_files] ||= {})
-        changed = File.mtime(path)
+        changed = Source.changed_at(path)
         kept = files[path]
         return kept.last if kept&.first == changed
 
