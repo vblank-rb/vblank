@@ -79,13 +79,44 @@ module FilmStartTests
     assert_sides_alike_from_first_pass(sprite_game)
   end
 
+  # Passes a game shows nothing but white before anything moves: more than a second, as a game that
+  # starts on a white screen and fades in from it can be.
+  STILL_PASSES = 70
+
+  # A white screen for STILL_PASSES passes, the picture a switched-off screen shows, and then a
+  # sprite a pixel further right each pass.
+  private def late_moving_game
+    still = STILL_PASSES
+    VBlank.build("LATE", console: console, out: StringIO.new, err: StringIO.new) do
+      screen :tiled
+      image(:dot, "#" => :red) { "########\n" * 8 }
+      image(:snow, "." => :white) { "........\n" * 8 }
+      tiles :set, "." => :snow
+      background :field, tiles: :set, map: Array.new(32) { "." * 32 }
+      dot = sprite :dot, at: [8, 24]
+      dot.hide
+      passes = var :passes, 0
+      game_loop do
+        passes += 1
+        if passes > still
+          dot.show
+          dot.x += 1
+        end
+      end
+    end
+  end
+
+  def test_a_game_still_for_long_at_its_start_shows_its_first_move_on_the_same_frame_on_both_sides
+    assert_sides_alike_from_first_pass(late_moving_game, frames: STILL_PASSES + FRAMES)
+  end
+
   # Every frame's picture on the cartridge's side and the interpreter's, from the frame the
   # interpreter's side first shows the game.
-  private def assert_sides_alike_from_first_pass(built)
+  private def assert_sides_alike_from_first_pass(built, frames: FRAMES)
     Dir.mktmpdir("film-start") do |folder|
       cartridge = VBlank::Diagnostics::FilmCartridge.open(built)
       lowered = VBlank::Diagnostics::FilmCartridge.open(built, lowering: "interpreter")
-      pictures = Array.new(FRAMES) do |frame|
+      pictures = Array.new(frames) do |frame|
         [cartridge, lowered].map do |side|
           File.binread(side.step(1).screenshot(File.join(folder, "frame#{frame}.png")))
         end
@@ -93,7 +124,7 @@ module FilmStartTests
       switched_off = pictures.first.last
       first_pass = pictures.index { |_, shown| shown != switched_off }
 
-      refute_nil first_pass, "the interpreter's side never showed the game in #{FRAMES} frames"
+      refute_nil first_pass, "the interpreter's side never showed the game in #{frames} frames"
       shown = pictures.drop(first_pass)
       assert_equal shown.size, shown.map(&:last).uniq.size, "the game moves every pass, so no two frames look alike"
       shown.each_with_index do |(on_cartridge, on_interpreter), at|
