@@ -69,6 +69,34 @@ class BlockSelfCell
   def bump = @n += 1
 end
 
+# A part no local holds, whose routine reads an Array it never changes, then gives an empty Array of its own its
+# first item: the build learns what that Array holds, and builds the game again knowing it.
+class BlockSelfLearner
+  def initialize(game, total, name)
+    @items = []
+    @weights = [1, 2]
+    @total = total
+    game.func(name) do
+      @total.n += @weights.sum
+      @items << 3 if @items.empty?
+      @total.n += @items.sum
+    end
+  end
+end
+
+# A drop drawn as a sprite, and a part no local holds whose routine adds one to an Array of its own drawn as sprites.
+BlockSelfDrop = Struct.new(:x, :y) { drawn_as :drop }
+
+class BlockSelfDropper
+  def initialize(game)
+    @drops = Array.new(capacity: 2)
+    game.func(:drop) do
+      @drops << BlockSelfDrop.new(40, 40) if @drops.empty?
+      @drops.each { |drop| drop.y += 1 }
+    end
+  end
+end
+
 class TestBlockSelves < Minitest::Test
   include RubyAnswers
 
@@ -82,6 +110,42 @@ class TestBlockSelves < Minitest::Test
         m += total.n
       end
     end
+  end
+
+  # The build that learns what the parts' Arrays hold runs again, and finds each part again by its class, the second
+  # before that build has met it.
+  def test_two_parts_no_local_holds_whose_arrays_the_build_learns
+    program = built_program(:compiled) do
+      total = BlockSelfTotal.new
+      BlockSelfLearner.new(self, total, :learn)
+      screen :tiled
+      image(:dot, "#" => :white) { Minitest::Test::SOLID_TILE }
+      first = sprite(:dot, at: [8, 8])
+      second = sprite(:dot, at: [12, 8])
+      depths = [2, 1]
+      draw_in_order(first, second) { |dot| depths.sum + dot.x }
+      BlockSelfLearner.new(self, total, :learn_too)
+      m = 0
+      game_loop do
+        call :learn
+        call :learn_too
+        m = total.n
+      end
+    end
+    # Each pass, each part adds its weights, 3, and its one item, 3.
+    assert_equal 12 * 4, game_player.run(program, frames: 4)[:m]
+  end
+
+  # The Array a part no local holds draws: the build that learns its Struct runs again, and finds the part by its class.
+  def test_a_part_no_local_holds_whose_array_is_drawn_as_sprites
+    program = built_program(:compiled) do
+      screen :tiled
+      image(:drop, "#" => :white) { Minitest::Test::SOLID_TILE }
+      BlockSelfDropper.new(self)
+      game_loop { call :drop }
+    end
+    screen = game_player.run(program, frames: 6).screen
+    assert_equal VBlank::Graphics::Color.resolve(:white), screen.pixel(44, 48)
   end
 
   # Two of one class are two, in the order they are made.

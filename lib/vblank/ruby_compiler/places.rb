@@ -911,6 +911,9 @@ module VBlank
       def root_object(step)
         self_held = block_self_objects.find { |_part, path| path == [step] }
         return self_held.first if self_held
+        # A game block's self is named by its class (#block_self_objects), which no local can be: one this build has
+        # not met yet reaches nothing so far.
+        return nil if step.is_a?(Array) && step.first.match?(/\A[A-Z]/)
         return objects_held_by(step.first)[step.last - 1] if step.is_a?(Array)
 
         root = @roots.find { |each_root| each_root.local_variable_defined?(step) }
