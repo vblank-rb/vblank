@@ -581,6 +581,9 @@ module VBlank
         (@ruby_compiler_sprite_places ||= {}.compare_by_identity)[array] = place
       end
 
+      # Did setup make +array+ with `capacity:` (#note_array_made)?
+      def made_with_capacity?(array) = @ruby_compiler_sprite_places&.key?(array) || false
+
       # Runs the block, which declares +array+'s pool, in the layer open where setup made the Array, and puts the
       # sprites it declares at the Array's place (SpritePlace) rather than after every sprite declared since.
       def declaring_where_made(array)

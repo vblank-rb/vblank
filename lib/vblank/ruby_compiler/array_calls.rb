@@ -78,6 +78,14 @@ module VBlank
         name == :!=
       end
 
+      # Is +array+ one setup made with `capacity:` that nothing adds to? Such an Array is drawn as sprites once a line
+      # adds a thing of a Struct `drawn_as` a picture (DrawnArray); with none added, it has no thing a drawn Array's own
+      # verb, `put_in_layer`, could move.
+      def unfilled_drawn_array?(array)
+        ruby = array.is_a?(ArrayRoom) ? (array.array if array.empty_for_good?) : (array if array.instance_of?(Array) && array.empty?)
+        !ruby.nil? && @builder.made_with_capacity?(ruby)
+      end
+
       # Is +name+ a value compared with an Array of values the game works out?
       def name_compares_with_items?(receiver, name, arguments)
         Walk::VALUE_COMPARES.include?(name) && arguments.one? && arguments.first.is_a?(Walk::PlayedArray) && scalar?(receiver)
@@ -85,6 +93,8 @@ module VBlank
 
       # +name+ asked of +receiver+, an Array, or NOT_ANSWERED.
       def array_call(node, receiver, name, arguments, keywords)
+        return receiver if name == :put_in_layer && unfilled_drawn_array?(receiver)
+
         # An object made here handed to an Array setup made is refused as it is handed to any core method.
         # Added to an Array the game keeps, an object is a slot of its class's room (ObjectArrayCalls).
         return NOT_ANSWERED if receiver.instance_of?(Array) && !CHANGING.include?(name) && arguments.any? { |given| holds_made?(given) }
