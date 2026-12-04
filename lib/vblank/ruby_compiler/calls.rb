@@ -29,6 +29,7 @@ module VBlank
       # The compiler's own methods on a builder, which no game calls.
       COMPILER_METHODS = %i[start_compiling walk_unpacking_routine walk_format_routine refuse_changes_by_answer_block! compiled_places state_number made_once once_played? played_once_note played_once_notes undo_mark undo_to
                             recorded_after record_stop stop_here! compiler_settings changing_site? note_routine_call note_drawn_move refuse_drawn_moves_in_walks!
+                            note_drawn_class class_named note_array_made declaring_where_made finalize_present_lists
                             refuse_recursive_calls! room_class? object_room_for object_room_holding object_rooms
                             room_pass_number record_at_boot guessed_object_rooms
                             refuse_unplaceable_parts! refuse_unplaced_parts! note_part_reset with_part_owners setup_part_owners setup_made_part_owners setup_binding game_block_key note_unplaced_part note_list_start_pushes parameter_copy_variable
