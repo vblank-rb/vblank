@@ -337,6 +337,7 @@ end
 
 - `<<`, `push` and `append` put a thing in. `shift` takes out the oldest, `clear` takes out all, and `delete_if` and `reject!` take out those the block's test holds for.
 - `each` walks them oldest first, `reverse_each` newest first, and `each_with_index` gives the place in the walk too. `size`, `length`, `count`, `empty?` and `any?` count them.
+- A method of your own can hand each thing to the block it is given: `def each_drop = @drops.each { |drop| yield drop }`.
 - `put_in_layer` puts every thing in another layer: `sparks.put_in_layer %i[back front], showing: up`. On an Array that no line adds to, it moves nothing.
 - `a == b` when every field is equal, and `a.equal?(b)` when they are the same thing. A thing kept in a name after its walk (`pick = s if s.x == 10`) is still that thing.
 - A field holds fractions where a line puts one in. A member can have any name Ruby allows, and a member named as what a thing answers, such as `left` or `move`, means the member.

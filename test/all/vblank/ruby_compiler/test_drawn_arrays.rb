@@ -37,6 +37,18 @@ DrawnRiser = Struct.new(:x, :y, :speed) { drawn_as :spark_a }
 # A drop drawn in the walkers' layer.
 DrawnLayeredDrop = Struct.new(:x, :y, :speed) { drawn_as :drop, layer: :walkers }
 
+# A part keeping drops drawn as sprites, which hands each to the block its caller gives.
+class DrawnDropKeeper
+  attr_reader :drops
+
+  def initialize = @drops = Array.new(capacity: 2)
+  def add(x) = @drops << DrawnDrop.new(x, 10, 1)
+
+  def each_drop
+    @drops.each { |drop| yield drop if drop.speed > 0 }
+  end
+end
+
 # The Arrays of Structs drawn as sprites on the plain Ruby compiler (RubyCompiler::DrawnArray): each a pool, whose
 # things show at their x and y. What the screen shows on every frame is held to the old front end, which keeps such an
 # Array as a pool too (DSL::StructArray).
@@ -207,6 +219,24 @@ class TestDrawnArrays < Minitest::Test
       end
     end
     assert_equal compiled_screens(4) { instance_exec(false, &game) }, compiled_screens(4) { instance_exec(true, &game) }
+  end
+
+  # A method of the game's own hands each thing to the block it is given, as a walk of the Array hands it.
+  def test_things_handed_to_a_block_by_a_method_of_the_game_s_own
+    game = lambda do |by_yield|
+      keeper = DrawnDropKeeper.new
+      game_loop do
+        keeper.add(40) if keeper.drops.empty?
+        if by_yield
+          keeper.each_drop { |drop| drop.y += drop.speed }
+        else
+          keeper.drops.each { |drop| drop.y += drop.speed if drop.speed > 0 }
+        end
+      end
+    end
+    yielded = compiled_screens(5) { instance_exec(true, &game) }
+    refute_equal yielded[1], yielded.last, "the drop moves"
+    assert_equal compiled_screens(5) { instance_exec(false, &game) }, yielded
   end
 
   # A walk from the newest thing to the oldest: the first that finds a place free takes it, so the order shows.

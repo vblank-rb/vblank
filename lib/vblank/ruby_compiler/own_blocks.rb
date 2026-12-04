@@ -291,7 +291,8 @@ module VBlank
       def run_block(node, block, arguments)
         return walk_proc(node, block, arguments, {}) if block.is_a?(Proc)
 
-        refuse_not_built!(node, "A value of this kind given to a block") unless arguments.all? { |given| plain_given?(given) }
+        # A thing of an Array drawn as sprites is handed on as a walk of the Array hands it: its slot.
+        refuse_not_built!(node, "A value of this kind given to a block") unless arguments.all? { |given| plain_given?(given) || pool_thing?(given) }
         answer = block.walk.walk_own_block(block, self, arguments, node, wanted: !unused?(node))
         refuse_not_built!(node, "A block given to a method that gives #{Kinds::Variable.class_words(answer)}") unless answer.nil? || plain_given?(answer)
         answer

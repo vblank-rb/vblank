@@ -486,7 +486,9 @@ module CompilerFaults
     fault("a path from a game block's self not met yet in this build is looked up as a local", "places",
           "        return nil if step.is_a?(Array) && step.first.match?(/\\A[A-Z]/)\n", "", "block_selves"),
     fault("a method of the game's own named as Kernel's spawn is refused", "walk",
-          "|| method_written_by_game?(@self, node.name)", "", "game_block")
+          "|| method_written_by_game?(@self, node.name)", "", "game_block"),
+    fault("a thing drawn as a sprite handed to a method's block is refused", "own_blocks",
+          "plain_given?(given) || pool_thing?(given) }", "plain_given?(given) }", "drawn_arrays")
   ].freeze
 
   module_function
