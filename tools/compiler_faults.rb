@@ -191,7 +191,9 @@ module CompilerFaults
           "played ||= (0...setup_depth).any? { |at| played_block_input?(site, file, at, setup_depth) }", "", "reading_verbs"),
     fault("words setup works out are taken as written out", "reading_verbs", "return if ReadingVerbs.words_written_out?(node, scopes) {", "return; [].each {", "reading_verbs"),
     fault("a test picking the words is taken as fixed", "reading_verbs", " && fixed_test.call(node.predicate)", "", "reading_verbs"),
-    fault("a local of a method setup calls is taken as a constant", "reading_verbs", "!ReadingVerbs.locals_read(node).empty? || ", "", "reading_verbs"),
+    fault("a local of a method setup calls is taken as a constant", "reading_verbs", "reads_handed_copy?(node, binding) || ", "", "reading_verbs"),
+    fault("a number a method of setup is handed is taken as a part", "reading_verbs",
+          "HANDED_AS_COPIES.any? { |kind| binding.local_variable_get(local).is_a?(kind) }", "false", "reading_verbs"),
     # What a once may do while building, read from its code.
     fault("a once runs while building whatever its code does", "once", "        reason ||= allow_list_reason(node, binding)\n", "", "once_allow_list"),
     fault("a once changes a part it did not make while building", "once_allow_list", "owner.held == :made or disallow!", "true or disallow!", "once_allow_list"),

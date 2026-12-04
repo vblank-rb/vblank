@@ -475,6 +475,19 @@ module VBlank
           trace.enable(target_thread: Thread.current)
         end
 
+        # What Ruby hands a method as a copy: a number, a flag, nil, a Symbol or text. Which place it was read from is
+        # lost on the way, so a local of the method holding one may hold a number the game changes.
+        HANDED_AS_COPIES = [Numeric, TrueClass, FalseClass, NilClass, Symbol, String].freeze
+
+        # Does +node+ read a local that +binding+, a method's frame, holds a copy in (HANDED_AS_COPIES), or one it does
+        # not hold? A part handed over is the part itself, so what +node+ reads of it is the part's own place, which
+        # #played_input? finds.
+        def reads_handed_copy?(node, binding)
+          ReadingVerbs.locals_read(node).any? do |_depth, local|
+            !binding.local_variable_defined?(local) || HANDED_AS_COPIES.any? { |kind| binding.local_variable_get(local).is_a?(kind) }
+          end
+        end
+
         def refuse_played_in_method!(name, location, binding)
           place = ReadingVerbs.place_of(location)
           sites = ReadingVerbs.calls_at(location, name)
@@ -482,7 +495,7 @@ module VBlank
 
           @ruby_compiler_places.note_root(@ruby_compiler_setup_binding)
           played = ReadingVerbs.read_arguments(name, sites.first.call, place).any? do |_what, node|
-            !ReadingVerbs.locals_read(node).empty? || SetupWatch.asks_its_frame?(node) || played_input?(sites.first, location.path, node, binding)
+            reads_handed_copy?(node, binding) || SetupWatch.asks_its_frame?(node) || played_input?(sites.first, location.path, node, binding)
           end
           return unless played
 
