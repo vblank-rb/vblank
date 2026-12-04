@@ -231,6 +231,7 @@ module VBlank
           @builder.note_or_nil(@site)
           @or_nil = true
           @absent = Variable.absent_variable(@builder, @handle.name, 0) if %i[number fraction].include?(@kind)
+          @builder.note_set_each_pass(@absent.name) if @absent && @set_each_pass
         end
 
         # The variable beside the number +name+ that is 1 where its place holds nil.
@@ -263,7 +264,16 @@ module VBlank
             else builder.var(builder.reserve_free_variable_name(name), value)
             end
           builder.note_pass_local(handle.name)
-          new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if builder.or_nil?(site) }.write(value, place)
+          new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if builder.or_nil?(site) }.tap(&:note_set_each_pass).write(value, place)
+        end
+
+        # The variable of a place the walk makes, a local of the pass or a parameter, is set again on every pass
+        # before it is read, so a load has nothing to put back: it is scratch, as a `var` name starting with _ is,
+        # and `saves_keep_everything` passes it over.
+        def note_set_each_pass
+          @set_each_pass = true
+          @builder.note_set_each_pass(@handle.name)
+          @builder.note_set_each_pass(@absent.name) if @absent
         end
 
         # Is a new variable at +site+ given +value+ one that holds one of several Arrays (ArrayPools)?
@@ -294,7 +304,7 @@ module VBlank
             else builder.hidden_variable(:copy, like: value.handle)
             end
           absent = value.absent && absent_variable(builder, handle.name, 0)
-          new(builder, handle, value.kind, site: site, or_nil: true, absent: absent).write(value, place)
+          new(builder, handle, value.kind, site: site, or_nil: true, absent: absent).tap(&:note_set_each_pass).write(value, place)
         end
 
         # The variable a place of setup holding +start+ is, starting from +start+ at power-on: the
