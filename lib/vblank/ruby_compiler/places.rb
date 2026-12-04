@@ -752,7 +752,7 @@ module VBlank
       # builder's own fields (PerFrameVerbs#game_variables).
       def chosen_name(object, name)
         return nil if object.is_a?(Module)
-        return @builder.game_variable_marks.chosen_name(name) if object.is_a?(Builder)
+        return @builder.game_variable_marks.given_name(name) if object.is_a?(Builder)
 
         DSL::GameVariables.chosen_names_of(object.class)[name]
       end

@@ -209,7 +209,10 @@ instance variables.
   states: :cave_light_state`. A subclass can give its parent's instance variable another name.
   Refused: two instance variables of one class given one name, one given two names in one class,
   a name another variable of the game has already, and a `var` line after the part, naming the
-  variable the part made (in either order the two would be one variable).
+  variable the part made (in either order the two would be one variable). On the plain Ruby
+  compiler, which names a part's number by the path setup reaches it by (`player_hearts`), a name
+  given in the game block bare is a chosen name too: `game_variables :hearts` names the block's
+  `@hearts` `hearts`, as `game_variables hearts: :hearts` does.
 - **`game_variables :damage, :bonus, saved: false` marks them working room a save never keeps**:
   `saves_keep_everything` passes them over, as it does a `var` whose name starts with `_`
   (`variables.md`), and a `save_data` record that keeps one is refused. Their names do not change

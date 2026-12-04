@@ -41,6 +41,15 @@ module VBlank
         def named?(label) = @named.include?(label)
         def unsaved?(label) = @unsaved.include?(label)
         def chosen_name(label) = @chosen[label]
+
+        # The variable name the lines give +label+: the one chosen for it, or, for one named bare
+        # (`game_variables :hearts`), the instance variable's own (`hearts`), which today's front end
+        # gives it too. Nil for one no line names.
+        def given_name(label)
+          return @chosen[label] if @chosen.key?(label)
+
+          @named.include?(label) ? label.to_s.delete_prefix("@").to_sym : nil
+        end
       end
 
       module_function

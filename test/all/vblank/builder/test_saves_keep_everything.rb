@@ -305,12 +305,11 @@ class TestSavesKeepEverything < Minitest::Test
   end
 
   # The game block's own instance variables, named and marked by its `game_variables` lines, as
-  # test_working_variables_the_game_block_marks_unsaved_build has them on today's front end. The
-  # compiler names a place by its path (`self_hearts`), so the names are written out.
+  # test_working_variables_the_game_block_marks_unsaved_build has them on today's front end.
   def test_the_game_block_marks_unsaved_on_the_compiler
     player = played_game(2, :compiled) do
-      game_variables hearts: :hearts
-      game_variables flash: :flash, saved: false
+      game_variables :hearts
+      game_variables :flash, saved: false
       @hearts = 3
       @flash = 0
       save_data(:file).keep(@hearts)
