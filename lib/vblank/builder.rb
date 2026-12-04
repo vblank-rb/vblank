@@ -1570,13 +1570,35 @@ module VBlank
     # RubyCompiler::VarCopies reads the finished program's sets of it to refuse a change Ruby would make elsewhere.
     def keep_pass_local(name) = (@kept_pass_locals ||= Set.new) << name
 
-    # Each noted pass local that nothing reads is left out, its sets with it (IR::UnneededCopies.drop_unread!):
-    # a local set on a side of a test is a variable for the lines after the side, which may never read it.
+    # The noted pass locals, kept to what a local of game code needs (IR::UnneededCopies), each its sets
+    # with it:
+    #
+    # - its start before the game starts goes, since the walk writes a pass local where it makes it, so
+    #   nothing reads the start;
+    # - a number it is given that a later line gives another before anything reads it goes;
+    # - one given a number once and read only before that number can change is left out, its reads
+    #   working the number out, as a local by hand is;
+    # - one that nothing reads is left out: a local set on a side of a test is a variable for the lines
+    #   after the side, which may never read it.
     def drop_unread_pass_locals
       return if @pass_locals.nil?
 
       candidates = @kept_pass_locals ? @pass_locals.reject { |name| @kept_pass_locals.include?(name) } : @pass_locals
+      drop_pass_local_starts(candidates)
+      IR::UnneededCopies.drop_overwritten!(@program, candidates)
+      outside = IR::UnneededCopies.names_outside_main_flow(@program)
+      IR::UnneededCopies.drop_each!(@program, candidates, outside).each { |name| forget_dropped_variable(name) }
       IR::UnneededCopies.drop_unread!(@program, candidates).each { |name| forget_dropped_variable(name) }
+    end
+
+    # The sets before the game starts of +names+, pass locals, taken out of the program.
+    def drop_pass_local_starts(names)
+      wanted = names.to_set
+      starts = @boot_inits.select { |node| node.kind == :set && wanted.include?(node.var) }
+      return if starts.empty?
+
+      @program.children.delete_if { |child| starts.any? { |start| start.equal?(child) } }
+      @boot_inits.reject! { |node| starts.any? { |start| start.equal?(node) } }
     end
 
     # Each field copy whose number cannot change before its reads is left out, its reads given the
