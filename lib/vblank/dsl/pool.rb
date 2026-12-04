@@ -296,7 +296,11 @@ module VBlank
         when :order_key
           # The thing is handed over, and a key the same for every thing of the pool never reads it.
           Value.node_for(@order_key.call(Instance.new(self, Value.handed_to_block(@builder, at.call))))
-        else Build.list_get(field_list(part), at.call)
+        else
+          # A place kept with a fraction is drawn at its whole number of pixels, as `to_i` takes it.
+          read = Build.list_get(field_list(part), at.call)
+          bits = field_bits(part)
+          bits ? Build.shift_right(read, bits) : read
         end
       end
 

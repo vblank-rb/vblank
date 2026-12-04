@@ -253,6 +253,25 @@ class TestDrawnArrays < Minitest::Test
     end
   end
 
+  # A place kept with a fraction is drawn at its whole number of pixels, on both front ends.
+  def test_a_thing_whose_place_holds_a_fraction_is_drawn_at_its_whole_part
+    %i[rewritten compiled].each do |front_end|
+      program = built_program(front_end) do
+        TestDrawnArrays.drawn_screen(self)
+        floaters = Array.new(capacity: 1)
+        game_loop do
+          floaters << DrawnFloater.new(40, 10.0, 1.5) if floaters.empty?
+          floaters.each { |floater| floater.y += floater.sink }
+        end
+      end
+      screen = game_player.run(program, frames: 6).screen
+      white = VBlank::Graphics::Color.resolve(:white)
+      rows = (0...160).select { |y| screen.pixel(44, y) == white }
+      refute_empty rows, "#{front_end}: the floater is not on the screen"
+      assert_includes 10..20, rows.first, "#{front_end}: the floater's top"
+    end
+  end
+
   # Super Bomberman's order: sprites set apart by a Hash keyed by the sprite, every other thing by a field.
   def test_a_draw_order_whose_block_looks_sprites_up_in_a_hash
     same_on_both_front_ends(12) do |post|
