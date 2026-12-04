@@ -177,6 +177,22 @@ class TestDrawnArrays < Minitest::Test
     end
   end
 
+  # Setup puts the Array in a draw order, and only a routine adds to it: a routine is built after the game loop.
+  def test_things_put_in_a_draw_order_and_added_by_a_routine
+    same_on_both_front_ends(12) do |post|
+      walkers = Array.new(capacity: 4)
+      draw_in_order(post, walkers) { |thing| thing.y }
+      n = 0
+      func(:walk) do
+        n += 1
+        walkers << DrawnWalker.new(59 + (n % 3), 120 + n, 1) if walkers.size < 4
+        walkers.each { |walker| walker.y += walker.step }
+        walkers.delete_if { |walker| walker.y > 150 }
+      end
+      game_loop { call :walk }
+    end
+  end
+
   # The questions every Array answers, and a block whose answer the build knows.
   def test_questions_and_known_answers
     same_on_both_front_ends(6) do

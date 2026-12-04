@@ -640,8 +640,10 @@ module VBlank
         thing.instance_of?(Array) && thing.all? { |item| item.is_a?(Struct) && !DSL::PlainRuby::StructSettings.drawing_of(item.class).empty? }
       end
 
-      # The draw orders put by, each given its Arrays' pools, then the program finished as every game's is.
-      def finalize_program
+      # The draw orders put by, each given its Arrays' pools, once every routine and scene is built (the first of the
+      # steps after the bodies, Builder#finalize_program): a routine built after the game loop may be what adds to an
+      # Array, and makes its pool.
+      def finalize_scene_sprite_handover
         (@ruby_compiler_draw_orders || []).each do |things, settings, key, place|
           pools = things.map { |thing| drawn_array_given?(thing) ? drawn_pool_of(thing, place) : thing }
           # No Array is left among them, so this is the verb's own.
