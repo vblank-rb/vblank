@@ -320,8 +320,15 @@ module VBlank
 
       def read_of?(held, name) = held.is_a?(Node) && held.kind == :var_ref && held.name == name
 
-      # Put a fresh copy of +working_out+ where +slot+ read the copy.
+      # The comparisons, whose answer is 1 where they hold and 0 where they do not.
+      COMPARISONS = %i[== != < <= > >=].freeze
+
+      # Put a fresh copy of +working_out+ where +slot+ read the copy. A copy of a test asked whether it
+      # holds (`copy != 0`) is the test itself, so the read becomes the test rather than a test of it:
+      # a true or false handed on through methods is one comparison however many it passed through.
       def fill_slot(slot, working_out)
+        return become_test(slot.node, working_out) if test_of_test?(slot, working_out)
+
         if slot.index.nil?
           slot.node.set_operand(slot.field, working_out.copy)
         else
@@ -329,6 +336,20 @@ module VBlank
           held[slot.index] = working_out.copy
           slot.node.set_operand(slot.field, held)
         end
+      end
+
+      # Is +slot+ the left side of `copy != 0`, and +working_out+ a comparison?
+      def test_of_test?(slot, working_out)
+        node = slot.node
+        slot.index.nil? && slot.field == :lhs && node.kind == :binop && node.op == :!= && node.rhs.kind == :int && node.rhs.value.zero? &&
+          working_out.kind == :binop && COMPARISONS.include?(working_out.op)
+      end
+
+      # +node+, a `copy != 0`, made the comparison +test+ itself.
+      def become_test(node, test)
+        node.set_operand(:op, test.op)
+        node.set_operand(:lhs, test.lhs.copy)
+        node.set_operand(:rhs, test.rhs.copy)
       end
 
       # Every name +node+'s operands hold, a variable's among them.
