@@ -22,6 +22,16 @@ RUBY
 # IR: its setup runs as Ruby, and its per-frame code is compiled from its tree. It plays as the same
 # game plays on the default front end, and what a console cannot run stops the build with the one
 # compiler error, naming the line.
+# A part whose own methods are named as Kernel's that run programs: its own come first, as Ruby calls them.
+class GameBlockSpawner
+  attr_reader :made
+
+  def initialize = @made = 0
+  def spawn(count) = @made += count
+  def system(count) = @made -= count
+  def step = spawn(3) + system(1)
+end
+
 class TestGameBlock < Minitest::Test
   include RubyAnswers
 
@@ -118,6 +128,15 @@ class TestGameBlock < Minitest::Test
 
     error = assert_raises(Refused) { game.program }
     assert_match(/`system` cannot run on the console/, error.message)
+  end
+
+  # A method of the game's own named `spawn` or `system` is the game's, called by its name with no receiver.
+  def test_a_part_s_own_method_named_as_kernel_s_spawn
+    agrees("spawn of a part", reads: %i[m], passes: 3, on: COMPILER) do
+      spawner = GameBlockSpawner.new
+      m = 0
+      game_loop { m = spawner.step }
+    end
   end
 
   def test_io_in_per_frame_code_is_refused
