@@ -144,6 +144,37 @@ class TestArrayWalks < Minitest::Test
     end
   end
 
+  # Items the game works out: each walk stops where Ruby's does, on a test the game decides, though the console walks
+  # such an Array as rounds written out one after another.
+  def test_walks_of_items_the_game_works_out_stop_where_ruby_stops
+    agrees("[x, y, z].find", reads: %i[a b d], passes: 6, on: COMPILER) do
+      x = y = z = a = b = d = 0
+      game_loop do
+        x += 1
+        y += 2
+        z += 3
+        a = [x, y, z].find { |v| v > 6 } || -1
+        b = [x, y, z].count { |v| v.odd? }
+        d = [y, z].any? { |v| v > 8 } ? 1 : 0
+      end
+    end
+  end
+
+  # Objects of two classes, which the game cannot read at a place it works out: a walk of them stops where Ruby's does
+  # on a test the game decides, its rounds written out and left by a flag, never by a loop the game runs.
+  def test_walks_of_objects_of_two_classes_stop_where_ruby_stops
+    agrees("mixed.find", reads: %i[a b], passes: 6, on: COMPILER) do
+      mixed = [WalkFlipper.new(3), WalkBall.new(5, 1), WalkFlipper.new(8)]
+      k = a = b = 0
+      game_loop do
+        k += 1
+        found = mixed.find { |one| one.is_a?(WalkFlipper) && one.at > k }
+        a = found ? found.at : -1
+        b = mixed.any? { |one| one.is_a?(WalkBall) && one.x > k } ? 1 : 0
+      end
+    end
+  end
+
   def test_walks_of_an_empty_array
     agrees("empty", reads: %i[a b c d e f g], passes: 2, on: COMPILER) do
       none = []
