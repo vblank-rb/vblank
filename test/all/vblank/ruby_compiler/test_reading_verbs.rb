@@ -20,6 +20,7 @@ class AnswerReadingHud
   def counted = (@lives += 1) && @score
   def show(game) = game.draw_number(@score, 8, 8, :white)
   def show_given(game, number) = game.draw_number(number, 8, 8, :white)
+  def show_score_of(game, hud) = game.draw_number(hud.score, 8, 8, :white)
   def show_twice(game) = [game.draw_number(@score, 8, 8, :white), game.draw_number(@score, 40, 8, :white)]
   LABEL = "HP"
 
@@ -557,6 +558,27 @@ class TestReadingVerbs < Minitest::Test
       screen :tiled
       hud = AnswerReadingHud.new
       hud.show(self)
+      game_loop { hud.gain }
+    end
+  end
+
+  # A part handed over is the same part wherever it goes, so what the method reads of it is the part's own place.
+  def test_a_number_a_method_setup_calls_reads_of_a_part_it_is_handed_that_never_changes_is_shown
+    game = proc do
+      screen :tiled
+      shown = 0
+      hud = AnswerReadingHud.new
+      AnswerReadingHud.new.show_score_of(self, hud)
+      game_loop { shown += 1 }
+    end
+    shows_alike(NUMBER_AREA, game, game, changes: false)
+  end
+
+  def test_a_number_a_method_setup_calls_reads_of_a_part_it_is_handed_that_the_game_changes_is_refused
+    refused("hud.show_score_of(self, hud)", /`draw_number` given a number in a method that setup calls/, on: :compiled) do
+      screen :tiled
+      hud = AnswerReadingHud.new
+      AnswerReadingHud.new.show_score_of(self, hud)
       game_loop { hud.gain }
     end
   end
