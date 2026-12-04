@@ -175,7 +175,11 @@ class TestDrawnArrays < Minitest::Test
         n += 1
         drops << DrawnDrop.new(60, 100, 0) if drops.empty?
         up = 1 if n >= 4
-        drops.put_in_layer %i[back front], showing: up
+        if up == 0
+          drops.put_in_layer :back
+        else
+          drops.put_in_layer %i[back front], showing: up
+        end
       end
     end
     seen = []
@@ -421,6 +425,14 @@ class TestDrawnArrays < Minitest::Test
   end
 
   def test_what_is_not_built_is_refused_naming_it
+    refused("put_in_layer given a setting it has not", /`put_in_layer` on the Array `drops` of things drawn as sprites, given other than/, on: :compiled) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 2)
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        drops.put_in_layer :walkers, now: true
+      end
+    end
     refused("no capacity", /with no `capacity:`/, on: :compiled) do
       TestDrawnArrays.drawn_screen(self)
       drops = []

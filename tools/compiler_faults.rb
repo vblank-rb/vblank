@@ -467,7 +467,22 @@ module CompilerFaults
           "@sprite_objects[@sprite_objects.index { |each| each.equal?(place) }, 1] = declared", "@sprite_objects.concat(declared)", "drawn_arrays"),
     fault("a draw order is given its Arrays' pools before the routines that add to them are built", "per_frame_verbs",
           "      def finalize_scene_sprite_handover\n        (@ruby_compiler_draw_orders", "      def finalize_program\n        (@ruby_compiler_draw_orders",
-          "drawn_arrays")
+          "drawn_arrays"),
+    fault("put_in_layer on things drawn as sprites drops the number that picks the layer", "drawn_arrays",
+          "array.pool.put_in_layer(settled(arguments.first, node), showing: showing)",
+          "array.pool.put_in_layer(settled(arguments.first, node))", "drawn_arrays"),
+    fault("put_in_layer on an Array nothing adds to is refused", "array_calls",
+          "        return receiver if name == :put_in_layer && unfilled_drawn_array?(receiver)\n", "", "drawn_arrays"),
+    fault("reverse_each of an Array the game changes walks from the first", "array_calls",
+          "when :reverse_each then ->(at) { [room.read((at * -1) + (room.size - 1))] }", "when :reverse_each then ->(at) { [room.read(at)] }",
+          "arrays"),
+    fault("reverse_each of an Array setup made walks from the first", "loops",
+          "walked_item(node, receiver, (at * -1) + last)", "walked_item(node, receiver, at)", "arrays"),
+    fault("reverse_each whose block changes the size is walked", "array_calls",
+          "refuse_not_built!(node, \"`reverse_each` on an Array whose size its block changes\") if name == :reverse_each",
+          "nil", "arrays"),
+    fault("a scene class line hands its settings to initialize", "per_frame_verbs",
+          "given_keywords = given_keywords.except(*SCENE_SETTINGS)", "settings = {}", "scene_classes")
   ].freeze
 
   module_function
