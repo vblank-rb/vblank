@@ -175,6 +175,28 @@ class TestObjectArrays < Minitest::Test
     end
   end
 
+  # The class's room holds as many objects as the Array has room for, and the default beside them, where the game gives
+  # it no size; the Array is asked of before the line that makes the first object.
+  def test_an_array_s_capacity_sizes_the_room
+    agrees("Array.new(capacity: 12)", reads: %i[a n s], passes: 30, on: COMPILER) do
+      foes = Array.new(capacity: 12)
+      a = 0
+      n = 0
+      s = 0
+      game_loop do
+        n += 1
+        foes.shift if foes.size == 12
+        foes << ArrayFoe.new(n, n % 5)
+        foes.delete_if do |foe|
+          foe.x += foe.hp
+          foe.hp.zero?
+        end
+        a = foes.empty? ? 0 : foes[0].x + foes[-1].x
+        s = foes.size
+      end
+    end
+  end
+
   def test_a_full_room_stops_the_game
     stops("too many", /The room for ArrayFoe objects is full/, passes: 6, on: COMPILER, rooms: { ArrayFoe => 3 }) do
       foes = []

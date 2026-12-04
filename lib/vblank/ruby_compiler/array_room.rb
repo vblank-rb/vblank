@@ -251,6 +251,30 @@ module VBlank
       # A test of whether any item is +value+, of the Array's kind.
       def include?(value) = or_nil? ? any_equal(value) : @list.include?(value)
 
+      # --- moving items, for ArrayReorders: no item is let go of or held here ---
+
+      # The item at +from+ put at +to+ as well, what says it is nil with it.
+      def move_item(to, from)
+        @absent[to] = @absent[from] if @absent
+        @list[to] = @list[from]
+      end
+
+      # +number+, the number of an item, put at +at+.
+      def put_number(at, number) = @list[at] = number
+
+      # The items put in order, the smallest first: the list's own insertion sort (DSL::List#sort!).
+      def sort_numbers! = @list.sort!
+
+      # The last item dropped.
+      def drop_last = [@list, @absent].compact.each(&:pop)
+
+      # The items from +count+ on dropped.
+      def truncate(count)
+        dropped = @builder.hidden_variable(:copy)
+        dropped.store!(size - count)
+        @builder.repeat(dropped) { drop_last }
+      end
+
       private
 
       # What the list beside the items holds for +value+: 1 for nil.

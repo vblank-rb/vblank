@@ -36,7 +36,6 @@ class TestExamplesOnTheCompiler < Minitest::Test
     pong: "pong.rb: A block given to `image` cannot run on the console yet.",
     pong_gbc: "pong_gbc.rb: A block given to `image` cannot run on the console yet.",
     shmup: "shmup.rb: A block given to `layer` cannot run on the console yet.",
-    sparks: "sparks.rb: A Sparks::Spark made as the game plays, handed to `<<`, cannot run on the console yet.",
     two_rooms: "two_rooms.rb: A block given to `map` cannot run on the console yet.",
     wanderers: "wanderers.rb: `store!` on a place that takes the number of `hue1` cannot run on the console."
   }.transform_keys(&:to_s).freeze
