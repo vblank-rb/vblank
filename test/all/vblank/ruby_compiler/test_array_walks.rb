@@ -38,6 +38,9 @@ class TestArrayWalks < Minitest::Test
 
   WALK_NUMBERS = [3, 1, 4, 1, 5].freeze
   WALK_STEPS = [[:add, 2], [:sub, 1], [:add, 5]].freeze
+  # A record of steps in words, as data read from a file holds them, and a Hash keyed by its steps.
+  WALK_RECORD = [["set", "speed", 3], ["if", ["field", "x"], [["return"]], []], ["add", "x", 1]].freeze
+  WALK_COSTS = { ["set", "speed", 3] => 4, ["add", "x", 1] => 2 }.freeze
   WALK_GLYPHS = [WalkGlyph.new(name: :letter, first_cell: 0), WalkGlyph.new(name: :digit, first_cell: 10)].freeze
 
   def test_find_of_known_numbers
@@ -184,6 +187,22 @@ class TestArrayWalks < Minitest::Test
         (WALK_STEPS.drop(1) + WALK_STEPS.take(1)).each { |(op, by)| a = op == :add ? a + by : a - by }
         WALK_STEPS[1..].each { |(_, by)| b += by }
         b += 10 if WALK_STEPS.drop(3).empty?
+      end
+    end
+  end
+
+  # Questions per-frame code asks of setup's data made of words, numbers and Arrays of them (`==`, `include?`, a
+  # Hash read at an Array) ask no method of the game's, so they are worked out while building.
+  def test_questions_of_setup_data_in_words
+    agrees("== and include? of a record", reads: %i[a b], passes: 3, on: COMPILER) do
+      a = b = 0
+      game_loop do
+        WALK_RECORD.each do |step|
+          a += 1 if step == ["add", "x", 1]
+          a += 10 if step[2] == [["return"]]
+          b += WALK_COSTS.fetch(step, 0)
+          b += 100 if WALK_RECORD.include?(step) && %w[set add].include?(step.first)
+        end
       end
     end
   end

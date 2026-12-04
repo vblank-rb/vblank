@@ -962,7 +962,7 @@ module VBlank
         return mirrored(node, receiver, name, arguments) if mirrorable?(receiver, name, arguments)
 
         known = [*arguments, *keywords.values].none? { |given| played?(given) || given.is_a?(PlayedRange) || given.is_a?(PlayedArray) }
-        return core_call(node, receiver, name, arguments, keywords) if known && CoreEffects.pure?(receiver, name)
+        return core_call(node, receiver, name, arguments, keywords) if known && CoreEffects.pure?(receiver, name, arguments)
 
         answer = part_call(node, receiver, name, arguments, keywords)
         return answer unless answer.equal?(NOT_A_PART)
