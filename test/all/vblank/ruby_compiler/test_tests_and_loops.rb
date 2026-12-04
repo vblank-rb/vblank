@@ -1142,6 +1142,25 @@ class TestTestsAndLoops < Minitest::Test
   end
 
   # The game built on the compiler with `division: :toward_zero`, played +passes+ passes.
+  # Ruby works a keyword out once, as the call is made: `stop_when:` is false, so the loop goes all five rounds, and
+  # the count it changes is changed once. A copy of a read is made again each round (TestUnpackingRoutines), a
+  # write of the game's is not. Ruby's answer: c is 1 and k is 5. (RubyAnswers' `repeat` takes no `stop_when:`.)
+  def test_a_stop_when_that_changes_a_local_changes_it_once
+    BOTH.each do |front_end|
+      player = played_game(2, front_end) do
+        c = 0
+        k = 0
+        game_loop do
+          c = 0
+          k = 0
+          repeat(5, stop_when: (c += 1) > 2) { k += 1 }
+        end
+      end
+
+      assert_equal [1, 5], [player[:c], player[:k]], "built #{front_end}"
+    end
+  end
+
   private def toward_zero(passes, &game)
     settings = VBlank::RubyCompiler::Settings.new(allow: answer_parts, division: :toward_zero)
     program = VBlank::Cartridge::EvaluatedGame.new(VBlank::RubyCompiler.game_block(game, settings)).program

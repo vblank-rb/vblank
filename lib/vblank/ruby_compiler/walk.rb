@@ -1408,16 +1408,20 @@ module VBlank
         end
       end
 
-      # `stop_when:`'s test at +node+, worked out where it is written, before the loop: every statement its working
-      # out records is what it needs run again before each round it is asked (Builder#note_test_statements), as a
-      # `while` the game runs takes them (Loops#played_while). A read made before another read's check is kept in a
-      # copy (Order), and that copy is made again on each round too.
+      # `stop_when:`'s test at +node+, worked out where it is written, before the loop. Ruby works a keyword out once,
+      # so what the working out writes of the game's (`(c += 1) > 2`) stays before the loop. A read made before another
+      # read's check is kept in a copy (Order), which the test reads on every round: that copy is noted as what the
+      # test needs made again before each round (Builder#note_test_statements), and with it the read and its check.
       def loop_test(node)
         mark = @builder.statement_mark
         test = taken(value(node))
-        @builder.note_test_statements(settled(test, node), @builder.recorded_after(mark) || [])
+        copies = (@builder.recorded_after(mark) || []).select { |statement| kept_copy?(statement) }
+        @builder.note_test_statements(settled(test, node), copies)
         test
       end
+
+      # Is +statement+ the store of a copy the walk keeps of a value (Builder#hidden_variable), no place of the game's?
+      def kept_copy?(statement) = statement.kind == :set && statement.var.start_with?(IR::Build::KEPT_VARIABLE_PREFIX)
 
       # What names a keyword: a Symbol, or a String, as in an image's letters.
       KEYWORD_NAMES = [Prism::SymbolNode, Prism::StringNode].freeze

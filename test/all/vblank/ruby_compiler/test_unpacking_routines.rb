@@ -305,10 +305,15 @@ class TestUnpackingRoutines < Minitest::Test
       end
       release = VBlank::Original::Release.from("Test", { "sha1" => SHA1, "size" => COPY_SIZE })
       asked = []
-      watch = TracePoint.new(:c_call) { |point| asked << point.self if point.method_id == :mtime && point.self.equal?(File) }
+      read = []
+      watch = TracePoint.new(:c_call, :call) do |point|
+        asked << point.method_id if point.event == :c_call && point.method_id == :mtime && point.self.equal?(File)
+        read << point.binding.local_variable_get(:file) if point.event == :call && point.method_id == :openings_by_line
+      end
       watch.enable { builder.declared_data_pack.unpacking(release: release) }
 
-      assert_operator asked.size, :<=, 2, "once for this file, and once for a file the walk reads besides"
+      assert_operator read.size, :>, read.uniq.size, "the walk reads one file's trees several times"
+      assert_operator asked.size, :<=, read.uniq.size, "once for each file the walk reads"
     end
   end
 
