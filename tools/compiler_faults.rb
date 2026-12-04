@@ -445,6 +445,10 @@ module CompilerFaults
           "drawn_arrays"),
     fault("a draw order given an Array drawn as sprites is dropped", "per_frame_verbs", "          draw_in_order(*pools, **settings, &key)\n", "",
           "drawn_arrays"),
+    fault("a walked object is read from the Array where the block uses it", "walk", "        return slot_local(given) if slot_read?(given)\n", "",
+          "object_arrays"),
+    fault("an Array drawn as sprites is moved inside its own walk", "drawn_arrays", "        return unless array.walking?\n", "        return\n",
+          "drawn_arrays"),
     fault("an Array of things drawn as sprites is a room's, which draws none", "places",
           "        return @array_rooms[array] = drawn_array(array, drawn, path, place) if drawn\n", "", "drawn_arrays")
   ].freeze
