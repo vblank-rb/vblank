@@ -402,7 +402,37 @@ module CompilerFaults
     fault("a block's write to a local outside it is not refused", "array_walks",
           "return node.depth > scopes if", "return node.depth > scopes + 1 if", "array_walks"),
     fault("a walk's block that grows an Array is built", "array_calls",
-          "          refuse_change_in_walk!(node) if @walks_open&.any?\n", "", "array_walks")
+          "          refuse_change_in_walk!(node) if @walks_open&.any?\n", "", "array_walks"),
+    # Frozen Arrays of records, read as a table for each field.
+    fault("a record from the tables answers equal? as a copy does", "making",
+          "        return refuse_identity!(node, made, name) if [made, other].any? { |each| made?(each) && each.from_records? }\n", "",
+          "array_records"),
+    fault("a record of a class in a room is read from the tables", "array_records", " && !@builder.room_class?(array.first.class)", "",
+          "array_records"),
+    fault("a record's place past the end is read", "array_records",
+          "at = array_place(node, first, given) { no_record_message(node, name) } or return nil", "at = given", "array_records"),
+    # Arrays of a game's objects, kept as slots of their room.
+    fault("an object written over is still held by the Array", "object_array_room",
+          "        object_room.let_go!(object_room.stepped(:slot, read_number(at)))\n", "", "object_arrays"),
+    fault("an object added is not held by the Array", "object_array_room", "        object_room.hold!(number)\n        @added_to", "        @added_to",
+          "object_arrays", "array_reorders"),
+    fault("an object popped is still held by the Array", "object_array_room", "        let_go_at(from == :front ? 0 : size - 1)\n", "", "object_arrays"),
+    fault("an Array's objects are taken as slots one after another wherever they are", "object_array_room",
+          "numbers.each_cons(2).all? { |one, other| other == one + 1 } ? numbers.first : nil", "numbers.first", "object_arrays"),
+    fault("an object's slot read from the Array's list is a field's place", "object_array_room",
+          "def read(at) = Kinds::Made.in_room(object_room, read_number(at))", "def read(at) = Kinds::Made.in_room(object_room, at)",
+          "object_arrays"),
+    # Taking items out of the middle, and sorting.
+    fault("delete_at moves one item too many", "array_reorders", "@builder.repeat(room.size - at - 1) do", "@builder.repeat(room.size - at) do",
+          "array_reorders"),
+    fault("delete_if keeps an object it took out", "array_reorders",
+          "        branch = deleted.open_branch\n        room.let_go_at(at) if room.is_a?(ObjectArrayRoom)\n",
+          "        branch = deleted.open_branch\n", "array_reorders"),
+    fault("delete_if keeps every item", "array_reorders", "        room.truncate(kept)\n", "", "array_reorders"),
+    fault("a sort never compares with the first item", "array_reorders", "@builder.repeat(round + 1, stop_when: placed == 1) do",
+          "@builder.repeat(round, stop_when: placed == 1) do", "array_reorders"),
+    fault("a sort_by! keeps the keys where they were", "array_reorders", "            keys[at + 1] = keys[at] if keys\n", "", "array_reorders"),
+    fault("a sort! block's answer is read the other way round", "array_reorders", "order > 0 # rubocop", "order < 0 # rubocop", "array_reorders")
   ].freeze
 
   module_function

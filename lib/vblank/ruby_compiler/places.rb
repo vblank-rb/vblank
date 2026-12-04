@@ -45,10 +45,6 @@ module VBlank
       ArraySizeKey = Data.define(:path)
       ArrayKindKey = Data.define(:path, :kind)
 
-      # An Array of objects (ObjectArrayRoom) whose items per-frame code moves, adds, takes away or writes over, so that an
-      # item's place is no longer where setup put it.
-      ArrayMovedKey = Data.define(:path)
-
       # An Array of objects of the class named +kind_name+, known by +path+, given a room of +capacity+ items: the class's
       # room holds that many more where the game does not set its size (PerFrameVerbs#object_room_for).
       ObjectsHeldKey = Data.define(:kind_name, :path, :capacity)
@@ -613,7 +609,7 @@ module VBlank
         capacity = @builder.compiled_array_settings(array).capacity
         note_found(ObjectsHeldKey.new(kind_name: kind.name, path: path, capacity: capacity)) if kind && capacity
         room = kind ? ObjectArrayRoom : ArrayRoom
-        given = kind ? { object_kind: kind, moved: @known.include?(ArrayMovedKey.new(path: path)) } : {}
+        given = kind ? { object_kind: kind } : {}
         learnt = kind ? nil : array_kind_learnt(path)
         @array_rooms[array] = room.new(@builder, array, **given, label: place_label(path), written: written_place(path),
                                                                  settings: @builder.compiled_array_settings(array), learnt: learnt,

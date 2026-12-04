@@ -335,8 +335,8 @@ instance variables.
   `max`, `include?` and the rest are refused. An Array whose items no line moves (no change but its
   objects' fields) keeps no list: setup's objects take slots one after another in its order, so an
   item's place is its slot's number and a field costs what parallel lists by hand cost
-  (`ObjectArrayTable` where the game never changes it). One that moves (`Places::ArrayMovedKey`) reads
-  the slot's number from a list first. `delete_at`, `delete_if`, `reject!` (its answer unused), `sort!`
+  (`ObjectArrayTable`; a table of slot numbers where setup gave them out of order). One the game
+  changes keeps its slots' numbers in a list, read first. `delete_at`, `delete_if`, `reject!` (its answer unused), `sort!`
   and `sort_by!` build on such an Array and on setup's Arrays of numbers (`RubyCompiler::ArrayReorders`):
   `delete_if` moves each kept item down as Ruby's does and changes the size at the end, an object
   taken out is let go of, and the sorts are insertion sorts that keep level items in order (Ruby's is
