@@ -45,6 +45,12 @@ module VBlank
     # since the screen shows the parts of one scene. A scene's `update` is run from the game loop, not
     # from another scene's `update`.
     #
+    # ### The scene's settings
+    #
+    # A scene block's settings go on the `scene` line too, after what `initialize` is handed:
+    # `scene Sea, joypad, fast: false, loads_first: true`. `fast:`, `loads_first:` and `measure_holding:`
+    # are the scene's (see Builder#scene), so `initialize` is never given them.
+    #
     # ### initialize
     #
     # The `scene` line makes the scene at once, so `initialize` runs one time, while the game is built,

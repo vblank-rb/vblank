@@ -179,6 +179,30 @@ class SceneClassTally < VBlank::Scene
   end
 end
 
+# A title that hands over on its third pass, and a scene with a sprite of its own that notes the pass it first ran on.
+class SceneClassHandsOver < VBlank::Scene
+  def initialize(state, step)
+    @state = state
+    @step = step
+  end
+
+  def update
+    @state.n = 1 if @step.n == 2
+  end
+end
+
+class SceneClassNotesItsStart < VBlank::Scene
+  def initialize(step, began)
+    @step = step
+    @began = began
+    sprite :block, at: [40, 40]
+  end
+
+  def update
+    @began.n = @step.n if @began.n == -1
+  end
+end
+
 # A scene class whose every scene counts its passes in a number of its own, and asks the game's verbs in update.
 class SceneClassCounted < VBlank::Scene
   attr_reader :n
@@ -511,6 +535,35 @@ class TestSceneClasses < Minitest::Test
   end
 
   # The fish are the sea's and the crab is the shore's: each shows, and never in the same picture.
+  # The scene line takes a scene block's settings, `loads_first:` among them: the scene taking over on pass 3 has its
+  # pictures put up on that pass and starts its work on the next, as a scene block given it does.
+  def test_a_scene_line_given_loads_first
+    assert_equal [4, 3], [true, false].map { |loads| game_player.run(handing_over_to_a_class(loads), frames: 8)[:began] }
+  end
+
+  private def handing_over_to_a_class(loads)
+    built_program(:compiled) do
+      screen :tiled
+      image(:block, "#" => :red) { "########\n" * 8 }
+      state = SceneClassTotal.new
+      step = SceneClassTotal.new
+      start = SceneClassTotal.new
+      start.n = -1
+      title = scene SceneClassHandsOver, state, step
+      play = scene SceneClassNotesItsStart, step, start, loads_first: loads, fast: false
+      began = -1
+      game_loop do
+        if state.n == 0
+          title.update
+        else
+          play.update
+        end
+        step.n += 1
+        began = start.n
+      end
+    end
+  end
+
   def test_a_scenes_parts_show_in_that_scene_alone
     colors = { fish: shown(:red), crab: shown(:blue) }
     seen = []
