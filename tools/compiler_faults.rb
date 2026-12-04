@@ -432,7 +432,21 @@ module CompilerFaults
     fault("a sort never compares with the first item", "array_reorders", "@builder.repeat(round + 1, stop_when: placed == 1) do",
           "@builder.repeat(round, stop_when: placed == 1) do", "array_reorders"),
     fault("a sort_by! keeps the keys where they were", "array_reorders", "            keys[at + 1] = keys[at] if keys\n", "", "array_reorders"),
-    fault("a sort! block's answer is read the other way round", "array_reorders", "order > 0 # rubocop", "order < 0 # rubocop", "array_reorders")
+    fault("a sort! block's answer is read the other way round", "array_reorders", "order > 0 # rubocop", "order < 0 # rubocop", "array_reorders"),
+    fault("a room holds only what its Arrays hold, though a pass takes out and adds", "per_frame_verbs",
+          "(2 * @ruby_compiler_places.objects_held(kind.name))", "@ruby_compiler_places.objects_held(kind.name)", "object_arrays"),
+    fault("a field of a room's object may not hold a sprite", "object_room", " || Kinds.read_only_handle?(value) || ", " || ", "object_arrays"),
+    # Arrays of Structs drawn as sprites.
+    fault("delete_if of things drawn as sprites takes none out", "drawn_arrays", "deleted.record_branch { instance.remove }",
+          "deleted.record_branch { nil }", "drawn_arrays"),
+    fault("an object kept by a name is added to an Array drawn as sprites", "drawn_arrays", "value.value? && value.fresh? &&", "value.value? &&",
+          "drawn_arrays"),
+    fault("a thing drawn as a sprite answers none of a pool thing's verbs", "drawn_arrays", "&& THING_VERBS.include?(name) &&", "&& false &&",
+          "drawn_arrays"),
+    fault("a draw order given an Array drawn as sprites is dropped", "per_frame_verbs", "          draw_in_order(*pools, **settings, &key)\n", "",
+          "drawn_arrays"),
+    fault("an Array of things drawn as sprites is a room's, which draws none", "places",
+          "        return @array_rooms[array] = drawn_array(array, drawn, path, place) if drawn\n", "", "drawn_arrays")
   ].freeze
 
   module_function

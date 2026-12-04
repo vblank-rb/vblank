@@ -99,7 +99,7 @@ class TestDrawnArrays < Minitest::Test
       n = 0
       game_loop do
         n += 1
-        walkers << DrawnWalker.new(56 + (n % 3), 120 + n, 1) if walkers.size < 4
+        walkers << DrawnWalker.new(59 + (n % 3), 120 + n, 1) if walkers.size < 4
         walkers.each { |walker| walker.y += walker.step }
         walkers.delete_if { |walker| walker.y > 150 }
       end
