@@ -170,8 +170,13 @@ module VBlank
       # A bend asks its block each row's offset as the game plays (`Background#scroll_each_row`).
       def record_row_bend(name, row_var, &) = super(name, row_var, &game_answer_block(&))
 
-      # An order asks its block each thing's number before every frame is drawn.
-      def draw_in_order(*, **, &) = super(*, **, &game_answer_block(answer_only: :draw_in_order, &))
+      # An order asks its block each thing's number before every frame is drawn. One given an Array of Structs drawn as
+      # sprites waits for the walk to make its pool (#put_by_draw_order).
+      def draw_in_order(*things, **settings, &key)
+        return put_by_draw_order(things, settings, key) if things.any? { |thing| drawn_array_given?(thing) }
+
+        super(*things, **settings, &game_answer_block(answer_only: :draw_in_order, &key))
+      end
 
       # A block of the game's, handed to any other verb that takes one (BlockTakers), is refused. Made of text, since a
       # method made from a block cannot run in another Ractor.
@@ -543,12 +548,10 @@ module VBlank
       # The statements that run before the game starts.
       def boot_statements = @boot_inits
 
-      # `draw_in_order` given an Array of Structs drawn as sprites (DrawnArray). Setup runs before the walk of per-frame
-      # code finds what the game adds to the Array and makes its pool, so the order is put by until the walk ends
-      # (#finalize_program), and the Array stands for its pool then. Anything else is the verb's own.
-      def draw_in_order(*things, **settings, &key)
-        return super unless things.any? { |thing| drawn_array_given?(thing) }
-
+      # `draw_in_order` given +things+, among them an Array of Structs drawn as sprites (DrawnArray), its +settings+ and
+      # its +key+ block. Setup runs before the walk of per-frame code finds what the game adds to the Array and makes its
+      # pool, so the order is put by until the walk ends (#finalize_program), and the Array stands for its pool then.
+      def put_by_draw_order(things, settings, key)
         (@ruby_compiler_draw_orders ||= []) << [things, settings, key, Messages::AuthorSource.author_file_and_line]
         nil
       end
