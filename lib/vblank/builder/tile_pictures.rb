@@ -147,8 +147,12 @@ module VBlank
                              "so it must be 8x8 or 16x16."
       end
 
+      # The image +image+ declared before, in the program or in what an `in_scene` block gave its scene, which goes into
+      # the program only as the game is finished.
       def tile_picture_node(name, image)
-        @program.walk.find { |each| each.kind == :bitmap && each.name == image } ||
+        [@program, *scene_setups.values.map(&:node)].lazy.filter_map do |node|
+          node.walk.find { |each| each.kind == :bitmap && each.name == image }
+        end.first ||
           raise(ArgumentError, "tile_pictures :#{name} names the picture :#{image}, and no image has that name. Declare it " \
                                "first with `image :#{image}, ...`.")
       end
