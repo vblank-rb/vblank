@@ -21,6 +21,14 @@ module VBlank
     #
     # An Array of objects that the game never changes (only its objects' fields) is none of these: ObjectArrayTable.
     class ObjectArrayRoom < ArrayRoom
+      # Refuses +kind+ where its Struct is `drawn_as` a picture: an Array of them shows each as a sprite, which a room of
+      # slots does not draw, and a picture left out would be no error at all.
+      def self.refuse_drawn!(kind, place)
+        return if DSL::PlainRuby::StructSettings.drawing_of(kind).empty?
+
+        raise Refused.not_built_yet(place, "An Array of #{Kinds::Variable.kind_words(kind)} objects drawn as sprites (`drawn_as`)")
+      end
+
       # +object_kind+ is the class of its items, which lives in a room; the rest is ArrayRoom's.
       def initialize(builder, array, object_kind:, **)
         @object_kind = object_kind

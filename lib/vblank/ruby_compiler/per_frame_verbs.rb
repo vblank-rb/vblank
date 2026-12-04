@@ -609,8 +609,9 @@ module VBlank
       # +samples+ (name to a value of the field's kind). +place+ is the line that needs it.
       def object_room_for(kind, samples, place)
         @ruby_compiler_rooms.fetch(kind) do
-          # Where the game does not set it: the default, and room for every object its Arrays of the class can hold.
-          size = @ruby_compiler_settings.rooms.fetch(kind.name) { ObjectRoom::DEFAULT_SLOTS + @ruby_compiler_places.objects_held(kind.name) }
+          # Where the game does not set it: the default, and twice what its Arrays of the class can hold, since an object taken
+          # out keeps its slot until the pass ends, so a pass that takes every one out and adds as many needs both.
+          size = @ruby_compiler_settings.rooms.fetch(kind.name) { ObjectRoom::DEFAULT_SLOTS + (2 * @ruby_compiler_places.objects_held(kind.name)) }
           @ruby_compiler_rooms[kind] = ObjectRoom.new(self, kind, size, samples, room_pass_number(place), place)
         end
       end

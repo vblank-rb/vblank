@@ -25,6 +25,7 @@ module VBlank
                                   "#{ArrayCalls::READ_AT_PLACE},")
         end
         refuse_not_built!(node, "An Array of objects of a class with no name, #{ArrayCalls::READ_AT_PLACE},") if kind.name.nil?
+        ObjectArrayRoom.refuse_drawn!(kind, place(node))
         raise Making::NeedsRoom.new(kind, @builder) unless @builder.room_class?(kind)
 
         @builder.array_tables.note_read(array, place(node))
@@ -120,6 +121,7 @@ module VBlank
 
         kind = value.is_a?(Kinds::Made) ? value.kind : value.class
         refuse_not_built!(node, "An object of a class with no name, added to an Array,") if kind.name.nil?
+        ObjectArrayRoom.refuse_drawn!(kind, place(node))
         raise Making::NeedsRoom.new(kind, @builder) unless @builder.room_class?(kind)
 
         held = room.kind ? "holds #{ArrayRoom::KINDS.fetch(room.kind)}" : "is empty to start with"
