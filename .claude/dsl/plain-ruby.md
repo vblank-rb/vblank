@@ -558,7 +558,7 @@ end
   `clear` all, `delete_if`/`reject!` those the block holds for; `each` (oldest first),
   `reverse_each`, `each_with_index` (the place in the walk); `size`/`length`/`count` (with a block,
   how many it holds for), `empty?`, `any?`, `put_in_layer` (every thing into the layer named, or the one `showing:`
-  picks of a list, `Pool#put_in_layer`). A walk hands an object of the game's own Struct, so its
+  picks of a list, `Pool#put_in_layer`; on an Array no line adds to, nothing). A walk hands an object of the game's own Struct, so its
   methods run, and each field holds the pool's number for that thing: `s.y += s.vy` changes it. It
   answers `face`, `draw_with`, `move`, `can_move?`, `clamp_to_screen`, `overlaps?`, the edges and
   the screen-edge tests, and `index`. The Array answers `blocked_by` and `put_in_layer`, VBlank's

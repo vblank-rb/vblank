@@ -186,6 +186,25 @@ class TestDrawnArrays < Minitest::Test
     assert_equal [red, white], [seen[2], seen[7]]
   end
 
+  # An Array made to be drawn that nothing adds to has no thing to move: put in a layer, walked from either end and
+  # emptied, it shows what the same game without those lines shows.
+  def test_an_array_nothing_adds_to_put_in_a_layer
+    game = lambda do |asked|
+      drops = Array.new(capacity: 2)
+      n = 0
+      game_loop do
+        n += 1
+        if asked
+          drops.put_in_layer :walkers
+          drops.reverse_each { |drop| drop.y += 1 }
+        end
+        drops.each { |drop| drop.y += 1 }
+        drops.clear if n == 3
+      end
+    end
+    assert_equal compiled_screens(4) { instance_exec(false, &game) }, compiled_screens(4) { instance_exec(true, &game) }
+  end
+
   # A walk from the newest thing to the oldest: the first that finds a place free takes it, so the order shows.
   def test_a_walk_from_the_newest
     same_on_both_front_ends(10) do
