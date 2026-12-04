@@ -3,13 +3,102 @@
 require "test_helper"
 require "ruby_answers"
 
+# Games in per-frame code that each play as on today's front end, and how that is asked: shared with the consoles'
+# own files for the verbs only some consoles can do
+# (test/console/gba/vblank/ruby_compiler/test_verbs_in_game_code_on_the_advance.rb,
+# test/console/gbc/vblank/ruby_compiler/test_verbs_in_game_code_on_the_color.rb).
+module VerbsInGameCodeGames
+  include RubyAnswers
+
+  PASSES = 40
+  # A press read as the game plays, handed to `now:`, on the frames the now-flag game presses A.
+  NOW_KEYS = { 3 => [:a], 4 => [:a], 11 => [:a] }.freeze
+
+  private
+
+  # A circle closing on the screen and opening again.
+  def iris_game = proc do
+    screen :tiled, backdrop: :blue
+    t = 0
+    game_loop do
+      t += 1
+      iris_out at: [60 + t, 80], frames: 10 if t == 3
+      iris_in frames: 10 if t == 20
+    end
+  end
+
+  # The picture broken into blocks and back.
+  def pixelate_game = proc do
+    screen :tiled
+    image(:dot, "#" => :red) { "########\n" * 8 }
+    tiles :set, "#" => :dot
+    background :floor, tiles: :set, map: Array.new(20) { "# # # # # # # # # # # # # # # " }
+    t = 0
+    game_loop do
+      t += 1
+      pixelate_out frames: 8 if t == 3
+      pixelate_in frames: 8 if t == 20
+    end
+  end
+
+  # A press read as the game plays, handed to `now:`, picks each pass whether the cell is written at once or in the
+  # gap between frames, as an `if` written around the two writes would.
+  def now_flag_game = proc do
+    screen :tiled
+    image(:dark, "#" => :blue) { "########\n" * 8 }
+    image(:light, "#" => :white) { "########\n" * 8 }
+    tiles :set, "d" => :dark, "l" => :light
+    bar = status_bar :bar, tiles: :set, top: 100, map: ["dddd"]
+    step = 0
+    game_loop do
+      step += 1
+      now = pressed(:a)
+      if step % 8 < 4
+        bar.set_tile step % 4, 0, "l", now: now
+      else
+        bar.set_tile step % 4, 0, "d", now: now
+      end
+    end
+  end
+
+  # +game+ plays on the compiler as on today's front end: each pass's picture and the sounds it adds, alike, and
+  # the picture changes as it plays. +keys+ are the buttons held on a frame, by its number.
+  def plays_alike(passes: PASSES, keys: {}, &game)
+    expected = passes_seen(:rewritten, passes, keys, &game)
+    assert_operator expected.uniq.size, :>, 1, "the game must change as it plays"
+    got = passes_seen(:compiled, passes, keys, &game)
+    differs = expected.each_index.find { |at| expected[at] != got[at] }
+    assert_nil differs, "built on the compiler, the game plays otherwise from pass #{differs}"
+  end
+
+  # +game+ plays on the compiler as +expected+, another spelling of it, plays on today's front end.
+  def plays_as(expected, passes: PASSES, &game)
+    wanted = passes_seen(:rewritten, passes, {}, &expected)
+    assert_operator wanted.uniq.size, :>, 1, "the game must change as it plays"
+    got = passes_seen(:compiled, passes, {}, &game)
+    differs = wanted.each_index.find { |at| wanted[at] != got[at] }
+    assert_nil differs, "built on the compiler, the game plays otherwise from pass #{differs}"
+  end
+
+  def passes_seen(front_end, passes, keys, &game)
+    seen = []
+    heard = 0
+    player = game_player
+    player.input_each_frame { |frame| keys.fetch(frame, []) }
+    player.each_vblank do
+      seen << [player.screen.shown.hash, player.audio.drop(heard)]
+      heard = player.audio.size
+    end
+    player.run(built_program(front_end, &game), frames: passes)
+    seen
+  end
+end
+
 # VBlank's verbs, their handles' methods and the blocks they take, written in per-frame code of a game on the
 # compiler: each plays as it does on today's front end, every pass's picture and sound alike, or is refused naming
 # the line.
 class TestVerbsInGameCode < Minitest::Test
-  include RubyAnswers
-
-  PASSES = 40
+  include VerbsInGameCodeGames
 
   # --- a block run where the verb is written ---
 
@@ -345,29 +434,16 @@ class TestVerbsInGameCode < Minitest::Test
 
   # --- the effect packs' verbs ---
 
-  def test_iris_closes_and_opens
+  # A frame held on every fourth pass, in a branch of per-frame code.
+  def test_hold_frame_holds_the_picture_for_a_frame
     plays_alike do
-      screen :tiled, backdrop: :blue
-      t = 0
+      screen :bitmap
+      clear_screen :black
+      x = 0
       game_loop do
-        t += 1
-        iris_out at: [60 + t, 80], frames: 10 if t == 3
-        iris_in frames: 10 if t == 20
-      end
-    end
-  end
-
-  def test_pixelate_breaks_up_the_picture_and_back
-    plays_alike do
-      screen :tiled
-      image(:dot, "#" => :red) { "########\n" * 8 }
-      tiles :set, "#" => :dot
-      background :floor, tiles: :set, map: Array.new(20) { "# # # # # # # # # # # # # # # " }
-      t = 0
-      game_loop do
-        t += 1
-        pixelate_out frames: 8 if t == 3
-        pixelate_in frames: 8 if t == 20
+        hold_frame if x % 32 == 24
+        fill_rect x, 10, 4, 4, :white
+        x += 8
       end
     end
   end
@@ -463,28 +539,6 @@ class TestVerbsInGameCode < Minitest::Test
 
   # --- a played true or false handed to a verb's setting ---
 
-  # A press read as the game plays, handed to `now:`, picks each pass whether the cell is written at once or in the
-  # gap between frames, as an `if` written around the two writes would.
-  def test_a_played_flag_handed_to_now_writes_the_cell
-    plays_alike(keys: { 3 => [:a], 4 => [:a], 11 => [:a] }) do
-      screen :tiled
-      image(:dark, "#" => :blue) { "########\n" * 8 }
-      image(:light, "#" => :white) { "########\n" * 8 }
-      tiles :set, "d" => :dark, "l" => :light
-      bar = status_bar :bar, tiles: :set, top: 100, map: ["dddd"]
-      step = 0
-      game_loop do
-        step += 1
-        now = pressed(:a)
-        if step % 8 < 4
-          bar.set_tile step % 4, 0, "l", now: now
-        else
-          bar.set_tile step % 4, 0, "d", now: now
-        end
-      end
-    end
-  end
-
   # A number is no answer to `now:`, and the refusal names it in plain words, never as a Ruby object: printing the
   # game's own objects took minutes on a large game.
   def test_a_played_number_handed_to_now_is_refused_in_plain_words
@@ -503,39 +557,5 @@ class TestVerbsInGameCode < Minitest::Test
     end
     assert_match(/true or false/, error.message)
     refute_match(/#</, error.message, "the refusal names no Ruby object")
-  end
-
-  private
-
-  # +game+ plays on the compiler as on today's front end: each pass's picture and the sounds it adds, alike, and
-  # the picture changes as it plays. +keys+ are the buttons held on a frame, by its number.
-  def plays_alike(passes: PASSES, keys: {}, &game)
-    expected = passes_seen(:rewritten, passes, keys, &game)
-    assert_operator expected.uniq.size, :>, 1, "the game must change as it plays"
-    got = passes_seen(:compiled, passes, keys, &game)
-    differs = expected.each_index.find { |at| expected[at] != got[at] }
-    assert_nil differs, "built on the compiler, the game plays otherwise from pass #{differs}"
-  end
-
-  # +game+ plays on the compiler as +expected+, another spelling of it, plays on today's front end.
-  def plays_as(expected, passes: PASSES, &game)
-    wanted = passes_seen(:rewritten, passes, {}, &expected)
-    assert_operator wanted.uniq.size, :>, 1, "the game must change as it plays"
-    got = passes_seen(:compiled, passes, {}, &game)
-    differs = wanted.each_index.find { |at| wanted[at] != got[at] }
-    assert_nil differs, "built on the compiler, the game plays otherwise from pass #{differs}"
-  end
-
-  def passes_seen(front_end, passes, keys, &game)
-    seen = []
-    heard = 0
-    player = game_player
-    player.input_each_frame { |frame| keys.fetch(frame, []) }
-    player.each_vblank do
-      seen << [player.screen.shown.hash, player.audio.drop(heard)]
-      heard = player.audio.size
-    end
-    player.run(built_program(front_end, &game), frames: passes)
-    seen
   end
 end

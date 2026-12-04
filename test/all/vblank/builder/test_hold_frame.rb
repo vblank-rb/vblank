@@ -107,30 +107,8 @@ class TestHoldFrame < Minitest::Test
     assert_equal plain.first(at) + [plain[at - 1]] + plain[at...(FRAMES - 1)], held
   end
 
-  # Game code built by the plain Ruby compiler holds a frame too.
-  def test_plain_ruby_holds_a_frame
-    plain = compiled_passes(proc do
-      screen :bitmap
-      passes = 0
-      game_loop { passes += 1 }
-    end)
-    held = compiled_passes(proc do
-      screen :bitmap
-      passes = 0
-      game_loop do
-        hold_frame if passes == 2
-        passes += 1
-      end
-    end)
-
-    assert_equal plain - 1, held
-  end
-
-  # The passes +game+ makes in FRAMES frames, built by the plain Ruby compiler.
-  private def compiled_passes(game)
-    block = VBlank::RubyCompiler.game_block(game, VBlank::RubyCompiler::Settings.new)
-    game_player.run(VBlank::Cartridge::EvaluatedGame.new(block).program, frames: FRAMES)[:passes]
-  end
+  # Game code built by the plain Ruby compiler holding a frame is
+  # test/all/vblank/ruby_compiler/test_verbs_in_game_code.rb's.
 
   def test_a_pass_that_holds_a_frame_takes_two
     _, plain_passes, = played(box_game)
