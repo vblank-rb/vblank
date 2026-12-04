@@ -28,6 +28,7 @@ require_relative "ruby_compiler/arithmetic"       # Ruby's division, and what a 
 require_relative "ruby_compiler/block_takers"     # What each verb does with the block it takes
 require_relative "ruby_compiler/unpacking_handles" # What an unpacking routine may ask of the copy and the pack
 require_relative "ruby_compiler/reading_verbs"    # The verbs that go on reading a number setup hands them
+require_relative "ruby_compiler/kept_places"      # The places of the plain numbers a save record keeps
 require_relative "ruby_compiler/per_frame_verbs"  # The builder of a game built on the compiler
 require_relative "ruby_compiler/calls"            # A call per-frame code makes, run for real
 require_relative "ruby_compiler/branches"         # The tests of per-frame code

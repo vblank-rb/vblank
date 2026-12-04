@@ -44,6 +44,7 @@ module VBlank
       include NilCalls
       include NilOperators
       include ChoiceCalls
+      include KeptPlaces
 
       # Calls with no receiver that per-frame code cannot make, each with why and the fix.
       READS_TEXT_AS_CODE = ["The game runs on the console, and the console has no Ruby to read text as code.",

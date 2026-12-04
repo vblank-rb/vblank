@@ -602,6 +602,16 @@ module VBlank
         variable(key, binding, place)
       end
 
+      # +object+'s field +name+, which a save record keeps (KeptPlaces): one the game writes, since a load does.
+      def note_kept_field(object, name, place) = note_found(field_key(object, name, place))
+
+      # The game variable of the place +target+ (KeptPlaces::Target) that a save record keeps: written by a load.
+      def kept_variable(target)
+        return write_field(target.object, target.name, target.place) if target.object
+
+        write(target.key, target.binding, target.place)
+      end
+
       # The game variable a write of the local +key+ goes into.
       def write(key, binding, place)
         @written << key

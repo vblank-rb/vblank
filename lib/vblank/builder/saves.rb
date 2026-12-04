@@ -29,7 +29,7 @@ module VBlank
       Port = Data.define(:handle, :record, :repeat, :at_boot, :ensure_var, :declare_func, :run_each_pass,  # :nodoc:
                          :start_value, :list_new_node, :save_var, :saved_vars, :pool_refill, :save_memory,
                          :save_memories, :console, :fraction_bits, :loop_counter, :chosen_list_start,
-                         :emit_list_start, :kept_part_name)
+                         :emit_list_start, :kept_part_name, :read_kept_places)
 
       include SaveProgram
       include SaveRecords
@@ -364,8 +364,15 @@ module VBlank
             note_kept_part(part)
             kept_part_name(part)
           end,
+          read_kept_places: ->(kept) { read_kept_places(kept) }
         ))
       end
+
+      # Takes on reading which place each plain value a save record's `keep` was handed is in
+      # (SaveRecords::KeptPlace), and answers whether it did. Here it cannot: a number handed over
+      # is only a number. The builder of a game on the plain Ruby compiler reads the line
+      # (RubyCompiler::KeptPlaces).
+      private def read_kept_places(_kept) = false
 
       # The name of the part a save record keeps whole (`keep part: :play`), as the game gave it. The builder of a game on
       # the plain Ruby compiler gives a scene object's scene (RubyCompiler::PerFrameVerbs#kept_part_name).

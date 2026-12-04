@@ -212,6 +212,7 @@ module VBlank
       end
 
       include ReadingVerbs::Setup
+      include KeptPlaces::Setup
 
       # A save record's `keep part:`, noted where it is written: a game whose objects live in a
       # room refuses it (#refuse_unplaceable_parts!), as it refuses `start_over` (#note_part_reset).
@@ -400,7 +401,9 @@ module VBlank
           raise BelowLoop.refusal(e)
         ensure
           @ruby_compiler_below_loop&.stop
+          (@ruby_compiler_kept_traces || []).each(&:disable)
         end
+        claim_kept_places!
         refuse_changed_shown_arguments!
         refuse_tested_shows!
         @ruby_compiler_in_setup = false

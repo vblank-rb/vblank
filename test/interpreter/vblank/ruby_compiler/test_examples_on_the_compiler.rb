@@ -30,7 +30,7 @@ class TestExamplesOnTheCompiler < Minitest::Test
     dive: "dive.rb: A block given to `layer` cannot run on the console yet.",
     floating_digits: "floating_digits.rb: `[]=` on Hash cannot run on the console yet.",
     grid_cursor: "grid_cursor.rb: `[]=` on Hash cannot run on the console yet.",
-    hero: "save_data :file was asked to keep 120. A record keeps the game's own state: a number the game changes, an Array the game changes, or an Array of Structs. To fix this, give it one of those.",
+    hero: "hero.rb: A block given to `layer` cannot run on the console yet.",
     jukebox: "jukebox.rb: An Array that holds an Integer, and that the game changes, cannot run on the console yet.",
     meadow: "meadow.rb: `draw_text` under a test of a number that the game changes, above `game_loop`, cannot run on the console.",
     pong: "pong.rb: A block given to `image` cannot run on the console yet.",

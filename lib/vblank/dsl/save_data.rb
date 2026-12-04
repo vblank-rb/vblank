@@ -223,7 +223,14 @@ module VBlank
       # screen declared ahead of the gameplay that keeps the hearts. It is checked once the
       # whole program is declared.
       def peek(thing)
-        SaveDataPeek.new(@builder, @saves, @layout, @copy, thing.is_a?(Symbol) ? thing : thing.name)
+        name = thing.is_a?(Symbol) ? thing : (thing.name if thing.respond_to?(:name))
+        unless name
+          raise ArgumentError, "peek at a copy of save_data :#{@layout.name} was given #{thing.inspect}, which is not a " \
+                               "thing that the record keeps. To fix this, give a number that the record keeps, or its " \
+                               "name, like peek(:hearts)."
+        end
+
+        SaveDataPeek.new(@builder, @saves, @layout, @copy, name)
       end
 
       private
