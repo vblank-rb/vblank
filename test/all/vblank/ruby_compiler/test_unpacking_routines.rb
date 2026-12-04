@@ -310,7 +310,8 @@ class TestUnpackingRoutines < Minitest::Test
         asked << point.method_id if point.event == :c_call && point.method_id == :mtime && point.self.equal?(File)
         read << point.binding.local_variable_get(:file) if point.event == :call && point.method_id == :openings_by_line
       end
-      watch.enable { builder.declared_data_pack.unpacking(release: release) }
+      # This thread's calls alone: without Ractors the other tests run in threads beside it, and ask too.
+      watch.enable(target_thread: Thread.current) { builder.declared_data_pack.unpacking(release: release) }
 
       assert_operator read.size, :>, read.uniq.size, "the walk reads one file's trees several times"
       assert_operator asked.size, :<=, read.uniq.size, "once for each file the walk reads"
