@@ -183,6 +183,26 @@ class TestObjectRooms < Minitest::Test
     end
   end
 
+  # An object a place holds as it is made sets no made-on number (ObjectRoom#hold!), so one let go of
+  # in the same pass, which a local still reads, must still keep its slot from the objects made after it.
+  def test_an_object_held_as_it_is_made_and_let_go_of_in_the_pass_keeps_its_slot
+    agrees("@ball = RoomedBall.new(k); first = @ball; @ball = RoomedBall.new(k * 10); third = RoomedBall.new(k * 100)",
+           reads: %i[m], passes: 9, on: COMPILER, rooms: { RoomedBall => 4 }) do
+      @ball = RoomedBall.new(1)
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        @ball = RoomedBall.new(k)
+        first = @ball
+        @ball = RoomedBall.new(k * 10)
+        third = RoomedBall.new(k * 100)
+        first.move(1)
+        m += first.x + @ball.x + third.x
+      end
+    end
+  end
+
   def test_two_names_across_passes_are_one_object
     agrees("old = @ball; @ball = RoomedBall.new(k); old.move(10); @last = old", reads: %i[m e], passes: 7, on: COMPILER) do
       @ball = RoomedBall.new(1)

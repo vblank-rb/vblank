@@ -113,6 +113,7 @@ module VBlank
         @pinned = {}.compare_by_identity
         @pinned_at = {}.compare_by_identity
         @unheld = {}
+        @made_on_sets = {}
         @starting_holders = {}
         @counted_starts = {}
         @held_for_good = {}
@@ -204,6 +205,7 @@ module VBlank
         let_go_of_freed_fields!(found) if holds_objects?
         @made_on[found] = @pass
         @unheld[found.name] = @builder.statement_mark.container
+        @made_on_sets[found.name] = @builder.statement_mark.last unless holds_objects?
         found
       end
 
@@ -420,11 +422,33 @@ module VBlank
       def hold!(slot)
         known = slot.is_a?(DSL::Value) && slot.handle? && @unheld.key?(slot.name)
         made_in = known ? @unheld.delete(slot.name) : nil
+        made_on_set = known ? @made_on_sets.delete(slot.name) : nil
         @unheld.clear unless known
-        return @holders[slot] = 1 if made_in&.equal?(@builder.statement_mark.container)
+        @made_on_sets.clear unless known
+        if made_in&.equal?(@builder.statement_mark.container)
+          drop_made_on_set(made_on_set, made_in) if made_on_set
+          return @holders[slot] = 1
+        end
 
         @holders[slot] = @holders[slot] + 1
       end
+
+      # The kinds of line, and of what a line works out, that cannot look for a slot or read the made-on list
+      # of one: no loop, call or wait.
+      HELD_AT_ONCE_KINDS = Set[*IR::Unchanging::PARTS.keys, :list_get, :list_set, :set, :add, :sub, :if, :else].freeze
+
+      # The made-on list's set of a slot just taken, +set+ in +container+, taken out where the first place to
+      # hold the object holds it before any line can look for a slot: held, the slot is not free whatever its
+      # made-on number says, and when the place lets go it sets that number to the pass. Only for a room
+      # whose objects hold none, where a full room's search (RoomSearch) reads the made-on list of held slots.
+      def drop_made_on_set(set, container)
+        lines = container.children
+        at = lines.index { |line| line.equal?(set) } or return
+        return unless lines.drop(at + 1).all? { |line| line.walk.all? { |node| HELD_AT_ONCE_KINDS.include?(node.kind) } }
+
+        lines.delete_at(at)
+      end
+      private :drop_made_on_set
 
       # ...and by one less, and so may be free from the next pass on.
       def let_go!(slot)

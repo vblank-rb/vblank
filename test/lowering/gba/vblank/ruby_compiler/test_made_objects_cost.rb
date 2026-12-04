@@ -203,15 +203,22 @@ class TestMadeObjectsCost < Minitest::Test
   end
 
   # What the room costs past a list by hand, in a game with one place that keeps a ball and one line
-  # that makes a new one, measured on these games: the search for a free slot where the ball is
-  # made (a loop over the slots, two list reads a slot), the stop where none is free
-  # (its words are not in these bytes), the holder counts the place keeps as it is given the new ball
-  # (the first set to one, since a free slot holds nothing), and the room's lists and
-  # the starting ball's slot set before the game starts. A list by hand takes the next item, and
-  # never knows whether something still holds it. Ruby frees an object nothing holds, and a game
-  # whose room is a ring would give a ball a slot another name still reads, so this is the cost of
-  # Ruby's answer, paid where a ball is made. Each pass costs one addition more, the pass number.
-  KEPT_OBJECT_ROOM = 664
+  # that makes a new one, measured on these games. A list by hand takes the next item, and never
+  # knows whether something still holds it. Ruby frees an object nothing holds, and a game whose room
+  # is a ring would give a ball a slot another name still reads, so each part is the cost of Ruby's
+  # answer:
+  #
+  # - the search for a free slot where the ball is made: a loop over the slots, two list reads a
+  #   slot (nothing holds it, and it was neither made nor let go of in this pass, when a local of
+  #   the pass may still read it);
+  # - the stop where no slot is free (its words are not in these bytes);
+  # - the new ball's holder count set to one, since a free slot holds nothing. Held at once, its
+  #   made-on number is not set: a held slot is not free whatever that number says;
+  # - the old ball's holder count taken down by one, and its made-on number set to the pass, since a
+  #   local of the pass may still read it;
+  # - the room's holders and made-on lists, and the starting ball's holder count, set before the
+  #   game starts, and the pass number, one addition a pass.
+  KEPT_OBJECT_ROOM = 624
 
   def test_a_kept_object_made_again_costs_its_room_past_a_list_by_hand
     made = kept_ball_size(moves: 1)
