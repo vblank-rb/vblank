@@ -97,7 +97,7 @@ module VBlank
       # +value+, a number, written into field +name+ of the thing in slot +slot+.
       def write(name, slot, value, place, new: false) # rubocop:disable Lint/UnusedMethodArgument -- ObjectRoom#write's words
         unless [:number, nil].include?(Kinds.of(value)) && !value.nil? && !Kinds::Variable.object?(value)
-          raise Refused.not_built_yet(place, "A field of #{kind_words} drawn as a sprite that is given #{Kinds::Variable.class_words(value)},")
+          raise Refused.not_built_yet(place, "A field of #{kind_words} drawn as a sprite that is given #{Kinds::Variable::KIND_WORDS.fetch(Kinds.of(value)) { Kinds::Variable.class_words(value) }},")
         end
 
         @pool.field_ref_at_node(name, DSL::Value.node_for(slot)).store!(value)
@@ -114,8 +114,7 @@ module VBlank
       def hold!(_slot) = refuse_kept!
       def let_go!(_slot) = refuse_kept!
 
-      private
-
+      # Asked by a place that may be given one of its things (Kinds::NilVariable), which would keep it past the pass.
       def refuse_kept!
         raise Refused.not_built_yet(@place, "#{kind_words.sub(/\Aa/, 'A')} of an Array drawn as sprites, kept in a place that lasts past the pass,")
       end
@@ -172,7 +171,10 @@ module VBlank
         answer.is_a?(DSL::Pool::Instance) ? made : answer
       end
 
-      def pool_thing?(value) = value.is_a?(Kinds::Made) && value.in_room? && value.room.is_a?(PoolRoom)
+      # How a refusal names +value+: by its kind where it has one.
+      def value_words(value) = Kinds::Variable::KIND_WORDS.fetch(Kinds.of(value)) { Kinds::Variable.class_words(value) }
+
+      def pool_thing?(value) =value.is_a?(Kinds::Made) && value.in_room? && value.room.is_a?(PoolRoom)
 
       # +value+, a new object of the Array's Struct, added after the others as a new thing of the pool.
       def add_drawn(node, array, value)
@@ -183,7 +185,7 @@ module VBlank
 
         values = array.kind.members.to_h do |member|
           field = settled(value.value_of(member), node)
-          refuse_not_built!(node, "A #{array.kind.name} whose `#{member}` is #{Kinds::Variable.class_words(field)}, added to #{drawn_words(array)},") unless Kinds.of(field) == :number
+          refuse_not_built!(node, "A #{array.kind.name} whose `#{member}` is #{value_words(field)}, added to #{drawn_words(array)},") unless Kinds.of(field) == :number
           [member, field]
         end
         array.pool.spawn_with(values, during_walk: array.walking? || @builder.building_callable_routine?)
