@@ -156,6 +156,34 @@ class TestChosenNames < Minitest::Test
     assert_equal 5, player[:block_hits]
   end
 
+  # A bare name is a chosen name too, the instance variable's own (`hearts` for `@hearts`), as on today's front end.
+  def test_a_number_of_the_game_block_named_bare_takes_its_own_name
+    player = played_game(2, :compiled) do
+      game_variables :hearts
+      game_variables :flash, saved: false
+      @hearts = 3
+      @flash = 0
+      game_loop do
+        @hearts += 2
+        @flash += 1
+      end
+    end
+
+    assert_equal [7, 2], [player[:hearts], player[:flash]]
+  end
+
+  def test_a_bare_name_of_the_game_block_that_a_local_has_is_refused
+    refused("bare hits and a local hits", /gives `(?:@hits|a field of the game block)` the variable name :hits, and another variable/, on: :compiled) do
+      game_variables :hits
+      @hits = 0
+      hits = 0
+      game_loop do
+        @hits += 1
+        hits += 1
+      end
+    end
+  end
+
   def test_a_name_the_game_block_gives_that_a_local_has_is_refused
     words = /gives `(?:@hits|a field of the game block)` the variable name :block_hits, and another variable/
     refused("the block's", words, on: :compiled) do

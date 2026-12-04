@@ -532,6 +532,9 @@ module CompilerFaults
     fault("a local of the pass is state a save must keep", "kinds",
           "made.become_or_nil!(place) if builder.or_nil?(site) }.tap(&:note_set_each_pass)",
           "made.become_or_nil!(place) if builder.or_nil?(site) }", "builder/saves_keep_everything"),
+    fault("a name the game block gives bare is no chosen name", "places",
+          "return @builder.game_variable_marks.given_name(name) if object.is_a?(Builder)",
+          "return @builder.game_variable_marks.chosen_name(name) if object.is_a?(Builder)", "chosen_names"),
     fault("the game block's mark saved: false is read from its class", "places",
           "        return @builder.game_variable_marks.unsaved?(name) if object.is_a?(Builder)\n", "", "chosen_names")
   ].freeze
