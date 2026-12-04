@@ -2,14 +2,14 @@
 
 module VBlank
   module DSL
-    # What a `game_variables` line says about a part's instance variables, or the game block's:
+    # What a `game_variables` line names and marks of a part's instance variables, or the game block's:
     # the names it gives their game variables (`game_variables states: :lit_state`), and which a
     # save never keeps (`saved: false`). Both front ends read the line: today's rewrite
     # (PlainRuby::InstanceVariables), which also takes a bare name to mean the instance variable
     # is the game's, and the plain Ruby compiler (RubyCompiler::Places), which finds that from
     # what per-frame code writes and reads the line for the names and the marks alone.
     #
-    # A class keeps what its lines say in constants of its own, which every Ractor that builds a
+    # A class keeps what its lines name and mark in constants of its own, which every Ractor that builds a
     # game can read; the game block's lines are kept by its builder (BlockMarks).
     module GameVariables
       # The constant a class keeps the instance variables it names in, as `:@busy`.
@@ -21,7 +21,7 @@ module VBlank
       # The constant a class keeps the instance variables it marks `saved: false` in, as `:@busy`.
       UNSAVED_NAMES_CONSTANT = :VBLANK_UNSAVED_GAME_VARIABLES
 
-      # What the game block's own `game_variables` lines say, kept by its builder
+      # What the game block's own `game_variables` lines name and mark, kept by its builder
       # (Builder#game_variable_marks): the instance variables they name, those marked
       # `saved: false`, and the names chosen for some, each by its label (`:@hits`).
       class BlockMarks
@@ -32,7 +32,7 @@ module VBlank
         end
 
         # One line's +labels+, with +chosen+ names for some, and the +unsaved+ among them.
-        def name(labels, chosen, unsaved:)
+        def note_line(labels, chosen, unsaved:)
           @named.merge(labels)
           @unsaved.merge(unsaved)
           @chosen = GameVariables.merge_chosen_names(@chosen, chosen)
@@ -64,7 +64,7 @@ module VBlank
         uses = owner.is_a?(Builder) ? owner.instance_variable_uses : Builder::Session.builder&.instance_variable_uses
         uses&.refuse_late_unsaved_mark!(owner, labels) unless saved
         case owner
-        when Builder then owner.game_variable_marks.name(labels, chosen, unsaved: saved ? [] : labels)
+        when Builder then owner.game_variable_marks.note_line(labels, chosen, unsaved: saved ? [] : labels)
         when Module
           name_in_module(owner, labels)
           name_in_module(owner, labels, constant: UNSAVED_NAMES_CONSTANT) unless saved

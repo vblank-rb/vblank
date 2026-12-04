@@ -30,7 +30,7 @@ module VBlank
       # VBlank's own files are rewritten without this. An instance variable of a class itself
       # (`@cache` in `def self.table`) is never followed: nothing can name it.
       module InstanceVariables
-        # What a `game_variables` line says is kept where both front ends read it (GameVariables).
+        # What a `game_variables` line names and marks is kept where both front ends read it (GameVariables).
         NAMES_CONSTANT = GameVariables::NAMES_CONSTANT
         CHOSEN_NAMES_CONSTANT = GameVariables::CHOSEN_NAMES_CONSTANT
         UNSAVED_NAMES_CONSTANT = GameVariables::UNSAVED_NAMES_CONSTANT
@@ -1853,7 +1853,7 @@ module VBlank
           TRACKED = [Integer, Float, Symbol].freeze # What a plain instance variable is noted holding
           FLAGS = [true, false, nil].freeze # What a plain flag holds
 
-          # +block_marks+ is what the game block's own `game_variables` lines say (GameVariables::BlockMarks).
+          # +block_marks+ is what the game block's own `game_variables` lines name and mark (GameVariables::BlockMarks).
           def initialize(block_marks)
             @block_marks = block_marks
             @lists_on_builder = Set.new

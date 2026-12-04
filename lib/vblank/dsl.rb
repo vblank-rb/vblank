@@ -25,7 +25,7 @@ require_relative "dsl/plain_ruby_known_rounds" # A counting loop on numbers know
 require_relative "dsl/plain_ruby_jumps"    # `break` and `next` in a loop the game runs
 require_relative "dsl/plain_ruby_writes"   # What a write in that block does
 require_relative "dsl/plain_ruby_item_questions" # Ruby's questions about items, such as max, in that block
-require_relative "dsl/game_variables"     # What a `game_variables` line says, read by both front ends
+require_relative "dsl/game_variables"     # What a `game_variables` line names and marks, read by both front ends
 require_relative "dsl/plain_ruby_instance_variables" # What an instance variable in game code is
 require_relative "dsl/plain_ruby_struct_settings" # What a Struct's block says about an Array of it
 require_relative "dsl/plain_ruby_struct_methods"  # A Struct's methods, read as game code wherever written
