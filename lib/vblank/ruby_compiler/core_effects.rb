@@ -50,6 +50,10 @@ module VBlank
       # The pure methods of an Array made of words (#words?): its items' own `==`, `hash` and `<=>` are Ruby's.
       ARRAY_OF_WORDS = %i[== != eql? include? index count first last dig join].freeze
 
+      # The questions of an Array that a class may be given in place of a block (`steps.all?(Integer)`): each item is
+      # asked only the class's `===`, which is Ruby's own where the class is one of Ruby's.
+      ARRAY_PATTERN_QUESTIONS = %i[all? any? none? one?].freeze
+
       # The pure reads of a Hash made of words, given words.
       HASH_READS = %i[[] fetch key? include? dig size length empty? keys values].freeze
 
@@ -69,6 +73,7 @@ module VBlank
         if receiver.instance_of?(Array)
           return true if ARRAY_SHAPE.include?(name)
           return true if ARRAY_OF_WORDS.include?(name) && words?(receiver) && arguments.all? { |given| words?(given) }
+          return true if ARRAY_PATTERN_QUESTIONS.include?(name) && words?(receiver) && arguments.one? && rubys_class?(arguments.first)
 
           return receiver.all? { |item| item.nil? || item.is_a?(Numeric) } && ARRAY_OF_NUMBERS.include?(name)
         end
@@ -124,6 +129,13 @@ module VBlank
         else false
         end
       end
+
+      # The classes of the words (#words?) and those they are made from, whose `===` is Module's own.
+      WORD_CLASSES = [Integer, Float, Numeric, String, Symbol, Array, Hash, TrueClass, FalseClass, NilClass, Object,
+                      BasicObject, Comparable].freeze
+
+      # Is +given+ one of WORD_CLASSES?
+      def rubys_class?(given) = WORD_CLASSES.any? { |kind| kind.equal?(given) }
 
       def pure_of_range?(range, name)
         ends = [range.begin, range.end]
