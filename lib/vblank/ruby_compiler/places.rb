@@ -633,7 +633,7 @@ module VBlank
       # The Struct `drawn_as` a picture whose objects +array+ holds, setup's or those the game was found to add, or nil.
       def drawn_kind_of(array, path)
         learnt = array_kind_learnt(path)
-        kind = learnt.is_a?(String) ? Object.const_get(learnt) : array.find { |item| Kinds::MadeVariable.keepable?(item) }&.class
+        kind = learnt.is_a?(String) ? @builder.class_named(learnt) : array.find { |item| Kinds::MadeVariable.keepable?(item) }&.class
         kind && !DSL::PlainRuby::StructSettings.drawing_of(kind).empty? ? kind : nil
       end
 
@@ -657,7 +657,7 @@ module VBlank
       # game built again (Making::NeedsRoom).
       def object_kind_of(array, path, place)
         learnt = array_kind_learnt(path)
-        kind = learnt.is_a?(String) ? Object.const_get(learnt) : array.find { |item| Kinds::MadeVariable.keepable?(item) }&.class
+        kind = learnt.is_a?(String) ? @builder.class_named(learnt) : array.find { |item| Kinds::MadeVariable.keepable?(item) }&.class
         return nil unless kind
         raise Refused.not_built_yet(place, "An Array of objects of a class with no name, kept on the console,") if kind.name.nil?
         ObjectArrayRoom.refuse_drawn!(kind, place)

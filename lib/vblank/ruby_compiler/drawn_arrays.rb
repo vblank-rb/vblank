@@ -140,7 +140,7 @@ module VBlank
     # What per-frame code asks of an Array drawn as sprites (DrawnArray), mixed into Walk.
     module DrawnArrayCalls
       # The walks given a block it answers.
-      WALKS = %i[each each_with_index delete_if reject!].freeze
+      WALKS = %i[each reverse_each each_with_index delete_if reject!].freeze
 
       private
 
@@ -225,7 +225,7 @@ module VBlank
         array
       end
 
-      # +name+ (WALKS) of +array+ given +block+, at +node+.
+      # +name+ (WALKS) of +array+ given +block+, at +node+. `reverse_each` walks from the newest thing to the oldest.
       def drawn_walk(node, array, name, block)
         refuse_not_built!(node, "`#{name}` on #{drawn_words(array)}") unless WALKS.include?(name)
         note_moving(node, array, name) if MOVING.include?(name)
@@ -233,7 +233,7 @@ module VBlank
         promote_written!(node, block)
         position = name == :each_with_index ? @builder.hidden_variable(:position).tap { |at| at.store!(0) } : nil
         array.walking do
-          array.pool.each do |instance|
+          array.pool.each(newest_first: name == :reverse_each) do |instance|
             thing = array.thing(instance.index)
             in_played_loop do
               if %i[delete_if reject!].include?(name)
