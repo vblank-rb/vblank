@@ -10,7 +10,7 @@ VBlank.require_game_file "../../../fixtures/game_with_working_variables/screen_f
 # however its file came in.
 class CompiledScreenFlash
   include FlashCounting
-  VBlank::DSL::PlainRuby::InstanceVariables.name_game_variables(self, damage: :flash_damage, bonus: :flash_bonus, saved: false)
+  VBlank::DSL::GameVariables.name_game_variables(self, damage: :flash_damage, bonus: :flash_bonus, saved: false)
 
   def initialize
     @damage = 0

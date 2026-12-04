@@ -30,55 +30,26 @@ module VBlank
       # VBlank's own files are rewritten without this. An instance variable of a class itself
       # (`@cache` in `def self.table`) is never followed: nothing can name it.
       module InstanceVariables
-        # The constant a class keeps the instance variables it names in, as `:@busy`.
-        NAMES_CONSTANT = :VBLANK_GAME_VARIABLES
+        # What a `game_variables` line says is kept where both front ends read it (GameVariables).
+        NAMES_CONSTANT = GameVariables::NAMES_CONSTANT
+        CHOSEN_NAMES_CONSTANT = GameVariables::CHOSEN_NAMES_CONSTANT
+        UNSAVED_NAMES_CONSTANT = GameVariables::UNSAVED_NAMES_CONSTANT
 
         # What a followed instance variable can hold as Ruby and start a game variable from.
         STARTS = [Integer, Float, TrueClass, FalseClass, Symbol].freeze
 
         module_function
 
-        # The constant a class keeps the variable names it chose in, as `{ :@states => :lit_state }`.
-        CHOSEN_NAMES_CONSTANT = :VBLANK_GAME_VARIABLE_NAMES
-
         # The constant a class keeps in the named instance variables whose Array of numbers is a
         # list the game keeps (#keep_arrays_as_lists), as `:@counts`.
         LISTS_CONSTANT = :VBLANK_GAME_VARIABLE_LISTS
 
-        # The constant a class keeps the instance variables it marks `saved: false` in, as `:@busy`.
-        UNSAVED_NAMES_CONSTANT = :VBLANK_UNSAVED_GAME_VARIABLES
-
-        # `game_variables :busy, :seed`, written in a class's body, a module's, or the game block
-        # (+owner+ is whichever ran it). The rewrite turns the call into this one. A Hash among
-        # +names+, or the keywords left in +chosen+ (`game_variables states: :lit_state`), names an
-        # instance variable and gives its game variable a name of the game's own, which a profile
-        # and a test read it by.
-        #
-        # `saved: false` marks every instance variable on the line as scratch: a save record
-        # never keeps one, and `saves_keep_everything` passes it over. That is what a name starting
-        # with _ says for a `var`, without making the game write a second name for each.
-        #
-        # The mark must come before the variable's first number, since that line makes the variable
-        # (#note_made_variable): a mark after it is refused (Uses#refuse_late_unsaved_mark!).
-        def name_game_variables(owner, *names, saved: true, **chosen_by_keyword)
-          refuse_saved_not_true_or_false!(saved)
-          names += [chosen_by_keyword] unless chosen_by_keyword.empty?
-          labels, chosen = labels_and_chosen_names(names)
-          refuse_naming_nothing!(saved) if labels.empty?
-          uses = owner.is_a?(Builder) ? owner.instance_variable_uses : Builder::Session.builder&.instance_variable_uses
-          uses&.refuse_late_unsaved_mark!(owner, labels) unless saved
-          case owner
-          when Builder then uses.name_on_builder(labels, chosen, unsaved: saved ? [] : labels)
-          when Module
-            name_in_module(owner, labels)
-            name_in_module(owner, labels, constant: UNSAVED_NAMES_CONSTANT) unless saved
-            store_chosen_names(owner, chosen) unless chosen.empty?
-            # A class reopened while a game builds: the build's cache of class names is out of date.
-            uses&.clear_class_name_cache
-          else refuse_named_outside_class!(owner)
-          end
-          nil
-        end
+        # The constants and methods GameVariables shares with the compiler, as this front end names them.
+        def name_game_variables(...) = GameVariables.name_game_variables(...)
+        def name_in_module(...) = GameVariables.name_in_module(...)
+        def names_in_module(...) = GameVariables.names_in_module(...)
+        def chosen_names_of(holder) = GameVariables.chosen_names_of(holder)
+        def refuse_chosen_name_taken!(label, name) = GameVariables.refuse_chosen_name_taken!(label, name)
 
         # Of the instance variables a `game_variables` line names, +labels+ are read or written by
         # the code around it at an index that may be worked out as the game plays
@@ -214,99 +185,6 @@ module VBlank
           nil
         end
 
-        def refuse_naming_nothing!(saved)
-          if saved
-            raise Refused, "`game_variables` names no instance variable, so it does nothing. To fix this, name " \
-                           "the variables on the same line, like `game_variables :busy`, or delete the line." \
-                           "#{Messages::AuthorSource.at_author_line}"
-          end
-
-          raise Refused, "`game_variables saved: false` names no instance variable, so it marks nothing. To fix " \
-                         "this, name the variables on the same line, like `game_variables :busy, saved: false`." \
-                         "#{Messages::AuthorSource.at_author_line}"
-        end
-
-        # +names+ as instance variable labels, and the names the game chose for some of them.
-        def labels_and_chosen_names(names)
-          labels = []
-          chosen = {}
-          names.each do |name|
-            next labels << instance_variable_label(name) unless name.is_a?(Hash)
-
-            name.each do |instance_variable, variable_name|
-              label = instance_variable_label(instance_variable)
-              labels << label
-              chosen[label] = chosen_variable_name!(label, variable_name)
-            end
-          end
-          [labels, chosen]
-        end
-
-        def refuse_saved_not_true_or_false!(saved)
-          return if [true, false].include?(saved)
-
-          raise Refused, "`game_variables` takes `saved: false` or `saved: true`, and it was given " \
-                         "`saved: #{saved.inspect}`. If a save never keeps these variables, write `saved: " \
-                         "false`. To give `@saved` a name of its own, write `game_variables({ saved: " \
-                         "#{saved.inspect} })`.#{Messages::AuthorSource.at_author_line}"
-        end
-
-        # The name +label+'s game variable is given, `:lit_state` from `states: :lit_state`, refused
-        # unless it is a word a variable can be named.
-        def chosen_variable_name!(label, variable_name)
-          word = variable_name.to_s if variable_name.is_a?(Symbol) || variable_name.is_a?(String)
-          return word.to_sym if word&.match?(/\A[a-z_][a-z0-9_]*\z/)
-
-          raise Refused, "`game_variables` gives `#{label}` the variable name #{variable_name.inspect}. A variable " \
-                         "name is a word of small letters, digits and `_`. To fix this, give a name like " \
-                         "`#{label.to_s.delete_prefix('@')}: :lit_state`." \
-                         "#{Messages::AuthorSource.at_author_line}"
-        end
-
-        # The names a class chose, kept as its names are (#name_in_module).
-        def store_chosen_names(owner, chosen)
-          named = owner.const_defined?(CHOSEN_NAMES_CONSTANT, false) ? owner.const_get(CHOSEN_NAMES_CONSTANT, false) : {}
-          merged = merge_chosen_names(named, chosen)
-          return if merged == named
-
-          owner.class_eval { remove_const(CHOSEN_NAMES_CONSTANT) } if owner.const_defined?(CHOSEN_NAMES_CONSTANT, false)
-          owner.const_set(CHOSEN_NAMES_CONSTANT, Ractor.make_shareable(merged))
-        end
-
-        # +named+ with +chosen+ added. An instance variable keeps one name, and two of them never
-        # share one: each would find the other's variable taken.
-        def merge_chosen_names(named, chosen)
-          merged = named.merge(chosen) do |label, before, now|
-            refuse_two_names!(label, before, now) unless before == now
-            now
-          end
-          refuse_shared_names!(merged)
-          merged
-        end
-
-        def refuse_two_names!(label, before, now)
-          raise Refused, "`game_variables` gives `#{label}` the variable name :#{now}, and an earlier line gave it " \
-                         ":#{before}. To fix this, give it one name.#{Messages::AuthorSource.at_author_line}"
-        end
-
-        def refuse_shared_names!(chosen)
-          chosen.group_by { |_, name| name }.each do |name, pairs|
-            next if pairs.length < 2
-
-            raise Refused, "`game_variables` gives #{pairs.map { |label, _| "`#{label}`" }.join(' and ')} the same " \
-                           "variable name, :#{name}. To fix this, give each one a name of its own." \
-                           "#{Messages::AuthorSource.at_author_line}"
-          end
-        end
-
-        # The names +holder+ and the classes and modules it is made from chose. Where two chose for
-        # one instance variable, the nearest wins: a subclass can name its parent's again.
-        def chosen_names_of(holder)
-          holder.ancestors.reverse.each_with_object({}) do |each_module, chosen|
-            chosen.merge!(each_module.const_get(CHOSEN_NAMES_CONSTANT, false)) if each_module.const_defined?(CHOSEN_NAMES_CONSTANT, false)
-          end
-        end
-
         # The variable name for +owner+'s +label+: +name+, or a free one after it (`tilt_busy_2`)
         # for a second object of one class. A name the game chose is refused where something else
         # has the variable already, a `var` line or another class's choice, since a test reading it
@@ -327,38 +205,6 @@ module VBlank
           uses.note_made_for(name, owner, label)
           uses.note_part_variable(free, owner, label)
           free
-        end
-
-        def refuse_chosen_name_taken!(label, name)
-          raise Refused, "`game_variables` gives `#{label}` the variable name :#{name}, and another variable of the " \
-                         "game has that name. To fix this, give `#{label}` a name that no other variable has." \
-                         "#{Messages::AuthorSource.at_author_line}"
-        end
-
-        # `:busy` as `:@busy`.
-        def instance_variable_label(name)
-          unless name.is_a?(Symbol) || name.is_a?(String)
-            raise Refused, "`game_variables` takes the names of instance variables, like `game_variables :busy`. " \
-                           "It was given #{name.inspect}.#{Messages::AuthorSource.at_author_line}"
-          end
-
-          :"@#{name.to_s.delete_prefix('@')}"
-        end
-
-        # A class keeps its names in a constant, which every Ractor that builds a game can read. A
-        # second line, in the body or in the class reopened, adds its names, as a second
-        # `attr_reader` does; the same line run again (a file loaded twice) changes nothing.
-        # The marks `saved: false` sets are kept the same way, in a constant of their own.
-        def name_in_module(owner, labels, constant: NAMES_CONSTANT)
-          if owner.const_defined?(constant, false)
-            named = owner.const_get(constant, false)
-            labels = named | labels
-            return if labels == named
-
-            owner.class_eval { remove_const(constant) }
-          end
-
-          owner.const_set(constant, Ractor.make_shareable(labels.uniq))
         end
 
         # `game_variables` in a method, `def self.setup` above all: there it would run on whatever the
@@ -405,20 +251,6 @@ module VBlank
               made << :"#{name}="
             end
             made
-          end
-        end
-
-        def refuse_named_outside_class!(owner)
-          raise Refused, "`game_variables` names the instance variables of a class, so it goes in the class's body. " \
-                         "Here it is called on #{Writes.object_words(owner)}. To fix this, move it to the line after " \
-                         "`class`.#{Messages::AuthorSource.at_author_line}"
-        end
-
-        # The instance variables +holder+ and the classes and modules it is made from name (or, given
-        # UNSAVED_NAMES_CONSTANT, mark `saved: false`).
-        def names_in_module(holder, constant: NAMES_CONSTANT)
-          holder.ancestors.flat_map do |each_module|
-            each_module.const_defined?(constant, false) ? each_module.const_get(constant, false) : []
           end
         end
 
@@ -2021,9 +1853,9 @@ module VBlank
           TRACKED = [Integer, Float, Symbol].freeze # What a plain instance variable is noted holding
           FLAGS = [true, false, nil].freeze # What a plain flag holds
 
-          def initialize
-            @named_on_builder = Set.new
-            @unsaved_on_builder = Set.new
+          # +block_marks+ is what the game block's own `game_variables` lines say (GameVariables::BlockMarks).
+          def initialize(block_marks)
+            @block_marks = block_marks
             @lists_on_builder = Set.new
             @changing_on_builder = Set.new
             @changed_by_verb_on_builder = Set.new
@@ -2032,7 +1864,6 @@ module VBlank
             @array_hand_outs = {}.compare_by_identity
             @arrays_read_in_game_code = {}.compare_by_identity
             @changing_objects = {}.compare_by_identity
-            @chosen_on_builder = {}
             @names_by_class = {}
             @changing_by_class = {}
             @made_order = {}.compare_by_identity
@@ -2178,12 +2009,6 @@ module VBlank
             @chosen_by_class.clear
           end
 
-          def name_on_builder(labels, chosen = {}, unsaved: [])
-            @named_on_builder.merge(labels)
-            @unsaved_on_builder.merge(unsaved)
-            @chosen_on_builder = InstanceVariables.merge_chosen_names(@chosen_on_builder, chosen)
-          end
-
           def keep_arrays_as_lists_on_builder(labels) = @lists_on_builder.merge(labels)
 
           # Is an Array of numbers +owner+'s +label+ is given a list the game keeps
@@ -2287,7 +2112,7 @@ module VBlank
 
           # Did a line naming +owner+'s +label+ (in its class or an ancestor) set `saved: false`?
           def marked_unsaved?(owner, label)
-            return @unsaved_on_builder.include?(label) if owner.is_a?(Builder)
+            return @block_marks.unsaved?(label) if owner.is_a?(Builder)
 
             (@unsaved_by_class[owner.class] ||=
                InstanceVariables.names_in_module(owner.class, constant: UNSAVED_NAMES_CONSTANT)).include?(label)
@@ -2328,7 +2153,7 @@ module VBlank
           end
 
           def named?(owner, label)
-            return @named_on_builder.include?(label) if owner.is_a?(Builder)
+            return @block_marks.named?(label) if owner.is_a?(Builder)
 
             (@names_by_class[owner.class] ||= InstanceVariables.names_in_module(owner.class)).include?(label)
           end
@@ -2513,7 +2338,7 @@ module VBlank
 
           # The variable name +owner+'s class (or the game block) chose for +label+, or nil.
           def chosen_name(owner, label)
-            return @chosen_on_builder[label] if owner.is_a?(Builder)
+            return @block_marks.chosen_name(label) if owner.is_a?(Builder)
 
             (@chosen_by_class[owner.class] ||= InstanceVariables.chosen_names_of(owner.class))[label]
           end
@@ -2611,7 +2436,7 @@ module VBlank
 
           # Has +marker+, the game block or a class or module, marked +label+ `saved: false` already?
           def marked_unsaved_by?(marker, label)
-            return @unsaved_on_builder.include?(label) if marker.is_a?(Builder)
+            return @block_marks.unsaved?(label) if marker.is_a?(Builder)
 
             InstanceVariables.names_in_module(marker, constant: UNSAVED_NAMES_CONSTANT).include?(label)
           end
@@ -2634,17 +2459,5 @@ module VBlank
         end
       end
     end
-  end
-end
-
-# `game_variables` in a class body is rewritten into a call to InstanceVariables in every file VBlank
-# reads as game code, so the method itself is only ever reached from a file that came in some other
-# way. Without it that file stops with a NoMethodError naming no fix; this names the fix instead. The
-# compiler reads a file however it came in, and takes the names from the class (RubyCompiler::Places).
-class Module
-  private def game_variables(*names, **settings)
-    marks = VBlank::DSL::PlainRuby::InstanceVariables
-    marks.refuse_unread_file!(caller_locations(1, 1).first) unless VBlank.game_file_compiled?(caller_locations(1, 1).first.path)
-    marks.name_game_variables(self, *names, **settings)
   end
 end

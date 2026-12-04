@@ -220,7 +220,8 @@ module VBlank
       @kept_buttons = []
       @variables_with_no_var_line = []
       @unsaved_variables = Set.new # named `game_variables ..., saved: false` (Builder::SaveData)
-      @instance_variable_uses = DSL::PlainRuby::InstanceVariables::Uses.new
+      @game_variable_marks = DSL::GameVariables::BlockMarks.new
+      @instance_variable_uses = DSL::PlainRuby::InstanceVariables::Uses.new(@game_variable_marks)
       @boolean_variables = {}   # the variables started with `true` or `false`
       @timer_seq = 0           # counts every/after timers, to name each one's hidden counter var
       @rng_seq = 0             # counts anonymous random draws, to name each one's hidden var
@@ -1914,6 +1915,10 @@ module VBlank
     # The instance variables the game names as game variables, and what game code did to the
     # others (DSL::PlainRuby::InstanceVariables::Uses).
     attr_reader :instance_variable_uses
+
+    # What the game block's own `game_variables` lines say: the names they give and the marks
+    # `saved: false` sets (DSL::GameVariables::BlockMarks), read by both front ends.
+    attr_reader :game_variable_marks
 
     private
 
