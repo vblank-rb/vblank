@@ -488,7 +488,9 @@ module CompilerFaults
     fault("a method of the game's own named as Kernel's spawn is refused", "walk",
           "|| method_written_by_game?(@self, node.name)", "", "game_block"),
     fault("a thing drawn as a sprite handed to a method's block is refused", "own_blocks",
-          "plain_given?(given) || pool_thing?(given) }", "plain_given?(given) }", "drawn_arrays")
+          "plain_given?(given) || pool_thing?(given) }", "plain_given?(given) }", "drawn_arrays"),
+    fault("a setup Array cut or joined in per-frame code is refused", "core_effects",
+          "          return true if ARRAY_SHAPE.include?(name)\n", "", "array_walks")
   ].freeze
 
   module_function

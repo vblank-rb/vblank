@@ -47,6 +47,9 @@ module VBlank
       # a game's own `<=>` or `==`, which is per-frame code.
       ARRAY_OF_NUMBERS = %i[max min sum size length first last include? count index].freeze
 
+      # The pure methods of any Array, which cut, join and measure it and ask its items nothing.
+      ARRAY_SHAPE = %i[drop take + [] size length empty? first last].freeze
+
       # The pure methods of a Range from one whole number to another, or of one with an end left out where
       # they count nothing: a count of those may never end, and other ends may call a game's own `<=>`.
       RANGE_ENDS = %i[begin end min max first last include? member? cover? === == != eql? exclude_end?].freeze
@@ -57,7 +60,11 @@ module VBlank
       # Is +name+ asked of +receiver+ a pure core method? `!` is, of every class here: a game's
       # object may have a `!` of its own, which is walked.
       def pure?(receiver, name)
-        return receiver.all? { |item| item.nil? || item.is_a?(Numeric) } && ARRAY_OF_NUMBERS.include?(name) if receiver.instance_of?(Array)
+        if receiver.instance_of?(Array)
+          return true if ARRAY_SHAPE.include?(name)
+
+          return receiver.all? { |item| item.nil? || item.is_a?(Numeric) } && ARRAY_OF_NUMBERS.include?(name)
+        end
 
         return pure_of_range?(receiver, name) if receiver.instance_of?(Range)
         return true if name == :nil? && library_value?(receiver)
