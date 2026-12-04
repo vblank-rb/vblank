@@ -169,7 +169,8 @@ class TestScenePartsVerbs < Minitest::Test
     timer: -> { timer :clock, per_second: 4 },
     tint: -> { tint :red, 50 },
     uses: -> { uses Module.new },
-    wait_vblank: -> { wait_vblank }
+    wait_vblank: -> { wait_vblank },
+    hold_frame: -> { hold_frame }
   }
 
   def test_every_verb_is_on_one_list
