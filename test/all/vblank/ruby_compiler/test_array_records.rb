@@ -169,8 +169,12 @@ class TestArrayRecords < Minitest::Test
         a += 1 if STATES[n % 3].equal?(STATES[1])
       end
     end
-    # Asked of a copy, the question puts the class in a room, whose objects are no records.
-    refused("equal? of a kept copy", /An Array that holds a RecordState, read at a place the game works out/, on: :compiled) do
+  end
+
+  # Asked of a copy kept in a place, the question puts the class in a room, whose objects are slots, not records: each
+  # one is itself under every name, and the answer is Ruby's.
+  def test_which_record_a_kept_one_is
+    agrees("current.equal?(STATES[1])", reads: %i[a n], passes: 5, on: COMPILER, rooms: { RecordState => 4 }) do
       current = STATES[0]
       n = 0
       a = 0
@@ -178,6 +182,7 @@ class TestArrayRecords < Minitest::Test
         n += 1
         current = STATES[n % 3]
         a += 1 if current.equal?(STATES[1])
+        a += 10 * current.ticks
       end
     end
   end

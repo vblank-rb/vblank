@@ -45,6 +45,10 @@ module VBlank
       ArraySizeKey = Data.define(:path)
       ArrayKindKey = Data.define(:path, :kind)
 
+      # An Array of objects (ObjectArrayRoom) whose items per-frame code moves, adds, takes away or writes over, so that an
+      # item's place is no longer where setup put it.
+      ArrayMovedKey = Data.define(:path)
+
       # An Array that per-frame code makes at the line known by +site+, and that needs a room (MadeArrays). Its size and
       # its kind are known by the site as a path.
       MadeArrayKey = Data.define(:site)
@@ -595,10 +599,27 @@ module VBlank
         pool = @builder.array_pools.pool_of(ArrayPools::Setup.new(path: path))
         return @array_rooms[array] = pool.setup_row(array, path, place) if pool
 
-        @array_rooms[array] = ArrayRoom.new(@builder, array, label: place_label(path), written: written_place(path), settings: @builder.compiled_array_settings(array),
-                                                             learnt: array_kind_learnt(path), site: [:array_item, path].freeze,
-                                                             sized: @known.include?(ArraySizeKey.new(path: path)), place: place,
-                                                             part_owners: array_part_owners(array, path, place))
+        kind = object_kind_of(array, path, place)
+        room = kind ? ObjectArrayRoom : ArrayRoom
+        given = kind ? { object_kind: kind, moved: @known.include?(ArrayMovedKey.new(path: path)) } : {}
+        learnt = kind ? nil : array_kind_learnt(path)
+        @array_rooms[array] = room.new(@builder, array, **given, label: place_label(path), written: written_place(path),
+                                                                 settings: @builder.compiled_array_settings(array), learnt: learnt,
+                                                                 site: [:array_item, path].freeze, sized: @known.include?(ArraySizeKey.new(path: path)),
+                                                                 place: place, part_owners: array_part_owners(array, path, place))
+      end
+
+      # The class of the objects +array+ holds, setup's or those the game was found to add (ObjectArrayRoom), or nil
+      # for an Array of numbers. Its objects must be slots of its room, so a class not in one is put in one, and the
+      # game built again (Making::NeedsRoom).
+      def object_kind_of(array, path, place)
+        learnt = array_kind_learnt(path)
+        kind = learnt.is_a?(String) ? Object.const_get(learnt) : array.find { |item| Kinds::MadeVariable.keepable?(item) }&.class
+        return nil unless kind
+        raise Refused.not_built_yet(place, "An Array of objects of a class with no name, kept on the console,") if kind.name.nil?
+        raise Making::NeedsRoom.new(kind, @builder) unless @builder.room_class?(kind)
+
+        kind
       end
 
       # The parts the field +name+ of +object+ (+key+, a FieldKey) belongs to: those of the line of setup that made the

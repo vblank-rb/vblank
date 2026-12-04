@@ -671,9 +671,8 @@ class TestArrayTables < Minitest::Test
   REFUSED = {
     "Strings" => [/An Array that holds a String, read at a place the game works out,/, proc { a = 0; xs = %w[a b]; game_loop { a += 1; draw_text xs[a & 1], 0, 0, :white } }],
     "Arrays" => [/An Array that holds an Array, read at a place/, proc { a = 0; b = 0; xs = [[1], [2]]; game_loop { a += 1; b = xs[a & 1][0] } }],
-    "objects" => [/An Array that holds a TableBox, read at a place/, proc { a = 0; b = 0; xs = [TableBox.new(1), TableBox.new(2)]; game_loop { a += 1; b = xs[a & 1].items } }],
     "a long walk of Strings" => [/An Array that holds a String, walked as the game plays/, proc { b = 0; xs = Array.new(70, "a"); game_loop { xs.each { |x| b += x.size } } }],
-    "a long walk of objects" => [/An Array that holds a TableBox, walked as the game plays/, proc { b = 0; xs = Array.new(70) { TableBox.new(1) }; game_loop { xs.each { |x| b += x.items } } }],
+    "a long walk of objects" => [/One more TableBox object that setup made, past the 8 its room holds/, proc { b = 0; xs = Array.new(70) { TableBox.new(1) }; game_loop { xs.each { |x| b += x.items } } }],
     "a long walk of two kinds" => [/An Array that holds whole numbers and Symbols, walked as the game plays/, proc { b = 0; xs = [1, :a] * 40; game_loop { xs.each { |x| b += 1 if x == :a } } }],
     "whole numbers and fractions" => [/An Array that holds whole numbers and fractions, read at a place/, proc { a = 0; b = 0; xs = [1, 2.5]; game_loop { a += 1; b = 1 if xs[a & 1] > 1 } }],
     "numbers and Symbols" => [/An Array that holds whole numbers and Symbols, read at a place/, proc { a = 0; b = 0; xs = [1, :a]; game_loop { a += 1; b = 1 if xs[a & 1] == :a } }],

@@ -86,7 +86,8 @@ module VBlank
       # +name+ asked of +receiver+, an Array, or NOT_ANSWERED.
       def array_call(node, receiver, name, arguments, keywords)
         # An object made here handed to an Array setup made is refused as it is handed to any core method.
-        return NOT_ANSWERED if receiver.instance_of?(Array) && arguments.any? { |given| holds_made?(given) }
+        # Added to an Array the game keeps, an object is a slot of its class's room (ObjectArrayCalls).
+        return NOT_ANSWERED if receiver.instance_of?(Array) && !CHANGING.include?(name) && arguments.any? { |given| holds_made?(given) }
         if CHANGING.include?(name)
           refuse_change_in_walk!(node) if @walks_open&.any?
           refuse_array_call!(node, name, receiver) unless keywords.empty?
@@ -96,6 +97,8 @@ module VBlank
         return known_array_call(node, receiver, name, arguments, keywords).tap { |item| note_item_used(item, receiver) } unless receiver.is_a?(ArrayRoom)
 
         refuse_array_call!(node, name, receiver) unless keywords.empty?
+        return object_array_read(node, receiver, name, arguments) if receiver.is_a?(ObjectArrayRoom)
+
         case [name, *arguments]
         in [:[] | :at | :slice | :dig, given] then read_array_item(node, receiver, given, name)
         in [:fetch, given] then fetch_array_item(node, receiver, given)
@@ -217,6 +220,7 @@ module VBlank
       def read_known_array(node, array, at, name)
         return nil_wherever(node, at) if array.all?(nil)
         return read_record(node, array, at, name) if record_array?(array) && !changing_array_room(array, node)
+        return read_object_item(node, objects_kept(node, array), at, name) if objects?(array)
 
         read_array_item(node, array_to_read(node, array), at, name)
       end
@@ -269,6 +273,7 @@ module VBlank
         return array.fetch(at).tap { |item| note_item_used(item, array) } unless played?(at)
         return nil if array.all?(nil)
         return walked_record(node, array, at) if record_array?(array) && !changing_array_room(array, node)
+        return objects_kept(node, array).read(at) if objects?(array)
 
         array_to_read(node, array, "walked as the game plays because it is long or because the game decides where the walk ends").read(at)
       end
@@ -663,6 +668,10 @@ module VBlank
 
         array = receiver.is_a?(ArrayRoom) ? receiver.array : receiver
         room = @places.changed_array_room(array, place(node), sized: SIZING.include?(name))
+        if room.is_a?(ObjectArrayRoom)
+          @places.note_found(Places::ArrayMovedKey.new(path: @places.path_of(array)))
+          room.note_moved!
+        end
         @builder.stop_here!("#{place(node)}: can't modify frozen Array: #{array.inspect} (FrozenError)") if array.frozen?
 
         room
@@ -686,6 +695,11 @@ module VBlank
       end
 
       def changing_array_call(node, room, name, arguments)
+        return change_object_array(node, room, name, arguments) if room.is_a?(ObjectArrayRoom)
+        if (value = arguments.last) && %i[<< push append []=].include?(name) && arguments.size == (name == :[]= ? 2 : 1) && Kinds::Variable.object?(value)
+          return object_given(node, room, value)
+        end
+
         case [name, *arguments]
         in [:<< | :push | :append, value] then push_array_item(node, room, value)
         in [:pop | :shift] then drop_array_item(node, room, name)
