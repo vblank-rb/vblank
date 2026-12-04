@@ -6,7 +6,7 @@ VBlank.require_game_file "compiled_split_game_part"
 
 module CompiledSplitGame
   def self.game
-    VBlank.game("SPLIT", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("SPLIT", consoles: %i[gba gbc snes genesis ps1], plain_ruby: :compiled) do
       counter = CompiledSplitCounter.new
       m = 0
       game_loop do
