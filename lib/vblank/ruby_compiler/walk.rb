@@ -400,6 +400,7 @@ module VBlank
       # whatever changes later. A variable a verb or a loop hands its block, which nothing else
       # writes while the block runs, is read where it is, unless the block +changed+ the parameter.
       def as_local(given, node, changed: true)
+        return slot_local(given) if slot_read?(given)
         return given unless played?(given)
         return Kinds::Variable.new(@builder, given, Kinds.of(given)) if given.is_a?(DSL::Value) && (given.handle? || verbs_own?(given)) && !changed
 
@@ -408,6 +409,21 @@ module VBlank
 
       # Is +given+ the read of a variable of its own that a verb asking the block for an answer hands it (#compile_answer)?
       def verbs_own?(given) = @reading_handed && given.node.kind == :var_ref
+
+      # Is +given+ an object of a room whose slot's number is read from a list, as an Array of objects' item is
+      # (ObjectArrayRoom)? A line of the block may move the list's items before the block uses the object.
+      def slot_read?(given)
+        given.is_a?(Kinds::Made) && given.in_room? && given.index.is_a?(DSL::Value) && !given.index.handle?
+      end
+
+      # +given+ (#slot_read?) with its slot's number read as the round begins, as Ruby hands the block the object, and
+      # left in its place where that answers the same (Builder#note_item_copy).
+      def slot_local(given)
+        copy = @builder.hidden_variable(:copy)
+        @builder.note_item_copy(copy.name)
+        copy.store!(given.slot_number)
+        Kinds::Made.in_room(given.room, copy).tap { |made| made.source = given.source }
+      end
 
       # What a read of an Array's item is, alone.
       ITEM_READS = %i[table_get list_get].freeze
