@@ -79,18 +79,6 @@ class TestBlockTakers < Minitest::Test
     end
   end
 
-  # An unpacking's `if` on a byte of the copy would be true whatever the byte is.
-  def test_an_unpacking_routine_is_refused
-    original = folder_original
-    refused("fill_from_copy", /A block given to `fill_from_copy` cannot run/, on: :compiled) do
-      data_pack(from: original, version: "1") do |slots|
-        slots.numbers :out, count: 1, width: :byte, signed: false
-        slots.fill_from_copy { |_copy, pack| pack[:out][0] = 1 }
-      end
-      game_loop { wait_vblank }
-    end
-  end
-
   def test_an_unpacking_routine_todays_front_end_read_is_built
     original = folder_original
     player = played_game(2, :compiled) do

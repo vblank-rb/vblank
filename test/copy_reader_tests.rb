@@ -2,6 +2,7 @@
 
 require "digest"
 require "tmpdir"
+require "unpacking_builders"
 require "folder_original"
 
 VBlank.require_game_file "fixtures/record_walk/record_walk_part"
@@ -23,11 +24,12 @@ VBlank.require_game_file "back_copies_format"
 
 module CopyReaderTests
   include FolderOriginal
+  include UnpackingBuilders
 
   # A copy that is several files: each file read through copy.file, its places counted from that
   # file's start, the places in DATA.MU1 read out of INDEX.MU1 as the routine runs.
   def test_a_routine_reads_each_file_of_a_copy_that_is_several_files
-    unpacking = VBlank::Builder.new.data_pack(from: folder_original, version: "1") { |slots| folder_slots(slots) }.unpacking
+    unpacking = unpacking_builder.data_pack(from: folder_original, version: "1") { |slots| folder_slots(slots) }.unpacking
     played = unpacking.run_on(game_player, frames: 8)
 
     assert_equal({ palette: PALETTE.pack("v*"), walls: TILE_BYTES, heights: HEIGHTS.pack("C*") }, unpacking.slot_bytes_in(played))
@@ -39,7 +41,7 @@ module CopyReaderTests
   STEPPED_ROUNDS = 600
 
   def test_a_half_slot_stepped_in_place_reads_back_each_count
-    unpacking = VBlank::Builder.new.data_pack(from: folder_original, version: "1") do |slots|
+    unpacking = unpacking_builder.data_pack(from: folder_original, version: "1") do |slots|
       slots.numbers :written, count: 2, width: :half, signed: false
       slots.numbers :seen, count: STEPPED_ROUNDS, width: :half, signed: false
       slots.fill_from_copy do |_copy, pack|
@@ -57,7 +59,7 @@ module CopyReaderTests
   STEPPED_CELL_ROUNDS = 300
 
   def test_a_map_cell_stepped_in_place_reads_back_each_tile
-    unpacking = VBlank::Builder.new.data_pack(from: folder_original, version: "1") do |slots|
+    unpacking = unpacking_builder.data_pack(from: folder_original, version: "1") do |slots|
       slots.map_cells :cells, count: 1
       slots.numbers :seen, count: STEPPED_CELL_ROUNDS, width: :half, signed: false
       slots.fill_from_copy do |_copy, pack|
@@ -79,7 +81,7 @@ module CopyReaderTests
   DATA_FILE_NUMBER = 1
 
   private def fault_reading_data_file(count: 4, formats: [], &read)
-    b = VBlank::Builder.new(options: PACK_LEFT_OUT)
+    b = unpacking_builder(options: PACK_LEFT_OUT)
     b.data_pack(from: folder_original(nil), version: "1", formats: formats) do |slots|
       slots.numbers :read, count: count, width: :byte, signed: false
       slots.fill_from_copy do |copy, pack, release|
@@ -139,7 +141,7 @@ module CopyReaderTests
   def test_a_format_of_the_ports_own_unpacks_and_counts_what_it_writes
     Dir.mktmpdir do |folder|
       from = copy_of(folder, [0xEE, 3, 7, 2, 9, 0, 0xEE].pack("C*"))
-      unpacking = VBlank::Builder.new.data_pack(from: from, version: "1", formats: [PairRuns]) do |slots|
+      unpacking = unpacking_builder.data_pack(from: from, version: "1", formats: [PairRuns]) do |slots|
         slots.numbers :runs, count: 10, width: :byte, signed: false
         slots.fill_from_copy { |copy, pack| copy.unpack_pair_runs at: 1, into: pack[:runs], times: 2 }
       end.unpacking
@@ -157,7 +159,7 @@ module CopyReaderTests
   private def back_copies_unpacked(folder, format)
     from = copy_of(folder, ([0xAA] + BackCopies::PACKED + [0xAA]).pack("C*"))
     size = BackCopies.unpacked(BackCopies::PACKED, BackCopies::TAG).length
-    unpacking = VBlank::Builder.new.data_pack(from: from, version: "1", formats: [format]) do |slots|
+    unpacking = unpacking_builder.data_pack(from: from, version: "1", formats: [format]) do |slots|
       slots.numbers :out, count: size, width: :byte, signed: false
       slots.fill_from_copy do |copy, pack|
         case format.format_name
@@ -182,7 +184,7 @@ module CopyReaderTests
   # A shell shows how far the routine has got: the bytes written so far of the pack's whole size.
   def test_the_routine_says_how_far_it_has_got
     Dir.mktmpdir do |folder|
-      unpacking = unpacked_pack(VBlank::Builder.new, folder).unpacking
+      unpacking = unpacked_pack(unpacking_builder, folder).unpacking
 
       assert_equal 32 + 64 + HEIGHTS.length, unpacking.byte_size
       early = unpacking.bytes_done_in(unpacking.run_on(game_player, frames: 1))
@@ -198,7 +200,7 @@ module CopyReaderTests
     raw = (0...1024).map { |at| (at * 5) & 0x3F }.pack("C*")
     Dir.mktmpdir do |folder|
       from = copy_of(folder, Packer.with_bios_header(Packer.lz77(raw), Packer::TYPE_LZ77, raw.bytesize))
-      unpacking = VBlank::Builder.new.data_pack(from: from, version: "1") do |slots|
+      unpacking = unpacking_builder.data_pack(from: from, version: "1") do |slots|
         slots.numbers :big, count: raw.bytesize, width: :byte, signed: false
         slots.fill_from_copy { |copy, pack| copy.unpack_lz77 at: 0, into: pack[:big] }
       end.unpacking
@@ -216,7 +218,7 @@ module CopyReaderTests
   def test_a_pack_bigger_than_a_cartridges_work_memory_unpacks
     raw = (0...(10 * 1024)).map { |at| (at * 7) & 0xFF }.pack("C*")
     Dir.mktmpdir do |folder|
-      unpacking = VBlank::Builder.new.data_pack(from: copy_of(folder, raw), version: "1") do |slots|
+      unpacking = unpacking_builder.data_pack(from: copy_of(folder, raw), version: "1") do |slots|
         slots.numbers :big, at: 0, count: raw.bytesize, width: :byte, signed: false
       end.unpacking
       played = unpacking.run_on(game_player, frames: 80)
@@ -237,7 +239,7 @@ module CopyReaderTests
   STEPS_FROM_LOOPS = SCATTERED_BYTES + 1 + RLE_COPIES
 
   private def steps_from_loops(folder)
-    VBlank::Builder.new.data_pack(from: original(folder), version: "1") do |slots|
+    unpacking_builder.data_pack(from: original(folder), version: "1") do |slots|
       slots.numbers :scattered, count: SCATTERED_BYTES, width: :byte, signed: false
       slots.numbers :pointed, count: 1, width: :byte, signed: false
       slots.numbers :heights, count: HEIGHTS.length * RLE_COPIES, width: :byte, signed: false
@@ -276,7 +278,7 @@ module CopyReaderTests
   # knows: here the speeds, read as halves high byte first, kept as their low bytes reversed.
   def test_a_routine_reads_and_writes_bytes_itself
     Dir.mktmpdir do |folder|
-      unpacking = VBlank::Builder.new.data_pack(from: original(folder), version: "1") do |slots|
+      unpacking = unpacking_builder.data_pack(from: original(folder), version: "1") do |slots|
         slots.numbers :backwards, count: 4, width: :byte, signed: false
         slots.fill_from_copy do |copy, pack|
           4.times { |at| pack[:backwards][3 - at] = copy.half(SPEEDS_AT + (at * 2), big_endian: true) & 0xFF }
@@ -294,7 +296,7 @@ module CopyReaderTests
   def test_a_routine_written_in_normal_ruby_loops_as_it_unpacks
     Dir.mktmpdir do |folder|
       from = original(folder)
-      b = VBlank::Builder.new
+      b = unpacking_builder
       made_pack = nil
       b.instance_eval do
         made_pack = data_pack(from: from, version: "1") do |slots|
@@ -335,7 +337,7 @@ module CopyReaderTests
   def test_reads_placed_by_the_answers_of_reads_read_what_the_copy_holds
     Dir.mktmpdir do |folder|
       rounds = CHAINED_ROUNDS
-      unpacking = VBlank::Builder.new.data_pack(from: copy_of(folder, chained_copy), version: "1") do |slots|
+      unpacking = unpacking_builder.data_pack(from: copy_of(folder, chained_copy), version: "1") do |slots|
         slots.numbers :read, count: rounds, width: :byte, signed: false
         slots.fill_from_copy do |copy, pack|
           at = copy.byte(5)
@@ -359,7 +361,7 @@ module CopyReaderTests
   def test_a_loop_whose_test_reads_the_copy_reads_each_new_place
     Dir.mktmpdir do |folder|
       from = copy_of(folder, [9, 8, 7, 6, 0, 5].pack("C*"))
-      b = VBlank::Builder.new
+      b = unpacking_builder
       made_pack = nil
       b.instance_eval do
         made_pack = data_pack(from: from, version: "1") do |slots|
@@ -392,7 +394,7 @@ module CopyReaderTests
   def test_a_loop_whose_test_reads_the_copy_at_a_place_another_read_gives_reads_each_new_place
     Dir.mktmpdir do |folder|
       from = copy_of(folder, POINTED_COPY)
-      b = VBlank::Builder.new
+      b = unpacking_builder
       made_pack = nil
       b.instance_eval do
         made_pack = data_pack(from: from, version: "1") do |slots|
@@ -454,7 +456,7 @@ module CopyReaderTests
     Dir.mktmpdir do |folder|
       from = copy_of(folder, piece_copy)
       starts = frame_starts
-      b = VBlank::Builder.new
+      b = unpacking_builder
       made_pack = nil
       b.instance_eval do
         made_pack = data_pack(from: from, version: "1") do |slots|
@@ -482,7 +484,7 @@ module CopyReaderTests
   def test_a_loop_whose_test_reads_past_the_copys_end_is_refused_naming_that_byte
     Dir.mktmpdir do |folder|
       from = copy_of(folder, [9, 8, 7, 6, 5, 4].pack("C*"))
-      b = VBlank::Builder.new
+      b = unpacking_builder
       refused = assert_raises(VBlank::Original::WrongCopy) do
         b.instance_eval do
           data_pack(from: from, version: "1") do |slots|
@@ -522,7 +524,7 @@ module CopyReaderTests
   def test_a_stop_when_that_reads_past_the_copys_end_on_a_later_round_stops_the_routine_there
     Dir.mktmpdir do |folder|
       from = copy_of(folder, NO_NOUGHT_COPY)
-      b = VBlank::Builder.new(options: PACK_LEFT_OUT)
+      b = unpacking_builder(options: PACK_LEFT_OUT)
       b.instance_eval do
         data_pack(from: from, version: "1") do |slots|
           slots.numbers :reached, count: 1, width: :byte, signed: false
@@ -543,7 +545,7 @@ module CopyReaderTests
   def test_a_while_with_no_bound_that_reads_past_the_copys_end_stops_the_routine_there
     Dir.mktmpdir do |folder|
       from = copy_of(folder, NO_NOUGHT_COPY)
-      b = VBlank::Builder.new(options: PACK_LEFT_OUT)
+      b = unpacking_builder(options: PACK_LEFT_OUT)
       b.instance_eval do
         data_pack(from: from, version: "1") do |slots|
           slots.numbers :reached, count: 1, width: :byte, signed: false
@@ -582,7 +584,7 @@ module CopyReaderTests
   # +walk+ is a method of RecordWalkPart (test/fixtures/record_walk), a part in a game file.
   private def walked_records(folder, copy, walk)
     from = copy_of(folder, copy)
-    unpacking = VBlank::Builder.new.data_pack(from: from, version: "1") do |slots|
+    unpacking = unpacking_builder.data_pack(from: from, version: "1") do |slots|
       slots.pixels :out, count: 1024
       slots.fill_from_copy do |reader, pack|
         part = RecordWalkPart.new(reader, pack)
@@ -614,21 +616,24 @@ module CopyReaderTests
   ARCHIVE_END = ("tail".b + [0xFFFF].pack("V")).freeze
   ARCHIVE = ("MU1".b + ARCHIVE_FILES.map { |name, held| name.b + [held.bytesize].pack("V") + held.b }.join + ARCHIVE_END).freeze
   ARCHIVE_NAME = "door"
+  ARCHIVE_NAME_BYTES = ARCHIVE_NAME.bytes.freeze
+  ARCHIVE_SIZE = ARCHIVE.bytesize
 
-  # The slot a routine fills from where +search+ says the named file starts. +search+ is called on
-  # the routine's builder with a NameSearchPart, the copy and a table of the name's letters.
+  # The slot a routine fills from where +search+ says the named file starts. +search+ is called with a
+  # NameSearchPart, the copy, a table of the name's letters and the routine's builder.
   private def bytes_found_in_archive(folder, &search)
     from = copy_of(folder, ARCHIVE)
     held = ARCHIVE_FILES.to_h.fetch(ARCHIVE_NAME).bytesize
-    b = VBlank::Builder.new
+    b = unpacking_builder
     made_pack = nil
     b.instance_eval do
       made_pack = data_pack(from: from, version: "1") do |slots|
         slots.numbers :found, count: held, width: :byte, signed: false
         slots.fill_from_copy do |copy, pack|
-          letters = table :archive_name, ARCHIVE_NAME.bytes, width: :byte
-          part = NameSearchPart.new(self, copy, ARCHIVE.bytesize)
-          copy.copy_bytes at: instance_exec(part, copy, letters, &search), count: held, into: pack[:found]
+          letters = table :archive_name, ARCHIVE_NAME_BYTES, width: :byte
+          part = NameSearchPart.new(self, copy, ARCHIVE_SIZE)
+          # A block's call, not `yield`: the routine is walked as a block of its own on the compiler.
+          copy.copy_bytes at: search.call(part, copy, letters, self), count: held, into: pack[:found] # rubocop:disable Performance/RedundantBlockCall
         end
       end
     end
@@ -646,11 +651,11 @@ module CopyReaderTests
     assert_archive_file_found("while") { |part, _copy, letters| part.start_counted_by_repeat(letters) }
     assert_archive_file_found("until") { |part, _copy, letters| part.start_counted_in_until(letters) }
     assert_archive_file_found("a while inside") { |part, _copy, letters| part.start_counted_by_inner_while(letters) }
-    assert_archive_file_found("a Ruby list") { |part, _copy, _letters| part.start_counted_over_ruby_list(ARCHIVE_NAME.bytes) }
+    assert_archive_file_found("a Ruby list") { |part, _copy, _letters| part.start_counted_over_ruby_list(ARCHIVE_NAME_BYTES) }
   end
 
   def test_a_count_set_at_the_top_of_a_loop_in_a_game_files_method_starts_afresh_each_round
-    assert_archive_file_found { |_part, copy, letters| name_search_start(self, copy, ARCHIVE.bytesize, letters) }
+    assert_archive_file_found { |_part, copy, letters, build| name_search_start(build, copy, ARCHIVE_SIZE, letters) }
   end
 
   # The names the loop's test reads are plain numbers when the loop is reached, and the body
@@ -668,7 +673,7 @@ module CopyReaderTests
       from = copy_of(folder, FlaggedBytes::PACKED.pack("C*"))
       wanted = FlaggedBytes.unpacked(FlaggedBytes::PACKED).pack("C*")
       [false, true].each do |by_method|
-        unpacking = flagged_bytes_pack(VBlank::Builder.new, from, by_method: by_method).unpacking
+        unpacking = flagged_bytes_pack(unpacking_builder, from, by_method: by_method).unpacking
         played = unpacking.run_on(game_player, frames: 4)
 
         assert_equal wanted, unpacking.slot_bytes_in(played)[:unpacked], by_method ? "in a method" : "in the routine's lines"
@@ -683,7 +688,7 @@ module CopyReaderTests
   def test_a_name_set_from_a_place_a_readers_method_moves_on_holds_the_place_before
     Dir.mktmpdir do |folder|
       from = copy_of(folder, FlaggedBytes::PACKED.pack("C*"))
-      unpacking = flagged_byte_reader_pack(VBlank::Builder.new, from).unpacking
+      unpacking = flagged_byte_reader_pack(unpacking_builder, from).unpacking
       played = unpacking.run_on(game_player, frames: 4)
 
       first, second, third = FlaggedBytes::PACKED
@@ -701,7 +706,7 @@ module CopyReaderTests
   def test_count_written_moves_progress_on_in_a_decoder_of_the_games_own
     Dir.mktmpdir do |folder|
       from = copy_of(folder, (OWN_FORMAT_RUNS.flatten + [0, 0]).pack("C*"))
-      b = VBlank::Builder.new
+      b = unpacking_builder
       made_pack = nil
       b.instance_eval do
         made_pack = data_pack(from: from, version: "1") do |slots|

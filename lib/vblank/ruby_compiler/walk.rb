@@ -147,10 +147,11 @@ module VBlank
         end
       end
 
-      # Walks the method this walk was made for, given nothing, its answer unused: a scene class's `update`, the scene's
-      # body (PerFrameVerbs#scene_of_class). A stop in it ends the method's walk where it is (Exits#leaving_on_played_tests).
-      def compile_method
-        call_method([], @found.node, wanted: false)
+      # Walks the method this walk was made for, given +given+, its answer unused: a scene class's `update`, the scene's
+      # body (PerFrameVerbs#scene_of_class), or a format's routine (PerFrameVerbs#walk_format_routine). A stop in it
+      # ends the method's walk where it is (Exits#leaving_on_played_tests).
+      def compile_method(given = [])
+        call_method(given, @found.node, wanted: false)
         nil
       end
 
@@ -496,6 +497,7 @@ module VBlank
           raise IR::InvariantError, "#{place(node)}: `#{name}` was not made a variable before the branch that writes it"
         elsif played?(given) || @played_depth.positive?
           return keep_known_on_side(node, scope, name, given) if known_on_side?(slot, given)
+          return keep_handle(scope, name, given) if handle_made_here?(slot, given)
 
           scope[name] = Slot.new(value: Kinds::Variable.made(@builder, name, given, place(node)), depth: @played_depth)
           return assigned(scope[name].value, given)
@@ -586,6 +588,16 @@ module VBlank
         return false if @loops.last&.played && @loops.last.depth == @played_depth - 1
 
         slot.nil? || @known_on_side.key?(slot)
+      end
+
+      # Is +given+ a handle of an unpacking routine (UnpackingHandles), the first value of a local made here, under a
+      # loop or a side the game runs? The handle is the same object on every round, which no place of the game holds,
+      # so the local names it, as a local of a method does (`slot = pack[:walls]` in a `repeat`).
+      def handle_made_here?(slot, given) = slot.nil? && UnpackingHandles.handle?(given)
+
+      def keep_handle(scope, name, given)
+        scope[name] = Slot.new(value: given, depth: @played_depth)
+        given
       end
 
       # Is +given+ a value a local keeps known on a side: true, false, or a whole number of 32 bits?
@@ -992,6 +1004,7 @@ module VBlank
       # The verb, or a handle's method, +name+ asked of +receiver+ at +node+.
       def verb_call(node, receiver, name, arguments, keywords)
         refuse_not_built!(node, "A state handed to `#{name}`") if [*arguments, *keywords.values].any?(Kinds::State)
+        UnpackingHandles.refuse_unread_arguments!(place(node), name, arguments, keywords) if UnpackingHandles.handle?(receiver)
         arguments = arguments.map { |given| verb_argument(node, name, given) }
         keywords = keywords.transform_values { |given| verb_argument(node, name, given) }
         if name.end_with?("!")

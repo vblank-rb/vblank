@@ -529,6 +529,8 @@ module VBlank
       # Is +name+ on +receiver+ a verb that takes a block of per-frame code run where it is written?
       def block_verb?(receiver, name)
         receiver = receiver.value if receiver.is_a?(Order::Taken)
+        return UnpackingHandles.block_method?(receiver, name) if UnpackingHandles.handle?(receiver)
+
         listed = if receiver.equal?(@builder)
                    BLOCK_VERBS.include?(name)
                  else

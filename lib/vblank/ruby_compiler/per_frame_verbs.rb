@@ -287,6 +287,34 @@ module VBlank
       def note_game_folder(folder) = @ruby_compiler_game_folder = folder
       def game_folder = @ruby_compiler_game_folder
 
+      # What the game told the compiler (Settings).
+      def compiler_settings = @ruby_compiler_settings
+
+      # Walks +block+, a routine of the data pack's unpacking (`slots.fill_from_copy`), on this builder, the
+      # unpacking's: handed +given+ (the copy, the pack, the release's name and a piece's number), with this builder its
+      # `self`, as Ruby's `instance_exec` makes it. A line that is refused is kept, as a line of per-frame code is.
+      def walk_unpacking_routine(block, given)
+        found = Source.tree_of(block)
+        binding = block.binding
+        @ruby_compiler_places.note_root(binding)
+        keeping_walk_error do
+          with_unused_tests_dropped { Walk.new(self, found, binding, @ruby_compiler_places, @ruby_compiler_settings, self_object: self).compile(given) }
+        end
+        nil
+      end
+
+      # Walks the routine of +format+ (Original::Packing::Format), a method of the port's, handed +kit+ (its
+      # Original::Packing::BlockKit), with the format its `self`, as a method of the game's is walked.
+      def walk_format_routine(format, kit)
+        found = Source.method_tree(format.singleton_class.instance_method(:routine))
+        keeping_walk_error do
+          with_unused_tests_dropped do
+            Walk.new(self, found, nil, @ruby_compiler_places, @ruby_compiler_settings, self_object: format).compile_method([kit])
+          end
+        end
+        nil
+      end
+
       # Runs the block, a verb given what per-frame code hands it. An error it raises may be of a place this
       # build reads as setup left it (RubyCompiler.build_onces_known).
       def noting_verb_error
@@ -667,6 +695,9 @@ module VBlank
       # The parts the local of setup +key+ (Places::Key) belongs to, by the line of setup that first sets it
       # (SetupParts). Where that cannot be told, none, and noted at +place+: a game that puts a part back is refused.
       def setup_part_owners(key, place)
+        # An unpacking (UnpackingBlock) runs no setup and puts no part back.
+        return [] unless @ruby_compiler_setup_parts
+
         found = @ruby_compiler_setup_parts.own_local?(key) ? @ruby_compiler_setup_parts.owners(key.name, @ruby_compiler_part_calls) : nil
         return found if found.is_a?(Array)
 
@@ -685,6 +716,8 @@ module VBlank
       # The parts the object the game block's local +name+ holds belongs to (SetupParts#made_owners), as
       # #setup_part_owners has them.
       def setup_made_part_owners(name, place)
+        return [] unless @ruby_compiler_setup_parts
+
         found = @ruby_compiler_setup_parts.made_owners(name, @ruby_compiler_part_calls)
         return found if found.is_a?(Array)
 
@@ -1037,7 +1070,7 @@ module VBlank
       # own: the library records its game code by hand, and none of it is a game's. +routine+ is
       # the `func` or `scene` the block is the body of.
       def per_frame_block(routine: nil, &block)
-        return block if block.nil? || block.is_a?(WalkedBlock) || RubyCompiler.library_block?(block)
+        return block if block.nil? || block.is_a?(WalkedBlock) || RubyCompiler.records_itself?(block)
 
         found = Source.tree_of(block)
         binding = block.binding
@@ -1063,7 +1096,7 @@ module VBlank
       # its kind (Builder#refuse_mixed_key_kinds!): what such a block changed would be changed once before the game
       # starts, so a block of that verb that changes anything of the game's is refused (#refuse_changes_by_answer_block!).
       def game_answer_block(answer_only: nil, &block)
-        return block if block.nil? || block.is_a?(WalkedBlock) || RubyCompiler.library_block?(block)
+        return block if block.nil? || block.is_a?(WalkedBlock) || RubyCompiler.records_itself?(block)
 
         found = Source.tree_of(block)
         binding = block.binding
