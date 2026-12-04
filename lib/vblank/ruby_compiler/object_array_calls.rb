@@ -1,0 +1,133 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # What per-frame code asks of an Array of a game's objects kept on the console (ObjectArrayRoom), mixed into Walk:
+    # an item read and written at a place, added and taken away, and the questions every Array answers. The walks that
+    # answer one value (`find`, `count`, `include?`) are written out as `each` (ArrayWalks); what an Array of numbers
+    # answers by adding its items up or comparing them (`sum`, `max`) is refused for objects, naming it.
+    module ObjectArrayCalls
+      private
+
+      # Does +array+, one setup made that the game has not changed so far, hold the game's objects, which a read at a
+      # place the game works out finds in their room?
+      def objects?(array) = array.any? { |item| Kinds::MadeVariable.keepable?(item) }
+
+      # What +array+, an Array of objects the line at +node+ reads at a place it works out, is on the console: its room
+      # where the game changes it, and otherwise the slots of its objects (ObjectArrayTable).
+      def objects_kept(node, array)
+        room = changing_array_room(array, node) and return room
+
+        kind = array.first.class
+        other = array.find { |item| !item.instance_of?(kind) || !Kinds::MadeVariable.keepable?(item) }
+        if other
+          refuse_not_built!(node, "An Array that holds #{Kinds::Variable.kind_words(kind)} and #{Kinds::Variable.class_words(other)}, " \
+                                  "#{ArrayCalls::READ_AT_PLACE},")
+        end
+        refuse_not_built!(node, "An Array of objects of a class with no name, #{ArrayCalls::READ_AT_PLACE},") if kind.name.nil?
+        raise Making::NeedsRoom.new(kind, @builder) unless @builder.room_class?(kind)
+
+        @builder.array_tables.note_read(array, place(node))
+        ObjectArrayTable.new(@builder, array, @builder.object_room_holding(array.first, place(node)), written: written_array(node)[/\A[^\[.]+/],
+                                                                                                      place: place(node))
+      end
+
+      # +name+ asked of +room+, an Array of objects, given +arguments+.
+      def object_array_read(node, room, name, arguments)
+        case [name, *arguments]
+        in [:[] | :at | :slice | :dig | :fetch, given] then read_object_item(node, room, given, name)
+        in [:first] then read_object_item(node, room, 0, name)
+        in [:last] then read_object_item(node, room, -1, name)
+        in [:size | :length | :count] then room.size
+        in [:empty?] then array_empty(room)
+        in [:nil? | :!] | [:== | :eql? | :===, nil] then false
+        in [:!=, nil] then true
+        in [:frozen?] then array_frozen(node, room)
+        in [:class] then Array
+        in [:itself] then room
+        in [:equal?, other] then same_array(room, other)
+        in [:is_a? | :kind_of?, Module => kind] then Array <= kind || false
+        in [:instance_of?, Module => kind] then kind.equal?(Array)
+        else refuse_not_built!(node, "`#{name}` on an Array of #{Kinds::Variable.kind_words(room.object_room.kind).sub(/\A(a|an) /, '')} objects, written this way,")
+        end
+      end
+
+      # The object of +room+ at +given+, asked by +name+: the game stops where there is none, since no place keeps nil
+      # beside an object here yet.
+      def read_object_item(node, room, given, name)
+        at = array_place(node, room, given) { no_object_message(node, room, name) } or return nil
+        room.read(at)
+      end
+
+      def no_object_message(node, room, name)
+        "#{place(node)}: The Array `#{room.written}` has no such item, so `#{name}` gives nil in Ruby. The game cannot keep nil " \
+          "in place of an object here yet. To fix this, compare the place with `size` before this line."
+      end
+
+      # +name+, a change, asked of +room+, an Array of objects, given +arguments+.
+      def change_object_array(node, room, name, arguments)
+        case [name, *arguments]
+        in [:<< | :push | :append, value]
+          refuse_other_object!(node, room, value)
+          room.push(value, place(node))
+          room
+        in [:pop | :shift] then drop_object(node, room, name)
+        in [:clear]
+          room.clear
+          room
+        in [:[]=, given, value]
+          refuse_other_object!(node, room, value)
+          at = array_place(node, room, given) { no_place_message(node, room) } || refuse_write_past_end!(node)
+          room.write(at, value, place(node))
+          value
+        else refuse_array_call!(node, name, room)
+        end
+      end
+
+      # `pop` or `shift` at +node+ of +room+: the object it gives, where the line uses it, which the game stops for where
+      # there is none.
+      def drop_object(node, room, name)
+        from = name == :pop ? :back : :front
+        if unused?(node)
+          (!array_empty(room)).open_branch
+          room.drop(from)
+          @builder.close_branch
+          return nil
+        end
+
+        stop_where(array_empty(room)) { no_object_message(node, room, name) }
+        slot = @builder.hidden_variable(:copy)
+        slot.store!(room.read_number(from == :back ? room.size - 1 : 0))
+        room.drop(from)
+        Kinds::Made.in_room(room.object_room, slot)
+      end
+
+      def refuse_other_object!(node, room, value)
+        return if room.holds_object?(value)
+
+        refuse_not_built!(node, "An Array that holds #{room.object_room.kind_words}, then is given #{Kinds::Variable.class_words(value)},")
+      end
+
+      # +value+, an object, given to +room+, an Array of numbers or one that is empty: an empty Array of setup's holds
+      # objects of its class from the next build on (Places::ArrayKindKey), whose objects are slots of a room.
+      def object_given(node, room, value)
+        refuse_not_built!(node, "One of several objects, or nil, added to an Array,") unless value.is_a?(Kinds::Made) || Kinds::MadeVariable.keepable?(value)
+
+        kind = value.is_a?(Kinds::Made) ? value.kind : value.class
+        refuse_not_built!(node, "An object of a class with no name, added to an Array,") if kind.name.nil?
+        raise Making::NeedsRoom.new(kind, @builder) unless @builder.room_class?(kind)
+
+        held = room.kind ? "holds #{ArrayRoom::KINDS.fetch(room.kind)}" : "is empty to start with"
+        refuse_not_built!(node, "An Array that #{held}, then is given #{Kinds::Variable.class_words(value)},") unless object_learnt?(room)
+
+        @places.note_found(Places::ArrayKindKey.new(path: @places.path_of(room.array), kind: kind.name))
+        room
+      end
+
+      # Can +room+, an Array setup made, learn to hold objects: it holds nothing but what no line met so far gave it?
+      def object_learnt?(room)
+        room.instance_of?(ArrayRoom) && room.empty_for_good? && !room.or_nil? && @places.path_of(room.array)
+      end
+    end
+  end
+end

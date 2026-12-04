@@ -15,6 +15,7 @@ require_relative "ruby_compiler/nil_answers"      # The reads of an Array whose 
 require_relative "ruby_compiler/state_names"      # The Symbols each variable of a Symbol may hold
 require_relative "ruby_compiler/array_settings"   # What `Array.new` takes in setup for an Array the game keeps
 require_relative "ruby_compiler/array_room"       # What an Array per-frame code changes is on the console
+require_relative "ruby_compiler/object_array_room" # An Array of the game's objects the game keeps: slots of their room
 # Must load after array_room and kinds: an Array made in per-frame code is an ArrayRoom, and its local a Kinds::Variable.
 require_relative "ruby_compiler/made_arrays"      # The Arrays that per-frame code makes
 # Must load after array_room and nil_places: an Array of a pool is an ArrayRoom, and its place a Kinds::Variable.
@@ -52,12 +53,13 @@ require_relative "ruby_compiler/object_room"      # The room of many slots a cla
 require_relative "ruby_compiler/room_search"      # What a room does when every slot is held
 require_relative "ruby_compiler/array_calls"      # What per-frame code asks of an Array
 require_relative "ruby_compiler/array_records"    # A frozen Array of records read as a table for each field
+require_relative "ruby_compiler/object_array_calls" # What per-frame code asks of an Array of the game's objects
 require_relative "ruby_compiler/known_hashes"     # What per-frame code asks of a Hash setup made
 require_relative "ruby_compiler/array_making"     # The lines of per-frame code that make an Array
 require_relative "ruby_compiler/nil_calls"        # What per-frame code asks of a value that may be nil
 require_relative "ruby_compiler/nil_operators"    # The operators that choose by nil and false: || && ||= &&= &.
 require_relative "ruby_compiler/choice_calls"     # What per-frame code asks of one of several objects
-# Must load after branches, loops, methods, procs, once, order, exits, making, array_calls, array_records, array_making, nil_calls, nil_operators and choice_calls: the walk includes them.
+# Must load after branches, loops, methods, procs, once, order, exits, making, array_calls, array_records, object_array_calls, array_making, nil_calls, nil_operators and choice_calls: the walk includes them.
 require_relative "ruby_compiler/walk"             # Per-frame code compiled from its tree
 
 module VBlank

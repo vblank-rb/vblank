@@ -325,7 +325,16 @@ instance variables.
   field no line reads is no table, and the record is an object kept by value (`Kinds::Made`), so its
   methods are walked and `==` compares members. Every field must hold numbers, true/false, Symbols or
   nil. `equal?` on one is refused, and a place past the end stops the game even where the answer is
-  tested for nil.
+  tested for nil. An Array of a game's Structs or objects (one class) that game code changes or reads
+  at a place it works out is a list of the slots of their class's room (`RubyCompiler::ObjectArrayRoom`,
+  `ObjectArrayCalls`): the class goes in a room (`Making::NeedsRoom`), every name for an object holds
+  its slot, and the Array is one of each object's holders. `[]`, `[]=`, `<<`, `push`, `pop`, `shift`,
+  `clear`, `each`, `first`, `last`, `size`, `empty?` and the walks of `ArrayWalks` build; `sum`,
+  `max`, `include?` and the rest are refused. An Array whose items no line moves (no change but its
+  objects' fields) keeps no list: setup's objects take slots one after another in its order, so an
+  item's place is its slot's number and a field costs what parallel lists by hand cost
+  (`ObjectArrayTable` where the game never changes it). One that moves (`Places::ArrayMovedKey`) reads
+  the slot's number from a list first.
 - **A Struct's fields are named the same way**, in the block of `Struct.new` (`Box = Struct.new(:count,
   :step) { game_variables :count }`) or in the body of a class made from one. Then `box.count += 1` in
   game code changes a game variable, `box_count` in a profile. A field game code changes through

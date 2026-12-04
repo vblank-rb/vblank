@@ -304,7 +304,7 @@ module VBlank
         refuse_start_past_capacity!
         refuse_narrow_fractions!
         name = @builder.compiled_array_name(@label, @array, @place)
-        items = @array.map { |item| item.nil? ? zero : item }
+        items = start_numbers
         filled = items.size == capacity && !@sized && items.uniq.one? ? items.first : nil
         @list = declare_with_items(name, items, filled, width: @settings.width, holds: @kind == :fraction ? 0.0 : nil)
         declare_absent if or_nil?
@@ -325,6 +325,9 @@ module VBlank
           end
         end
       end
+
+      # The numbers the list starts with: setup's items, nil a number of no meaning.
+      def start_numbers = @array.map { |item| item.nil? ? zero : item }
 
       # The list beside the items that says which are nil.
       def declare_absent

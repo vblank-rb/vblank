@@ -509,13 +509,16 @@ class TestMadeObjects < Minitest::Test
     end
   end
 
-  def test_a_made_object_put_in_a_setup_array_is_refused
-    refused("spots << KeptVec.new", /KeptVec made as the game plays, handed to `<<`/, on: :compiled) do
+  # The Array holds the object, so the class lives in a room and the Array keeps slots (test_object_arrays.rb).
+  def test_a_made_object_put_in_a_setup_array
+    agrees("spots << KeptVec.new", reads: %i[k m], passes: 4, on: COMPILER) do
       spots = []
       k = 0
+      m = 0
       game_loop do
         k += 1
         spots << KeptVec.new(k, 1)
+        m = spots[-1].x + spots.size
       end
     end
   end
