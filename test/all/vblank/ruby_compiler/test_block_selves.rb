@@ -97,6 +97,11 @@ class BlockSelfDropper
   end
 end
 
+# The same part as a class inside a module, whose name holds `::`.
+module BlockSelfModule
+  class Dropper < BlockSelfDropper; end
+end
+
 class TestBlockSelves < Minitest::Test
   include RubyAnswers
 
@@ -142,6 +147,18 @@ class TestBlockSelves < Minitest::Test
       screen :tiled
       image(:drop, "#" => :white) { Minitest::Test::SOLID_TILE }
       BlockSelfDropper.new(self)
+      game_loop { call :drop }
+    end
+    screen = game_player.run(program, frames: 6).screen
+    assert_equal VBlank::Graphics::Color.resolve(:white), screen.pixel(44, 48)
+  end
+
+  # A part of a class inside a module draws its Array as one of a class of its own name does.
+  def test_a_part_of_a_class_inside_a_module_whose_array_is_drawn_as_sprites
+    program = built_program(:compiled) do
+      screen :tiled
+      image(:drop, "#" => :white) { Minitest::Test::SOLID_TILE }
+      BlockSelfModule::Dropper.new(self)
       game_loop { call :drop }
     end
     screen = game_player.run(program, frames: 6).screen

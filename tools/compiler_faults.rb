@@ -508,7 +508,9 @@ module CompilerFaults
           "words?(receiver) && arguments.all? { |given| words?(given) } if receiver.instance_of?(Hash)",
           "words?(receiver) if receiver.instance_of?(Hash)", "known_hashes"),
     fault("a light's shape is recorded as setup's Ruby", "per_frame_verbs",
-          "      def record_light_shape(light, &) = super(light, &game_answer_block(&))\n", "", "light_shapes_on_the_advance")
+          "      def record_light_shape(light, &) = super(light, &game_answer_block(&))\n", "", "light_shapes_on_the_advance"),
+    fault("a drawn Array of a part of a class inside a module is named with two underscores", "places",
+          "label = place_label(path).to_s.squeeze(\"_\").delete_suffix(\"_\").to_sym", "label = place_label(path)", "block_selves")
   ].freeze
 
   module_function

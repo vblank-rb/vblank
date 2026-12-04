@@ -648,7 +648,10 @@ module VBlank
                            fix: "To fix this, make it with `Array.new(capacity: 16)`, and add each thing with `<<` in the game's code.")
         end
 
-        DrawnArray.new(@builder, array, kind, capacity: capacity, name: @builder.compiled_array_name(place_label(path), array, place),
+        # A pool's name has no two underscores together, which a path from a part of a class inside a module has
+        # (`Shop__Counter_1_items`, #block_self_objects), so the name the build frees is of the label without them.
+        label = place_label(path).to_s.squeeze("_").delete_suffix("_").to_sym
+        DrawnArray.new(@builder, array, kind, capacity: capacity, name: @builder.compiled_array_name(label, array, place),
                                               written: written, place: place)
       end
 
