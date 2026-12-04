@@ -121,6 +121,25 @@ class TestDrawnArrays < Minitest::Test
     end
   end
 
+  # A routine that adds to the Array, called after its walk, as Super Bomberman makes its enemies; and one that does
+  # not touch the Array, called inside the walk.
+  def test_routines_that_add_after_the_walk
+    same_on_both_front_ends(10) do
+      drops = Array.new(capacity: 4)
+      n = 0
+      func(:make) { drops << DrawnDrop.new(n * 20, 0, 2) if drops.size < 4 }
+      func(:count) { n += 1 }
+      game_loop do
+        drops.each do |drop|
+          drop.fall
+          call :count
+        end
+        call :make
+        drops.delete_if { |drop| drop.y > 30 }
+      end
+    end
+  end
+
   REFUSED = {
     "a fraction in a field" => [/A DrawnDrop whose `speed` is a fraction, added to the Array `drops`/,
                                 proc { |_post| drops = Array.new(capacity: 2); game_loop { drops << DrawnDrop.new(1, 2, 0.5) if drops.empty? } }],
@@ -140,7 +159,11 @@ class TestDrawnArrays < Minitest::Test
                                       proc { |_post| drops = Array.new(capacity: 4); game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each { |drop| drops.shift if drop.x > 0 } } }],
     "a delete_if inside its own walk" => [/`delete_if` on the Array `drops` of things drawn as sprites, inside a walk of it/,
                                           proc { |_post| drops = Array.new(capacity: 4); game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each { |_drop| drops.delete_if { |each| each.y > 3 } } } }],
-    "the answer of reject!" =>[/The answer of `reject!`/,
+    "a routine that adds, called inside the walk" => [/`call :grow`, inside a walk of the Array `drops` of things drawn as sprites, of a routine that adds to it or takes from it/,
+                                                       proc { |_post| drops = Array.new(capacity: 4); func(:grow) { drops << DrawnDrop.new(1, 2, 1) if drops.size < 3 }; game_loop { call :grow if drops.empty?; drops.each { |_drop| call :grow } } }],
+    "a routine that shifts, through another, inside the walk" => [/`call :outer`, inside a walk of the Array `drops`/,
+                                                                   proc { |_post| drops = Array.new(capacity: 4); func(:inner) { drops.shift }; func(:outer) { call :inner }; game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each { |drop| call :outer if drop.x > 5 } } }],
+    "the answer of reject!" => [/The answer of `reject!`/,
                                 proc { |_post| drops = Array.new(capacity: 2); a = 0; game_loop { drops << DrawnDrop.new(1, 2, 1); a = 1 if drops.reject! { |drop| drop.y > 3 } } }]
   }.freeze
 

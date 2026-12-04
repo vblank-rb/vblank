@@ -228,6 +228,35 @@ module VBlank
 
       def note_routine_call(from, to, live, place)
         @ruby_compiler_routine_calls << RoutineCall.new(from: from, to: to, live: live, place: place)
+        # A call made inside a walk of an Array drawn as sprites, which a routine it runs may move (#refuse_drawn_moves_in_walks!).
+        @ruby_compiler_places.array_rooms.grep(DrawnArray).select(&:walking?).each do |array|
+          (@ruby_compiler_drawn_walk_calls ||= []) << DrawnWalkCall.new(array: array, to: to, place: place)
+        end
+      end
+
+      # A `call` written inside a walk of +array+ (DrawnArray), of the routines +to+, at +place+.
+      DrawnWalkCall = Data.define(:array, :to, :place)
+
+      # The routine +routine+ adds to, or takes from, +array+, an Array drawn as sprites.
+      def note_drawn_move(array, routine) = ((@ruby_compiler_drawn_moves ||= Hash.new { |hash, key| hash[key] = Set.new })[array] << routine)
+
+      # Refuses a `call`, inside a walk of an Array drawn as sprites, of a routine that adds to the Array or takes from it,
+      # directly or through any chain of calls: Ruby's walk would reach a thing added or moved during it, and the pool's
+      # walks the things it had when it began (DrawnArrayCalls#refuse_in_own_walk!, for a change written in the walk).
+      def refuse_drawn_moves_in_walks!
+        moves = @ruby_compiler_drawn_moves or return
+        edges = Hash.new { |hash, name| hash[name] = Set.new }
+        @ruby_compiler_routine_calls.each { |each_call| edges[each_call.from].merge(Array(each_call.to)) if each_call.from }
+        (@ruby_compiler_drawn_walk_calls || []).each do |walk_call|
+          movers = moves.fetch(walk_call.array, Set.new)
+          next unless movers.any? { |routine| routine_reaches?(edges, walk_call.to, routine) }
+
+          named = walk_call.to == ANY_ROUTINE ? "`call`" : "`call :#{Array(walk_call.to).first}`"
+          raise Refused.at(walk_call.place, "#{named}, inside a walk of the Array `#{walk_call.array.written}` of things drawn as sprites, " \
+                                            "of a routine that adds to it or takes from it,",
+                           why: "Ruby's walk would reach a thing added or moved during it, and the console's walks the things there were when it began.",
+                           fix: "To fix this, call the routine after the walk ends.")
+        end
       end
 
       # Refuses a `call` that can come back to the routine it is written in, through any chain of

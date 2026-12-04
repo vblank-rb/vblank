@@ -130,7 +130,7 @@ module VBlank
       # +name+ asked of +array+, given +arguments+, with no block.
       def drawn_array_call(node, array, name, arguments, keywords)
         refuse_not_built!(node, "`#{name}` on #{drawn_words(array)}, given keywords,") unless keywords.empty?
-        refuse_in_own_walk!(node, array, name) if MOVING.include?(name)
+        note_moving(node, array, name) if MOVING.include?(name)
         case [name, *arguments]
         in [:<< | :push | :append, value] then add_drawn(node, array, value)
         in [:shift]
@@ -159,6 +159,12 @@ module VBlank
       # Ruby's walk goes by place and asks the size each round, so it walks a thing added during it and passes over the
       # one after a thing shifted out. The pool walks the things it had when the walk began. A change that moves them,
       # inside a walk of the same Array, is refused rather than answered otherwise.
+      def note_moving(node, array, name)
+        refuse_in_own_walk!(node, array, name)
+        # A routine that moves it is refused where a walk of it calls the routine (PerFrameVerbs#refuse_drawn_moves_in_walks!).
+        @builder.note_drawn_move(array, @routine) if @routine
+      end
+
       def refuse_in_own_walk!(node, array, name)
         return unless array.walking?
 
@@ -210,7 +216,7 @@ module VBlank
       # +name+ (WALKS) of +array+ given +block+, at +node+.
       def drawn_walk(node, array, name, block)
         refuse_not_built!(node, "`#{name}` on #{drawn_words(array)}") unless WALKS.include?(name)
-        refuse_in_own_walk!(node, array, name) if MOVING.include?(name)
+        note_moving(node, array, name) if MOVING.include?(name)
         refuse_not_built!(node, "The answer of `reject!`") if name == :reject! && !unused?(node)
         promote_written!(node, block)
         position = name == :each_with_index ? @builder.hidden_variable(:position).tap { |at| at.store!(0) } : nil

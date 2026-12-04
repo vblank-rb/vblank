@@ -350,6 +350,9 @@ instance variables.
   and the pool's thing verbs (`DrawnArrayCalls::THING_VERBS`) answer where the Struct has no such
   method. A thing kept past the pass, an item read at a place, a thing not new on the line that adds
   it, and the answer of `shift` are refused; one setup put in, or one with no `capacity:`, too.
+  Adding to or taking from it inside a walk of it is refused (`DrawnArrayCalls#refuse_in_own_walk!`), and so
+  is a `call`, inside the walk, of a routine that moves it through any chain of calls
+  (`PerFrameVerbs#refuse_drawn_moves_in_walks!`): the pool walks the things it had when the walk began.
   `draw_in_order` given such an Array in setup waits for the walk to make its pool
   (`PerFrameVerbs#draw_in_order`, `#finalize_program`); the key block is handed the pool's thing.
 - **A Struct's fields are named the same way**, in the block of `Struct.new` (`Box = Struct.new(:count,

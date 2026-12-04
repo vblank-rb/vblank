@@ -449,6 +449,10 @@ module CompilerFaults
           "object_arrays"),
     fault("an Array drawn as sprites is moved inside its own walk", "drawn_arrays", "        return unless array.walking?\n", "        return\n",
           "drawn_arrays"),
+    fault("a routine that moves an Array drawn as sprites is called inside its walk", "../ruby_compiler",
+          "      builder.refuse_drawn_moves_in_walks!\n", "", "drawn_arrays"),
+    fault("a routine reached through another is taken as not moving the Array", "per_frame_verbs",
+          "routine_reaches?(edges, walk_call.to, routine)", "Array(walk_call.to).include?(routine)", "drawn_arrays"),
     fault("an Array of things drawn as sprites is a room's, which draws none", "places",
           "        return @array_rooms[array] = drawn_array(array, drawn, path, place) if drawn\n", "", "drawn_arrays")
   ].freeze
