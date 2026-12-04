@@ -271,7 +271,9 @@ module VBlank
 
       def refuse_tile_run_list_unfit!(name, list, count, what: "tiles", own_form: false)
         tile_bytes = own_form && console.tile_planes ? console.tile_planes * 8 : TILE_BYTES
-        made =(@program.walk.to_a + @boot_inits).find { |node| node.kind == :list_new && node.name == list.name }
+        # A list an `in_scene` block declared is in that scene's setup until the scenes are put in the program.
+        declared = [*@program.walk, *@boot_inits, *scene_setups.each_value.flat_map { |setup| setup.node.walk.to_a }]
+        made = declared.find { |node| node.kind == :list_new && node.name == list.name }
         unless made&.width == :byte
           raise ArgumentError, "#{what} :#{name} gets its pixels from list :#{list.name}, which must hold bytes. " \
                                "To fix this, declare it with `width: :byte`."
