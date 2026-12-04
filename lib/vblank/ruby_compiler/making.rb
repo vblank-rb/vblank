@@ -375,6 +375,8 @@ module VBlank
       # slot of a room, which is one object wherever it is held, and never one kept by value; two
       # objects kept by value may be copies of one.
       def same_object_or_refuse!(node, made, name, other)
+        # A record read from its Array's tables is no slot and no setup object, and which item it is passes on to no copy.
+        return refuse_identity!(node, made, name) if [made, other].any? { |each| made?(each) && each.from_records? }
         return same_slot?(node, made, other) if made.in_room? || (made?(other) && other.in_room?)
         return false unless made?(other) || Kinds::MadeVariable.keepable?(other)
         return made.equal?(other) if made.placed? && (!made?(other) || other.placed?)

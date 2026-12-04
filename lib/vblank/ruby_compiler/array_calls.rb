@@ -216,6 +216,7 @@ module VBlank
       # The item of +array+, an Array the game only reads, at +at+, a place it works out, asked by +name+.
       def read_known_array(node, array, at, name)
         return nil_wherever(node, at) if array.all?(nil)
+        return read_record(node, array, at, name) if record_array?(array) && !changing_array_room(array, node)
 
         read_array_item(node, array_to_read(node, array), at, name)
       end
@@ -267,6 +268,7 @@ module VBlank
       def walked_item(node, array, at)
         return array.fetch(at).tap { |item| note_item_used(item, array) } unless played?(at)
         return nil if array.all?(nil)
+        return walked_record(node, array, at) if record_array?(array) && !changing_array_room(array, node)
 
         array_to_read(node, array, "walked as the game plays because it is long or because the game decides where the walk ends").read(at)
       end

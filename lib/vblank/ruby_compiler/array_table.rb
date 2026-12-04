@@ -125,6 +125,9 @@ module VBlank
       # Each Array a line of this build reads as a table, with the first place that does.
       def arrays_read = @read
 
+      # +array+ is read as tables at +place+, one for each field of its records (ArrayRecords).
+      def note_read(array, place) = @read[array] ||= place
+
       # The number that every entry of the table named +name+ is below, where it is one of these and none is
       # below 0, or nil.
       def entries_below(name) = @below[name]

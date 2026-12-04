@@ -51,12 +51,13 @@ require_relative "ruby_compiler/making"           # Objects made in per-frame co
 require_relative "ruby_compiler/object_room"      # The room of many slots a class's objects live in
 require_relative "ruby_compiler/room_search"      # What a room does when every slot is held
 require_relative "ruby_compiler/array_calls"      # What per-frame code asks of an Array
+require_relative "ruby_compiler/array_records"    # A frozen Array of records read as a table for each field
 require_relative "ruby_compiler/known_hashes"     # What per-frame code asks of a Hash setup made
 require_relative "ruby_compiler/array_making"     # The lines of per-frame code that make an Array
 require_relative "ruby_compiler/nil_calls"        # What per-frame code asks of a value that may be nil
 require_relative "ruby_compiler/nil_operators"    # The operators that choose by nil and false: || && ||= &&= &.
 require_relative "ruby_compiler/choice_calls"     # What per-frame code asks of one of several objects
-# Must load after branches, loops, methods, procs, once, order, exits, making, array_calls, array_making, nil_calls, nil_operators and choice_calls: the walk includes them.
+# Must load after branches, loops, methods, procs, once, order, exits, making, array_calls, array_records, array_making, nil_calls, nil_operators and choice_calls: the walk includes them.
 require_relative "ruby_compiler/walk"             # Per-frame code compiled from its tree
 
 module VBlank

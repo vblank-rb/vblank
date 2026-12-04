@@ -35,6 +35,7 @@ module VBlank
       include Exits
       include Making
       include ArrayCalls
+      include ArrayRecords
       include ArrayMaking
       include KnownHashes
       include NilCalls
