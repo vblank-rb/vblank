@@ -622,11 +622,14 @@ module VBlank
     # game's file usually brings in its other files above the `VBlank.game` that names the front end, so the game
     # cannot have said it yet when they load. Public for Module#game_variables, which asks the same of the file it is
     # written in.
+    #
+    # Where no file running now names one, the files they bring in with `require_relative` are asked, and the files
+    # those bring in: a game's front door often brings in its parts first and the file that declares the game after
+    # them, so the game is declared in a file that has not loaded yet.
     def game_file_compiled?(from)
-      loaders = [from, *caller_locations.filter_map(&:absolute_path)].uniq
-      named = loaders.flat_map do |file|
-        File.file?(file) && !DSL::PlainRuby.library_file?(file) ? front_ends_named(Prism.parse_file(file).value) : []
-      end
+      loaders = [from, *caller_locations.filter_map(&:absolute_path)].uniq.select { |file| game_file?(file) }
+      named = loaders.flat_map { |file| game_file_reading(file).front_ends }
+      named = (files_brought_in(loaders) - loaders).flat_map { |file| game_file_reading(file).front_ends } if named.empty?
       return false if named.include?(:rewritten)
       return true if named.include?(:compiled)
 
@@ -634,6 +637,52 @@ module VBlank
     end
 
     private
+
+    # What #game_file_compiled? reads of a game's file: the front ends its `game` calls name, and the files it brings
+    # in with `require_relative` of a String written out, as full paths.
+    GameFileReading = Data.define(:front_ends, :relatives)
+
+    # Where a Ractor keeps the GameFileReading of each file it has read, by path and the time the file last changed.
+    GAME_FILE_READINGS = :vblank_game_file_readings
+
+    # Is +file+ a file of a game's own, which #game_file_compiled? reads: there, and not VBlank's library?
+    def game_file?(file) = File.file?(file) && !DSL::PlainRuby.library_file?(file)
+
+    # The GameFileReading of +file+, a game's file, read once a Ractor while the file is unchanged.
+    def game_file_reading(file)
+      readings = (Ractor.current[GAME_FILE_READINGS] ||= {})
+      readings.fetch([file, File.mtime(file)]) do |key|
+        tree = Prism.parse_file(file).value
+        readings[key] = GameFileReading.new(front_ends: front_ends_named(tree),
+                                            relatives: relatives_named(tree, File.dirname(file)))
+      end
+    end
+
+    # Every game file +files+ bring in with `require_relative`, and every file those bring in, +files+ among them.
+    def files_brought_in(files)
+      found = []
+      waiting = files.dup
+      until waiting.empty?
+        file = waiting.shift
+        next if found.include?(file)
+
+        found << file
+        waiting.concat(game_file_reading(file).relatives)
+      end
+      found
+    end
+
+    # The game files the `require_relative` calls in +node+ bring in, read from +dir+: each a String written out,
+    # since a path worked out cannot be read from the source.
+    def relatives_named(node, dir)
+      found = []
+      if node.is_a?(Prism::CallNode) && node.name == :require_relative && node.receiver.nil? &&
+         node.arguments&.arguments&.size == 1 && node.arguments.arguments.first.is_a?(Prism::StringNode)
+        path = File.expand_path("#{node.arguments.arguments.first.unescaped.delete_suffix('.rb')}.rb", dir)
+        found << path if game_file?(path)
+      end
+      found + node.compact_child_nodes.flat_map { |child| relatives_named(child, dir) }
+    end
 
     # The front ends the `game` calls in +node+ name with `plain_ruby:` (:compiled, :rewritten). A setting that is not
     # a Symbol written out (`plain_ruby: mode`) cannot be read from the source, so it names none.
