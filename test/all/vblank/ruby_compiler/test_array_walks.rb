@@ -37,6 +37,7 @@ class TestArrayWalks < Minitest::Test
   include RubyAnswers
 
   WALK_NUMBERS = [3, 1, 4, 1, 5].freeze
+  WALK_STEPS = [[:add, 2], [:sub, 1], [:add, 5]].freeze
   WALK_GLYPHS = [WalkGlyph.new(name: :letter, first_cell: 0), WalkGlyph.new(name: :digit, first_cell: 10)].freeze
 
   def test_find_of_known_numbers
@@ -171,6 +172,18 @@ class TestArrayWalks < Minitest::Test
         found = mixed.find { |one| one.is_a?(WalkFlipper) && one.at > k }
         a = found ? found.at : -1
         b = mixed.any? { |one| one.is_a?(WalkBall) && one.x > k } ? 1 : 0
+      end
+    end
+  end
+
+  # A setup Array cut and joined in per-frame code (`drop`, `take`, `+`, `[]` of a range) is a setup Array, walked as one.
+  def test_setup_arrays_cut_and_joined
+    agrees("drop and + of setup Arrays", reads: %i[a b], passes: 3, on: COMPILER) do
+      a = b = 0
+      game_loop do
+        (WALK_STEPS.drop(1) + WALK_STEPS.take(1)).each { |(op, by)| a = op == :add ? a + by : a - by }
+        WALK_STEPS[1..].each { |(_, by)| b += by }
+        b += 10 if WALK_STEPS.drop(3).empty?
       end
     end
   end
