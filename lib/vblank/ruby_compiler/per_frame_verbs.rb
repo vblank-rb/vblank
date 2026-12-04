@@ -176,6 +176,9 @@ module VBlank
       # A bend asks its block each row's offset as the game plays (`Background#scroll_each_row`).
       def record_row_bend(name, row_var, &) = super(name, row_var, &game_answer_block(&))
 
+      # A light's shape asks its block each row's width or edges as the game plays (`Spotlight#shape`).
+      def record_light_shape(light, &) = super(light, &game_answer_block(&))
+
       # An order asks its block each thing's number before every frame is drawn. One given an Array of Structs drawn as
       # sprites waits for the walk to make its pool (#put_by_draw_order).
       def draw_in_order(*things, **settings, &key)

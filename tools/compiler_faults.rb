@@ -19,6 +19,8 @@ module CompilerFaults
   COMPILER = "lib/vblank/ruby_compiler"
   TESTS = "test/all/vblank/ruby_compiler"
   COSTS = "test/lowering/gba/vblank/ruby_compiler"
+  # The tests of what one console alone can do: a name ending `_on_the_advance`.
+  ADVANCE = "test/console/gba/vblank/ruby_compiler"
 
   # How long the tests of one fault may take, in seconds: a fault can make a loop that never ends.
   LIMIT = 60
@@ -26,7 +28,14 @@ module CompilerFaults
   # One fault: what is wrong, +from+ in +file+ (once, and no more) made +to+, and the +tests+ that catch it.
   Fault = Data.define(:words, :file, :from, :to, :tests) do
     def path = "#{COMPILER}/#{file}.rb"
-    def test_files = tests.map { |each| each.end_with?("_cost") ? "#{COSTS}/test_#{each}.rb" : "#{TESTS}/test_#{each}.rb" }
+    def test_files = tests.map { |each| "#{folder_of(each)}/test_#{each}.rb" }
+
+    def folder_of(test)
+      return COSTS if test.end_with?("_cost")
+      return ADVANCE if test.end_with?("_on_the_advance")
+
+      TESTS
+    end
   end
 
   def self.fault(words, file, from, to, *tests) = Fault.new(words: words, file: file, from: from, to: to, tests: tests)
@@ -497,7 +506,9 @@ module CompilerFaults
           "value.instance_of?(Hash) && value.default_proc.nil? &&", "value.instance_of?(Hash) &&", "known_hashes"),
     fault("a setup Hash is read while building at a key with its own eql", "core_effects",
           "words?(receiver) && arguments.all? { |given| words?(given) } if receiver.instance_of?(Hash)",
-          "words?(receiver) if receiver.instance_of?(Hash)", "known_hashes")
+          "words?(receiver) if receiver.instance_of?(Hash)", "known_hashes"),
+    fault("a light's shape is recorded as setup's Ruby", "per_frame_verbs",
+          "      def record_light_shape(light, &) = super(light, &game_answer_block(&))\n", "", "light_shapes_on_the_advance")
   ].freeze
 
   module_function
