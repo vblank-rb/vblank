@@ -106,6 +106,45 @@ class TestDrawnArrays < Minitest::Test
     end
   end
 
+  # The questions every Array answers, and a block whose answer the build knows.
+  def test_questions_and_known_answers
+    same_on_both_front_ends(6) do
+      drops = Array.new(capacity: 3)
+      n = 0
+      game_loop do
+        n += 1
+        drops << DrawnDrop.new(n * 30, 10, 1) if drops.size < 3 && !drops.nil?
+        drops.each(&:fall)
+        drops.delete_if { false }
+        drops.clear if n == 5 && drops.size == 3
+      end
+    end
+  end
+
+  REFUSED = {
+    "a fraction in a field" => [/A DrawnDrop whose `speed` is a fraction, added to the Array `drops`/,
+                                proc { |_post| drops = Array.new(capacity: 2); game_loop { drops << DrawnDrop.new(1, 2, 0.5) if drops.empty? } }],
+    "a fraction given to a field" => [/A field of a DrawnDrop drawn as a sprite that is given a fraction/,
+                                      proc { |_post| drops = Array.new(capacity: 2); game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each { |drop| drop.speed = 0.5 } } }],
+    "a thing kept past the pass" => [/A DrawnDrop of an Array drawn as sprites, kept in a place that lasts past the pass/,
+                                     proc { |_post| drops = Array.new(capacity: 2); @kept = nil; game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each { |drop| @kept = drop } } }],
+    "another method" => [/`max` on the Array `drops` of things drawn as sprites/,
+                         proc { |_post| drops = Array.new(capacity: 2); a = 0; game_loop { drops << DrawnDrop.new(1, 2, 1); a = drops.max.x } }],
+    "another walk" => [/`each_slice` on the Array `drops` of things drawn as sprites/,
+                       proc { |_post| drops = Array.new(capacity: 2); game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each_slice(2) { |pair| pair.size } } }],
+    "the answer of reject!" => [/The answer of `reject!`/,
+                                proc { |_post| drops = Array.new(capacity: 2); a = 0; game_loop { drops << DrawnDrop.new(1, 2, 1); a = 1 if drops.reject! { |drop| drop.y > 3 } } }]
+  }.freeze
+
+  def test_what_else_is_refused_naming_it
+    REFUSED.each do |name, (words, game)|
+      refused(name, words, on: :compiled) do
+        post = TestDrawnArrays.drawn_screen(self)
+        instance_exec(post, &game)
+      end
+    end
+  end
+
   def test_what_is_not_built_is_refused_naming_it
     refused("no capacity", /with no `capacity:`/, on: :compiled) do
       TestDrawnArrays.drawn_screen(self)

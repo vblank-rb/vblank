@@ -181,6 +181,8 @@ module VBlank
             value.kind
           when ObjectRoom then value.kind.name
           when Made
+            # A thing of an Array drawn as sprites is kept by nothing past the pass.
+            value.room.refuse_kept! if value.in_room? && value.room.is_a?(PoolRoom)
             return MadeKind.of(value) if MadeVariable.flaggable?(value)
 
             MadeVariable.move_to_room!(value.kind, @builder, place) unless value.in_room?
