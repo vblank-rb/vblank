@@ -1403,8 +1403,20 @@ module VBlank
           unless element.is_a?(Prism::AssocNode) && KEYWORD_NAMES.any? { |kind| element.key.is_a?(kind) }
             refuse_not_built!(element, "`#{element.slice}`")
           end
-          [value(element.key), taken(value(element.value))]
+          key = value(element.key)
+          [key, key == :stop_when ? loop_test(element.value) : taken(value(element.value))]
         end
+      end
+
+      # `stop_when:`'s test at +node+, worked out where it is written, before the loop: every statement its working
+      # out records is what it needs run again before each round it is asked (Builder#note_test_statements), as a
+      # `while` the game runs takes them (Loops#played_while). A read made before another read's check is kept in a
+      # copy (Order), and that copy is made again on each round too.
+      def loop_test(node)
+        mark = @builder.statement_mark
+        test = taken(value(node))
+        @builder.note_test_statements(settled(test, node), @builder.recorded_after(mark) || [])
+        test
       end
 
       # What names a keyword: a Symbol, or a String, as in an image's letters.

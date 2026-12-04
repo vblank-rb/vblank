@@ -1427,6 +1427,15 @@ module VBlank
       value
     end
 
+    # +statements+ (recorded in the open container) are what +test+, a loop's test worked out before the loop, needs
+    # run before each time it is asked, as #register_statements_for_value notes a value's: #repeat moves them into
+    # the loop. The plain Ruby compiler notes every statement it recorded while working out `stop_when:`, among
+    # them a copy it keeps of a read made before another read's check (RubyCompiler::Walk#loop_test).
+    def note_test_statements(test, statements)
+      node = test.node if test.is_a?(DSL::Condition) || test.is_a?(DSL::Value)
+      @value_statements[node] = statements if node && !statements.empty?
+    end
+
     # +name+, or the first of name_2, name_3... that no variable has. A big game takes thousands of
     # names under one, so the search starts at the number it last found for +name+: every number
     # below it is taken, until a variable is forgotten (#forget_variable_name).
