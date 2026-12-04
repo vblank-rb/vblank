@@ -36,7 +36,8 @@ stays for the lowering's own tests and for a reader following a build; a game ne
   `image: :spark`, and `drawn_as facing: {...}, frames: [...], rate: 8` is `facing:`, `frames:` and
   `rate:`. `drawn_as :spark, layer: :swimmers` makes the pool inside that `layer`.
 - `narrow` in the Struct's block is `widths:`: `narrow :x, :y` keeps those fields in a half each,
-  and `narrow kind: :byte` in a byte.
+  and `narrow kind: :byte` in a byte; `narrow place_x: :unsigned_half` in a half read with no sign,
+  0 to 65535, as `widths:` takes it.
 - `on_full:` has no setting: an Array of Structs is always `:stop`. The other two are written in
   Ruby: `sparks.shift if sparks.size == 32` before `<<` is `:recycle_oldest`, and
   `sparks << s if sparks.size < 32` is `:drop`.

@@ -32,7 +32,8 @@ module VBlank
         drawing = DSL::PlainRuby::StructSettings.drawing_of(kind)
         layer = drawing[:layer]
         drawing = drawing.except(:layer)
-        fields = kind.members.to_h { |member| [member, 0] }
+        @room = PoolRoom.new(builder, kind, place)
+        fields = kind.members.to_h { |member| [member, @room.field_kinds.fetch(member) == :fraction ? 0.0 : 0] }
         widths = DSL::PlainRuby::StructSettings.widths_of(kind)
         made = lambda do
           builder.record_at_boot do
@@ -43,7 +44,7 @@ module VBlank
         end
         # A block of VBlank's own, which records itself (RubyCompiler.records_itself?).
         @pool = layer ? builder.layer(layer) { made.call } : made.call
-        @room = PoolRoom.new(builder, kind, @pool, place)
+        @room.pool = @pool
       end
 
       # Is a walk of it being built?
@@ -75,16 +76,36 @@ module VBlank
     # The fields of the things of an Array drawn as sprites (DrawnArray): each a list of its pool, read and written at
     # a thing's slot. A thing is a slot of it, as an object is a slot of an ObjectRoom, for the lines of one pass.
     class PoolRoom
-      attr_reader :kind, :pool
+      attr_reader :kind
+      attr_accessor :pool
 
-      def initialize(builder, kind, pool, place)
+      # The fields the builds before found hold fractions are kept as fractions (Places::DrawnFractionKey).
+      def initialize(builder, kind, place)
         @builder = builder
         @kind = kind
-        @pool = pool
         @place = place
+        @fractions = builder.compiled_places.drawn_fractions(kind.name)
       end
 
-      def field_kinds = @kind.members.to_h { |member| [member, :number] }
+      def field_kinds = @kind.members.to_h { |member| [member, @fractions.include?(member) ? :fraction : :number] }
+
+      # +value+, given to the field +name+ at +place+, as the field keeps it. A fraction given to a field that holds whole
+      # numbers makes it one of fractions from the next build on, and this build, which is thrown away, keeps 0 in
+      # its place. A field holds numbers of one kind, as any place does: a whole number given to one of fractions, or
+      # anything that is no number, is refused.
+      def accepted(name, value, place)
+        given = Kinds.of(value)
+        kept = field_kinds.fetch(name)
+        return value if given == kept && !value.nil? && !Kinds::Variable.object?(value)
+
+        if given == :fraction && kept == :number
+          @builder.compiled_places.note_found(Places::DrawnFractionKey.new(kind_name: @kind.name, field: name))
+          return 0
+        end
+        held = ArrayRoom::KINDS.fetch(kept)
+        raise Refused.not_built_yet(place, "A field `#{name}` of #{kind_words} drawn as a sprite that holds #{held}, then is given " \
+                                           "#{Kinds::Variable::KIND_WORDS.fetch(given) { Kinds::Variable.class_words(value) }},")
+      end
       def kind_words = Kinds::Variable.kind_words(@kind)
       def or_nil?(_name) = false
       def holds_objects? = false
@@ -96,11 +117,7 @@ module VBlank
 
       # +value+, a number, written into field +name+ of the thing in slot +slot+.
       def write(name, slot, value, place, new: false) # rubocop:disable Lint/UnusedMethodArgument -- ObjectRoom#write's words
-        unless [:number, nil].include?(Kinds.of(value)) && !value.nil? && !Kinds::Variable.object?(value)
-          raise Refused.not_built_yet(place, "A field of #{kind_words} drawn as a sprite that is given #{Kinds::Variable::KIND_WORDS.fetch(Kinds.of(value)) { Kinds::Variable.class_words(value) }},")
-        end
-
-        @pool.field_ref_at_node(name, DSL::Value.node_for(slot)).store!(value)
+        @pool.field_ref_at_node(name, DSL::Value.node_for(slot)).store!(accepted(name, value, place))
       end
 
       # +number+, a slot's number read more than once, kept in a variable where it is worked out.
@@ -192,10 +209,7 @@ module VBlank
         answer.is_a?(DSL::Pool::Instance) ? made : answer
       end
 
-      # How a refusal names +value+: by its kind where it has one.
-      def value_words(value) = Kinds::Variable::KIND_WORDS.fetch(Kinds.of(value)) { Kinds::Variable.class_words(value) }
-
-      def pool_thing?(value) =value.is_a?(Kinds::Made) && value.in_room? && value.room.is_a?(PoolRoom)
+      def pool_thing?(value) = value.is_a?(Kinds::Made) && value.in_room? && value.room.is_a?(PoolRoom)
 
       # +value+, a new object of the Array's Struct, added after the others as a new thing of the pool.
       def add_drawn(node, array, value)
@@ -205,9 +219,7 @@ module VBlank
         end
 
         values = array.kind.members.to_h do |member|
-          field = settled(value.value_of(member), node)
-          refuse_not_built!(node, "A #{array.kind.name} whose `#{member}` is #{value_words(field)}, added to #{drawn_words(array)},") unless Kinds.of(field) == :number
-          [member, field]
+          [member, array.room.accepted(member, settled(value.value_of(member), node), place(node))]
         end
         array.pool.spawn_with(values, during_walk: array.walking? || @builder.building_callable_routine?)
         array
