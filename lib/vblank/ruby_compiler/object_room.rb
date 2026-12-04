@@ -333,7 +333,7 @@ module VBlank
         return Kinds::OrNil::NIL_SLOT if value.nil?
 
         if @field_kinds.fetch(name) == :choice
-          refuse_other_object!(name, value, place) unless Kinds::MadeVariable.keepable?(value)
+          refuse_other_object!(name, value, place) unless Kinds::MadeVariable.keepable?(value) || Kinds.read_only_handle?(value)
           @builder.choices.note_given(field_site(name), value, place)
           room = @builder.object_room_holding(value, place)
           value = Kinds::Made.in_room(room, room.counted_start_slot(value, place)) if room
@@ -581,7 +581,7 @@ module VBlank
       def kind_given(name, value, place)
         refuse_object_outside_room!(value.made.kind, place) if value.is_a?(Kinds::OrNil) && value.made
         return value.room ? value.room.kind.name : value.kind if value.is_a?(Kinds::OrNil)
-        return :choice if value.is_a?(Kinds::Choice) || (Kinds::MadeVariable.keepable?(value) && !@builder.room_class?(value.class))
+        return :choice if value.is_a?(Kinds::Choice) || Kinds.read_only_handle?(value) || (Kinds::MadeVariable.keepable?(value) && !@builder.room_class?(value.class))
 
         if value.is_a?(Kinds::Made) || Kinds::MadeVariable.keepable?(value)
           kind = value.is_a?(Kinds::Made) ? value.kind : value.class

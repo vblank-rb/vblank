@@ -330,7 +330,9 @@ instance variables.
   `ObjectArrayCalls`): the class goes in a room (`Making::NeedsRoom`), every name for an object holds
   its slot, and the Array is one of each object's holders. Where `rooms:` does not size the class's
   room, it is `ObjectRoom::DEFAULT_SLOTS` plus twice the `capacity:` of each such Array
-  (`Places::ObjectsHeldKey`). `[]`, `[]=`, `<<`, `push`, `pop`, `shift`,
+  (`Places::ObjectsHeldKey`). A field of a room's object may hold one of the sprites setup made: a
+  sprite is a handle setup made once (`Kinds.read_only_handle?`), so the field is a choice of them
+  (`Choices`), and a call on it is that sprite's, a branch for each. `[]`, `[]=`, `<<`, `push`, `pop`, `shift`,
   `clear`, `each`, `first`, `last`, `size`, `empty?` and the walks of `ArrayWalks` build; `sum`,
   `max`, `include?` and the rest are refused. An Array whose items no line moves (no change but its
   objects' fields) keeps no list: setup's objects take slots one after another in its order, so an

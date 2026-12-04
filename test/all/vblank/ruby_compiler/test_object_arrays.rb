@@ -11,6 +11,21 @@ ArrayDrop = Struct.new(:x, :y) do
   drawn_as :drop
 end
 
+# A mover of the game's own class that places a sprite setup made, kept in a field.
+class ArrayMover
+  def initialize(sprite, x)
+    @sprite = sprite
+    @x = x
+  end
+
+  attr_reader :x
+
+  def step
+    @x += 1
+    @sprite.x = @x
+  end
+end
+
 # An actor of the game's own class, which moves itself.
 class ArrayActor
   def initialize(x, speed)
@@ -228,6 +243,29 @@ class TestObjectArrays < Minitest::Test
         drops[a & 1].x += 1
       end
     end
+  end
+
+  # A field of an object in a room holds one of the sprites setup made, and a call on it is that sprite's. Ruby's
+  # answer, pass by pass: B steps, then both (A 2, B 7); A, then both (A 4, B 8); B, then both (A 5, B 10), and the
+  # Array turns round; B, then both (B 12, A 6).
+  def test_objects_holding_sprites
+    sprites = nil
+    player = played_game(4, :compiled) do
+      screen :tiled
+      image(:ship, "#" => :white) { Minitest::Test::SOLID_TILE }
+      one = sprite(:ship, at: [0, 0])
+      two = sprite(:ship, at: [0, 20])
+      sprites = [one, two]
+      movers = [ArrayMover.new(one, 1), ArrayMover.new(two, 5)]
+      n = 0
+      game_loop do
+        n += 1
+        movers[n & 1].step
+        movers.each(&:step)
+        movers << movers.shift if n == 3
+      end
+    end
+    assert_equal [6, 12], sprites.map { |each| player[each.x.name] }
   end
 
   def test_a_full_room_stops_the_game

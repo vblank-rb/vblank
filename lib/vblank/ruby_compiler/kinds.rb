@@ -27,9 +27,10 @@ module VBlank
       # DSL::Condition, State), one that may be nil (OrNil), or one of several objects (Choice).
       def self.played?(value) = [DSL::Value, DSL::Condition, State, OrNil, Choice].any? { |kind| value.is_a?(kind) }
 
-      # Is +value+ a handle of the game's own that it reads and never changes, such as a table in the cartridge? A place
-      # that holds one of several is a choice (Choices), each a part setup made, and a read of it a branch on which.
-      def self.read_only_handle?(value) = value.is_a?(DSL::Table)
+      # Is +value+ a handle of the game's own that setup made and the game never makes again, such as a table in the
+      # cartridge or a sprite? A place that holds one of several is a choice (Choices), each a part setup made, and a call
+      # on it a branch on which, each side calling the one it is.
+      def self.read_only_handle?(value) = value.is_a?(DSL::Table) || value.is_a?(DSL::HardwareSprite)
 
       # The kind of +value+ (:number, :fraction, :flag, :state or :choice), or nil for a value no place
       # holds yet. A fraction is a kind of its own: a place holding whole numbers cannot hold one.
