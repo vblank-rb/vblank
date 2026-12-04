@@ -30,6 +30,16 @@ module VBlank
         in_scope({}) { kept_target(node) }
       end
 
+      # How many values the `*` at +node+, an argument of `keep`, handed over, or nil where what it spreads is no
+      # Array the walk knows the length of.
+      def kept_splat_size(node)
+        @scopes_of_no_tree = 1
+        given = in_scope({}) { value(node.expression) }
+        return given.items.size if given.is_a?(Walk::PlayedArray)
+
+        given.instance_of?(Array) ? given.size : nil
+      end
+
       private
 
       def kept_target(node)
@@ -150,16 +160,32 @@ module VBlank
           site = sites.first
           @ruby_compiler_places.note_root(@ruby_compiler_setup_binding)
           walk = setup_walk(site, location.path, binding)
-          kept.map { |one| walk.kept_place(kept_node(site.call, one, place)) }
+          spread = spread_arguments(site.call, kept.first.count, walk)
+          kept.map { |one| walk.kept_place(kept_node(spread, one, place)) }
         end
 
-        # The argument of +call+ that handed +kept+ over: the one at its place among the values, counted past a `*`
-        # where it is the only one. A value a `*` handed over is in no place the line shows.
-        def kept_node(call, kept, place)
+        # The arguments of +call+, which handed over +count+ values, each where its value is among them: a `*` once
+        # for each value it handed over, its length the rest where it is the only one, and otherwise what the walk
+        # finds it spreads (nil where it finds no length, which places no value after it).
+        def spread_arguments(call, count, walk)
           written = (call.arguments&.arguments || []).reject { |node| node.is_a?(Prism::KeywordHashNode) || node.is_a?(Prism::BlockArgumentNode) }
           splats = written.count { |node| node.is_a?(Prism::SplatNode) }
-          spread = written.flat_map { |node| node.is_a?(Prism::SplatNode) ? [node] * (kept.count - written.size + 1) : [node] }
-          node = written.first(kept.at + 1).none?(Prism::SplatNode) || splats == 1 ? spread[kept.at] : nil
+          spread = []
+          written.each do |node|
+            next spread << node unless node.is_a?(Prism::SplatNode)
+
+            size = splats == 1 ? count - written.size + 1 : walk.kept_splat_size(node)
+            return spread + [node] unless size
+
+            spread.concat([node] * size)
+          end
+          spread
+        end
+
+        # The argument of +spread+ (#spread_arguments) that handed +kept+ over. A value a `*` handed over is in no place
+        # the line shows.
+        def kept_node(spread, kept, place)
+          node = spread[kept.at]
           return node unless node.nil? || node.is_a?(Prism::SplatNode)
 
           raise Refused.at(place, "`keep` given a number by `*`", why: "The compiler reads each number where it is written, to find the place it is in.",

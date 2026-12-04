@@ -191,6 +191,29 @@ class TestSaveDataPlainNumbers < Minitest::Test
     assert_equal %i[stats_hearts level lives], record.last.map { |item| item[1] }
   end
 
+  # The `*`s hand over `var` lines' numbers, and the plain number after them is the one written last.
+  def test_a_number_after_two_splats_of_var_lines_is_kept
+    program = built_program(:compiled) do
+      stats = SavedNumbersStats.new(3)
+      first = { left: var(:a, 1) }
+      second = [var(:b, 2), var(:c, 3)]
+      files = save_data(:file)
+      files.keep(*first.values, *second, stats.hearts)
+      game_loop do
+        stats.hearts = 9 if pressed(:b)
+        files[0].save if pressed(:a)
+        if pressed(:start)
+          stats.hearts = 0
+          files[0].load
+        end
+      end
+    end
+
+    record = program.walk.find { |node| node.kind == :save_memory }.records.first
+    assert_equal %i[a b c stats_hearts], record.last.map { |item| item[1] }
+    assert_equal 9, play(program, SaveImage.new, { 2 => :b, 4 => :a, 6 => :start }, frames: 8)[:stats_hearts]
+  end
+
   def test_a_number_worked_out_from_others_is_refused
     refused("hearts + 1", /save_data :file was asked to keep 4\. A record keeps the game's own state/, on: :compiled) do
       hearts = 3
