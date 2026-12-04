@@ -64,7 +64,7 @@ module VBlank
         drawing = PlainRuby::StructSettings.drawing_of(kind)
         layer = drawing[:layer]
         drawing = drawing.except(:layer)
-        drawing = drawing.merge(facing: turned_facing(drawing[:facing])) if drawing[:facing]
+        drawing = drawing.merge(facing: StructArray.turned_facing(builder, drawing[:facing])) if drawing[:facing]
         fields = kind.members.to_h { |member| [member, fraction_field?(member, declaration) ? 0.0 : 0] }
         name = builder.plain_array_list_name(*PlainRuby::Arrays.list_name_and_owner(owner, declaration))
         builder.record_collection_from_array(name, @local)
@@ -518,22 +518,22 @@ module VBlank
       # turning their opposite's: facing left is facing right mirrored, facing down is facing up
       # turned upside down, and the other way round. The build turns each picture, so a direction
       # left out costs no art.
-      def turned_facing(facing)
+      def self.turned_facing(builder, facing)
         turns = { left: [:right, :mirror], right: [:left, :mirror], down: [:up, :upside_down], up: [:down, :upside_down] }
         turned = turns.filter_map do |direction, (opposite, turn)|
           next if facing.key?(direction) || !facing.key?(opposite)
 
-          [direction, turned_pictures(facing[opposite], turn)]
+          [direction, turned_pictures(builder, facing[opposite], turn)]
         end
         facing.merge(turned.to_h)
       end
 
       # +pictures+, a picture's name or a list of them, each turned by +turn+, Builder#mirror or
       # Builder#upside_down.
-      def turned_pictures(pictures, turn)
-        return pictures.map { |picture| turned_pictures(picture, turn) } if pictures.is_a?(Array)
+      def self.turned_pictures(builder, pictures, turn)
+        return pictures.map { |picture| turned_pictures(builder, picture, turn) } if pictures.is_a?(Array)
 
-        turn == :mirror ? @builder.mirror(pictures) : @builder.upside_down(pictures)
+        turn == :mirror ? builder.mirror(pictures) : builder.upside_down(pictures)
       end
 
       # The thing +instance+ is, as an object of the game's Struct.

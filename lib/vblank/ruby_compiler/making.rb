@@ -320,6 +320,8 @@ module VBlank
       # +name+ asked of +made+, a made object: its class's method walked, a member or attribute
       # read, or one of Ruby's own methods that cannot tell it from an equal copy.
       def made_call(node, made, name, arguments, keywords)
+        return drawn_thing_verb(node, made, name, arguments, keywords) if drawn_thing_verb?(made, name)
+
         answer = making_call(node, made, name, arguments, keywords)
         return answer unless answer.equal?(NOT_MADE)
 

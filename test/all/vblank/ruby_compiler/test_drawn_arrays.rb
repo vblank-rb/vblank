@@ -1,0 +1,163 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "ruby_answers"
+
+# A drop drawn as a sprite at its x and y, falling by a method of its own.
+DrawnDrop = Struct.new(:x, :y, :speed) do
+  drawn_as :drop
+
+  def fall = self.y += speed
+end
+
+# A spark drawn as a sprite that flickers between two pictures.
+DrawnSpark = Struct.new(:x, :y, :life) do
+  drawn_as frames: %i[spark_a spark_b], rate: 2
+end
+
+# A walker that faces the way it goes, in a layer of its own; facing left is facing right mirrored.
+DrawnWalker = Struct.new(:x, :y, :step) do
+  drawn_as facing: { right: :walker, up: :walker_up }, layer: :walkers
+end
+
+# The Arrays of Structs drawn as sprites on the plain Ruby compiler (RubyCompiler::DrawnArray): each a pool, whose
+# things show at their x and y. What the screen shows on every frame is held to the old front end, which keeps such an
+# Array as a pool too (DSL::StructArray).
+class TestDrawnArrays < Minitest::Test
+  include RubyAnswers
+
+  def test_things_added_moved_and_taken_out
+    same_on_both_front_ends(12) do
+      drops = Array.new(capacity: 4)
+      n = 0
+      game_loop do
+        n += 1
+        drops.shift if drops.size == 4
+        drops << DrawnDrop.new(n * 9, 0, (n % 3) + 1)
+        drops.each(&:fall)
+        drops.delete_if { |drop| drop.y > 20 }
+      end
+    end
+  end
+
+  def test_walks_with_a_place_and_that_answer_one_value
+    same_on_both_front_ends(10) do
+      drops = Array.new(capacity: 6)
+      n = 0
+      game_loop do
+        n += 1
+        drops << DrawnDrop.new(n * 7, n, 1) if drops.size < 5
+        drops.each_with_index { |drop, at| drop.x += at }
+        drops.each { |drop| drop.y += 30 if drop.y == 3 } if drops.any? { |drop| drop.y > 2 }
+        drops.clear if drops.count { |drop| drop.y > 40 } > 1
+        drops.reject! { |drop| drop.x > 100 }
+      end
+    end
+  end
+
+  def test_things_that_animate
+    same_on_both_front_ends(8) do
+      sparks = Array.new(capacity: 3)
+      n = 0
+      game_loop do
+        n += 1
+        sparks << DrawnSpark.new(n * 20, 40, 3) if sparks.empty?
+        sparks.each { |spark| spark.life -= 1 }
+        sparks.delete_if { |spark| spark.life.zero? }
+      end
+    end
+  end
+
+  # A thing's own verbs, which its Struct does not have: facing, its box against a sprite's, the screen's edges.
+  def test_things_face_and_ask_their_boxes
+    same_on_both_front_ends(14) do |post|
+      walkers = Array.new(capacity: 3)
+      n = 0
+      game_loop do
+        n += 1
+        walkers << DrawnWalker.new(150 + (n * 10), 130, -8) if walkers.size < 3
+        walkers.each do |walker|
+          walker.x += walker.step
+          if walker.step.negative?
+            walker.face :left
+          else
+            walker.face :right
+          end
+          walker.face :up if walker.overlaps?(post)
+          walker.step = 8 if walker.x < 40
+        end
+        walkers.delete_if(&:off_screen?)
+      end
+    end
+  end
+
+  def test_what_is_not_built_is_refused_naming_it
+    refused("no capacity", /with no `capacity:`/, on: :compiled) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = []
+      game_loop { drops << DrawnDrop.new(1, 2, 1) }
+    end
+    refused("an item at a place", /`\[\]` on the Array `drops` of things drawn as sprites/, on: :compiled) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 2)
+      a = 0
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        a = drops[0].x
+      end
+    end
+    refused("the answer of shift", /The answer of `shift` on the Array `drops`/, on: :compiled) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 2)
+      a = 0
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1)
+        a = drops.shift.x
+      end
+    end
+    refused("an object kept, then added", /where it is not a new DrawnDrop made on this line/, on: :compiled) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 2)
+      game_loop do
+        drop = DrawnDrop.new(1, 2, 1)
+        drops << drop
+      end
+    end
+  end
+
+  # A tiled screen with the pictures these games draw, and a sprite that never moves, so there is something to show
+  # before the first thing is added: the sprite, which it gives.
+  def self.drawn_screen(game)
+    game.instance_eval do
+      screen :tiled
+      layers :walkers
+      image(:drop, "#" => :white) { Minitest::Test::SOLID_TILE }
+      image(:spark_a, "#" => :yellow) { Minitest::Test::SOLID_TILE }
+      image(:spark_b, "#" => :red) { Minitest::Test::SOLID_TILE }
+      image(:post, "#" => :green) { Minitest::Test::SOLID_TILE }
+      image(:walker, "#" => :blue, "." => :transparent) { "##......\n" * 8 }
+      image(:walker_up, "#" => :cyan) { Minitest::Test::SOLID_TILE }
+      layer(:walkers) { sprite(:post, at: [60, 130]) }
+    end
+  end
+
+  private
+
+  # +game+ built on both front ends shows the same picture on each of +frames+ frames.
+  def same_on_both_front_ends(frames, &game)
+    seen = %i[rewritten compiled].map do |front_end|
+      program = built_program(front_end) do
+        post = TestDrawnArrays.drawn_screen(self)
+        instance_exec(post, &game)
+      end
+      screens = []
+      player = game_player
+      player.each_vblank { screens << player.screen.shown.hash }
+      player.run(program, frames: frames)
+      screens
+    end
+    # The things move, so a picture that stays the same on every frame shows none of them.
+    assert_operator seen.first.uniq.size, :>, 1, "the picture never changes"
+    assert_equal seen.first, seen.last, "the compiler's picture differs from the old front end's"
+  end
+end

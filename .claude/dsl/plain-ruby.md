@@ -342,7 +342,12 @@ instance variables.
   taken out is let go of, and the sorts are insertion sorts that keep level items in order (Ruby's is
   not stable, so that is one of its answers). `sort!` of numbers with no block is the list's own
   sort (`DSL::List#sort!`). A `sort!` block that changes the game, and any of their blocks that
-  changes an Array, is refused.
+  changes an Array, is refused. An Array of a Struct `drawn_as` a picture, made empty with
+  `capacity:` and changed by game code, is a pool as the old front end's `DSL::StructArray` is
+  (`RubyCompiler::DrawnArray`): a thing is a slot of it (`PoolRoom`), walked by the pool's own walk,
+  and the pool's thing verbs (`DrawnArrayCalls::THING_VERBS`) answer where the Struct has no such
+  method. A thing kept past the pass, an item read at a place, a thing not new on the line that adds
+  it, and the answer of `shift` are refused; one setup put in, or one with no `capacity:`, too.
 - **A Struct's fields are named the same way**, in the block of `Struct.new` (`Box = Struct.new(:count,
   :step) { game_variables :count }`) or in the body of a class made from one. Then `box.count += 1` in
   game code changes a game variable, `box_count` in a profile. A field game code changes through

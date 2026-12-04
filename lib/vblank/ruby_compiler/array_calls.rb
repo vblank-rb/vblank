@@ -691,6 +691,7 @@ module VBlank
       end
 
       def changing_array_call(node, room, name, arguments)
+        return drawn_array_call(node, room, name, arguments, {}) if room.is_a?(DrawnArray)
         return change_object_array(node, room, name, arguments) if room.is_a?(ObjectArrayRoom)
         if (value = arguments.last) && %i[<< push append []=].include?(name) && arguments.size == (name == :[]= ? 2 : 1) && Kinds::Variable.object?(value)
           return object_given(node, room, value)
@@ -908,7 +909,7 @@ module VBlank
       # Is +name+ on +receiver+, given +arguments+ and +keywords+, and a block where +block+, one of the walks ArrayWalks
       # writes out: on an Array setup made, or one the game changes?
       def written_out_walk?(receiver, name, arguments, keywords, block:)
-        return false unless keywords.empty? && (receiver.instance_of?(Array) || receiver.is_a?(ArrayRoom))
+        return false unless keywords.empty? && (receiver.instance_of?(Array) || receiver.is_a?(ArrayRoom) || receiver.is_a?(DrawnArray))
         # `count(nil)` of an Array that may hold nil is the count of its nils (#nil_count_or_index).
         return false if name == :count && arguments.one? && arguments.first.nil?
 
@@ -951,6 +952,7 @@ module VBlank
       # can walk as a loop it runs. A walk of objects keeps a flag instead (ArrayWalks).
       def leaves_by_break?(receiver)
         return true if receiver.is_a?(ArrayRoom)
+        return false if receiver.is_a?(DrawnArray)
 
         receiver.all? { |item| !played?(item) && ArrayTable::KINDS.key?(Kinds.of(item)) }
       end

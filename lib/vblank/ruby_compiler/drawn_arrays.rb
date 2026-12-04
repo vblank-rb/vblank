@@ -1,0 +1,217 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # An Array of a game's Structs that are `drawn_as` a picture, which setup made with `capacity:` and per-frame code
+    # changes: a pool (DSL::Pool), as the old front end keeps one (DSL::StructArray), whose things are shown as sprites
+    # at their x and y, in the Array's order. Each item is a slot of the pool, and its fields are the pool's lists at
+    # that slot (PoolRoom), so a change through the walk's name for it changes the thing that is drawn.
+    #
+    # ### What it answers
+    #
+    # `<<`, `push` and `append` of a new object, `shift` (its answer unused), `clear`, `each`, `each_with_index`,
+    # `delete_if`, `reject!` (its answer unused), `size`, `length`, `count` and `empty?`, and the walks that answer one value
+    # (ArrayWalks), written out as `each`. Ruby's order is the pool's: a new thing goes after the others, and a thing
+    # taken out leaves the others in their order.
+    #
+    # ### What stays refused
+    #
+    # An item kept in a place that lasts past the pass, read at a place (`drops[0]`), or added after it was kept by
+    # another name: the pool's thing is its slot, which the pool gives to another thing once this one leaves.
+    class DrawnArray
+      attr_reader :array, :pool, :room, :written, :place, :kind
+
+      # +array+ is setup's empty Array, given +capacity+, of the Struct +kind+; +name+ the pool's name.
+      def initialize(builder, array, kind, capacity:, name:, written:, place:)
+        @builder = builder
+        @array = array
+        @kind = kind
+        @written = written
+        @place = place
+        @walks_open = 0
+        drawing = DSL::PlainRuby::StructSettings.drawing_of(kind)
+        layer = drawing[:layer]
+        drawing = drawing.except(:layer)
+        fields = kind.members.to_h { |member| [member, 0] }
+        widths = DSL::PlainRuby::StructSettings.widths_of(kind)
+        made = lambda do
+          builder.record_at_boot do
+            # Facing left is facing right mirrored, as the old front end's Array of Structs turns it.
+            drawing = drawing.merge(facing: DSL::StructArray.turned_facing(builder, drawing[:facing])) if drawing[:facing]
+            builder.declare_pool(name, fields, capacity: capacity, on_full: :stop, widths: widths, struct_fields: true, **drawing)
+          end
+        end
+        # A block of VBlank's own, which records itself (RubyCompiler.records_itself?).
+        @pool = layer ? builder.layer(layer) { made.call } : made.call
+        @room = PoolRoom.new(builder, kind, @pool, place)
+      end
+
+      # Is a walk of it being built?
+      def walking? = @walks_open.positive?
+
+      # Runs the block, a walk of it.
+      def walking
+        @walks_open += 1
+        yield
+      ensure
+        @walks_open -= 1
+      end
+
+      # The thing in slot +slot+.
+      def thing(slot) = Kinds::Made.in_room(@room, slot)
+
+      # How many things it holds, as the game keeps the number.
+      def size = @pool.count
+
+      def note_sized! = nil
+      def guessed? = false
+      def list_names = []
+
+      private
+
+      def refuse!(what) = raise(Refused.not_built_yet(@place, what))
+    end
+
+    # The fields of the things of an Array drawn as sprites (DrawnArray): each a list of its pool, read and written at
+    # a thing's slot. A thing is a slot of it, as an object is a slot of an ObjectRoom, for the lines of one pass.
+    class PoolRoom
+      attr_reader :kind, :pool
+
+      def initialize(builder, kind, pool, place)
+        @builder = builder
+        @kind = kind
+        @pool = pool
+        @place = place
+      end
+
+      def field_kinds = @kind.members.to_h { |member| [member, :number] }
+      def kind_words = Kinds::Variable.kind_words(@kind)
+      def or_nil?(_name) = false
+      def holds_objects? = false
+      def held_rooms_by_field = {}
+      def list?(_name) = false
+
+      # What field +name+ of the thing in slot +slot+ holds, read now.
+      def read(name, slot) = @pool.field_ref_at_node(name, DSL::Value.node_for(slot))
+
+      # +value+, a number, written into field +name+ of the thing in slot +slot+.
+      def write(name, slot, value, place, new: false) # rubocop:disable Lint/UnusedMethodArgument -- ObjectRoom#write's words
+        unless [:number, nil].include?(Kinds.of(value)) && !value.nil? && !Kinds::Variable.object?(value)
+          raise Refused.not_built_yet(place, "A field of #{kind_words} drawn as a sprite that is given #{Kinds::Variable.class_words(value)},")
+        end
+
+        @pool.field_ref_at_node(name, DSL::Value.node_for(slot)).store!(value)
+      end
+
+      # +number+, a slot's number read more than once, kept in a variable where it is worked out.
+      def stepped(role, number)
+        return number unless number.is_a?(DSL::Value) && !number.handle?
+
+        @builder.object_step_variable(role).tap { |kept| kept.store!(number) }
+      end
+
+      # A thing kept by a place that lasts past the pass: refused, since its slot is given to another thing once it leaves.
+      def hold!(_slot) = refuse_kept!
+      def let_go!(_slot) = refuse_kept!
+
+      private
+
+      def refuse_kept!
+        raise Refused.not_built_yet(@place, "#{kind_words.sub(/\Aa/, 'A')} of an Array drawn as sprites, kept in a place that lasts past the pass,")
+      end
+    end
+
+    # What per-frame code asks of an Array drawn as sprites (DrawnArray), mixed into Walk.
+    module DrawnArrayCalls
+      # The walks given a block it answers.
+      WALKS = %i[each each_with_index delete_if reject!].freeze
+
+      private
+
+      # +name+ asked of +array+, given +arguments+, with no block.
+      def drawn_array_call(node, array, name, arguments, keywords)
+        refuse_not_built!(node, "`#{name}` on #{drawn_words(array)}, given keywords,") unless keywords.empty?
+        case [name, *arguments]
+        in [:<< | :push | :append, value] then add_drawn(node, array, value)
+        in [:shift]
+          refuse_not_built!(node, "The answer of `shift` on #{drawn_words(array)}") unless unused?(node)
+          array.pool.remove_oldest(during_walk: array.walking? || @builder.building_callable_routine?)
+          nil
+        in [:clear]
+          # A block of VBlank's own, which records itself (RubyCompiler.records_itself?); a Symbol's has no file to tell it by.
+          array.pool.each { |instance| instance.remove } # rubocop:disable Style/SymbolProc
+          array
+        in [:size | :length | :count] then array.size
+        in [:empty?] then array.size == 0 # rubocop:disable Style/NumericPredicate -- the game's test
+        in [:nil? | :!] | [:== | :eql? | :===, nil] then false
+        in [:!=, nil] then true
+        in [:class] then Array
+        in [:itself] then array
+        else refuse_not_built!(node, "`#{name}` on #{drawn_words(array)}")
+        end
+      end
+
+      def drawn_words(array) = "the Array `#{array.written}` of things drawn as sprites"
+
+      # What a thing of a pool answers that its Struct has no method for (DSL::Pool::Instance): its picture, its box and
+      # the screen's edges, as the old front end's Array of Structs answers them.
+      THING_VERBS = %i[face draw_with overlaps? off_screen? off_left? off_right? above_top? below_bottom? left top right bottom
+                       move can_move? clamp_to_screen].freeze
+
+      # Is +name+ asked of +made+ one of a pool thing's verbs?
+      def drawn_thing_verb?(made, name)
+        made.is_a?(Kinds::Made) && made.in_room? && made.room.is_a?(PoolRoom) && THING_VERBS.include?(name) && !made.kind.method_defined?(name)
+      end
+
+      # +name+, one of THING_VERBS, asked of +made+, a thing of a pool, given +arguments+ and +keywords+: run as the pool's
+      # verb on its slot. A thing handed to it is its slot too.
+      def drawn_thing_verb(node, made, name, arguments, keywords)
+        instance = ->(thing) { DSL::Pool::Instance.new(thing.room.pool, DSL::Value.new(@builder, DSL::Value.node_for(thing.slot_number))) }
+        given = arguments.map { |each| pool_thing?(each) ? instance.call(each) : settled(each, node) }
+        answer = Calls.apply(instance.call(made), name, given, keywords.transform_values { |each| settled(each, node) })
+        answer.is_a?(DSL::Pool::Instance) ? made : answer
+      end
+
+      def pool_thing?(value) = value.is_a?(Kinds::Made) && value.in_room? && value.room.is_a?(PoolRoom)
+
+      # +value+, a new object of the Array's Struct, added after the others as a new thing of the pool.
+      def add_drawn(node, array, value)
+        unless value.is_a?(Kinds::Made) && value.value? && value.fresh? && value.kind.equal?(array.kind)
+          refuse_not_built!(node, "#{Kinds::Variable.class_words(value).sub(/\Aa/, 'A')} added to #{drawn_words(array)}, where it is not " \
+                                  "a new #{array.kind.name} made on this line,")
+        end
+
+        values = array.kind.members.to_h do |member|
+          field = settled(value.value_of(member), node)
+          refuse_not_built!(node, "A #{array.kind.name} whose `#{member}` is #{Kinds::Variable.class_words(field)}, added to #{drawn_words(array)},") unless Kinds.of(field) == :number
+          [member, field]
+        end
+        array.pool.spawn_with(values, during_walk: array.walking? || @builder.building_callable_routine?)
+        array
+      end
+
+      # +name+ (WALKS) of +array+ given +block+, at +node+.
+      def drawn_walk(node, array, name, block)
+        refuse_not_built!(node, "`#{name}` on #{drawn_words(array)}") unless WALKS.include?(name)
+        refuse_not_built!(node, "The answer of `reject!`") if name == :reject! && !unused?(node)
+        promote_written!(node, block)
+        position = name == :each_with_index ? @builder.hidden_variable(:position).tap { |at| at.store!(0) } : nil
+        array.walking do
+          array.pool.each do |instance|
+            thing = array.thing(instance.index)
+            in_played_loop do
+              if %i[delete_if reject!].include?(name)
+                deleted = truth(block_answer(node, block, [thing]))
+                deleted.is_a?(DSL::Condition) ? deleted.record_branch { instance.remove } : (deleted && instance.remove)
+              else
+                in_scope(block_locals(block, [thing, *position])) { block.body && statement(block.body) }
+              end
+            end
+            position&.increase!(1)
+          end
+        end
+        name == :reject! ? nil : array
+      end
+    end
+  end
+end

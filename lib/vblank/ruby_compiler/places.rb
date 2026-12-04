@@ -605,6 +605,9 @@ module VBlank
         pool = @builder.array_pools.pool_of(ArrayPools::Setup.new(path: path))
         return @array_rooms[array] = pool.setup_row(array, path, place) if pool
 
+        drawn = drawn_kind_of(array, path)
+        return @array_rooms[array] = drawn_array(array, drawn, path, place) if drawn
+
         kind = object_kind_of(array, path, place)
         capacity = @builder.compiled_array_settings(array).capacity
         note_found(ObjectsHeldKey.new(kind_name: kind.name, path: path, capacity: capacity)) if kind && capacity
@@ -615,6 +618,28 @@ module VBlank
                                                                  settings: @builder.compiled_array_settings(array), learnt: learnt,
                                                                  site: [:array_item, path].freeze, sized: @known.include?(ArraySizeKey.new(path: path)),
                                                                  place: place, part_owners: array_part_owners(array, path, place))
+      end
+
+      # The Struct `drawn_as` a picture whose objects +array+ holds, setup's or those the game was found to add, or nil.
+      def drawn_kind_of(array, path)
+        learnt = array_kind_learnt(path)
+        kind = learnt.is_a?(String) ? Object.const_get(learnt) : array.find { |item| Kinds::MadeVariable.keepable?(item) }&.class
+        kind && !DSL::PlainRuby::StructSettings.drawing_of(kind).empty? ? kind : nil
+      end
+
+      # +array+, of +kind+'s things drawn as sprites, as the pool it is kept as (DrawnArray). It starts empty and is
+      # given a room, as the old front end's Array of Structs is.
+      def drawn_array(array, kind, path, place)
+        capacity = @builder.compiled_array_settings(array).capacity
+        written = written_place(path)
+        unless capacity && array.empty?
+          raise Refused.at(place, "The Array `#{written}` of #{kind.name} things drawn as sprites, #{capacity ? 'which setup puts things in' : 'with no `capacity:`'},",
+                           why: "The console keeps a fixed number of sprites for it, set aside before the game starts, and fills them as the game plays.",
+                           fix: "To fix this, make it with `Array.new(capacity: 16)`, and add each thing with `<<` in the game's code.")
+        end
+
+        DrawnArray.new(@builder, array, kind, capacity: capacity, name: @builder.compiled_array_name(place_label(path), array, place),
+                                              written: written, place: place)
       end
 
       # The class of the objects +array+ holds, setup's or those the game was found to add (ObjectArrayRoom), or nil
