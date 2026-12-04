@@ -458,7 +458,16 @@ module CompilerFaults
     fault("a field of a thing drawn as a sprite takes a whole number where it holds fractions", "drawn_arrays",
           "return value if given == kept && !value.nil?", "return value if (given == kept || kept == :fraction) && !value.nil?", "drawn_arrays"),
     fault("an Array of things drawn as sprites is a room's, which draws none", "places",
-          "        return @array_rooms[array] = drawn_array(array, drawn, path, place) if drawn\n", "", "drawn_arrays")
+          "        return @array_rooms[array] = drawn_array(array, drawn, path, place) if drawn\n", "", "drawn_arrays"),
+    fault("reverse_each of things drawn as sprites walks from the oldest", "drawn_arrays",
+          "newest_first: name == :reverse_each", "newest_first: false", "drawn_arrays"),
+    fault("a drawn Struct setup made and named is looked for as a constant", "per_frame_verbs",
+          "@ruby_compiler_drawn_classes&.find { |kind| kind.name == name } || Object.const_get(name)", "Object.const_get(name)", "drawn_arrays"),
+    fault("an Array drawn as sprites is drawn in front of the sprites setup made after it", "per_frame_verbs",
+          "@sprite_objects[@sprite_objects.index { |each| each.equal?(place) }, 1] = declared", "@sprite_objects.concat(declared)", "drawn_arrays"),
+    fault("a draw order is given its Arrays' pools before the routines that add to them are built", "per_frame_verbs",
+          "      def finalize_scene_sprite_handover\n        (@ruby_compiler_draw_orders", "      def finalize_program\n        (@ruby_compiler_draw_orders",
+          "drawn_arrays")
   ].freeze
 
   module_function
