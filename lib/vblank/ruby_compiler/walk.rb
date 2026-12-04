@@ -497,7 +497,7 @@ module VBlank
           raise IR::InvariantError, "#{place(node)}: `#{name}` was not made a variable before the branch that writes it"
         elsif played?(given) || @played_depth.positive?
           return keep_known_on_side(node, scope, name, given) if known_on_side?(slot, given)
-          return keep_handle(scope, name, given) if handle_made_here?(slot, given)
+          return keep_handle(scope, name, given) if unpacking_handle_first?(slot, given)
 
           scope[name] = Slot.new(value: Kinds::Variable.made(@builder, name, given, place(node)), depth: @played_depth)
           return assigned(scope[name].value, given)
@@ -593,7 +593,7 @@ module VBlank
       # Is +given+ a handle of an unpacking routine (UnpackingHandles), the first value of a local made here, under a
       # loop or a side the game runs? The handle is the same object on every round, which no place of the game holds,
       # so the local names it, as a local of a method does (`slot = pack[:walls]` in a `repeat`).
-      def handle_made_here?(slot, given) = slot.nil? && UnpackingHandles.handle?(given)
+      def unpacking_handle_first?(slot, given) = slot.nil? && UnpackingHandles.handle?(given)
 
       def keep_handle(scope, name, given)
         scope[name] = Slot.new(value: given, depth: @played_depth)
