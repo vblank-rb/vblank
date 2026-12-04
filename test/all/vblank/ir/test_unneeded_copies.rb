@@ -203,6 +203,18 @@ class TestUnneededCopies < Minitest::Test
     assert_equal 5, game_player.run(tree)[:y]
   end
 
+  # A copy of a test, asked whether it holds, becomes the test itself, with the same answer either way.
+  def test_a_copy_of_a_test_asked_whether_it_holds_becomes_the_test
+    [3, 4].each do |x|
+      tree = program(set(:x, int(x)), set(:t, binop(:>, var_ref(:x), int(3))), if_(binop(:!=, var_ref(:t), int(0)), set(:y, int(1))), halt)
+
+      assert VBlank::IR::UnneededCopies.drop!(tree, :t, Set.new), "the copy of x > 3 was kept"
+      test = tree.walk.find { |node| node.kind == :if }.cond
+      assert_equal [:>, :x], [test.op, test.lhs.name], "the read did not become x > 3"
+      assert_equal(x > 3 ? 1 : 0, game_player.run(tree)[:y].to_i)
+    end
+  end
+
   # A routine called between may read the variable, and a loop may run the later set no times.
   def test_a_set_across_a_call_or_a_loop_is_kept
     called = program(set(:v, int(2)), call(:peek), set(:v, int(3)), halt, func(:peek, set(:y, var_ref(:v))))
