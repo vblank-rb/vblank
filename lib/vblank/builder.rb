@@ -1427,13 +1427,15 @@ module VBlank
       value
     end
 
-    # +statements+ (recorded in the open container) are what +test+, a loop's test worked out before the loop, needs
-    # run before each time it is asked, as #register_statements_for_value notes a value's: #repeat moves them into
-    # the loop. The plain Ruby compiler notes every statement it recorded while working out `stop_when:`, among
-    # them a copy it keeps of a read made before another read's check (RubyCompiler::Walk#loop_test).
+    # +statements+ (recorded in the open container) are also what +test+, a loop's test worked out before the loop,
+    # needs run before each time it is asked, besides what #register_statements_for_value noted for it: #repeat moves
+    # them into the loop, with what they need in turn. The plain Ruby compiler notes the copy it keeps of a read made
+    # before another read's check (RubyCompiler::Walk#loop_test).
     def note_test_statements(test, statements)
       node = test.node if test.is_a?(DSL::Condition) || test.is_a?(DSL::Value)
-      @value_statements[node] = statements if node && !statements.empty?
+      return if node.nil? || statements.empty?
+
+      @value_statements[node] = [*@value_statements.fetch(node, []), *statements].uniq(&:object_id)
     end
 
     # +name+, or the first of name_2, name_3... that no variable has. A big game takes thousands of

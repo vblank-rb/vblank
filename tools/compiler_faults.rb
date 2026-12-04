@@ -73,6 +73,7 @@ module CompilerFaults
     fault("an unpacking routine runs as plain Ruby", "../builder/data_packs", "return maker.walk_unpacking_routine(routine.block, given) if RubyCompiler.compiling?(maker)", "nil if false", "unpacking_routines"),
     fault("a block of the game's runs in a rewritten unpacking routine", "../ruby_compiler", "next unless path.start_with?(inside) && game_code_path?(path)", "next", "unpacking_routines"),
     fault("a stop_when's statements run once before the loop", "walk", "key == :stop_when ? loop_test(element.value) :", "false ? loop_test(element.value) :", "unpacking_routines"),
+    fault("a stop_when's own writes run again each round", "walk", ".select { |statement| kept_copy?(statement) }", ".select { true }", "tests_and_loops"),
     fault("a test is handed to an unpacking handle as Ruby's true", "walk", "UnpackingHandles.refuse_unread_arguments!(place(node), name, arguments, keywords) if UnpackingHandles.handle?(receiver)", "nil", "unpacking_handles"),
     fault("a port's format routine runs as plain Ruby", "../original/copy_reader", "return @builder.walk_format_routine(format, @kit) if RubyCompiler.compiling?(@builder) && RubyCompiler.walked_format_routine?(routine)", "nil", "unpacking_routines"),
     fault("a local a method's block writes is known as before the call", "own_blocks", "        promote_written!(node, block.node)\n", "", "own_blocks"),
