@@ -272,6 +272,25 @@ class TestDrawnArrays < Minitest::Test
     end
   end
 
+  # A place below nought with a fraction is drawn in the pixel it falls in: -0.5 is in the pixel at -1, so an 8-row
+  # picture shows its rows down to 6, not 7.
+  def test_a_thing_at_a_fraction_below_nought_is_drawn_in_the_pixel_it_falls_in
+    %i[rewritten compiled].each do |front_end|
+      program = built_program(front_end) do
+        TestDrawnArrays.drawn_screen(self)
+        floaters = Array.new(capacity: 1)
+        game_loop do
+          floaters << DrawnFloater.new(40, -0.5, 0.0) if floaters.empty?
+          floaters.each { |floater| floater.y += floater.sink }
+        end
+      end
+      screen = game_player.run(program, frames: 4).screen
+      white = VBlank::Graphics::Color.resolve(:white)
+      rows = (0...160).select { |y| screen.pixel(44, y) == white }
+      assert_equal (0..6).to_a, rows, "#{front_end}: the rows the floater shows"
+    end
+  end
+
   # Super Bomberman's order: sprites set apart by a Hash keyed by the sprite, every other thing by a field.
   def test_a_draw_order_whose_block_looks_sprites_up_in_a_hash
     same_on_both_front_ends(12) do |post|

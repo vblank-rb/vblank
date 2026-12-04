@@ -297,7 +297,8 @@ module VBlank
           # The thing is handed over, and a key the same for every thing of the pool never reads it.
           Value.node_for(@order_key.call(Instance.new(self, Value.handed_to_block(@builder, at.call))))
         else
-          # A place kept with a fraction is drawn at its whole number of pixels, as `to_i` takes it.
+          # A place kept with a fraction is drawn in the pixel it falls in, its floor: a shift right drops the
+          # fraction bits rounding down, so -0.5 is drawn at -1, where Ruby's `to_i` would give 0.
           read = Build.list_get(field_list(part), at.call)
           bits = field_bits(part)
           bits ? Build.shift_right(read, bits) : read
