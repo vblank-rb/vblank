@@ -146,6 +146,8 @@ module VBlank
 
       # +name+ asked of +array+, given +arguments+, with no block.
       def drawn_array_call(node, array, name, arguments, keywords)
+        return drawn_put_in_layer(node, array, arguments, keywords) if name == :put_in_layer
+
         refuse_not_built!(node, "`#{name}` on #{drawn_words(array)}, given keywords,") unless keywords.empty?
         note_moving(node, array, name) if MOVING.include?(name)
         case [name, *arguments]
@@ -169,6 +171,18 @@ module VBlank
       end
 
       def drawn_words(array) = "the Array `#{array.written}` of things drawn as sprites"
+
+      # `put_in_layer` on +array+: every thing of it in the layer given, or the one of a list of them `showing:` picks,
+      # as a pool's things are (DSL::Pool#put_in_layer). Gives the Array.
+      def drawn_put_in_layer(node, array, arguments, keywords)
+        unless arguments.one? && (keywords.keys - [:showing]).empty?
+          refuse_not_built!(node, "`put_in_layer` on #{drawn_words(array)}, given other than a layer and `showing:`,")
+        end
+
+        showing = keywords.key?(:showing) ? settled(keywords[:showing], node) : nil
+        array.pool.put_in_layer(settled(arguments.first, node), showing: showing)
+        array
+      end
 
       # The changes that move the things a walk of the Array has to go: refused inside its own walk.
       MOVING = %i[<< push append shift delete_if reject!].freeze
