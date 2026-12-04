@@ -31,6 +31,10 @@ DrawnFloater = Struct.new(:x, :y, :sink) do
   drawn_as :drop
 end
 
+# A faller and a riser, drawn as two pictures: the answer key for the same Structs a game makes while setting up.
+DrawnFaller = Struct.new(:x, :y, :speed) { drawn_as :drop }
+DrawnRiser = Struct.new(:x, :y, :speed) { drawn_as :spark_a }
+
 # The Arrays of Structs drawn as sprites on the plain Ruby compiler (RubyCompiler::DrawnArray): each a pool, whose
 # things show at their x and y. What the screen shows on every frame is held to the old front end, which keeps such an
 # Array as a pool too (DSL::StructArray).
@@ -117,6 +121,25 @@ class TestDrawnArrays < Minitest::Test
     end
   end
 
+  # A walk from the newest thing to the oldest: the first that finds a place free takes it, so the order shows.
+  def test_a_walk_from_the_newest
+    same_on_both_front_ends(10) do
+      drops = Array.new(capacity: 4)
+      n = 0
+      game_loop do
+        n += 1
+        drops << DrawnDrop.new(n * 20, 10, 1) if drops.size < 4
+        taken = 0
+        drops.reverse_each do |drop|
+          if taken == 0 && drop.y < 40
+            drop.y += 9
+            taken = 1
+          end
+        end
+      end
+    end
+  end
+
   # The questions every Array answers, and a block whose answer the build knows.
   def test_questions_and_known_answers
     same_on_both_front_ends(6) do
@@ -197,6 +220,31 @@ class TestDrawnArrays < Minitest::Test
         walkers.delete_if { |walker| walker.y > 150 }
       end
     end
+  end
+
+  # A Struct setup makes while it builds, named by the game with Ruby's `set_temporary_name` rather than a constant, as a
+  # game whose pictures come from data makes one for each Array: each is found again in the build that follows.
+  # The old front end makes no pool of such a Struct, so the answer key is the same game with each Struct a constant.
+  def test_structs_setup_makes_and_names_each_drawn_by_an_array
+    made = lambda do |name, picture|
+      Struct.new(:x, :y, :speed) { drawn_as picture }.tap { |kind| kind.set_temporary_name("Drawn(#{name})") }
+    end
+    game = lambda do |drops, sparks|
+      falling = Array.new(capacity: 3)
+      rising = Array.new(capacity: 3)
+      n = 0
+      game_loop do
+        n += 1
+        falling << drops.new(n * 20, 0, 2) if falling.size < 3
+        rising << sparks.new(n * 20, 100, -3) if rising.size < 3
+        falling.each { |drop| drop.y += drop.speed }
+        rising.each { |spark| spark.y += spark.speed }
+      end
+    end
+    named = compiled_screens(10) { instance_exec(made.call(:drops, :drop), made.call(:sparks, :spark_a), &game) }
+    constants = compiled_screens(10) { instance_exec(DrawnFaller, DrawnRiser, &game) }
+    assert_operator named.uniq.size, :>, 1, "the picture never changes"
+    assert_equal constants, named
   end
 
   REFUSED = {
@@ -291,6 +339,19 @@ class TestDrawnArrays < Minitest::Test
   end
 
   private
+
+  # What +game+, built on the compiler, shows on each of +frames+ frames.
+  def compiled_screens(frames, &game)
+    program = built_program(:compiled) do
+      TestDrawnArrays.drawn_screen(self)
+      instance_exec(&game)
+    end
+    screens = []
+    player = game_player
+    player.each_vblank { screens << player.screen.shown.hash }
+    player.run(program, frames: frames)
+    screens
+  end
 
   # +game+ built on both front ends shows the same picture on each of +frames+ frames.
   def same_on_both_front_ends(frames, &game)

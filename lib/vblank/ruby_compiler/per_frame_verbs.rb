@@ -558,6 +558,15 @@ module VBlank
       # What +array+'s `Array.new` was given (ArraySettings::Given).
       def compiled_array_settings(array) = @ruby_compiler_array_settings.fetch(array, ArraySettings::NONE)
 
+      # +kind+, a Struct given `drawn_as` while this build sets up: it may be one a method made, named with Ruby's
+      # `set_temporary_name` rather than a constant (after its block, so the name is read when asked), which only this
+      # build's setup holds.
+      def note_drawn_class(kind) = (@ruby_compiler_drawn_classes ||= []) << kind
+
+      # The class named +name+ that an Array was found to hold in a build before: the one this build's setup made under
+      # that name (#note_drawn_class), or else the constant.
+      def class_named(name) = @ruby_compiler_drawn_classes&.find { |kind| kind.name == name } || Object.const_get(name)
+
       # A name on the console for +array+'s list, +label+ or a free one like it.
       def compiled_array_name(label, array, place, words: label)
         plain_array_list_name(label, Builder::ListOwner.new(owner: [:object, array.__id__], at: place)).tap do |name|

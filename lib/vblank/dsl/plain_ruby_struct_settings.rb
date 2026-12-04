@@ -43,6 +43,10 @@ module VBlank
           # in that layer of the stack.
           def drawn_as(image = nil, **settings)
             keep_setting(DRAWING_CONSTANT, StructSettings.drawing(self, image, settings))
+            # A Struct a game's setup makes as it builds is known to that build by its name (RubyCompiler::PerFrameVerbs#class_named).
+            building = Builder::Session.builder
+            building.note_drawn_class(self) if building.respond_to?(:note_drawn_class)
+            nil
           end
 
           # `narrow :x, :y` keeps each in a half word; `narrow x: :byte` names the width.

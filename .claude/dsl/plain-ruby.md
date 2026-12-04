@@ -348,7 +348,10 @@ instance variables.
   `capacity:` and changed by game code, is a pool as the old front end's `DSL::StructArray` is
   (`RubyCompiler::DrawnArray`): a thing is a slot of it (`PoolRoom`), walked by the pool's own walk,
   and the pool's thing verbs (`DrawnArrayCalls::THING_VERBS`) answer where the Struct has no such
-  method. A thing kept past the pass, an item read at a place, a thing not new on the line that adds
+  method. `reverse_each` is the pool's walk from the newest thing (`each(newest_first: true)`). The
+  Struct may be one setup makes with no constant, named by Ruby's `set_temporary_name`: `drawn_as`
+  notes it on the build, and the build after finds it by that name (`PerFrameVerbs#class_named`),
+  where a constant's is found by `Object.const_get`. A thing kept past the pass, an item read at a place, a thing not new on the line that adds
   it, and the answer of `shift` are refused; one setup put in, or one with no `capacity:`, too.
   A field the game gives a fraction is one of fractions from the next build on
   (`Places::DrawnFractionKey`), and a whole number given to it then is refused, as Ruby's field would
