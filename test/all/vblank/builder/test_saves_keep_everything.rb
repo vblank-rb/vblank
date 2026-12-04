@@ -2,13 +2,29 @@
 
 require "test_helper"
 
+require "ruby_answers"
+
 VBlank.require_game_file "../../../fixtures/game_with_working_variables/screen_flash"
+
+# ScreenFlash for a game on the plain Ruby compiler, which reads a class's `game_variables` marks
+# however its file came in.
+class CompiledScreenFlash
+  include FlashCounting
+  VBlank::DSL::PlainRuby::InstanceVariables.name_game_variables(self, damage: :flash_damage, bonus: :flash_bonus, saved: false)
+
+  def initialize
+    @damage = 0
+    @bonus = 0
+  end
+end
 
 # Saves keep everything: a game that saves in the middle of play says so once, and the build
 # refuses a cartridge where some of the game's own state is kept by no save_data record — a
 # forgotten `keep` becomes a friendly error at build time instead of a load that quietly puts
 # back only part of the game.
 class TestSavesKeepEverything < Minitest::Test
+  include RubyAnswers
+
   private def built(&block)
     builder = Builder.new
     builder.instance_eval do
@@ -244,6 +260,78 @@ class TestSavesKeepEverything < Minitest::Test
 
     assert_match(/names no instance variable/, error.message)
     assert_match(/delete the line/, error.message)
+  end
+
+  # --- on the plain Ruby compiler, where a game keeps plain numbers and writes no `var` line ---
+
+  # A local first set in per-frame code is set again on every pass, as Ruby's block locals are, so a
+  # load has nothing to put back: it is scratch, as a `var` name starting with _ is. A local of setup
+  # that no record keeps is still named.
+  def test_a_local_set_each_pass_is_scratch_and_a_setup_local_is_not
+    message = assert_raises(ArgumentError) do
+      built_program(:compiled) do
+        hearts = 3
+        ammo = 10
+        save_data(:file) { keep hearts }
+        saves_keep_everything
+        game_loop do
+          step = 1
+          step += 1 if pressed(:a)
+          hearts += step
+          ammo -= 1
+        end
+      end
+    end.message
+
+    assert_match(/no save_data record keeps the variable :ammo\./, message)
+    refute_match(/step/, message)
+  end
+
+  def test_leaving_out_a_local_set_each_pass_is_a_friendly_error
+    message = assert_raises(ArgumentError) do
+      built_program(:compiled) do
+        hearts = 3
+        save_data(:file) { keep hearts }
+        saves_keep_everything except: [:step]
+        game_loop do
+          step = 1
+          step += 1 if pressed(:a)
+          hearts += step
+        end
+      end
+    end.message
+
+    assert_match(/leaves out :step, but :step is a local that the game sets again on each pass\. A load has nothing/, message)
+  end
+
+  # The game block's own instance variables, named and marked by its `game_variables` lines, as
+  # test_working_variables_the_game_block_marks_unsaved_build has them on today's front end. The
+  # compiler names a place by its path (`self_hearts`), so the names are written out.
+  def test_the_game_block_marks_unsaved_on_the_compiler
+    player = played_game(2, :compiled) do
+      game_variables hearts: :hearts
+      game_variables flash: :flash, saved: false
+      @hearts = 3
+      @flash = 0
+      save_data(:file).keep(@hearts)
+      saves_keep_everything
+      game_loop { @flash += 1 }
+    end
+
+    assert_equal [3, 2], [player[:hearts], player[:flash]]
+  end
+
+  # A part's own marks, read from its class (CompiledScreenFlash, in the fixture file).
+  def test_working_variables_a_part_marks_unsaved_build_on_the_compiler
+    player = played_game(3, :compiled) do
+      hearts = 3
+      flash = CompiledScreenFlash.new
+      save_data(:file) { keep hearts }
+      saves_keep_everything
+      game_loop { flash.tick }
+    end
+
+    assert_equal [3, 4], [player[:flash_damage], player[:flash_bonus]]
   end
 
   def test_saying_it_twice_is_a_friendly_error

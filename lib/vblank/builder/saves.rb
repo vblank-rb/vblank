@@ -263,6 +263,7 @@ module VBlank
       # Why a name left out is not one the check would ever ask for.
       def except_name_reason(name)
         if scratch?(name) then "a name that starts with _ is scratch, and is never needed."
+        elsif set_each_pass?(name) then ":#{name} is a local that the game sets again on each pass. A load has nothing to put back in it."
         elsif unsaved_variable?(name) then ":#{name} is in `game_variables` with `saved: false`, so a save never keeps it."
         elsif persisted?(name) then ":#{name} is a `save_var`, which saves itself."
         elsif name == :random_numbers then "the game rolls no random numbers."
@@ -274,7 +275,7 @@ module VBlank
       def declared_state
         state = {}
         @variables.each do |name|
-          state[name] = "the variable :#{name}" unless scratch?(name) || unsaved_variable?(name) || persisted?(name)
+          state[name] = "the variable :#{name}" unless scratch?(name) || set_each_pass?(name) || unsaved_variable?(name) || persisted?(name)
         end
         @program.walk do |node|
           state[node.name] = "the list :#{node.name}" if node.kind == :list_new && !scratch?(node.name)
@@ -285,6 +286,13 @@ module VBlank
       end
 
       def scratch?(name) = name.start_with?("_")
+
+      # A variable set again on every pass before it is read: a local of per-frame code, on the plain Ruby compiler
+      # (RubyCompiler::Kinds::Variable#note_set_each_pass). A load has nothing to put back in it, so it is scratch, as
+      # a name starting with _ is.
+      public def note_set_each_pass(name) = (@set_each_pass ||= Set.new) << name # :nodoc:
+
+      def set_each_pass?(name) = @set_each_pass&.include?(name) || false
 
       # Lay the records out, now that every routine the game wrote is built (see
       # SaveRecords#lay_out_save_records), which is also when the cartridge's save memory is

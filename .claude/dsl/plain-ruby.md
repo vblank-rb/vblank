@@ -52,7 +52,9 @@ plays.
   two routines is two, as it is in two files of one game.
 - **A name first set inside a game block is set again every time the block runs**, so it starts afresh
   each pass. State that lasts is set up above the game loop. That holds for one set from a working-out
-  too: `back = made - 3`, then `back += 1` in a `repeat` below it, moves on every round.
+  too: `back = made - 3`, then `back += 1` in a `repeat` below it, moves on every round. On the plain
+  Ruby compiler such a name is scratch, as a `var` name starting with `_` is: `saves_keep_everything`
+  passes it over, and naming it in `except:` is a friendly error.
 - **On the plain Ruby compiler a save record keeps a plain number**: `files.keep hearts`,
   `files.keep part.hearts` (an instance variable through its reader), `files.keep stats.lives` (a
   Struct's field), in the game block, in a record's block, or in a method setup calls. `keep` is handed
