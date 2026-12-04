@@ -241,6 +241,33 @@ class TestUnpackingRoutines < Minitest::Test
     end
   end
 
+  # An Array the routine makes of numbers it reads: the build learns how the Array is kept and is made again from the
+  # start, as a game's is, and writes the same bytes.
+  def test_an_array_the_routine_makes_is_built_again_until_settled
+    Dir.mktmpdir do |folder|
+      from = original(folder)
+      packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1") do |slots|
+          slots.numbers :out, count: 2, width: :byte, signed: false
+          slots.fill_from_copy do |copy, given|
+            read = [copy.byte(SPEEDS_AT), copy.byte(SPEEDS_AT + 1)]
+            read.each_with_index { |byte, at| given[:out][at] = byte }
+          end
+        end
+        out = table :out, pack[:out]
+        first = 0
+        second = 0
+        game_loop do
+          first = out[0]
+          second = out[1]
+        end
+      end
+
+      assert_equal [10, 30], [player[:first], player[:second]]
+      assert_equal packs.fetch(:rewritten), packs.fetch(:compiled)
+    end
+  end
+
   # A part in pieces that changes a local of setup: the whole routine adds each piece's speed to the last, and each
   # piece made on its own starts from setup's 0. It is refused.
   def test_a_local_of_setup_a_part_in_pieces_changes_is_refused
