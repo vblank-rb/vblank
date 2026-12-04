@@ -146,6 +146,9 @@ module VBlank
       # Each room this build made for an Array (ArrayRoom).
       def array_rooms = @array_rooms.values
 
+      # The room this build made for +array+, or nil, asked of nothing else.
+      def room_held(array) = @array_rooms[array]
+
       # The room of +array+, an Array setup made, where per-frame code changes it as far as this build
       # has seen, or nil.
       def array_room(array, place)
