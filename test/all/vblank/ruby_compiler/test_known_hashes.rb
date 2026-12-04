@@ -28,6 +28,9 @@ class KnownHashTiles
   def tile_key(cell) = @keys.fetch(cell)
 end
 
+# A plan worked out for a step while setting up, kept in a Hash by the step.
+KnownHashPlan = Data.define(:by)
+
 # An object that answers `eql?` in its own way.
 class KnownHashKey
   def hash = 1
@@ -56,7 +59,21 @@ class TestKnownHashes < Minitest::Test
     "each over Arrays as keys" => proc { h = { [1, 2] => 3, [4, 5] => 6 }; m = 0; game_loop { h.each { |place, n| m += place[0] * 100 + place[1] * 10 + n } } },
     "a break known" => proc { h = { 2 => 3, 4 => 5 }; m = 0; game_loop { h.each { |key, value| break if key == 4; m += value } } },
     "an empty one" => proc { h = {}; m = 0; game_loop { h.each { m += 100 }; m += h.size + 1 } },
-    "by identity" => proc { part = KnownHashPart.new; h = {}.compare_by_identity; h[part] = 6; m = 0; game_loop { m += h[part] } }
+    "by identity" => proc { part = KnownHashPart.new; h = {}.compare_by_identity; h[part] = 6; m = 0; game_loop { m += h[part] } },
+    "Data or nil at steps in words" => proc do
+      steps = [[:make, 3], [:make, 5], [:wait, 1]]
+      plans = steps.to_h { |step| [step, step.first == :make ? KnownHashPlan.new(by: step[1]) : nil] }
+      m = 0
+      game_loop { steps.each { |step| (plan = plans[step]) ? m += plan.by : m += 100 } }
+    end,
+    "Data or nil fetched by identity at steps in words" => proc do
+      steps = [[:make, 3], [:make, 5], [:wait, 1]]
+      plans = {}.compare_by_identity
+      steps.each { |step| plans[step] = step.first == :make ? KnownHashPlan.new(by: step[1]) : nil }
+      plans.freeze
+      m = 0
+      game_loop { steps.drop(1).each { |step| m += plans.fetch(step)&.by || 7 } }
+    end
   }.freeze
 
   CASES.each do |name, game|

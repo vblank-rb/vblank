@@ -89,10 +89,12 @@ module VBlank
       # Is +hash+ one whose items Ruby finds by a key alone, with nothing of the game's run?
       def known_hash?(hash) = hash.default_proc.nil? && (hash.compare_by_identity? || hash.each_key.all? { |key| known_key?(key) })
 
-      # Does Ruby find +key+, known while building, by its value or by which object it is?
+      # Does Ruby find +key+, known while building, by its value or by which object it is? A key made of words
+      # (CoreEffects.words?, a step `[:make, 3]`) is found by Ruby's own `hash` and `eql?` of its items, which ask the
+      # game nothing.
       def known_key?(key)
         return false if played?(key)
-        return true if VALUE_KEYS.any? { |kind| key.instance_of?(kind) }
+        return true if VALUE_KEYS.any? { |kind| key.instance_of?(kind) } || CoreEffects.words?(key)
 
         # Kernel's own methods, however the object answers.
         %i[hash eql?].all? { |name| Kernel.instance_method(:method).bind_call(key, name).owner == Kernel } # rubocop:disable VBlank/ReachAround -- whose method a key's is
