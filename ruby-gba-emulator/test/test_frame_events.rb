@@ -214,6 +214,50 @@ class TestFrameEvents < Minitest::Test
     assert_equal seen.size, probe.changes.size, "the block sees what the record keeps"
   end
 
+  # A write that leaves the value as it was is no change, so the plain watch never lists it. Asked
+  # for every write, the probe lists each, the same value again included.
+  def test_a_probe_asked_for_every_write_lists_a_write_of_the_same_value
+    rom = VBlank.build("EVERYWR", console: :gba, validate: false) do
+      screen :bitmap
+      hp = var :hp, 0
+      game_loop { hp = 9 }
+    end
+    path = write_rom(rom, "everywrite")
+
+    probe = RubyGBAEmulator.open(path)
+    probe.watch(rom.var_addresses.fetch(:hp), every_write: true)
+    probe.step(4)
+
+    assert_operator probe.changes.count { |c| c.now == 9 }, :>=, 3, "each pass writes 9 again, and each write is listed"
+  end
+
+  # Each change says when it landed: the emulator's clock then, in the cycles #global_time counts,
+  # and the frame it landed in. Two writes in one frame, work between them, land in order, apart.
+  def test_a_change_says_the_cycle_and_the_frame_it_landed_in
+    rom = VBlank.build("WHENWR", console: :gba, validate: false) do
+      screen :bitmap
+      hp = var :hp, 0
+      spin = var :spin, 0
+      game_loop do
+        hp = 1
+        repeat(200) { spin += 1 }
+        hp = 2
+      end
+    end
+    path = write_rom(rom, "whenwrite")
+
+    probe = RubyGBAEmulator.open(path)
+    probe.watch(rom.var_addresses.fetch(:hp))
+    probe.step(3)
+    pairs = probe.changes.each_cons(2).select { |first, second| first.now == 1 && second.now == 2 }
+
+    refute_empty pairs, "the game writes 1 then 2 each pass"
+    first, second = pairs.last
+    assert_equal first.frame, second.frame, "both writes of a pass land in one frame"
+    assert_operator second.cycle, :>, first.cycle, "the second write landed after the first"
+    assert_operator second.cycle, :<=, probe.global_time, "a write landed before the clock as it stands"
+  end
+
   # The record is emptied every frame, so it only has to hold ONE frame's changes — 12,000
   # spread over sixty frames fit easily. What does not fit is one frame that moves an address
   # thousands of times, and a truncated list that does not say so reads like the whole story.
