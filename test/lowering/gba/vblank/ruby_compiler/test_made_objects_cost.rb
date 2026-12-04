@@ -105,17 +105,6 @@ class TestMadeObjectsCost < Minitest::Test
     assert_operator made, :<=, by_hand, "v = CostVec.new(k, 2) emits more than its two numbers by hand"
   end
 
-  # The bytes a slot of a room costs past the same game by hand, measured on this file's games: a
-  # gap to mend rather than the console's limit.
-  #
-  # A field made from a number written in the game is set where the object is made, three
-  # instructions, where a number by hand stays known to the build until it is first written.
-  # Mending it means keeping a slot's known fields known, as the walk keeps a local of the pass.
-  #
-  # By hand, the local given `k` after it was known keeps no copy of `k`, which its one read comes before `k` can
-  # change (IR::UnneededCopies); the slot's field is written twice and keeps its word, two instructions more.
-  KNOWN_FIELD_SET = 20
-
   # An object changed after it is made is a slot of its site's room: a variable for each field,
   # which the change writes, as a number of the game's own is.
   def test_a_struct_changed_after_it_is_made_costs_what_its_numbers_by_hand_cost
@@ -171,7 +160,7 @@ class TestMadeObjectsCost < Minitest::Test
       end
     end
 
-    assert_operator made, :<=, by_hand + KNOWN_FIELD_SET, "CostVec.new(k, 2) changed after emits more than its known field's set past vx, vy by hand"
+    assert_operator made, :<=, by_hand, "CostVec.new(k, 2) changed after emits more than vx, vy by hand"
   end
 
   def test_a_part_whose_method_changes_it_after_it_is_made_costs_what_a_number_by_hand_costs

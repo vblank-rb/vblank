@@ -187,6 +187,40 @@ module VBlank
         unread
       end
 
+      # Leave out each `set` of a name in +names+ that a later `set` of it in the same lines gives
+      # another number before anything can read the first: the lines between are proven to leave the
+      # name alone (Unchanging.left_alone_by?, so no call, wait or loop) and none of them names it. The
+      # set left out changes nothing as it is worked out (Unchanging.value?), and the later one does not
+      # read the name. Answers how many sets were left out.
+      #
+      # A number written in the game that a later line of the pass changes is one such set: by hand the
+      # build keeps it known until it is first written, and writes nothing for it.
+      def drop_overwritten!(program, names)
+        wanted = names.to_set
+        overwritten = []
+        program.walk { |node| overwritten.concat(overwritten_in(node.children, wanted)) unless node.leaf? }
+        remove_sets(program, overwritten) unless overwritten.empty?
+        overwritten.size
+      end
+
+      # The `set`s in +lines+ that a later line overwrites (#drop_overwritten!).
+      def overwritten_in(lines, wanted)
+        lines.each_with_index.filter_map do |line, at|
+          next unless line.kind == :set && wanted.include?(line.var) && Unchanging.value?(line.value)
+
+          line if overwritten_after?(lines.drop(at + 1), line.var)
+        end
+      end
+
+      # Does a `set` of +name+ in +lines+ give it a number before any line reads it or may change it?
+      def overwritten_after?(lines, name)
+        lines.each do |line|
+          return !line.value.walk.any? { |node| read_of?(node, name) } if line.kind == :set && line.var == name
+          return false unless Unchanging.left_alone_by?(line, [name]) && line.walk.none? { |node| names_in(node).include?(name) }
+        end
+        false
+      end
+
       # Each read of a name in +sets+ becomes a read of what its `set` gave it.
       def replace_reads(program, sets)
         program.walk do |node|

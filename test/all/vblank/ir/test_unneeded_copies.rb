@@ -179,6 +179,41 @@ class TestUnneededCopies < Minitest::Test
     refute VBlank::IR::UnneededCopies.drop!(program(*copied_across, halt), :t, nil)
   end
 
+  # A number given a variable that a later line gives another before anything reads it is left out.
+  def test_a_set_given_another_number_before_its_read_is_left_out
+    tree = program(list_new(:xs, 4, full_of: 0), set(:x, int(5)), set(:v, int(2)), list_set(:xs, int(1), int(7)),
+                   set(:v, var_ref(:x)), set(:y, var_ref(:v)), halt)
+
+    assert_equal 1, VBlank::IR::UnneededCopies.drop_overwritten!(tree, [:v]), "v = 2, given x before its read, was kept"
+    assert_equal 5, game_player.run(tree)[:y]
+  end
+
+  def test_a_set_read_before_it_is_given_another_number_is_kept
+    tree = program(set(:v, int(2)), if_(binop(:==, var_ref(:v), int(2)), set(:z, int(1))), set(:v, int(3)), set(:y, var_ref(:v)), halt)
+
+    assert_equal 0, VBlank::IR::UnneededCopies.drop_overwritten!(tree, [:v]), "v = 2, read by a test, was left out"
+    assert_equal 1, game_player.run(tree)[:z]
+  end
+
+  # The later set reads the variable, so it reads the first set's number.
+  def test_a_set_read_by_the_set_that_gives_it_another_number_is_kept
+    tree = program(set(:v, int(2)), set(:v, binop(:+, var_ref(:v), int(3))), set(:y, var_ref(:v)), halt)
+
+    assert_equal 0, VBlank::IR::UnneededCopies.drop_overwritten!(tree, [:v]), "v = 2, read by v = v + 3, was left out"
+    assert_equal 5, game_player.run(tree)[:y]
+  end
+
+  # A routine called between may read the variable, and a loop may run the later set no times.
+  def test_a_set_across_a_call_or_a_loop_is_kept
+    called = program(set(:v, int(2)), call(:peek), set(:v, int(3)), halt, func(:peek, set(:y, var_ref(:v))))
+    looped = program(set(:v, int(2)), repeat(int(0), :i, set(:v, int(3))), set(:y, var_ref(:v)), halt)
+
+    assert_equal 0, VBlank::IR::UnneededCopies.drop_overwritten!(called, [:v]), "v = 2 across a call was left out"
+    assert_equal 2, game_player.run(called)[:y]
+    assert_equal 0, VBlank::IR::UnneededCopies.drop_overwritten!(looped, [:v]), "v = 2 before a loop that sets v was left out"
+    assert_equal 2, game_player.run(looped)[:y]
+  end
+
   private
 
   # An item of xs, 5, copied into t, then +after+ (statements), and t read into y where +read+.
