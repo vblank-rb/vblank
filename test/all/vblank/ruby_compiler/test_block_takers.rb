@@ -63,14 +63,13 @@ class TestBlockTakers < Minitest::Test
     end
   end
 
-  def test_the_block_of_a_pool_a_light_and_a_branch_is_refused
+  def test_the_block_of_a_pool_and_a_branch_is_refused
     builder = VBlank::Builder.new
     builder.extend(VBlank::RubyCompiler::PerFrameVerbs)
     block = proc { 1 }
     asked = {
       each: -> { VBlank::DSL::Pool.allocate.tap { |pool| set_builder(pool, builder) }.each(&block) },
       func: -> { VBlank::DSL::Pool.allocate.tap { |pool| set_builder(pool, builder) }.func(:a, &block) },
-      shape: -> { VBlank::DSL::Spotlight.allocate.tap { |light| set_builder(light, builder) }.shape(&block) },
       else: -> { VBlank::DSL::Branch.allocate.tap { |branch| set_builder(branch, builder) }.else(&block) }
     }
     asked.each do |name, call|

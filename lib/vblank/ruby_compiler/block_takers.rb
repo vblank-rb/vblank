@@ -27,10 +27,10 @@ module VBlank
 
       # The methods of handles whose block is game code the compiler builds: `bounce!`'s is built where the method is
       # written (Loops::HANDLE_BLOCK_METHODS), and refused when handed in setup (RubyCompiler.refuse_game_block!); a
-      # bend's is asked for each row's answer as the game plays (PerFrameVerbs#game_answer_block); a data pack's
+      # bend's and a light's shape's are asked for each row's answer as the game plays (PerFrameVerbs#game_answer_block); a data pack's
       # `fill_from_copy` keeps its block, the unpacking's routine, which is walked as the unpacking is built
       # (PerFrameVerbs#walk_unpacking_routine).
-      HANDLES_GAME_CODE = { "Value" => %i[bounce!], "Background" => %i[scroll_each_row],
+      HANDLES_GAME_CODE = { "Value" => %i[bounce!], "Background" => %i[scroll_each_row], "Spotlight" => %i[shape],
                             "PackSlots" => %i[fill_from_copy] }.transform_values(&:freeze).freeze
 
       # The methods of handles whose block is game code that the compiler does not build yet: each refuses the game's
@@ -38,7 +38,7 @@ module VBlank
       # `menu`'s, which the walk runs, and refuses it there.
       HANDLES_NOT_BUILT = {
         "Branch" => %i[else], "List" => %i[each each_with_index sort! sort_by!],
-        "Timer" => %i[on_tick], "Pool" => %i[each func], "Spotlight" => %i[shape], "Items" => %i[item]
+        "Timer" => %i[on_tick], "Pool" => %i[each func], "Items" => %i[item]
       }.transform_values(&:freeze).freeze
 
       # The methods of handles that run no block of a game's: they raise an error that says so, belong to the library, or
