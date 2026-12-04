@@ -28,6 +28,12 @@ end
 # A method a routine calls, which the routine's walk reads from its tree.
 module Doubling
   def self.doubled(byte) = byte * 2
+
+  # The same, kept in a local first.
+  def self.doubled_kept(byte)
+    doubled = byte * 2
+    doubled
+  end
 end
 
 # A data pack's unpacking routine (`slots.fill_from_copy`) in a game on the compiler: walked from its tree as a
@@ -39,7 +45,7 @@ class TestUnpackingRoutines < Minitest::Test
 
   # The first speed of the made-up copy is 10, so the test is false and the loop counts to 3.
   def test_a_test_on_a_byte_of_the_copy_is_made_as_the_routine_runs
-    in_folder do |folder|
+    Dir.mktmpdir do |folder|
       from = original(folder)
       packs, player = packs_and_player do
         pack = data_pack(from: from, version: "1") do |slots|
@@ -64,7 +70,7 @@ class TestUnpackingRoutines < Minitest::Test
   # The speeds are 10, 30, 50, 70: two side by side first come to more than 100 at the third, so the loop stops with
   # `at` two on, its test made again before each round from the reads at the place `at` holds then.
   def test_a_stop_when_that_reads_the_copy_twice_is_made_before_each_round
-    in_folder do |folder|
+    Dir.mktmpdir do |folder|
       from = original(folder)
       packs, player = packs_and_player do
         pack = data_pack(from: from, version: "1") do |slots|
@@ -88,7 +94,7 @@ class TestUnpackingRoutines < Minitest::Test
   # A format of the port's own in a file the compiler reads: its routine is walked from its tree, so its `if` on the
   # flag is a test made as it runs. Run as Ruby once, the test would be true and every byte doubled.
   def test_a_formats_routine_the_compiler_reads_makes_its_tests_as_it_runs
-    in_folder do |folder|
+    Dir.mktmpdir do |folder|
       from = copy_of(folder, [0xAA, 0, 3, 10, 200, 50].pack("C*"))
       player = played_game(2, :compiled) do
         pack = data_pack(from: from, version: "1", formats: [DoubledWhereFlagged]) do |slots|
@@ -113,7 +119,7 @@ class TestUnpackingRoutines < Minitest::Test
   # A block of the game's handed to a routine today's front end read is not rewritten: run by the routine, its test
   # would be decided as it is built, and the loop would count to 5. It is refused, naming its line.
   def test_a_block_of_the_games_run_by_a_routine_todays_front_end_read_is_refused
-    in_folder do |folder|
+    Dir.mktmpdir do |folder|
       from = original(folder)
       refused("a block handed to a routine read by today's front end", /handed_unpacking_part\.rb.*require_relative/m, on: :compiled) do
         pack = HandedUnpacking.declare(self, from) do |copy, given|
@@ -133,7 +139,7 @@ class TestUnpackingRoutines < Minitest::Test
   # for the rounds before is taken back, and the loop is the routine's. Each round copies one byte, so the slot holds
   # the bytes after the first, in order, with no copy left from the rounds taken back.
   def test_a_loop_of_copies_taken_back_part_way_copies_each_byte_once
-    in_folder do |folder|
+    Dir.mktmpdir do |folder|
       from = copy_of(folder, [0, 10, 20, 30, 40].pack("C*"))
       packs, player = packs_and_player do
         pack = data_pack(from: from, version: "1") do |slots|
@@ -165,7 +171,7 @@ class TestUnpackingRoutines < Minitest::Test
   # for the pack cache: the second part would start from setup's 0, not the first part's 10, and both made alone and
   # after the first it is the same program. It is refused, as today's front end refuses it.
   def test_a_local_of_setup_two_parts_use_is_refused
-    in_folder do |folder|
+    Dir.mktmpdir do |folder|
       from = original(folder)
       refused("a local two parts use", /Part :second .* uses the game variable .* part :first made it/m, on: :compiled) do
         speed = 0
@@ -185,7 +191,7 @@ class TestUnpackingRoutines < Minitest::Test
   # A slot kept in a local inside a loop's block, and what an assignment to an item gives: the number assigned, as
   # Ruby's `[]=` gives, not what the slot's method answers.
   def test_a_slot_kept_in_a_local_in_a_loop_writes_each_round
-    in_folder do |folder|
+    Dir.mktmpdir do |folder|
       from = original(folder)
       packs, player = packs_and_player do
         pack = data_pack(from: from, version: "1") do |slots|
@@ -214,10 +220,31 @@ class TestUnpackingRoutines < Minitest::Test
     end
   end
 
+  # Two parts that each call one method of the game's with a local of its own: each part made alone, for the cache, is
+  # the program it is in the whole routine.
+  def test_two_parts_calling_one_method_are_each_made_alone_as_in_the_whole
+    Dir.mktmpdir do |folder|
+      from = original(folder)
+      packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1", cache: File.join(folder, "cache")) do |slots|
+          slots.numbers :out, count: 2, width: :byte, signed: false
+          slots.fill_from_copy(:first) { |copy, given| given[:out][0] = Doubling.doubled_kept(copy.byte(SPEEDS_AT)) }
+          slots.fill_from_copy(:second) { |copy, given| given[:out][1] = Doubling.doubled_kept(copy.byte(SPEEDS_AT + 1)) }
+        end
+        out = table :out, pack[:out]
+        m = 0
+        game_loop { m = out[1] }
+      end
+
+      assert_equal 60, player[:m]
+      assert_equal packs.fetch(:rewritten), packs.fetch(:compiled)
+    end
+  end
+
   # A part in pieces that changes a local of setup: the whole routine adds each piece's speed to the last, and each
   # piece made on its own starts from setup's 0. It is refused.
   def test_a_local_of_setup_a_part_in_pieces_changes_is_refused
-    in_folder do |folder|
+    Dir.mktmpdir do |folder|
       from = original(folder)
       refused("a local a part in pieces changes", /Part :sums .* in pieces, and it changes `total`/m, on: :compiled) do
         total = 0
@@ -237,7 +264,7 @@ class TestUnpackingRoutines < Minitest::Test
   # file of the game's changed once in the build, however many trees it reads from it: four lines that each walk
   # the same method ask once.
   def test_an_unpacking_built_on_its_own_asks_when_a_file_changed_once
-    in_folder do |folder|
+    Dir.mktmpdir do |folder|
       from = original(folder)
       builder = compiled_unpacking_builder
       builder.data_pack(from: from, version: "1") do |slots|
@@ -259,8 +286,6 @@ class TestUnpackingRoutines < Minitest::Test
   end
 
   private
-
-  def in_folder(&) = Dir.mktmpdir(&)
 
   # A compiled builder whose pack is left out, so its unpacking is built when it is asked for, not in a game's build.
   def compiled_unpacking_builder
