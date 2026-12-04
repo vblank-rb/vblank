@@ -195,7 +195,7 @@ module VBlank
       # handed on is written out for (HandedBlocks). A walk that hands two (`each_with_index`, a Hash's `each`) is
       # not among them, since `&:name` hands the second to the method as an argument.
       ONE_VALUE_WALKS = %i[each map flat_map select filter reject filter_map any? all? none? count find detect sum
-                           min_by max_by sort_by find_index].freeze
+                           min_by max_by sort_by find_index delete_if reject! sort_by!].freeze
       HASH_ONE_VALUE_WALKS = %i[each_key each_value].freeze
 
       # The call at +node+ of a walk of Ruby's own on +receiver+ (Taken), its last argument `&:name` or `&local`:

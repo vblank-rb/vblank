@@ -34,6 +34,7 @@ module VBlank
 
       # +name+ asked of +room+, an Array of objects, given +arguments+.
       def object_array_read(node, room, name, arguments)
+        room.object_room
         case [name, *arguments]
         in [:[] | :at | :slice | :dig | :fetch, given] then read_object_item(node, room, given, name)
         in [:first] then read_object_item(node, room, 0, name)
@@ -66,12 +67,16 @@ module VBlank
 
       # +name+, a change, asked of +room+, an Array of objects, given +arguments+.
       def change_object_array(node, room, name, arguments)
+        # Asked first: a refusal raised once a branch is open would leave it open.
+        room.object_room
         case [name, *arguments]
         in [:<< | :push | :append, value]
           refuse_other_object!(node, room, value)
           room.push(value, place(node))
           room
         in [:pop | :shift] then drop_object(node, room, name)
+        in [:delete_at, given] then delete_array_item(node, room, given)
+        in [:sort!] then sort_by_comparison(node, room, nil)
         in [:clear]
           room.clear
           room

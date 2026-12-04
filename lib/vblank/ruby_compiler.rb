@@ -54,12 +54,13 @@ require_relative "ruby_compiler/room_search"      # What a room does when every 
 require_relative "ruby_compiler/array_calls"      # What per-frame code asks of an Array
 require_relative "ruby_compiler/array_records"    # A frozen Array of records read as a table for each field
 require_relative "ruby_compiler/object_array_calls" # What per-frame code asks of an Array of the game's objects
+require_relative "ruby_compiler/array_reorders"   # delete_at, delete_if, sort! and sort_by! on an Array the game keeps
 require_relative "ruby_compiler/known_hashes"     # What per-frame code asks of a Hash setup made
 require_relative "ruby_compiler/array_making"     # The lines of per-frame code that make an Array
 require_relative "ruby_compiler/nil_calls"        # What per-frame code asks of a value that may be nil
 require_relative "ruby_compiler/nil_operators"    # The operators that choose by nil and false: || && ||= &&= &.
 require_relative "ruby_compiler/choice_calls"     # What per-frame code asks of one of several objects
-# Must load after branches, loops, methods, procs, once, order, exits, making, array_calls, array_records, object_array_calls, array_making, nil_calls, nil_operators and choice_calls: the walk includes them.
+# Must load after branches, loops, methods, procs, once, order, exits, making, array_calls, array_records, object_array_calls, array_reorders, array_making, nil_calls, nil_operators and choice_calls: the walk includes them.
 require_relative "ruby_compiler/walk"             # Per-frame code compiled from its tree
 
 module VBlank

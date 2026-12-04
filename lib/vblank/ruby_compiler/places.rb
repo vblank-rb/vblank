@@ -49,6 +49,13 @@ module VBlank
       # item's place is no longer where setup put it.
       ArrayMovedKey = Data.define(:path)
 
+      # An Array of objects of the class named +kind_name+, known by +path+, given a room of +capacity+ items: the class's
+      # room holds that many more where the game does not set its size (PerFrameVerbs#object_room_for).
+      ObjectsHeldKey = Data.define(:kind_name, :path, :capacity)
+
+      # The items the Arrays of objects of the class named +kind_name+ have room for, as far as the builds before found.
+      def objects_held(kind_name) = known_of(ObjectsHeldKey).select { |key| key.kind_name == kind_name }.sum(&:capacity)
+
       # An Array that per-frame code makes at the line known by +site+, and that needs a room (MadeArrays). Its size and
       # its kind are known by the site as a path.
       MadeArrayKey = Data.define(:site)
@@ -411,7 +418,10 @@ module VBlank
       # Does a place that holds nil first, or one of several objects, hold one of a class, as far as the build has seen?
       def nil_or_object?(known)
         found = [*known, *@written]
-        found.grep(HeldKind).any? { |key| key.kind.is_a?(String) || key.kind.is_a?(Kinds::MadeKind) } || found.any?(ChoicePlace)
+        return true if found.grep(HeldKind).any? { |key| key.kind.is_a?(String) || key.kind.is_a?(Kinds::MadeKind) } || found.any?(ChoicePlace)
+
+        # An Array setup left empty that the game adds objects to (ObjectArrayRoom) may be read before the line that makes one.
+        found.grep(ArrayKindKey).any? { |key| key.kind.is_a?(String) }
       end
 
       # Does the place at +site+ hold one of several objects, as far as the builds before found?
@@ -600,6 +610,8 @@ module VBlank
         return @array_rooms[array] = pool.setup_row(array, path, place) if pool
 
         kind = object_kind_of(array, path, place)
+        capacity = @builder.compiled_array_settings(array).capacity
+        note_found(ObjectsHeldKey.new(kind_name: kind.name, path: path, capacity: capacity)) if kind && capacity
         room = kind ? ObjectArrayRoom : ArrayRoom
         given = kind ? { object_kind: kind, moved: @known.include?(ArrayMovedKey.new(path: path)) } : {}
         learnt = kind ? nil : array_kind_learnt(path)

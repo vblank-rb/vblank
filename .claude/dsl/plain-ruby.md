@@ -328,13 +328,21 @@ instance variables.
   tested for nil. An Array of a game's Structs or objects (one class) that game code changes or reads
   at a place it works out is a list of the slots of their class's room (`RubyCompiler::ObjectArrayRoom`,
   `ObjectArrayCalls`): the class goes in a room (`Making::NeedsRoom`), every name for an object holds
-  its slot, and the Array is one of each object's holders. `[]`, `[]=`, `<<`, `push`, `pop`, `shift`,
+  its slot, and the Array is one of each object's holders. Where `rooms:` does not size the class's
+  room, it is `ObjectRoom::DEFAULT_SLOTS` plus the `capacity:` of each such Array
+  (`Places::ObjectsHeldKey`). `[]`, `[]=`, `<<`, `push`, `pop`, `shift`,
   `clear`, `each`, `first`, `last`, `size`, `empty?` and the walks of `ArrayWalks` build; `sum`,
   `max`, `include?` and the rest are refused. An Array whose items no line moves (no change but its
   objects' fields) keeps no list: setup's objects take slots one after another in its order, so an
   item's place is its slot's number and a field costs what parallel lists by hand cost
   (`ObjectArrayTable` where the game never changes it). One that moves (`Places::ArrayMovedKey`) reads
-  the slot's number from a list first.
+  the slot's number from a list first. `delete_at`, `delete_if`, `reject!` (its answer unused), `sort!`
+  and `sort_by!` build on such an Array and on setup's Arrays of numbers (`RubyCompiler::ArrayReorders`):
+  `delete_if` moves each kept item down as Ruby's does and changes the size at the end, an object
+  taken out is let go of, and the sorts are insertion sorts that keep level items in order (Ruby's is
+  not stable, so that is one of its answers). `sort!` of numbers with no block is the list's own
+  sort (`DSL::List#sort!`). A `sort!` block that changes the game, and any of their blocks that
+  changes an Array, is refused.
 - **A Struct's fields are named the same way**, in the block of `Struct.new` (`Box = Struct.new(:count,
   :step) { game_variables :count }`) or in the body of a class made from one. Then `box.count += 1` in
   game code changes a game variable, `box_count` in a profile. A field game code changes through
