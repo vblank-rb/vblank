@@ -888,6 +888,8 @@ module VBlank
         return same_known_array(receiver, arguments.first) if name == :equal? && receiver.is_a?(PlayedArray) && arguments.one?
         return value_compared_with_array(receiver, name) if name_compares_with_items?(receiver, name, arguments)
         return drawn_array_call(node, receiver, name, arguments, keywords) if receiver.is_a?(DrawnArray)
+        # A pool's thing, as a draw order's block is handed one: its fields and its verbs (DrawnArrayCalls::THING_VERBS).
+        return Calls.apply(receiver, name, arguments, keywords) if receiver.is_a?(DSL::Pool::Instance) && receiver.respond_to?(name)
         if receiver.is_a?(ArrayRoom) || receiver.instance_of?(Array)
           answer = array_call(node, receiver, name, arguments, keywords)
           return answer unless answer.equal?(NOT_ANSWERED)
