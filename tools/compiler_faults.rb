@@ -513,6 +513,9 @@ module CompilerFaults
           "      def record_light_shape(light, &) = super(light, &game_answer_block(&))\n", "", "light_shapes_on_the_advance"),
     fault("a drawn Array of a part of a class inside a module is named with two underscores", "places",
           "label = place_label(path).to_s.squeeze(\"_\").delete_suffix(\"_\").to_sym", "label = place_label(path)", "block_selves"),
+    fault("a drawn Array's pool a routine declares is in no scene", "per_frame_verbs",
+          "scene_setup.nil? || scene_setup.equal?(@scene_setup) ? yield : recording_scene_setup(scene_setup) { yield }", "yield",
+          "drawn_arrays"),
     # A plain number a save record keeps, and a local of the pass.
     fault("a plain number per-frame code keeps is read as a place of setup", "kept_places",
           " || locations.any? { |each| each.path == WALK_FILE }", "", "builder/save_data_plain_numbers"),
