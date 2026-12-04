@@ -207,6 +207,23 @@ class TestArrayWalks < Minitest::Test
     end
   end
 
+  # A class given to `all?`, `any?`, `none?` or `one?` asks each item only Ruby's own `===` of a class, so of setup's data in
+  # words the answer is worked out while building, as a block's would be.
+  def test_a_class_given_to_the_questions_of_setup_data_in_words
+    agrees("all?(Integer) of a record", reads: %i[a b], passes: 3, on: COMPILER) do
+      a = b = 0
+      game_loop do
+        WALK_RECORD.each do |step|
+          a += 1 if step.all?(String)
+          a += 10 if step.any?(Integer)
+          b += 1 if step.none?(Array)
+          b += 10 if step.one?(Integer)
+        end
+        b += 100 if WALK_NUMBERS.all?(Integer)
+      end
+    end
+  end
+
   def test_walks_of_an_empty_array
     agrees("empty", reads: %i[a b c d e f g], passes: 2, on: COMPILER) do
       none = []
