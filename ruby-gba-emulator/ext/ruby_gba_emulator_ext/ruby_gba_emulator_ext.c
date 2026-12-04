@@ -220,6 +220,8 @@ struct mgba_core {
         uint32_t address;
         uint32_t was;
         uint32_t now;
+        uint64_t cycle;    /* the console's clock as it landed (Core#global_time) */
+        uint32_t frame;    /* the frame it landed in (the core's frame counter) */
     } changes[CHANGES_MAX];
     /* Every arrival at a recorded instruction, with what the processor held there — see
      * Core#record_arrivals. Game Boy only. */
@@ -2378,6 +2380,16 @@ record_arrival(struct mgba_core *mc)
     }
 }
 
+/* The console's clock, in its processor's cycles since power-on, whichever console it is: the
+ * Advance's and the Game Boy's boards each keep an mTiming of their own. */
+static uint64_t
+core_global_time(struct mgba_core *mc)
+{
+    if (mc->core->platform(mc->core) == mPLATFORM_GBA)
+        return mTimingGlobalTime(&((struct GBA *)mc->core->board)->timing);
+    return mTimingGlobalTime(&((struct GB *)mc->core->board)->timing);
+}
+
 static void
 watch_entered(struct mDebugger *debugger, enum mDebuggerEntryReason reason,
               struct mDebuggerEntryInfo *info)
@@ -2393,6 +2405,8 @@ watch_entered(struct mDebugger *debugger, enum mDebuggerEntryReason reason,
             slot->address = info->address;
             slot->was     = info->type.wp.oldValue;
             slot->now     = info->type.wp.newValue;
+            slot->cycle   = core_global_time(mc);
+            slot->frame   = mc->core->frameCounter(mc->core);
             mc->change_count++;
         } else {
             mc->change_dropped++;
@@ -2542,19 +2556,23 @@ mgba_core_arrivals_missed(VALUE self)
     return INT2NUM(get_mgba_core(self)->arrival_record_dropped);
 }
 
-/* Core#watch(address) — report every change to the word at this address. */
+/* Core#watch(address, every_write = false) — report every change to the word at this address,
+ * or with +every_write+ every write to it, one that leaves the value as it was included. */
 static VALUE
-mgba_core_watch(VALUE self, VALUE rb_address)
+mgba_core_watch(int argc, VALUE *argv, VALUE self)
 {
     struct mgba_core *mc = get_mgba_core(self);
     struct mWatchpoint wp;
+    VALUE rb_address, rb_every_write;
 
+    rb_scan_args(argc, argv, "11", &rb_address, &rb_every_write);
     attach_debugger(mc);
 
     memset(&wp, 0, sizeof(wp));
     wp.address   = (uint32_t)NUM2ULONG(rb_address);
     wp.segment   = -1;
-    wp.type      = WATCHPOINT_WRITE_CHANGE; /* a write that leaves a different value */
+    /* a write that leaves a different value, or any write */
+    wp.type      = RTEST(rb_every_write) ? WATCHPOINT_WRITE : WATCHPOINT_WRITE_CHANGE;
     wp.condition = NULL;
 
     s_watching_core = mc;
@@ -2588,6 +2606,8 @@ mgba_core_take_changes(VALUE self)
         rb_hash_aset(entry, ID2SYM(rb_intern("address")), ULONG2NUM(mc->changes[i].address));
         rb_hash_aset(entry, ID2SYM(rb_intern("was")),     ULONG2NUM(mc->changes[i].was));
         rb_hash_aset(entry, ID2SYM(rb_intern("now")),     ULONG2NUM(mc->changes[i].now));
+        rb_hash_aset(entry, ID2SYM(rb_intern("cycle")),   ULL2NUM(mc->changes[i].cycle));
+        rb_hash_aset(entry, ID2SYM(rb_intern("frame")),   ULONG2NUM(mc->changes[i].frame));
         rb_ary_push(out, entry);
     }
     mc->change_count = 0;
@@ -3322,6 +3342,14 @@ mgba_core_global_cycles(VALUE self)
         rb_raise(rb_eRuntimeError, "global_cycles is GBA-only");
     struct GBA *gba = (struct GBA *)mc->core->board;
     return ULL2NUM(gba->timing.globalCycles);
+}
+
+/* Core#global_time — the console's clock, in its processor's cycles since power-on, on any
+ * console: what a watched change's cycle counts in (Core#take_changes). */
+static VALUE
+mgba_core_global_time(VALUE self)
+{
+    return ULL2NUM(core_global_time(get_mgba_core(self)));
 }
 
 /* Core#frame_cycles — cycles in one video frame (constant for the platform). */
@@ -5283,7 +5311,7 @@ Init_ruby_gba_emulator_ext(void)
     rb_define_method(cCore, "take_display_writes",  mgba_core_take_display_writes, 0);
     rb_define_method(cCore, "display_writes_missed", mgba_core_display_writes_missed, 0);
     rb_define_method(cCore, "enable_audio_channel", mgba_core_enable_audio_channel, 2);
-    rb_define_method(cCore, "watch",       mgba_core_watch, 1);
+    rb_define_method(cCore, "watch",       mgba_core_watch, -1);
     rb_define_method(cCore, "watch_arrivals", mgba_core_watch_arrivals, 1);
     rb_define_method(cCore, "arrivals",    mgba_core_arrivals, 0);
     rb_define_method(cCore, "record_arrivals", mgba_core_record_arrivals, 1);
@@ -5334,6 +5362,7 @@ Init_ruby_gba_emulator_ext(void)
     rb_define_method(cCore, "step",          mgba_core_step, 0);
     rb_define_method(cCore, "global_cycles", mgba_core_global_cycles, 0);
     rb_define_method(cCore, "frame_cycles",  mgba_core_frame_cycles, 0);
+    rb_define_method(cCore, "global_time",   mgba_core_global_time, 0);
     rb_define_method(cCore, "cpu_cycles",    mgba_core_cpu_cycles, 0);
     rb_define_method(cCore, "cpu_halted?",   mgba_core_cpu_halted_p, 0);
     rb_define_method(cCore, "measure_frame_busy_cycles", mgba_core_measure_frame_busy_cycles, 0);

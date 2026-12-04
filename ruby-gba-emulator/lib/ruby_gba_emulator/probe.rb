@@ -23,8 +23,11 @@ module RubyGBAEmulator
   #   probe.step(10, keys: :right)  # right held for 10 frames
   #   probe.step(2, keys: %i[a b])  # A+B held for 2 frames
   # ONE CHANGE TO A WATCHED ADDRESS: where it was, what the value had been, and what it
-  # became. See {Probe#watch}.
-  Change = Data.define(:address, :was, :now) do
+  # became. See {Probe#watch}. +cycle+ is the console's clock as it landed, in the cycles
+  # {Probe#global_time} counts, and +frame+ the emulator's frame it landed in.
+  Change = Data.define(:address, :was, :now, :cycle, :frame) do
+    def initialize(address:, was:, now:, cycle: nil, frame: nil) = super
+
     def to_s = format("0x%08X  %d -> %d", address, was, now)
   end
 
@@ -170,16 +173,20 @@ module RubyGBAEmulator
     # order they happened — not at the instant of the change itself. That instant is inside
     # the emulator with Ruby's lock released, where no Ruby can run at all. For a block that
     # reports, records or asserts, the difference does not arise; for one that wants to catch
-    # the machine mid-frame and look around, it does, and it cannot.
+    # the machine mid-frame and look around, it does, and it cannot. Each change says when it
+    # landed, though: the console's clock then (+cycle+) and the frame (+frame+).
+    #
+    # A write that leaves the value as it was is no change, and is not listed. With
+    # +every_write+ it is: each write is listed, its +was+ and +now+ the same.
     #
     # NOT FREE, though cheaper than it sounds: while anything is watched, every read and
     # write the game makes goes through the emulator's debugging path. Measured at about a
     # third again on a busy cartridge. A cartridge nobody asked about runs exactly as before.
     #
     # @return [self]
-    def watch(address, &block)
+    def watch(address, every_write: false, &block)
       ensure_open!
-      @core.watch(address)
+      @core.watch(address, every_write)
       @watchers ||= {}
       @changes ||= []
       @watchers[address] = block if block
@@ -697,6 +704,13 @@ module RubyGBAEmulator
     def global_cycles
       ensure_open!
       @core.global_cycles
+    end
+
+    # The console's clock: its processor's cycles since power-on, on any console. What a
+    # watched Change's +cycle+ counts in.
+    def global_time
+      ensure_open!
+      @core.global_time
     end
 
     # Cycles in one video frame (constant, ~280896 on GBA).
