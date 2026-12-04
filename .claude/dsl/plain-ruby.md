@@ -362,8 +362,9 @@ instance variables.
   Adding to or taking from it inside a walk of it is refused (`DrawnArrayCalls#refuse_in_own_walk!`), and so
   is a `call`, inside the walk, of a routine that moves it through any chain of calls
   (`PerFrameVerbs#refuse_drawn_moves_in_walks!`): the pool walks the things it had when the walk began.
-  `draw_in_order` given such an Array in setup waits for the walk to make its pool
-  (`PerFrameVerbs#draw_in_order`, `#finalize_program`); the key block is handed the pool's thing.
+  `draw_in_order` given such an Array in setup waits for the walk to make its pool, a routine's or a
+  scene's walk too
+  (`PerFrameVerbs#draw_in_order`, `#finalize_scene_sprite_handover`); the key block is handed the pool's thing.
 - **A Struct's fields are named the same way**, in the block of `Struct.new` (`Box = Struct.new(:count,
   :step) { game_variables :count }`) or in the body of a class made from one. Then `box.count += 1` in
   game code changes a game variable, `box_count` in a profile. A field game code changes through
