@@ -37,6 +37,37 @@ DrawnRiser = Struct.new(:x, :y, :speed) { drawn_as :spark_a }
 # A drop drawn in the walkers' layer.
 DrawnLayeredDrop = Struct.new(:x, :y, :speed) { drawn_as :drop, layer: :walkers }
 
+# A scene that puts a post and its drops in one draw order, and adds the drops in its update.
+class DrawnOrderScene < VBlank::Scene
+  def initialize
+    @post = sprite(:post, at: [60, 100])
+    @drops = Array.new(capacity: 2)
+    draw_in_order(@post, @drops) { |thing| thing.y }
+  end
+
+  def update
+    @drops << DrawnFaller.new(58, 90, 1) if @drops.empty?
+    @drops.each { |drop| drop.y += drop.speed }
+    @drops.delete_if { |drop| drop.y > 110 }
+  end
+end
+
+# The same scene, whose drops only a routine adds: the routine is built after the scene's setup.
+class DrawnOrderRoutineScene < VBlank::Scene
+  def initialize
+    @post = sprite(:post, at: [60, 100])
+    @drops = Array.new(capacity: 2)
+    draw_in_order(@post, @drops) { |thing| thing.y }
+    func(:add_drop) do
+      @drops << DrawnFaller.new(58, 90, 1) if @drops.empty?
+      @drops.each { |drop| drop.y += drop.speed }
+      @drops.delete_if { |drop| drop.y > 110 }
+    end
+  end
+
+  def update = call(:add_drop)
+end
+
 # A part keeping drops drawn as sprites, which hands each to the block its caller gives.
 class DrawnDropKeeper
   attr_reader :drops
@@ -272,6 +303,64 @@ class TestDrawnArrays < Minitest::Test
       end
       game_loop { call :walk }
     end
+  end
+
+  # A scene's draw order of a sprite it made and an Array it made, which only a routine adds to: the Array's things are
+  # the scene's, as the sprite is, and show as they do where the scene's update adds them.
+  def test_things_of_a_scene_class_put_in_a_draw_order_and_added_by_a_routine
+    added_by_update = scene_screens { play = scene(DrawnOrderScene); game_loop { play.update } }
+    added_by_routine = scene_screens { play = scene(DrawnOrderRoutineScene); game_loop { play.update } }
+
+    assert_operator added_by_update.uniq.size, :>, 1, "the picture never changes"
+    assert_equal added_by_update, added_by_routine
+  end
+
+  # The same in a scene whose setup is an `in_scene` block.
+  def test_things_of_an_in_scene_block_put_in_a_draw_order_and_added_by_a_routine
+    by_routine = scene_screens do
+      drops = nil
+      in_scene(:play) do
+        post = sprite(:post, at: [60, 100])
+        drops = Array.new(capacity: 2)
+        draw_in_order(post, drops) { |thing| thing.y }
+      end
+      func(:add_drop) do
+        drops << DrawnFaller.new(58, 90, 1) if drops.empty?
+        drops.each { |drop| drop.y += drop.speed }
+        drops.delete_if { |drop| drop.y > 110 }
+      end
+      scene(:play) { call :add_drop }
+      state = 0
+      game_loop do
+        state = 0
+        case state
+        when 0 then call :play
+        end
+      end
+    end
+    by_scene = scene_screens do
+      drops = nil
+      in_scene(:play) do
+        post = sprite(:post, at: [60, 100])
+        drops = Array.new(capacity: 2)
+        draw_in_order(post, drops) { |thing| thing.y }
+      end
+      scene(:play) do
+        drops << DrawnFaller.new(58, 90, 1) if drops.empty?
+        drops.each { |drop| drop.y += drop.speed }
+        drops.delete_if { |drop| drop.y > 110 }
+      end
+      state = 0
+      game_loop do
+        state = 0
+        case state
+        when 0 then call :play
+        end
+      end
+    end
+
+    assert_operator by_scene.uniq.size, :>, 1, "the picture never changes"
+    assert_equal by_scene, by_routine
   end
 
   # The questions every Array answers, and a block whose answer the build knows.
@@ -549,5 +638,20 @@ class TestDrawnArrays < Minitest::Test
     # The things move, so a picture that stays the same on every frame shows none of them.
     assert_operator seen.first.uniq.size, :>, 1, "the picture never changes"
     assert_equal seen.first, seen.last, "the compiler's picture differs from the old front end's"
+  end
+
+  # The picture on each of 8 frames of +game+ built on the compiler, on a tiled screen with a post and a drop to draw.
+  private def scene_screens(&game)
+    program = built_program(:compiled) do
+      screen :tiled
+      image(:drop, "#" => :white) { Minitest::Test::SOLID_TILE }
+      image(:post, "#" => :green) { Minitest::Test::SOLID_TILE }
+      instance_exec(&game)
+    end
+    screens = []
+    player = game_player
+    player.each_vblank { screens << player.screen.shown.hash }
+    player.run(program, frames: 8)
+    screens
   end
 end

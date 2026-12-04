@@ -570,19 +570,24 @@ module VBlank
       # What +array+'s `Array.new` was given (ArraySettings::Given).
       def compiled_array_settings(array) = @ruby_compiler_array_settings.fetch(array, ArraySettings::NONE)
 
-      # Where setup made an Array with `capacity:` among the sprites, and the layer open there (+layer+): an Array of
-      # Structs drawn as sprites takes that place when its pool is declared (#declaring_where_made), so its things are
-      # in front of the sprites declared before it and behind those declared after, as a sprite or a pool declared on
-      # that line would be. An object of its own, never equal to another, so each Array's place is found by identity.
+      # Where setup made an Array with `capacity:` among the sprites, the layer open there (+layer+), and the setup of
+      # the scene being declared there (+scene_setup+, SceneParts::Setup, or nil outside one): an Array of Structs drawn
+      # as sprites takes that place when its pool is declared (#declaring_where_made), so its things are in front of the
+      # sprites declared before it and behind those declared after, in that layer and that scene, as a sprite or a pool
+      # declared on that line would be. An object of its own, never equal to another, so each Array's place is found by
+      # identity.
       class SpritePlace
-        attr_reader :layer
+        attr_reader :layer, :scene_setup
 
-        def initialize(layer) = @layer = layer
+        def initialize(layer, scene_setup)
+          @layer = layer
+          @scene_setup = scene_setup
+        end
       end
 
       # +array+, made by setup with `capacity:` (ArraySettings.make): its place among the sprites (SpritePlace).
       def note_array_made(array)
-        place = SpritePlace.new(@current_layer)
+        place = SpritePlace.new(@current_layer, @scene_setup)
         @sprite_objects << place
         (@ruby_compiler_sprite_places ||= {}.compare_by_identity)[array] = place
       end
@@ -590,15 +595,18 @@ module VBlank
       # Did setup make +array+ with `capacity:` (#note_array_made)?
       def made_with_capacity?(array) = @ruby_compiler_sprite_places&.key?(array) || false
 
-      # Runs the block, which declares +array+'s pool, in the layer open where setup made the Array, and puts the
-      # sprites it declares at the Array's place (SpritePlace) rather than after every sprite declared since.
+      # Runs the block, which declares +array+'s pool, in the layer and the scene open where setup made the Array, and
+      # puts the sprites it declares at the Array's place (SpritePlace) rather than after every sprite declared since.
+      # The pool is declared where the walk first meets the Array, which may be the body of a routine built after the
+      # scene's setup: there no scene is open, and the pool would be in none.
       def declaring_where_made(array)
         place = @ruby_compiler_sprite_places&.[](array) or return yield
         before = @sprite_objects.size
         outer = @current_layer
         @current_layer = place.layer
         begin
-          made = yield
+          scene_setup = place.scene_setup
+          made = scene_setup.nil? || scene_setup.equal?(@scene_setup) ? yield : recording_scene_setup(scene_setup) { yield }
         ensure
           @current_layer = outer
         end
