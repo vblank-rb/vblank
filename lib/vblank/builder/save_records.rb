@@ -77,14 +77,47 @@ module VBlank
           raise ArgumentError, "save_data :#{name} is already laid out in save memory, so it cannot keep more. " \
                                "To fix this, call `keep` while the program is declared."
         end
-        things.each do |thing|
+        plain = []
+        things.each_with_index do |thing, at|
           # An Array of Structs is kept as the pool it is built as (DSL::StructArray).
           thing = thing.pool if thing.is_a?(DSL::StructArray)
           next @save_data_keeping.fetch(name) << thing.with(name: @port.kept_part_name.call(thing.name)) if thing.is_a?(KeptPart)
           next @save_data_keeping.fetch(name) << keep_pool_part(name, thing) if pool_part?(thing)
+          next @save_data_keeping.fetch(name) << (plain << KeptPlace.new(record: name, value: thing, at: at, count: things.size)).last if plain_value?(thing)
 
           @save_data_keeping.fetch(name) << claim_kept_item!(name, thing)
         end
+        return if plain.empty? || @port.read_kept_places.call(plain)
+
+        # A build may go on past the refusal, to find more (RubyCompiler::PerFrameVerbs#keeping_walk_error).
+        @save_data_keeping.fetch(name).reject! { |each| plain.any? { |kept| kept.equal?(each) } }
+        refuse_non_state_keep!(name, plain.first.value.inspect)
+      end
+
+      # A value `keep` was handed that is no handle of the game's state: a plain number, say, which
+      # Ruby handed over as the number it holds. Where the builder can read from the line which
+      # place it was read from (RubyCompiler::KeptPlaces), it stands in the record until then
+      # (#replace_kept_place); +at+ is where it was among the +count+ things handed over.
+      KeptPlace = Data.define(:record, :value, :at, :count)  # :nodoc:
+
+      # Is +thing+ none of what a record keeps: a variable's handle, a list or the random numbers?
+      private def plain_value?(thing) = [DSL::RandomNumbers, DSL::List, DSL::Value].none? { |kind| thing.is_a?(kind) }
+
+      # +kept+, a KeptPlace standing in its record, replaced by +handle+, the variable of the place
+      # the builder read it from, or refused where +handle+ is nil: the value was read from no place.
+      def replace_kept_place(kept, handle)
+        keeping = @save_data_keeping.fetch(kept.record)
+        at = keeping.index { |each| each.equal?(kept) }
+        refuse_non_state_keep!(kept.record, kept.value.inspect) unless handle
+
+        keeping[at] = claim_kept_item!(kept.record, handle)
+      end
+
+      # Must run before the records are laid out: a plain value the builder never replaced.
+      private def refuse_unreplaced_kept_places!
+        kept = @save_data_keeping.values.flatten.grep(KeptPlace).first or return
+
+        raise IR::InvariantError, "save_data :#{kept.record} holds #{kept.value.inspect}, which the builder never read a place for"
       end
 
       # A part kept whole (`keep part: :play`): every variable, list and pool the part declares, or a
@@ -108,6 +141,7 @@ module VBlank
       #     (#save_shape_name): a timer added elsewhere in the game renumbers them, and must not make
       #     every save read as empty. What they are, in what order, still is the shape.
       def expand_kept_parts!
+        refuse_unreplaced_kept_places!
         @save_data_keeping.each do |record, keeping|
           next unless keeping.any?(KeptPart)
 

@@ -53,6 +53,16 @@ plays.
 - **A name first set inside a game block is set again every time the block runs**, so it starts afresh
   each pass. State that lasts is set up above the game loop. That holds for one set from a working-out
   too: `back = made - 3`, then `back += 1` in a `repeat` below it, moves on every round.
+- **On the plain Ruby compiler a save record keeps a plain number**: `files.keep hearts`,
+  `files.keep part.hearts` (an instance variable through its reader), `files.keep stats.lives` (a
+  Struct's field), in the game block, in a record's block, or in a method setup calls. `keep` is handed
+  the number Ruby holds, so the build reads the line to find which place the number is in
+  (`RubyCompiler::KeptPlaces`): a local of setup, an instance variable or a Struct's field, read by
+  name, by its reader, or by a method of one line that reads one (`def hearts = @part.hearts`). A load
+  writes the place, so the game plays it, starting from what setup left in it. `files[n].peek(part.hearts)`
+  reads the copy's number the same way. Friendly errors: a number worked out from others
+  (`keep hearts + 1`), a number handed over by `*`, two `keep` calls on one line, and a plain number
+  kept in per-frame code. Worked example: `test/all/vblank/builder/test_save_data_plain_numbers.rb`.
 - **A method's own names are set each time the method runs**, as in Ruby: `count = 0` on a method's
   first line, or at the top of a loop's body in it, sets `count` again on every call and every round,
   whether the method is called from a game loop, from an unpacking routine or twice while setting up,
