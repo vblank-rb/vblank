@@ -314,6 +314,38 @@ class TestCompiledArrays < Minitest::Test
     end
   end
 
+  # `reverse_each` walks from the last item to the first: of an Array setup made and the game never changes, of one the
+  # game changes outside the walk, and of one it changes items of inside the walk.
+  def test_reverse_each_walks_from_the_last_item
+    agrees("xs.reverse_each", reads: %i[xs a b c], passes: 4, on: COMPILER) do
+      known = [5, 6, 7].freeze
+      xs = [1, 2, 3]
+      a = 0
+      b = 0
+      c = 0
+      game_loop do
+        known.reverse_each { |k| a = (a * 10) + k if a < 100_000 }
+        xs << (xs.size + 1) if xs.size < 6
+        xs.reverse_each do |x|
+          next if x == 2
+          break if x == 1
+
+          b = (b * 3) + x
+        end
+        xs.reverse_each { |x| c += x }
+        xs.each_with_index { |_x, at| xs[at] += 1 if at.even? }
+      end
+    end
+  end
+
+  # A walk from the end that changes the size of the Array it walks is refused: Ruby moves its place back to the end.
+  def test_reverse_each_that_changes_the_size_is_refused
+    refused("xs.reverse_each, changing xs", /`reverse_each` on an Array whose size its block changes/, on: :compiled) do
+      xs = [1, 2, 3]
+      game_loop { xs.reverse_each { |x| xs.pop if x > 2 } }
+    end
+  end
+
   # Ruby's `each` goes by index and asks the size again on every round.
   def test_each_walks_an_array_as_it_changes
     agrees("q.each, changing q", reads: %i[q a b], passes: 3, on: COMPILER) do

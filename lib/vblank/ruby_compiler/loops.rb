@@ -86,7 +86,7 @@ module VBlank
 
       # The counted walks a block can be given, by the class of the receiver.
       COUNTED = Ractor.make_shareable({ Integer => %i[times upto downto step], Range => %i[each step each_with_index],
-                  Array => %i[each each_with_index] })
+                  Array => %i[each each_with_index reverse_each] })
 
       private
 
@@ -629,6 +629,9 @@ module VBlank
         in [:Range, :step] then range_span(node, receiver, arguments.first)
         in [:Range, _] then range_span(node, receiver, 1, with_index: name == :each_with_index)
         in [:Array, :each] then Rounds.new(count: receiver.size, values: ->(_at) { [] }, item: ->(at) { walked_item(node, receiver, at) })
+        in [:Array, :reverse_each]
+          last = receiver.size - 1
+          Rounds.new(count: receiver.size, values: ->(_at) { [] }, item: ->(at) { walked_item(node, receiver, (at * -1) + last) })
         else Rounds.new(count: receiver.size, values: ->(at) { [at] }, item: ->(at) { walked_item(node, receiver, at) })
         end
       end

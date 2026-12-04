@@ -884,13 +884,18 @@ module VBlank
 
       # --- walking ---
 
-      # `each` or `each_with_index` (+name+) of +room+'s Array with +block+, by index as Ruby walks one:
-      # the size is asked again on every round where the block may change it.
+      # `each`, `each_with_index` or `reverse_each` (+name+) of +room+'s Array with +block+, by index as Ruby walks one:
+      # the size is asked again on every round where the block may change it. `reverse_each` goes from the last item to
+      # the first, and its block must leave the size alone: Ruby moves its place back to the end of an Array that shrinks.
       # The index of `each_with_index` counts from +index_from+ (`each.with_index(1)`).
       def walk_array(node, room, name, block, index_from: 0)
         return room if room.empty_for_good?
 
-        values = name == :each ? ->(at) { [room.read(at)] } : ->(at) { [room.read(at), index_from(node, at, index_from)] }
+        values = case name
+                 when :each then ->(at) { [room.read(at)] }
+                 when :reverse_each then ->(at) { [room.read((at * -1) + (room.size - 1))] }
+                 else ->(at) { [room.read(at), index_from(node, at, index_from)] }
+                 end
         rounds = Loops::Rounds.new(count: room.size, values: values)
         answer = walk_answer(node, room)
         if room.known_size
@@ -900,7 +905,10 @@ module VBlank
 
         walked = nil
         counted_loop(node, block, rounds, answer) { walked = @builder.statement_mark.container }
-        walk_to_size_now(room, walked) unless leaves_size_alone?(walked, room)
+        unless leaves_size_alone?(walked, room)
+          refuse_not_built!(node, "`reverse_each` on an Array whose size its block changes") if name == :reverse_each
+          walk_to_size_now(room, walked)
+        end
         room
       end
 
