@@ -1383,6 +1383,12 @@ module VBlank
       # than one the game wrote of that name? Ruby's answer, never the name's.
       def core_method?(receiver, name, owner) = method_of(receiver, name)&.owner.equal?(owner)
 
+      # Does +receiver+ answer +name+ with a method of a class or module the game wrote, not Ruby's own?
+      def method_written_by_game?(receiver, name)
+        owner = method_of(receiver, name)&.owner
+        !owner.nil? && ![Kernel, BasicObject, Object, Module, Class].include?(owner)
+      end
+
       def refuse_reflection!(node)
         return unless REFLECTION.include?(node.name)
 
@@ -1390,9 +1396,12 @@ module VBlank
       end
 
       # A call with no receiver that cannot run on the console, or names no verb. `instance_eval`
-      # and its relatives read text as code only when they are given text.
+      # and its relatives read text as code only when they are given text. A method of the game's own of one of those
+      # names is the game's, as Ruby calls it.
       def refuse_call!(node)
-        why, fix = REFUSED_CALLS[node.name] unless EVALS_OF_A_BLOCK.include?(node.name) && node.arguments.nil?
+        unless (EVALS_OF_A_BLOCK.include?(node.name) && node.arguments.nil?) || method_written_by_game?(@self, node.name)
+          why, fix = REFUSED_CALLS[node.name]
+        end
         raise Refused.at(place(node), "`#{node.name}`", why: why, fix: fix) if why
         return if node.receiver || node.name == :loop || !@self.equal?(@builder) || Calls.verb?(@builder, node.name)
 

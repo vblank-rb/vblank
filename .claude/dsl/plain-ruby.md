@@ -777,7 +777,7 @@ Each is a friendly error naming the line.
 | `nonzero?` used as a number (`lives.nonzero? \|\| 1`, `shown = lives.nonzero?`); `finite?`, `infinite?`, `integer?` on a game number | the test in full: `lives != 0 ? lives : 1` |
 | `.then` on a test | `if` |
 | a number worked out and not kept (`hp + 1` alone, `hp.abs` alone) | `hp += 1`; `hp.abs!` |
-| a constant from outside the game, or `system`, `eval`, `require`, `send` and the like | work it out above the block into a constant; `allow:` a library that is safe |
+| a constant from outside the game, or `system`, `eval`, `require`, `send` and the like (a method of the game's own class of that name, `def spawn`, is the game's and runs) | work it out above the block into a constant; `allow:` a library that is safe |
 | `instance_variable_get`, `instance_variable_set`, `method(:name)` | call the method by its name |
 | game code in a file loaded with `require_relative` | `VBlank.require_game_file` |
 

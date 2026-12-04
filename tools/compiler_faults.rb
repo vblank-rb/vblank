@@ -484,7 +484,9 @@ module CompilerFaults
     fault("a scene class line hands its settings to initialize", "per_frame_verbs",
           "given_keywords = given_keywords.except(*SCENE_SETTINGS)", "settings = {}", "scene_classes"),
     fault("a path from a game block's self not met yet in this build is looked up as a local", "places",
-          "        return nil if step.is_a?(Array) && step.first.match?(/\\A[A-Z]/)\n", "", "block_selves")
+          "        return nil if step.is_a?(Array) && step.first.match?(/\\A[A-Z]/)\n", "", "block_selves"),
+    fault("a method of the game's own named as Kernel's spawn is refused", "walk",
+          "|| method_written_by_game?(@self, node.name)", "", "game_block")
   ].freeze
 
   module_function
