@@ -351,7 +351,9 @@ instance variables.
   method. `reverse_each` is the pool's walk from the newest thing (`each(newest_first: true)`). The
   Struct may be one setup makes with no constant, named by Ruby's `set_temporary_name`: `drawn_as`
   notes it on the build, and the build after finds it by that name (`PerFrameVerbs#class_named`),
-  where a constant's is found by `Object.const_get`. A thing kept past the pass, an item read at a place, a thing not new on the line that adds
+  where a constant's is found by `Object.const_get`. Its things take the place among the sprites, and the layer,
+  where setup made the Array (`PerFrameVerbs#note_array_made`, `#declaring_where_made`), though the pool is declared
+  when the walk first meets the Array, as the old front end's pool stands where it was declared. A thing kept past the pass, an item read at a place, a thing not new on the line that adds
   it, and the answer of `shift` are refused; one setup put in, or one with no `capacity:`, too.
   A field the game gives a fraction is one of fractions from the next build on
   (`Places::DrawnFractionKey`), and a whole number given to it then is refused, as Ruby's field would

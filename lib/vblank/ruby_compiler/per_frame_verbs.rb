@@ -558,6 +558,46 @@ module VBlank
       # What +array+'s `Array.new` was given (ArraySettings::Given).
       def compiled_array_settings(array) = @ruby_compiler_array_settings.fetch(array, ArraySettings::NONE)
 
+      # Where setup made an Array with `capacity:` among the sprites, and the layer open there (+layer+): an Array of
+      # Structs drawn as sprites takes that place when its pool is declared (#declaring_where_made), so its things are
+      # in front of the sprites declared before it and behind those declared after, as a sprite or a pool declared on
+      # that line would be. An object of its own, never equal to another, so each Array's place is found by identity.
+      class SpritePlace
+        attr_reader :layer
+
+        def initialize(layer) = @layer = layer
+      end
+
+      # +array+, made by setup with `capacity:` (ArraySettings.make): its place among the sprites (SpritePlace).
+      def note_array_made(array)
+        place = SpritePlace.new(@current_layer)
+        @sprite_objects << place
+        (@ruby_compiler_sprite_places ||= {}.compare_by_identity)[array] = place
+      end
+
+      # Runs the block, which declares +array+'s pool, in the layer open where setup made the Array, and puts the
+      # sprites it declares at the Array's place (SpritePlace) rather than after every sprite declared since.
+      def declaring_where_made(array)
+        place = @ruby_compiler_sprite_places&.[](array) or return yield
+        before = @sprite_objects.size
+        outer = @current_layer
+        @current_layer = place.layer
+        begin
+          made = yield
+        ensure
+          @current_layer = outer
+        end
+        declared = @sprite_objects.slice!(before..)
+        @sprite_objects[@sprite_objects.index { |each| each.equal?(place) }, 1] = declared
+        made
+      end
+
+      # The places setup's Arrays kept among the sprites (SpritePlace) that no pool took are left out first.
+      def finalize_present_lists
+        @sprite_objects.reject! { |each| each.is_a?(SpritePlace) }
+        super
+      end
+
       # +kind+, a Struct given `drawn_as` while this build sets up: it may be one a method made, named with Ruby's
       # `set_temporary_name` rather than a constant (after its block, so the name is read when asked), which only this
       # build's setup holds.

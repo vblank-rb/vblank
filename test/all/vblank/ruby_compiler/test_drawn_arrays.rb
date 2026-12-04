@@ -34,6 +34,8 @@ end
 # A faller and a riser, drawn as two pictures: the answer key for the same Structs a game makes while setting up.
 DrawnFaller = Struct.new(:x, :y, :speed) { drawn_as :drop }
 DrawnRiser = Struct.new(:x, :y, :speed) { drawn_as :spark_a }
+# A drop drawn in the walkers' layer.
+DrawnLayeredDrop = Struct.new(:x, :y, :speed) { drawn_as :drop, layer: :walkers }
 
 # The Arrays of Structs drawn as sprites on the plain Ruby compiler (RubyCompiler::DrawnArray): each a pool, whose
 # things show at their x and y. What the screen shows on every frame is held to the old front end, which keeps such an
@@ -119,6 +121,41 @@ class TestDrawnArrays < Minitest::Test
         walkers.delete_if { |walker| walker.y > 150 }
       end
     end
+  end
+
+  # Sprites declared later are drawn in front, and the Array's things stand where setup made the Array: behind the
+  # cover made after it.
+  def test_things_drawn_where_setup_made_the_array
+    same_on_both_front_ends(6) do
+      drops = Array.new(capacity: 2)
+      cover = sprite(:spark_b, at: [64, 100])
+      n = 0
+      game_loop do
+        n += 1
+        drops << DrawnDrop.new(56 + n, 96, 1) if drops.empty?
+        drops.each { |drop| drop.x += drop.speed }
+        cover.x += 1
+      end
+    end
+  end
+
+  # An Array setup makes inside a layer's block stands in that layer, behind the cover made after it there, as a
+  # Struct drawn in that layer does. The old front end reads no Array made in a layer's block.
+  def test_things_drawn_in_the_layer_setup_made_the_array_in
+    game = lambda do |kind, made|
+      drops = made.call
+      cover = layer(:walkers) { sprite(:spark_b, at: [64, 100]) }
+      n = 0
+      game_loop do
+        n += 1
+        drops << kind.new(56 + n, 96, 1) if drops.empty?
+        drops.each { |drop| drop.x += drop.speed }
+        cover.x += 1
+      end
+    end
+    in_block = compiled_screens(6) { instance_exec(DrawnDrop, proc { layer(:walkers) { Array.new(capacity: 2) } }, &game) }
+    in_struct = compiled_screens(6) { instance_exec(DrawnLayeredDrop, proc { Array.new(capacity: 2) }, &game) }
+    assert_equal in_struct, in_block
   end
 
   # A walk from the newest thing to the oldest: the first that finds a place free takes it, so the order shows.

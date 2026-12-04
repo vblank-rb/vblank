@@ -46,6 +46,9 @@ module VBlank
         # Ruby's own `new`, which this stands in front of.
         made = Class.instance_method(:new).bind_call(kind, *given, **rest, &) # rubocop:disable VBlank/ReachAround -- Ruby's own Array.new
         Thread.current[TABLE][made] = checked(settings, made) unless settings.empty?
+        # An Array of Structs drawn as sprites is drawn where setup made it among the sprites (PerFrameVerbs#note_array_made).
+        building = Builder::Session.builder
+        building.note_array_made(made) if settings[:capacity] && building.respond_to?(:note_array_made)
         made
       end
 

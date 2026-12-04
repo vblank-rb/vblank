@@ -43,7 +43,7 @@ module VBlank
           end
         end
         # A block of VBlank's own, which records itself (RubyCompiler.records_itself?).
-        @pool = layer ? builder.layer(layer) { made.call } : made.call
+        @pool = builder.declaring_where_made(array) { layer ? builder.layer(layer) { made.call } : made.call }
         @room.pool = @pool
       end
 
