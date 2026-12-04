@@ -193,6 +193,11 @@ module VBlank
 
         # Is the object a Struct or a Data, whose `==` compares its members?
         def members? = (@kind <= Struct || @kind <= Data) || false
+
+        # Is the object a record read from the tables of a frozen Array (ArrayRecords), or a copy of one?
+        def from_records? = @from_records || (@origin&.from_records? || false)
+
+        def read_from_records! = @from_records = true
       end
 
       # A variable that holds one place's value on the console, of one kind, or nil beside it where

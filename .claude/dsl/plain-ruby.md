@@ -319,7 +319,13 @@ instance variables.
   the game works out is still refused: a Hash has no list to be. On the plain Ruby compiler, a Hash
   setup wrote and game code only reads is a lookup table at a key the game works out
   (`RubyCompiler::KnownHashes`): `[]`, `fetch` and `key?` with whole-number, Symbol or true/false
-  keys, and items that are numbers, true/false, Symbols or nil.
+  keys, and items that are numbers, true/false, Symbols or nil. A frozen Array of records (Data, or
+  Structs frozen in setup, all of one class) that game code reads at a place it works out is a table
+  for each field (`RubyCompiler::ArrayRecords`): `STATES[s].ticks` reads the `ticks` table alone, a
+  field no line reads is no table, and the record is an object kept by value (`Kinds::Made`), so its
+  methods are walked and `==` compares members. Every field must hold numbers, true/false, Symbols or
+  nil. `equal?` on one is refused, and a place past the end stops the game even where the answer is
+  tested for nil.
 - **A Struct's fields are named the same way**, in the block of `Struct.new` (`Box = Struct.new(:count,
   :step) { game_variables :count }`) or in the body of a class made from one. Then `box.count += 1` in
   game code changes a game variable, `box_count` in a profile. A field game code changes through
