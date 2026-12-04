@@ -111,6 +111,43 @@ class TestTilePictures < Minitest::Test
     assert_equal [BLUE, GREEN, GREEN], shown(program, 8)
   end
 
+  # The pictures and the group declared in setup for the scene that shows them, with `in_scene`, as a
+  # game whose scene's parts are made once does.
+  private def in_scene_water_game
+    test = self.class
+    b = Builder.new
+    b.instance_eval do
+      screen :tiled
+      colors :pond, %i[transparent red blue green]
+      water = in_scene(:play) do
+        test.solid(self, :red_tile, 1)
+        test.solid(self, :blue_tile, 2)
+        test.solid(self, :green_tile, 3)
+        group = tile_pictures :water, colors: :pond, tiles: { left: %i[red_tile blue_tile green_tile],
+                                                              right: %i[blue_tile green_tile red_tile] }
+        tiles :field, "l" => group[:left], "r" => group[:right], "#" => :green_tile
+        background :ground, tiles: :field, map: ["lr#"]
+        group
+      end
+      tick = var :tick, 0
+      var :where, 0
+      scene :play do
+        tick += 1
+        water.show 1 if tick == 3
+      end
+      game_loop { call({ 0 => :play }, number: :where) }
+    end
+    b.finalize_program
+    b.program
+  end
+
+  def test_pictures_and_their_group_declared_with_in_scene_show_as_the_scene_runs
+    program = in_scene_water_game
+
+    assert_equal [RED, BLUE, GREEN], shown(program, 2)
+    assert_equal [BLUE, GREEN, GREEN], shown(program, 8)
+  end
+
   # Two areas of tiles on one background, each with the group among them at a place of its own. The
   # two maps are one size, as a console that keeps one area's tiles at a time holds them.
   private def walking_game(&step)
