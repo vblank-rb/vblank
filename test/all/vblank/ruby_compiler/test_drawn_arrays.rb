@@ -158,6 +158,34 @@ class TestDrawnArrays < Minitest::Test
     assert_equal in_struct, in_block
   end
 
+  # Every thing of the Array is put in the layer the game picks, as a pool's things are (Pool#put_in_layer): behind
+  # the scenery while the number picks the back layer, then in front of it.
+  def test_things_put_in_the_layer_the_game_picks
+    program = built_program(:compiled) do
+      screen :tiled
+      layers :back, :scenery, :front
+      image(:drop, "#" => :white) { Minitest::Test::SOLID_TILE }
+      image(:wall, "#" => :red) { Minitest::Test::SOLID_TILE }
+      tiles :walls, "#" => :wall
+      layer(:scenery) { background :wall_bg, tiles: :walls, map: Array.new(20) { "#" * 30 } }
+      drops = layer(:back) { Array.new(capacity: 2) }
+      up = 0
+      n = 0
+      game_loop do
+        n += 1
+        drops << DrawnDrop.new(60, 100, 0) if drops.empty?
+        up = 1 if n >= 4
+        drops.put_in_layer %i[back front], showing: up
+      end
+    end
+    seen = []
+    player = game_player
+    player.each_vblank { seen << player.screen.pixel(62, 102) }
+    player.run(program, frames: 8)
+    white, red = %i[white red].map { |name| VBlank::Graphics::Color.resolve(name) }
+    assert_equal [red, white], [seen[2], seen[7]]
+  end
+
   # A walk from the newest thing to the oldest: the first that finds a place free takes it, so the order shows.
   def test_a_walk_from_the_newest
     same_on_both_front_ends(10) do
