@@ -62,6 +62,8 @@ module VBlank
         end
 
         update = scene_update_method(scene_class)
+        settings = given_keywords.slice(*SCENE_SETTINGS)
+        given_keywords = given_keywords.except(*SCENE_SETTINGS)
         name = scene_object_routine_name(scene_class)
         @ruby_compiler_scene_up ||= hidden_variable(:scene_up)
         @ruby_compiler_scene_ran ||= hidden_variable(:scene_ran)
@@ -70,9 +72,13 @@ module VBlank
         @ruby_compiler_places.note_block_self(made)
         scene_objects[made] = name
         scene_object_owners[made] = owners
-        scene(name, &walked_update(made, update, name))
+        scene(name, **settings, &walked_update(made, update, name))
         made
       end
+
+      # The settings a `scene` line takes for the scene itself, as a scene block's line does (Builder#scene), and never
+      # hands on to `initialize`.
+      SCENE_SETTINGS = %i[fast loads_first measure_holding].freeze
 
       # +text+, a class's name, in snake case: `FieldSelect` is `field_select`.
       def snake_case(text) = text.gsub(/([a-z\d])([A-Z])/, '\1_\2').gsub(/([A-Z]+)([A-Z][a-z])/, '\1_\2').downcase
