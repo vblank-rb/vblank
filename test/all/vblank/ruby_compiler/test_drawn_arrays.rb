@@ -132,7 +132,15 @@ class TestDrawnArrays < Minitest::Test
                          proc { |_post| drops = Array.new(capacity: 2); a = 0; game_loop { drops << DrawnDrop.new(1, 2, 1); a = drops.max.x } }],
     "another walk" => [/`each_slice` on the Array `drops` of things drawn as sprites/,
                        proc { |_post| drops = Array.new(capacity: 2); game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each_slice(2) { |pair| pair.size } } }],
-    "the answer of reject!" => [/The answer of `reject!`/,
+    # Ruby's walk goes by place and asks the size each round: it walks a thing added during it, and passes over the one
+    # after a thing shifted out. The pool walks the things it had when it began.
+    "an add inside its own walk" => [/`<<` on the Array `drops` of things drawn as sprites, inside a walk of it/,
+                                     proc { |_post| drops = Array.new(capacity: 4); game_loop { drops << DrawnDrop.new(1, 2, 1) if drops.empty?; drops.each { |drop| drops << DrawnDrop.new(drop.x + 1, 2, 1) if drops.size < 3 } } }],
+    "a shift inside its own walk" => [/`shift` on the Array `drops` of things drawn as sprites, inside a walk of it/,
+                                      proc { |_post| drops = Array.new(capacity: 4); game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each { |drop| drops.shift if drop.x > 0 } } }],
+    "a delete_if inside its own walk" => [/`delete_if` on the Array `drops` of things drawn as sprites, inside a walk of it/,
+                                          proc { |_post| drops = Array.new(capacity: 4); game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each { |_drop| drops.delete_if { |each| each.y > 3 } } } }],
+    "the answer of reject!" =>[/The answer of `reject!`/,
                                 proc { |_post| drops = Array.new(capacity: 2); a = 0; game_loop { drops << DrawnDrop.new(1, 2, 1); a = 1 if drops.reject! { |drop| drop.y > 3 } } }]
   }.freeze
 

@@ -130,6 +130,7 @@ module VBlank
       # +name+ asked of +array+, given +arguments+, with no block.
       def drawn_array_call(node, array, name, arguments, keywords)
         refuse_not_built!(node, "`#{name}` on #{drawn_words(array)}, given keywords,") unless keywords.empty?
+        refuse_in_own_walk!(node, array, name) if MOVING.include?(name)
         case [name, *arguments]
         in [:<< | :push | :append, value] then add_drawn(node, array, value)
         in [:shift]
@@ -151,6 +152,20 @@ module VBlank
       end
 
       def drawn_words(array) = "the Array `#{array.written}` of things drawn as sprites"
+
+      # The changes that move the things a walk of the Array has to go: refused inside its own walk.
+      MOVING = %i[<< push append shift delete_if reject!].freeze
+
+      # Ruby's walk goes by place and asks the size each round, so it walks a thing added during it and passes over the
+      # one after a thing shifted out. The pool walks the things it had when the walk began. A change that moves them,
+      # inside a walk of the same Array, is refused rather than answered otherwise.
+      def refuse_in_own_walk!(node, array, name)
+        return unless array.walking?
+
+        raise Refused.at(place(node), "`#{name}` on #{drawn_words(array)}, inside a walk of it,",
+                         why: "Ruby's walk would reach a thing added or moved during it, and the console's walks the things there were when it began.",
+                         fix: "To fix this, make the change after the walk ends.")
+      end
 
       # What a thing of a pool answers that its Struct has no method for (DSL::Pool::Instance): its picture, its box and
       # the screen's edges, as the old front end's Array of Structs answers them.
@@ -195,6 +210,7 @@ module VBlank
       # +name+ (WALKS) of +array+ given +block+, at +node+.
       def drawn_walk(node, array, name, block)
         refuse_not_built!(node, "`#{name}` on #{drawn_words(array)}") unless WALKS.include?(name)
+        refuse_in_own_walk!(node, array, name) if MOVING.include?(name)
         refuse_not_built!(node, "The answer of `reject!`") if name == :reject! && !unused?(node)
         promote_written!(node, block)
         position = name == :each_with_index ? @builder.hidden_variable(:position).tap { |at| at.store!(0) } : nil
