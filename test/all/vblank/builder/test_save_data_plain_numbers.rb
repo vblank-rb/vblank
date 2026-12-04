@@ -26,6 +26,11 @@ SavedNumbersStats = Struct.new(:hearts)
 # The line that keeps the hearts, in a method setup calls, as a game's own parts keep theirs.
 module SavedNumbersSetup
   def self.declare(files, part) = files.keep(part.hearts)
+
+  # A method of this file that Ruby runs before it comes back to the line of a `keep`.
+  def self.handed_back(files)
+    files
+  end
 end
 
 # A save record keeping a plain number, on the plain Ruby compiler: `keep` is handed the number
@@ -91,6 +96,26 @@ class TestSaveDataPlainNumbers < Minitest::Test
     program = built_program(:compiled) do
       hearts = 3
       files = save_data(:file) { keep hearts }
+      shown = 0
+      files[0].load
+      game_loop do
+        hearts += 1 if pressed(:b)
+        files[0].save if pressed(:a)
+        files[0].load if pressed(:start)
+        shown = files[0].peek(:hearts)
+      end
+    end
+
+    assert_saves_and_loads(program, :hearts)
+  end
+
+  # The line goes on into a method of the same file before Ruby comes back to the game block: the place is read in the
+  # frame that called `keep`, not the method's.
+  def test_a_keep_followed_by_a_call_on_its_line_reads_the_callers_place
+    program = built_program(:compiled) do
+      hearts = 3
+      files = save_data(:file)
+      SavedNumbersSetup.handed_back(files.keep(hearts))
       shown = 0
       files[0].load
       game_loop do

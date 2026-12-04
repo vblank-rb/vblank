@@ -516,6 +516,8 @@ module CompilerFaults
     # A plain number a save record keeps, and a local of the pass.
     fault("a plain number per-frame code keeps is read as a place of setup", "kept_places",
           " || locations.any? { |each| each.path == WALK_FILE }", "", "builder/save_data_plain_numbers"),
+    fault("keep's place is read in a method the line calls after it", "kept_places",
+          " && caller_frame_event?(point, site.scopes.first)", "", "builder/save_data_plain_numbers"),
     fault("a `*` past the first is taken to hand over one value", "kept_places",
           "count - written.size + 1 : walk.kept_splat_size(node)", "count - written.size + 1 : 1", "builder/save_data_plain_numbers"),
     fault("a reader is taken to read a field without its @", "kept_places",

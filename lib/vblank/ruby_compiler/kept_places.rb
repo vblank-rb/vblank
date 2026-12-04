@@ -120,8 +120,9 @@ module VBlank
 
         private
 
-        # Takes on reading the places of +kept+, each a Builder::SaveRecords::KeptPlace handed to `keep` in setup,
-        # and answers whether it did. One handed over in per-frame code is no place a walk can know of.
+        # Whether the places of +kept+, each a Builder::SaveRecords::KeptPlace handed to `keep`, will be read: where
+        # `keep` was called in setup, a TracePoint is set to read them when Ruby comes back to the caller. A value per-frame
+        # code handed over is no place of setup's, so the answer there is false.
         def read_kept_places(kept)
           locations = caller_locations
           # A call a walk makes is per-frame code's, which hands over the number as it is.
@@ -133,28 +134,42 @@ module VBlank
           true
         end
 
-        # Reads the places of +kept+ from the call of `keep` at +location+, once Ruby is back in the frame that called it.
+        # Reads the places of +kept+ from the call of `keep` at +location+, once Ruby is back in the frame that called it:
+        # the first event of a line, or of the end, of the method or block the call is written in. A method of the same file
+        # that the line calls after `keep` runs first, and its lines are outside that method or block.
         def read_kept_places_on_return(kept, location)
+          place = ReadingVerbs.place_of(location)
+          sites = ReadingVerbs.calls_at(location, :keep)
+          # A `keep` the line does not show (`send(:keep, ...)`) reads no place.
+          return (@ruby_compiler_kept_places ||= []).concat(kept.map { |one| [one, nil] }) if sites.empty?
+          raise Refused.at(place, "Two calls of `keep` on one line", why: "The compiler cannot tell the two apart.", fix: "To fix this, write each call on a line of its own.") unless sites.one?
+
+          site = sites.first
           trace = nil
           trace = TracePoint.new(:line, :return, :b_return) do |point|
-            next unless point.path == location.path
+            next unless point.path == location.path && caller_frame_event?(point, site.scopes.first)
 
             trace.disable
-            (@ruby_compiler_kept_places ||= []).concat(kept.zip(kept_targets(kept, location, point.binding)))
+            (@ruby_compiler_kept_places ||= []).concat(kept.zip(kept_targets(kept, site, location, point.binding)))
           end
           (@ruby_compiler_kept_traces ||= []) << trace
           trace.enable(target_thread: Thread.current)
         end
 
-        # The Target of each of +kept+, handed to the one call of `keep` at +location+, whose frame +binding+ is.
-        def kept_targets(kept, location, binding)
-          place = ReadingVerbs.place_of(location)
-          sites = ReadingVerbs.calls_at(location, :keep)
-          # A `keep` the line does not show (`send(:keep, ...)`) reads no place.
-          return kept.map { nil } if sites.empty?
-          raise Refused.at(place, "Two calls of `keep` on one line", why: "The compiler cannot tell the two apart.", fix: "To fix this, write each call on a line of its own.") unless sites.one?
+        # Is +point+ an event of +scope+, the method or block a call is written in: a line inside it, or its end?
+        def caller_frame_event?(point, scope)
+          return false unless point.lineno.between?(scope.location.start_line, scope.location.end_line)
 
-          site = sites.first
+          case point.event
+          when :return then scope.is_a?(Prism::DefNode)
+          when :b_return then scope.is_a?(Prism::BlockNode) || scope.is_a?(Prism::LambdaNode)
+          else true
+          end
+        end
+
+        # The Target of each of +kept+, handed to the call of `keep` at +site+, at +location+, whose frame +binding+ is.
+        def kept_targets(kept, site, location, binding)
+          place = ReadingVerbs.place_of(location)
           @ruby_compiler_places.note_root(@ruby_compiler_setup_binding)
           walk = setup_walk(site, location.path, binding)
           spread = spread_arguments(site.call, kept.first.count, walk)
@@ -198,7 +213,7 @@ module VBlank
           @ruby_compiler_kept_places = nil
         end
 
-        # The number +variable+ keeps, a record's to keep, or nil where it keeps an object, or nil beside a number.
+        # The handle of +variable+'s number, for a record to keep; nil where the place holds an object, or may hold nil.
         def kept_handle(variable)
           return nil unless variable.instance_of?(Kinds::Variable) && !variable.or_nil?
 
