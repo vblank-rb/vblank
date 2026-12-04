@@ -16,13 +16,17 @@ RecordPoint = Struct.new(:x, :y)
 # A record that holds another, and one that holds an Array.
 RecordHolder = Data.define(:inner)
 
+# A record whose field may be nil, and one with no fields at all.
+RecordMaybe = Data.define(:bonus)
+RecordEmpty = Data.define
+
 # The frozen Arrays of records a game reads at a place it works out, on the plain Ruby compiler: one table in the
 # cartridge for each field read (RubyCompiler::ArrayRecords), held to Ruby's own answers (RubyAnswers). What a
 # read costs is test_array_records_cost.rb's.
 class TestArrayRecords < Minitest::Test
   include RubyAnswers
 
-  private def answer_parts = [*super, "RecordState", "RecordPoint", "RecordHolder", "TestArrayRecords"]
+  private def answer_parts = [*super, "RecordState", "RecordPoint", "RecordHolder", "RecordMaybe", "RecordEmpty", "TestArrayRecords"]
 
   STATES = [
     RecordState.new(ticks: 3, after: 1, speed: 0.5, hurts: false, look: :idle),
@@ -187,7 +191,29 @@ class TestArrayRecords < Minitest::Test
     end
   end
 
+  def test_a_field_that_may_be_nil
+    agrees("MAYBE[n].bonus || 7", reads: %i[a n], passes: 5, on: COMPILER) do
+      maybe = [RecordMaybe.new(bonus: 3), RecordMaybe.new(bonus: nil), RecordMaybe.new(bonus: 5)].freeze
+      n = 0
+      a = 0
+      game_loop do
+        n += 1
+        a += maybe[n % 3].bonus || 7
+        a += 100 if maybe[(n + 1) % 3].bonus.nil?
+      end
+    end
+  end
+
   def test_records_that_cannot_be_tables_are_refused
+    refused("records with no fields", /An Array of records with no fields, read at a place the game works out/, on: :compiled) do
+      empties = [RecordEmpty.new, RecordEmpty.new].freeze
+      n = 0
+      a = 0
+      game_loop do
+        n += 1
+        a += 1 if empties[n & 1] == RecordEmpty.new
+      end
+    end
     refused("a record that holds a record", /`inner` holds a RecordState, read at a place the game works out/, on: :compiled) do
       held = [RecordHolder.new(inner: STATES[0]), RecordHolder.new(inner: STATES[1])].freeze
       n = 0
