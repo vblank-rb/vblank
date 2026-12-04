@@ -218,10 +218,15 @@ class TestObjectArrays < Minitest::Test
     end
   end
 
-  def test_an_array_of_things_drawn_as_sprites_is_refused
+  # One the game changes is drawn (test_drawn_arrays.rb); one it only reads holds setup's things, which no pool draws.
+  def test_an_array_of_things_drawn_as_sprites_read_at_a_place_is_refused
     refused("drawn_as", /An Array of an ArrayDrop objects drawn as sprites \(`drawn_as`\)/, on: :compiled) do
-      drops = Array.new(capacity: 4)
-      game_loop { drops << ArrayDrop.new(1, 2) }
+      drops = [ArrayDrop.new(1, 2), ArrayDrop.new(3, 4)]
+      a = 0
+      game_loop do
+        a += 1
+        drops[a & 1].x += 1
+      end
     end
   end
 

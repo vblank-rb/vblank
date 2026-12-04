@@ -82,6 +82,7 @@ module VBlank
       def reorder_with_block(node, receiver, name, block)
         refuse_change_in_walk!(node) if @walks_open&.any?
         room = changed_array(node, receiver, name)
+        return drawn_walk(node, room, name, block) if room.is_a?(DrawnArray)
         refuse_reorder!(node, room, name)
         refuse_reorder_block!(node, block, name)
         room.object_room if room.is_a?(ObjectArrayRoom)

@@ -217,7 +217,7 @@ module VBlank
         return name == :times if receiver.is_a?(Integer) || (receiver.is_a?(DSL::Value) && Kinds.of(receiver) == :number)
         return HASH_ONE_VALUE_WALKS.include?(name) if receiver.instance_of?(Hash)
 
-        [Array, Range].any? { |kind| receiver.instance_of?(kind) } || [ArrayRoom, Walk::PlayedArray, Walk::PlayedRange].any? { |kind| receiver.is_a?(kind) } ? ONE_VALUE_WALKS.include?(name) : false
+        [Array, Range].any? { |kind| receiver.instance_of?(kind) } || [ArrayRoom, DrawnArray, Walk::PlayedArray, Walk::PlayedRange].any? { |kind| receiver.is_a?(kind) } ? ONE_VALUE_WALKS.include?(name) : false
       end
 
       # Is +argument+ `&:name`, or `&local` where the local holds a block?

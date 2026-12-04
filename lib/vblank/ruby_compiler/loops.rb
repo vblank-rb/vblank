@@ -439,6 +439,7 @@ module VBlank
         end
         receiver = room_of_made(receiver) if receiver.is_a?(Walk::PlayedArray) && made_array?(receiver)
         return walk_written_out(node, receiver, arguments) if written_out_walk?(receiver, node.name, arguments, keywords, block: true)
+        return drawn_walk(node, receiver, node.name, block) if receiver.is_a?(DrawnArray)
         return reorder_with_block(node, receiver, node.name, block) if arguments.empty? && keywords.empty? && reorder_with_block?(receiver, node.name)
         if receiver.is_a?(ArrayRoom)
           refuse_array_call!(node, node.name, receiver) unless COUNTED.fetch(Array).include?(node.name) && arguments.empty?
