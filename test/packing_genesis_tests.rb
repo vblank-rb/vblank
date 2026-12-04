@@ -2,6 +2,7 @@
 
 require "digest"
 require "tmpdir"
+require "unpacking_builders"
 require "genesis_packing_answers"
 
 # The Sega Genesis's formats as building blocks of an unpacking routine (Original::Packing::Genesis):
@@ -10,6 +11,8 @@ require "genesis_packing_answers"
 # made up, written by GenesisPackingAnswers, and its answer key is that module's decoder, written
 # from the 68000 routine the games run.
 module PackingGenesisTests
+  include UnpackingBuilders
+
   # Three tiles of many colours, with runs of one colour long and short, so every kind of code is in
   # a block made from them.
   GENESIS_TILES = (0...96).map { |at| ((at * 7) % 5).zero? ? 0x11 : ((((at / 3) % 16) * 0x11) ^ ((at % 4).zero? ? 0x23 : 0)) }
@@ -38,14 +41,15 @@ module PackingGenesisTests
       path = File.join(folder, "packed.bin")
       File.binwrite(path, bytes)
       copy = VBlank::Original::Copy.new(path: path, sha1: Digest::SHA1.hexdigest(bytes), release: "Test", platform: :genesis)
-      VBlank::Builder.new.data_pack(from: copy, version: "1", &slots).unpacking
+      unpacking_builder.data_pack(from: copy, version: "1", &slots).unpacking
     end
   end
 
   # The map's slot, of +count+ cells, and the routine that fills it.
   private def map_slots(slots, count: MAP_CELLS.length)
     slots.numbers :map, count: count, width: :half, signed: false, layout: :genesis
-    slots.fill_from_copy { |bytes, pack| bytes.unpack_enigma at: FILLER.bytesize, into: pack[:map], base: MAP_BASE }
+    at = FILLER.bytesize
+    slots.fill_from_copy { |bytes, pack| bytes.unpack_enigma at: at, into: pack[:map], base: MAP_BASE }
   end
 
   # Two blocks of the same tiles into one slot, the second from byte 96: one plain, with every code

@@ -2,6 +2,7 @@
 
 require "digest"
 require "tmpdir"
+require "unpacking_builders"
 require "made_up_original"
 require "m4a_answers"
 
@@ -11,12 +12,13 @@ require "m4a_answers"
 # BiosCompress, the packer the GBA lowering uses.
 module PackingGBATests
   include MadeUpOriginal
+  include UnpackingBuilders
 
   # The made-up original's routine (MadeUpOriginal#unpacked_pack), its slots read back from what it
   # wrote.
   def test_the_routine_unpacks_an_lz77_block_and_an_rle_block_into_one_pack
     Dir.mktmpdir do |folder|
-      unpacking = unpacked_pack(VBlank::Builder.new, folder).unpacking
+      unpacking = unpacked_pack(unpacking_builder, folder).unpacking
       played = unpacking.run_on(game_player, frames: 8)
 
       assert_equal({ palette: PALETTE.pack("v*"), walls: TILE_BYTES, heights: HEIGHTS.pack("C*") },
@@ -33,7 +35,7 @@ module PackingGBATests
     rle_at = Packer.with_bios_header(Packer.lz77(raw), Packer::TYPE_LZ77, raw.bytesize).bytesize
     Dir.mktmpdir do |folder|
       from = copy_of(folder, copy)
-      unpacking = VBlank::Builder.new.data_pack(from: from, version: "1") do |slots|
+      unpacking = unpacking_builder.data_pack(from: from, version: "1") do |slots|
         slots.numbers :by_lz77, count: raw.bytesize, width: :byte, signed: false
         slots.numbers :by_rle, count: raw.bytesize, width: :byte, signed: false
         slots.fill_from_copy do |bytes, pack|
@@ -54,7 +56,7 @@ module PackingGBATests
   M4A_NOTES = 176
 
   private def m4a_unpacking(folder, &fill)
-    VBlank::Builder.new.data_pack(from: copy_of(folder, M4AAnswers::COPY), version: "1") do |slots|
+    unpacking_builder.data_pack(from: copy_of(folder, M4AAnswers::COPY), version: "1") do |slots|
       3.times { |track| slots.notes :"track_#{track}", count: M4A_NOTES }
       slots.notes :noise_drums, count: M4A_NOTES
       slots.notes :recorded_drums, count: M4A_NOTES
@@ -151,7 +153,8 @@ module PackingGBATests
       slots = m4a_slots(folder) do |copy, pack|
         copy.unpack_m4a_track at: song, into: pack[:track_0], track: 0, kind: 0
         parts.each_with_index do |part, n|
-          copy.unpack_m4a_track at: song, into: pack[:"track_#{n + 1}"], track: part.track, kind: 0, **part.numbering.to_h
+          copy.unpack_m4a_track at: song, into: pack[:"track_#{n + 1}"], track: part.track, kind: 0,
+                                kit_from: part.numbering.kit_from, split_from: part.numbering.split_from
         end
       end
 
@@ -280,9 +283,10 @@ module PackingGBATests
         2.times { |track| copy.unpack_m4a_track at: song, into: pack[:"track_#{track}"], track: track }
         copy.unpack_m4a_length at: song, into: pack[:length]
       end
+      track_bytes = played[0].bytesize
       driver = rounds_game(File.join(folder, "driver"), played.join + [ROUNDS_FRAMES, 0xFFFF].pack("v2")) do |copy, pack|
-        2.times { |track| copy.copy_bytes at: track * played[0].bytesize, count: played[0].bytesize, into: pack[:"track_#{track}"] }
-        copy.copy_bytes at: 2 * played[0].bytesize, count: 4, into: pack[:length]
+        2.times { |track| copy.copy_bytes at: track * track_bytes, count: track_bytes, into: pack[:"track_#{track}"] }
+        copy.copy_bytes at: 2 * track_bytes, count: 4, into: pack[:length]
       end
       wanted = game_player.input_each_frame { |frame| frame == 1 ? [:a] : [] }.run(driver, frames: ROUNDS_FRAMES)
       heard = game_player.input_each_frame { |frame| frame == 1 ? [:a] : [] }.run(read, frames: ROUNDS_FRAMES)
@@ -297,7 +301,7 @@ module PackingGBATests
   private def rounds_game(folder, bytes, &fill)
     Dir.mkdir(folder)
     from = copy_of(folder, bytes)
-    b = VBlank::Builder.new
+    b = unpacking_builder
     b.instance_eval do
       screen :bitmap
       enable_sound
@@ -347,7 +351,7 @@ module PackingGBATests
     group = M4AAnswers::GROUP_AT
     samples = M4AAnswers::ONE_SHOT_SAMPLES.length
     from = copy_of(folder, M4AAnswers::COPY)
-    b = VBlank::Builder.new
+    b = unpacking_builder
     b.instance_eval do
       screen :bitmap
       enable_sound

@@ -228,7 +228,14 @@ from that copy. The game's code says each piece's shape and size; it never depen
   built (played to its `halt` the fastest way the machine has, below) and on the player's machine (see
   "With the pack left out" below). The
   slots with `at:` are copied first, then the routine runs. Inside it, normal Ruby works as in a game block
-  (`while` on a number read from the copy is a loop in the routine), and:
+  (`while` on a number read from the copy is a loop in the routine). In a game on the compiler
+  (`plain_ruby: :compiled`) the routine is walked from its tree as per-frame code is, its files loaded with
+  `require_relative`; what the routine may ask of `copy` and `pack` is the list below, and a test it works out
+  handed to one of them (`big_endian: copy.byte(0) == 1`) is refused. A routine in a file
+  `VBlank.require_game_file` loaded is built by today's front end, so a game can move with its unpacking left as it
+  is; routines read both ways are refused, and so is code of the game's own files that such a routine runs (a
+  block the game hands it). Two parts that use one local of setup, and a part in pieces that changes one, are
+  refused: each is made on its own for the cache. The list:
   - `copy.byte(at)` (0 to 255), `copy.half(at)`, `copy.word(at)`: low byte first; `big_endian: true` for
     high byte first. `at` may be worked out as the routine runs.
   - `copy.copy_bytes at:, count:, into: pack[:walls], start: 0` — bytes as they are.
@@ -442,7 +449,8 @@ from that copy. The game's code says each piece's shape and size; it never depen
   length, a count), `block.finished`,
   `block.finish!` and `block.emit_wrong_format_fault`. Each write is checked against the slot and
   counted toward the progress bar. Put the module in a file the game loads with
-  `VBlank.require_game_file`, so an `if` in it is a branch of the routine. **The names of
+  `VBlank.require_game_file`, so an `if` in it is a branch of the routine; in a game on the compiler, load it
+  with `require_relative`, and its routine is walked from its tree. **The names of
   `block.variable` and `block.list` are shared by every format** of a routine: two formats that name
   a list alike use one list (the song formats of `Packing::M4A` share theirs this way), so one name
   at two capacities or widths is refused, naming both formats and the list. Give a format's lists a
