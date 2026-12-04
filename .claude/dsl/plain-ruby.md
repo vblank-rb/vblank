@@ -334,7 +334,9 @@ instance variables.
   the game works out is still refused: a Hash has no list to be. On the plain Ruby compiler, a Hash
   setup wrote and game code only reads is a lookup table at a key the game works out
   (`RubyCompiler::KnownHashes`): `[]`, `fetch` and `key?` with whole-number, Symbol or true/false
-  keys, and items that are numbers, true/false, Symbols or nil. A frozen Array of records (Data, or
+  keys, and items that are numbers, true/false, Symbols or nil. At a key known while building, one made
+  of words too (a step `[:make, 3]`), `[]` and `fetch` give whatever item is there, a Data or nil
+  among them, worked out while building. A frozen Array of records (Data, or
   Structs frozen in setup, all of one class) that game code reads at a place it works out is a table
   for each field (`RubyCompiler::ArrayRecords`): `STATES[s].ticks` reads the `ticks` table alone, a
   field no line reads is no table, and the record is an object kept by value (`Kinds::Made`), so its
