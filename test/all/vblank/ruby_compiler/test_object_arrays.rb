@@ -202,6 +202,29 @@ class TestObjectArrays < Minitest::Test
     end
   end
 
+  # The same, where routines the walk calls shift and add.
+  def test_a_walk_that_calls_routines_that_shift_and_add
+    agrees("call :drop / call :grow in foes.each", reads: %i[s t], passes: 10, on: COMPILER, rooms: { ArrayFoe => 16 }) do
+      foes = []
+      n = 0
+      t = 0
+      s = 0
+      func(:drop) { foes.shift }
+      func(:grow) { foes << ArrayFoe.new(n + 50, 1) if foes.size < 3 }
+      game_loop do
+        n += 1
+        foes << ArrayFoe.new(n * 13, n % 2) if foes.size < 4
+        foes.each do |foe|
+          t = ((t * 3) + foe.x) % 100_000
+          call :drop if foe.hp.zero? && n > 4
+          call :grow if n.odd?
+          t += foe.hp
+        end
+        s = foes.size
+      end
+    end
+  end
+
   def test_an_item_written_over_frees_its_slot
     agrees("foes[i] = ArrayFoe.new", reads: %i[a n], passes: 8, on: COMPILER, rooms: { ArrayFoe => 4 }) do
       foes = [ArrayFoe.new(1, 1), ArrayFoe.new(2, 2)]

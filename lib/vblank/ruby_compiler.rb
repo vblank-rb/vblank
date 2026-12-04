@@ -317,6 +317,7 @@ module VBlank
 
       # Every routine is recorded by now, so every call that can come back is known.
       builder.refuse_recursive_calls!
+      builder.refuse_drawn_moves_in_walks!
       builder.refuse_unplaceable_parts!
       builder.refuse_rooms_between_lines!
       builder.refuse_funcs_called_as_scenes!
