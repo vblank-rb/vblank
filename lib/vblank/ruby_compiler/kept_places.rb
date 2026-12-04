@@ -24,7 +24,7 @@ module VBlank
       public
 
       # +node+, an argument of `keep` handed as a plain value, read as the place Ruby read it from
-      # (Target), noted as one the game writes; or nil where it reads no place.
+      # (Target), or nil where it reads no place.
       def kept_place(node)
         @scopes_of_no_tree = 1
         in_scope({}) { kept_target(node) }
@@ -63,15 +63,12 @@ module VBlank
       def kept_local(node)
         return nil if @binding.nil? || pass_local?(node.depth)
 
-        key = place_key(node.depth, node.name)
-        @places.note_found(key)
-        Target.new(key: key, binding: @binding, object: nil, name: node.name, place: place(node))
+        Target.new(key: place_key(node.depth, node.name), binding: @binding, object: nil, name: node.name, place: place(node))
       end
 
       def kept_field(node, object, name)
         return nil if object.is_a?(Kinds::Made) || Kinds.played?(object) || object.frozen?
 
-        @places.note_kept_field(object, name, place(node))
         Target.new(key: nil, binding: nil, object: object, name: name, place: place(node))
       end
 
@@ -114,9 +111,9 @@ module VBlank
       # Each value stands in its record until then (Builder::SaveRecords::KeptPlace).
       #
       # The variable of each place is made once setup has run (#claim_kept_places!), so it starts
-      # from what setup left in the place, as every place the game changes does. Noting the place
-      # written as the line is read tells the next build to read it as the game's from its first
-      # line (RubyCompiler.next_build).
+      # from what setup left in the place, as every place the game changes does. Made then, it is
+      # noted written, which tells the next build to read it as the game's from its first line, in
+      # per-frame code walked before setup ended (RubyCompiler.next_build).
       module Setup
         # The file of the walk, which is on Ruby's stack where per-frame code calls a verb.
         WALK_FILE = File.join(__dir__, "walk.rb").freeze

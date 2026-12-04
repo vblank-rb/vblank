@@ -28,9 +28,11 @@ module CompilerFaults
   # One fault: what is wrong, +from+ in +file+ (once, and no more) made +to+, and the +tests+ that catch it.
   Fault = Data.define(:words, :file, :from, :to, :tests) do
     def path = "#{COMPILER}/#{file}.rb"
-    def test_files = tests.map { |each| "#{folder_of(each)}/test_#{each}.rb" }
+    def test_files = tests.map { |each| "#{folder_of(each)}/test_#{File.basename(each)}.rb" }
 
+    # A test named with a folder (`builder/save_data_plain_numbers`) is in that folder of test/all/vblank.
     def folder_of(test)
+      return "test/all/vblank/#{File.dirname(test)}" if test.include?("/")
       return COSTS if test.end_with?("_cost")
       return ADVANCE if test.end_with?("_on_the_advance")
 
@@ -510,7 +512,26 @@ module CompilerFaults
     fault("a light's shape is recorded as setup's Ruby", "per_frame_verbs",
           "      def record_light_shape(light, &) = super(light, &game_answer_block(&))\n", "", "light_shapes_on_the_advance"),
     fault("a drawn Array of a part of a class inside a module is named with two underscores", "places",
-          "label = place_label(path).to_s.squeeze(\"_\").delete_suffix(\"_\").to_sym", "label = place_label(path)", "block_selves")
+          "label = place_label(path).to_s.squeeze(\"_\").delete_suffix(\"_\").to_sym", "label = place_label(path)", "block_selves"),
+    # A plain number a save record keeps, and a local of the pass.
+    fault("a plain number per-frame code keeps is read as a place of setup", "kept_places",
+          " || locations.any? { |each| each.path == WALK_FILE }", "", "builder/save_data_plain_numbers"),
+    fault("a `*` past the first is taken to hand over one value", "kept_places",
+          "count - written.size + 1 : walk.kept_splat_size(node)", "count - written.size + 1 : 1", "builder/save_data_plain_numbers"),
+    fault("a reader is taken to read a field without its @", "kept_places",
+          "kept_field(node, receiver, :\"@\#{method.original_name}\")", "kept_field(node, receiver, method.original_name)",
+          "builder/save_data_plain_numbers"),
+    fault("a method of one line is no place", "kept_places",
+          "        kept_in_method(node, receiver, method) if game_source?(method)\n", "        nil\n", "builder/save_data_plain_numbers"),
+    fault("a save record keeps the place's start, not the place", "places",
+          "        return write_field(target.object, target.name, target.place) if target.object\n",
+          "        return Kinds::Variable.started(@builder, target.name, Places.field_start(target.object, target.name), target.place) if target.object\n",
+          "builder/save_data_plain_numbers"),
+    fault("a local of the pass is state a save must keep", "kinds",
+          "made.become_or_nil!(place) if builder.or_nil?(site) }.tap(&:note_set_each_pass)",
+          "made.become_or_nil!(place) if builder.or_nil?(site) }", "builder/saves_keep_everything"),
+    fault("the game block's mark saved: false is read from its class", "places",
+          "        return @builder.game_variable_marks.unsaved?(name) if object.is_a?(Builder)\n", "", "chosen_names")
   ].freeze
 
   module_function
