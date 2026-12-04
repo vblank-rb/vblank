@@ -91,11 +91,32 @@ class TestDrawnArrays < Minitest::Test
     end
   end
 
+  # Setup puts the Array in a draw order with a sprite before the game adds any thing to it.
+  def test_things_put_in_a_draw_order_with_a_sprite
+    same_on_both_front_ends(12) do |post|
+      walkers = Array.new(capacity: 4)
+      draw_in_order(post, walkers) { |thing| thing.y }
+      n = 0
+      game_loop do
+        n += 1
+        walkers << DrawnWalker.new(56 + (n % 3), 120 + n, 1) if walkers.size < 4
+        walkers.each { |walker| walker.y += walker.step }
+        walkers.delete_if { |walker| walker.y > 150 }
+      end
+    end
+  end
+
   def test_what_is_not_built_is_refused_naming_it
     refused("no capacity", /with no `capacity:`/, on: :compiled) do
       TestDrawnArrays.drawn_screen(self)
       drops = []
       game_loop { drops << DrawnDrop.new(1, 2, 1) }
+    end
+    refused("an Array in a draw order that nothing is added to", /An Array given to `draw_in_order` that the game never adds a thing/, on: :compiled) do
+      post = TestDrawnArrays.drawn_screen(self)
+      walkers = []
+      draw_in_order(post, walkers) { |thing| thing.y }
+      game_loop { post.x += 1 }
     end
     refused("an item at a place", /`\[\]` on the Array `drops` of things drawn as sprites/, on: :compiled) do
       TestDrawnArrays.drawn_screen(self)

@@ -543,6 +543,42 @@ module VBlank
       # The statements that run before the game starts.
       def boot_statements = @boot_inits
 
+      # `draw_in_order` given an Array of Structs drawn as sprites (DrawnArray). Setup runs before the walk of per-frame
+      # code finds what the game adds to the Array and makes its pool, so the order is put by until the walk ends
+      # (#finalize_program), and the Array stands for its pool then. Anything else is the verb's own.
+      def draw_in_order(*things, **settings, &key)
+        return super unless things.any? { |thing| drawn_array_given?(thing) }
+
+        (@ruby_compiler_draw_orders ||= []) << [things, settings, key, Messages::AuthorSource.author_file_and_line]
+        nil
+      end
+
+      # Is +thing+, given to `draw_in_order`, an Array that may be drawn as sprites: one setup left empty, or holding
+      # Structs `drawn_as` a picture?
+      def drawn_array_given?(thing)
+        thing.instance_of?(Array) && thing.all? { |item| item.is_a?(Struct) && !DSL::PlainRuby::StructSettings.drawing_of(item.class).empty? }
+      end
+
+      # The draw orders put by, each given its Arrays' pools, then the program finished as every game's is.
+      def finalize_program
+        (@ruby_compiler_draw_orders || []).each do |things, settings, key, place|
+          pools = things.map { |thing| drawn_array_given?(thing) ? drawn_pool_of(thing, place) : thing }
+          # No Array is left among them, so this is the verb's own.
+          draw_in_order(*pools, **settings, &key)
+        end
+        super
+      end
+
+      # The pool +array+, given to `draw_in_order` at +place+, is kept as.
+      def drawn_pool_of(array, place)
+        drawn = @ruby_compiler_places.room_held(array)
+        return drawn.pool if drawn.is_a?(DrawnArray)
+
+        raise Refused.at(place, "An Array given to `draw_in_order` that the game never adds a thing drawn as a sprite to",
+                         why: "Only an Array that the game adds things to is kept as sprites the order can put in turn.",
+                         fix: "To fix this, add a thing to it with `<<` in the game's code, or leave it out of `draw_in_order`.")
+      end
+
       # The most rounds a loop of +count+ (a node) goes, or nil where its tree does not say.
       def most_rounds(count) = count.kind == :int ? count.value : number_below(count)&.pred
 
