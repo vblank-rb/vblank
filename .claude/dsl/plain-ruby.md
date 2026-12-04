@@ -350,6 +350,10 @@ instance variables.
   and the pool's thing verbs (`DrawnArrayCalls::THING_VERBS`) answer where the Struct has no such
   method. A thing kept past the pass, an item read at a place, a thing not new on the line that adds
   it, and the answer of `shift` are refused; one setup put in, or one with no `capacity:`, too.
+  A field the game gives a fraction is one of fractions from the next build on
+  (`Places::DrawnFractionKey`), and a whole number given to it then is refused, as Ruby's field would
+  hold an Integer. A draw order's block may look a thing up in a Hash setup made (a sprite there is
+  itself; a pool's thing is no key of it).
   Adding to or taking from it inside a walk of it is refused (`DrawnArrayCalls#refuse_in_own_walk!`), and so
   is a `call`, inside the walk, of a routine that moves it through any chain of calls
   (`PerFrameVerbs#refuse_drawn_moves_in_walks!`): the pool walks the things it had when the walk began.

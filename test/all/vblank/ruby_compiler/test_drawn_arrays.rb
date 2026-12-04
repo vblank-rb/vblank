@@ -20,6 +20,17 @@ DrawnWalker = Struct.new(:x, :y, :step) do
   drawn_as facing: { right: :walker, up: :walker_up }, layer: :walkers
 end
 
+# A rider whose place is kept in 256ths of a pixel, in two bytes read with no sign, as a console's games keep one.
+DrawnRider = Struct.new(:x, :y, :place) do
+  drawn_as :drop
+  narrow place: :unsigned_half, x: :half
+end
+
+# A floater that sinks by a fraction of a pixel a pass.
+DrawnFloater = Struct.new(:x, :y, :sink) do
+  drawn_as :drop
+end
+
 # The Arrays of Structs drawn as sprites on the plain Ruby compiler (RubyCompiler::DrawnArray): each a pool, whose
 # things show at their x and y. What the screen shows on every frame is held to the old front end, which keeps such an
 # Array as a pool too (DSL::StructArray).
@@ -140,11 +151,58 @@ class TestDrawnArrays < Minitest::Test
     end
   end
 
+  # A field kept in two bytes with no sign holds up to 65535: 50000 is no negative number there.
+  def test_a_field_narrowed_to_an_unsigned_half
+    same_on_both_front_ends(8) do
+      riders = Array.new(capacity: 2)
+      game_loop do
+        riders << DrawnRider.new(0, 60, 50_000) if riders.empty?
+        riders.each do |rider|
+          rider.place = (rider.place + 512) & 0xFFFF
+          rider.x = rider.place >> 8
+        end
+      end
+    end
+  end
+
+  def test_a_field_that_holds_a_fraction
+    same_on_both_front_ends(10) do
+      floaters = Array.new(capacity: 3)
+      n = 0
+      game_loop do
+        n += 1
+        floaters << DrawnFloater.new(n * 30, 0.0, 1.5) if floaters.size < 3
+        floaters.each { |floater| floater.y += floater.sink }
+      end
+    end
+  end
+
+  # Super Bomberman's order: sprites set apart by a Hash keyed by the sprite, every other thing by a field.
+  def test_a_draw_order_whose_block_looks_sprites_up_in_a_hash
+    same_on_both_front_ends(12) do |post|
+      walkers = Array.new(capacity: 4)
+      tops = { post => 3 }.compare_by_identity
+      draw_in_order(post, walkers) do |thing|
+        if tops.key?(thing)
+          thing.y - tops.fetch(thing)
+        else
+          thing.y
+        end
+      end
+      n = 0
+      game_loop do
+        n += 1
+        walkers << DrawnWalker.new(59 + (n % 3), 120 + n, 1) if walkers.size < 4
+        walkers.each { |walker| walker.y += walker.step }
+        walkers.delete_if { |walker| walker.y > 150 }
+      end
+    end
+  end
+
   REFUSED = {
-    "a fraction in a field" => [/A DrawnDrop whose `speed` is a fraction, added to the Array `drops`/,
-                                proc { |_post| drops = Array.new(capacity: 2); game_loop { drops << DrawnDrop.new(1, 2, 0.5) if drops.empty? } }],
-    "a fraction given to a field" => [/A field of a DrawnDrop drawn as a sprite that is given a fraction/,
-                                      proc { |_post| drops = Array.new(capacity: 2); game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each { |drop| drop.speed = 0.5 } } }],
+    # Ruby's field then holds an Integer, whose `/` rounds; the pool's keeps a fraction.
+    "a whole number given to a field of fractions" => [/A field `sink` of a DrawnFloater drawn as a sprite that holds fractions, then is given whole numbers/,
+                                                       proc { |_post| floaters = Array.new(capacity: 2); game_loop { floaters << DrawnFloater.new(1, 2.0, 0.5) if floaters.empty?; floaters.each { |floater| floater.sink = 2 } } }],
     "a thing kept past the pass" => [/A DrawnDrop of an Array drawn as sprites, kept in a place that lasts past the pass/,
                                      proc { |_post| drops = Array.new(capacity: 2); @kept = nil; game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each { |drop| @kept = drop } } }],
     "another method" => [/`max` on the Array `drops` of things drawn as sprites/,
