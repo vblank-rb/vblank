@@ -329,7 +329,7 @@ instance variables.
   at a place it works out is a list of the slots of their class's room (`RubyCompiler::ObjectArrayRoom`,
   `ObjectArrayCalls`): the class goes in a room (`Making::NeedsRoom`), every name for an object holds
   its slot, and the Array is one of each object's holders. Where `rooms:` does not size the class's
-  room, it is `ObjectRoom::DEFAULT_SLOTS` plus the `capacity:` of each such Array
+  room, it is `ObjectRoom::DEFAULT_SLOTS` plus twice the `capacity:` of each such Array
   (`Places::ObjectsHeldKey`). `[]`, `[]=`, `<<`, `push`, `pop`, `shift`,
   `clear`, `each`, `first`, `last`, `size`, `empty?` and the walks of `ArrayWalks` build; `sum`,
   `max`, `include?` and the rest are refused. An Array whose items no line moves (no change but its

@@ -625,6 +625,7 @@ module VBlank
         kind = learnt.is_a?(String) ? Object.const_get(learnt) : array.find { |item| Kinds::MadeVariable.keepable?(item) }&.class
         return nil unless kind
         raise Refused.not_built_yet(place, "An Array of objects of a class with no name, kept on the console,") if kind.name.nil?
+        ObjectArrayRoom.refuse_drawn!(kind, place)
         raise Making::NeedsRoom.new(kind, @builder) unless @builder.room_class?(kind)
 
         kind

@@ -6,6 +6,11 @@ require "ruby_answers"
 # A foe a game keeps in an Array and changes.
 ArrayFoe = Struct.new(:x, :hp)
 
+# A drop each of which shows as a sprite.
+ArrayDrop = Struct.new(:x, :y) do
+  drawn_as :drop
+end
+
 # An actor of the game's own class, which moves itself.
 class ArrayActor
   def initialize(x, speed)
@@ -24,7 +29,7 @@ end
 class TestObjectArrays < Minitest::Test
   include RubyAnswers
 
-  private def answer_parts = [*super, "ArrayFoe", "ArrayActor"]
+  private def answer_parts = [*super, "ArrayFoe", "ArrayActor", "ArrayDrop"]
 
   def test_an_item_read_and_changed_at_a_place_worked_out
     agrees("foes[n % 3].x += 10", reads: %i[a n], passes: 5, on: COMPILER) do
@@ -194,6 +199,29 @@ class TestObjectArrays < Minitest::Test
         a = foes.empty? ? 0 : foes[0].x + foes[-1].x
         s = foes.size
       end
+    end
+  end
+
+  # An object taken out keeps its slot until the pass ends, so a pass that takes every object out and adds as many
+  # holds both at once: the room the Array's capacity gives has space for that.
+  def test_every_object_taken_out_and_made_again_in_one_pass
+    agrees("foes.clear; 10 more", reads: %i[a s], passes: 4, on: COMPILER) do
+      foes = Array.new(capacity: 10)
+      a = 0
+      s = 0
+      game_loop do
+        a += 1
+        foes.clear
+        10.times { |at| foes << ArrayFoe.new(at + a, 1) }
+        s = foes.size + foes[9].x
+      end
+    end
+  end
+
+  def test_an_array_of_things_drawn_as_sprites_is_refused
+    refused("drawn_as", /An Array of an ArrayDrop objects drawn as sprites \(`drawn_as`\)/, on: :compiled) do
+      drops = Array.new(capacity: 4)
+      game_loop { drops << ArrayDrop.new(1, 2) }
     end
   end
 
