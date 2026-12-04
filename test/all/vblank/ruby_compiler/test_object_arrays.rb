@@ -181,6 +181,27 @@ class TestObjectArrays < Minitest::Test
     end
   end
 
+  # Ruby's walk goes by place and asks the size each round: a thing shifted out during it moves the others down, so
+  # the walk passes over the one after it, and a thing added during it is walked.
+  def test_a_walk_that_shifts_and_adds
+    agrees("foes.each { foes.shift / foes << }", reads: %i[s t], passes: 10, on: COMPILER, rooms: { ArrayFoe => 16 }) do
+      foes = []
+      n = 0
+      t = 0
+      s = 0
+      game_loop do
+        n += 1
+        foes << ArrayFoe.new(n * 13, n % 2) if foes.size < 4
+        foes.each do |foe|
+          t = ((t * 3) + foe.x) % 100_000
+          foes.shift if foe.hp.zero? && n > 4
+          foes << ArrayFoe.new(foe.x + 50, 1) if foes.size < 3 && n.odd?
+        end
+        s = foes.size
+      end
+    end
+  end
+
   def test_an_item_written_over_frees_its_slot
     agrees("foes[i] = ArrayFoe.new", reads: %i[a n], passes: 8, on: COMPILER, rooms: { ArrayFoe => 4 }) do
       foes = [ArrayFoe.new(1, 1), ArrayFoe.new(2, 2)]
