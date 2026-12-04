@@ -754,9 +754,9 @@ module VBlank
       # builder's own fields (PerFrameVerbs#game_variables).
       def chosen_name(object, name)
         return nil if object.is_a?(Module)
-        return @builder.instance_variable_uses.chosen_name(object, name) if object.is_a?(Builder)
+        return @builder.game_variable_marks.chosen_name(name) if object.is_a?(Builder)
 
-        DSL::PlainRuby::InstanceVariables.chosen_names_of(object.class)[name]
+        DSL::GameVariables.chosen_names_of(object.class)[name]
       end
 
       # What a refusal calls the game block when it gave a field's name.
@@ -769,7 +769,7 @@ module VBlank
         handle = variable.handle
         return if object.is_a?(Module) || handle.nil?
 
-        marks = DSL::PlainRuby::InstanceVariables
+        marks = DSL::GameVariables
         @builder.note_unsaved_variable(handle.name) if marked_unsaved?(object, name)
         chosen = chosen_name(object, name) or return
         chooser = if object.is_a?(Builder)
@@ -784,10 +784,9 @@ module VBlank
 
       # Does a `game_variables` line mark +object+'s field +name+ `saved: false`?
       def marked_unsaved?(object, name)
-        return @builder.instance_variable_uses.marked_unsaved?(object, name) if object.is_a?(Builder)
+        return @builder.game_variable_marks.unsaved?(name) if object.is_a?(Builder)
 
-        marks = DSL::PlainRuby::InstanceVariables
-        marks.names_in_module(object.class, constant: marks::UNSAVED_NAMES_CONSTANT).include?(name)
+        DSL::GameVariables.unsaved_names_of(object.class).include?(name)
       end
 
       public
@@ -797,7 +796,7 @@ module VBlank
       def refuse_names_given_twice!
         locals = @variables.keys.grep(Key).to_set(&:name)
         taken = @chosen_owners.keys.find { |name| locals.include?(name) } or return
-        DSL::PlainRuby::InstanceVariables.refuse_chosen_name_taken!("a field of #{@chosen_owners.fetch(taken)}", taken)
+        DSL::GameVariables.refuse_chosen_name_taken!("a field of #{@chosen_owners.fetch(taken)}", taken)
       end
 
       private

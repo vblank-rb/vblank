@@ -36,7 +36,7 @@ module VBlank
       # `saved: false`, read where the walk makes each variable (Places#chosen_name, Places#note_field_marks). One named
       # bare asks nothing more, since the walk finds what per-frame code changes. Today's front end rewrites the line
       # into the same call.
-      def game_variables(*names, **settings) = DSL::PlainRuby::InstanceVariables.name_game_variables(self, *names, **settings)
+      def game_variables(*names, **settings) = DSL::GameVariables.name_game_variables(self, *names, **settings)
 
       def scene(name, *, **, &)
         return scene_of_class(name, *, **, &) if name.is_a?(Class) && name <= DSL::Scene
