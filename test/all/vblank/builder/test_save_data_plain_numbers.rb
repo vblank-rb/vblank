@@ -249,6 +249,11 @@ class TestSaveDataPlainNumbers < Minitest::Test
       func(:start_level) { files.keep 3 }
       game_loop { call :start_level }
     end
+    refused("keep of a local in the loop", /save_data :file was asked to keep 3/, on: :compiled) do
+      hearts = 3
+      files = save_data(:file)
+      game_loop { files.keep hearts }
+    end
   end
 
   def test_a_peek_at_a_number_no_record_keeps_is_refused
