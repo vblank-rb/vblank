@@ -5,6 +5,7 @@ require "tmpdir"
 require "ruby_answers"
 require "made_up_original"
 require "handed_unpacking"
+require "unpacking_builders"
 
 # A packed format of the port's own, written in this file, which the compiler reads: a flag, a count, and that many
 # bytes, each doubled where the flag is 1 and written as it is where it is not.
@@ -22,6 +23,11 @@ module DoubledWhereFlagged
       block.repeat(count, stop_when: block.finished) { |i| block.write(block.byte(at + 2 + i)) }
     end
   end
+end
+
+# A method a routine calls, which the routine's walk reads from its tree.
+module Doubling
+  def self.doubled(byte) = byte * 2
 end
 
 # A data pack's unpacking routine (`slots.fill_from_copy`) in a game on the compiler: walked from its tree as a
@@ -227,9 +233,40 @@ class TestUnpackingRoutines < Minitest::Test
     end
   end
 
+  # An unpacking built after its game's build, as a shell's is (the pack left out), asks the file system when each
+  # file of the game's changed once in the build, however many trees it reads from it: four lines that each walk
+  # the same method ask once.
+  def test_an_unpacking_built_on_its_own_asks_when_a_file_changed_once
+    in_folder do |folder|
+      from = original(folder)
+      builder = compiled_unpacking_builder
+      builder.data_pack(from: from, version: "1") do |slots|
+        slots.numbers :out, count: 4, width: :byte, signed: false
+        slots.fill_from_copy do |copy, given|
+          given[:out][0] = Doubling.doubled(copy.byte(SPEEDS_AT))
+          given[:out][1] = Doubling.doubled(copy.byte(SPEEDS_AT + 1))
+          given[:out][2] = Doubling.doubled(copy.byte(SPEEDS_AT + 2))
+          given[:out][3] = Doubling.doubled(copy.byte(SPEEDS_AT + 3))
+        end
+      end
+      release = VBlank::Original::Release.from("Test", { "sha1" => SHA1, "size" => COPY_SIZE })
+      asked = []
+      watch = TracePoint.new(:c_call) { |point| asked << point.self if point.method_id == :mtime && point.self.equal?(File) }
+      watch.enable { builder.declared_data_pack.unpacking(release: release) }
+
+      assert_operator asked.size, :<=, 2, "once for this file, and once for a file the walk reads besides"
+    end
+  end
+
   private
 
   def in_folder(&) = Dir.mktmpdir(&)
+
+  # A compiled builder whose pack is left out, so its unpacking is built when it is asked for, not in a game's build.
+  def compiled_unpacking_builder
+    holder = Object.new.extend(UnpackingBuilders::Compiled)
+    holder.instance_eval { unpacking_builder(options: VBlank::Cartridge::Options.new(for_computer: true, pack_at_start: true)) }
+  end
 
   # The game +game+ built on both front ends: the pack file each made, by front end, and the compiled game played for
   # two passes.
