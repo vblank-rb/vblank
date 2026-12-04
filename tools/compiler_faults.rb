@@ -490,7 +490,14 @@ module CompilerFaults
     fault("a thing drawn as a sprite handed to a method's block is refused", "own_blocks",
           "plain_given?(given) || pool_thing?(given) }", "plain_given?(given) }", "drawn_arrays"),
     fault("a setup Array cut or joined in per-frame code is refused", "core_effects",
-          "          return true if ARRAY_SHAPE.include?(name)\n", "", "array_walks")
+          "          return true if ARRAY_SHAPE.include?(name)\n", "", "array_walks"),
+    fault("setup data in words compared in per-frame code is refused", "core_effects",
+          "return true if ARRAY_OF_WORDS.include?(name) && words?(receiver) &&", "return true if false &&", "array_walks"),
+    fault("a Hash whose default is made by a block is read while building", "core_effects",
+          "value.instance_of?(Hash) && value.default_proc.nil? &&", "value.instance_of?(Hash) &&", "known_hashes"),
+    fault("a setup Hash is read while building at a key with its own eql", "core_effects",
+          "words?(receiver) && arguments.all? { |given| words?(given) } if receiver.instance_of?(Hash)",
+          "words?(receiver) if receiver.instance_of?(Hash)", "known_hashes")
   ].freeze
 
   module_function

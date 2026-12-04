@@ -47,6 +47,12 @@ module VBlank
       # a game's own `<=>` or `==`, which is per-frame code.
       ARRAY_OF_NUMBERS = %i[max min sum size length first last include? count index].freeze
 
+      # The pure methods of an Array made of words (#words?): its items' own `==`, `hash` and `<=>` are Ruby's.
+      ARRAY_OF_WORDS = %i[== != eql? include? index count first last dig join].freeze
+
+      # The pure reads of a Hash made of words, given words.
+      HASH_READS = %i[[] fetch key? include? dig size length empty? keys values].freeze
+
       # The pure methods of any Array, which cut, join and measure it and ask its items nothing.
       ARRAY_SHAPE = %i[drop take + [] size length empty? first last].freeze
 
@@ -57,16 +63,18 @@ module VBlank
 
       module_function
 
-      # Is +name+ asked of +receiver+ a pure core method? `!` is, of every class here: a game's
+      # Is +name+ asked of +receiver+, given +arguments+, a pure core method? `!` is, of every class here: a game's
       # object may have a `!` of its own, which is walked.
-      def pure?(receiver, name)
+      def pure?(receiver, name, arguments = [])
         if receiver.instance_of?(Array)
           return true if ARRAY_SHAPE.include?(name)
+          return true if ARRAY_OF_WORDS.include?(name) && words?(receiver) && arguments.all? { |given| words?(given) }
 
           return receiver.all? { |item| item.nil? || item.is_a?(Numeric) } && ARRAY_OF_NUMBERS.include?(name)
         end
 
         return pure_of_range?(receiver, name) if receiver.instance_of?(Range)
+        return HASH_READS.include?(name) && words?(receiver) && arguments.all? { |given| words?(given) } if receiver.instance_of?(Hash)
         return true if name == :nil? && library_value?(receiver)
 
         kept = PURE[receiver.class] || LIBRARY_READERS[receiver.class] or return false
@@ -103,6 +111,17 @@ module VBlank
           !RUBYS_OWN.include?(owner)
         rescue NameError
           false
+        end
+      end
+
+      # Is +value+ made of words: a number, a String, a Symbol, true, false or nil, or an Array or a Hash of those,
+      # whose `==`, `hash` and `<=>` are Ruby's own and ask nothing of the game?
+      def words?(value)
+        case value
+        when Integer, Float, String, Symbol, true, false, nil then true
+        when Array then value.instance_of?(Array) && value.all? { |item| words?(item) }
+        when Hash then value.instance_of?(Hash) && value.default_proc.nil? && value.all? { |key, item| words?(key) && words?(item) }
+        else false
         end
       end
 
