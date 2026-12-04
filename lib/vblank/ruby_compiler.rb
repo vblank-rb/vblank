@@ -193,7 +193,8 @@ module VBlank
       block = UnpackingBlock.made(builder.compiler_settings, builder.game_folder)
       loop do
         built = nil
-        again = build_onces_known(block) { built = yield(block) }
+        # A build of its own, which may come after the game's: its files are asked of once (Source.checking_files_once).
+        again = build_onces_known(block) { Source.checking_files_once { built = yield(block) } }
         block = again || next_build(block, block.builder)
         return built unless block
       end
