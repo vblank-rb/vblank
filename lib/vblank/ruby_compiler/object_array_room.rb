@@ -18,36 +18,13 @@ module VBlank
     # in the Array. Adding one holds it once more, and an item taken out (`pop`, `shift`, `clear`, `delete_at`, written
     # over) lets go of it, so its slot is free once nothing else holds it and the pass that let go of it has ended: a
     # local of the pass may still use it until then.
+    #
+    # An Array of objects that the game never changes (only its objects' fields) is none of these: ObjectArrayTable.
     class ObjectArrayRoom < ArrayRoom
-      # +object_kind+ is the class of its items, which lives in a room; +moved+ where per-frame code moves its items
-      # (Places::ArrayMovedKey). The rest is ArrayRoom's.
-      def initialize(builder, array, object_kind:, moved:, **)
+      # +object_kind+ is the class of its items, which lives in a room; the rest is ArrayRoom's.
+      def initialize(builder, array, object_kind:, **)
         @object_kind = object_kind
-        @moved = moved
-        @first_slot = nil
         super(builder, array, **)
-      end
-
-      # A line moves its items, which this build took to stay where setup put them: the list of slot numbers is made
-      # now, for the lines after. The build is made again knowing it (Places::ArrayMovedKey), so no line walked before
-      # is played.
-      def note_moved!
-        return if @moved
-
-        @moved = true
-        return unless @first_slot
-
-        @first_slot = nil
-        declare
-      end
-
-      # The number of the slot of the item at +at+: where the items stay where setup put them, in slots one after
-      # another, the place itself counted from the first slot, as parallel lists by hand are read; otherwise the list's.
-      def read_number(at)
-        return super unless @first_slot
-        return at + @first_slot if at.is_a?(Integer)
-
-        @first_slot.zero? ? at : at + @first_slot
       end
 
       # The room of the objects it holds: made by a line met before, by an earlier build, or here for setup's objects.
@@ -114,18 +91,6 @@ module VBlank
 
       # Each object setup left in the Array has its slot from power-on, one of whose holders is the Array.
       def start_numbers = @start_numbers ||= @array.map { |item| object_room.counted_start_slot(item, @place) }
-
-      # The list of slot numbers, where an item's place does not give its slot's number: an Array whose items move, or
-      # whose objects setup gave slots out of its order.
-      def declare
-        numbers = @sized || @moved ? nil : start_numbers
-        if numbers&.any? && numbers.each_cons(2).all? { |one, other| other == one + 1 }
-          @first_slot = numbers.first
-          return
-        end
-
-        super
-      end
 
       def kind_of_items
         refuse!("An Array that holds nil and #{Kinds::Variable.kind_words(@object_kind)}, and that the game changes,") if @array.any?(&:nil?)

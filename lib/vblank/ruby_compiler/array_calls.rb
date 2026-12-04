@@ -668,10 +668,6 @@ module VBlank
 
         array = receiver.is_a?(ArrayRoom) ? receiver.array : receiver
         room = @places.changed_array_room(array, place(node), sized: SIZING.include?(name))
-        if room.is_a?(ObjectArrayRoom)
-          @places.note_found(Places::ArrayMovedKey.new(path: @places.path_of(array)))
-          room.note_moved!
-        end
         @builder.stop_here!("#{place(node)}: can't modify frozen Array: #{array.inspect} (FrozenError)") if array.frozen?
 
         room
