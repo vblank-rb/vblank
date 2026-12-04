@@ -55,6 +55,30 @@ class TestUnpackingRoutines < Minitest::Test
     end
   end
 
+  # The speeds are 10, 30, 50, 70: two side by side first come to more than 100 at the third, so the loop stops with
+  # `at` two on, its test made again before each round from the reads at the place `at` holds then.
+  def test_a_stop_when_that_reads_the_copy_twice_is_made_before_each_round
+    in_folder do |folder|
+      from = original(folder)
+      packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1") do |slots|
+          slots.numbers :out, count: 4, width: :byte, signed: false
+          slots.fill_from_copy do |copy, given|
+            at = SPEEDS_AT
+            repeat(8, stop_when: copy.byte(at) + copy.byte(at + 1) > 100) { at += 1 }
+            given[:out][0] = at - SPEEDS_AT
+          end
+        end
+        out = table :out, pack[:out]
+        m = 0
+        game_loop { m = out[0] }
+      end
+
+      assert_equal 2, player[:m]
+      assert_equal packs.fetch(:rewritten), packs.fetch(:compiled)
+    end
+  end
+
   # A format of the port's own in a file the compiler reads: its routine is walked from its tree, so its `if` on the
   # flag is a test made as it runs. Run as Ruby once, the test would be true and every byte doubled.
   def test_a_formats_routine_the_compiler_reads_makes_its_tests_as_it_runs
