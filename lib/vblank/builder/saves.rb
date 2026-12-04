@@ -290,9 +290,9 @@ module VBlank
       # A variable set again on every pass before it is read: a local of per-frame code, on the plain Ruby compiler
       # (RubyCompiler::Kinds::Variable#note_set_each_pass). A load has nothing to put back in it, so it is scratch, as
       # a name starting with _ is.
-      public def note_set_each_pass(name) = (@set_each_pass ||= Set.new) << name # :nodoc:
+      public def note_set_each_pass(name) = @set_each_pass << name # :nodoc:
 
-      def set_each_pass?(name) = @set_each_pass&.include?(name) || false
+      def set_each_pass?(name) = @set_each_pass.include?(name)
 
       # Lay the records out, now that every routine the game wrote is built (see
       # SaveRecords#lay_out_save_records), which is also when the cartridge's save memory is
@@ -376,9 +376,9 @@ module VBlank
         ))
       end
 
-      # Takes on reading which place each plain value a save record's `keep` was handed is in
-      # (SaveRecords::KeptPlace), and answers whether it did. Here it cannot: a number handed over
-      # is only a number. The builder of a game on the plain Ruby compiler reads the line
+      # Whether the place each plain value a save record's `keep` was handed is in
+      # (SaveRecords::KeptPlace) will be read. Here it cannot be: a number handed over is only a
+      # number. The builder of a game on the plain Ruby compiler reads the line
       # (RubyCompiler::KeptPlaces).
       private def read_kept_places(_kept) = false
 

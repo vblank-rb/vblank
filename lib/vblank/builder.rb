@@ -220,6 +220,7 @@ module VBlank
       @kept_buttons = []
       @variables_with_no_var_line = []
       @unsaved_variables = Set.new # named `game_variables ..., saved: false` (Builder::SaveData)
+      @set_each_pass = Set.new # a local of per-frame code, on the plain Ruby compiler (Builder::SaveData)
       @game_variable_marks = DSL::GameVariables::BlockMarks.new
       @instance_variable_uses = DSL::PlainRuby::InstanceVariables::Uses.new(@game_variable_marks)
       @boolean_variables = {}   # the variables started with `true` or `false`
@@ -1916,7 +1917,7 @@ module VBlank
     # others (DSL::PlainRuby::InstanceVariables::Uses).
     attr_reader :instance_variable_uses
 
-    # What the game block's own `game_variables` lines say: the names they give and the marks
+    # What the game block's own `game_variables` lines name and mark: the names they give and the marks
     # `saved: false` sets (DSL::GameVariables::BlockMarks), read by both front ends.
     attr_reader :game_variable_marks
 
