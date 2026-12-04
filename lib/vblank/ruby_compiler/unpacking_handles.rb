@@ -27,7 +27,7 @@ module VBlank
 
       # The public methods of the handles that are the library's own: what one handle asks of another, or what the
       # build asks of them. A routine never calls them.
-      LIBRARYS_OWN = {
+      LIBRARY_METHODS = {
         "VBlank::Original::CopyReader" => %i[join_half join_word hold_place file_byte copy_bytes_within format_words
                                              unpack_within method_missing fold_constant_steps!
                                              refuse_positional_arguments!],
@@ -69,7 +69,7 @@ module VBlank
 
       # Refuses +arguments+ and +keywords+ handed to +name+ at +place+ that the handle would read as Ruby: a test the
       # routine works out, which Ruby takes as true, and a fraction. A whole number, a slot, a name and true or false
-      # written out pass on; the method says in words of its own what else it does not take.
+      # written out pass on; the method refuses in errors of its own what else it does not take.
       def refuse_unread_arguments!(place, name, arguments, keywords)
         given = [*arguments, *keywords.except(*TESTS_TAKEN.fetch(name, [])).values]
         if given.any? { |each| Kinds.of(each) == :flag && ![true, false].include?(each) }

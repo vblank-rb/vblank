@@ -18,8 +18,8 @@ class TestUnpackingHandles < Minitest::Test
     HANDLES::GAME_METHODS.each_key do |name|
       kind = Object.const_get(name)
       own = kind.public_instance_methods(false)
-      listed = HANDLES::GAME_METHODS.fetch(name) + HANDLES::LIBRARYS_OWN.fetch(name)
-      above = kind.ancestors.drop(1).flat_map { |each| [*HANDLES::GAME_METHODS[each.name], *HANDLES::LIBRARYS_OWN[each.name]] }
+      listed = HANDLES::GAME_METHODS.fetch(name) + HANDLES::LIBRARY_METHODS.fetch(name)
+      above = kind.ancestors.drop(1).flat_map { |each| [*HANDLES::GAME_METHODS[each.name], *HANDLES::LIBRARY_METHODS[each.name]] }
 
       assert_empty own - listed - above, "say in UnpackingHandles whether a routine calls each method of #{name}"
       assert_empty listed - own, "UnpackingHandles lists a method #{name} does not have"
@@ -28,7 +28,7 @@ class TestUnpackingHandles < Minitest::Test
 
   # Ruby takes a test as true, so the half would be read high byte first whatever the test answered.
   def test_a_test_the_routine_works_out_handed_as_a_setting_is_refused
-    in_folder do |folder|
+    Dir.mktmpdir do |folder|
       from = original(folder)
       refused("big_endian: given a test", /A test the game works out, handed to `half`/, on: :compiled) do
         data_pack(from: from, version: "1") do |slots|
@@ -41,7 +41,7 @@ class TestUnpackingHandles < Minitest::Test
   end
 
   def test_a_method_of_a_handle_on_no_list_is_refused
-    in_folder do |folder|
+    Dir.mktmpdir do |folder|
       from = original(folder)
       refused("a library's own method", /`hold_place`/, on: :compiled) do
         data_pack(from: from, version: "1") do |slots|
@@ -55,7 +55,7 @@ class TestUnpackingHandles < Minitest::Test
 
   # One program holds every part, so a part the compiler reads beside one today's front end read is refused.
   def test_parts_read_two_ways_are_refused
-    in_folder do |folder|
+    Dir.mktmpdir do |folder|
       from = original(folder)
       refused("parts read two ways", /routines must be read one way.*require_relative/m, on: :compiled) do
         TwoReadingsUnpacking.declare(self, from) do |slots|
@@ -65,8 +65,4 @@ class TestUnpackingHandles < Minitest::Test
       end
     end
   end
-
-  private
-
-  def in_folder(&) = Dir.mktmpdir(&)
 end

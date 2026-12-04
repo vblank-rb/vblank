@@ -166,7 +166,10 @@ module VBlank
       # The text of what the part +part+ put in +program+, once the program is finished, with
       # +unique_names+ those the build made unique.
       def text_of(part, program, unique_names)
-        own = @statements.fetch(part).reject { |node| building_block_node?(node) }
+        kept = program.children.to_set(&:object_id)
+        # A statement the program no longer holds is none of the part's: finishing the program leaves out a copy
+        # nothing needed (Builder#drop_unneeded_field_copies), after the part's statements were recorded.
+        own = @statements.fetch(part).select { |node| kept.include?(node.object_id) && !building_block_node?(node) }
         own += program.children.select do |node|
           node.kind == :func && @functions.fetch(part).include?(node.attrs[:name]) && !building_block_node?(node)
         end
