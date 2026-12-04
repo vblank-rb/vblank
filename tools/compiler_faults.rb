@@ -453,6 +453,10 @@ module CompilerFaults
           "      builder.refuse_drawn_moves_in_walks!\n", "", "drawn_arrays"),
     fault("a routine reached through another is taken as not moving the Array", "per_frame_verbs",
           "routine_reaches?(edges, walk_call.to, routine)", "Array(walk_call.to).include?(routine)", "drawn_arrays"),
+    fault("a field of a thing drawn as a sprite never learns it holds fractions", "drawn_arrays",
+          "if given == :fraction && kept == :number", "if false", "drawn_arrays"),
+    fault("a field of a thing drawn as a sprite takes a whole number where it holds fractions", "drawn_arrays",
+          "return value if given == kept && !value.nil?", "return value if (given == kept || kept == :fraction) && !value.nil?", "drawn_arrays"),
     fault("an Array of things drawn as sprites is a room's, which draws none", "places",
           "        return @array_rooms[array] = drawn_array(array, drawn, path, place) if drawn\n", "", "drawn_arrays")
   ].freeze
