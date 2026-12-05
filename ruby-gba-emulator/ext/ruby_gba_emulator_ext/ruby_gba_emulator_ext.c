@@ -16,6 +16,16 @@
 #include <stdlib.h>
 #include <math.h>
 #include <fcntl.h>
+#ifdef _WIN32
+#include <mgba/core/directories.h>
+#include <mgba-util/vfs.h>
+#endif
+
+/* The flag that stops a program this one starts from sharing an open file. Only Windows has it. */
+/* Must be added to every file the extension opens (see "Files a child program must not share"). */
+#ifndef O_NOINHERIT
+#define O_NOINHERIT 0
+#endif
 
 /*
  * ruby-gba-emulator — a headless libmgba binding for dev/test verification.
@@ -461,6 +471,93 @@ get_mgba_core(VALUE self)
 }
 
 /* --------------------------------------------------------- */
+/* Files a child program must not share                      */
+/*                                                           */
+/* On Windows a new process gets a copy of each file handle  */
+/* its parent opened without O_NOINHERIT, and a file cannot  */
+/* be removed while any process holds it. So a program Ruby  */
+/* started while a core was open kept the cartridge and its  */
+/* save locked until it ended, long after Core#destroy.      */
+/* mGBA's helpers that find a core, load a cartridge and     */
+/* load its save take no flags, so on Windows their steps    */
+/* are done here with the flag added. Elsewhere mGBA's own   */
+/* helpers are called.                                       */
+/* --------------------------------------------------------- */
+
+#ifdef _WIN32
+static bool
+is_any_cartridge(struct VFile *vf)
+{
+    return mCoreIsCompatible(vf) != mPLATFORM_NONE;
+}
+
+/* The file at +path+, open to read and not shared with child programs, if +accepts+ takes it
+ * for a cartridge as it stands. Otherwise NULL, with nothing left open: the file can still be
+ * an archive with a cartridge inside, which is for mGBA's own helpers to find. Their handle on
+ * an archive is one a child program shares. */
+static struct VFile *
+open_plain_cartridge(const char *path, bool (*accepts)(struct VFile *))
+{
+    struct VFile *vf = VFileOpen(path, O_RDONLY | O_NOINHERIT);
+    if (vf && !accepts(vf)) {
+        vf->close(vf);
+        return NULL;
+    }
+    return vf;
+}
+#endif
+
+/* mCoreFind: a core for the console the cartridge at +path+ is for, or NULL. */
+static struct mCore *
+find_core(const char *path)
+{
+#ifdef _WIN32
+    struct VFile *vf = open_plain_cartridge(path, is_any_cartridge);
+    if (vf) {
+        struct mCore *core = mCoreFindVF(vf);
+        vf->close(vf);
+        return core;
+    }
+#endif
+    return mCoreFind(path);
+}
+
+/* mCoreLoadFile: load the cartridge, and remember its folder and name, which the save file
+ * takes. */
+static bool
+load_cartridge(struct mCore *core, const char *path)
+{
+#ifdef _WIN32
+    struct VFile *vf = open_plain_cartridge(path, core->isROM);
+    if (vf) {
+        char folder[PATH_MAX];
+        separatePath(path, folder, core->dirs.baseName, NULL);
+        mDirectorySetAttachBase(&core->dirs, VDirOpen(folder));
+        if (!core->loadROM(core, vf)) {
+            vf->close(vf);
+            return false;
+        }
+        return true; /* the core owns vf now */
+    }
+#endif
+    return mCoreLoadFile(core, path);
+}
+
+/* mCoreAutoloadSave: open the .sav named for the cartridge, making it if there is none. The
+ * player number mGBA can add to the name comes from settings this extension never loads. */
+static void
+autoload_save(struct mCore *core)
+{
+#ifdef _WIN32
+    if (!core->dirs.save) return;
+    core->loadSave(core, mDirectorySetOpenSuffix(&core->dirs, core->dirs.save, ".sav",
+                                                 O_CREAT | O_RDWR | O_NOINHERIT));
+#else
+    mCoreAutoloadSave(core);
+#endif
+}
+
+/* --------------------------------------------------------- */
 /* Core#initialize(rom_path, save_dir=nil)                   */
 /* --------------------------------------------------------- */
 
@@ -477,7 +574,7 @@ mgba_core_initialize(int argc, VALUE *argv, VALUE self)
     const char *path = StringValueCStr(rom_path);
 
     /* 1. Detect platform from ROM */
-    struct mCore *core = mCoreFind(path);
+    struct mCore *core = find_core(path);
     if (!core) {
         rb_raise(rb_eArgError, "mCoreFind failed — unsupported ROM: %s", path);
     }
@@ -522,8 +619,8 @@ mgba_core_initialize(int argc, VALUE *argv, VALUE self)
     /* 5. Set audio buffer size */
     core->setAudioBufferSize(core, 2048);
 
-    /* 6. Load ROM (convenience function handles VFile internally) */
-    if (!mCoreLoadFile(core, path)) {
+    /* 6. Load ROM */
+    if (!load_cartridge(core, path)) {
         free(mc->video_buffer);
         mc->video_buffer = NULL;
         free(mc->prev_frame);
@@ -543,7 +640,7 @@ mgba_core_initialize(int argc, VALUE *argv, VALUE self)
     /* 7b. Load BIOS if provided (must be before reset) */
     if (!NIL_P(bios_path)) {
         Check_Type(bios_path, T_STRING);
-        struct VFile *bvf = VFileOpen(StringValueCStr(bios_path), O_RDONLY);
+        struct VFile *bvf = VFileOpen(StringValueCStr(bios_path), O_RDONLY | O_NOINHERIT);
         if (bvf) {
             if (!core->loadBIOS(core, bvf, 0)) {
                 bvf->close(bvf);
@@ -608,7 +705,7 @@ mgba_core_initialize(int argc, VALUE *argv, VALUE self)
 
     /* 9. Autoload save file (.sav alongside ROM, or in save_dir).
      * Creates the .sav if it doesn't exist yet. */
-    mCoreAutoloadSave(core);
+    autoload_save(core);
 
     /* 10. Set blip_buf output rate to 44100 Hz (must be after reset) */
     {
@@ -1376,7 +1473,7 @@ mgba_core_save_state_to_file(VALUE self, VALUE rb_path)
     Check_Type(rb_path, T_STRING);
     const char *path = StringValueCStr(rb_path);
 
-    struct VFile *vf = VFileOpen(path, O_CREAT | O_TRUNC | O_RDWR);
+    struct VFile *vf = VFileOpen(path, O_CREAT | O_TRUNC | O_RDWR | O_NOINHERIT);
     if (!vf) {
         rb_raise(rb_eRuntimeError, "Cannot open state file for writing: %s", path);
     }
@@ -1400,7 +1497,7 @@ mgba_core_load_state_from_file(VALUE self, VALUE rb_path)
     Check_Type(rb_path, T_STRING);
     const char *path = StringValueCStr(rb_path);
 
-    struct VFile *vf = VFileOpen(path, O_RDONLY);
+    struct VFile *vf = VFileOpen(path, O_RDONLY | O_NOINHERIT);
     if (!vf) {
         return Qfalse;
     }
@@ -1441,7 +1538,7 @@ mgba_core_state_file_identity(VALUE self, VALUE rb_path)
     Check_Type(rb_path, T_STRING);
     const char *path = StringValueCStr(rb_path);
 
-    struct VFile *vf = VFileOpen(path, O_RDONLY);
+    struct VFile *vf = VFileOpen(path, O_RDONLY | O_NOINHERIT);
     if (!vf) {
         return Qnil;
     }
@@ -5219,7 +5316,7 @@ mgba_core_load_bios(VALUE self, VALUE rb_path)
     Check_Type(rb_path, T_STRING);
     const char *path = StringValueCStr(rb_path);
 
-    struct VFile *vf = VFileOpen(path, O_RDONLY);
+    struct VFile *vf = VFileOpen(path, O_RDONLY | O_NOINHERIT);
     if (!vf) {
         return Qfalse;
     }
