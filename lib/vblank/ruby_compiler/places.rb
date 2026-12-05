@@ -114,6 +114,12 @@ module VBlank
       # How many objects the search for a path looks at before it gives up.
       MOST_OBJECTS_SEARCHED = 20_000
 
+      # Kinds of value whose parts #parts lists by their own rule, which is not a field of the object each.
+      PARTS_LISTED = [Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Module, Proc, Method, Struct, Data, Array, Hash].freeze
+
+      # Kinds of value that hold no parts for a search of setup's objects (#parts answers none for them).
+      LEAF_KINDS = [Numeric, Symbol, String, NilClass, TrueClass, FalseClass].freeze
+
       # +known+ is the Keys known to be played from the start of this build.
       def initialize(builder, known)
         @builder = builder
@@ -122,6 +128,8 @@ module VBlank
         @bindings = {}
         @written = Set.new
         @roots = []
+        @root_names = {}.compare_by_identity
+        @block_self_objects_cache = nil
         @block_selves = []
         @made = []
         @paths = {}.compare_by_identity
@@ -148,7 +156,7 @@ module VBlank
 
       # +name+, for a variable that is no setup local's, or a name like it where one of a game block's is
       # named that: a place of setup keeps the name the game gave it, whichever the walk meets first.
-      def name_beside_setup(name) = @roots.any? { |root| root.local_variables.include?(name) } ? :"#{name}_here" : name
+      def name_beside_setup(name) = @roots.any? { |root| @root_names.fetch(root).include?(name) } ? :"#{name}_here" : name
 
       # Each room this build made for an Array (ArrayRoom).
       def array_rooms = @array_rooms.values
@@ -474,14 +482,29 @@ module VBlank
 
       # A binding of a game block, whose locals are where the paths to setup's objects start.
       def note_root(binding)
-        @roots << binding unless @roots.any? { |root| root.equal?(binding) }
+        note_root_names(binding) unless @roots.any? { |root| root.equal?(binding) }
         note_block_self(binding.receiver)
       end
+
+      # The names of +binding+'s locals, which no later line of setup adds to or takes from.
+      def note_root_names(binding)
+        @roots << binding
+        @root_names[binding] = binding.local_variables.to_set
+        @objects_by_local_name && add_objects_by_local_name(@objects_by_local_name, binding)
+      end
+
+      # Setup's locals may hold other objects than #objects_by_local_name last listed: a once is about to run, or has
+      # run, as setup code that sets locals.
+      def locals_changed! = @objects_by_local_name = nil
 
       # A part that is the `self` of a game block, a method of its own having declared it: a path to its fields
       # starts there where nothing else leads to it.
       def note_block_self(part)
-        @block_selves << part if game_part?(part) && @block_selves.none? { |each| Places.same?(each, part) }
+        return unless game_part?(part) && @block_selves.none? { |each| Places.same?(each, part) }
+
+        @block_selves << part
+        @block_self_objects_cache = nil
+        @block_selves_by_step = nil
       end
 
       # An object a part of per-frame code made once (Once), where paths to its fields start too:
@@ -706,7 +729,9 @@ module VBlank
 
       # Is +name+ the one local of the game blocks that holds +object+?
       def only_holder?(name, object)
-        @roots.flat_map(&:local_variables).uniq.select { |each_name| objects_held_by(each_name).any? { |held| Places.same?(held, object) } } == [name]
+        holders = []
+        objects_by_local_name.each { |each_name, held| holders << each_name if held.any? { |each_object| Places.same?(each_object, object) } }
+        holders == [name]
       end
 
       # The parts the Array +array+, reached by +path+, belongs to: those of the one local of a game block that holds it
@@ -857,16 +882,18 @@ module VBlank
         queue = root_objects
         queue.concat(builder_parts.map { |name, part| [part, [:self, name]] })
         queue.concat(@made.map { |object, path| [object, path] })
-        search_path(target, queue) || search_path(target, block_self_objects)
+        search_path(target, queue) || search_path(target, block_self_objects.dup)
       end
 
       # Each part that is the `self` of a game block, as [part, path]: its class's name, which no local has, and
       # which one of them it is, in the order of their first blocks.
       def block_self_objects
-        counts = Hash.new(0)
-        @block_selves.map do |part|
-          name = (part.class.name || "Part").tr(":", "_").to_sym
-          [part, [[name, counts[name] += 1]]]
+        @block_self_objects_cache ||= begin
+          counts = Hash.new(0)
+          @block_selves.map do |part|
+            name = (part.class.name || "Part").tr(":", "_").to_sym
+            [part, [[name, counts[name] += 1]]]
+          end
         end
       end
 
@@ -879,7 +906,7 @@ module VBlank
         queue = root_objects
         queue.concat(builder_parts.reject { |name, _| set_here.key?([@builder.__id__, name]) }.map { |name, part| [part, [:self, name]] })
         passed_by = ->(object, step) { set_here.key?([object.__id__, step]) }
-        @setup_paths[target] = search_path(target, queue, &passed_by) || search_path(target, block_self_objects, &passed_by)
+        @setup_paths[target] = search_path(target, queue, &passed_by) || search_path(target, block_self_objects.dup, &passed_by)
       end
 
       # The steps to +target+ through the objects of +queue+, each [object, path], nearest first, or nil. The block answers
@@ -893,7 +920,20 @@ module VBlank
           seen[object] = true
           return path if Places.same?(target, object)
 
-          parts(object).each { |step, part| queue << [part, [*path, step]] unless block_given? && yield(object, step) }
+          parts(object).each do |step, part|
+            next if block_given? && yield(object, step)
+
+            # A number, symbol, string or nil has no parts of its own: the match is looked for here, and no path is made for
+            # one that is not it. Arrays of room tiles hold thousands of them.
+            if LEAF_KINDS.any? { |kind| kind === part } # rubocop:disable Style/CaseEquality -- any value
+              next if seen.key?(part)
+
+              seen[part] = true
+              return [*path, step] if Places.same?(target, part)
+            else
+              queue << [part, [*path, step]]
+            end
+          end
         end
         nil
       end
@@ -902,32 +942,79 @@ module VBlank
       # (a loop's block holding two `func`s) makes a local for each run, and where each holds an object
       # of its own, those after the first are reached by the local's name and which one they are.
       def root_objects
-        @roots.flat_map(&:local_variables).uniq.flat_map do |name|
-          objects_held_by(name).each_with_index.map { |object, at| [object, [at.zero? ? name : [name, at + 1]]] }
+        objects_by_local_name.flat_map do |name, held|
+          held.each_with_index.map { |object, at| [object, [at.zero? ? name : [name, at + 1]]] }
         end
       end
 
       # Each object a local named +name+ of a game block holds, once.
       def objects_held_by(name)
+        return objects_by_local_name.fetch(name, []) unless @builder.setup_running?
+
         @roots.each_with_object([]) do |root, held|
-          next unless root.local_variable_defined?(name)
+          next unless @root_names.fetch(root).include?(name)
 
           object = root.local_variable_get(name)
           held << object unless held.any? { |each_object| Places.same?(each_object, object) }
         end
       end
 
+      # Every local name of the game blocks, in the order the blocks first show it, with each object a local of that name
+      # holds, once. One pass over each block's locals: asking each name of every block in turn is a pass per name.
+      #
+      # Kept from one question to the next once setup has run (Builder#setup_running? is false): the game's code is walked
+      # from there, not run, so its locals hold what they held. A block met later adds its own (#note_root_names), and a
+      # once that runs as setup code drops what was kept (#locals_changed!).
+      def objects_by_local_name
+        return list_objects_by_local_name if @builder.setup_running?
+
+        @objects_by_local_name ||= list_objects_by_local_name
+      end
+
+      def list_objects_by_local_name
+        held_by = {}
+        @roots.each { |root| add_objects_by_local_name(held_by, root) }
+        held_by
+      end
+
+      # +binding+'s locals added to +held_by+, each object once under its local's name.
+      def add_objects_by_local_name(held_by, binding)
+        @root_names.fetch(binding).each do |name|
+          object = binding.local_variable_get(name)
+          held = (held_by[name] ||= [])
+          held << object unless held.any? { |each_object| Places.same?(each_object, object) }
+        end
+      end
+
       # The object the first step of a path (#root_objects) names, or nil.
       def root_object(step)
-        self_held = block_self_objects.find { |_part, path| path == [step] }
-        return self_held.first if self_held
+        self_held = block_selves_by_step[step]
+        return self_held if self_held
         # A game block's self is named by its class (#block_self_objects), which no local can be: one this build has
         # not met yet reaches nothing so far.
         return nil if step.is_a?(Array) && step.first.match?(/\A[A-Z]/)
         return objects_held_by(step.first)[step.last - 1] if step.is_a?(Array)
 
-        root = @roots.find { |each_root| each_root.local_variable_defined?(step) }
+        root = @roots.find { |each_root| @root_names.fetch(each_root).include?(step) }
         root&.local_variable_get(step)
+      end
+
+      # [step, part] for the part of +held+ that +step+ names, as #parts lists it, or nil. An Array's item and an object's
+      # field are looked at alone: listing every part of one to find a single part is the cost of walking a long path.
+      def part_at_step(held, step)
+        return array_item(held, step) if held.is_a?(Array) && step.is_a?(Integer)
+        return parts(held).find { |each_step, _part| each_step == step } if PARTS_LISTED.any? { |kind| kind === held } # rubocop:disable Style/CaseEquality -- any value
+        return nil if held.class.name.to_s.start_with?("VBlank::") || !step.is_a?(Symbol)
+
+        held.instance_variables.include?(step) ? [step, Places.field_start(held, step)] : nil
+      end
+
+      # [step, item] for the item of +array+ at +step+, as #parts lists it, or nil where there is none (a negative step is none).
+      def array_item(array, step) = step >= 0 && step < array.size ? [step, array[step]] : nil
+
+      # The game blocks' selves by the step their path starts with (#block_self_objects).
+      def block_selves_by_step
+        @block_selves_by_step ||= block_self_objects.to_h { |part, path| [path.first, part] }
       end
 
       # The object +path+ (#path_to) reaches in this build, or nil.
@@ -944,7 +1031,9 @@ module VBlank
             [root_object(path.first), path.drop(1)]
           end
         steps.reduce(object) do |held, step|
-          found = parts(held).find { |each_step, _part| each_step == step } or return nil
+          found = part_at_step(held, step)
+          return nil unless found
+
           found.last
         end
       end
@@ -1025,7 +1114,7 @@ module VBlank
       # message names it, or nil.
       def other_place_holding(variable, key)
         holds = ->(value) { value.is_a?(DSL::Value) && value.handle? && value.name == variable }
-        local = @roots.flat_map(&:local_variables).uniq.find { |name| name != key.name && objects_held_by(name).any?(&holds) }
+        local = objects_by_local_name.find { |name, held| name != key.name && held.any?(&holds) }&.first
         return local.to_s if local
 
         reached = reach_uncached([*root_objects, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made.map { |object, path| [object, path] }])
