@@ -112,7 +112,7 @@ module VBlank
       LateRoutineKey = Data.define(:routine)
 
       # Kinds of value whose parts #parts lists by their own rule, which is not a field of the object each.
-      PARTS_LISTED = [Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Module, Proc, Method, Struct, Data, Array, Hash].freeze
+      KINDS_WITH_LISTED_PARTS = [Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Module, Proc, Method, Struct, Data, Array, Hash].freeze
 
       # +known+ is the Keys known to be played from the start of this build.
       def initialize(builder, known)
@@ -127,6 +127,8 @@ module VBlank
         @block_selves = []
         @made = []
         @paths = {}.compare_by_identity
+        @walking = 0
+        @unreached = {}.compare_by_identity
         @once_fields = []
         @field_uses = {}
         @setup_make_onces = {}
@@ -485,11 +487,28 @@ module VBlank
         @roots << binding
         @root_names[binding] = binding.local_variables.to_set
         @objects_by_local_name && add_objects_by_local_name(@objects_by_local_name, binding)
+        @unreached.clear
       end
+
+      # Runs the block, a walk of game code. No line of setup runs while it does, so setup's locals hold what they held
+      # when it began (a once that runs as setup code says so, #locals_changed!), and what the walk learns of where
+      # setup's objects are can be kept until it ends.
+      def while_walking
+        @walking += 1
+        yield
+      ensure
+        @walking -= 1
+        locals_changed! if @walking.zero?
+      end
+
+      def walking? = @walking.positive?
 
       # Setup's locals may hold other objects than #objects_by_local_name last listed: a once is about to run, or has
       # run, as setup code that sets locals.
-      def locals_changed! = @objects_by_local_name = nil
+      def locals_changed!
+        @objects_by_local_name = nil
+        @unreached.clear
+      end
 
       # A part that is the `self` of a game block, a method of its own having declared it: a path to its fields
       # starts there where nothing else leads to it.
@@ -497,13 +516,17 @@ module VBlank
         return unless game_part?(part) && @block_selves.none? { |each| Places.same?(each, part) }
 
         @block_selves << part
+        @unreached.clear
         @block_self_objects_cache = nil
         @block_selves_by_step = nil
       end
 
       # An object a part of per-frame code made once (Once), where paths to its fields start too:
       # +path+ names the line that made it, the same from one build to the next.
-      def note_made(object, path) = @made << [object, path]
+      def note_made(object, path)
+        @made << [object, path]
+        @unreached.clear
+      end
 
       # Is the local or field +key+ played in this build, as far as the build has seen?
       def played?(key) = @known.include?(key) || @variables.key?(key)
@@ -575,6 +598,8 @@ module VBlank
       def write_field(object, name, place)
         needs_no_copy!(object, place, @value_starts.fetch(object)) if @value_starts.key?(object)
         key = field_key(object, name, place)
+        # A field the game sets may hold a part that no local reached until now.
+        @unreached.clear
         note_field_use(object, name, place)
         @written << key
         field_variable(key, object, name, place)
@@ -743,7 +768,7 @@ module VBlank
       def place_label(steps) = steps.flatten.join("_").delete("@").to_sym
 
       def field_key(object, name, place)
-        path = (@paths[object] ||= path_to(object))
+        path = path_of(object)
         raise Refused.not_built_yet(place, "A field of a part that no local of setup holds") unless path
 
         FieldKey.new(path: path, name: name)
@@ -918,7 +943,8 @@ module VBlank
             next if block_given? && yield(object, step)
 
             # A number, symbol, string or nil has no parts of its own: the match is looked for here, and no path is made for
-            # one that is not it. Arrays of room tiles hold thousands of them.
+            # one that is not it. Arrays of room tiles hold thousands of them. The target is never one of these: a path
+            # is asked for a part or an Array, and a match here would answer a longer path than the queue's order would.
             case part
             when Numeric, Symbol, String, NilClass, TrueClass, FalseClass
               return [*path, step] if Places.same?(target, part)
@@ -941,7 +967,7 @@ module VBlank
 
       # Each object a local named +name+ of a game block holds, once.
       def objects_held_by(name)
-        return objects_by_local_name.fetch(name, []) unless @builder.setup_running?
+        return objects_by_local_name.fetch(name, []) if walking?
 
         @roots.each_with_object([]) do |root, held|
           next unless @root_names.fetch(root).include?(name)
@@ -954,11 +980,11 @@ module VBlank
       # Every local name of the game blocks, in the order the blocks first show it, with each object a local of that name
       # holds, once. One pass over each block's locals: asking each name of every block in turn is a pass per name.
       #
-      # Kept from one question to the next once setup has run (Builder#setup_running? is false): the game's code is walked
+      # Kept from one question to the next while a walk runs (#while_walking): the game's code is walked
       # from there, not run, so its locals hold what they held. A block met later adds its own (#note_root_names), and a
       # once that runs as setup code drops what was kept (#locals_changed!).
       def objects_by_local_name
-        return list_objects_by_local_name if @builder.setup_running?
+        return list_objects_by_local_name unless walking?
 
         @objects_by_local_name ||= list_objects_by_local_name
       end
@@ -995,7 +1021,7 @@ module VBlank
       # field are looked at alone: listing every part of one to find a single part is the cost of walking a long path.
       def part_at_step(held, step)
         return array_item(held, step) if held.is_a?(Array) && step.is_a?(Integer)
-        return parts(held).find { |each_step, _part| each_step == step } if PARTS_LISTED.any? { |kind| kind === held } # rubocop:disable Style/CaseEquality -- any value
+        return parts(held).find { |each_step, _part| each_step == step } if KINDS_WITH_LISTED_PARTS.any? { |kind| kind === held } # rubocop:disable Style/CaseEquality -- any value
         return nil if held.class.name.to_s.start_with?("VBlank::") || !step.is_a?(Symbol)
 
         held.instance_variables.include?(step) ? [step, Places.field_start(held, step)] : nil
@@ -1160,7 +1186,14 @@ module VBlank
       end
 
       # The path setup's locals reach +object+ by (#path_to), or nil where none reaches it.
-      def path_of(object) = (@paths[object] ||= path_to(object))
+      def path_of(object)
+        return @paths[object] if @paths.key?(object)
+        return nil if walking? && @unreached.key?(object)
+
+        found = path_to(object)
+        found ? @paths[object] = found : @unreached[object] = true
+        found
+      end
 
       private
 
@@ -1337,6 +1370,11 @@ module VBlank
           object.instance_variables.map { |name| [name, Places.field_start(object, name)] }
         end
       end
+
+      # Asked by test_places_part_at_step.rb, which holds #part_at_step to what #parts lists.
+      public :parts, :part_at_step
+
+      private
 
       def variable(key, binding, place)
         refuse_second_run!(key, binding, place)
