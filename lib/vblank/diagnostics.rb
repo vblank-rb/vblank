@@ -61,6 +61,8 @@ require_relative "diagnostics/routine_sizes"      # How many bytes each routine 
 require_relative "diagnostics/profiler"          # The measured half: where the frames went
 require_relative "diagnostics/time_by_routine"   # A frame's time by routine, from an emulator that counts by address
 require_relative "diagnostics/tape_profile"      # Each frame of a tape read by itself, and which work held its picture
+require_relative "diagnostics/routine_map"        # The names of a cartridge's routines, in a file beside it
+require_relative "diagnostics/advance_hot_spots"  # Where a built Advance cartridge's frames of a tape went
 # Its rake task, profile_tasks.rb, is a Rakefile's and is not required here, as film_tasks.rb is not.
 require_relative "diagnostics/gbc_profiler"      # Where a Game Boy Color cartridge's frames went
 require_relative "diagnostics/snes_profiler"     # Where a Super Nintendo cartridge's frames went
