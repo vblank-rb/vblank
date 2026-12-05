@@ -11,6 +11,7 @@ lib/ruby_gba_emulator/*.bundle
 lib/ruby_gba_emulator/*.bundle.dSYM/
 
 ext/ruby_gba_emulator_ext/Makefile
+ext/ruby_gba_emulator_ext/*.def
 ext/ruby_gba_emulator_ext/*.o
 ext/ruby_gba_emulator_ext/*.so
 ext/ruby_gba_emulator_ext/*.bundle

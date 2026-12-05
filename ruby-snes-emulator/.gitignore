@@ -5,6 +5,7 @@
 # build leaves beside the source.
 /lib/[0-9]*/
 /ext/ruby_snes_emulator_ext/Makefile
+/ext/ruby_snes_emulator_ext/*.def
 /ext/ruby_snes_emulator_ext/*.o
 /ext/ruby_snes_emulator_ext/*.so
 /ext/ruby_snes_emulator_ext/*.bundle
