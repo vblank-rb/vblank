@@ -447,9 +447,10 @@ module VBlank
             scenes = dispatch ? dispatch.clauses.map(&:last).uniq : []
             owners = dispatch ? scene_owners(program, scenes, dispatch) : {}
             sizes = with_far_where_words(sizes, probe, owners) if dispatch
-            ranked = @fast_code ? ranked_by_frame_cost(program, sizes) : []
-            wanted = wanted_by_frame_cost(program, ranked, sizes)
             lists = probe.movable_quick_lists
+            room = probe.iwram_free + lists.values.sum
+            ranked = @fast_code ? ranked_by_frame_cost(program, sizes, room) : []
+            wanted = wanted_by_frame_cost(program, ranked, sizes)
             collections = lists.keys.group_by { |name| collection_of(name) }
             widths = probe.list_widths
             worth = measured_worth_of_collections(collections, widths)
@@ -459,7 +460,7 @@ module VBlank
             # the gap there really is — there is no alignment slop to keep back for. The
             # collections the plan weighs are given their room back to be weighed for.
             plan = QuickMemoryPlan.choose(claims_in_planning_order(claims, worth),
-                                          room: probe.iwram_free + lists.values.sum,
+                                          room: room,
                                           dispatch: dispatch && QuickMemoryPlan::Dispatch.new(scenes: scenes, clauses: dispatch.clauses.size))
             @lists_left_out = collections.reject { |collection, _| plan.kept?(list_claim_name(collection)) }
                                          .values.flatten.to_set
@@ -1261,7 +1262,7 @@ module VBlank
           # then what those call — which is a fact about the program rather than a guess about
           # the machine. It gets the common case right (a title screen's routines rank last,
           # because a frame never reaches them) and claims nothing it cannot back.
-          def ranked_by_frame_cost(program, sizes)
+          def ranked_by_frame_cost(program, sizes, room)
             @progress.step(choosing_phase_name)
             names = placeable_names(program, sizes)
             ranked = if @routine_profile
@@ -1269,7 +1270,7 @@ module VBlank
                      else
                        reachable_first(program, names)
                      end
-            beside_frame_routine(ranked, sizes)
+            beside_frame_routine(ranked, sizes, room)
           end
 
           # The game loop goes first, whatever the measurement said of it.
@@ -1314,9 +1315,13 @@ module VBlank
           # most of all on the frame a whole view is filled, which shows the backdrop over
           # its top rows when the fill runs at the cartridge's speed. So it keeps the place
           # the frame has, as it had when it was part of the frame.
-          def beside_frame_routine(ranked, sizes)
+          #
+          # Only where the frame can be kept at all. A frame bigger than the whole room runs from
+          # the cartridge, and its routines taking room ahead of the ones that do fit would spend
+          # the room on code that is only worth keeping beside the frame.
+          def beside_frame_routine(ranked, sizes, room)
             own = routines_placed_with_frame.select { |name| sizes[name].to_i.positive? }
-            return ranked if own.empty? || !ranked.include?(FRAME_ROUTINE)
+            return ranked if own.empty? || !ranked.include?(FRAME_ROUTINE) || sizes[FRAME_ROUTINE] > room
 
             rest = ranked - own
             rest.insert(rest.index(FRAME_ROUTINE) + 1, *own)

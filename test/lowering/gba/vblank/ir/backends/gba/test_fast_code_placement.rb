@@ -726,4 +726,38 @@ class TestFastCodePlacement < Minitest::Test
     assert_match(/work/, err.message)
     refute_match(/fast_code: false/, err.message, "the setting is already in use")
   end
+
+  # The loop's own routines (a big map's view, brought along each frame) are kept beside the loop,
+  # which is worth it when the loop is kept. Here the loop is far too big for the room, so it runs
+  # from the cartridge, and the room goes to the routine the game measured busy and not to the
+  # view, which would take the room that routine needs.
+  def test_a_loop_too_big_to_keep_does_not_take_room_for_its_own_routines_ahead_of_busy_ones
+    alternate = [5, -5]
+    builder = Builder.new
+    builder.instance_eval do
+      screen :tiled
+      image(:grass, "#" => :green) { "########\n" * 8 }
+      image(:dirt, "#" => :orange, "." => :black) { "####....\n" * 8 }
+      tiles :field, "#" => :grass, "." => :dirt
+      ground = background :ground, tiles: :field, map: Array.new(30) { |row| ("#.." * 24)[row % 3, 70] }
+      a = 0
+      q = 0
+      t = 0
+      func(:warm) { 1950.times { |n| a += 1 + alternate[n % 2] } }
+      game_loop do
+        t += 1
+        ground.scroll_by 1, 0
+        call :warm if t < 5
+        3500.times { |n| q += 1 + alternate[n % 2] } if t > 100
+      end
+    end
+    builder.finalize_program
+    profile = VBlank::Diagnostics::RoutineProfile.new(work: { Placement::FRAME_ROUTINE => 2, warm: 3000 })
+    backend = GBA.new(routine_profile: profile)
+    backend.lower(builder.program)
+    report = backend.iwram_report
+
+    assert_includes report.passed_over.map(&:name), Placement::FRAME_ROUTINE, "the premise: the loop does not fit"
+    assert_includes report.funcs, :warm, "kept: #{report.funcs}"
+  end
 end
