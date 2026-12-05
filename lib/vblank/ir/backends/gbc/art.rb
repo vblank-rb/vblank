@@ -1102,11 +1102,20 @@ module VBlank
           # more than four colours: three colours of its own after the backdrop, in the order it
           # first draws them, which its see-through pixels show. Where no palette of exactly those
           # is shown yet but one holds them all, the tile is drawn from that one (#holding_palette).
+          def too_many_colors_message(name, image, count)
+            if image.first_color_solid
+              return "the tile #{name.inspect} has #{count} colours, and with first_color_solid: true a Game Boy Color bank " \
+                     "holds #{PLACES} colours, the first included. To fix this, draw it from a bank of #{PLACES} colours."
+            end
+
+            "the tile #{name.inspect} has #{count} colours, and a Game Boy Color tile holds #{OWN_COLORS} and the backdrop. " \
+              "To fix this, draw it in #{OWN_COLORS} colours."
+          end
+
           def drawn_tile(name, image, drawing)
             drawn = tile_colors(image)
             if drawn.size > OWN_COLORS
-              raise LoweringError, "the tile #{name.inspect} has #{drawn.size} colours, and a Game Boy Color tile holds " \
-                                   "#{OWN_COLORS} and the backdrop. To fix this, draw it in #{OWN_COLORS} colours."
+              raise LoweringError, too_many_colors_message(name, image, drawn.size)
             end
 
             colors = padded([@backdrop, *drawn])
