@@ -531,6 +531,9 @@ module VBlank
         vblank profile game.rb --console gbc      its Game Boy Color cartridge
         vblank profile game.rb --tape t.tape --frames 590..610
                                                   each frame of a tape by itself
+        vblank profile game.gba --tape t.tape --frames 590..610
+                                                  the same on a built Advance cartridge,
+                                                  with no build (names: game.routines)
 
       Options:
         --console NAME           #{CONSOLE_CHOICES}:
@@ -578,6 +581,8 @@ module VBlank
     option :lines, type: :array, banner: "NAME"
     option :set, type: :array, banner: "NAME=VALUE", default: []
     def profile(game_file)
+      return profile_built_cartridge(game_file) if game_file.end_with?(".gba")
+
       format = { "human" => :human, "json" => :json }[options[:format]] or
         raise Thor::Error, "#{options[:format].inspect} is not a profile format. The formats are: human, json."
       measuring = { frames: VBlank::Diagnostics::TapeProfile.frames_from_text(options[:frames]), scene: options[:scene], from: options[:from], keys: held_buttons || [],
@@ -1282,6 +1287,25 @@ module VBlank
 
     private
 
+    # `vblank profile game.gba --tape t.tape --frames 480..560`: a cartridge already built, measured
+    # where each frame of a tape went, with the routine names `vblank build` left beside it.
+    def profile_built_cartridge(path)
+      raise Thor::Error, "I cannot find the cartridge #{path}." unless File.file?(path)
+      raise Thor::Error, "A built cartridge is profiled over a tape. Add --tape PATH and --frames FIRST..LAST, " \
+                         "such as --frames 480..560." unless options[:tape]
+
+      tape = VBlank::Playthroughs::Tape.read(options[:tape])
+      frames = VBlank::Diagnostics::TapeProfile.frames_from_text(options[:frames])
+      unless frames.is_a?(Range)
+        raise Thor::Error, "With a tape, give a range of frames, such as --frames 480..560."
+      end
+
+      result = VBlank::Diagnostics::AdvanceHotSpots.read(path, tape: tape, frames: frames)
+      VBlank::Diagnostics::AdvanceHotSpots.render(result, map_file: VBlank::Diagnostics::RoutineMap.path_for(path))
+    rescue ArgumentError => e
+      raise Thor::Error, e.message
+    end
+
     # --- compare ---
 
     # `compare` is done by the library (see Playthroughs::CommandLine), which is handed the
@@ -1940,6 +1964,8 @@ module VBlank
                            variant: variant)
       path = options[:output] || File.join(File.dirname(File.expand_path(game_file)), game.default_filename(console: console))
       rom.write(path)
+      # The Advance's cartridge keeps no names of its routines, so the build leaves them beside it for `profile`.
+      VBlank::Diagnostics::RoutineMap.write(rom, path) if console == :gba
       # A PlayStation game that reads a disc as it runs is written as the disc, its cue sheet the file to open.
       played = VBlank::Console.for(console).played_path(rom, path)
       say "Built #{File.basename(played)} (#{rom.size} bytes#{' of program, on a disc' unless played == path})"
