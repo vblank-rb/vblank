@@ -2725,13 +2725,25 @@ module VBlank
     # The file and line of the nearest caller that isn't framework code, or nil. A normal Ruby
     # block is run through `eval` (see DSL::PlainRuby), and such a frame has no absolute path,
     # only the file name it was given.
+    #
+    # The stack is read a few frames at a time: the author's code is nearest the framework's own, and a backtrace of every
+    # frame is costly where the build is deep in the walk of a game.
     def author_frame
-      caller_locations.each do |loc|
-        path = loc.absolute_path || author_eval_path(loc)
-        return [path, loc.lineno] if path && !path.start_with?(SOURCE_ROOT)
+      from = 1
+      size = AUTHOR_FRAMES_FIRST
+      while (frames = caller_locations(from, size)) && !frames.empty?
+        frames.each do |loc|
+          path = loc.absolute_path || author_eval_path(loc)
+          return [path, loc.lineno] if path && !path.start_with?(SOURCE_ROOT)
+        end
+        from += size
+        size *= 2
       end
       nil
     end
+
+    # How many frames #author_frame looks at first, and then twice as many each time.
+    AUTHOR_FRAMES_FIRST = 12
 
     def author_eval_path(loc) = File.exist?(loc.path) ? File.expand_path(loc.path) : nil
 

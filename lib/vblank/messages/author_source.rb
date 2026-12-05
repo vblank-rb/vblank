@@ -13,13 +13,25 @@ module VBlank
       # The library's own directory. Frames under it are the framework's own workings.
       LIB_DIR = VBlank.root.join("lib", "vblank").to_s.freeze
 
+      # How many frames #author_source looks at first, and then twice as many each time.
+      FRAMES_FIRST = 12
+
       module_function
 
       # "file.rb:12", or nil when every frame is the framework's own — which happens when
       # the framework builds something for the author rather than at their asking.
       def author_source
-        frame = caller_locations.find { |loc| !loc.path.start_with?(LIB_DIR) }
-        "#{frame.path}:#{frame.lineno}" if frame
+        from = 1
+        size = FRAMES_FIRST
+        # A few frames at a time: the author's code is nearest, and a backtrace of every frame is costly deep in a build.
+        while (frames = caller_locations(from, size)) && !frames.empty?
+          frame = frames.find { |loc| !loc.path.start_with?(LIB_DIR) }
+          return "#{frame.path}:#{frame.lineno}" if frame
+
+          from += size
+          size *= 2
+        end
+        nil
       end
 
       # The same thing as a phrase to hang on the end of an error message, and empty when
