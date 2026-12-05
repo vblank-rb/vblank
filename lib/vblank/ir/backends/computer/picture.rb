@@ -135,14 +135,22 @@ module VBlank
           def refuse_unsupported_picture!
             refuse_picture!("more than #{MAX_SEE_THROUGH} see-through layers") if @see_through.size > MAX_SEE_THROUGH
             refuse_picture!("more than #{MAX_BACKGROUNDS} backgrounds") if @stacking.scenery.length > MAX_BACKGROUNDS
-            refuse_sprite_behind_first_color_solid!
+            refuse_first_color_solid_with_sprites!
           end
 
           # A sprite behind a background that keeps its first colour (Nodes::Background#first_color_solid)
           # shows where the background is at place 0, as a Game Boy Color draws it (Reference#with_first_color_phase).
           # The runtimes paint a background's tile whole, so they draw that sprite hidden: a part not made yet.
-          def refuse_sprite_behind_first_color_solid!
-            return unless @stacking.scenery.any?(&:first_color_solid)
+          # The same holds for its cells marked in front, which they repaint over sprites whole.
+          def refuse_first_color_solid_with_sprites!
+            solid = @stacking.scenery.select(&:first_color_solid)
+            return if solid.empty?
+
+            if solid.any?(&:cells_in_front?)
+              raise NotMadeYet.new("This game has a background with both `first_color_solid: true` and `cells_in_front: true`. " \
+                                   "#{build_name} does not make that yet. The cartridge build for the Game Boy Color does.",
+                                   part: "a background that keeps its first colour and has cells in front")
+            end
             return unless Stacking.scenery_over_objects?(@stacking.depths, scenery: @stacking.scenery, objects: @stacking.objects)
 
             raise NotMadeYet.new("This game puts a sprite behind a background that shows each bank's first colour " \

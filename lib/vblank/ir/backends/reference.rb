@@ -2754,6 +2754,10 @@ module VBlank
 
         # The pixels at place 0 of each background that keeps its first colour, painted before any level
         # so every sprite is over them (#with_first_color_phase).
+        #
+        # Relies on such a background being the lowest scenery, with nothing of another background under
+        # it: true on the Color, which shows one background. A console that stacked a second one under it
+        # would have this paint it over that one's pixels, so it must be given a place of its own first.
         def paint_first_colors_under_sprites(kept)
           showing_scenery.each do |bg|
             next if bg.bar? || !bg.first_color_solid
