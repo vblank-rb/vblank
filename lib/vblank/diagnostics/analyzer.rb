@@ -155,6 +155,70 @@ module VBlank
         { selector: node.var, scenes: map }
       end
 
+      # The screens of a game on the plain Ruby compiler whose game loop runs them with `update`, where a variable of
+      # the game says which is up (`shown.update if showing == number`): { name => [[variable, value], ...] }, what to
+      # hold to play each screen on its own. Empty where no screen is run so.
+      #
+      # Each `update` is built as `set up = N` and a `case` on `up` of that one screen, under the `if`s that test the
+      # variable picking it. The tests are read off that: each `variable == number` above the run is a word to hold. A
+      # variable the game keeps a copy of at the start of a pass (`showing = now`) is held where it is copied from,
+      # since the copy is written again as the pass starts. A screen run under any other kind of test is left out,
+      # and is measured by no one: nothing says what to hold.
+      def compiled_scene_holds(program)
+        copied_from = {}
+        program.walk.each do |node|
+          next unless node.kind == :set && node.value.kind == :var_ref
+
+          (copied_from[node.var] ||= []) << node.value.name
+        end
+        holds = {}
+        each_screen_run(program, []) do |name, guards|
+          words = guards.map { |variable, value| [single_source(variable, copied_from), value] }
+          holds[name] = words if !words.empty? && !holds.key?(name)
+        end
+        holds
+      end
+
+      # Yields the name of each screen run in +node+'s statements, and the `variable == number` tests it is under.
+      # +guards+ are the tests above +node+.
+      def each_screen_run(node, guards, &)
+        node.children.each_with_index do |child, at|
+          if child.kind == :case && child.clauses.size == 1 && set_before_as_selector?(node.children, at, child)
+            yield child.clauses.first.last.to_s.delete_prefix("_scene_").to_sym, guards
+          end
+          inner = child.kind == :if ? guards + [equality_guard(child.cond)].compact : guards
+          each_screen_run(child, inner, &)
+        end
+      end
+
+      # Is the statement before +at+ in +siblings+ the `set` of +run+'s selector to the number +run+ runs?
+      def set_before_as_selector?(siblings, at, run)
+        before = at.positive? && siblings[at - 1]
+        before && before.kind == :set && before.var == run.var && before.value.kind == :int &&
+          before.value.value == run.clauses.first.first
+      end
+
+      # [variable, number] where +test+ is `variable == number` (either way round), else nil.
+      def equality_guard(test)
+        return nil unless test.kind == :binop && test.op == :==
+
+        pair = [test.lhs, test.rhs]
+        variable = pair.find { |side| side.kind == :var_ref }
+        number = pair.find { |side| side.kind == :int }
+        variable && number && [variable.name, number.value]
+      end
+
+      # +variable+, followed back through the copies of one variable the game makes of another, to the one copied
+      # from when each is copied from one place only.
+      def single_source(variable, copied_from)
+        seen = []
+        while copied_from[variable]&.uniq&.size == 1 && !seen.include?(variable)
+          seen << variable
+          variable = copied_from.fetch(variable).first
+        end
+        variable
+      end
+
       # The scenes to profile: the named ones (raising on an unknown name), or all up to
       # the cap when none are named.
       def pick_scenes(scene_map, only)
