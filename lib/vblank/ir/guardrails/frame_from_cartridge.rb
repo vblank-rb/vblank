@@ -33,8 +33,7 @@ module VBlank
         # This one is hard to find without the warning. The game slows down evenly, in code
         # the author did not touch, and taking out the new code that pushed the loop over
         # makes it fast again, so the new code looks like the cost. It is not: its size is.
-        # Moving the seldom-run part into a `func` marked `fast: false` is the fix. A loop's
-        # code that does little of a frame's work is not warned about.
+        # Moving the seldom-run part into a `func` marked `fast: false` is the fix.
         #
         #--
         # The game loop's body is the single most valuable thing to keep in the console's
@@ -69,8 +68,8 @@ module VBlank
         # of that game, "the whole frame runs from the cartridge" is not true, and the advice
         # sends its author looking for code to move out of a loop that has none.
         #
-        # So where the build measured the game, the warning is given only when the loop's own
-        # code did a real part of a frame's work, and it says how much, and in which scene: the
+        # So where the build measured the game, the warning says how much of a frame's work the
+        # loop's own code did, even when it is a sliver, and in which scene: the
         # one whose frames do the most, which is the figure `rom.profile` prints for that scene
         # (see Diagnostics::RoutineProfile::Busiest). The loop may then have missed its place
         # because costlier routines went first, or what the author insisted on, so the advice
@@ -83,12 +82,6 @@ module VBlank
           NAME = :frame_from_cartridge
           PLAIN_NAME = "the game loop running from the cartridge"
 
-          # The part of the busiest scene's work, in per cent, the loop's own code has to do
-          # before leaving it in the cartridge is worth a warning. Code there takes about two
-          # and a half times as long, so a loop doing a tenth of a frame's work adds about a
-          # seventh to it by being left out, at the most, and one doing less adds less.
-          LEAST_SHARE_WORTH_WARNING = 10
-
           # What both warnings say of code left in the cartridge.
           SLOWER = "at about two and a half times slower than it could"
 
@@ -99,8 +92,6 @@ module VBlank
           def detect(program)
             frame = Cartridge::BuildRecord::FRAME_ROUTINE
             over = @placement&.passed_over&.find { |o| o.name == frame } or return []
-            return [] if over.measured && over.measured.percent < LEAST_SHARE_WORTH_WARNING
-
             loop_node = program.children.find { |node| node.kind == :loop } or return []
 
             [Finding.new(check: NAME, severity: :warning, message: message(over), node: loop_node)]
@@ -127,12 +118,15 @@ module VBlank
           # The game was measured: say what the loop's own code was of a frame, and both fixes.
           def measured_message(measured)
             where = measured.scene ? "In the #{measured.scene.inspect} scene, where a frame does the most work, that" : "That"
-            "So the loop's own code runs from the cartridge, #{SLOWER}. #{where} code is about " \
-              "#{measured.percent.round}% of the work of a frame. To fix this, make the loop's body smaller: " \
+            "So the loop's own code runs from the cartridge, #{SLOWER}. #{where} code is " \
+              "#{share_in_words(measured.percent)} of the work of a frame. To fix this, make the loop's body smaller: " \
               "move code that seldom runs into a `func` of its own, and mark it `fast: false`. Or give the " \
               "loop more room: mark a routine that matters less `fast: false`, or remove `fast: true` from a " \
               "routine, a scene or a `save_data` record that matters less."
           end
+
+          # The share as the message says it: a loop whose own code is a sliver of a frame is told so.
+          def share_in_words(percent) = percent < 1 ? "under 1%" : "about #{percent.round}%"
 
           def kilobytes(bytes) = format("%.1fK", bytes / 1024.0)
         end
