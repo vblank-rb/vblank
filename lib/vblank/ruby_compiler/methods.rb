@@ -316,11 +316,19 @@ module VBlank
       def walk_method(node, receiver, method, arguments, keywords = {})
         building = receiver.is_a?(Kinds::Made) && receiver.building?
         read_made_fields!(receiver, node) if building
+        mark = @builder.statement_mark
         answer = in_called_walk(node, Source.method_tree(method, called_at: place(node)), nil, carried(receiver), arguments, keywords) do |walk, given, given_keywords|
           walk.call_method(given, node, wanted: answer_wanted?(node, method), keywords: given_keywords)
         end
         made_fields_taken!(receiver) if building
+        @builder.hoist_into_routine(mark, hoisted_name(receiver, method)) unless building
         answer
+      end
+
+      # What a routine made of a call of +method+ on +receiver+ is named after: `Hud_update`.
+      def hoisted_name(receiver, method)
+        owner = receiver.is_a?(Kinds::Made) ? receiver.kind.name : receiver.class.name
+        "#{owner}_#{method.original_name}".gsub(/\W+/, "_")
       end
 
       # What the block gives of a new walk of +found+, code of the game's that the call at +node+ reaches, and of

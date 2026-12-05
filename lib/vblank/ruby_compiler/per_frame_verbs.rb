@@ -322,6 +322,7 @@ module VBlank
         @ruby_compiler_verb_error = nil
         @ruby_compiler_kept_errors = []
         @ruby_compiler_whole_walks = 0
+        @ruby_compiler_hoisted = {} # the routines #hoist_into_routine made, by name
         @ruby_compiler_hash_items = {}.compare_by_identity
         @ruby_compiler_var_copies = VarCopies.new
         @ruby_compiler_scene_case_fault = nil
@@ -412,6 +413,30 @@ module VBlank
       # May +error+ have been raised, as the game was finished, for a line whose walk was stopped?
       def error_for_lines_left_out?(error)
         !@ruby_compiler_kept_errors.empty? && !@ruby_compiler_in_setup && !error.is_a?(IR::InvariantError)
+      end
+
+      # How many statements a call's code holds before it is made a routine of its own (#hoist_into_routine).
+      # Under it a call costs more than it saves: a routine's call and return, and its own place in the
+      # quick memory's choosing, against a few lines.
+      HOIST_AT_STATEMENTS = 40
+
+      # What the statements recorded since +mark+ do, made a routine of its own named after +hint+ with a
+      # call in their place, when they are many (HOIST_AT_STATEMENTS). The code of a long method the game
+      # loop calls is then in the routine and not in the loop, so the loop stays small enough for the console's
+      # quick memory, where code runs about two and a half times faster than from the cartridge. A routine
+      # holds what the call built in the order the call built it, so the game does the same.
+      def hoist_into_routine(mark, hint)
+        return unless mark.container.equal?(@container_stack.last)
+
+        children = mark.container.children
+        start = mark.last ? children.index { |statement| statement.equal?(mark.last) } + 1 : 0
+        return if children.drop(start).sum { |statement| statement.walk.count } < HOIST_AT_STATEMENTS
+
+        name = :"#{hint}_#{@ruby_compiler_hoisted.size + 1}"
+        body = take_statements_since(mark)
+        @ruby_compiler_hoisted[name] = true
+        @container_stack.first.add_child(IR::Build.func(name, *body))
+        record(IR::Build.call(name))
       end
 
       # Runs the block with +source+ ("hero.rb:42") as the line being compiled: the statements it builds are

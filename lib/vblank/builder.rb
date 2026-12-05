@@ -1322,6 +1322,12 @@ module VBlank
       made = take_statements_since(now)
       children = mark.container.children
       start = mark.last ? children.index { |statement| statement.equal?(mark.last) } : -1
+      # The statement the mark names may have moved into a routine made of a call's code
+      # (RubyCompiler::PerFrameVerbs#hoist_into_routine): the place is then after it, in the routine.
+      if start.nil? && mark.last&.parent
+        children = mark.last.parent.children
+        start = children.index { |statement| statement.equal?(mark.last) }
+      end
       raise IR::InvariantError, "statements were put back at a place that is no longer recorded" unless start
 
       children.insert(start + 1, *made)

@@ -665,7 +665,7 @@ module VBlank
       end
 
       def check_target_defined!(name)
-        return if @functions.key?(name)
+        return if @functions.key?(name) || @ruby_compiler_hoisted&.key?(name)
         raise ArgumentError, scene_called_by_name_message(name) if @functions.key?(:"_scene_#{name}")
 
         scene = name.to_s.delete_prefix("_scene_")
