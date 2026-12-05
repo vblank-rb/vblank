@@ -884,12 +884,31 @@ module VBlank
           end
 
           # The four colours of a tile whose places are kept (#places_kept?) when each place shows
-          # the colour the block gives it.
-          def kept_colors(image) = padded([@backdrop, *(1...image.colors.length).map { |place| yield(place) & 0x7FFF }])
+          # the colour the block gives it. Place 0 shows the backdrop, which it is see-through for, or
+          # where the picture keeps its first colour (Assets::Image#first_color_solid) that colour like
+          # the rest: a background palette of the Color is four colours and its colour 0 is drawn as
+          # any other (Pan Docs, "Palettes"; only a sprite takes precedence over it).
+          def kept_colors(image)
+            return padded((0...image.colors.length).map { |place| yield(place) & 0x7FFF }) if image.first_color_solid
+
+            padded([@backdrop, *(1...image.colors.length).map { |place| yield(place) & 0x7FFF }])
+          end
 
           def kept_tile(image, drawing)
             places = Array.new(64) { |i| image.tile_see_through_at?(i) ? 0 : image.place_at(i) }
-            [tile_number_in(drawing.room, TileBytes.of(places)), drawn_palette_number(kept_colors(image) { |place| image.colors[place] }, drawing)]
+            colors = kept_colors(image) { |place| image.colors[place] }
+            [tile_number_in(drawing.room, TileBytes.of(places)),
+             drawn_palette_number(colors, drawing, keeps_backdrop: keeps_backdrop_first?(image, drawing))]
+          end
+
+          # Can the palette of a kept tile start with the backdrop for as long as the game runs? The
+          # first palette must, since the cells the map leaves empty show its first colour. A tile that
+          # keeps its first colour (Assets::Image#first_color_solid) shows that colour wherever another
+          # list changes it, so it is only where every list it is drawn with starts with the backdrop too.
+          def keeps_backdrop_first?(image, drawing)
+            return true unless image.first_color_solid && drawing.recolor_steps
+
+            drawing.recolor_steps.last.all? { |shown| shown.first == @backdrop }
           end
 
           # A tile drawn by place from a list of four, with no see-through pixel, the way a cartridge

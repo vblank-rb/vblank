@@ -226,6 +226,7 @@ module VBlank
           @tile_poses = {}         # picture name -> the TilePose drawn from a set's tiles
           @sprite_tile_loads = 0   # loads of sprite tiles this pass has made
           @tile_colors = {}        # name -> its pixels as colors, decoded once (nil = see-through)
+          @first_color_phase = nil  # which pixels of a tile that keeps its first colour are painted now (#with_first_color_phase)
           @backing = {}            # name -> { width:, height:, pixels: } (saved patch under a moving object)
           @objects = {}            # name -> :object node (a composited moving picture)
           @recolor_maps = {}       # [a picture, a list it is drawn with] -> an Assets::Recolor
@@ -2039,7 +2040,7 @@ module VBlank
         # and places and kept, so a picture painted again has them worked out again from what it
         # holds now — or it shows the colours its old pixels would have taken.
         def forget_colors_worked_out_from(names)
-          @tile_colors.delete_if { |(name, _), _| names.include?(name) }
+          @tile_colors.delete_if { |(name, _, _), _| names.include?(name) }
           @recolor_maps.delete_if { |(name, _), _| names.include?(name) }
         end
 
@@ -2522,18 +2523,40 @@ module VBlank
         # (see #background_swap); the tile takes the one for the list it was drawn from.
         def tile_colors(name, swaps = nil)
           swapped = swaps && swaps[@bitmaps.fetch(name).list_drawn_from]
-          @tile_colors[[name, swapped]] ||= begin
+          @tile_colors[[name, swapped, @first_color_phase]] ||= begin
             bmp = @bitmaps.fetch(name)
             recolor = swapped && tile_recolor(name, bmp, swapped)
             Array.new(bmp.width * bmp.height) do |i|
               # Read off the pixel as drawn, never after a swap of colours: a swap moves what
               # a place shows and leaves the place, and so what shows through, alone.
-              next if bmp.tile_see_through_at?(i)
+              next if bmp.tile_see_through_at?(i) || in_other_first_color_phase?(bmp, i)
 
               color = bmp.color_at(i)
               recolor.nil? ? color : recolor.color_for(i, color)
             end
           end
+        end
+
+        # A tile that keeps its first colour (Assets::Image#first_color_solid) is painted in two goes
+        # while the view is rebuilt: the pixels at place 0 first, under every sprite, and the others
+        # in the background's own place in the stack. On a Game Boy Color a sprite behind the
+        # background shows through exactly the pixels whose colour number is 0 (Pan Docs, "OAM
+        # Attributes" and "BG Map Attributes": BG colour 0 is always behind OBJ), and a sprite in front
+        # covers them all, so place 0 is a floor under every sprite. +phase+ is :first_color_only or
+        # :without_first_color while the block runs, and nil, every pixel, outside it.
+        def with_first_color_phase(phase)
+          @first_color_phase = phase
+          yield
+        ensure
+          @first_color_phase = nil
+        end
+
+        # Is pixel +i+ of +bmp+ painted in the other phase of #with_first_color_phase than the one now?
+        def in_other_first_color_phase?(bmp, i)
+          return false unless bmp.first_color_solid && @first_color_phase
+
+          at_place_zero = bmp.place_at(i).zero?
+          @first_color_phase == :first_color_only ? !at_place_zero : at_place_zero
         end
 
         # The same map from a picture's own colours to another list's that an object uses
@@ -2701,6 +2724,7 @@ module VBlank
             set_blend_for(bar.name, kept)
             paint_status_bar(bar)
           end
+          paint_first_colors_under_sprites(kept)
           levels = @picture.depths
           (0...levels.count).each do |level|
             # Scenery first, then the objects that share this level — an object is drawn
@@ -2710,7 +2734,7 @@ module VBlank
               next if bg.bar? || levels.of_scenery(bg) != level
 
               set_blend_for(bg.name, kept)
-              paint_scenery(bg)
+              paint_scenery_in_its_phase(bg)
             end
             @obj_layer.each do |obj|
               next unless obj[:level] == level
@@ -2728,6 +2752,25 @@ module VBlank
           @screen.set_paint_see_through(nil)
         end
 
+        # The pixels at place 0 of each background that keeps its first colour, painted before any level
+        # so every sprite is over them (#with_first_color_phase).
+        def paint_first_colors_under_sprites(kept)
+          showing_scenery.each do |bg|
+            next if bg.bar? || !bg.first_color_solid
+
+            set_blend_for(bg.name, kept)
+            with_first_color_phase(:first_color_only) { paint_scenery(bg) }
+          end
+        end
+
+        # +bg+ at its place in the stack: all of it, or for one that keeps its first colour the pixels
+        # that are not at place 0, which are painted under the sprites already.
+        def paint_scenery_in_its_phase(bg)
+          return paint_scenery(bg) unless bg.first_color_solid
+
+          with_first_color_phase(:without_first_color) { paint_scenery(bg) }
+        end
+
         # Cells in front of the sprites (Nodes::Background#in_front): once every level is painted,
         # each background's cells whose tiles are in front are painted again, back to front, so
         # their drawn pixels are over every sprite and over the other cells of every background,
@@ -2743,7 +2786,7 @@ module VBlank
               set_blend_for(bg.name, kept)
               @tiles_painted_only = bg.in_front.to_set
               begin
-                paint_scenery(bg)
+                paint_scenery_in_its_phase(bg)
               ensure
                 @tiles_painted_only = nil
               end
