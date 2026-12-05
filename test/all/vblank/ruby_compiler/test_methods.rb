@@ -1047,9 +1047,11 @@ class TestMethods < Minitest::Test
     assert_equal one, four, "4 calls kept #{four - one} more variables than 1"
   end
 
-  # A local given a number keeps it in a copy as a parameter does, and needs none where it is read before what it was
-  # worked out from can change.
-  def test_a_local_read_before_its_number_can_change_keeps_no_variable_for_each_call
+  # A local given a number keeps it in a copy as a parameter does. The copy is left out only where one `set` writes it,
+  # and calls of a method share one variable for the local (Builder#local_copy_for), set once for each call: it is kept,
+  # one variable for all the calls, where alone it would be worked out in place. A drop pass that judged each `set` of
+  # a variable apart would bring that back.
+  def test_calls_of_a_method_whose_local_is_read_at_once_share_one_variable_for_it
     one = variable_count do
       part = CompiledQueuer.new
       game_loop do
