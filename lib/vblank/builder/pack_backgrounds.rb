@@ -427,10 +427,13 @@ module VBlank
                              "to show each bank's first colour at place 0 of its tiles, or false."
       end
 
+      # A Color palette holds four colours, so a bank of more has no place 0 of a palette to keep.
+      MOST_FIRST_COLOR_SOLID_COLORS = 4  # :nodoc:
+
       # The tiles it keeps one list of four colours for: 8x8 tiles, drawn from a bank's list, that
       # stay as the map names them.
       def refuse_first_color_solid_here!(name, tiles, moving, cell)
-        problem = if drawn_from_whole_table?(tiles) then "its tiles have #{tiles.layout.format.colors} colours"
+        problem = if tiles.layout.format.colors > MOST_FIRST_COLOR_SOLID_COLORS then "its tiles have #{tiles.layout.format.colors} colours"
                   elsif !moving.empty? then "some of its tiles take turns through pictures"
                   elsif cell != Original::Slot::TILE_SIDE then "its cells are #{cell}x#{cell} pixels"
                   end
