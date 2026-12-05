@@ -318,11 +318,14 @@ module VBlank
         read_made_fields!(receiver, node) if building
         mark = @builder.statement_mark
         variables_before = @builder.variables_named
-        answer = in_called_walk(node, Source.method_tree(method, called_at: place(node)), nil, carried(receiver), arguments, keywords) do |walk, given, given_keywords|
-          walk.call_method(given, node, wanted: answer_wanted?(node, method), keywords: given_keywords)
+        answer, locals = @builder.keeping_call_locals do
+          in_called_walk(node, Source.method_tree(method, called_at: place(node)), nil, carried(receiver), arguments, keywords) do |walk, given, given_keywords|
+            walk.call_method(given, node, wanted: answer_wanted?(node, method), keywords: given_keywords)
+          end
         end
         made_fields_taken!(receiver) if building
-        @builder.hoist_into_routine(mark, hoisted_name(receiver, method), variables_before, answer) unless building
+        @builder.hoist_into_routine(mark, hoisted_name(receiver, method), variables_before, answer, reused: locals.map(&:last)) unless building
+        @builder.free_call_locals(locals, answer)
         answer
       end
 
