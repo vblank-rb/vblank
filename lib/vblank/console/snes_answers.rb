@@ -170,7 +170,8 @@ module VBlank
 
         # --- backgrounds and layers ---
         tiles: works("tiles of sixteen colours each."),
-        background: works("`cells_in_front: true` is refused: this build does not make it yet. A Super Nintendo keeps a priority bit for each cell of its map. " \
+        background: works("`first_color_solid: true` is refused: colour 0 of a Super Nintendo background palette is see-through and shows what is behind the background, so no tile can show a colour of its own there. " \
+                          "`cells_in_front: true` is refused: this build does not make it yet. A Super Nintendo keeps a priority bit for each cell of its map. " \
                           "two backgrounds at a time, and a status bar or a background held above a row beside " \
                           "them. A screen with three backgrounds and neither among them is refused before the " \
                           "build. The backgrounds are scrolled and changed as on the Advance. `above_row:` " \

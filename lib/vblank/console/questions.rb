@@ -115,9 +115,8 @@ module VBlank
         when :background
           if node.above_row
             Question.new(:background, "This background shows only above a row (`above_row:`)", console.holds_background_above_row)
-          elsif node.cells_in_front?
-            Question.new(:background, "Background :#{node.name} draws some of its cells in front of the sprites " \
-                                      "(`cells_in_front: true`)", console.cells_in_front)
+          else
+            background_settings_question(node, console)
           end
         when :box_background
           if node.whole
@@ -157,6 +156,22 @@ module VBlank
                          console.sprites_over_cells_in_front, console.cells_in_front ? COVERED_BY_CELLS_IN_FRONT : nil)
           end
         end
+      end
+
+      # What a background from the data pack asks of the console by its settings: each cell in front of
+      # the sprites, and each bank's first colour at place 0. Where it asks both, the one this console
+      # cannot do is the question.
+      def background_settings_question(node, console)
+        questions = []
+        if node.cells_in_front?
+          questions << Question.new(:background, "Background :#{node.name} draws some of its cells in front of the sprites " \
+                                                 "(`cells_in_front: true`)", console.cells_in_front)
+        end
+        if node.first_color_solid
+          questions << Question.new(:background, "Background :#{node.name} shows each bank's first colour at place 0 of its " \
+                                                 "tiles (`first_color_solid: true`)", console.background_colour_zero_drawn)
+        end
+        questions.find { |question| question.can == false } || questions.first
       end
 
       # What the program's own settings ask: how many players it takes, and the main volume it names

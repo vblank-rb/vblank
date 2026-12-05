@@ -199,7 +199,8 @@ module VBlank
 
         # --- backgrounds and layers ---
         tiles: works("tiles of fifteen colours each and see-through, from one of the four lists."),
-        background: works("two backgrounds at a time, scrolled and changed as on the Advance. `above_row:` is " \
+        background: works("`first_color_solid: true` is refused: colour 0 of a Genesis background palette is see-through and shows what is behind the background, so no tile can show a colour of its own there. " \
+                          "two backgrounds at a time, scrolled and changed as on the Advance. `above_row:` is " \
                           "refused: this build does not make it yet. `hide` and `show` are refused: this build " \
                           "does not make them yet. `show_only_inside` is refused: a Genesis " \
                           "cannot hide a background outside a box. Its window plane takes the place of one " \

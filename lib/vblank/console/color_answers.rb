@@ -176,7 +176,8 @@ module VBlank
 
         # --- backgrounds and layers ---
         tiles: works("tiles of four colours each."),
-        background: works("With `cells_in_front: true`, each cell that the map marks is in front of every sprite, as the console draws a cell with its priority bit set. " \
+        background: works("With `first_color_solid: true`, a background from the data pack shows each bank's first colour where a tile has place 0, as the console's own background palette does, in place of the backdrop. Only cells of 8×8 pixels from tiles of four colours or fewer have it, and `color_walk` keeps a list's first colour, so a fade of such a background is given lists of its own. " \
+                          "With `cells_in_front: true`, each cell that the map marks is in front of every sprite, as the console draws a cell with its priority bit set. " \
                           "one background at a time, scrolled and changed as on the Advance, and bent " \
                           "row by row with `scroll_each_row`. `above_row:` is refused: this build does not " \
                           "make it yet. `hide` and `show` are refused: this build does not make them yet. " \
