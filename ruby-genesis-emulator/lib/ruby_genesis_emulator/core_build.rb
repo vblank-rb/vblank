@@ -66,7 +66,9 @@ module RubyGenesisEmulator
         source = File.join(dir, "source")
         FileUtils.mkdir_p(source)
         run.call("tar", "xzf", archive, *(Gem.win_platform? ? ["--force-local"] : []), "-C", source, "--strip-components=1")
-        run.call("patch", "--quiet", "-d", source, "-p1", "-i", PATCH)
+        # Genesis Plus GX's sources end lines with CR LF, and so do the patch's lines. A Windows patch
+        # drops the patch's CRs unless told the files are binary, and then no hunk matches.
+        run.call("patch", "--quiet", *(Gem.win_platform? ? ["--binary"] : []), "-d", source, "-p1", "-i", PATCH)
         run.call("make", "-C", source, "-f", "Makefile.libretro", "-j#{Etc.nprocessors}")
         move_into_place(library_in(source), target)
       end
