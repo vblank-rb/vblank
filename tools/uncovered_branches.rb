@@ -29,10 +29,13 @@ module UncoveredBranches
   end
 
   # The counts of each file with the runs of one `rake test:compiler` added up: its tests play in several processes, and
-  # a line or a branch is taken if any of them took it.
+  # a line or a branch is taken if any of them took it. Counts of an older version of a file (other length) are left out.
   def merged_counts(results)
-    results.values.flat_map { |run| run.fetch("coverage").to_a }.group_by(&:first).transform_values do |runs|
-      counts = runs.map(&:last)
+    stamped = results.values.flat_map { |run| run.fetch("coverage").map { |file, counts| [file, counts, run.fetch("timestamp", 0)] } }
+    stamped.group_by(&:first).transform_values do |runs|
+      # A file edited since an older run has other lines than the newest run saw, and the older counts are stale.
+      newest = runs.max_by(&:last).fetch(1).fetch("lines").size
+      counts = runs.map { |run| run.fetch(1) }.select { |each| each.fetch("lines").size == newest }
       {
         "lines" => counts.map { |each| each.fetch("lines") }.transpose.map { |taken| taken.compact.empty? ? nil : taken.compact.sum },
         "branches" => counts.map { |each| each.fetch("branches") }.reduce { |all, other| all.merge(other) { |_, sides, more| sides.merge(more) { |_, one, two| one + two } } }
