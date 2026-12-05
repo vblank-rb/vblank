@@ -327,7 +327,7 @@ module VBlank
         @scopes.push(locals.transform_values { |each_value| Slot.new(value: each_value, depth: @played_depth) })
         @scope_starts.push(@builder.statement_mark)
         @scope_depths.push(repeating_depth)
-        yield
+        @places.while_walking { yield }
       ensure
         @scopes.pop
         @scope_starts.pop
