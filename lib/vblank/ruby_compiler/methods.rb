@@ -322,7 +322,7 @@ module VBlank
           walk.call_method(given, node, wanted: answer_wanted?(node, method), keywords: given_keywords)
         end
         made_fields_taken!(receiver) if building
-        @builder.hoist_into_routine(mark, hoisted_name(receiver, method), variables_before) unless building
+        @builder.hoist_into_routine(mark, hoisted_name(receiver, method), variables_before, answer) unless building
         answer
       end
 
