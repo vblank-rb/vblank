@@ -150,11 +150,19 @@ module VBlank
       # The image +image+ declared before, in the program or in what an `in_scene` block gave its scene, which goes into
       # the program only as the game is finished.
       def tile_picture_node(name, image)
-        [@program, *scene_setups.values.map(&:node)].lazy.filter_map do |node|
-          node.walk.find { |each| each.kind == :bitmap && each.name == image }
-        end.first ||
+        @tile_picture_nodes ||= {}
+        @tile_picture_nodes[image] || index_tile_picture_nodes[image] ||
           raise(ArgumentError, "tile_pictures :#{name} names the picture :#{image}, and no image has that name. Declare it " \
                                "first with `image :#{image}, ...`.")
+      end
+
+      # Every picture node declared so far, by name, the first of a name kept: one walk of the program and each scene's
+      # setup, so a group of many pictures does not walk them all again for each.
+      def index_tile_picture_nodes
+        [@program, *scene_setups.values.map(&:node)].each do |root|
+          root.walk.each { |node| @tile_picture_nodes[node.name] ||= node if node.kind == :bitmap }
+        end
+        @tile_picture_nodes
       end
 
       # A tile's picture as painted tiles keep it: 32 bytes for each 8×8 square of it, left to right
