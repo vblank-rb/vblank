@@ -37,7 +37,8 @@ module VBlank
       # for what it did not, what the Advance does when nothing is set. A finished cartridge
       # records the same (BuildRecord#build_options), which is what builds it the same way again.
       def lowering_options(options)
-        { fast_cartridge: options.fast_cartridge != false, fast_code: options.fast_code != false,
+        survey = options.fast_code == IR::Backends::GBA::Placement::SURVEY
+        { fast_cartridge: options.fast_cartridge != false, fast_code: survey ? options.fast_code : options.fast_code != false,
           stack_room: options.stack_room }
       end
 
