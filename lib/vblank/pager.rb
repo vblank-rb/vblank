@@ -10,6 +10,9 @@ module VBlank
   # dependency, swapped for a test double so a test can assert what would have run
   # without a real `less` or a real terminal.
   class Pager
+    # On Windows a program is a file with an ending (less.exe). Read once as the file loads.
+    ON_WINDOWS = Gem.win_platform?
+
     def initialize(out: $stdout, env: ENV, runner: ->(cmd, text) { shell_out(cmd, text) })
       @out = out
       @env = env
@@ -41,7 +44,9 @@ module VBlank
     end
 
     def on_path?(name)
-      @env.fetch("PATH", "").split(File::PATH_SEPARATOR).any? { |dir| File.executable?(File.join(dir, name)) }
+      endings = ON_WINDOWS ? ["", *@env.fetch("PATHEXT", ".EXE").split(";").map(&:downcase)] : [""]
+      folders = @env.fetch("PATH", "").split(File::PATH_SEPARATOR)
+      folders.product(endings).any? { |dir, ending| File.executable?(File.join(dir, name + ending)) }
     end
 
     # The default runner: pipe +text+ into +cmd+, a real subprocess. Falls back to

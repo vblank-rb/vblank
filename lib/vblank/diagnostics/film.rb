@@ -81,11 +81,18 @@ module VBlank
       LABEL_FONT_PATHS = ["/System/Library/Fonts/Supplemental/Arial.ttf",
                           "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"].freeze
 
-      # A program Film runs, by the name a person knows it by: the commands that are it (ImageMagick
-      # 7 is `magick`; 6, which Linux machines still ship, is `convert`) and the package to install.
-      Tool = Data.define(:name, :commands, :package)
-      IMAGEMAGICK = Tool.new(name: "ImageMagick", commands: %w[magick convert].freeze, package: "imagemagick")
-      FFMPEG = Tool.new(name: "ffmpeg", commands: %w[ffmpeg].freeze, package: "ffmpeg")
+      # On Windows a program is a file with an ending (magick.exe). Read once as the file loads.
+      ON_WINDOWS = Gem.win_platform?
+
+      # A program Film runs, by the name a person knows it by: the commands that are it, the package
+      # to install on a Mac or Linux, and winget's name for it, which is how Windows installs it.
+      Tool = Data.define(:name, :commands, :package, :winget_package)
+
+      # ImageMagick 7 is `magick`; 6, which Linux machines still ship, is `convert`. Windows has a
+      # `convert.exe` of its own that changes a disk's format, so only `magick` is looked for there.
+      IMAGEMAGICK = Tool.new(name: "ImageMagick", commands: (ON_WINDOWS ? %w[magick] : %w[magick convert]).freeze,
+                             package: "imagemagick", winget_package: "ImageMagick.ImageMagick")
+      FFMPEG = Tool.new(name: "ffmpeg", commands: %w[ffmpeg].freeze, package: "ffmpeg", winget_package: "Gyan.FFmpeg")
 
       # Raised before any frame is played, when ImageMagick or ffmpeg is not installed.
       class MissingTool < StandardError; end
@@ -133,6 +140,7 @@ module VBlank
           add_sound(pictures, film_sound, dir, path)
         ensure
           reel&.abandon
+          close_side(@last_side)
         end
         path
       end
@@ -149,9 +157,8 @@ module VBlank
 
       # The sides play at the same time, each in a process of its own (#play_sides_at_once), and each
       # frame is handed to +reel+ as soon as every side has its picture. Where Ruby cannot start a
-      # process that way (fork), or there is one side, they play one after another in this one, each
-      # opened as the one before it closes. Answers each side's sound by frame (#arrived), in the
-      # sides' order. +dir+ is a folder for a side that answers only `screenshot`.
+      # process that way (fork), or there is one side, they play one after another in this one
+      # (#play_sides_in_turn). Answers each side's sound by frame (#arrived), in the sides' order. +dir+ is a folder for a side that answers only `screenshot`.
       def play_sides(shown, dir, reel)
         @next_shown = 0 # the place in +shown+ of the next frame for the reel
         @last_shown = shown.each_with_index.to_h # each frame's last place in +shown+ (parts can overlap)
@@ -161,16 +168,35 @@ module VBlank
         if @sides.size > 1 && Process.respond_to?(:fork)
           play_sides_at_once(shown, dir, reel)
         else
-          @sides.each_value.with_index do |opener, side|
-            running = open_side(opener, side)
-            play_side(running, shown, side, dir) do |frame, shot, samples|
-              arrived(side, frame, widened(shot), samples, shown, reel)
-            end
-          ensure
-            running.close if running.respond_to?(:close)
-          end
+          play_sides_in_turn(shown, dir, reel)
         end
         @sounds
+      end
+
+      # Plays the sides one after another in this process, each opened as the one before it closes.
+      # The last is left open as @last_side, for #write to close once the reel's ffmpeg has ended.
+      #
+      # ### Why the last side stays open
+      #
+      # ffmpeg starts while the last side plays, once every side has a picture. On Windows a program
+      # started while a file is open holds that file open too, so a side closed before ffmpeg ends
+      # cannot remove the cartridge file its emulator had open.
+      def play_sides_in_turn(shown, dir, reel)
+        @sides.each_value.with_index do |opener, side|
+          last = side == @sides.size - 1
+          running = open_side(opener, side)
+          @last_side = running if last
+          play_side(running, shown, side, dir) do |frame, shot, samples|
+            arrived(side, frame, widened(shot), samples, shown, reel)
+          end
+        ensure
+          close_side(running) unless last
+        end
+      end
+
+      # A side is closed if it answers `close`; nil, where no side was opened, does not.
+      def close_side(running)
+        running.close if running.respond_to?(:close)
       end
 
       def heard?(side) = @heard.include?(@sides.keys[side])
@@ -419,7 +445,16 @@ module VBlank
       end
 
       def find_command(folders, command)
-        folders.map { |folder| File.join(folder, command) }.find { |path| File.file?(path) && File.executable?(path) }
+        paths = folders.product(program_file_names(command)).map { |folder, name| File.join(folder, name) }
+        paths.find { |path| File.file?(path) && File.executable?(path) }
+      end
+
+      # The file names the program +command+ can have. On Windows they end as PATHEXT lists
+      # (.exe, .cmd and so on).
+      def program_file_names(command)
+        return [command] unless ON_WINDOWS
+
+        [command, *ENV.fetch("PATHEXT", ".EXE").split(";").map { |ending| command + ending.downcase }]
       end
 
       def missing_tools_message(missing)
@@ -427,7 +462,8 @@ module VBlank
         them = missing.size == 1 ? "it" : "them"
         installs = missing.map do |tool|
           "To install #{tool.name} on a Mac, run `brew install #{tool.package}`. " \
-            "To install #{tool.name} on Linux, run `sudo apt install #{tool.package}`."
+            "To install #{tool.name} on Linux, run `sudo apt install #{tool.package}`. " \
+            "To install #{tool.name} on Windows, run `winget install #{tool.winget_package}`."
         end
         "A film needs #{names}. This computer does not have #{them}. #{installs.join(' ')} Then make the film again."
       end

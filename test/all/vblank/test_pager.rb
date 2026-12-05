@@ -23,6 +23,9 @@ class TestPager < Minitest::Test
     def write(text) = @written << text
   end
 
+  # The file `less` is on this system: a program on Windows is a file with an ending.
+  LESS_FILE_NAME = Gem.win_platform? ? "less.exe" : "less"
+
   def test_pages_through_the_runner_when_output_is_a_terminal
     out = FakeTTY.new
     calls = []
@@ -54,7 +57,7 @@ class TestPager < Minitest::Test
 
   def test_command_falls_back_to_less_when_it_is_on_the_path
     Dir.mktmpdir do |dir|
-      less = File.join(dir, "less")
+      less = File.join(dir, LESS_FILE_NAME)
       File.write(less, "")
       File.chmod(0o755, less)
       pager = VBlank::Pager.new(env: { "PATH" => dir })
