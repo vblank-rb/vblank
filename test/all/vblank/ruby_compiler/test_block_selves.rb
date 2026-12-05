@@ -209,24 +209,23 @@ class TestBlockSelves < Minitest::Test
     assert_equal 1120, played { |total, shown| loops = BlockSelfLoop.new(self, total, shown); loops.run }
   end
 
-  # The last part is past where the search for a path gives up, and a method that declares a `func` on a later line has a
-  # local that holds it.
-  def test_a_part_only_a_block_below_reaches_is_refused_where_a_line_above_reads_it
-    cells = VBlank::RubyCompiler::Places::MOST_OBJECTS_SEARCHED + 1
-    refused("m = cells.last.n", /A field of a part that only a block below this line reaches/, on: :compiled) do
-      store = Array.new(cells) { BlockSelfCell.new }
+  # The last of many parts, which a block below changes and a local of setup reaches too, is found by that local however
+  # many parts come before it.
+  def test_a_part_among_many_that_a_block_below_changes
+    agrees("store.last.n after bump_below", reads: %i[m], passes: 3, on: COMPILER) do
+      store = Array.new(25_000) { BlockSelfCell.new }
       m = 0
-      repeat(1) { m = store.last.n }
       BlockSelfBelow.new(store.last).declare(self)
       game_loop do
         call :bump_below
+        m = store.last.n
       end
     end
   end
 
   # One nothing changes is read as setup left it.
-  def test_a_part_past_the_search_for_a_path_that_nothing_changes
-    cells = VBlank::RubyCompiler::Places::MOST_OBJECTS_SEARCHED + 1
+  def test_a_part_among_many_that_nothing_changes
+    cells = 25_000
     agrees("m += cells.last.n", reads: %i[m], passes: 2, on: COMPILER) do
       store = Array.new(cells) { BlockSelfCell.new }
       m = 0
