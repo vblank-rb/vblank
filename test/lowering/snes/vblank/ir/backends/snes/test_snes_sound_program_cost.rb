@@ -442,6 +442,30 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
+  # The voices' wobbles and shapes stepped at the wake's end (EffectWakeCost::STEPS) cost what the term
+  # says at their dearest: every part of a song of every voice wobbling and stepping its shape, both
+  # squares and the wave turning, each logging a step every wake. Held to the term from both sides, so a
+  # term set to nought or to nine tenths of itself fails here, whatever else the sum holds.
+  def test_the_voices_stepped_cost_their_term_at_the_dearest
+    game = switching_songs(EVERY_VOICE, {}, notes: 2, steps: true)
+    stepped = wake_phases(game, frames: 130).map { |wake| ((wake[:reading_ahead] - wake[:walked] - MARK_SAMPLES) * SNES::EffectWakeCost::CYCLES_A_SAMPLE) }.max
+
+    assert_term stepped, SNES::EffectWakeCost::STEPS, "the voices' wobbles and shapes stepped"
+  end
+
+  # Each event of a step the voices' work looked at that loses its voice (EffectWakeCost::EVENT) costs
+  # what the term says in the walk: a song's two squares held by a long effect, then an effect of the
+  # wave and one square, two squares and the wave, asked over it every three passes. The one that
+  # loses its square costs the term more than the one that does not, each square more.
+  def test_each_event_of_a_looked_at_step_losing_its_voice_costs_its_term
+    started = [[:sine], [nil, :sine], [nil, nil, :sine]].map do |kinds|
+      walk_wakes(held_square_voices_game(kinds), frames: 100).map { |spans| spans[1] }.max
+    end
+
+    assert_term started[1] - started[0], SNES::EffectWakeCost::EVENT, "an event losing its voice, the first square"
+    assert_term started[2] - started[1], SNES::EffectWakeCost::EVENT, "an event losing its voice, the second square"
+  end
+
   # The shapes each phase of the key-on is held to: [the song's parts' kinds (nil for a square), the
   # effects asked as it switches (sets of them, each how many and their parts' kinds), whether the
   # game sets the music volume, whether every note wobbles and steps its shape, whether the song is
@@ -2466,6 +2490,29 @@ class TestSNESSoundProgramCost < Minitest::Test
     long = Score.new(tempo: 150, parts: EVERY_VOICE.map { |plays| Score::Part.new(plays: plays, notes: [Score::Note.new(at: 0, key: :C4, length: 90)]) })
     short = Score.new(tempo: 150, parts: EVERY_VOICE.map { |plays| Score::Part.new(plays: plays, notes: [Score::Note.new(at: 0, key: :E4, length: 2)]) })
     VBlank.game("WEIGH HELD", consoles: %i[gba snes]) do
+      enable_sound
+      song :tune do
+        tempo 900
+        EVERY_VOICE.each_with_index { |plays, n| voice(:"p#{n}", plays: plays) { 64.times { |i| note(i.even? ? :C5 : :E5, :sixteenth) } } }
+      end
+      sfx = sound_effects :sfx, { long: long, short: short }
+      play_song :tune
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        sfx.play :long if pass == 20
+        sfx.play :short if pass > 22 && pass % 3 == 0
+      end
+    end
+  end
+
+  # A song of every voice, a long effect sounding on both squares from pass 20, and a short one of
+  # +kinds+ (nil for a square) asked every three passes after, over it: its square events lose their voices.
+  def held_square_voices_game(kinds)
+    note = ->(plays, key, length) { Score::Part.new(plays: plays, notes: [Score::Note.new(at: 0, key: key, length: length)]) }
+    long = Score.new(tempo: 150, parts: [nil, nil].map { |plays| note.call(plays, :C4, 90) })
+    short = Score.new(tempo: 150, parts: kinds.map { |plays| note.call(plays, :E4, 2) })
+    VBlank.game("LOSE VOICES", consoles: %i[gba snes]) do
       enable_sound
       song :tune do
         tempo 900
