@@ -111,9 +111,6 @@ module VBlank
       # A `func` or `scene` that is walked after the others (#note_used_before_made).
       LateRoutineKey = Data.define(:routine)
 
-      # How many objects the search for a path looks at before it gives up.
-      MOST_OBJECTS_SEARCHED = 20_000
-
       # Kinds of value whose parts #parts lists by their own rule, which is not a field of the object each.
       PARTS_LISTED = [Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Module, Proc, Method, Struct, Data, Array, Hash].freeze
 
@@ -913,7 +910,7 @@ module VBlank
       # which steps of an object are passed by.
       def search_path(target, queue)
         seen = {}.compare_by_identity
-        until queue.empty? || seen.size > MOST_OBJECTS_SEARCHED
+        until queue.empty?
           object, path = queue.shift
           next if seen.key?(object)
 
