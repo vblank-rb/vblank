@@ -64,6 +64,10 @@ module VBlank
           # which has no routines at all: 191 scanlines a frame down to 69.
           FRAME_ROUTINE = :__frame
 
+          # The +fast_code+ of a build whose cartridge is only played to be measured. It chooses what
+          # goes in the quick memory once, and does not refine that choice (see #choose_fast_funcs).
+          SURVEY = :survey
+
           # Everything the console runs from power-on to the top of the game loop. Not a routine
           # and never placed — it runs once, from the cartridge — but named like one so a profile
           # of the first frames can say whose time it was (see GBA#setting_up_addresses).
@@ -212,6 +216,12 @@ module VBlank
             measured = @routine_profile
             uncut_profile = @routine_profile = measured&.with_pieces_counted_in_routines
             probe, chosen = measure_and_choose(program, insisted)
+            # A cartridge that is only played keeps the first choice: the refinements below are for
+            # the one the author gets, and each is a whole lowering.
+            if @fast_code == SURVEY
+              allocate_variables_where_measured(probe)
+              return chosen
+            end
             if @fast_code && (pieces = cut_into_pieces(program, probe))
               # A routine the room could not hold is cut, and the rest of the build lowers the
               # program with its pieces (see RoutinePieces), measured and chosen again: the pieces

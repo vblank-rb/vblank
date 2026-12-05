@@ -322,8 +322,9 @@ module VBlank
   # The one decision a build cannot measure its way to on its own is which routines to keep in
   # the console's quick memory, where code runs about two and a third times faster. The choice
   # is an input to the lowering, so it has to be made before the game it would run exists. So
-  # the game is built once, with the choice made from the shape of the program; that cartridge
-  # is run and measured; and then it is built again, this time knowing.
+  # the game is built once, with every routine left in the cartridge, since all that cartridge is
+  # for is to be run and measured; and then it is built again, this time knowing, and the game is
+  # read once for both.
   #
   # Nobody has to play it. A game keeps which screen it is on in a variable and the build knows
   # where that variable lives, so each scene is entered by writing it — see
@@ -334,7 +335,8 @@ module VBlank
   # nobody gets, and they can differ from the real ones in exactly the way that matters: a
   # warning is priced with what the build decided, so the throwaway one can say a frame goes
   # over budget where the measured cartridge comfortably fits. Printing both would be printing
-  # a warning that is not true of the game.
+  # a warning that is not true of the game. For the same reason the scenes' own warnings (a slow
+  # scene, a full collection) come from playing the real cartridge once more, not the first one.
   #
   # But a build that stops has to say why. A guardrail error stops the first build, and its
   # explanation is the whole point of stopping — so what was held back is let out on the way
@@ -357,14 +359,18 @@ module VBlank
     first = build_once_to_measure(built, err, progress, on_read: ->(evaluated) { read = evaluated })
     survey = play_each_scene(first, progress)
     found = StringIO.new
-    warn_of_slow_scenes(survey, found)
-    warn_of_collections_that_fill(survey, found)
-    warn_of_late_hand_overs(survey, found)
     begin
       # The game is read once: the second build lowers the tree the first one read, since reading
       # a big game takes minutes and gives the same tree both times.
-      built.call(profile: Diagnostics::RoutineProfile.from_survey(survey, game: title), progress: progress,
-                 evaluated: read)
+      rom = built.call(profile: Diagnostics::RoutineProfile.from_survey(survey, game: title), progress: progress,
+                       evaluated: read)
+      # What the playing found is said of the cartridge the author gets, played again: the first
+      # one keeps every routine in the cartridge, so its frames are slower than the real ones.
+      played = Diagnostics::Profiler.survey_scenes(rom, progress: Messages::Progress.silent)
+      warn_of_slow_scenes(played, found)
+      warn_of_collections_that_fill(played, found)
+      warn_of_late_hand_overs(played, found)
+      rom
     ensure
       err.write(found.string)
     end
@@ -380,7 +386,11 @@ module VBlank
   # let out if it stops, since then its explanation is the whole point.
   def self.build_once_to_measure(built, err, progress, on_read:)
     held = StringIO.new
+    # Built to be played and nothing more: what it measures is instructions, which are the same
+    # wherever a routine is kept, so it does not choose what goes in the quick memory (see
+    # IR::Backends::GBA::Placement::SURVEY).
     first = built.call(profile: false, out: StringIO.new, err: held, on_read: on_read,
+                       fast_code: IR::Backends::GBA::Placement::SURVEY,
                        progress: progress.as_one_line("Building once to measure"))
     progress.show_detail(nil) # finished: its line says how long it took and nothing about its last phase
     first
