@@ -37,11 +37,95 @@
 #ifdef _WIN32
 /* Windows has no dlfcn.h: the same four calls over LoadLibrary. dlerror gives the system message. */
 #include <windows.h>
+/* Files a child program must not share.
+ *
+ * Windows gives a new process a copy of every file handle its parent opened to be passed on, and
+ * C opens files so unless told otherwise. A file cannot be removed while any process holds it, so
+ * a program Ruby started while a core held a disc open kept it locked after the console was shut.
+ * A core opens its files itself, with calls it imports from the C library. Those imports are
+ * pointed here, in this copy of the core alone, and each open is passed on with the flag that
+ * keeps the file to this process. The file is never open without it, so no program started at
+ * any moment gets a share. */
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <wchar.h>
+
+typedef FILE *(*fopen_fn)(const char *, const char *);
+typedef FILE *(*wfopen_fn)(const wchar_t *, const wchar_t *);
+typedef int (*wopen_fn)(const wchar_t *, int, ...);
+
+/* The C library's own, as each copy of a core imported them: the same for every copy. */
+static fopen_fn library_fopen;
+static wfopen_fn library_wfopen;
+static wopen_fn library_wopen;
+
+/* "N" in an fopen mode, after its first letter, is the C library's word for the flag. An empty
+ * mode has no first letter, and goes to the library as it is, to be refused there. */
+static FILE *unshared_fopen(const char *path, const char *mode) {
+    if (!mode[0]) return library_fopen(path, mode);
+    char unshared[64];
+    snprintf(unshared, sizeof unshared, "%.1sN%s", mode, mode + 1);
+    return library_fopen(path, unshared);
+}
+
+static FILE *unshared_wfopen(const wchar_t *path, const wchar_t *mode) {
+    if (!mode[0]) return library_wfopen(path, mode);
+    wchar_t unshared[64] = { mode[0], L'N', 0 };
+    wcsncat(unshared, mode + 1, 61);
+    return library_wfopen(path, unshared);
+}
+
+static int unshared_wopen(const wchar_t *path, int flags, ...) {
+    int permissions = 0;
+    if (flags & _O_CREAT) {
+        va_list rest;
+        va_start(rest, flags);
+        permissions = va_arg(rest, int);
+        va_end(rest);
+    }
+    return library_wopen(path, flags | _O_NOINHERIT, permissions);
+}
+
+/* Points +module+'s import of +name+ at +replacement+, keeping what it pointed at in +original+.
+ * The places of a library's imports are listed in its own headers (the PE import table). */
+static void replace_import(HMODULE module, const char *name, void *replacement, void **original) {
+    BYTE *base = (BYTE *)module;
+    IMAGE_NT_HEADERS *headers = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    DWORD table = headers->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
+    if (!table) return;
+    for (IMAGE_IMPORT_DESCRIPTOR *from = (IMAGE_IMPORT_DESCRIPTOR *)(base + table); from->Name; from++) {
+        if (!from->OriginalFirstThunk) continue;
+        IMAGE_THUNK_DATA *names = (IMAGE_THUNK_DATA *)(base + from->OriginalFirstThunk);
+        IMAGE_THUNK_DATA *places = (IMAGE_THUNK_DATA *)(base + from->FirstThunk);
+        for (; names->u1.AddressOfData; names++, places++) {
+            if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal)) continue;
+            IMAGE_IMPORT_BY_NAME *import = (IMAGE_IMPORT_BY_NAME *)(base + names->u1.AddressOfData);
+            if (strcmp((const char *)import->Name, name) != 0) continue;
+            /* A library still loaded from before points here already. */
+            if ((void *)places->u1.Function == replacement) continue;
+            DWORD before;
+            if (!VirtualProtect(&places->u1.Function, sizeof places->u1.Function, PAGE_READWRITE, &before)) continue;
+            *original = (void *)places->u1.Function;
+            places->u1.Function = (ULONG_PTR)replacement;
+            VirtualProtect(&places->u1.Function, sizeof places->u1.Function, before, &before);
+        }
+    }
+}
+
+static void keep_files_unshared(HMODULE core) {
+    replace_import(core, "fopen", (void *)unshared_fopen, (void **)&library_fopen);
+    replace_import(core, "_wfopen", (void *)unshared_wfopen, (void **)&library_wfopen);
+    replace_import(core, "_wopen", (void *)unshared_wopen, (void **)&library_wopen);
+}
+
 static char dl_error_text[256];
 static void *dlopen(const char *path, int flags) {
     (void)flags;
     void *h = (void *)LoadLibraryA(path);
     if (!h) snprintf(dl_error_text, sizeof dl_error_text, "LoadLibrary failed for %s (error %lu)", path, GetLastError());
+    else keep_files_unshared((HMODULE)h);
     return h;
 }
 static void *dlsym(void *h, const char *name) { return (void *)GetProcAddress((HMODULE)h, name); }

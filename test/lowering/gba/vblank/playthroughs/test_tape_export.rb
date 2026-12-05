@@ -60,7 +60,7 @@ class TestTapeExport < Minitest::Test
   end
 
   def test_the_mgba_script_holds_each_frames_buttons
-    skip_on_this_machine "lua is not installed" unless system("which lua", out: File::NULL)
+    skip_on_this_machine "lua is not installed" unless system("lua", "-v", out: File::NULL, err: File::NULL)
     Dir.mktmpdir do |dir|
       script = tape.write_mgba_script(cartridge, File.join(dir, "walk.lua"), pictures_in: "shots")
       fake = File.join(dir, "fake.lua")

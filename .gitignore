@@ -6,6 +6,9 @@
 *.sav
 .DS_Store
 
+# An editor's settings for one machine, such as where its tools are installed
+.vscode/
+
 # Not committed — this is used as an app but the lock stays out of git (fresh resolve in CI)
 Gemfile.lock
 
