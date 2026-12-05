@@ -367,7 +367,7 @@ module VBlank
       error = builder.kept_error || e
 
       builder.nil_answers_found?
-      written = found_by(builder, block.known)
+      written = found_with_rooms(builder, block.known)
       raise error if written.subset?(block.known)
 
       block.rebuilt_with(known: block.known | written)
@@ -375,13 +375,13 @@ module VBlank
       raise IR::InvariantError, "#{e.site.inspect} was made as the game plays already" if block.played_onces.include?(e.site)
       again = without_finding(block, e.builder) and return again
 
-      block.rebuilt_with(known: block.known | found_by(e.builder),
+      block.rebuilt_with(known: block.known | found_with_rooms(e.builder, block.known),
                         played_onces: block.played_onces.merge(e.site => e.note).freeze)
     rescue Making::ChangedAfterMade => e
       raise IR::InvariantError, "#{e.sites.inspect} change after they are made already" if e.sites.all? { |site| block.changing_sites.include?(site) }
       again = without_finding(block, e.builder) and return again
 
-      block.rebuilt_with(known: block.known | found_by(e.builder),
+      block.rebuilt_with(known: block.known | found_with_rooms(e.builder, block.known),
                         changing_sites: (block.changing_sites | e.sites).freeze)
     rescue Making::NeedsRoom => e
       name = e.kind.name
@@ -389,7 +389,7 @@ module VBlank
       raise IR::InvariantError, "#{name} has a room of many slots already" if block.room_classes.include?(name)
       again = without_finding(block, e.builder) and return again
 
-      known = block.known | found_by(e.builder)
+      known = block.known | found_with_rooms(e.builder, block.known)
       # A part of the class was kept by value in a place the build found to be a choice, where it is the part itself.
       return block.rebuilt_with(known: known) if e.builder.choices.new_choice_of_part?(e.kind, block.known)
 
@@ -417,6 +417,13 @@ module VBlank
 
       builder.choices.decide_rooms!
       builder.choices.found
+    end
+
+    # What #found_by finds and the fields of the rooms the build made (PerFrameVerbs#room_fields_learnt), for a build that
+    # stopped part way. Without them an Array of objects read before the line that makes their room is refused again by
+    # every later build, whose room is no more known than this one's.
+    def found_with_rooms(builder, known)
+      found_by(builder, known) | builder.room_fields_learnt(known)
     end
 
     # Puts back the fields of the parts setup made that make-once `||=` lines set while +builder+
