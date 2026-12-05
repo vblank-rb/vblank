@@ -69,9 +69,10 @@ module PackFirstColorSolidGames
   # +set_cells+ and written +written+ by the game before its loop, and with +walked+ every bank
   # walked up from black by its name.
   private def solid_game(from, color_screen, solid: true, set_cells: nil, written: false, walked: false, black_moves: false,
-                                 sprite_behind: false)
+                                 sprite_behind: false, cells_in_front: false)
     cells = color_screen.cells.length
-    settings = { **(solid ? { first_color_solid: true } : {}), **(set_cells ? { set_cells: set_cells } : {}) }
+    settings = { **(solid ? { first_color_solid: true } : {}), **(cells_in_front ? { cells_in_front: true } : {}),
+                 **(set_cells ? { set_cells: set_cells } : {}) }
     b = VBlank::Builder.new
     b.instance_eval do
       screen :tiled
@@ -83,7 +84,8 @@ module PackFirstColorSolidGames
           repeat(cells) do |at|
             attributes = copy.byte(COLOR_ATTRIBUTES_AT + at)
             filled[:map].write_cell(at, tile: copy.byte(COLOR_TILE_MAP_AT + at) + (((attributes >> 3) & 1) * COLOR_BANK_TILES),
-                                        bank: attributes & 7, mirrored: attributes >> 5, upside_down: attributes >> 6)
+                                        bank: attributes & 7, mirrored: attributes >> 5, upside_down: attributes >> 6,
+                                        in_front: (cells_in_front ? 1 : 0))
           end
         end
       end
@@ -95,6 +97,12 @@ module PackFirstColorSolidGames
         image(:marker, "#" => :green) { (["########"] * 8).join("\n") }
         layer(:behind) { sprite :marker, at: [0, 0] }
         layer(:front) { declare.call }
+      elsif cells_in_front
+        # Every cell is marked in front; the green sprite of 8x8 is declared after it, so it is in front of the
+        # background but under its cells marked in front.
+        declare.call
+        image(:marker, "#" => :green) { (["########"] * 8).join("\n") }
+        sprite :marker, at: [0, 0]
       else
         declare.call
       end
