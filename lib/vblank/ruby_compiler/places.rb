@@ -189,7 +189,6 @@ module VBlank
       def forget_unreached
         @unreached.clear
         @array_key_index = nil
-        @played_array_objects = nil
       end
       private :forget_unreached
 
@@ -1185,15 +1184,7 @@ module VBlank
       def changed_array?(array) = @array_rooms.key?(array) || !array_key_of(array).nil?
 
       # The Arrays setup made that per-frame code changes, as far as this build has seen.
-      def played_arrays = [*@array_rooms.keys, *played_array_objects]
-
-      # The Arrays the known paths lead to, listed once while a walk runs.
-      def played_array_objects
-        return @array_keys.filter_map { |key| object_at(key.path) } unless walking?
-
-        @played_array_objects ||= @array_keys.filter_map { |key| object_at(key.path) }
-      end
-      private :played_array_objects
+      def played_arrays = [*@array_rooms.keys, *@array_keys.filter_map { |key| object_at(key.path) }]
 
       # Is +object+'s field +name+ played, as far as this build has seen? Asked without making its
       # variable.
