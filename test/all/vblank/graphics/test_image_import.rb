@@ -152,6 +152,17 @@ class TestImageImport < Minitest::Test
     assert_match(/brew install|apt-get install/i, err.message)
   end
 
+  # Windows has a `convert.exe` of its own, which changes a disk's format: it is never ImageMagick.
+  def test_the_convert_program_of_windows_is_never_tried
+    skip_on_this_machine "only Windows has a convert program that is not ImageMagick" unless RUBY_PLATFORM.match?(/mingw|mswin/)
+
+    adapter = Image::Adapters::ImageMagick.new
+    adapter.define_singleton_method(:available?) { |name| name == "convert" }
+
+    err = assert_raises(Image::BackendUnavailable) { adapter.binary }
+    assert_match(/winget install ImageMagick\.ImageMagick/, err.message)
+  end
+
   # ---- the real ImageMagick adapter, end-to-end (must have the tool) --------
 
   def test_image_magick_converts_a_real_png_to_the_expected_colors

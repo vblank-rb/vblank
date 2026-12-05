@@ -16,8 +16,9 @@ module VBlank
         # happens elsewhere, so this adapter knows nothing about the GBA.
         class ImageMagick
           # ImageMagick 7 ships the `magick` command; older installs only have
-          # `convert`. Try them in that order.
-          BINARIES = %w[magick convert].freeze
+          # `convert`. Try them in that order. Windows has a `convert.exe` of its
+          # own that changes a disk's format, so only `magick` is tried there.
+          BINARIES = (Gem.win_platform? ? %w[magick] : %w[magick convert]).freeze
 
           # @param binary [String, nil] force a specific command (mainly for tests);
           #   nil resolves one from path on first use.
@@ -112,7 +113,8 @@ module VBlank
               "ImageMagick is not installed, so images cannot be imported. Install " \
               "ImageMagick, then try the build again. On macOS, run " \
               "`brew install imagemagick`. On Debian or Ubuntu, run " \
-              "`sudo apt-get install imagemagick`.",
+              "`sudo apt-get install imagemagick`. On Windows, run " \
+              "`winget install ImageMagick.ImageMagick`.",
             )
           end
         end
