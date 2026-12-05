@@ -282,6 +282,7 @@ module VBlank
 
         @places.note_once_reach(before, place(node))
         restore = put_locals(binding)
+        @places.locals_changed!
         mark = @builder.statement_mark
         changed = []
         raised = nil
@@ -300,6 +301,7 @@ module VBlank
             raised = e
           ensure
             changed = restore.filter_map(&:call)
+            @places.locals_changed!
           end
         made_as_played!(node, site, before, reason) if reason
         refuse_unseen_change!(node, changed, before, mark)
