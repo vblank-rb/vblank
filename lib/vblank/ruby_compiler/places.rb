@@ -114,9 +114,6 @@ module VBlank
       # Kinds of value whose parts #parts lists by their own rule, which is not a field of the object each.
       PARTS_LISTED = [Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Module, Proc, Method, Struct, Data, Array, Hash].freeze
 
-      # Kinds of value that hold no parts for a search of setup's objects (#parts answers none for them).
-      LEAF_KINDS = [Numeric, Symbol, String, NilClass, TrueClass, FalseClass].freeze
-
       # +known+ is the Keys known to be played from the start of this build.
       def initialize(builder, known)
         @builder = builder
@@ -922,10 +919,8 @@ module VBlank
 
             # A number, symbol, string or nil has no parts of its own: the match is looked for here, and no path is made for
             # one that is not it. Arrays of room tiles hold thousands of them.
-            if LEAF_KINDS.any? { |kind| kind === part } # rubocop:disable Style/CaseEquality -- any value
-              next if seen.key?(part)
-
-              seen[part] = true
+            case part
+            when Numeric, Symbol, String, NilClass, TrueClass, FalseClass
               return [*path, step] if Places.same?(target, part)
             else
               queue << [part, [*path, step]]
