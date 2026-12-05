@@ -1255,11 +1255,23 @@ module VBlank
             @progress.step(choosing_phase_name)
             names = placeable_names(program, sizes)
             ranked = if @routine_profile
-                       @routine_profile.order_by_work(names).select { |name| @routine_profile.worth_quick_memory?(name) }
+                       frame_first(program, @routine_profile.order_by_work(names).select { |name| @routine_profile.worth_quick_memory?(name) }, names)
                      else
                        reachable_first(program, names)
                      end
             beside_frame_routine(ranked, sizes)
+          end
+
+          # The game loop goes first, whatever the measurement said of it.
+          #
+          # The loop runs every pass for as long as the game does. A measurement is the passes
+          # the survey happened to play: a title screen's routines are busy in it, and the loop
+          # that will spend the rest of the game is a few instructions there. Ranked by that, the
+          # loop is left in the cartridge behind routines that run for a few seconds at the start.
+          def frame_first(program, ranked, names)
+            return ranked unless names.include?(FRAME_ROUTINE) && frame_does_work?(program)
+
+            [FRAME_ROUTINE, *(ranked - [FRAME_ROUTINE])]
           end
 
           # Everything that could be moved: the routines somebody wrote, plus the two nobody
