@@ -81,7 +81,7 @@ module VBlank
           DUE = 140              # An effect's next step or its end marked due for the next wake, its frames counted down (or at a start or a step, at once)
           DUE_HELD = 45          # ...and at its end, the voices it holds found, once a voice effects play on
           STEP = 163             # A later step the voices' work did not look at, read past whole
-          EVENT = 60             # Each event of a step the voices' work looked at, as one that loses its voice
+          EVENT = 72             # Each event of a step the voices' work looked at, as one that loses its voice
           HEARD = 580            # An effect's note or rest heard, its voice taken and its log entry, once a voice effects play on
           HEARD_STEPS = 565      # ...and in a game whose notes wobble, step their shapes or slide, each note heard, a song's too, its steps begun
           ENDED = 160            # An effect's end or cut, its voices aside
@@ -91,7 +91,7 @@ module VBlank
           SONG_ENDS = 32         # ...and in a game with a song that plays once, its frame counted off toward its end, at the dearest its end reached
           SONG_PART = 785        # Each part of the song, its event read and heard: its voice taken, found last among the four first taken, its row and loudness, and its log entry, at its dearest its way back, volume, a row past ROW_LIMIT and a long wait
           SONG_PART_LEVEL = 253  # ...and in a game that sets the music volume, its note at its level
-          STEPS = 1_600          # The voices' wobbles and shapes stepped at the end of a wake, both squares and the wave turning
+          STEPS = 1_200          # The voices' wobbles and shapes stepped at the end of a wake, both squares and the wave turning
           SLIDE_STEP = 145       # ...and in a game whose notes slide, the slide's step: a pitch and a source written
           SWELL_STEP = 130       # ...and in a game that holds swelling notes under the music volume, the voices looked at for a swell
           SWELL_STEP_VOICE = 375 # ...each voice a song's note swells on: struck where the music volume stops it, logged, and counted
