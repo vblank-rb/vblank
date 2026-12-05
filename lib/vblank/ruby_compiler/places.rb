@@ -167,9 +167,31 @@ module VBlank
 
         # Asked of every Array the walk meets, so from the few paths known to be played rather than by
         # a search for the Array's own.
-        key = @array_keys.find { |each_key| object_at(each_key.path).equal?(array) }
+        key = array_key_of(array)
         key && make_array_room(array, @paths[array] ||= key.path, place)
       end
+
+      # The first known ArrayKey whose path leads to +array+, or nil. While a walk runs, the objects the known paths
+      # lead to are listed once and found by identity, since the walk asks it of every Array it
+      # meets; between walks setup runs and each ask follows the paths.
+      def array_key_of(array)
+        return @array_keys.find { |key| object_at(key.path).equal?(array) } unless walking?
+
+        @array_key_index ||= @array_keys.each_with_object({}.compare_by_identity) do |key, index|
+          object = object_at(key.path)
+          index[object] ||= key if object
+        end
+        @array_key_index[array]
+      end
+      private :array_key_of
+
+      # Forgets what a walk learnt of where objects are, since a root, a part or a local changed.
+      def forget_unreached
+        @unreached.clear
+        @array_key_index = nil
+        @played_array_objects = nil
+      end
+      private :forget_unreached
 
       # The room of +array+, which the line at +place+ changes; +sized+ where it changes the size.
       def changed_array_room(array, place, sized:)
@@ -485,9 +507,10 @@ module VBlank
       # The names of +binding+'s locals, which no later line of setup adds to or takes from.
       def note_root_names(binding)
         @roots << binding
+        @root_by_local = nil
         @root_names[binding] = binding.local_variables.to_set
         @objects_by_local_name && add_objects_by_local_name(@objects_by_local_name, binding)
-        @unreached.clear
+        forget_unreached
       end
 
       # Runs the block, a walk of game code. No line of setup runs while it does, so setup's locals hold what they held
@@ -507,7 +530,7 @@ module VBlank
       # run, as setup code that sets locals.
       def locals_changed!
         @objects_by_local_name = nil
-        @unreached.clear
+        forget_unreached
       end
 
       # A part that is the `self` of a game block, a method of its own having declared it: a path to its fields
@@ -516,7 +539,7 @@ module VBlank
         return unless game_part?(part) && @block_selves.none? { |each| Places.same?(each, part) }
 
         @block_selves << part
-        @unreached.clear
+        forget_unreached
         @block_self_objects_cache = nil
         @block_selves_by_step = nil
       end
@@ -525,7 +548,7 @@ module VBlank
       # +path+ names the line that made it, the same from one build to the next.
       def note_made(object, path)
         @made << [object, path]
-        @unreached.clear
+        forget_unreached
       end
 
       # Is the local or field +key+ played in this build, as far as the build has seen?
@@ -599,7 +622,7 @@ module VBlank
         needs_no_copy!(object, place, @value_starts.fetch(object)) if @value_starts.key?(object)
         key = field_key(object, name, place)
         # A field the game sets may hold a part that no local reached until now.
-        @unreached.clear
+        forget_unreached
         note_field_use(object, name, place)
         @written << key
         field_variable(key, object, name, place)
@@ -1004,6 +1027,14 @@ module VBlank
         end
       end
 
+      # The first root with a local named +name+: the roots are many and each is asked for every path followed.
+      def root_with_local(name)
+        @root_by_local ||= @roots.each_with_object({}) do |root, index|
+          @root_names.fetch(root).each { |each_name| index[each_name] ||= root }
+        end
+        @root_by_local[name]
+      end
+
       # The object the first step of a path (#root_objects) names, or nil.
       def root_object(step)
         self_held = block_selves_by_step[step]
@@ -1013,7 +1044,7 @@ module VBlank
         return nil if step.is_a?(Array) && step.first.match?(/\A[A-Z]/)
         return objects_held_by(step.first)[step.last - 1] if step.is_a?(Array)
 
-        root = @roots.find { |each_root| @root_names.fetch(each_root).include?(step) }
+        root = root_with_local(step)
         root&.local_variable_get(step)
       end
 
@@ -1148,10 +1179,18 @@ module VBlank
       def arrays_change? = @array_rooms.any? || @array_keys.any?
 
       # Does per-frame code change +array+, an Array setup made, as far as this build has seen?
-      def changed_array?(array) = @array_rooms.key?(array) || @array_keys.any? { |key| object_at(key.path).equal?(array) }
+      def changed_array?(array) = @array_rooms.key?(array) || !array_key_of(array).nil?
 
       # The Arrays setup made that per-frame code changes, as far as this build has seen.
-      def played_arrays = [*@array_rooms.keys, *@array_keys.filter_map { |key| object_at(key.path) }]
+      def played_arrays = [*@array_rooms.keys, *played_array_objects]
+
+      # The Arrays the known paths lead to, listed once while a walk runs.
+      def played_array_objects
+        return @array_keys.filter_map { |key| object_at(key.path) } unless walking?
+
+        @played_array_objects ||= @array_keys.filter_map { |key| object_at(key.path) }
+      end
+      private :played_array_objects
 
       # Is +object+'s field +name+ played, as far as this build has seen? Asked without making its
       # variable.
