@@ -59,6 +59,9 @@ module VBlank
     module Processes
       PROCESSES_SETTING = "TEST_PROCESSES"
       CHILD_SETTING = "TEST_PROCESS_CHILD"
+      # Whether this process is a child, fixed as this file loads: the setting is taken out of a child's environment below,
+      # so a run it starts is not taken for one.
+      CHILD_PROCESS = ENV[CHILD_SETTING] == "1"
       RECORDS_FD = 3 # A child's results, and its asks for work, to the parent
       WORK_FD = 4    # The parent's answers: the next test, or the pipe closed when there are none
 

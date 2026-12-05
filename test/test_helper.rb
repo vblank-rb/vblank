@@ -1,12 +1,15 @@
 # frozen_string_literal: true
 
 # Coverage measurement is opt-in (COVERAGE=1 rake test) — a plain run pays nothing for it.
-# The whole suite is one process now, so there is one result and nothing to stitch together.
+# A run in several processes (Testing::Processes) has each start SimpleCov under a name of its own, and the parent's
+# report merges what they stored.
 if ENV["COVERAGE"] == "1"
   require "simplecov"
   require_relative "support/coverage"
 
   SimpleCov.start(&Coverage::FILTERS)
+  # A child process of a run stores its result and leaves the report to the parent, which merges them at its exit.
+  SimpleCov.at_exit { SimpleCov.result } if defined?(VBlank::Testing::Processes) && VBlank::Testing::Processes::CHILD_PROCESS
 end
 
 # The library's test helper, the one a game's own suite requires: minitest, the library, and
