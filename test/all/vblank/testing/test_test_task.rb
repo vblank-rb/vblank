@@ -87,6 +87,18 @@ class TestTestTask < Minitest::Test
     assert_equal "nil", played
   end
 
+  # Ruby's coverage counts only on the main Ractor, so a run measuring coverage has none, and is spread over processes to
+  # use the cores. Each stores its own result for the parent to merge (test/test_helper.rb).
+  def test_a_gba_run_measuring_coverage_is_played_in_processes
+    played = with_environment("COVERAGE" => "1") do
+      record_from_run(:gba, test_options: nil) do |record|
+        "File.write(#{record.inspect}, defined?(VBlank::Testing::Processes).inspect)\n"
+      end
+    end
+
+    assert_equal '"constant"', played
+  end
+
   # Every Ractor shares one heap, so a run in Ractors whose record asks for it is handed the roomy
   # heap, and no other run is.
   def test_a_run_in_ractors_that_asks_for_the_roomy_heap_is_given_it
