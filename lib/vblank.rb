@@ -152,7 +152,7 @@ module VBlank
                  profile: false, settings: {}, save_memory: nil, stack_room: nil, console: nil, variant: nil,
                  sprite_piece_size: {}, cartridge: true, for_computer: false, players: nil, consoles: nil,
                  pack_at_start: false, features: {}, features_built: nil, starts: {}, on_read: nil,
-                 plain_ruby: :rewritten, division: nil, rooms: nil, &block)
+                 plain_ruby: :rewritten, division: nil, rooms: nil, evaluated: nil, &block)
     block = game_block(block, plain_ruby: plain_ruby, division: division, rooms: rooms) if block
     # The settings that say how the game is built travel as one value from here on (see
     # {Cartridge::Options}), checked now so a setting that cannot be right stops the build first.
@@ -186,12 +186,16 @@ module VBlank
                             progress: progress, settings: settings, **options.to_h, &block)
     end
 
-    progress.step("Reading game")
-    # A computer's build that makes no cartridge gives the game the screen size it asks for. One
-    # that makes a cartridge (a desktop program playing the console's start-up reads the start of
-    # one) is laid out on the console's screen, since the cartridge is the console's.
-    evaluated = Cartridge::EvaluatedGame.new(block, options: options, progress: progress, settings: settings,
-                                                    screen_as_asked: for_computer && !cartridge)
+    # An +evaluated+ game handed in is one an earlier build of this game read, with the same options:
+    # reading it again would give the same tree (see #build_measured).
+    unless evaluated
+      progress.step("Reading game")
+      # A computer's build that makes no cartridge gives the game the screen size it asks for. One
+      # that makes a cartridge (a desktop program playing the console's start-up reads the start of
+      # one) is laid out on the console's screen, since the cartridge is the console's.
+      evaluated = Cartridge::EvaluatedGame.new(block, options: options, progress: progress, settings: settings,
+                                                      screen_as_asked: for_computer && !cartridge)
+    end
     on_read&.call(evaluated)
     program = evaluated.program
 
@@ -349,14 +353,18 @@ module VBlank
     built = ->(**how) { build(title, code: code, maker: maker, **{ out: out, err: err, **options }.merge(how), &block) }
     return built.call(profile: false, progress: progress) unless Diagnostics::Emulator.available?
 
-    first = build_once_to_measure(built, err, progress)
+    read = nil
+    first = build_once_to_measure(built, err, progress, on_read: ->(evaluated) { read = evaluated })
     survey = play_each_scene(first, progress)
     found = StringIO.new
     warn_of_slow_scenes(survey, found)
     warn_of_collections_that_fill(survey, found)
     warn_of_late_hand_overs(survey, found)
     begin
-      built.call(profile: Diagnostics::RoutineProfile.from_survey(survey, game: title), progress: progress)
+      # The game is read once: the second build lowers the tree the first one read, since reading
+      # a big game takes minutes and gives the same tree both times.
+      built.call(profile: Diagnostics::RoutineProfile.from_survey(survey, game: title), progress: progress,
+                 evaluated: read)
     ensure
       err.write(found.string)
     end
@@ -370,9 +378,9 @@ module VBlank
   # detail, since two lists of the same phases read as a build that ran twice by mistake. What it
   # finds and what it would print is about a cartridge nobody gets, so both are held back — and
   # let out if it stops, since then its explanation is the whole point.
-  def self.build_once_to_measure(built, err, progress)
+  def self.build_once_to_measure(built, err, progress, on_read:)
     held = StringIO.new
-    first = built.call(profile: false, out: StringIO.new, err: held,
+    first = built.call(profile: false, out: StringIO.new, err: held, on_read: on_read,
                        progress: progress.as_one_line("Building once to measure"))
     progress.show_detail(nil) # finished: its line says how long it took and nothing about its last phase
     first
