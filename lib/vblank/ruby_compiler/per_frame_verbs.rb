@@ -429,22 +429,36 @@ module VBlank
       #
       # A call that builds what an earlier call built, statement for statement and variable for variable, calls
       # that call's routine: the same method on the same part with the same known numbers is built once, however
-      # many lines call it.
-      def hoist_into_routine(mark, hint, variables_before)
+      # many lines call it. Except where the call's +answer+ names a variable the call made for itself: the routine
+      # writes the first call's, so a second call's answer would read one nothing writes. That call gets a routine
+      # of its own.
+      def hoist_into_routine(mark, hint, variables_before, answer)
         children = mark.container.children
         start = mark.last ? children.index { |statement| statement.equal?(mark.last) } + 1 : 0
         return if children.drop(start).sum { |statement| statement.walk.count } < HOIST_AT_STATEMENTS
 
         body = take_statements_since(mark)
-        shape = shape_of(body, @variables.to_a.drop(variables_before) & (@pass_locals || []))
-        name = @ruby_compiler_hoisted_shapes.fetch(shape) do
-          made = :"#{hint}_#{@ruby_compiler_hoisted.size + 1}"
-          @ruby_compiler_hoisted[made] = true
-          @ruby_compiler_hoisted_shapes[shape] = made
-          @container_stack.first.add_child(IR::Build.func(made, *body))
-          made
+        own = @variables.to_a.drop(variables_before) & (@pass_locals || [])
+        shape = shape_of(body, own)
+        name = @ruby_compiler_hoisted_shapes[shape]
+        if name.nil? || answer_names_any?(answer, own)
+          name = :"#{hint}_#{@ruby_compiler_hoisted.size + 1}"
+          @ruby_compiler_hoisted[name] = true
+          @ruby_compiler_hoisted_shapes[shape] ||= name
+          @container_stack.first.add_child(IR::Build.func(name, *body))
         end
         record(IR::Build.call(name))
+      end
+
+      # Does what a call gave back, +answer+, name one of the variables +own+? A number or a word names none.
+      # A value is looked through for them. Anything else (an object made by the call, a part of one) may hold
+      # them in ways this does not look, so it is taken to name them.
+      def answer_names_any?(answer, own)
+        case answer
+        when nil, true, false, Numeric, Symbol, String then false
+        when DSL::Value then answer.node.walk.any? { |node| node.kind == :var_ref && own.include?(node.name) }
+        else true
+        end
       end
 
       # What +body+ holds, for telling two calls that built the same code. The variables each call made for itself
