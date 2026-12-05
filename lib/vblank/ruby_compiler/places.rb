@@ -563,8 +563,11 @@ module VBlank
         end
       end
 
+      # BasicObject's `equal?`, which a game's class cannot answer another way, found once.
+      IDENTITY_TEST = Ractor.make_shareable(BasicObject.instance_method(:equal?)) # rubocop:disable VBlank/ReachAround -- which object it is, whatever the game's class says
+
       # Ruby's own question whether +one+ and +other+ are one object, which a game's class may answer its own way.
-      def self.same?(one, other) = BasicObject.instance_method(:equal?).bind_call(one, other) # rubocop:disable VBlank/ReachAround -- which object it is, whatever the game's class says
+      def self.same?(one, other) = IDENTITY_TEST.bind_call(one, other) # rubocop:disable VBlank/ReachAround -- which object it is, whatever the game's class says
 
       # +object+'s field +name+ set to +value+, as Ruby sets it: a make-once's answer, and what a
       # once changed put back.
