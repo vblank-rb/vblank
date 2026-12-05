@@ -343,6 +343,8 @@ module VBlank
           refuse_not_built!(node, "An Array that the game changes, taken apart into a block's names,")
         end
         given = given.first if names.size > 1 && given.size == 1 && given.first.is_a?(Array)
+        # An Array holding values the game works out is taken apart the same way, each item as it was when the Array was made.
+        given = given.first.items.map { |item| settled(item, node) } if names.size > 1 && given.size == 1 && given.first.is_a?(PlayedArray)
         changed = node.body ? local_writes(node.body).filter_map { |depth, name| name if depth.zero? } : []
         names.each_with_index.each_with_object({}) do |(name, at), locals|
           taken_apart(node, name, given[at]).each { |each_name, held| locals[each_name] = as_local(held, node, changed: changed.include?(each_name)) }
