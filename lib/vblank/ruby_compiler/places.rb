@@ -506,7 +506,6 @@ module VBlank
       # The names of +binding+'s locals, which no later line of setup adds to or takes from.
       def note_root_names(binding)
         @roots << binding
-        @root_by_local = nil
         @root_names[binding] = binding.local_variables.to_set
         @objects_by_local_name && add_objects_by_local_name(@objects_by_local_name, binding)
         forget_unreached
@@ -1031,8 +1030,12 @@ module VBlank
 
       # The first root with a local named +name+: the roots are many and each is asked for every path followed.
       def root_with_local(name)
-        @root_by_local ||= @roots.each_with_object({}) do |root, index|
-          @root_names.fetch(root).each { |each_name| index[each_name] ||= root }
+        # Roots are only added, so an index made for fewer of them is made again.
+        if @root_by_local_size != @roots.size
+          @root_by_local = @roots.each_with_object({}) do |root, index|
+            @root_names.fetch(root).each { |each_name| index[each_name] ||= root }
+          end
+          @root_by_local_size = @roots.size
         end
         @root_by_local[name]
       end

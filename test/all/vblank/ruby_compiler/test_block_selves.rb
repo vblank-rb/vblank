@@ -102,6 +102,18 @@ module BlockSelfModule
   class Dropper < BlockSelfDropper; end
 end
 
+# A part no local holds whose routine reads its Array before it changes it.
+class BlockSelfReadsFirst
+  def initialize(game, total, name)
+    @items = nil
+    game.func(name) do
+      @items ||= [1, 2]
+      total.n += @items.sum
+      @items[0] += 1
+    end
+  end
+end
+
 class TestBlockSelves < Minitest::Test
   include RubyAnswers
 
@@ -111,6 +123,23 @@ class TestBlockSelves < Minitest::Test
       BlockSelfRoutine.new(self, :count, total, 1)
       m = 0
       game_loop do
+        call :count
+        m += total.n
+      end
+    end
+  end
+
+  # An Array of setup's own is met first, and the Array of a part no local holds only once that part's routine is walked:
+  # the Array is found as changed, though the places of the first were looked up before the part was known.
+  def test_an_array_of_a_part_met_after_another_array_is_found_changed
+    agrees("other[0] += 1, then the part's routine", reads: %i[m], passes: 4, on: COMPILER) do
+      total = BlockSelfTotal.new
+      other = [1, 2]
+      BlockSelfReadsFirst.new(self, total, :count)
+      m = 0
+      game_loop do
+        other[0] += 1
+        m += other[0]
         call :count
         m += total.n
       end
