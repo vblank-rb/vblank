@@ -532,8 +532,9 @@ module VBlank
         vblank profile game.rb --tape t.tape --frames 590..610
                                                   each frame of a tape by itself
         vblank profile game.gba --tape t.tape --frames 590..610
-                                                  the same on a built Advance cartridge,
-                                                  with no build (names: game.routines)
+                                                  the same on a built Advance
+                                                  cartridge, with no build
+                                                  (names: game.routines)
 
       Options:
         --console NAME           #{CONSOLE_CHOICES}:
