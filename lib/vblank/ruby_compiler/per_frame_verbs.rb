@@ -322,7 +322,7 @@ module VBlank
         @ruby_compiler_verb_error = nil
         @ruby_compiler_kept_errors = []
         @ruby_compiler_whole_walks = 0
-        @ruby_compiler_hoisted = {} # the routines #hoist_into_routine made, by name
+        @ruby_compiler_hoisted = {} # the routines #hoist_into_routine made, by name, each the variables it writes
         @ruby_compiler_hoisted_shapes = {} # the same, by what each holds
         @ruby_compiler_call_locals = [] # the variables each call being walked made for its locals
         @ruby_compiler_free_locals = {} # variables of finished calls free to hold a local again, by #local_copy_key
@@ -443,9 +443,9 @@ module VBlank
         own = (@variables.to_a.drop(variables_before) & (@pass_locals || [])) | reused
         shape = shape_of(body, own)
         name = @ruby_compiler_hoisted_shapes[shape]
-        if name.nil? || answer_names_any?(answer, own)
+        if name.nil? || answer_names_any?(answer, own) || routine_writes_held_local?(name)
           name = :"#{hint}_#{@ruby_compiler_hoisted.size + 1}"
-          @ruby_compiler_hoisted[name] = true
+          @ruby_compiler_hoisted[name] = own
           @ruby_compiler_hoisted_shapes[shape] ||= name
           @container_stack.first.add_child(IR::Build.func(name, *body))
         end
@@ -492,6 +492,15 @@ module VBlank
         return if names.empty? || answer_names_any?(answer, names)
 
         made.each { |key, name| (@ruby_compiler_free_locals[key] ||= []) << name }
+      end
+
+      # Does the routine +name+ write a variable that a call being walked now holds for one of its locals? The
+      # routine writes the variables of the call that made it, and a variable freed since may be held by a call
+      # that reaches the same code from inside (a method that calls itself, or two that call each other): calling
+      # the routine there would write over the local that call is part way through.
+      def routine_writes_held_local?(name)
+        written = @ruby_compiler_hoisted.fetch(name)
+        @ruby_compiler_call_locals.any? { |held| held.any? { |_, variable| written.include?(variable) } }
       end
 
       # Does what a call gave back, +answer+, name one of the variables +own+? A number or a word names none.

@@ -28,6 +28,69 @@ class CalledLocalsPart
   end
 end
 
+# A part whose method is long enough to be a routine and calls itself between setting its local and reading it.
+class CalledLocalsRecursive
+  def initialize
+    @a = 1
+    @b = 0
+    @c = 0
+  end
+
+  attr_reader :b, :c
+
+  def deep(n)
+    now = @a + 7
+    @a = (now ^ 5) & 63
+    deep(n - 1) if n > 0
+    @b += now
+    @c += now * 3 + 1
+    @c ^= now + 7
+    @b += (now & 3) + 2
+    @c += now - 1
+    @b ^= now + 9
+    @c += (now >> 1) + 4
+    @b += now * 2
+    @c ^= (now & 7) + 3
+    @b += now + 11
+    nil
+  end
+
+  # Mutual recursion: `ping` and `pong` call each other, each with a local read after the call.
+  def ping(n)
+    now = @a + 7
+    @a = (now ^ 5) & 63
+    pong(n) if n > 0
+    @b += now
+    @c += now * 3 + 1
+    @c ^= now + 7
+    @b += (now & 3) + 2
+    @c += now - 1
+    @b ^= now + 9
+    @c += (now >> 1) + 4
+    @b += now * 2
+    @c ^= (now & 7) + 3
+    @b += now + 11
+    nil
+  end
+
+  def pong(n)
+    later = @a + 3
+    @a = (later ^ 9) & 63
+    ping(n - 1) if n > 0
+    @b += later
+    @c += later * 3 + 1
+    @c ^= later + 7
+    @b += (later & 3) + 2
+    @c += later - 1
+    @b ^= later + 9
+    @c += (later >> 1) + 4
+    @b += later * 2
+    @c ^= (later & 7) + 3
+    @b += later + 11
+    nil
+  end
+end
+
 # The variables a method's locals are kept in, where the method is called from many lines. Each line's call
 # walks the method again, and a local at the same line of it need not have a variable for each call: the
 # console's quick memory is small.
@@ -112,6 +175,37 @@ class TestCalledLocals < Minitest::Test
         part.mix(part.answer(1))
         part.mix(part.answer(2))
         x = part.b
+      end
+    end
+  end
+
+  def test_a_recursive_call_after_a_routine_of_the_method_answers_as_ruby_does
+    agrees("recursion", reads: %i[x y], passes: 4, on: COMPILER) do
+      screen :bitmap
+      part = CalledLocalsRecursive.new
+      x = 0
+      y = 0
+      game_loop do
+        part.deep(0)
+        part.deep(1)
+        x = part.b
+        y = part.c
+      end
+    end
+  end
+
+  def test_calls_that_recurse_through_each_other_after_a_routine_answer_as_ruby_does
+    agrees("mutual recursion", reads: %i[x y], passes: 4, on: COMPILER) do
+      screen :bitmap
+      part = CalledLocalsRecursive.new
+      x = 0
+      y = 0
+      game_loop do
+        part.ping(0)
+        part.ping(1)
+        part.pong(1)
+        x = part.b
+        y = part.c
       end
     end
   end
