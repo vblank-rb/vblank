@@ -1,9 +1,10 @@
 # frozen_string_literal: true
 
-# A fake ffmpeg for the film's tests on Windows, which cannot run the shell script they use
-# elsewhere. A test runs it by path, from a batch file, and never requires it:
+# Records a call to ffmpeg and passes it on to the real one, for the film's tests on Windows,
+# which cannot run the shell script they use elsewhere. A test runs it by path, from a batch
+# file, and never requires it:
 #
-#   ruby fake_ffmpeg.rb LOG COPY FFMPEG ARGUMENTS...
+#   ruby recording_ffmpeg.rb LOG COPY FFMPEG ARGUMENTS...
 #
 # It records its arguments in LOG, copies its input to the file COPY as it arrives, and passes
 # the input to the real ffmpeg, FFMPEG.

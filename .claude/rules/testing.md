@@ -99,7 +99,7 @@ file loading it by its path under `test/` (`require "all/vblank/builder/test_tin
 by many files, in a shared helper at `test/`.
 
 The shared helpers stay at `test/` — `test_helper.rb`, `differential.rb`, `emulator_blend.rb`,
-`mixed_sound.rb`, `conformance_fixture.rb`, `fake_ffmpeg.rb` (run by path as `ffmpeg` in the film's tests on Windows, never required), `int32_cases.rb` (the calculations a runtime written
+`mixed_sound.rb`, `conformance_fixture.rb`, `recording_ffmpeg.rb` (records a call and passes it to the real ffmpeg, run by path in the film's tests on Windows, never required), `int32_cases.rb` (the calculations a runtime written
 again in another language is held to), `runtime_sounds.rb` (the sound such a runtime is held
 to, sample for sample against the native one's), `midpoint_circle.rb` (the answer key for a light's
 rows), `many_rooms_game.rb` (a scene of many rooms with sprite pictures grouped by room),

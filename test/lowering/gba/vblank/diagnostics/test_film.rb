@@ -232,9 +232,9 @@ class TestFilm < Minitest::Test
   private def logged_tools(log, handed)
     tools = Dir.mktmpdir("film-path", scratch)
     if windows?
-      fake_ffmpeg = VBlank.root.join("test", "fake_ffmpeg.rb")
+      recorder = VBlank.root.join("test", "recording_ffmpeg.rb")
       batch_tool(tools, "magick", %(echo magick>> "#{log}"), %("#{program_path('magick')}" %*))
-      batch_tool(tools, "ffmpeg", %("#{RbConfig.ruby}" "#{fake_ffmpeg}" "#{log}" "#{handed}" "#{program_path('ffmpeg')}" %*))
+      batch_tool(tools, "ffmpeg", %("#{RbConfig.ruby}" "#{recorder}" "#{log}" "#{handed}" "#{program_path('ffmpeg')}" %*))
     else
       shell_tool(tools, "magick", %(echo magick >> "#{log}"), %(exec "#{program_path('magick')}" "$@"))
       shell_tool(tools, "ffmpeg", %(echo "ffmpeg $*" >> "#{log}"), %(tee "#{handed}" | exec "#{program_path('ffmpeg')}" "$@"))
@@ -242,7 +242,7 @@ class TestFilm < Minitest::Test
     tools
   end
 
-  # Windows has no `#!` scripts and no fork, so a test writes its fake tools another way there.
+  # Windows has no `#!` scripts and no fork, so a test writes its tool wrappers another way there.
   private def windows? = Gem.win_platform?
 
   # A program called +name+ in +folder+: a shell script of +lines+.
@@ -289,7 +289,7 @@ class TestFilm < Minitest::Test
   end
 
   # A side like LoggedScreen that, before it plays its +last+ frame, waits for ffmpeg to have been
-  # handed a whole frame (the fake ffmpeg copies what it is handed to +handed+), and notes in
+  # handed a whole frame (the recording ffmpeg copies what it is handed to +handed+), and notes in
   # +log+ whether it was. It waits at most WAIT_SECONDS, which only a film that hands over nothing
   # until its sides have finished takes, so that film fails rather than hangs.
   class WaitsForFfmpegScreen < LoggedScreen
