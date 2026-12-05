@@ -37,10 +37,12 @@ module VBlank
         begin
           (1...frames.begin).each { |frame| probe.step(1, keys: buttons[frame - 1] || []) }
           total = Hash.new(0)
+          # An address keeps its routine for the whole run, so each is looked up once.
+          names = Hash.new { |known, address| known[address] = routine_at(address, routines) }
           readings = frames.map do |frame|
             held = buttons[frame - 1] || []
             profile = probe.profile(frames: 1, keys: held)
-            by_name = time_by_name(profile.cycles, routines)
+            by_name = time_by_name(profile.cycles, names)
             by_name.each { |name, time| total[name] += time }
             Reading.new(frame: frame, buttons: held, awake_share: 1.0 - profile.idle_share,
                         routines: shares(by_name))
@@ -51,12 +53,10 @@ module VBlank
         end
       end
 
-      # The time at each address put under the name of the routine whose addresses hold it.
-      def self.time_by_name(cycles, routines)
+      # The time at each address put under the name +names+ gives it (see routine_at).
+      def self.time_by_name(cycles, names)
         by_name = Hash.new(0)
-        cycles.each do |address, time|
-          by_name[routine_at(address, routines)] += time
-        end
+        cycles.each { |address, time| by_name[names[address]] += time }
         by_name
       end
 
