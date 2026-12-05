@@ -523,6 +523,7 @@ module VBlank
                                                            scene_entry: @drawing.scene_entry)
           @sprite_drawing.picture_group_copying = @picture_group_copying
           @sprite_drawing.scene_entry = @drawing.scene_entry
+          @sprite_drawing.background_drawing = @background_drawing
           @statements.scene_entry = @drawing.scene_entry
           @functions.drawing = @drawing
           @drawing.picture_group_copying = @picture_group_copying
