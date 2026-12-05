@@ -170,7 +170,8 @@ module VBlank
         # --- backgrounds and layers ---
         tiles: works("the build does not make tiles that the game paints from a list (`changed`) yet. It refuses " \
                      "them and says so."),
-        background: works("a background is a picture kept in video RAM, drawn by the graphics chip at its scroll. " \
+        background: works("`first_color_solid: true` is refused: this build does not make it yet. " \
+                          "a background is a picture kept in video RAM, drawn by the graphics chip at its scroll. " \
                           "Each pixel is a number into a list of the background's colours, 4 bits a pixel for 15 " \
                           "colours or fewer and 8 for 255 or fewer, so `draw_with` and a fade change one list. " \
                           "A background of more colours takes 16 bits a pixel, and its colours cannot change. " \

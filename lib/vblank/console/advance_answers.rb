@@ -81,7 +81,8 @@ module VBlank
                       "background, the sprite cannot also show what is behind the layer. The build refuses " \
                       "such a layer."),
         layer: works("see `layers`."),
-        background: works("`cells_in_front: true` is refused: an Advance keeps one priority for a whole background, and no priority for one cell. To put a whole background in front of the sprites, use `layers`. " \
+        background: works("`first_color_solid: true` is refused: colour 0 of an Advance background palette is see-through and shows what is behind the background, so no tile can show a colour of its own there. " \
+                          "`cells_in_front: true` is refused: an Advance keeps one priority for a whole background, and no priority for one cell. To put a whole background in front of the sprites, use `layers`. " \
                           "`above_row:` is refused: this build does not make it yet. `hide` and `show` switch the " \
                           "layer of the background off and on in the display settings. They use no window, so a " \
                           "game can hide a background and have a light. `show_only_inside` uses the " \

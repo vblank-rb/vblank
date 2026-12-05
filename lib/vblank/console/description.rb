@@ -161,6 +161,10 @@ module VBlank
     # +cells_in_front+ marks that the console's build draws a background's cells marked in front of
     # the sprites in front of them (`cells_in_front: true`), as a console whose map keeps a priority
     # bit in each cell does. Where it is false the build refuses such a background (Console::Questions).
+    # +background_colour_zero_drawn+ marks that colour 0 of a background palette is a colour like the
+    # others, as the Color's is (Pan Docs, "Palettes"), where on every other console it shows what is
+    # behind the background. Where it is false the build refuses a background from the data pack told
+    # `first_color_solid: true` (Console::Questions).
     # +sprites_over_cells_in_front+ marks that a sprite told `in_front: true` is drawn over those cells.
     # Where it is false the build refuses such a sprite: a console whose cell covers every sprite
     # (the Color's) has no sprite to put over it.
@@ -194,7 +198,8 @@ module VBlank
                               :face_fill_by_row_middles, :pixel_size, :shows_bigger_pixels, :bigger_pixels_fade_areas, :bigger_pixels_pixelate, :bigger_pixels_camera,
                               :pose_lists, :sprites_in_blocks, :voices_read_sound_memory, :big_background_tiles,
                               :shown_rows, :gives_up_rows, :save_memories, :sprite_rows_settled, :pool_layouts,
-                              :screen_of_its_own, :largest_list_bytes, :sound_unit_hz, :cycles_a_line) do
+                              :screen_of_its_own, :largest_list_bytes, :sound_unit_hz, :cycles_a_line,
+                              :background_colour_zero_drawn) do
       # +largest_list_bytes+ is the most one list can take, where the console keeps each list whole
       # in one part of its work memory and the parts differ in size: the Color's banked half, the
       # largest of its two. Nil is no limit but the memory itself (Checks::IwramBudget).
@@ -281,7 +286,7 @@ module VBlank
                      sprite_pixels_drawn_a_line: nil, sprite_piece_shape: :small, sprite_table_filled_from: :front,
                      save_memories: ADVANCE_SAVE_MEMORIES, layer_for_held_rows: false, cells_in_front: false, sprites_over_cells_in_front: false,
                      sprite_rows_settled: false, pool_layouts: %i[lists].freeze, screen_of_its_own: false, largest_list_bytes: nil, sound_unit_hz: nil,
-                     cycles_a_line: nil, **rest) = super
+                     cycles_a_line: nil, background_colour_zero_drawn: false, **rest) = super
 
       # Whether one sprite can show poses drawn from different lists of colours (see +pose_lists+).
       def poses_keep_own_lists? = pose_lists != :one
@@ -458,6 +463,7 @@ module VBlank
     COLOR = Description.new(name: :gbc, title: "Game Boy Color", screen_width: 160, screen_height: 144,
                             buttons: %i[a b select start right left up down].freeze, controllers: 1,
                             holds_background_above_row: false, background_box: nil, cells_in_front: true, sprites_over_cells_in_front: false,
+                            background_colour_zero_drawn: true,
                             glides_recordings: false, sets_main_volume: true, sprites: 40, sprite_places: 40,
                             # rt_paint_area keeps the area in memory (GBC::Lowering::Picture#emit_inside).
                             area_clips_called_routines: true,
