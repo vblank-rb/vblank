@@ -388,6 +388,9 @@ module VBlank
       # one (Refused.listing), or nil where there are none.
       def kept_error = @ruby_compiler_kept_errors.empty? ? nil : Refused.listing(@ruby_compiler_kept_errors)
 
+      # Is the game's setup block running, so that its locals are being set?
+      def setup_running? = @ruby_compiler_in_setup
+
       # Runs the block, the game's setup, +setup+ the game's block: its locals, where a verb that goes on reading a
       # number reads them (ReadingVerbs), are those of the one run of the block, taken as it starts.
       def running_setup(setup)
