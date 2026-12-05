@@ -1397,10 +1397,15 @@ module VBlank
     # through one of its steps and run again by the handler, it would write over that step's own
     # variable too.
     def step_variable(why)
-      owner = @container_stack.reverse_each.find { |node| UNCALLED_BODY_KINDS.include?(node.kind) } ||
-              @container_stack[1] || @container_stack.first
-      name = ((@step_variables[owner] ||= {})[why] ||= hidden_variable(why).name)
+      name = ((@step_variables[recording_owner] ||= {})[why] ||= hidden_variable(why).name)
       value_handle_for(name)
+    end
+
+    # The body being recorded that a variable shared among its steps belongs to: the handler or bend
+    # inside, else the routine, else the outermost body (see #step_variable).
+    def recording_owner
+      @container_stack.reverse_each.find { |node| UNCALLED_BODY_KINDS.include?(node.kind) } ||
+        @container_stack[1] || @container_stack.first
     end
 
     # The bodies that run where the game wrote no call: a timer's handler and a bend's steps.

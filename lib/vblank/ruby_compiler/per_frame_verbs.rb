@@ -324,6 +324,8 @@ module VBlank
         @ruby_compiler_whole_walks = 0
         @ruby_compiler_hoisted = {} # the routines #hoist_into_routine made, by name
         @ruby_compiler_hoisted_shapes = {} # the same, by what each holds
+        @ruby_compiler_call_locals = [] # the variables each call being walked made for its locals
+        @ruby_compiler_free_locals = {} # variables of finished calls free to hold a local again, by #local_copy_key
         @ruby_compiler_hash_items = {}.compare_by_identity
         @ruby_compiler_var_copies = VarCopies.new
         @ruby_compiler_scene_case_fault = nil
@@ -432,13 +434,13 @@ module VBlank
       # many lines call it. Except where the call's +answer+ names a variable the call made for itself: the routine
       # writes the first call's, so a second call's answer would read one nothing writes. That call gets a routine
       # of its own.
-      def hoist_into_routine(mark, hint, variables_before, answer)
+      def hoist_into_routine(mark, hint, variables_before, answer, reused: [])
         children = mark.container.children
         start = mark.last ? children.index { |statement| statement.equal?(mark.last) } + 1 : 0
         return if children.drop(start).sum { |statement| statement.walk.count } < HOIST_AT_STATEMENTS
 
         body = take_statements_since(mark)
-        own = @variables.to_a.drop(variables_before) & (@pass_locals || [])
+        own = (@variables.to_a.drop(variables_before) & (@pass_locals || [])) | reused
         shape = shape_of(body, own)
         name = @ruby_compiler_hoisted_shapes[shape]
         if name.nil? || answer_names_any?(answer, own)
@@ -448,6 +450,48 @@ module VBlank
           @container_stack.first.add_child(IR::Build.func(name, *body))
         end
         record(IR::Build.call(name))
+      end
+
+      # The variable for the local at +place+ that a method's call gives a number, +like+. Where the call
+      # (#keeping_call_locals) is of a method, the variable an earlier call of it freed at the same place
+      # holds it: a method called at a hundred lines would keep a hundred variables for the one local, and
+      # the console's quick memory is small. Outside a call it is a new one, as ever.
+      #
+      # A freed variable is one its call has ended with and no answer names (#free_call_locals), so nothing
+      # reads it again before this call sets it. Calls are kept apart where a handler or a bend can stop
+      # the code they are written in (#recording_owner).
+      def local_copy_for(place, like)
+        frame = @ruby_compiler_call_locals.last
+        return local_copy_variable(like: like) if frame.nil?
+
+        key = [recording_owner, place.to_s, like.fraction? ? like.fraction_bits : nil]
+        free = @ruby_compiler_free_locals[key]
+        handle = free&.any? ? value_handle_for(free.pop) : local_copy_variable(like: like)
+        frame << [key, handle.name]
+        handle
+      end
+
+      # What the block gives, and the variables the calls it walked made for their locals
+      # (#local_copy_for), as [answer, names]; a call's variables are its own until #free_call_locals.
+      def keeping_call_locals
+        made = []
+        @ruby_compiler_call_locals.push(made)
+        begin
+          answer = yield
+        ensure
+          @ruby_compiler_call_locals.pop
+        end
+        [answer, made]
+      end
+
+      # The variables +made+ (from #keeping_call_locals), which no +answer+ names, are free for a later call
+      # to hold its locals in. An answer that is not a plain number or word and not a value frees none: it may
+      # hold them in ways this does not look.
+      def free_call_locals(made, answer)
+        names = made.map(&:last)
+        return if names.empty? || answer_names_any?(answer, names)
+
+        made.each { |key, name| (@ruby_compiler_free_locals[key] ||= []) << name }
       end
 
       # Does what a call gave back, +answer+, name one of the variables +own+? A number or a word names none.

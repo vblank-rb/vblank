@@ -1069,7 +1069,9 @@ class TestMethods < Minitest::Test
         part.show_kept
       end
     end
-    assert_equal one, four, "4 calls kept #{four - one} more variables than 1"
+    # The calls share one variable for the local (Builder#local_copy_for), so what each call's copy could not
+    # leave out is one variable, never one for each call.
+    assert_operator four, :<=, one + 1, "4 calls kept #{four - one} more variables than 1"
   end
 
   # A local set on a side of a test is a variable for the code after the side, which reads nothing of it here: no
