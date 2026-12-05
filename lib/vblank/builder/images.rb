@@ -714,14 +714,15 @@ module VBlank
       end
 
       # A list declared with `colors`, as a picture's own list: its first entry still means
-      # see-through, whatever colour it was written as.
-      def declared_colors_for_image!(picture, name)
+      # see-through, whatever colour it was written as. With +first_solid+ it is a colour like the rest
+      # (Nodes::Bitmap#first_color_solid), and the list is kept as declared.
+      def declared_colors_for_image!(picture, name, first_solid: false)
         list = @color_lists.fetch(name) do
           raise ArgumentError,
                 "image :#{picture} is given colors: :#{name}, which is not a list of colors. " \
                 "Declare it first with `colors :#{name}, [:transparent, ...]`."
         end
-        [:transparent, *list.drop(1)]
+        first_solid ? list : [:transparent, *list.drop(1)]
       end
 
       def refuse_bad_color_list_name!(name)
@@ -887,17 +888,18 @@ module VBlank
       # +colors+: a pose of several banks (PackPoses#banks_table) holds a list of sixteen for each
       # bank, which one list of a game's own cannot.
       def define_placed_image(name, places:, width:, height:, colors:, colors_name: nil, pieces: nil, places_from_pack: false,
-                              piece_groups: nil, table: nil, bank_places: nil)
+                              piece_groups: nil, table: nil, bank_places: nil, first_color_solid: false)
         positive_dims!(name, width, height)
         table ||= color_table(name, colors || [])
         refuse_bad_places!(name, places: places, width: width, height: height, table: table)
 
-        pixels, marker = IR::Assets.placed_pixels(places, table)
+        pixels, marker = IR::Assets.placed_pixels(places, table, see_through: (first_color_solid ? nil : 0))
         drawn = pixels.unpack("v*")
         record_picture(Build.bitmap(name, width: width, height: height, pixels: pixels,
                                             transparent: marker, colors: table.map { |value| value || 0x0000 },
                                             places: places.pack("C*"), colors_name: colors_name, pieces: pieces,
-                                            places_from_pack: places_from_pack, piece_groups: piece_groups, bank_places: bank_places))
+                                            places_from_pack: places_from_pack, piece_groups: piece_groups, bank_places: bank_places,
+                                            first_color_solid: first_color_solid))
         record_visible_bounds(name: name, width: width, height: height, cells: drawn, transparent: marker)
       end
 

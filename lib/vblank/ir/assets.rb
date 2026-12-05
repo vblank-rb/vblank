@@ -88,10 +88,14 @@ module VBlank
       #
       # +bank_places+ is, for a pose of the pieces of several banks of colours (Nodes::Bitmap
       # #bank_places), how many places one bank's part of +colors+ is; nil for any other picture.
+      #
+      # +first_color_solid+ is true for a picture whose place 0 is its list's first colour like any other
+      # place, where a console draws place 0 see-through (Nodes::Bitmap), so nothing of it is see-through
+      # as a background tile (#tile_see_through_at?).
       Image = Data.define(:width, :height, :transparent, :pixels, :colors, :places, :colors_name, :pieces,
-                         :places_from_pack, :piece_groups, :bank_places) do
+                         :places_from_pack, :piece_groups, :bank_places, :first_color_solid) do
         def initialize(width:, height:, transparent:, pixels:, colors:, places:, colors_name: nil, pieces: nil,
-                       places_from_pack: false, piece_groups: nil, bank_places: nil) = super
+                       places_from_pack: false, piece_groups: nil, bank_places: nil, first_color_solid: false) = super
 
         def self.of(node)
           new(width: node.width, height: node.height, transparent: node.transparent,
@@ -99,7 +103,8 @@ module VBlank
               pieces: (node.pieces if node.respond_to?(:pieces)),
               piece_groups: (node.piece_groups if node.respond_to?(:piece_groups)),
               places_from_pack: node.respond_to?(:places_from_pack) && node.places_from_pack == true,
-              bank_places: (node.bank_places if node.respond_to?(:bank_places)))
+              bank_places: (node.bank_places if node.respond_to?(:bank_places)),
+              first_color_solid: node.respond_to?(:first_color_solid) && node.first_color_solid == true)
         end
 
         # Whether its colours are the lists of several banks, each piece in one of them.
@@ -142,6 +147,8 @@ module VBlank
         # where place 0 marks it and black at any other place is a color like the rest. Every
         # backend asks this one question, so a black pixel is solid or see-through on each.
         def tile_see_through_at?(index)
+          return false if first_color_solid
+
           place = place_at(index)
           place.nil? ? color_at(index).zero? : place.zero?
         end

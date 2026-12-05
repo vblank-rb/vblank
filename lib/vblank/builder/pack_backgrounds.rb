@@ -81,9 +81,11 @@ module VBlank
       # The background +name+ from +tiles+, +map+ and +colors+ (DSL::PackSlot handles), +across+
       # cells to a row of the map, each cell +cell+ pixels square. +others+ are the background's
       # own settings, handed on.
-      def declare_pack_background(name, tiles:, map:, colors:, across:, cell:, set_cells: nil, cells_in_front: nil, **others)
+      def declare_pack_background(name, tiles:, map:, colors:, across:, cell:, set_cells: nil, cells_in_front: nil,
+                                   first_color_solid: nil, **others)
         map, across = pack_map_slot_and_across!(name, map, across)
         subject = "background :#{name}"
+        solid = refuse_bad_first_color_solid!(name, first_color_solid)
         refuse_tiles_not_from_slot!(tiles, subject)
         refuse_map_not_of_cells!(name, map)
         refuse_colors_not_whole_slot!(name, colors)
@@ -98,6 +100,8 @@ module VBlank
         record_pack_background_slot(tiles)
         moving = moving_pack_tiles_of(tiles)
         refuse_moving_table_tiles!(name, tiles) unless moving.empty?
+        refuse_first_color_solid_here!(name, tiles, moving, cell) if solid
+        refuse_first_color_solid_at_start!(name) if solid && pack_left_out?
         if pack_left_out?
           return declare_pack_background_read_at_start(name, tiles: tiles, map: map, colors: colors, across: across,
                                                              tiles_a_side: tiles_a_side, words: words, set_cells: set_cells,
@@ -117,7 +121,7 @@ module VBlank
         refuse_banks_over_table_tiles!(name, tiles, map, map_cells)
         map_words = map_cells.each_slice(across).to_a
         shape = PackMapShape.new(name: name, words: words, tiles_a_side: tiles_a_side, tile_places: tile_places,
-                                 bank_lists: bank_lists)
+                                 bank_lists: bank_lists, first_color_solid: solid)
         # A picture of 16x16 is drawn from a bank's list, and tiles of 256 colours have none, so
         # those keep 8x8 tiles.
         big = big_pack_cells?(tiles_a_side) && !drawn_from_whole_table?(tiles)
@@ -137,6 +141,7 @@ module VBlank
         told = told_slot ? made.told.by_place(set_cells.map { |word| made.told.tiles_of(word) }) : made.told
         handle = background(name, tiles: tileset, map: made.rows, **others).allow_undrawn_lists(named).allow_set_cells(told)
         mark_tiles_in_front(name, made.pictures) if words.reads_front
+        @backgrounds.fetch(name).node.first_color_solid = true if solid
         handle
       end
 
@@ -179,7 +184,9 @@ module VBlank
       # Is +given+ a handle on a slot of the pack, or a map of one that carries its width?
       def pack_map_handle?(given) = given.is_a?(DSL::PackSlot) || given.is_a?(DSL::PackMap)
 
-      def declare_pack_background_areas(name, tiles:, map:, colors:, across:, cell:, set_cells: nil, cells_in_front: nil, **others)
+      def declare_pack_background_areas(name, tiles:, map:, colors:, across:, cell:, set_cells: nil, cells_in_front: nil,
+                                         first_color_solid: nil, **others)
+        refuse_first_color_solid_in_areas!(name) if refuse_bad_first_color_solid!(name, first_color_solid)
         areas = pack_area_names!(name, tiles: tiles, map: map, colors: colors, across: across)
         front = refuse_bad_cells_in_front!(name, cells_in_front)
         refuse_told_slots_beside_numbers!(name, set_cells)
@@ -407,6 +414,44 @@ module VBlank
                              "to draw each cell its map marks in front of the sprites, or false."
       end
 
+      # `first_color_solid: true`: each bank's first colour is that bank's own colour 0. The original's
+      # tiles keep two bits a pixel, and a Game Boy Color background palette is four colours the
+      # first of which is a colour like the rest, with no see-through one (Pan Docs, "Palettes" and
+      # "BG Map Attributes"; colour 0 only loses to a sprite in the priority test). So a pixel of
+      # place 0 shows the bank's first colour, and a console whose colour 0 shows what is behind the
+      # background refuses the setting (Console::Questions). Hands back true or false.
+      def refuse_bad_first_color_solid!(name, first_color_solid)
+        return first_color_solid == true if [true, false, nil].include?(first_color_solid)
+
+        raise ArgumentError, "background :#{name} was given first_color_solid: #{first_color_solid.inspect}. It takes true, " \
+                             "to show each bank's first colour at place 0 of its tiles, or false."
+      end
+
+      # The tiles it keeps one list of four colours for: 8x8 tiles, drawn from a bank's list, that
+      # stay as the map names them.
+      def refuse_first_color_solid_here!(name, tiles, moving, cell)
+        problem = if drawn_from_whole_table?(tiles) then "its tiles have #{tiles.layout.format.colors} colours"
+                  elsif !moving.empty? then "some of its tiles take turns through pictures"
+                  elsif cell != Original::Slot::TILE_SIDE then "its cells are #{cell}x#{cell} pixels"
+                  end
+        return unless problem
+
+        raise ArgumentError, "background :#{name} was given first_color_solid: true, and #{problem}. This build keeps a " \
+                             "bank's first colour only for cells of 8x8 pixels drawn from tiles of four colours or fewer. " \
+                             "To fix this, leave out first_color_solid:."
+      end
+
+      def refuse_first_color_solid_at_start!(name)
+        raise ArgumentError, "background :#{name} was given first_color_solid: true, and this build leaves the data pack out " \
+                             "of the game. This build does not make that yet. To fix this, build the game with its data pack " \
+                             "in it, or leave out first_color_solid:."
+      end
+
+      def refuse_first_color_solid_in_areas!(name)
+        raise ArgumentError, "background :#{name} was given first_color_solid: true, and it walks between areas. This build " \
+                             "does not make that yet. To fix this, give the background one area, or leave out first_color_solid:."
+      end
+
       # +words+ reading each cell's mark for being in front, where the layout keeps one.
       def front_read_format!(name, words)
         return words.with_front_read if words.front_bit
@@ -460,7 +505,9 @@ module VBlank
       # What making a background's pictures from the pack reads: the background's +name+, the layout
       # of a cell (+words+, Console::MapWordFormat), how many tiles a cell is across, each tile's
       # places from the slot, and the bank lists by bank.
-      PackMapShape = Data.define(:name, :words, :tiles_a_side, :tile_places, :bank_lists)  # :nodoc:
+      PackMapShape = Data.define(:name, :words, :tiles_a_side, :tile_places, :bank_lists, :first_color_solid) do  # :nodoc:
+        def initialize(name:, words:, tiles_a_side:, tile_places:, bank_lists:, first_color_solid: false) = super
+      end
 
       # What making them gives back: the map's +rows+ of picture names, every +pictures+ made (nil
       # for what draws nothing) by what it was made from, and the cells `set_cell` may write
@@ -536,12 +583,13 @@ module VBlank
         rows = cells.map do |row|
           row.map do |tile|
             pictures.fetch(tile) do
-              pictures[tile] = pack_background_tile(shape.name, tile, shape.tile_places, shape.bank_lists, pictures.length)
+              pictures[tile] = pack_background_tile(shape.name, tile, shape.tile_places, shape.bank_lists, pictures.length,
+                                                      solid: shape.first_color_solid)
             end
           end
         end
         told = declare_pack_cells_written_later(shape.name, set_cells, shape.words, side, pictures, shape.bank_lists) do |tile, number|
-          pack_background_tile(shape.name, tile, shape.tile_places, shape.bank_lists, number)
+          pack_background_tile(shape.name, tile, shape.tile_places, shape.bank_lists, number, solid: shape.first_color_solid)
         end
         PackMapPictures.new(rows: rows, pictures: pictures, told: told)
       end
@@ -1030,10 +1078,10 @@ module VBlank
 
       # The picture of +tile+ (a Console::CellTile), drawn from the list of its bank. Nil for a tile
       # that draws nothing, left empty in the map.
-      def pack_background_tile(name, tile, tile_places, bank_lists, number)
+      def pack_background_tile(name, tile, tile_places, bank_lists, number, solid: false)
         side = Original::Slot::TILE_SIDE
         places = pack_tile_at(tile_places, tile.tile, "background :#{name}")
-        return nil if places.all?(&:zero?)
+        return nil if !solid && places.all?(&:zero?)
 
         rows = turned_rows(places.each_slice(side).to_a, mirrored: tile.mirrored, upside_down: tile.upside_down)
         list = pack_bank_list(name, tile.bank, bank_lists)
@@ -1043,7 +1091,7 @@ module VBlank
           image picture, width: side, height: side, transparent: true,
                          data: rows.flatten.map { |place| place.zero? ? :transparent : list.fetch(place) }
         else
-          define_pack_bank_tile(picture, rows.flatten, list)
+          define_pack_bank_tile(picture, rows.flatten, list, solid: solid)
         end
         picture
       end
@@ -1054,9 +1102,9 @@ module VBlank
       # colours where the bank holds them, as the original does: however many of the bank's places
       # a tile draws, a screen the original drew in seven banks takes seven of its eight lists.
       # Every other console draws it as any picture drawn by place from a list.
-      def define_pack_bank_tile(picture, places, list, side: Original::Slot::TILE_SIDE)
-        define_placed_image(picture, places: places, width: side, height: side, colors: declared_colors_for_image!(picture, list),
-                                     colors_name: list, places_from_pack: true)
+      def define_pack_bank_tile(picture, places, list, side: Original::Slot::TILE_SIDE, solid: false)
+        define_placed_image(picture, places: places, width: side, height: side, colors: declared_colors_for_image!(picture, list, first_solid: solid),
+                                     colors_name: list, places_from_pack: true, first_color_solid: solid)
       end
 
       # The list of bank +bank+ of +bank_lists+, for a cell of the map of background +name+.

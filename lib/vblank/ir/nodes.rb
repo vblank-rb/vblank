@@ -110,7 +110,7 @@ module VBlank
                  tile_h: :int, layer: :name, scene: :name, affine: :flag, recolors: :list, palettes: :list,
                  palette_names: :list, sets: :list, set_starts: :list, map_sets: :list, bar_top: :int,
                  above_row: :int, alone: :flag, hides_sprites: :flag, boxed: :name, follows: :name, follows_each: :list, from_file: :file_backgrounds,
-                 in_front: :list
+                 in_front: :list, first_color_solid: :flag
 
         # +in_front+, on a background some of whose cells are drawn in front of the sprites (a
         # background from the data pack told `cells_in_front: true`), lists the numbers of its
@@ -121,6 +121,12 @@ module VBlank
         # with it. Read from the start file (+from_file+), the cells' own tiles are known only as
         # it is read, and the reader adds those in front. Absent on every other background, which
         # draws all its cells behind the sprites; present and empty on one that asked and has none.
+        #
+        # +first_color_solid+ is true on a background from the data pack told `first_color_solid: true`:
+        # each bank's first colour is its own colour 0, shown wherever a tile's place 0 is, as a Game
+        # Boy Color's background palette does, so its tiles' pictures carry the same flag
+        # (Nodes::Bitmap). A console whose colour 0 is see-through refuses it
+        # (Console::Questions). Absent on every other background.
 
         # How alone it is shown above its row, as the number a runtime keeps it by: with the other
         # backgrounds, alone with the sprites (+alone+), or alone without them (+hides_sprites+).
@@ -632,7 +638,7 @@ module VBlank
         operands name: :name, width: :int, height: :int, pixels: :text, transparent: :int,
                  colors: :list, places: :text, colors_name: :name, pieces: :list, piece_groups: :list,
                  shading: :name, shading_places: :text, from_file: :file_picture, places_from_pack: :flag,
-                 bank_places: :int
+                 bank_places: :int, first_color_solid: :flag
 
         # +bank_places+ is, for a pose of the pieces of several banks of colours (Builder::PackPoses,
         # `banks:`), how many places one bank's list is: +colors+ is each bank's list after the
@@ -644,6 +650,10 @@ module VBlank
 
         # +places_from_pack+ is true for a picture whose places are a data pack slot's tiles, kept as the
         # original keeps them (Assets::Image#places_from_pack).
+        #
+        # +first_color_solid+ is true for a picture whose place 0 is a colour like any other, its list's
+        # first, where a console draws place 0 see-through (Assets::Image#first_color_solid). Absent on
+        # every other picture.
         #
         # +from_file+ is where in the file the program is handed as it starts (StartFile) this
         # picture's colours and places are (a StartFile::Picture), or the frame of the original's
