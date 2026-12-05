@@ -22,10 +22,22 @@ module UncoveredBranches
 
   # The report of +folder+, a line for each branch and each line not taken.
   def report(folder, results: JSON.parse(File.read(RESULTS)))
-    measured = results.values.flat_map { |run| run.fetch("coverage").to_a }.select { |file, _| file.start_with?(File.expand_path(folder)) }
-    listed = measured.sort.flat_map { |file, counts| uncovered(counts).map { |each| "#{file.delete_prefix("#{Dir.pwd}/")}:#{each}" } }
+    measured = merged_counts(results).select { |file, _| file.start_with?(File.expand_path(folder)) }
+    listed = measured.sort_by(&:first).flat_map { |file, counts| uncovered(counts).map { |each| "#{file.delete_prefix("#{Dir.pwd}/")}:#{each}" } }
     branches = measured.sum { |_file, counts| counts.fetch("branches").sum { |_, sides| sides.size } }
     [*listed, "#{listed.size} not taken, of #{branches} branches and the lines outside them"]
+  end
+
+  # The counts of each file with the runs of one `rake test:compiler` added up: its tests play in several processes, and
+  # a line or a branch is taken if any of them took it.
+  def merged_counts(results)
+    results.values.flat_map { |run| run.fetch("coverage").to_a }.group_by(&:first).transform_values do |runs|
+      counts = runs.map(&:last)
+      {
+        "lines" => counts.map { |each| each.fetch("lines") }.transpose.map { |taken| taken.compact.empty? ? nil : taken.compact.sum },
+        "branches" => counts.map { |each| each.fetch("branches") }.reduce { |all, other| all.merge(other) { |_, sides, more| sides.merge(more) { |_, one, two| one + two } } }
+      }
+    end
   end
 
   def uncovered(counts)
