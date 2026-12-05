@@ -30,6 +30,32 @@ class TestCalledRoutinesCost < Minitest::Test
     span.end - span.begin
   end
 
+  # One part updated from three places, with the same number each time: one routine, not three.
+  private def routines_of_one_part_called_three_times
+    game = VBlank.game "CALLEDTHRICE", consoles: %i[gba], plain_ruby: :compiled do
+      screen :bitmap
+      part = CalledRoutinePart.new(1)
+      m = 0
+      game_loop do
+        part.update(2)
+        m += 1
+        part.update(2) if m > 3
+        part.update(2) if m > 6
+      end
+    end
+    game.build_rom(out: StringIO.new, err: StringIO.new, profile: false).built.routines
+  end
+
+  def test_one_method_called_from_several_places_is_one_routine
+    routines = routines_of_one_part_called_three_times
+    made = routines.select { |name, _| name.to_s.start_with?("CalledRoutinePart_update") }
+
+    assert_equal 1, made.size, "the update is built once: #{made.keys.inspect}"
+    span = made.values.first
+    assert_operator routines.fetch(:__frame).then { |frame| frame.end - frame.begin }, :<, span.end - span.begin,
+                    "the loop holds three calls, which take less than the update does"
+  end
+
   def test_the_loop_holds_the_calls_and_not_the_lines_of_long_updates
     bytes = loop_bytes
 

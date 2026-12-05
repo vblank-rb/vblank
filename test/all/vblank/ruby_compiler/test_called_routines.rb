@@ -68,4 +68,19 @@ class TestCalledRoutines < Minitest::Test
       end
     end
   end
+  # The same part called with different numbers, and two parts of one class called with the same, are not one routine.
+  def test_calls_that_differ_in_the_part_or_the_number_answer_as_ruby_does
+    agrees("two numbers, two parts", reads: %i[m], passes: 10, on: COMPILER) do
+      first = CalledRoutinePart.new(1)
+      second = CalledRoutinePart.new(9)
+      m = 0
+      game_loop do
+        first.update(2)
+        first.update(3)
+        second.update(2)
+        first.update(2)
+        m = (first.total + second.total) & 0xFFFF
+      end
+    end
+  end
 end

@@ -323,6 +323,7 @@ module VBlank
         @ruby_compiler_kept_errors = []
         @ruby_compiler_whole_walks = 0
         @ruby_compiler_hoisted = {} # the routines #hoist_into_routine made, by name
+        @ruby_compiler_hoisted_shapes = {} # the same, by what each holds
         @ruby_compiler_hash_items = {}.compare_by_identity
         @ruby_compiler_var_copies = VarCopies.new
         @ruby_compiler_scene_case_fault = nil
@@ -425,18 +426,43 @@ module VBlank
       # loop calls is then in the routine and not in the loop, so the loop stays small enough for the console's
       # quick memory, where code runs about two and a half times faster than from the cartridge. A routine
       # holds what the call built in the order the call built it, so the game does the same.
-      def hoist_into_routine(mark, hint)
+      #
+      # A call that builds what an earlier call built, statement for statement and variable for variable, calls
+      # that call's routine: the same method on the same part with the same known numbers is built once, however
+      # many lines call it.
+      def hoist_into_routine(mark, hint, variables_before)
         return unless mark.container.equal?(@container_stack.last)
 
         children = mark.container.children
         start = mark.last ? children.index { |statement| statement.equal?(mark.last) } + 1 : 0
         return if children.drop(start).sum { |statement| statement.walk.count } < HOIST_AT_STATEMENTS
 
-        name = :"#{hint}_#{@ruby_compiler_hoisted.size + 1}"
         body = take_statements_since(mark)
-        @ruby_compiler_hoisted[name] = true
-        @container_stack.first.add_child(IR::Build.func(name, *body))
+        shape = shape_of(body, @variables.to_a.drop(variables_before) & (@pass_locals || []))
+        name = @ruby_compiler_hoisted_shapes.fetch(shape) do
+          made = :"#{hint}_#{@ruby_compiler_hoisted.size + 1}"
+          @ruby_compiler_hoisted[made] = true
+          @ruby_compiler_hoisted_shapes[shape] = made
+          @container_stack.first.add_child(IR::Build.func(made, *body))
+          made
+        end
         record(IR::Build.call(name))
+      end
+
+      # What +body+ holds, for telling two calls that built the same code. The variables each call made for itself
+      # (+own+: a flag that a `return` sets, a copy of a number) have names that differ from call to call, so each is
+      # named by the order it first appears in. A part's own fields are not among them, since each part's differ.
+      def shape_of(body, own)
+        names = own.to_h { |name| [name, nil] }
+        renamed = ->(value) do
+          case value
+          when Hash then value.transform_values(&renamed)
+          when Array then value.map(&renamed)
+          when Symbol then names.key?(value) ? (names[value] ||= :"own_#{names.count { |_, seen| seen }}") : value
+          else value
+          end
+        end
+        renamed.call(body.map(&:to_h))
       end
 
       # Runs the block with +source+ ("hero.rb:42") as the line being compiled: the statements it builds are
