@@ -2,7 +2,7 @@
 
 require "test_helper"
 require "tmpdir"
-require "fileutils"
+require "running_child"
 
 # A program started while the emulator holds a cartridge open does not get a share of the files.
 #
@@ -11,7 +11,7 @@ require "fileutils"
 # ends, even after the emulator that opened it has been shut: a suite that starts programs while
 # it plays cartridges then fails to remove its temporary files.
 class TestEmulatorOpenFiles < Minitest::Test
-  RUBY_EXECUTABLE = RbConfig.ruby.freeze
+  include RunningChild
 
   # A made-up BIOS of the right size: sixteen KB of ARM branch instructions, which is what a
   # file must begin with for mGBA to take it as a BIOS. No frame is played, so none of it runs.
@@ -75,16 +75,5 @@ class TestEmulatorOpenFiles < Minitest::Test
       File.binwrite(bios, BIOS_BYTES)
       yield rom, File.join(folder, "score.sav"), bios, folder
     end
-  end
-
-  # A child that lives until its input closes, so it is certainly still running throughout the block.
-  private def with_running_child
-    reader, writer = IO.pipe
-    child = Process.spawn(RUBY_EXECUTABLE, "--disable-gems", "-e", "STDIN.read", in: reader)
-    reader.close
-    yield
-  ensure
-    writer&.close
-    Process.wait(child) if child
   end
 end

@@ -492,9 +492,8 @@ is_any_cartridge(struct VFile *vf)
 }
 
 /* The file at +path+, open to read and not shared with child programs, if +accepts+ takes it
- * for a cartridge as it stands. Otherwise NULL, with nothing left open: the file can still be
- * an archive with a cartridge inside, which is for mGBA's own helpers to find. Their handle on
- * an archive is one a child program shares. */
+ * for a cartridge as it stands. Otherwise NULL, with nothing left open, and the file is left
+ * to mGBA's own helpers. */
 static struct VFile *
 open_plain_cartridge(const char *path, bool (*accepts)(struct VFile *))
 {
