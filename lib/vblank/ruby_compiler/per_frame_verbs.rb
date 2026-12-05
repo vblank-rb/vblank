@@ -431,8 +431,6 @@ module VBlank
       # that call's routine: the same method on the same part with the same known numbers is built once, however
       # many lines call it.
       def hoist_into_routine(mark, hint, variables_before)
-        return unless mark.container.equal?(@container_stack.last)
-
         children = mark.container.children
         start = mark.last ? children.index { |statement| statement.equal?(mark.last) } + 1 : 0
         return if children.drop(start).sum { |statement| statement.walk.count } < HOIST_AT_STATEMENTS
