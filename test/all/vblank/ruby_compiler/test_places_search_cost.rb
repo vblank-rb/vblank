@@ -28,12 +28,12 @@ class TestPlacesSearchCost < Minitest::Test
       end
     end
 
-    assert_operator asked, :<, 300, "the build asked a block for a local #{asked} times; one pass for each name asked 421"
+    assert_equal 0, asked, "the build asked a block whether it has a local #{asked} times, once for each name of every block"
   end
 
   private
 
-  # The calls of a Binding's methods made while +game+ is built.
+  # The times a Binding is asked whether it has a local while +game+ is built.
   def locals_asked(&game)
     built = VBlank.game("COST", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap
@@ -42,7 +42,7 @@ class TestPlacesSearchCost < Minitest::Test
     # Kept in the Ractor's own storage: a build puts back the locals around the game's block, and a count kept in one
     # would read one build.
     Ractor.current[:places_search_asked] = 0
-    trace = TracePoint.new(:c_call) { |point| Ractor.current[:places_search_asked] += 1 if point.defined_class == Binding }
+    trace = TracePoint.new(:c_call) { |point| Ractor.current[:places_search_asked] += 1 if point.defined_class == Binding && point.method_id == :local_variable_defined? }
     trace.enable(target_thread: Thread.current) { built.program }
     Ractor.current[:places_search_asked]
   end
