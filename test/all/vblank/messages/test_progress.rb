@@ -419,7 +419,7 @@ class TestProgress < Minitest::Test
   # --- a build that measures its game ----------------------------------------------------------
 
   # A game built the way `ruby game.rb` builds it is built once, played scene by scene, and built
-  # again from what that measured. The first build is a step of the real one, so it is one line —
+  # again from what that measured, which lowers the tree the first build read. The first build is a step of the real one, so it is one line —
   # its own phases only ever its detail — and the playing is a line too, so the time it takes is
   # never a pause with nothing on the screen.
   def test_a_measured_build_says_each_phase_once
@@ -428,7 +428,7 @@ class TestProgress < Minitest::Test
     game.build_rom(out: StringIO.new, err: StringIO.new, progress: Progress.to(out))
     phases = phases_in(out)
 
-    assert_equal ["Building once to measure", "Measuring each scene", "Reading game",
+    assert_equal ["Building once to measure", "Measuring each scene",
                   "Checking program", "Checking for mistakes", "Measuring routines",
                   "Placing routines in quick memory", "Compiling",
                   "Checking the build for mistakes", "Assembling cartridge"],
@@ -486,7 +486,7 @@ class TestProgress < Minitest::Test
     assert_equal ["Building once to measure", "Measuring each scene"], names.first(2)
     assert_equal 1, names.count("Measuring routines")
     assert_equal 1, names.count("Measuring again, variables moved nearer")
-    assert_equal 1, names.count("Reading game")
+    assert_equal 0, names.count("Reading game"), "the first build read the game"
   end
 
   # A build measures its routines a second time when a routine it keeps in the quick memory uses
@@ -516,6 +516,6 @@ class TestProgress < Minitest::Test
     end
     game.build_rom(out: StringIO.new, err: StringIO.new, progress: Progress.to(out))
 
-    assert_match(/Reading game/, out.string)
+    assert_match(/Assembling cartridge/, out.string)
   end
 end
