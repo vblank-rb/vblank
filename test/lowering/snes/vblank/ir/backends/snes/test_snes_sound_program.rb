@@ -526,6 +526,33 @@ class TestSNESSoundProgram < Minitest::Test
     assert_equal [dsp::SUSTAIN_AT_TOP | dsp.fade_rate(3, :fast)], heard
   end
 
+  # The same hits in a game that sets the music volume, which the console's own player plays: a hit's
+  # fade is counted down from its own volume there too, and the log and the sound unit's registers are
+  # the interpreter's after every pass.
+  def test_a_drum_hit_at_its_own_volume_fades_from_that_volume_at_a_music_volume
+    program = VBlank.game("QUIET HITS LEVEL", consoles: %i[gba snes]) do
+      enable_sound
+      music_volume 60
+      song :tune do
+        tempo 150
+        voice :drum, plays: :noise do |v|
+          v.volume 15
+          v.decay :fast
+          v.note :C4, :half, volume: 3, decay: :fast
+          v.note :C4, :half, volume: 3
+        end
+      end
+      play_song :tune
+      game_loop {}
+    end.program(console: :snes)
+    dsp = SNES::DSPWrites
+
+    SNES::CheckedRun.new.run(program, frames: 60)
+    heard = register_writes(program, frames: 60, register: (dsp::NOISE_VOICE << 4) + dsp::ADSR2).values.uniq
+
+    assert_equal [dsp::SUSTAIN_AT_TOP | dsp.fade_rate(3, :fast)], heard
+  end
+
   # Square notes that slide their pitch (Audio::PitchSlide), which the interpreter logs nothing of
   # as they move: a lead whose notes slide down, hold, rest, zap up off the top and climb slowly, a
   # bass that holds, and an effect taking the lead's voice. The log and every register the slide
