@@ -2847,6 +2847,8 @@ module VBlank
     # The user's call site that led here — "hero.rb:42", the nearest caller that
     # isn't framework code — for diagnostics. nil if the whole stack is internal.
     def caller_source_location
+      return @walked_source if @walked_source
+
       path, line = author_frame
       path && "#{File.basename(path)}:#{line}"
     end
