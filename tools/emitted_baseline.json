@@ -66,7 +66,7 @@
       "data": 5044
     },
     "dive": {
-      "code": 57424,
+      "code": 57656,
       "data": 0
     },
     "everywhere": {
@@ -150,7 +150,7 @@
       "data": 555
     },
     "hero": {
-      "code": 81608,
+      "code": 81856,
       "data": 0
     },
     "hero@snes": {
@@ -266,11 +266,11 @@
       "data": 555
     },
     "pong": {
-      "code": 42856,
+      "code": 43104,
       "data": 0
     },
     "pong_gbc": {
-      "code": 41900,
+      "code": 42148,
       "data": 0
     },
     "pong_gbc@gbc": {
@@ -330,7 +330,7 @@
       "data": 3977
     },
     "shmup": {
-      "code": 37704,
+      "code": 37936,
       "data": 0
     },
     "snake": {
