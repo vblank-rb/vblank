@@ -414,6 +414,18 @@ module VBlank
         !@ruby_compiler_kept_errors.empty? && !@ruby_compiler_in_setup && !error.is_a?(IR::InvariantError)
       end
 
+      # Runs the block with +source+ ("hero.rb:42") as the line being compiled: the statements it builds are
+      # stamped with it, where the Ruby stack names only the block the compiler was walking. A method's lines
+      # walked inside a loop's block then keep their own lines, so a routine's map of its code, line by line,
+      # says which method the bytes came from (Builder#caller_source_location reads it).
+      def at_source(source)
+        before = @walked_source
+        @walked_source = source
+        yield
+      ensure
+        @walked_source = before
+      end
+
       # Runs the block, the walk of a line or a block of per-frame code. What stops it may be what the build does not
       # know yet, which a line not walked so far changes, so the error is kept, the line is left out, and the build goes
       # on (RubyCompiler.build_onces_known raises the errors where nothing more is learnt). Was it left out?
