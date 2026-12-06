@@ -1317,9 +1317,18 @@ module VBlank
     # Records what the block records at +mark+, an earlier place, rather than where the builder
     # records now: just after the statement +mark+ names, in its container, however much was
     # recorded there since. Returns what the block returns.
+    #
+    # Must not lend a variable to a copy made inside the block (RubyCompiler::PerFrameVerbs#local_copy_for): the copy
+    # is set at the earlier place and read after the calls recorded since, and one of those calls may have used a variable
+    # it would be lent.
     def record_at(mark) # :nodoc:
       now = statement_mark
-      answer = yield
+      @ruby_compiler_copies_set_earlier = @ruby_compiler_copies_set_earlier.to_i + 1
+      begin
+        answer = yield
+      ensure
+        @ruby_compiler_copies_set_earlier -= 1
+      end
       made = take_statements_since(now)
       children = mark.container.children
       start = mark.last ? children.index { |statement| statement.equal?(mark.last) } : -1

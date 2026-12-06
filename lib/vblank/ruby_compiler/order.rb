@@ -109,9 +109,7 @@ module VBlank
 
         # What is copied for one line may be several kinds, and a place that holds one of several objects is known of by its name.
         name = choice_of(given.value) ? :taken_object : (or_nil?(given.value) && given.value.array ? :taken_array : :taken)
-        given.copy = @builder.record_at(given.mark) do
-          @builder.copy_set_where_taken { copy_read(Kinds::Variable.made(@builder, name, given.value, place(node)), given.value) }
-        end
+        given.copy = @builder.record_at(given.mark) { copy_read(Kinds::Variable.made(@builder, name, given.value, place(node)), given.value) }
         given.pool&.note_root(given.copy.name)
         given.copy
       end
