@@ -84,7 +84,8 @@ class TestInRactors < Minitest::Test
   end
 
   # A String INSIDE a fixture (an Array, a Hash, a Data) is safe to write too: six Ractors writing
-  # each one at once leave every fixture whole, and no write moves its bytes.
+  # each one at once leave every fixture whole, and no write moves its bytes. Ruby bug 22382 (fixed by
+  # 0093a0268f, so only before 4.1: RUBY_BEFORE_4_1) is why InRactors interns them on Ruby 4.0.
   Pages = Data.define(:copy)
 
   def test_strings_inside_a_fixture_stay_whole_written_from_six_ractors
