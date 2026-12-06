@@ -453,18 +453,20 @@ module VBlank
       end
 
       # The variable for the local at +place+ that a method's call gives a number, +like+. Where the call
-      # (#keeping_call_locals) is of a method, the variable an earlier call of it freed at the same place
-      # holds it: a method called at a hundred lines would keep a hundred variables for the one local, and
-      # the console's quick memory is small. Outside a call it is a new one, as ever.
+      # (#keeping_call_locals) is of a method, a variable an earlier call freed holds it, whichever method and
+      # whichever local the earlier call had it for: a method called at a hundred lines, and a hundred methods
+      # called one after another, would keep a variable for each local, and the console's quick memory is small.
+      # Outside a call it is a new one, as ever.
       #
       # A freed variable is one its call has ended with and no answer names (#free_call_locals), so nothing
-      # reads it again before this call sets it. Calls are kept apart where a handler or a bend can stop
-      # the code they are written in (#recording_owner).
+      # reads it again before this call sets it. A local another call has not yet ended with is not freed, so a
+      # local the caller reads after a call keeps its own variable. Calls are kept apart where a handler or a bend
+      # can stop the code they are written in (#recording_owner), and by the kind of number.
       def local_copy_for(place, like)
         frame = @ruby_compiler_call_locals.last
         return local_copy_variable(like: like) if frame.nil?
 
-        key = [recording_owner, place.to_s, like.fraction? ? like.fraction_bits : nil]
+        key = [recording_owner, like.fraction? ? like.fraction_bits : nil]
         free = @ruby_compiler_free_locals[key]
         handle = free&.any? ? value_handle_for(free.pop) : local_copy_variable(like: like)
         frame << [key, handle.name]

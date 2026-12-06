@@ -37,6 +37,7 @@ require_relative "ir/reading_by_name"       # A running game's state asked by it
 require_relative "ir/unchanging"            # Which values change nothing by being worked out
 require_relative "ir/reach"                 # What a run can reach: its routines and variables
 require_relative "ir/unneeded_copies"       # A kept copy whose number cannot change before its reads
+require_relative "ir/shared_slots"          # Kept copies never alive together, given one variable
 require_relative "ir/parity"
 require_relative "ir/affine"
 require_relative "ir/modes"
