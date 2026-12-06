@@ -53,7 +53,7 @@ module VBlank
         #   so the names are used again after MOST_TEMPORARIES_A_METHOD of them, and a routine whose
         #   own locals would pass the limit keeps them as instance variables, as a routine in parts
         #   does. A method printed with more all the same stops the build (#refuse_too_many_locals!)
-        #   rather than Ruby.
+        #   rather than Ruby. All of this is only before Ruby 4.1 (RUBY_BEFORE_4_1), which has the fix.
         class Printer
           Statements = Computer::Statements
           # What the printer raises for something it cannot write: the computer builds' error, a
@@ -255,7 +255,7 @@ module VBlank
             # What the steps written in place of a goto may add (#step_written_in_place?): no more
             # than keeps the method inside MOST_BRANCHES_A_METHOD.
             @branches_to_spare = MOST_BRANCHES_A_METHOD - list_branches(item.body)
-            @locals_in_instance_variables = @in_parts || whole_method_local_count(item.body) > MOST_LOCALS_A_METHOD
+            @locals_in_instance_variables = @in_parts || locals_pass_what_yjit_compiles?(item.body)
             @parts = []
             @part_count = 0
             print_method(item.name.text, item.body, part: false)
@@ -290,10 +290,19 @@ module VBlank
             text
           end
 
+          # Would a routine's own locals pass what YJIT compiles, on a Ruby that has the bug? Only
+          # before Ruby 4.1: YJIT panicking on a method of 495 locals or more is
+          # https://bugs.ruby-lang.org/issues/22546, fixed by ruby/ruby pull request 20238 (merge
+          # c358c51bac) and not backported to 4.0. From 4.1 a routine keeps its locals as locals, with no cap.
+          def locals_pass_what_yjit_compiles?(body)
+            RUBY_BEFORE_4_1 && whole_method_local_count(body) > MOST_LOCALS_A_METHOD
+          end
+
           # The build stops, rather than Ruby when YJIT compiles the method (see many locals in the
           # class's heading), if a method was printed with more locals than MOST_LOCALS_A_METHOD.
+          # Only before Ruby 4.1, as #locals_pass_what_yjit_compiles? says.
           def refuse_too_many_locals!(name)
-            return if @method_locals.size <= MOST_LOCALS_A_METHOD
+            return if !RUBY_BEFORE_4_1 || @method_locals.size <= MOST_LOCALS_A_METHOD
 
             raise LoweringError, "the routine #{@routine} was written as a Ruby method (#{name}) with " \
                                  "#{@method_locals.size} locals. YJIT can stop Ruby on a method with more than " \
