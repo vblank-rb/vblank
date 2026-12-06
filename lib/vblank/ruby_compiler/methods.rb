@@ -346,6 +346,7 @@ module VBlank
         walk = Walk.new(@builder, found, binding, @places, @settings,
                         self_object: self_object, calls_deep: @calls_deep + 1, repeating: repeating_depth,
                         routine: @routine, outer_live: live_locals?)
+        walk.called_from(node, @found.file)
         # An object kept by value goes to the method with its fields read now, and its answer comes
         # back to be taken here (Order#carried).
         answer = @builder.in_call_at(node.location.start_offset) do
