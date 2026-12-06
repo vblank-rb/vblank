@@ -325,7 +325,6 @@ module VBlank
         @ruby_compiler_hoisted = {} # the routines #hoist_into_routine made, by name, each the variables it writes
         @ruby_compiler_hoisted_shapes = {} # the same, by what each holds
         @ruby_compiler_call_locals = [] # the variables each call being walked made for its locals
-        @ruby_compiler_copies_set_earlier = 0 # how many copies put back to an earlier line are being made
         @ruby_compiler_free_locals = {} # variables of finished calls free to hold a local again, by #local_copy_key
         @ruby_compiler_hash_items = {}.compare_by_identity
         @ruby_compiler_var_copies = VarCopies.new
@@ -465,23 +464,13 @@ module VBlank
       # can stop the code they are written in (#recording_owner), and by the kind of number.
       def local_copy_for(place, like)
         frame = @ruby_compiler_call_locals.last
-        return local_copy_variable(like: like) if frame.nil? || @ruby_compiler_copies_set_earlier.positive?
+        return local_copy_variable(like: like) if frame.nil? || @ruby_compiler_copies_set_earlier.to_i.positive?
 
         key = [recording_owner, like.fraction? ? like.fraction_bits : nil]
         free = @ruby_compiler_free_locals[key]
         handle = free&.any? ? value_handle_for(free.pop) : local_copy_variable(like: like)
         frame << [key, handle.name]
         handle
-      end
-
-      # What the block makes as a copy that its set is put back to a line before, where an object's slot was first
-      # taken (Order#settled): a copy of a variable of its own. The set runs before the calls recorded since that line,
-      # and the copy is read after them, so a variable one of those calls freed would be written over in between.
-      def copy_set_where_taken
-        @ruby_compiler_copies_set_earlier += 1
-        yield
-      ensure
-        @ruby_compiler_copies_set_earlier -= 1
       end
 
       # What the block gives, and the variables the calls it walked made for their locals
