@@ -263,11 +263,17 @@ module VBlank
         !given.class.name.to_s.start_with?("VBlank::RubyCompiler::")
       end
 
+      # Can a block given to a method read the local that holds +held+? A plain local, or an object the game made: the
+      # block runs where the method calls it, while the local still holds that object, and it reads the object's fields
+      # as the code around it does. A block that WRITES such a local is still refused (#ready_locals_of!).
+      def readable_in_block?(held) = held.is_a?(Kinds::Made) || plain_local?(held)
+
       # A local of the code around the block this walk is of.
       def refuse_outer_local!(node, name, depth, held)
-        return if @outer_scopes.nil? || @scopes.size - 1 - depth >= @outer_scopes || plain_local?(held)
+        return if @outer_scopes.nil? || @scopes.size - 1 - depth >= @outer_scopes || readable_in_block?(held)
 
-        refuse_not_built!(node, "`#{name}`, which holds #{Kinds::Variable.class_words(held.is_a?(Kinds::Variable) ? held.read : held)}, read in a block given to a method,")
+        what = held.is_a?(OwnBlock) ? "a block or a proc" : Kinds::Variable.class_words(held.is_a?(Kinds::Variable) ? held.read : held)
+        refuse_not_built!(node, "`#{name}`, which holds #{what}, read in a block given to a method,")
       end
 
       # `yield` at +node+.
