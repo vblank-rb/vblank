@@ -19,12 +19,13 @@ module VBlank
       # Where the thread running a game's setup keeps the table (an Array to its Given).
       TABLE = :vblank_ruby_compiler_array_settings
 
-      # `Array.new` with the settings taken off, while a game's setup runs.
+      # `Array.new` with the settings taken off: kept in the table while a game's setup runs, and dropped
+      # where no build is running, so a game's Ruby makes an ordinary Array there.
       module TakenOff
-        def new(...)
-          return super unless Thread.current[TABLE]
+        def new(*given, **keywords, &)
+          return super if keywords.empty?
 
-          ArraySettings.make(self, ...)
+          ArraySettings.make(self, *given, **keywords, &)
         end
       end
 
@@ -45,7 +46,10 @@ module VBlank
         rest = keywords.except(*settings.keys)
         # Ruby's own `new`, which this stands in front of.
         made = Class.instance_method(:new).bind_call(kind, *given, **rest, &) # rubocop:disable VBlank/ReachAround -- Ruby's own Array.new
-        Thread.current[TABLE][made] = checked(settings, made) unless settings.empty?
+        table = Thread.current[TABLE]
+        return made unless table
+
+        table[made] = checked(settings, made) unless settings.empty?
         # An Array of Structs drawn as sprites is drawn where setup made it among the sprites (PerFrameVerbs#note_array_made).
         building = Builder::Session.builder
         building.note_array_made(made) if settings[:capacity] && building.respond_to?(:note_array_made)
