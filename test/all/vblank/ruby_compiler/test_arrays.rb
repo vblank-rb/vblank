@@ -791,7 +791,7 @@ class TestCompiledArrays < Minitest::Test
   end
 
   def test_array_new_outside_a_game_is_ruby_s_own
-    assert_raises(TypeError) { Array.new(width: :byte) }
+    assert_equal [], Array.new(width: :byte) # the settings only a build reads are dropped where none runs
     assert_equal [0, 0], Array.new(2, 0)
   end
 end
