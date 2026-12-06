@@ -520,8 +520,12 @@ class TestDrawnArrays < Minitest::Test
                        proc { |_post| drops = Array.new(capacity: 2); game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each_slice(2) { |pair| pair.size } } }],
     # Ruby's walk goes by place and asks the size each round: it walks a thing added during it, and passes over the one
     # after a thing shifted out. The pool walks the things it had when it began.
-    "an add inside its own walk" => [/`<<` on the Array `drops` of things drawn as sprites, inside a walk of it/,
-                                     proc { |_post| drops = Array.new(capacity: 4); game_loop { drops << DrawnDrop.new(1, 2, 1) if drops.empty?; drops.each { |drop| drops << DrawnDrop.new(drop.x + 1, 2, 1) if drops.size < 3 } } }],
+    "a clear inside its own walk" => [/`clear` on the Array `drops` of things drawn as sprites, inside a walk of it/,
+                                      proc { |_post| drops = Array.new(capacity: 4); game_loop { drops << DrawnDrop.new(1, 2, 1) if drops.empty?; drops.each { |drop| drops.clear; drops << DrawnDrop.new(drop.x + 1, 2, 1) } } }],
+    "a break in a walk" => [/`break` in a walk of an Array drawn as sprites/,
+                            proc { |_post| drops = Array.new(capacity: 4); game_loop { drops << DrawnDrop.new(1, 2, 1) if drops.empty?; drops.each { |drop| break if drop.x > 0 } } }],
+    "a next in a walk" => [/`next` in a walk of an Array drawn as sprites/,
+                           proc { |_post| drops = Array.new(capacity: 4); game_loop { drops << DrawnDrop.new(1, 2, 1) if drops.empty?; drops.each { |drop| next if drop.x > 0 } } }],
     "a shift inside its own walk" => [/`shift` on the Array `drops` of things drawn as sprites, inside a walk of it/,
                                       proc { |_post| drops = Array.new(capacity: 4); game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each { |drop| drops.shift if drop.x > 0 } } }],
     "a delete_if inside its own walk" => [/`delete_if` on the Array `drops` of things drawn as sprites, inside a walk of it/,
@@ -533,6 +537,159 @@ class TestDrawnArrays < Minitest::Test
     "the answer of reject!" => [/The answer of `reject!`/,
                                 proc { |_post| drops = Array.new(capacity: 2); a = 0; game_loop { drops << DrawnDrop.new(1, 2, 1); a = 1 if drops.reject! { |drop| drop.y > 3 } } }]
   }.freeze
+
+  # Ruby's walk asks the size each round, so it reaches a thing added during it; so does the cartridge's.
+  def test_a_walk_reaches_a_thing_added_during_it
+    agrees("drops << DrawnDrop.new in drops.each, while size < 4", reads: %i[m], passes: 5, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 6)
+      m = 0
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        drops.each do |drop|
+          m += drop.x
+          drops << DrawnDrop.new(drop.x + 1, 2, 1) if drops.size < 4
+        end
+      end
+    end
+  end
+
+  # The one added by the last thing of the walk is reached too, and a thing removed in the walk leaves the way on.
+  def test_a_walk_reaches_the_thing_the_last_one_added_and_its_index
+    agrees("each_with_index, the last thing adds one", reads: %i[m n], passes: 6, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 3)
+      m = 0
+      n = 0
+      game_loop do
+        n += 1
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        drops.each_with_index do |drop, at|
+          m += drop.x * 10 + at
+          drop.y += 1
+          drops << DrawnDrop.new(drop.x + 1, 2, 1) if drop.x < 3 && drops.size < 3 && drop.y > 3
+        end
+      end
+    end
+  end
+
+  # Ruby grows an Array that a walk adds to; the console's has the room it was given, and stops naming it.
+  def test_an_add_meeting_a_full_array_in_a_walk_stops_the_game
+    stops("drops << in drops.each past capacity", /drops.*(room|full)|(room|full).*drops/i, passes: 3, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 3)
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        drops.each { |drop| drops << DrawnDrop.new(drop.x + 1, 2, 1) }
+      end
+    end
+  end
+
+
+  def test_hunt_last_adds_twice
+    agrees("several adds in one step on last", reads: %i[m], passes: 2, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 8)
+      m = 0
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        drops.each do |drop|
+          m = m * 10 + drop.x
+          if drops.size < 4
+            drops << DrawnDrop.new(drop.x + 1, 2, 1)
+            drops << DrawnDrop.new(drop.x + 2, 2, 1)
+          end
+        end
+      end
+    end
+  end
+
+  def test_hunt_index
+    agrees("index", reads: %i[m], passes: 2, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 8)
+      m = 0
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        drops.each_with_index do |drop, i|
+          m = m * 10 + i
+          drops << DrawnDrop.new(drop.x + 1, 2, 1) if drops.size < 4
+        end
+      end
+    end
+  end
+
+  def test_hunt_nested_same
+    agrees("nested same, inner adds", reads: %i[m], passes: 2, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 8)
+      m = 0
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        drops.each do |a|
+          m += a.x * 100
+          drops.each do |b|
+            m += b.x
+            drops << DrawnDrop.new(b.x + 1, 2, 1) if drops.size < 3
+          end
+        end
+      end
+    end
+  end
+
+  def test_hunt_nested_other
+    agrees("other array inside, adds to outer", reads: %i[m], passes: 2, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 8)
+      sparks = Array.new(capacity: 4)
+      m = 0
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        sparks << DrawnSpark.new(1, 1, 1) if sparks.empty?
+        drops.each do |a|
+          m = m * 10 + a.x
+          sparks.each do |s|
+            drops << DrawnDrop.new(a.x + 1, 2, 1) if drops.size < 3
+          end
+        end
+      end
+    end
+  end
+
+  def test_hunt_freed_slot_order
+    agrees("freed slot order", reads: %i[m], passes: 2, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 4)
+      m = 0
+      game_loop do
+        if drops.empty?
+          drops << DrawnDrop.new(1, 2, 1)
+          drops << DrawnDrop.new(2, 2, 1)
+          drops << DrawnDrop.new(3, 2, 1)
+          drops.shift
+        end
+        drops.each do |d|
+          m = m * 10 + d.x
+          drops << DrawnDrop.new(d.x + 5, 2, 1) if d.x == 2 && drops.size < 3
+        end
+      end
+    end
+  end
+
+  def test_hunt_add_in_reverse_inside_each
+    agrees("reverse_each adds inside each", reads: %i[m], passes: 2, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 8)
+      m = 0
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        drops.each do |a|
+          m = m * 10 + a.x
+          drops.reverse_each { |b| drops << DrawnDrop.new(b.x + 1, 2, 1) if drops.size < 3 }
+        end
+      end
+    end
+  end
 
   def test_what_else_is_refused_naming_it
     REFUSED.each do |name, (words, game)|

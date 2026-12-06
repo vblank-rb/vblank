@@ -35,7 +35,17 @@ module VBlank
     # walk its own way keeps them where it likes and need not write them back. It still leaves +at+
     # holding the thing it was on wherever the game reads it after the walk: a handle to a thing
     # kept past its turn reads it there.
-    WalkShape = Data.define(:pool, :at, :ahead, :last, :links, :step_statements) do
+    #
+    # A walk that reaches what its body adds (Pool#each, `reach_pushed:`) ends its body with +added_steps+
+    # statements that make +last+ the newest thing and move +ahead+ on to the one the body added. A lowering
+    # stepping the walk its own way leaves them out (LoweringPlan#walk_body), and the walk goes on to the end of the
+    # chain, not to the thing that was last when it began (LoweringPlan#walk_stops_at_last?).
+    WalkShape = Data.define(:pool, :at, :ahead, :last, :links, :step_statements, :added_steps) do
+      def initialize(added_steps: 0, **others) = super
+
+      # Does the walk reach what its body adds?
+      def reaches_added? = added_steps.positive?
+
       # The variables of the walk's own: the thing it is on, the one it goes to next and the last
       # it visits. Every walk writes each of them before it reads it, and no game names them, so
       # they are no part of what the game does. A handle kept past its turn reads +at+ after the

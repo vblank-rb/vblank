@@ -293,7 +293,7 @@ module VBlank
         # walk a chain that holds only live things and test nothing.
         def walk_body(repeat)
           walk = repeat.pool_walk
-          body = repeat.children.drop(walk.step_statements)
+          body = repeat.children.drop(walk.step_statements).take(repeat.children.length - walk.step_statements - walk.added_steps)
           return body unless body.length == 1 && live_test?(body.first, walk) && !dead_on_chain?(walk.pool)
 
           body.first.children
@@ -319,6 +319,11 @@ module VBlank
         def chain_changed_during_walks?(pool)
           written_during_walks?(pool, DSL::Pool.next_list(pool)) || written_during_walks?(pool, DSL::Pool.prev_list(pool))
         end
+
+        # Whether the walk +walk+ (IR::WalkShape) stops at the thing that was last when it began, where a lowering steps
+        # it its own way: the chain can change during walks of its pool, and the walk is not one that reaches what the
+        # body adds, which goes on to the chain's end.
+        def walk_stops_at_last?(walk) = !walk.reaches_added? && chain_changed_during_walks?(walk.pool)
 
         # Whether a statement that can run while a walk of +pool+ runs writes the list +list+.
         def written_during_walks?(pool, list)

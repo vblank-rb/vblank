@@ -29,6 +29,7 @@ module VBlank
         @written = written
         @place = place
         @walks_open = 0
+        @walks_removing = 0
         drawing = DSL::PlainRuby::StructSettings.drawing_of(kind)
         layer = drawing[:layer]
         drawing = drawing.except(:layer)
@@ -50,12 +51,17 @@ module VBlank
       # Is a walk of it being built?
       def walking? = @walks_open.positive?
 
-      # Runs the block, a walk of it.
-      def walking
+      # Is a walk of it that takes things out (delete_if, reject!) being built?
+      def removing_walk? = @walks_removing.positive?
+
+      # Runs the block, a walk of it; +removing+ where the walk takes things out as it goes.
+      def walking(removing: false)
         @walks_open += 1
+        @walks_removing += 1 if removing
         yield
       ensure
         @walks_open -= 1
+        @walks_removing -= 1 if removing
       end
 
       # The thing in slot +slot+.
@@ -157,6 +163,7 @@ module VBlank
           array.pool.remove_oldest(during_walk: array.walking? || @builder.building_callable_routine?)
           nil
         in [:clear]
+          refuse_in_own_walk!(node, array, name)
           # A block of VBlank's own, which records itself (RubyCompiler.records_itself?); a Symbol's has no file to tell it by.
           array.pool.each { |instance| instance.remove } # rubocop:disable Style/SymbolProc
           array
@@ -188,19 +195,23 @@ module VBlank
       MOVING = %i[<< push append shift delete_if reject!].freeze
 
       # Ruby's walk goes by place and asks the size each round, so it walks a thing added during it and passes over the
-      # one after a thing shifted out. The pool walks the things it had when the walk began. A change that moves them,
-      # inside a walk of the same Array, is refused rather than answered otherwise.
+      # one after a thing shifted out. The pool's walk reaches a thing added during it the same way (Pool#each,
+      # `reach_pushed:`). A thing taken out, inside a walk of the same Array, is refused rather than answered otherwise,
+      # and so is an add inside a walk that takes things out.
       def note_moving(node, array, name)
         refuse_in_own_walk!(node, array, name)
         # A routine that moves it is refused where a walk of it calls the routine (PerFrameVerbs#refuse_drawn_moves_in_walks!).
         @builder.note_drawn_move(array, @routine) if @routine
       end
 
+      ADDS = %i[<< push append].freeze
+
       def refuse_in_own_walk!(node, array, name)
         return unless array.walking?
+        return if ADDS.include?(name) && !array.removing_walk?
 
         raise Refused.at(place(node), "`#{name}` on #{drawn_words(array)}, inside a walk of it,",
-                         why: "Ruby's walk would reach a thing added or moved during it, and the console's walks the things there were when it began.",
+                         why: "Ruby's walk would reach a thing moved during it, and the console's walks the things there were when it began.",
                          fix: "To fix this, make the change after the walk ends.")
       end
 
@@ -246,10 +257,10 @@ module VBlank
         refuse_not_built!(node, "The answer of `reject!`") if name == :reject! && !unused?(node)
         promote_written!(node, block)
         position = name == :each_with_index ? @builder.hidden_variable(:position).tap { |at| at.store!(0) } : nil
-        array.walking do
-          array.pool.each(newest_first: name == :reverse_each) do |instance|
+        array.walking(removing: %i[delete_if reject!].include?(name)) do
+          array.pool.each(newest_first: name == :reverse_each, reach_pushed: true) do |instance|
             thing = array.thing(instance.index)
-            in_played_loop do
+            in_played_loop(played: :drawn_walk) do
               if %i[delete_if reject!].include?(name)
                 deleted = truth(block_answer(node, block, [thing]))
                 deleted.is_a?(DSL::Condition) ? deleted.record_branch { instance.remove } : (deleted && instance.remove)

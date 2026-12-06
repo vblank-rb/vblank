@@ -376,9 +376,10 @@ instance variables.
   (`Places::DrawnFractionKey`), and a whole number given to it then is refused, as Ruby's field would
   hold an Integer. A draw order's block may look a thing up in a Hash setup made (a sprite there is
   itself; a pool's thing is no key of it).
-  Adding to or taking from it inside a walk of it is refused (`DrawnArrayCalls#refuse_in_own_walk!`), and so
-  is a `call`, inside the walk, of a routine that moves it through any chain of calls
-  (`PerFrameVerbs#refuse_drawn_moves_in_walks!`): the pool walks the things it had when the walk began.
+  Taking from it inside a walk of it is refused (`DrawnArrayCalls#refuse_in_own_walk!`), and so is an add inside a walk
+  that takes things out (`delete_if`), and a `call`, inside the walk, of a routine that moves it through any chain of
+  calls (`PerFrameVerbs#refuse_drawn_moves_in_walks!`). A `<<` in the body of an `each` or `each_with_index` is walked
+  in the same walk, as Ruby's is (`DSL::Pool#each`, `reach_pushed:`); `reverse_each` does not reach it, as Ruby's does not.
   `draw_in_order` given such an Array in setup waits for the walk to make its pool, a routine's or a
   scene's walk too
   (`PerFrameVerbs#draw_in_order`, `#finalize_scene_sprite_handover`); the key block is handed the pool's thing.

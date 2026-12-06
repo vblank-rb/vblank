@@ -1945,7 +1945,7 @@ module VBlank
             links = slot_place(walk.links)
             shifts = links.stride.bit_length - 1
             body = @plan.walk_body(node)
-            stops_at_last = @plan.chain_changed_during_walks?(walk.pool)
+            stops_at_last = @plan.walk_stops_at_last?(walk)
             reads_at = body.flat_map { |child| child.walk.to_a }.any? { |each| reads_current_beyond_fields?(each, walk) }
             distance, ahead, last, turns = %w[distance next last turns].map { |what| @memory.reserve("the walk's #{what} in #{@routine}", 1) }
             top = fresh("walk")
@@ -1962,13 +1962,19 @@ module VBlank
             emit_distance_from_e(shifts)
             @asm.label(top)
             @asm.load([distance], :a)
-            emit_walk_link_read(links, distance, ahead, stops_at_last ? last : nil)
+            # A walk that reaches what its body adds reads the link after the body, as the thing may be the last
+            # and the body its link's first writer (IR::WalkShape#added_steps).
+            emit_walk_link_read(links, distance, ahead, stops_at_last ? last : nil) unless walk.reaches_added?
             emit_walk_current_written(walk, distance, shifts) if reads_at
             @held_walk = [walk, distance]
             begin
               body.each { |child| statement(child) }
             ensure
               @held_walk = nil
+            end
+            if walk.reaches_added?
+              @asm.load(:a, [distance])
+              emit_walk_link_read(links, distance, ahead, nil)
             end
             @asm.load(:hl, turns)
             @asm.inc([:hl])
