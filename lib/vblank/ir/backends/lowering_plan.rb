@@ -320,6 +320,23 @@ module VBlank
           written_during_walks?(pool, DSL::Pool.next_list(pool)) || written_during_walks?(pool, DSL::Pool.prev_list(pool))
         end
 
+        # Whether a routine that statements +body+ call, or any it calls in turn, reads the variable +name+.
+        def routine_reads_variable?(body, name)
+          queue = Reach.routines_named(body.flat_map { |child| child.walk.to_a })
+          seen = []
+          until queue.empty?
+            routine = queue.shift
+            next if seen.include?(routine) || !@funcs.key?(routine)
+
+            seen << routine
+            nodes = @funcs.fetch(routine).walk.to_a
+            return true if nodes.any? { |node| node.kind == :var_ref && node.name == name }
+
+            queue.concat(Reach.routines_named(nodes))
+          end
+          false
+        end
+
         # Whether the walk +walk+ (IR::WalkShape) stops at the thing that was last when it began, where a lowering steps
         # it its own way: the chain can change during walks of its pool, and the walk is not one that reaches what the
         # body adds, which goes on to the chain's end.
