@@ -540,6 +540,9 @@ module VBlank
             @palette_tint
           end
 
+          # Is any colour written while the game plays: by a tint or fade, or to put a layer's list back?
+          def moves_colors_while_playing? = @palette_tint || bg_restore_banks.any?
+
           # Is the statement on a screen that draws through a color table? The tear-free
           # bitmap screen and the tiled screen both do; the direct-color screen does not,
           # and tints through the display's blend unit instead (ScreenEffects#emit_tint).
@@ -735,7 +738,7 @@ module VBlank
           # through it: the tables a screen draws through, and the list of colours a layer
           # that can be recoloured is drawing from (see #emit_colors_into_bank).
           def emit_blend_run(dest, units)
-            @emitter.emit_number(TINT_DST, dest) if dest # nil: the caller has put it there
+            @emitter.emit_number(TINT_DST, @primitives.palette_written_at(dest)) if dest # nil: the caller has put it there
             @primitives.emit_add_const(TINT_END, TINT_SRC, units * 2, ACC)
 
             top = @emitter.gensym

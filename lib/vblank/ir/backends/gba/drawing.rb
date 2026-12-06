@@ -652,7 +652,7 @@ module VBlank
             return @palette_tint.emit_backdrop_through_tint(color) if @palette_tint.tints_screen_backdrops?
 
             @emitter.emit(ASM.load_immediate(ACC, color))
-            @emitter.emit(ASM.load_immediate(TMP, PALETTE_START))
+            @emitter.emit_number(TMP, @primitives.palette_written_at(PALETTE_START))
             @emitter.emit(ASM.store_halfword(ACC, TMP))
           end
 
@@ -1215,6 +1215,9 @@ module VBlank
             wait = @emitter.gensym
             in_break = @emitter.gensym
             @frames.emit_branch_if_on_pace(wait)
+            # Colours the pass worked out and no copy has sent are shown first: a page shown at once would leave
+            # the next pass running when the gap comes, and the colours would wait for ever.
+            @primitives.palette_shadow&.emit_branch_if_changed(wait)
             @primitives.load_var(ACC, LATE_PAGE_ROWS)
             @emitter.emit(ASM.cmp_imm(ACC, 0))
             @emitter.emit_branch(:bcond, wait, cond: :eq) # this screen waits

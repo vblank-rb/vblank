@@ -972,6 +972,9 @@ module VBlank
               return @emitter.emit(ASM.store_halfword(reg, TMP))
             end
 
+            # Where the colours are sent in the gap from a copy (PaletteShadow), the layers come on once that has
+            # been done, which is never before the sending has ended.
+            held ||= @primitives.palette_shadow&.active?
             @primitives.with_interrupts_held_off do
               write = @emitter.gensym
               unless held

@@ -2035,11 +2035,14 @@ module VBlank
             # (see Raster#emit_stage_light_rows).
             @raster.emit_light_rows_at_pass_end if @raster.light_rows_routine?
             @bookkeeping&.emit_pass_ended
+            # ...the colours it worked out, copied now where the gap is on, and otherwise by the next one's interrupt.
+            @placement.emit_palette_pass_ended
             # ...unless the pass ran late and its screen asks to show its page at once.
             shown_late = @emitter.gensym
             @drawing.emit_skip_wait_for_late_page(shown_late)
             @emitter.emit(ASM.swi(SWI_VBLANK_INTR_WAIT << 16))
             @emitter.place_label(shown_late)
+            @placement.emit_palette_pass_begun
             # The gap's writes start, and the mix at the first line waits for them (see
             # Mixer::GAP_WRITES_RUNNING).
             @mixer.emit_gap_writes_started if @mix_waits_for_gap.call

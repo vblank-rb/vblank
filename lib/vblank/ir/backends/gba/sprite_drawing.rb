@@ -1667,7 +1667,7 @@ module VBlank
               @emitter.emit(ASM.add_reg(ACC, ACC, 3))
               @primitives.store_var(ACC, lending.source_var(k))
               @emitter.emit_number(11, lending.banks[k] << OBJ_BANK_SHIFT)
-              @emitter.emit_number(3, lending.group_at(k))
+              @emitter.emit_number(3, @primitives.palette_written_at(lending.group_at(k)))
               @emitter.emit_branch(:b, copy)
             end
             @emitter.place_label(copy)

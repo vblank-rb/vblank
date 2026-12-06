@@ -404,7 +404,7 @@ module VBlank
                                                      mode: mode)
             end
 
-            @emitter.write_reg16(PALETTE_START, Graphics::Color.resolve(node.color)) # the backdrop IS the tint
+            @emitter.write_reg16(@primitives.palette_written_at(PALETTE_START), Graphics::Color.resolve(node.color)) # the backdrop IS the tint
             emit_whole_screen_window
             @emitter.write_reg16(REG_BLDCNT, TINT_BLEND)
             if (steps = constant_fade_steps(node))
