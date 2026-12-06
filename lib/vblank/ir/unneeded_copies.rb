@@ -64,6 +64,7 @@ module VBlank
 
       def drop_copy!(copies, name, outside, worked_out_once)
         set, reads = copies.writer_and_reads(name)
+        worked_out_once ||= set && divides?(set.value)
         return false if set.nil? || (worked_out_once && reads > 1)
 
         read = Unchanging.reads(set.value) { |list| block_given? && yield(list) }
@@ -78,6 +79,19 @@ module VBlank
         container.children.delete_if { |child| child.equal?(set) }
         copies.note_dropped(name, set.value, slots.length)
         true
+      end
+
+      # Does working out +node+ take a division, a remainder or a fraction's division by a number the program does not
+      # write in? A divisor written in (not 0, 1 or -1) is a number a lowering can work with at build time, but one the
+      # game works out is a real division on any console, dearest for a fraction. A copy of that is worth working out
+      # in place of its reads only once: a walk that reads it on each round would divide on each round.
+      def divides?(node)
+        node.walk.any? do |inner|
+          next false unless inner.kind == :div_fix || (inner.kind == :binop && %i[/ %].include?(inner.op))
+
+          divisor = inner.rhs
+          !(divisor.kind == :int && divisor.value.abs > 1)
+        end
       end
 
       # What a program holds of each copy by name, from one walk: its `set`s, how many times it is
