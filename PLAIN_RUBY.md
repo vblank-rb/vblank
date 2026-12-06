@@ -3527,7 +3527,7 @@ end
 <details>
 <summary>Don't: <code>&lt;&lt;</code> in a walk where a called routine took a place. Do: add after (rare)</summary>
 
-A thing taken out inside a walk gives its place back only when the walk ends. So a `<<` in a walk that needs a place that a routine the walk called took out stops the game, with a message. A `<<` in a walk of an Array with room joins it at once, and only the walk that it is in does not visit it.
+A thing taken out inside a walk gives its place back only when the walk ends. So a `<<` in a walk that needs a place that a routine the walk called took out stops the game, with a message. A `<<` in an `each` of an Array with room joins it at once, and the same walk visits it, as Ruby's does.
 
 ```ruby
 Spark = Struct.new(:x, :y)

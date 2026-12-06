@@ -420,7 +420,7 @@ module VBlank
             plan = walk_plan
             body = plan.walk_body(node)
             shift = Math.log2(@lists.slot_place(walk.links, @lists.list_info(walk.links)).stride).to_i
-            stops_at_last = plan.chain_changed_during_walks?(walk.pool)
+            stops_at_last = plan.walk_stops_at_last?(walk)
             reads_at = body.flat_map { |child| child.walk.to_a }.any? { |each| reads_current_beyond_fields?(each, walk) }
             thing = Lists::THING
             block = LoopForm::LIMIT

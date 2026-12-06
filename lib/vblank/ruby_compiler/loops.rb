@@ -103,6 +103,7 @@ module VBlank
         return leave!(node, word) if frame.nil? && word == :next && @exit.kind == :block
         refuse_not_built!(node, "`#{word}` out of a game block") unless frame
         refuse_not_built!(node, "`#{word}` out of a verb's block") if frame.played == :verb
+        refuse_not_built!(node, "`#{word}` in a walk of an Array drawn as sprites") if frame.played == :drawn_walk
         if frame.played && word == :break
           frame.answer.plain = true
           keep_nil_left(node, frame.answer) if frame.answer.otherwise
@@ -254,8 +255,8 @@ module VBlank
       end
 
       # Runs +body+ inside a loop the game runs. A round ends at a stop in it.
-      def in_played_loop(answer = Answer.new(refusal: NO_LOOP_VALUE), runs_once: false)
-        in_played_loop_frame(answer, runs_once: runs_once) do
+      def in_played_loop(answer = Answer.new(refusal: NO_LOOP_VALUE), runs_once: false, played: true)
+        in_played_loop_frame(answer, runs_once: runs_once, played: played) do
           yield
         rescue Stopped
           nil
@@ -267,8 +268,8 @@ module VBlank
       # what it reads must be taken as a round would take it. A local unset before the loop and
       # set in it is unset after, since the game may go round no times or leave before the write,
       # unless the loop +runs_once+ at least and the local was set before any jump in it.
-      def in_played_loop_frame(answer = Answer.new(refusal: NO_LOOP_VALUE), runs_once: false)
-        frame = Frame.new(played: true, depth: @played_depth, answer: answer)
+      def in_played_loop_frame(answer = Answer.new(refusal: NO_LOOP_VALUE), runs_once: false, played: true)
+        frame = Frame.new(played: played, depth: @played_depth, answer: answer)
         unset = unset_locals
         @loops.push(frame)
         @played_depth += 1

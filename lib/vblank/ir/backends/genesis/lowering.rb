@@ -1441,7 +1441,7 @@ module VBlank
             links = slot_place(walk.links)
             shifts = links.stride.bit_length - 1
             body = @plan.walk_body(node)
-            stops_at_last = @plan.chain_changed_during_walks?(walk.pool)
+            stops_at_last = @plan.walk_stops_at_last?(walk)
             reads_at = body.flat_map { |child| child.walk.to_a }.any? { |each| reads_current_beyond_fields?(each, walk) }
             top = fresh("walk")
             done = fresh("walk_done")

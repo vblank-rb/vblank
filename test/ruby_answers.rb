@@ -70,6 +70,11 @@ module RubyAnswers
     def held(*) = false
     def screen(*, **) = nil
     def clear_screen(*) = nil
+    # What a game that draws sprites sets up, which plain Ruby has no picture for.
+    def layers(*) = nil
+    def image(*, **) = nil
+    def layer(*) = yield
+    def sprite(*, **) = nil
     def draw_rect_at(*) = nil
     def draw_number(*, **) = nil
     def draw_text(*, **) = nil
