@@ -60,6 +60,11 @@ class OwnBlockPart
     before * 100 + @n
   end
 
+  def poke_then_yield(object)
+    object.bump
+    yield
+  end
+
   def keep(&block) = @kept = block
   def give(&block) = block
   def pass_on(&block) = with_one(block) { |given| given }
@@ -130,6 +135,14 @@ class OwnBlockPoker
   protected def poke = @pokes += 1
 end
 
+
+# An object whose own method changes a field.
+class BumpedOwnBlockObject
+  attr_reader :n
+
+  def initialize(number) = @n = number
+  def bump = @n += 100
+end
 
 # A part made as the game plays.
 class AnswerOwnBlock
@@ -212,6 +225,12 @@ class TestOwnBlocks < Minitest::Test
     "a method called under a test" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; t = 4; part.once_each { t = part.n } if part.n > 1; m = t } },
     "a private method of its own" => proc { part = OwnBlockPart.new; m = 0; game_loop { m = part.hidden_one { 4 } } },
     "a block tested beside another test" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m = part.tested { 2 } * 10 + part.tested } },
+    "an object of the pass, read in the block" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; lit = AnswerOwnBlock.new(3); m = part.with_one(2) { |given| lit.n + given } } },
+    "an object of the pass with a played field" => proc { part = OwnBlockPart.new; k = m = 0; game_loop { k += 1; lit = AnswerOwnBlock.new(k * 2); m = part.with_one(2) { |given| lit.n + given } } },
+    "an object of the pass, read in a loop the method runs" => proc { part = OwnBlockPart.new; k = m = 0; game_loop { k += 1; lit = AnswerOwnBlock.new(k); t = 0; part.many(3) { |at| t += lit.n + at }; m = t } },
+    "an object of the pass, read after the block changes a number" => proc { part = OwnBlockPart.new; k = m = 0; game_loop { k += 1; lit = AnswerOwnBlock.new(k); m = part.with_one(1) { |given| k += 5; lit.n + given + k } } },
+    "an object of the pass read in a loop, the game writes what it was made from" => proc { part = OwnBlockPart.new; k = m = 0; game_loop { part.step; k += 1; lit = AnswerOwnBlock.new(k); t = 0; part.up_to_n { |at| t += lit.n * 10; k += 1 }; m = t } },
+    "an object of the pass the method changes before it yields" => proc { part = OwnBlockPart.new; k = m = 0; game_loop { k += 1; lit = BumpedOwnBlockObject.new(k); m = part.poke_then_yield(lit) { lit.n } } },
     "a local known after" => proc { part = OwnBlockPart.new; m = 0; game_loop { t = 4; part.once_each { m += 1 }; m += [1, 2, 3, 4, 5][t] } }
   }.freeze
 
@@ -292,7 +311,8 @@ class TestOwnBlocks < Minitest::Test
     "keywords" => [/Keywords given/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.with_one(given: 1) { 2 } } }],
     "a local first set" => [/`t`, which a block given/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; t = 1 if m > 2; part.once_each { t = 3 }; m += t || 0 } }],
     "an Array of the pass" => [/read in a block given/, proc { part = OwnBlockPart.new; m = 0; game_loop { xs = [m, 1]; xs << 2; m = part.once_each { xs.size } } }],
-    "an object of the pass" => [/read in a block given/, proc { part = OwnBlockPart.new; m = 0; game_loop { o = AnswerOwnBlock.new(m); m = part.once_each { o.n + 1 } } }],
+    "a proc read in a block" => [/`f`, which holds a block or a proc, read in a block given to a method/, proc { part = OwnBlockPart.new; m = 0; game_loop { f = proc { 1 }; m = part.once_each { f.call } } }],
+    "an object of the pass the block gives another" => [/A block that writes `o`, given to `once_each`/, proc { part = OwnBlockPart.new; m = 0; game_loop { o = AnswerOwnBlock.new(m); m = part.once_each { o = AnswerOwnBlock.new(1); o.n } } }],
     "a write of an object of the pass" => [/`o`/, proc { part = OwnBlockPart.new; m = 0; game_loop { o = AnswerOwnBlock.new(m); part.once_each { o = AnswerOwnBlock.new(2) }; m += 1 } }],
     "an object given to the block" => [/given to a block|cannot run/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.with_one(AnswerOwnBlock.new(m)) { |o| o.n } } }],
     "an object the block gives" => [/that gives|cannot run/, proc { part = OwnBlockPart.new; m = 0; game_loop { o = part.once_each { AnswerOwnBlock.new(m) }; m += o.n } }],
