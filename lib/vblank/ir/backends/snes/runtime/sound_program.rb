@@ -1555,6 +1555,11 @@ module VBlank
                 SoundProgram.emit_phase_mark(self, :lanes_keyed)
                 mov :a, direct(LANES_FREE)
                 mov abs("places_free"), :a
+                if lanes.songs? && lanes.levels?
+                  SoundProgram.emit_phase_mark(self, :places_relevelling)
+                  call "relevel_places"
+                  SoundProgram.emit_phase_mark(self, :places_relevelled)
+                end
                 call "open_lanes_rest" if lanes.songs?
                 call "finish_lanes"
                 SoundProgram.emit_phase_mark(self, :lanes_finished)
@@ -1620,6 +1625,10 @@ module VBlank
                 end
                 mov :a, :y
                 mov abs_x("lane_place"), :a
+                if lanes.songs? && lanes.levels?
+                  mov :a, imm(0)
+                  mov abs_y("place_relevel_loudness"), :a # its note's voice is written, not told the old level
+                end
                 mov :a, abs_y("place_voice_registers") # its voice: the volume, the pitch, the recording, its envelope
                 if lanes.voiceless?
                   bpl "lane_note_voiced"
@@ -2169,6 +2178,10 @@ module VBlank
                 mov :a, abs_x("lane_due")
                 cmp :a, imm(CompactSongs::GLIDE_LOUD)
                 bne "lane_glide_pitch"
+                if lanes.songs? && lanes.levels?
+                  mov :a, imm(0)
+                  mov abs_y("place_relevel_loudness"), :a # given its own loudness here
+                end
                 mov :a, abs_x("lane_level")
                 if lanes.shaped? # at its shape's level, but where the chip shapes it
                   mov abs_y("place_loudness"), :a
@@ -2279,13 +2292,9 @@ module VBlank
                 mov :a, abs_x("lane_heard")
                 beq "relevel_lane_due"
                 SoundProgram.emit_own_place(self, lanes, "relevel_lane_due")
-                push :y
-                mov :a, abs_x("lane_heard")
-                call "lane_loudness_at"
-                pop :y
-                call "place_rescaled"
-                mov :a, abs_x("lane_heard") # the loudness it was relevelled at, which its next event can change
+                mov :a, abs_x("lane_heard") # the loudness it is relevelled at, which its next event can change
                 mov abs_x("lane_releveled"), :a
+                mov abs_y("place_relevel_loudness"), :a # told its voice after the notes are keyed (relevel_places)
                 label "relevel_lane_due"
                 mov :a, abs_x("lane_due")
                 cmp :a, imm(LANE_PLAYS_NOTE)
@@ -2309,6 +2318,22 @@ module VBlank
                 beq "relevel_lanes_done"
                 jmp "relevel_lane"
                 label "relevel_lanes_done"
+                ret
+
+                # relevel_places, after the lanes are keyed: each place that was told its note's new level in
+                # relevel_lanes and kept its note since. A place a note took, or a glide gave a loudness, was
+                # cleared as it was, so it is never told the level of a note it no longer holds.
+                label "relevel_places"
+                lanes.voices.size.times do |place|
+                  mov :a, abs("place_relevel_loudness_#{place}")
+                  beq "relevel_places_#{place}"
+                  mov :y, imm(0)
+                  mov abs("place_relevel_loudness_#{place}"), :y
+                  call "lane_loudness_at"
+                  mov :y, imm(place)
+                  call "place_rescaled"
+                  label "relevel_places_#{place}"
+                end
                 ret
 
                 label "place_rescaled"
@@ -3211,6 +3236,7 @@ module VBlank
               columns["place_voice_registers"] = lanes.voices.map { |voice| voice ? voice << 4 : 0xFF }
               columns["place_voice_bits"] = lanes.voices.map { |voice| voice ? 1 << voice : 0 }
               columns["place_bits"] = Array.new(places) { |place| 1 << place }
+              emit_place_bytes(spc, "place_relevel_loudness", [0] * places) if lanes.songs? && lanes.levels?
               columns["places_free"] = [(1 << places) - 1]
               emit_place_bytes(spc, "place_ranks", [0] * places) if lanes.contended
               columns["place_envelope"] = [0] * places if lanes.enveloped?
@@ -3470,7 +3496,9 @@ module VBlank
               lanes_finished: 38,   # ...and their log entries and places set
               # In a game whose songs' recorded parts play at the music volume:
               song_relevelling: 39, # The song's frame begun, the notes held given a new level
-              song_relevelled: 40   # ...and given it, or the level as it was
+              song_relevelled: 40,  # ...and given it, or the level as it was
+              places_relevelling: 41, # The notes held told the new level, after the lanes are keyed (relevel_places)
+              places_relevelled: 42   # ...and told
             }.freeze
             # Fiber-local (Thread.current[]), as tests run side by side: a build in a fiber of its own
             # makes no marks, and the tests that read them then fail

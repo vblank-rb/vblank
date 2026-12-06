@@ -1613,17 +1613,27 @@ class TestSNESSoundProgramCost < Minitest::Test
     each_lane = ->(one, four) { (four - one) / 3.0 }
     flat = added.call(120, [1, 4], &framed)
     assert_term flat.first - each_lane.call(*flat), cost::RELEVEL_LANES, "the lanes given a new level, begun and ended"
-    assert_operator each_lane.call(*flat), :<=, cost::RELEVEL_LANE, "a lane given a new level, every place with a voice"
-    voiceless = added.call(120, [1, 4], beside: true, effects: { m: organs(4, length: 3) }, &framed)
-    assert_term each_lane.call(*voiceless), cost::RELEVEL_LANE, "a lane given a new level, a place with no voice looked for"
+    assert_term each_lane.call(*flat) - cost::LANE_NOTE_LEVEL, cost::RELEVEL_LANE, "a lane given a new level, its place noted and its note due made ready"
     shaped = added.call(120, [1, 4], envelope: FALLING, &framed)
-    assert_term each_lane.call(*shaped) - each_lane.call(*flat), cost::RELEVEL_LANE_SHAPED, "its note at its shape's level"
+    assert_term each_lane.call(*shaped) - each_lane.call(*flat), cost::RELEVEL_LANE_SHAPED, "its note due on its first frame"
     chip = added.call(120, [1, 4], envelope: FALLING, chip: CHIP, &framed)
-    assert_term each_lane.call(*chip) - each_lane.call(*shaped), cost::RELEVEL_LANE_CHIP, "whether the chip shapes its note"
+    assert_equal each_lane.call(*shaped), each_lane.call(*chip), "whether the chip shapes the note sounding is not asked before the keys"
     sides = [-0.5, 0.5].map { |pan| each_lane.call(*added.call(120, [1, 4], pan: pan, &framed)) }
-    assert_term sides.max - each_lane.call(*flat), cost::RELEVEL_LANE_PAN, "each side worked out"
+    assert_term sides.max - each_lane.call(*flat), cost::RELEVEL_LANE_PAN, "each side of the note due worked out"
 
-    finished = ->(wakes) { dearest_span(wakes, :lanes_keyed, :lanes_finished) }
+    # The places told the new level once the lanes are keyed: looked at one by one where no lane's place holds a
+    # note to tell (each lane's note taking its place again), and then each place that holds one.
+    told = ->(count, **settings) { dearest_span(lane_wakes(relevel_lanes_game(count, level: true, **settings), frames: 120), :places_relevelling, :places_relevelled) }
+    nothing = [1, 4].map { |count| told.call(count) }
+    assert_term (nothing.last - nothing.first) / 3.0, cost::RELEVEL_PLACE_LOOKED, "a place looked at, with nothing to tell"
+    assert_term nothing.first - cost::RELEVEL_PLACE_LOOKED, cost::RELEVEL_PLACES, "the places looked at, begun and ended"
+    each_place = ->(**settings) { (told.call(4, held: true, **settings) - told.call(1, held: true, **settings)) / 3.0 }
+    assert_term each_place.call, cost::RELEVEL_PLACE_TOLD, "a place told its note's level"
+    assert_term each_place.call(envelope: FALLING) - each_place.call, cost::RELEVEL_PLACE_SHAPED, "its note at its shape's level"
+    assert_term each_place.call(envelope: FALLING, chip: CHIP) - each_place.call(envelope: FALLING), cost::RELEVEL_PLACE_CHIP, "whether the chip shapes its note"
+    assert_term [-0.5, 0.5].map { |pan| each_place.call(pan: pan) }.max - each_place.call, cost::RELEVEL_PLACE_PAN, "each side worked out"
+
+    finished = ->(wakes) { lanes_finish_span(wakes) }
     assert_term added.call(120, [4], &finished).first / 4.0, cost::LANE_FINISH_LEVEL, "the loudness its part holds kept"
     assert_term (added.call(120, [4], pan: 0.5, &finished).first / 4.0) - cost::LANE_FINISH_LEVEL, cost::LANE_FINISH_PAN, "where it sits kept"
     quiet = [false, true].map { |silent| added.call(120, [4], silent: silent, &finished).first / 4.0 }
@@ -1657,8 +1667,31 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
     assert_term walked.reduce(:-), cost::LANE_EVENT_WALKED_LEVEL, "an effect's recorded event logged, told apart from a lane's"
 
-    turns = MOVED_AND_STILL.map { |level| effect_lane_turns(lane_wakes(level_effect_lanes_game({ m: organs(2, length: 3) }, level: level, envelope: FALLING), frames: 130)).max }
-    assert_term turns.reduce(:-) / 2.0, cost::PREPARE_LEVEL_SHAPED, "an effect's recorded note made ready, its shape's first level kept"
+    turns = [nil, FALLING].map do |envelope|
+      MOVED_AND_STILL.map { |level| effect_lane_turns(lane_wakes(level_effect_lanes_game({ m: organs(2, length: 3) }, level: level, envelope: envelope), frames: 130)).max }.reduce(:-) / 2.0
+    end
+    assert_term turns.first, cost::LANE_NOTE_LEVEL, "a note taking a place, the level its old note was to be told cleared"
+    assert_term turns.last - turns.first, cost::PREPARE_LEVEL_SHAPED, "an effect's recorded note made ready, its shape's first level kept"
+  end
+
+  # The notes held are told a music volume that moves every pass after the lanes are keyed (SoundProgram's
+  # relevel_places), never before a note taking the place, so each sounds as the interpreter says: lanes whose
+  # notes are held or taken again every frame, flat, shaped, the chip's own, and panned.
+  def test_a_music_volume_moved_every_pass_sounds_as_the_interpreter_says_for_held_and_retaken_notes
+    [true, false].product([{}, { envelope: FALLING }, { envelope: FALLING, chip: CHIP, pan: 0.5 }, { pan: -0.5 }]).each do |held, settings|
+      game = relevel_lanes_game(3, level: true, held: held, **settings)
+      SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(game.program(console: :snes), frames: 120) }
+    end
+  end
+
+  # A song of seven shaped recorded parts at a music volume, each panned, the first shaped by the chip's own
+  # bytes, over eight places, switched to and from another: what a console's own song of seven parts asks of
+  # the wake. The sums are never sooner than bsnes keys the latest note and ends the wake, and they agree with
+  # the interpreter's every pass.
+  def test_a_song_of_seven_shaped_panned_parts_at_a_music_volume_is_within_its_sums_and_agrees
+    game = seven_part_songs_game
+    assert_sums_hold(game, 150, "seven parts")
+    SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(game.program(console: :snes), frames: 150) }
   end
 
   # The key-on's sum and the wake's are never sooner than bsnes keys the latest note and ends the wake, for
@@ -1680,23 +1713,25 @@ class TestSNESSoundProgramCost < Minitest::Test
     cost = SNES::EffectWakeCost
     sums = ->(game) { cost.from_program(game.program(console: :snes)) }
     still, moved = [false, true].map { |level| sums.call(relevel_lanes_game(4, level: level)) }
-    assert_equal cost::RELEVEL_LANES + (4 * cost::RELEVEL_LANE), moved.key_on_parts.last - still.key_on_parts.last
+    assert_equal cost::RELEVEL_LANES + (4 * (cost::RELEVEL_LANE + cost::LANE_NOTE_LEVEL)), moved.key_on_parts.last - still.key_on_parts.last
     assert_equal 4 * (cost::PREPARE_LEVEL), moved.places_ahead_cycles - still.places_ahead_cycles
     assert_equal cost::LANES_UNHELD + (4 * (cost::LANE_UNHELD + cost::OPEN_LANE_LEVEL)), moved.lane_switch_cycles - still.lane_switch_cycles
-    assert_equal 4 * cost::LANE_FINISH_LEVEL, moved.lanes_finish_cycles([]) - still.lanes_finish_cycles([])
+    told = cost::RELEVEL_PLACES + (4 * (cost::RELEVEL_PLACE_LOOKED + cost::RELEVEL_PLACE_TOLD))
+    assert_equal (4 * cost::LANE_FINISH_LEVEL) + told, moved.lanes_finish_cycles([]) - still.lanes_finish_cycles([])
     still, moved = [false, true].map { |level| sums.call(relevel_lanes_game(4, level: level, envelope: FALLING, chip: CHIP, pan: 0.5)) }
-    each = cost::RELEVEL_LANE + cost::RELEVEL_LANE_SHAPED + cost::RELEVEL_LANE_CHIP + cost::RELEVEL_LANE_PAN
-    assert_equal cost::RELEVEL_LANES + (4 * each), moved.key_on_parts.last - still.key_on_parts.last
+    each = cost::RELEVEL_LANE + cost::RELEVEL_LANE_SHAPED + cost::RELEVEL_LANE_PAN
+    assert_equal cost::RELEVEL_LANES + (4 * (each + cost::LANE_NOTE_LEVEL)), moved.key_on_parts.last - still.key_on_parts.last
     assert_equal 4 * (cost::PREPARE_LEVEL + cost::PREPARE_LEVEL_SHAPED), moved.places_ahead_cycles - still.places_ahead_cycles
     assert_equal cost::LANES_UNHELD + (4 * (cost::LANE_UNHELD + (3 * cost::OPEN_LANE_LEVEL))), moved.lane_switch_cycles - still.lane_switch_cycles
-    assert_equal cost::PREPARE_LEVEL_SHAPED, moved.lane_event_cycles - still.lane_event_cycles, "an effect's recorded note"
+    assert_equal cost::PREPARE_LEVEL_SHAPED + cost::LANE_NOTE_LEVEL, moved.lane_event_cycles - still.lane_event_cycles, "an effect's recorded note"
 
     # The walk: each lane's entry and its loudness logged, the walk's new level, each note's finish, and an effect's
     # recorded event told apart, in a game of four flat panned lanes beside a note heard as a rest and an effect.
     still, moved = MOVED_AND_STILL.reverse.map { |level| sums.call(relevel_lanes_game(4, level: level, pan: 0.5, silent: true, effects: { m: organs(1, length: 3) })) }
     finish = cost::LANE_FINISH_LEVEL + cost::LANE_FINISH_PAN + cost::LANE_FINISH_LEVEL_SILENT + cost::LANE_FINISH_LEVEL_SHARED
     walk = cost::RELEVEL_ENTRIES + (4 * (cost::LANE_ENTRY_LEVEL + cost::LANE_RELEVEL_ENTRY)) + (5 * finish) + cost::LANE_EVENT_WALKED_LEVEL
-    assert_equal walk, moved.wake_parts[2] - still.wake_parts[2]
+    told = cost::RELEVEL_PLACES + (5 * cost::RELEVEL_PLACE_LOOKED) + (4 * (cost::RELEVEL_PLACE_TOLD + cost::RELEVEL_PLACE_PAN))
+    assert_equal walk + told, moved.wake_parts[2] - still.wake_parts[2]
   end
 
   private
@@ -2189,6 +2224,23 @@ class TestSNESSoundProgramCost < Minitest::Test
     lane_spans(wakes, :lane_walking, :lane_walking) + lane_spans(wakes, :lane_walking, :lane_walked).map { |spent| spent - ended }
   end
 
+  # What follows the lanes' key-ons at once in each of +wakes+, in cycles, its marks taken off, and the places told
+  # the new level (SoundProgram's relevel_places) left out where there is one: from the lanes keyed to their log
+  # entries and places set.
+  def lanes_finish_span(wakes)
+    wakes.filter_map do |wake|
+      marks = wake[:marks]
+      from = marks.index { |phase, _| phase == :lanes_keyed }
+      to = marks.index { |phase, _| phase == :lanes_finished }
+      next unless from && to
+
+      begun = marks.index { |phase, _| phase == :places_relevelling }
+      ended = marks.index { |phase, _| phase == :places_relevelled }
+      told = begun && ended ? marks[ended].last - marks[begun].last - MARK_CYCLES : 0
+      (marks[to].last - marks[from].last - (MARK_CYCLES * (to - from)) - told).round
+    end.max
+  end
+
   # The lanes' frame in each of +wakes+ (SoundProgram's play_lanes), in cycles, its marks taken off: from
   # the voices written to the lanes keyed on.
   def lanes_frames(wakes)
@@ -2666,8 +2718,8 @@ class TestSNESSoundProgramCost < Minitest::Test
   # gives its bytes), each a held note a frame at a volume of its own and panned to +pan+, played every pass;
   # where +level+ the music volume moves every pass. With +beside+, a part on each voice of the console's,
   # which leaves recordings four; +silent+ adds a song never played whose note is heard as a rest; +effects+ (a
-  # Score each, by name) are never asked.
-  def relevel_lanes_game(lanes, level:, envelope: nil, chip: nil, pan: nil, beside: false, silent: false, effects: {})
+  # Score each, by name) are never asked; +held+ makes each lane one long note, so no lane's place is taken again.
+  def relevel_lanes_game(lanes, level:, envelope: nil, chip: nil, pan: nil, beside: false, silent: false, effects: {}, held: false)
     VBlank.game("RELEVEL LANES", consoles: %i[gba snes]) do
       enable_sound
       sound_effects :sfx, effects unless effects.empty?
@@ -2679,7 +2731,11 @@ class TestSNESSoundProgramCost < Minitest::Test
         lanes.times do |lane|
           voice(:"lane#{lane}", plays: lane.zero? && chip ? :chip : :organ) do
             pan(pan) if pan
-            8.times { |i| note(i.even? ? :C4 : :D4, :sixteenth, volume: 15 - lane - (i % 3)) }
+            if held # one note, so each pass the music volume moves its place holds it
+              note :C4, :whole, volume: 15 - lane
+            else
+              8.times { |i| note(i.even? ? :C4 : :D4, :sixteenth, volume: 15 - lane - (i % 3)) }
+            end
           end
         end
       end
@@ -2744,6 +2800,45 @@ class TestSNESSoundProgramCost < Minitest::Test
         play_song :tune
         music_volume 60 if level
         effects.each_key { |name| sfx.play(name) if tick % 60 == 35 }
+      end
+    end
+  end
+  # Two songs of seven recorded parts, each an organ shaped by a falling envelope (the first by the chip's
+  # own bytes), panned apart, a note every other frame on a row past CompactSongs::ROW_LIMIT, at a music
+  # volume moved every pass, switched every thirty passes.
+  def seven_part_songs_game(effects: {}, asked: 0)
+    VBlank.game("SEVEN PARTS", consoles: %i[gba snes]) do
+      enable_sound
+      sfx = sound_effects :sfx, effects unless effects.empty?
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: FALLING
+      instrument :chip, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0, envelope: CHIP
+      song :fill do
+        tempo 900
+        voice(:run, plays: :organ) { 230.times { |i| note 300 + i, :sixteenth } }
+      end
+      %i[a b].each_with_index do |name, at|
+        song name do
+          tempo 900
+          7.times do |lane|
+            voice(:"l#{lane}", plays: lane.zero? ? :chip : :organ) do
+              pan((lane - 3) / 4.0)
+              note 700 + at + lane, :eighth, volume: 15 - lane
+              note 800 + at + lane, :eighth, volume: 9 + lane
+            end
+          end
+        end
+      end
+      n = 0
+      game_loop do
+        n += 1
+        n = 0 if n == 60
+        if n < 30
+          play_song :a
+        else
+          play_song :b
+        end
+        music_volume(n.even? ? 50 : 100)
+        effects.each_key { |name| sfx.play(name) if n % 20 == 7 } if asked.positive?
       end
     end
   end

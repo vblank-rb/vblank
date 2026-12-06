@@ -247,15 +247,22 @@ module VBlank
           LANE_FINISH = 39           # Each effect's end in the walk, its lanes looked through, or found to be none
           LANE_RELEASED = 148        # ...each lane whose place was given back, logged
           # In a game that sets the music volume, a song's lanes play at it (SoundProgram, "Recorded parts",
-          # relevel_lanes): at a wake that moves the level, each lane's note sounding is told the new level and
-          # its note due made ready at it again before any is keyed; a switch lets every lane go of what it held
-          # and copies what each note's volume is worked out from; each lane's log entry is followed by its
-          # loudness, and the walk logs each lane a new level reached.
+          # relevel_lanes): at a wake that moves the level, each lane's note due is made ready at the new level
+          # before any is keyed, and each place holding a note is noted to be told it once the lanes are keyed
+          # (relevel_places); a switch lets every lane go of what it held and copies what each note's volume is
+          # worked out from; each lane's log entry is followed by its loudness, and the walk logs each lane a
+          # new level reached.
           RELEVEL_LANES = 40         # The song's lanes given a new level, begun and ended
-          RELEVEL_LANE = 231         # ...each lane, its note sounding told the level, a place with no voice looked for, and its note due made ready at it
-          RELEVEL_LANE_SHAPED = 96   # ...and in a game where a recorded note has a shape, its note sounding at its shape's level, and its note due on its first frame
-          RELEVEL_LANE_CHIP = 26     # ...and in a game where the chip shapes a note itself, whether the note sounding is one
-          RELEVEL_LANE_PAN = 98      # ...and in a game whose recorded notes pan, each side's volume of both worked out apart
+          RELEVEL_LANE = 146         # ...each lane, its note sounding noted for its place, and its note due made ready at it
+          LANE_NOTE_LEVEL = 8        # ...and each note taking a place, the new level its place's old note was to be told cleared
+          RELEVEL_LANE_SHAPED = 35   # ...and in a game where a recorded note has a shape, its note due on its first frame kept
+          RELEVEL_LANE_PAN = 54      # ...and in a game whose recorded notes pan, each side's volume of the note due worked out apart
+          RELEVEL_PLACES = 13        # After the lanes' key-ons, the places looked at for a note told the new level, begun and ended
+          RELEVEL_PLACE_LOOKED = 8   # ...each place, looked at
+          RELEVEL_PLACE_TOLD = 91    # ...and each place told its note's level, over one looked at with nothing to tell
+          RELEVEL_PLACE_SHAPED = 53  # ...and in a game where a recorded note has a shape, its note at its shape's level
+          RELEVEL_PLACE_CHIP = 26    # ...and in a game where the chip shapes a note itself, whether the note is one
+          RELEVEL_PLACE_PAN = 46     # ...and in a game whose recorded notes pan, each side's volume worked out apart
           LANES_UNHELD = 15          # A song switched to: no lane holding a note, begun and ended
           LANE_UNHELD = 24           # ...each lane
           OPEN_LANE_LEVEL = 11       # ...and each lane's loudness's number copied in, and its shape's first level where a note has one, and where it sits where one pans, each
@@ -401,7 +408,13 @@ module VBlank
 
           # One of the song's lanes given a new level, at its dearest.
           def relevel_lane_cycles
-            RELEVEL_LANE + (@shaped ? RELEVEL_LANE_SHAPED : 0) + (@chip ? RELEVEL_LANE_CHIP : 0) + (@pans ? RELEVEL_LANE_PAN : 0)
+            RELEVEL_LANE + (@shaped ? RELEVEL_LANE_SHAPED : 0) + (@pans ? RELEVEL_LANE_PAN : 0)
+          end
+
+          # The song's places told a new level once the lanes are keyed, each lane's note at most, at its dearest.
+          def relevel_places_cycles
+            told = RELEVEL_PLACE_TOLD + (@shaped ? RELEVEL_PLACE_SHAPED : 0) + (@chip ? RELEVEL_PLACE_CHIP : 0) + (@pans ? RELEVEL_PLACE_PAN : 0)
+            RELEVEL_PLACES + (@places * RELEVEL_PLACE_LOOKED) + ([@lanes, @places].min * told)
           end
 
           # The song's frame in the walk of a game whose songs have recorded parts (### Recorded parts),
@@ -430,7 +443,7 @@ module VBlank
 
           # One of the song's lanes playing a note, at its dearest.
           def lane_note_cycles
-            LANE_NOTE + (@places * LANE_PLACE) + (@shaped ? LANE_SHAPED + (@places * LANE_PLACE_SHAPED) : 0) +
+            LANE_NOTE + (@lane_levels ? LANE_NOTE_LEVEL : 0) + (@places * LANE_PLACE) + (@shaped ? LANE_SHAPED + (@places * LANE_PLACE_SHAPED) : 0) +
               (@contended ? LANE_CONTENDED + (@places * LANE_PLACE_BELOW) + LANE_BELOW_TAKEN : 0) +
               (@chip ? LANE_CHIP : 0) + (@voiceless ? LANE_VOICELESS : 0) + (@cuts ? LANE_CUTS : 0) + (@pans ? LANE_PAN : 0)
           end
@@ -449,7 +462,7 @@ module VBlank
             note = LANE_FINISH_NOTE + (@effects_recorded ? LANE_FINISH_SHARED : 0) + (@enveloped ? LANE_FINISH_ENVELOPE : 0) + (@glides ? LANE_FINISH_GLIDES : 0) +
                    (@pans && (@shaped || @lane_levels) ? LANE_FINISH_PAN : 0) + (@silent ? LANE_FINISH_SILENT : 0) +
                    (@walked ? (walked_bytes + Runtime::SoundProgram::ADVANCE_BYTES) * LANE_FINISH_WALKED : 0) + (@lane_levels ? lane_finish_level_cycles : 0)
-            LANES_FINISH + (notes * note) + (@lanes.positive? ? OPEN_LANES_REST + (@lanes * (OPEN_LANE_REST + (@pans ? OPEN_LANE_REST_PAN : 0))) : 0)
+            (@lane_levels && @lanes.positive? ? relevel_places_cycles : 0) + LANES_FINISH + (notes * note) + (@lanes.positive? ? OPEN_LANES_REST + (@lanes * (OPEN_LANE_REST + (@pans ? OPEN_LANE_REST_PAN : 0))) : 0)
           end
 
           # What a lane that played adds after the key-ons where the song's lanes play at the music volume.
