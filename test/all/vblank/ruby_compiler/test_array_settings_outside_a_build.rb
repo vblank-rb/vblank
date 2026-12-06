@@ -16,6 +16,14 @@ class TestArraySettingsOutsideABuild < Minitest::Test
     assert_equal [1, 2, 3], Array.new(3, capacity: 8) { |i| i + 1 }
   end
 
+  def test_no_settings_where_a_build_is_running_still_make_the_array
+    table = {}.compare_by_identity
+    made = VBlank::RubyCompiler::ArraySettings.keeping(table) { Array.new(3, 7) }
+
+    assert_equal [7, 7, 7], made
+    assert_empty table
+  end
+
   def test_an_unknown_keyword_is_left_to_rubys_own_new
     assert_raises(TypeError) { Array.new(speed: 3) }
   end
