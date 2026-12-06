@@ -199,6 +199,11 @@ module VBlank
 
       def worth_quick_memory?(name) = work.fetch(name, 0) >= WORTH_MOVING
 
+      # Was +name+ measured, and found to do less than WORTH_MOVING in every scene that was
+      # played? The counts are added up over the scenes, so a routine under the floor there is
+      # under it in each. A routine the profile never saw is not cold: nothing says what it does.
+      def cold?(name) = measured?(name) && !worth_quick_memory?(name)
+
       # What one read of a list is worth, in instructions of a routine — so a list and a routine
       # can be weighed for the same room by the same count.
       #
