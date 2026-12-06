@@ -421,7 +421,10 @@ module VBlank
             body = plan.walk_body(node)
             shift = Math.log2(@lists.slot_place(walk.links, @lists.list_info(walk.links)).stride).to_i
             stops_at_last = plan.walk_stops_at_last?(walk)
-            reads_at = body.flat_map { |child| child.walk.to_a }.any? { |each| reads_current_beyond_fields?(each, walk) }
+            # A routine the body calls may read the walk's thing by its slot (the walk's own variable), which only a
+            # store each turn keeps right; what the routine reads is not in the body.
+            reads_at = plan.routine_reads_variable?(body, walk.at) ||
+                       body.flat_map { |child| child.walk.to_a }.any? { |each| reads_current_beyond_fields?(each, walk) }
             thing = Lists::THING
             block = LoopForm::LIMIT
             top = @emitter.gensym
