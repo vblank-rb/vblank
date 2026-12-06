@@ -3,6 +3,7 @@
 require_relative "vblank/version"
 require_relative "vblank/root"
 require_relative "vblank/logger"
+require_relative "vblank/ruby_before_4_1" # RUBY_BEFORE_4_1, the one switch for every Ruby 4.0 workaround
 
 module VBlank
   # A build that stopped, whichever console or format it was for and whatever stopped it: the
@@ -62,6 +63,9 @@ require_relative "vblank/network"       # Machines playing one match together
 require_relative "vblank/bots"          # Players with no window and no person
 require_relative "vblank/original"      # The player's own copy of a retail game a port is made from
 require_relative "vblank/pager"         # A long report shown a screen at a time
+
+# Must run after the last require above and before any Ractor starts: see RUBY_BEFORE_4_1's file.
+VBlank.share_frozen_constants_before_4_1
 
 module VBlank
   # A saved profile that cannot be read, or that no longer matches the game it decides for.
