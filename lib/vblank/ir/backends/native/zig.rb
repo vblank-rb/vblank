@@ -94,20 +94,15 @@ module VBlank
 
           # Builds +sources+ (C files in +src_dir+) and SDL3 into one program called +name+, with
           # zig's build system (build/build.zig), and gives back where it landed under +prefix+.
-          # SDL is fetched and compiled into a cache kept between builds and shared by every
-          # game, so only the first build pays for it. Raises, as #version does, on a zig this
+          # SDL is fetched and compiled into a cache kept between builds (#with_sdl_cache), so only
+          # the first build pays for it. Raises, as #version does, on a zig this
           # was not written against. +target+ is another computer to build for, as zig names it
           # (see Native::TARGETS), and nil is this one. +strip+ leaves the debugging data out.
           def build_with_sdl(src_dir, sources, name:, prefix:, target: nil, strip: false)
             version
-            # zig 0.17's build takes no --global-cache-dir; the setting is how it is told.
-            capture_command({ "ZIG_GLOBAL_CACHE_DIR" => File.join(sdl_build_cache_dir, "global") },
-                            "zig", "build", "--build-file", BUILD_FILE,
-                            "--cache-dir", File.join(sdl_build_cache_dir, "cache"),
-                            "--pkg-dir", File.join(sdl_build_cache_dir, "packages"),
-                            "-p", prefix, "-Dsrc_dir=#{src_dir}", *sources.map { |file| "-Dsources=#{file}" },
-                            "-Dname=#{name}", "-Doptimize=ReleaseFast", *(target ? ["-Dtarget=#{target}"] : []),
-                            *(strip ? ["-Dstrip=true"] : []))
+            with_sdl_cache(target) do |cache|
+              zig_build_with_sdl(cache, src_dir, sources, name: name, prefix: prefix, target: target, strip: strip)
+            end
             windows = target ? target.include?("windows") : Gem.win_platform?
             File.join(prefix, "bin", windows ? "#{name}.exe" : name)
           ensure
@@ -118,6 +113,175 @@ module VBlank
 
           # Where the desktop builds keep what zig compiled — SDL above all — between builds.
           def sdl_build_cache_dir = File.join(Dir.home, ".cache", "vblank", "native")
+
+          # What zig keeps in a cache folder, one folder for each kind of thing.
+          SDL_CACHE_KINDS = Ractor.make_shareable(%w[args c h o tmp z])
+
+          # The file in a kept SDL cache listing everything SDL's compiling left in it.
+          SDL_CACHE_RECORD = ".sdl-entries"
+
+          # How big a kept SDL cache grows, with the games built in it, before the games are
+          # cleared out of it, and how long one that no build has used is kept.
+          SDL_CACHE_MOST_BYTES = 1024 * 1024 * 1024
+          SDL_CACHE_UNUSED_DAYS = 7
+
+          # Hands the block the folder to build in as zig's cache, with SDL compiled in it for
+          # +target+. When the folder has grown past +most_bytes+ after the block, what is in it
+          # besides SDL goes.
+          #
+          # ### Why one shared folder, cleared when it is big
+          #
+          # zig's build writes everything it compiles into the one folder --cache-dir names, SDL's
+          # objects and the game's own alike, and has no setting to put them apart or to remove an
+          # entry. A copy of the folder for each build does not help: the path of the cache is part
+          # of what zig hashes SDL's objects by, so SDL in a copy at another path is compiled all
+          # over again. So there is one folder, at one path. The first build there compiles a
+          # program with nothing in it, which is all of SDL, and writes down what the folder holds
+          # (SDL_CACHE_RECORD). Games built after that add to it, and a game built again is found
+          # there. Left alone it would only grow (24 GB, once), so a build that ends with the
+          # folder past +most_bytes+ clears whatever is not on the record.
+          #
+          # ### The lock
+          #
+          # Builds take the folder's lock shared, so they run side by side: zig locks each cache
+          # entry itself. Compiling SDL the first time, and clearing, take it exclusively, so
+          # nothing is being built in a folder while its files go. Clearing is skipped when
+          # another build is running, and happens after a later one.
+          #
+          # The name of the folder carries a hash of the build file and the zig version, so a change
+          # to either compiles SDL again into a new folder (#remove_unused_sdl_caches).
+          def with_sdl_cache(target, most_bytes: SDL_CACHE_MOST_BYTES, &block)
+            hold_sdl_cache(target, File::LOCK_SH, most_bytes: most_bytes, &block)
+          end
+
+          # The same, with no other build running in the folder while the block does: for a test
+          # that measures what is in it. Nothing is cleared afterwards.
+          def with_sdl_cache_alone(target, &block)
+            hold_sdl_cache(target, File::LOCK_EX, most_bytes: nil, &block)
+          end
+
+          def hold_sdl_cache(target, mode, most_bytes:)
+            FileUtils.mkdir_p(sdl_build_cache_dir)
+            key = sdl_cache_key
+            kept = File.join(sdl_build_cache_dir, "sdl-cache-#{key}-#{target || 'this-computer'}")
+            File.open("#{kept}.lock", File::CREAT | File::RDWR) do |lock|
+              lock_sdl_cache_with_record(lock, kept, target, key, mode)
+              File.utime(nil, nil, lock.path) # Used now, so it is not removed as unused
+              begin
+                yield kept
+              ensure
+                clear_if_big(lock, kept, most_bytes) if most_bytes
+              end
+            end
+          end
+
+          # Takes +lock+ as +mode+, once +kept+ has its record: a folder with none is compiled
+          # under the exclusive lock first, by whichever build finds it so.
+          def lock_sdl_cache_with_record(lock, kept, target, key, mode)
+            loop do
+              lock.flock(mode)
+              record = File.join(kept, SDL_CACHE_RECORD)
+              return if File.exist?(record)
+
+              lock.flock(File::LOCK_EX)
+              compile_sdl_into(kept, record, target) unless File.exist?(record)
+              remove_unused_sdl_caches(key)
+            end
+          end
+
+          # Compiles SDL into +kept+ by building a program with nothing in it, then writes the
+          # list of what is there. The list goes in whole, so a folder with one is complete.
+          def compile_sdl_into(kept, record, target)
+            FileUtils.rm_rf(kept) # Left half done by a build that was killed
+            Dir.mktmpdir("vblank-zig-sdl") do |scratch|
+              File.write(File.join(scratch, "game.c"), "int main(void) { return 0; }\n")
+              zig_build_with_sdl(kept, scratch, ["game.c"], name: "seed", prefix: File.join(scratch, "out"),
+                                                            target: target, strip: false)
+            end
+            entries = cache_entries(kept)
+            if entries.empty?
+              raise Computer::Error, "zig built SDL but left nothing in the cache folders #{SDL_CACHE_KINDS.join(', ')} of " \
+                                     "#{kept}, so this zig keeps its cache in another layout than the one this was written " \
+                                     "for. SDL would be compiled again for every game. Update Native::Zig::SDL_CACHE_KINDS."
+            end
+            writing = "#{record}.#{Process.pid}"
+            File.write(writing, entries.join("\n"))
+            File.rename(writing, record)
+          end
+
+          # Every entry zig keeps in +cache+, as "folder/name". Public for the test that holds
+          # a kept folder to what is on its record.
+          def cache_entries(cache)
+            SDL_CACHE_KINDS.flat_map do |kind|
+              folder = File.join(cache, kind)
+              File.directory?(folder) ? Dir.children(folder).map { |entry| "#{kind}/#{entry}" } : []
+            end
+          end
+
+          # When +kept+ is bigger than +most_bytes+ and no other build is running in it, removes
+          # what is not on its record. +lock+ is let go of to be taken exclusively and not waited for.
+          def clear_if_big(lock, kept, most_bytes)
+            return if folder_bytes(kept) <= most_bytes
+            return unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+
+            listed = File.readlines(File.join(kept, SDL_CACHE_RECORD), chomp: true)
+            (cache_entries(kept) - listed).each { |entry| FileUtils.rm_rf(File.join(kept, entry)) }
+            remove_unused_sdl_caches(sdl_cache_key)
+          end
+
+          # What the files in +folder+ add up to. A file another build renames away as it is
+          # counted is not counted.
+          def folder_bytes(folder)
+            Dir.glob(File.join(folder, "**", "*"), File::FNM_DOTMATCH).sum do |path|
+              File.file?(path) && !File.symlink?(path) ? File.size(path) : 0
+            rescue SystemCallError
+              0
+            end
+          end
+
+          # What a kept SDL cache is only good for as long as: the build file, its package list and
+          # the zig that compiled it.
+          def sdl_cache_key
+            digest = Digest::SHA256.new << version
+            [BUILD_FILE, File.join(File.dirname(BUILD_FILE), "build.zig.zon")].each { |file| digest << "\0" << File.binread(file) }
+            digest.hexdigest[0, 12]
+          end
+
+          # Removes the kept SDL caches made for another +key+ (an older build file's or zig's, for
+          # any target) that no build has used for SDL_CACHE_UNUSED_DAYS, and the folder every game
+          # once shared, named "cache". Another version of the library, or a checkout with its own
+          # build file, may be building in one of those folders, so each is removed only after taking
+          # its own lock, and not waiting for it. A lock file is never removed: a build holding
+          # a lock on a file that is gone would share it with the next, which makes a new one.
+          def remove_unused_sdl_caches(key)
+            FileUtils.rm_rf(File.join(sdl_build_cache_dir, "cache"))
+            cutoff = Time.now - (SDL_CACHE_UNUSED_DAYS * 24 * 60 * 60)
+            Dir.children(sdl_build_cache_dir).each do |entry|
+              next unless entry.start_with?("sdl-cache-") && !entry.end_with?(".lock") && !entry.start_with?("sdl-cache-#{key}-")
+
+              path = File.join(sdl_build_cache_dir, entry)
+              File.open("#{path}.lock", File::CREAT | File::RDWR) do |lock|
+                next if File.mtime(lock.path) >= cutoff
+                next unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+
+                FileUtils.rm_rf(path)
+              end
+            rescue SystemCallError
+              next
+            end
+          end
+
+          # One run of zig's build, keeping its compiled files in +cache+.
+          def zig_build_with_sdl(cache, src_dir, sources, name:, prefix:, target:, strip:)
+            # zig 0.17's build takes no --global-cache-dir; the setting is how it is told.
+            capture_command({ "ZIG_GLOBAL_CACHE_DIR" => File.join(sdl_build_cache_dir, "global") },
+                            "zig", "build", "--build-file", BUILD_FILE,
+                            "--cache-dir", cache,
+                            "--pkg-dir", File.join(sdl_build_cache_dir, "packages"),
+                            "-p", prefix, "-Dsrc_dir=#{src_dir}", *sources.map { |file| "-Dsources=#{file}" },
+                            "-Dname=#{name}", "-Doptimize=ReleaseFast", *(target ? ["-Dtarget=#{target}"] : []),
+                            *(strip ? ["-Dstrip=true"] : []))
+          end
 
           # --- for an editor's C checker ---
           #
@@ -281,9 +445,11 @@ module VBlank
             raise Computer::Error, "zig was not found. This project installs it through mise: run `mise install`."
           end
 
-          private_class_method :cache_key, :compiled_programs_dir, :sdl_build_cache_dir, :capture_command,
+          private_class_method :cache_key, :compiled_programs_dir, :capture_command,
                                :compiler_cache_env, :compiler_cache_dir, :prune_compiled_programs,
-                               :refresh_checker_flags_in_checkout, :working_in_checkout?
+                               :refresh_checker_flags_in_checkout, :working_in_checkout?, :hold_sdl_cache, :lock_sdl_cache_with_record,
+                               :sdl_cache_key, :remove_unused_sdl_caches, :zig_build_with_sdl, :compile_sdl_into,
+                               :clear_if_big, :folder_bytes
         end
       end
     end
