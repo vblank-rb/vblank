@@ -820,6 +820,7 @@ module VBlank
       register_save_init
       emit_boot_inits
       drop_unread_pass_locals # after the boot sets join the program, and after the copies a local fed
+      share_pass_local_slots # last of the passes that leave a copy out: what is left is what shares
       declare_save_memory
       resolve_save_data_peeks
       swap_save_stores_for_change_flags
@@ -1602,6 +1603,17 @@ module VBlank
       outside = IR::UnneededCopies.names_outside_main_flow(@program)
       IR::UnneededCopies.drop_each!(@program, candidates, outside).each { |name| forget_dropped_variable(name) }
       IR::UnneededCopies.drop_unread!(@program, candidates).each { |name| forget_dropped_variable(name) }
+    end
+
+    # The copies the plain Ruby compiler kept that are never alive together, given one variable between them
+    # (IR::SharedSlots), the variables given up forgotten.
+    def share_pass_local_slots
+      kept = [*@pass_locals, *@field_copies].uniq.select { |name| @variables.include?(name) && name.start_with?(Build::KEPT_VARIABLE_PREFIX) }
+      kept -= @kept_pass_locals.to_a if @kept_pass_locals
+      return if kept.empty?
+
+      outside = IR::UnneededCopies.names_outside_main_flow(@program)
+      IR::SharedSlots.share!(@program, kept, outside) { |name| @fraction_vars[name] }.each { |name| forget_dropped_variable(name) }
     end
 
     # The sets before the game starts of +names+, pass locals, taken out of the program.
