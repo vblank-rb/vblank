@@ -334,6 +334,32 @@ module VBlank
           def measure_and_choose(program, insisted)
             probe = measure_routines(program)
             chosen = choose_from_measurement(program, probe, insisted)
+            probe, chosen = move_collections_out(program, probe, chosen, insisted)
+            freed = cold_variables_freeing(probe)
+            return [probe, chosen] if freed.empty?
+
+            # The variables moved are named by routines nothing measured running, so the room they
+            # gave is the only thing that changes, and it is the code that was passed over that
+            # takes it.
+            lacking_before = worthy_passed_over_names
+            roomy_before = @lists_to_roomy
+            @variables_to_roomy.merge(freed)
+            @measuring_after = :cold_variables
+            moved_probe = measure_routines(program)
+            moved_chosen = choose_from_measurement(program, moved_probe, insisted)
+            moved_probe, moved_chosen = move_collections_out(program, moved_probe, moved_chosen, insisted)
+            return [moved_probe, moved_chosen] if (worthy_passed_over_names - lacking_before).empty? &&
+                                                  worthy_passed_over_names.size < lacking_before.size
+
+            # Nothing more fits for the move, and a variable moved for no gain only reads slower.
+            @variables_to_roomy.subtract(freed)
+            @lists_to_roomy = roomy_before
+            [probe, choose_from_measurement(program, probe, insisted)]
+          end
+
+          # Measure and choose again for each collection the plan left out that is not yet in the
+          # roomy memory, until there is none.
+          def move_collections_out(program, probe, chosen, insisted)
             until (more = @lists_left_out - @lists_to_roomy).empty?
               @lists_to_roomy |= more
               @measuring_after = :lists
@@ -341,6 +367,50 @@ module VBlank
               chosen = choose_from_measurement(program, probe, insisted)
             end
             [probe, chosen]
+          end
+
+          # The passed-over routines measured worth the quick memory (RoutineProfile#worth_quick_memory?),
+          # by name. A cold one going without is no loss, so it never asks for room.
+          def worthy_passed_over_names
+            @passed_over.to_a.select { |passed| @routine_profile.worth_quick_memory?(passed.name) }.map(&:name)
+          end
+
+          # The variables to give the roomy memory so that the code the plan passed over has room,
+          # coldest last (the ones named latest go first, as in #lists_freeing), and no more than
+          # that code lacks. Only a routine measured worth the quick memory asks for room, the game
+          # loop or any other, and what it lacks is its size less the most room that was left over
+          # when the plan gave up on it.
+          #
+          # A variable is cold only when every routine that names it was measured doing next to
+          # nothing (RoutineProfile#cold?), and nothing else names it: the game loop, the code that
+          # runs once at boot and a routine no scene ran all leave it where it is. A routine
+          # the profile never saw is not cold, so its variables stay. The routine the console
+          # interrupts into, measured under the same floor, can make its variables cold; they then
+          # read slower and are never wrong.
+          #
+          # None where nothing was measured, where nothing worth keeping was passed over, or where
+          # the roomy memory has no room for them.
+          def cold_variables_freeing(probe)
+            return [] unless @routine_profile
+
+            asking = @passed_over.to_a.select { |passed| @routine_profile.worth_quick_memory?(passed.name) }
+            return [] if asking.empty?
+
+            cold_routines = probe.routine_names.select { |name| @routine_profile.cold?(name) }
+            cold = probe.variables_named_only_by(cold_routines).to_set
+            movable = probe.var_addresses.select { |name, address| cold.include?(name) && quick_memory?(address) }
+                           .keys.reject { |name| @variables_to_roomy.include?(name) }
+            lacking = asking.sum(&:bytes) - asking.map(&:room).min
+            roomy_left = probe.roomy_free_bytes
+            freed = []
+            movable.reverse_each do |name|
+              break if lacking <= 0 || roomy_left < Memory::WORD
+
+              freed << name
+              lacking -= Memory::WORD
+              roomy_left -= Memory::WORD
+            end
+            freed
           end
 
           # Lower the program once with no routine moved, to learn how big each routine comes out
@@ -354,6 +424,7 @@ module VBlank
             probe = self.class.new(fast_cartridge: @fast_cartridge, progress: @progress, stack_room: @stack_room,
                                    checked: @checked)
             probe.lower(program, fast_funcs: Set.new, variables_first: variables_first, lists_to_roomy: @lists_to_roomy,
+                                 variables_to_roomy: @variables_to_roomy,
                                  scene_blocks: @scene_blocks, screen: @planned_screen)
             @planned_screen ||= probe.screen_layout
             probe
@@ -410,7 +481,8 @@ module VBlank
                               scene_blocks: "Measuring again, scene loops split out",
                               pieces: "Measuring again, big routines cut into pieces",
                               uncut: "Measuring again, big routines whole",
-                              variables: "Measuring again, variables moved nearer" }.freeze
+                              variables: "Measuring again, variables moved nearer",
+                              cold_variables: "Measuring again, variables nothing runs moved out" }.freeze
 
           def measuring_phase_name = MEASURING_AFTER.fetch(@measuring_after, "Measuring routines")
 

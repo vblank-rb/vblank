@@ -23,6 +23,7 @@ module VBlank
             @memory = memory
             @vars = {}             # variable name -> IWRAM address
             @var_mentions = []     # [where in the code, variable name], one for each time one is named
+            @roomy_variables = Set.new
             @held_registers = {}
             @held_products = {}    # [variable name, factor] -> the register a loop steps it in
           end
@@ -60,7 +61,11 @@ module VBlank
           # of those; it is built after this, and handed in then.
           attr_writer :lists
 
-          def roomy_var?(name) = @lists&.roomy_counter?(name) || false
+          def roomy_var?(name) = @roomy_variables.include?(name) || @lists&.roomy_counter?(name) || false
+
+          # Variables the plan put in the roomy memory because nothing a frame runs names them
+          # (see Placement#cold_variables_freeing). Given before the program names any variable.
+          attr_writer :roomy_variables
 
           # Give +name+ a place in the roomy memory, before anything names it. The build's second
           # pass asks this for each variable its measuring pass put there, since it names them
@@ -71,6 +76,19 @@ module VBlank
                             raise(LoweringError, "The console's roomy memory is full. A list or pool kept there " \
                                                  "needs room for one more number of its own. To fix this, use " \
                                                  "a smaller capacity, or narrower items (`width: :byte`).")
+          end
+
+          # The variables named inside +spans+ (byte ranges of the code, each a routine) and
+          # nowhere else: not in the game loop and not in any other routine. One mention outside
+          # is enough to leave a variable out, since it is read where nothing measured says it is
+          # cold. The code before +boot_end+ runs once at power-on, so a mention there (the
+          # variable's first value) says nothing about how often it is used.
+          def variables_named_only_in(spans, boot_end:)
+            sorted = spans.sort_by(&:begin)
+            inside = ->(pos) { (span = sorted.bsearch_index { |s| s.end > pos }) && sorted[span].cover?(pos) }
+            named_inside, named_outside = @var_mentions.reject { |pos, _| pos < boot_end }
+                                                       .partition { |pos, _| inside.call(pos) }
+            named_inside.map(&:last).uniq - named_outside.map(&:last)
           end
 
           # The variables named anywhere in +span+ of the code, each once, in the order they

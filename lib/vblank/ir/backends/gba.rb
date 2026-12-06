@@ -722,6 +722,20 @@ module VBlank
         # with the room each holds there. Read off the throwaway measuring pass.
         def movable_quick_lists = @lists.movable_quick_lists
 
+        # The variables named inside the routines +names+ and nowhere else, read off the
+        # throwaway measuring pass. What is written before the first routine runs once, at power-on.
+        def variables_named_only_by(names)
+          spans = names.filter_map { |name| @functions.func_ranges[name] }
+          boot_end = @functions.func_ranges.values.map(&:begin).min || 0
+          @primitives.variables_named_only_in(spans, boot_end: boot_end)
+        end
+
+        # The routines the pass emitted, by name.
+        def routine_names = @functions.func_ranges.keys
+
+        # What the roomy memory has left, in bytes.
+        def roomy_free_bytes = @memory.roomy_free
+
         # The lists this pass kept beside the variables, and where. Read off the throwaway
         # measuring pass, whose layout the real build repeats.
         def near_list_places = @lists.near_list_places
@@ -925,15 +939,20 @@ module VBlank
         # to give addresses to before the program names any, nearest the base first (see
         # {Placement}#variables_kept_routines_want_nearer). +lists_to_roomy+ is that pass's as
         # well: collections the plan gave the quick memory's room away from (see
-        # {Placement}#choose_fast_funcs). +scene_blocks+ is too: whether the game loop's blocks
+        # {Placement}#choose_fast_funcs). +variables_to_roomy+ is too: variables nothing a frame
+        # runs names, the plan gave the quick memory's room away from (see
+        # {Placement}#cold_variables_freeing). +scene_blocks+ is too: whether the game loop's blocks
         # for one scene are made that scene's routines (see SceneQuickMemory#prepare_scene_loop_work).
         # +screen+ is the screen's layout when another pass already planned it for this program.
-        def lower(program, fast_funcs: nil, variables_first: [], lists_to_roomy: Set.new, scene_blocks: false, screen: nil)
+        def lower(program, fast_funcs: nil, variables_first: [], lists_to_roomy: Set.new, variables_to_roomy: Set.new,
+                  scene_blocks: false, screen: nil)
           Backends.refuse_start_file_on_cartridge!(program, Console::ADVANCE, LoweringError)
 
           @planned_screen = screen
           plan_top_of_quick_memory(program)
           Faces.words.each { |name| @primitives.var_addr(name) } if @top.fill_face_at
+          @variables_to_roomy = variables_to_roomy
+          @primitives.roomy_variables = variables_to_roomy
           variables_first.each { |name| @primitives.var_addr(name) }
           @lists_to_roomy = lists_to_roomy
           @scene_blocks = scene_blocks
