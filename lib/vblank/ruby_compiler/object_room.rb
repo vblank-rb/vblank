@@ -136,7 +136,7 @@ module VBlank
       # The bytes of memory the room's lists take: a slot of each field's list, the holders' and
       # the made-on list's, for each object.
       def memory_bytes
-        widths = @field_kinds.values.compact.sum { |field| IR::KeptWidths::BYTES.fetch(WIDTHS.fetch(field), 4) }
+        widths = @field_kinds.sum { |name, field| field ? IR::KeptWidths::BYTES.fetch(width_of_field(name, field), 4) : 0 }
         @capacity * (widths + @absent_lists.size + 8)
       end
 
@@ -619,10 +619,17 @@ module VBlank
         return if @lists.key?(name) && !beside
 
         @builder.record_at_boot do
-          @lists[name] ||= @builder.declare_list(named, capacity: @capacity, width: WIDTHS.fetch(kind), holds: kind == :fraction ? 0.0 : nil, full_of: 0)
+          @lists[name] ||= @builder.declare_list(named, capacity: @capacity, width: width_of_field(name, kind), holds: kind == :fraction ? 0.0 : nil, full_of: 0)
           @absent_lists[name] = @builder.declare_list(:"#{named}_is_nil", capacity: @capacity, width: :byte, full_of: 0) if beside
         end
       end
+
+# The width of the list that keeps the field +name+, of kind +kind+: what a Struct's `narrow` names for a field
+# holding a number, as it does for a field of a pool (DSL::PlainRuby::StructSettings), and else the kind's own.
+def width_of_field(name, kind)
+  narrowed = kind == :number ? DSL::PlainRuby::StructSettings.widths_of(@kind)[name] : nil
+  narrowed || WIDTHS.fetch(kind)
+end
 
       # +value+, an object of the room the field +name+ holds numbers of, or nil, written into the field of
       # the object in slot +slot+: one more holder of it, and one fewer of what the field held. The new
