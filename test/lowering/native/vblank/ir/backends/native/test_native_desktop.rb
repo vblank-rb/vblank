@@ -751,9 +751,9 @@ class TestNativeDesktop < Minitest::Test
     save = ["--save-file", File.join(dir, "fault.sav")]
     stopped, played, told = told_in_window(exe, dir, ["0", "2", "0", "2"], frames: 30, options: save, succeeds: false)
 
-    assert_match(/list :full is full/, played.said)
+    assert_match(/`full` is full/, played.said)
     assert_equal 1, told.size, "one box: #{told.inspect}"
-    assert_match(/\AThe game stopped: .*list :full is full/, told.first)
+    assert_match(/\AThe game stopped: .*`full` is full/, told.first)
     assert_operator stopped.text_in(*foot), :>, plain.text_in(*foot) + 500, "the fault is told over the picture"
     assert_operator stopped.lit_in(0...720, 0...100), :>, 50_000, "the game's last picture stays behind it"
 
