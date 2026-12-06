@@ -1656,9 +1656,13 @@ class TestSNESSoundProgramCost < Minitest::Test
     unheld = switched.call([1, 4]) { |wakes| dearest_span(wakes, :lanes_releasing, :lanes_released) }
     assert_term each_lane.call(*unheld), cost::LANE_UNHELD, "a lane holding nothing at a switch"
     assert_term unheld.first - each_lane.call(*unheld), cost::LANES_UNHELD, "the lanes holding nothing, begun and ended"
-    { {} => 1, { envelope: FALLING } => 2, { pan: 0.5 } => 2, { envelope: FALLING, pan: -0.5 } => 3 }.each do |settings, fields|
+    { {} => 0, { pan: 0.5 } => 0, { envelope: FALLING } => 1, { envelope: FALLING, pan: -0.5 } => 1 }.each do |settings, fields|
       opened = switched.call([4], **settings) { |wakes| dearest_span(wakes, :lanes_opening, :lanes_opened) }.first
-      assert_term opened / (4.0 * fields), cost::OPEN_LANE_LEVEL, "#{fields} fields of each lane copied in"
+      if fields.zero?
+        assert_operator opened, :<=, 0, "a loudness's number and a side take the places of the volumes copied in"
+      else
+        assert_term opened / (4.0 * fields), cost::OPEN_LANE_LEVEL, "#{fields} field of each lane copied in"
+      end
     end
 
     walked = [true, false].map do |level|
@@ -1715,14 +1719,14 @@ class TestSNESSoundProgramCost < Minitest::Test
     still, moved = [false, true].map { |level| sums.call(relevel_lanes_game(4, level: level)) }
     assert_equal cost::RELEVEL_LANES + (4 * (cost::RELEVEL_LANE + cost::LANE_NOTE_LEVEL)), moved.key_on_parts.last - still.key_on_parts.last
     assert_equal 4 * (cost::PREPARE_LEVEL), moved.places_ahead_cycles - still.places_ahead_cycles
-    assert_equal cost::LANES_UNHELD + (4 * (cost::LANE_UNHELD + cost::OPEN_LANE_LEVEL)), moved.lane_switch_cycles - still.lane_switch_cycles
+    assert_equal cost::LANES_UNHELD + (4 * cost::LANE_UNHELD), moved.lane_switch_cycles - still.lane_switch_cycles
     told = cost::RELEVEL_PLACES + (4 * (cost::RELEVEL_PLACE_LOOKED + cost::RELEVEL_PLACE_TOLD))
     assert_equal (4 * cost::LANE_FINISH_LEVEL) + told, moved.lanes_finish_cycles([]) - still.lanes_finish_cycles([])
     still, moved = [false, true].map { |level| sums.call(relevel_lanes_game(4, level: level, envelope: FALLING, chip: CHIP, pan: 0.5)) }
     each = cost::RELEVEL_LANE + cost::RELEVEL_LANE_SHAPED + cost::RELEVEL_LANE_PAN
     assert_equal cost::RELEVEL_LANES + (4 * (each + cost::LANE_NOTE_LEVEL)), moved.key_on_parts.last - still.key_on_parts.last
     assert_equal 4 * (cost::PREPARE_LEVEL + cost::PREPARE_LEVEL_SHAPED), moved.places_ahead_cycles - still.places_ahead_cycles
-    assert_equal cost::LANES_UNHELD + (4 * (cost::LANE_UNHELD + (3 * cost::OPEN_LANE_LEVEL))), moved.lane_switch_cycles - still.lane_switch_cycles
+    assert_equal cost::LANES_UNHELD + (4 * (cost::LANE_UNHELD + cost::OPEN_LANE_LEVEL)), moved.lane_switch_cycles - still.lane_switch_cycles
     assert_equal cost::PREPARE_LEVEL_SHAPED + cost::LANE_NOTE_LEVEL, moved.lane_event_cycles - still.lane_event_cycles, "an effect's recorded note"
 
     # The walk: each lane's entry and its loudness logged, the walk's new level, each note's finish, and an effect's

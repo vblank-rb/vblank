@@ -2862,9 +2862,11 @@ module VBlank
             # music volume, what its volume is worked out from as well, its loudness's number, its shape's first
             # level and its side, as the level is known only then (relevel_lanes).
             def opening_key_fields(lanes)
-              fields = %w[due volume pitch_low pitch_high source] + (lanes.pans ? %w[volume_right] : []) + (lanes.shaped? ? %w[phase] : []) +
-                       (lanes.chip? ? %w[adsr1 adsr2 gain] : [])
-              lanes.levels? ? fields + %w[loud] + (lanes.shaped? ? %w[first] : []) + (lanes.pans ? %w[pan] : []) : fields
+              fields = %w[due pitch_low pitch_high source] + (lanes.shaped? ? %w[phase] : []) + (lanes.chip? ? %w[adsr1 adsr2 gain] : [])
+              return fields + %w[volume] + (lanes.pans ? %w[volume_right] : []) unless lanes.levels?
+
+              # The volumes are worked out again at the level, so they are never copied.
+              fields + %w[loud] + (lanes.shaped? ? %w[first] : []) + (lanes.pans ? %w[pan] : [])
             end
 
             # ...and those copied after (open_lanes_rest).
