@@ -43,6 +43,69 @@ class CompiledStepper
   end
 end
 
+Pebble = Struct.new(:x, :y, keyword_init: true)
+
+# A part whose method hands an item of an Array to a method that keeps a local, then reads the item again in a loop: the
+# item's slot is copied where the loop reads it, though the copy is set where the method began.
+class CompiledPebbles
+  # Long enough to be made a routine of its own (PerFrameVerbs::HOIST_AT_STATEMENTS), with a local that keeps a variable.
+  def nudge(pebble)
+    t = pebble.x * 2
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.x += 1
+    pebble.y += t
+  end
+
+  def settle(pebble)
+    nudge(pebble)
+    pebble.y += pebble.x
+  end
+
+end
+
 # The variables the locals of methods keep, shared between methods once a method has returned (Builder#local_copy_for).
 class TestLocalSlots < Minitest::Test
   include RubyAnswers
@@ -102,6 +165,23 @@ class TestLocalSlots < Minitest::Test
 
     kept = VBlank::IR::Backends::Reference.new.run(shared, frames: 3)
     assert_equal 5, kept[:m]
+  end
+
+  # The copy of an item's slot that is set where a method began holds it to the end, whatever calls ran between: a nested
+  # call's local must not take the variable the copy was given.
+  def test_an_items_slot_copied_late_is_not_shared_with_a_nested_calls_local
+    agrees("settle after nudge", reads: %i[m], passes: 3, on: COMPILER) do
+      part = CompiledPebbles.new
+      @pebble = Pebble.new(x: 1, y: 0)
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        part.settle(@pebble)
+        @pebble = Pebble.new(x: k, y: 0) if k.even?
+        m += @pebble.y
+      end
+    end
   end
 
   private def variable_count(&game)
