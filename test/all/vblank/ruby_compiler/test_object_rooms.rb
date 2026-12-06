@@ -14,6 +14,13 @@ end
 # A Struct the game changes after it is made.
 RoomedPoint = Struct.new(:x, :y)
 
+
+
+# A Struct that names the width of two of its fields, as an Array of it drawn as sprites would.
+RoomedNarrow = Struct.new(:count, :timer, :total) do
+  narrow count: :byte, timer: :half
+end
+
 # A part setup makes, whose field holds a ball the game gives it again and again.
 class RoomedHolder
   def initialize(ball) = @ball = ball
@@ -182,6 +189,38 @@ class TestObjectRooms < Minitest::Test
       end
     end
   end
+
+  # A Struct's `narrow` names the width of a field in a room as it does in a pool: its list keeps the field in a
+  # byte or two, where a field with no `narrow` takes a whole word. A room of many objects would otherwise take
+  # four bytes of the console's small quick memory for every flag.
+  def test_a_struct_s_narrow_sets_the_width_of_its_field_in_a_room
+    program = built_program(:compiled) do
+      @shot = RoomedNarrow.new(1, 2, 3)
+      game_loop do
+        @shot.count += 1
+        @shot = RoomedNarrow.new(@shot.count, 0, 0) if @shot.count > 3
+      end
+    end
+    widths = {}
+    program.walk { |node| widths[node.name] = node.width if node.kind == :list_new }
+    assert_equal({ count: :byte, timer: :half, total: :word }, %i[count timer total].to_h { |field| [field, widths.fetch(:"roomed_narrow_room_#{field}")] })
+  end
+
+  def test_a_struct_with_narrow_fields_kept_past_the_pass_and_changed
+    agrees("@shot.count += 1; @shot.timer += 300; @shot = RoomedNarrow.new(k, k, k) if k.even?", reads: %i[m], passes: 6, on: COMPILER) do
+      @shot = RoomedNarrow.new(0, 7, 1000)
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        @shot.count += 1
+        @shot.timer += 300
+        @shot.total += 5
+        @shot = RoomedNarrow.new(k, k, k) if k.even?
+        m += @shot.count * 100 + @shot.timer + @shot.total
+      end
+    end
+end
 
   # An object a place holds as it is made sets no made-on number (ObjectRoom#hold!), so one let go of
   # in the same pass, which a local still reads, must still keep its slot from the objects made after it.
