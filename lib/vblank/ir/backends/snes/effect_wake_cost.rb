@@ -265,7 +265,7 @@ module VBlank
           RELEVEL_PLACE_PAN = 46     # ...and in a game whose recorded notes pan, each side's volume worked out apart
           LANES_UNHELD = 15          # A song switched to: no lane holding a note, begun and ended
           LANE_UNHELD = 24           # ...each lane
-          OPEN_LANE_LEVEL = 11       # ...and each lane's loudness's number copied in, and its shape's first level where a note has one, and where it sits where one pans, each
+          OPEN_LANE_LEVEL = 11       # ...and each lane's shape's first level copied in where a note has one (its loudness's number and its side take the places of the volumes, which are worked out at the level)
           LANE_FINISH_LEVEL = 22     # Each lane that played, after the key-ons, the loudness its part holds kept
           LANE_FINISH_LEVEL_SILENT = 4 # ...and in a game with a note heard as a rest, whether it is one
           LANE_FINISH_LEVEL_SHARED = 4 # ...and where effects have recorded parts, whether it is one of theirs
@@ -402,7 +402,7 @@ module VBlank
           # What a switch adds where the song's lanes play at the music volume: no lane holding a note, and
           # what each lane's volume is worked out from copied in.
           def lane_unheld_cycles
-            fields = 1 + (@shaped ? 1 : 0) + (@pans ? 1 : 0)
+            fields = @shaped ? 1 : 0
             LANES_UNHELD + (@lanes * (LANE_UNHELD + (fields * OPEN_LANE_LEVEL)))
           end
 
