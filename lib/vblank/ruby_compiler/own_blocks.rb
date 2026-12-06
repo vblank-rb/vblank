@@ -53,6 +53,7 @@ module VBlank
                         routine: @routine, outer_live: from.live_locals? || live_locals?)
         # The scopes where the block was made, which a proc called inside a walk of the code around it has fewer of. The
         # proc is read only by the walk that made it (#refuse_outer_local!), whose first scopes are those it was made in.
+        walk.called_from(node, from.file_of_this_walk)
         made_in = block.scopes.size
         walk.enter_own_block(@scopes.first(made_in), @scope_starts.first(made_in), @scope_depths.first(made_in), @own_block, @played_depth, block)
         @builder.in_call_at(node.location.start_offset) { walk.call_own_block(arguments, node, wanted: wanted) }

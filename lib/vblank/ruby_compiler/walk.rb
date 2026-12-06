@@ -108,6 +108,8 @@ module VBlank
         @routine = routine
         @outer_live = outer_live
         @answered = nil
+        @call_node = nil
+        @caller_file = nil
         @returns = false
         @next_answers = false
         @locals_left_out = {}.compare_by_identity
@@ -278,7 +280,9 @@ module VBlank
         end
       end
 
-      def place(node) = Source.place(@found.file, node)
+      # Where +node+ is, as an error points to it. The call that made this walk is written in the file of the code that
+      # called, not in this walk's own (#called_from), and the walk reads its arguments and answer at that node.
+      def place(node) = Source.place(node.equal?(@call_node) ? @caller_file : @found.file, node)
 
       def refuse_not_built!(node, what) = raise(Refused.not_built_yet(place(node), what))
 
@@ -289,6 +293,16 @@ module VBlank
       # walk and the walks around it.
       def repeating_depth = @repeating + @loops.count(&:played)
       protected :repeating_depth
+
+      # Marks +node+, the call or `yield` that made this walk, as written in +file+.
+      def called_from(node, file)
+        @call_node = node
+        @caller_file = file
+      end
+
+      # The file the code this walk is of is written in.
+      def file_of_this_walk = @found.file
+      protected :file_of_this_walk, :called_from
 
       def repeating? = repeating_depth.positive?
 
