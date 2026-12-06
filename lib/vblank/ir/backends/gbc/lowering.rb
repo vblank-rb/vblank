@@ -1946,7 +1946,9 @@ module VBlank
             shifts = links.stride.bit_length - 1
             body = @plan.walk_body(node)
             stops_at_last = @plan.walk_stops_at_last?(walk)
-            reads_at = body.flat_map { |child| child.walk.to_a }.any? { |each| reads_current_beyond_fields?(each, walk) }
+            # A routine the body calls may read the walk's slot variable, which a store each turn keeps right.
+            reads_at = @plan.routine_reads_variable?(body, walk.at) ||
+                       body.flat_map { |child| child.walk.to_a }.any? { |each| reads_current_beyond_fields?(each, walk) }
             distance, ahead, last, turns = %w[distance next last turns].map { |what| @memory.reserve("the walk's #{what} in #{@routine}", 1) }
             top = fresh("walk")
             done = fresh("walk_done")
