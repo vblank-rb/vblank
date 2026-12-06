@@ -22,7 +22,7 @@
       "data": 0
     },
     "breakout": {
-      "code": 70644,
+      "code": 71136,
       "data": 0
     },
     "breakout@gbc": {
@@ -66,7 +66,7 @@
       "data": 5044
     },
     "dive": {
-      "code": 57656,
+      "code": 58560,
       "data": 0
     },
     "everywhere": {
@@ -266,11 +266,11 @@
       "data": 555
     },
     "pong": {
-      "code": 43104,
+      "code": 43700,
       "data": 0
     },
     "pong_gbc": {
-      "code": 42148,
+      "code": 43008,
       "data": 0
     },
     "pong_gbc@gbc": {

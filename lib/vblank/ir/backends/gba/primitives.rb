@@ -13,6 +13,11 @@ module VBlank
           # and hands the engine the word's ADDRESS — as a number, built by instructions.
           FILL_SCRATCH = :_dma_scratch
 
+          # The copy of the colour memory a write meant for it goes to instead (see PaletteShadow), where the build has one.
+          attr_accessor :palette_shadow
+
+          def palette_written_at(address) = @palette_shadow ? @palette_shadow.written_at(address) : address
+
           def initialize(emitter:, memory:)
             @emitter = emitter
             @memory = memory
@@ -172,7 +177,7 @@ module VBlank
           # Store the low 16 bits of r0 to a fixed address — for a register that is a
           # halfword wide and holds a value the program worked out as it ran.
           def store_halfword_acc(address)
-            @emitter.emit_number(TMP, address)
+            @emitter.emit_number(TMP, palette_written_at(address))
             @emitter.emit(ASM.store_halfword(ACC, TMP))
           end
 
@@ -315,6 +320,7 @@ module VBlank
           # a register is written before the first of them. That is the only reordering, and
           # the engine does not care which of its two ends it hears about first.
           def emit_start_copy_engine(from:, to:, control:)
+            to = palette_written_at(to)
             refuse_copy_engine_register_clash!(from, to, control)
             refuse_copy_of_nothing!(control)
             @emitter.emit_number(TMP, REG_DMA3SAD)

@@ -120,11 +120,15 @@ class TestTileSetSwap < Minitest::Test
   # Asking whether the set is changing, and the call, for the two backgrounds together.
   A_QUESTION_AND_A_CALL_FOR_BOTH = 160
 
+  # In a game that tints, the colours are worked out into a copy in the other memory (GBA::PaletteShadow), whose address
+  # takes one instruction more to load than the colour memory's own.
+  ONE_INSTRUCTION_FOR_THE_COPY = 4
+
   def test_a_second_set_of_tiles_costs_the_game_loop_a_question_and_a_call
     [false, true].each do |tinted|
       grown = game_loop_bytes(walk(areas: 2, tinted: tinted)) - game_loop_bytes(walk(areas: 1, tinted: tinted))
 
-      assert_operator grown, :<=, A_QUESTION_AND_A_CALL_FOR_BOTH,
+      assert_operator grown, :<=, A_QUESTION_AND_A_CALL_FOR_BOTH + (tinted ? ONE_INSTRUCTION_FOR_THE_COPY : 0),
                       "two sets of tiles made the game loop #{grown} bytes bigger#{' in a game that tints' if tinted}"
     end
   end
