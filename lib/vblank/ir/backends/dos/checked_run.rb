@@ -18,7 +18,7 @@ module VBlank
           def further_difference(_program, _before)
             return unless sound?
 
-            self.class.sounds_difference(@interpreter_sounds, audio_played) || ChipWrites.difference(audio_played, opl_writes)
+            self.class.sounds_difference(@interpreter_sounds, audio_played) || ChipWrites.difference(audio_played, opl_writes, frames_played: @frames_recorded)
           end
 
           # The same clock on both sides, started at the same moment (#clock_at), and one the interpreter is
