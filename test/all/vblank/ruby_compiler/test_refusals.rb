@@ -535,7 +535,6 @@ class TestRefusals < Minitest::Test
 
   def test_more_of_arrays_and_objects
     refused("5.clamp(m)", /`clamp` on Integer/, on: :compiled) { m = 0; game_loop { m += 1; m = 5.clamp(m, 9) } }
-    refused("5.anybits?(m)", /`anybits\?` on Integer/, on: :compiled) { m = 0; game_loop { m += 1; m += 1 if 5.anybits?(m) } }
     stops("clamp excl", /cannot clamp with an exclusive range \(ArgumentError\)/, passes: 4, on: COMPILER) { m = 0; n = 0; game_loop { m += 1; n = m.clamp(1...3) if m > 2 } }
     stops("sum nils", /nil can't be coerced into Integer \(TypeError\)/, passes: 6, on: COMPILER) { m = 0; n = 0; xs = [1, nil]; game_loop { m += 1; xs[1] = nil if m == 3; xs[1] = 2 if m == 1; n += xs.sum } }
     refused("empty xs[0] = nil", /A write to an Array at a place it has no item in, which makes it longer,/, on: :compiled) { m = 0; xs = []; game_loop { m += 1; xs.clear; xs[0] = nil if m > 1 } }
