@@ -52,9 +52,10 @@ module VBlank
 
           # The song parts the game has, for the writes that depend on them: +parts+, each song's parts
           # by [the song's name, its channel] (a sound effect's among them), +effects+, the names of
-          # the songs that are sound effects, and +follows_level+, whether the game sets its music volume.
-          Voicing = Data.define(:parts, :effects, :follows_level) do
-            def initialize(parts: {}, effects: [], follows_level: false) = super
+          # the songs that are sound effects, +follows_level+, whether the game sets its music volume, and +main_volume+,
+          # the main volume it switches its sound on with (nil for none), which lowers every level written.
+          Voicing = Data.define(:parts, :effects, :follows_level, :main_volume) do
+            def initialize(parts: {}, effects: [], follows_level: false, main_volume: nil) = super
 
             # Whether the note of +song+ takes its level from the music volume, which is written after it
             # (a song's notes in a game that sets it; a sound effect keeps its own).
@@ -85,11 +86,12 @@ module VBlank
           def for_entry(entry, voicing = NO_VOICING, effect_voices: 0)
             case entry.first
             when :enabled then enable(voicing.channels)
-            when :beep then beep(entry.last)
+            when :beep then beep(entry.last, voicing.main_volume)
             when :note, :sound_effect, :duty, :wave, :stop_wave then [] # a song's note is its [:voice ...] entry's to write
-            when :voice then song_note(*entry[1, 4], fade: entry[FADE_OF_VOICE_ENTRY], level_follows: voicing.level_follows?(entry[2]))
+            when :voice then song_note(*entry[1, 4], fade: entry[FADE_OF_VOICE_ENTRY], level_follows: voicing.level_follows?(entry[2]),
+                                                                  main_volume: voicing.main_volume)
             when :stop_music then song_stop(voicing.song_voices(entry.fetch(1)) & ~effect_voices)
-            when :loudness then loudness_at(entry[1], entry[2])
+            when :loudness then loudness_at(entry[1], entry[2], voicing.main_volume)
             else raise ArgumentError, "the DOS build does not play #{entry.first.inspect} yet"
             end
           end
@@ -134,13 +136,13 @@ module VBlank
 
           # A beep struck: the key let go, so a beep still sounding starts again; the level; the pitch; and
           # the key down. A beep of no volume is the key let go alone.
-          def beep(effect)
+          def beep(effect, main_volume = nil)
             fnum, = VBlank::Audio::OPL2.pitch_for(effect.frequency)
             up = key_up_byte(effect)
             writes = [Write.new(KEY_REGISTER + BEEP_CHANNEL, up)]
             return writes unless effect.volume.positive?
 
-            writes + [Write.new(LEVEL + CARRIER, VBlank::Audio::OPL2.level_for(effect.volume)),
+            writes + [Write.new(LEVEL + CARRIER, VBlank::Audio::OPL2.level_for(effect.volume, main_volume: main_volume)),
                       Write.new(PITCH_LOW + BEEP_CHANNEL, fnum & 0xFF),
                       Write.new(KEY_REGISTER + BEEP_CHANNEL, up | KEY_ON)]
           end
@@ -156,7 +158,7 @@ module VBlank
           # (#loudness_at), so the note is struck silent. Struck at its written level it would sound at that
           # level for the few microseconds the card takes to be written again, which is a click when the music is
           # quiet.
-          def song_note(channel, _song, frequency, volume, fade: nil, level_follows: false)
+          def song_note(channel, _song, frequency, volume, fade: nil, level_follows: false, main_volume: nil)
             voice = CHANNEL_VOICES.fetch(channel)
             return [Write.new(KEY_REGISTER + voice, 0)] unless sounds?(channel, frequency, volume, fade)
 
@@ -166,7 +168,7 @@ module VBlank
             fnum, block = VBlank::Audio::OPL2.pitch_for(frequency)
             up = (block << 2) | (fnum >> 8)
             [Write.new(KEY_REGISTER + voice, up),
-             Write.new(LEVEL + cell(voice, CARRIER), VBlank::Audio::OPL2.level_for(volume)),
+             Write.new(LEVEL + cell(voice, CARRIER), VBlank::Audio::OPL2.level_for(volume, main_volume: main_volume)),
              Write.new(PITCH_LOW + voice, fnum & 0xFF),
              Write.new(ATTACK_DECAY + cell(voice, CARRIER), FASTEST_ATTACK | decay_rate(fade)),
              Write.new(SUSTAIN_RELEASE + cell(voice, CARRIER), (fade ? FADES_TO_SILENCE : FULL_SUSTAIN) | FASTEST_RELEASE),
@@ -176,10 +178,10 @@ module VBlank
           # The music volume reaching a note held on song +channel+, now at +volume+ (0 to 15, as the note's written
           # volume scaled by the level): the carrier's level alone, as the AdLib has no volume for a whole voice
           # (the AdLib programming guide's total level, registers 40h to 55h). The pitch and the envelope stay.
-          def loudness_at(channel, volume)
+          def loudness_at(channel, volume, main_volume = nil)
             voice = CHANNEL_VOICES.fetch(channel)
             volume = loudness_of_wave_voice(volume) if channel == WAVE_CHANNEL
-            [Write.new(LEVEL + cell(voice, CARRIER), VBlank::Audio::OPL2.level_for(volume))]
+            [Write.new(LEVEL + cell(voice, CARRIER), VBlank::Audio::OPL2.level_for(volume, main_volume: main_volume))]
           end
 
           FASTEST_ATTACK = 0xF0
@@ -248,8 +250,8 @@ module VBlank
 
           # The writes the program makes as a beep fades from its volume to nothing: each lower level, then
           # the key let go.
-          def fade_writes(effect)
-            levels = (effect.volume - 1).downto(1).map { |volume| Write.new(LEVEL + CARRIER, VBlank::Audio::OPL2.level_for(volume)) }
+          def fade_writes(effect, main_volume = nil)
+            levels = (effect.volume - 1).downto(1).map { |volume| Write.new(LEVEL + CARRIER, VBlank::Audio::OPL2.level_for(volume, main_volume: main_volume)) }
             levels + [Write.new(KEY_REGISTER + BEEP_CHANNEL, key_up_byte(effect))]
           end
 
@@ -304,9 +306,9 @@ module VBlank
 
               struck_in = writes[at + expected.size - 1].first
               at += expected.size
-              taken = fade_taken(entry, actual, at)
+              taken = fade_taken(entry, actual, at, voicing.main_volume)
               at += taken
-              lost = unfinished_fade(entry, taken, struck_in, at < writes.size ? writes[at].first : frames_played)
+              lost = unfinished_fade(entry, taken, struck_in, at < writes.size ? writes[at].first : frames_played, voicing.main_volume)
               return "entry #{number + 1} of the sound log (#{entry.first}): #{lost}" if lost
             end
             "the AdLib was written #{actual.size - at} more times than the sound log says: #{describe(actual.drop(at))}" if at != actual.size
@@ -320,20 +322,20 @@ module VBlank
 
           # What is wrong with a fade that stopped after +taken+ writes, when it had until frame +until_frame+ (nil
           # where the run's length is not known), or nil.
-          def unfinished_fade(entry, taken, struck_in, until_frame)
+          def unfinished_fade(entry, taken, struck_in, until_frame, main_volume = nil)
             return unless entry.first == :beep && fade_step(entry.last).positive? && until_frame
             return unless until_frame - struck_in > fade_frames_most(entry.last)
 
-            whole = fade_writes(entry.last).size
+            whole = fade_writes(entry.last, main_volume).size
             "the beep's fade made #{taken} of its #{whole} writes in the #{until_frame - struck_in} frames it had" if taken < whole
           end
 
           # How many of the writes from +at+ are the fade of +entry+, as far as the fade got.
-          def fade_taken(entry, actual, at)
+          def fade_taken(entry, actual, at, main_volume = nil)
             return 0 unless entry.first == :beep && fade_step(entry.last).positive?
 
             taken = 0
-            fade_writes(entry.last).each do |write|
+            fade_writes(entry.last, main_volume).each do |write|
               break unless actual[at + taken] == write
 
               taken += 1

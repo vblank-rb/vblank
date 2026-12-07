@@ -191,14 +191,14 @@ module VBlank
           # +sprites+ and +view+ are whether the game has sprites over its picture and whether it moves the
           # view over it or shows it in blocks: with either, the player is shown a second picture made from the game's.
           def emit(asm, memory, palette:, starts:, pictures:, saves:, clock:, area:, sprites:, regions:, walks:, view: false,
-                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, effects: 0, effect_timer: nil, music_level: false)
+                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, effects: 0, effect_timer: nil, music_level: false, main_volume: nil)
             second = sprites || view
             starts += whole_screen_area(memory) if area
             starts += [[memory[Frame::CHANGED_TOP], memory.screen.height]]
             starts += Sprites.starts(memory) if sprites
             starts += View.starts(memory) if view
             starts += Scenery.starts(memory) if scenery
-            starts += Sound.starts(memory) if sound
+            starts += Sound.starts(memory, main_volume: main_volume) if sound
             emit_start(asm, memory, palette, starts, saves, clock, second)
             Saving.emit(asm, memory) if saves
             Clock.emit(asm, memory) if clock

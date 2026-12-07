@@ -172,7 +172,6 @@ module VBlank
             refuse_unmade_screens!
             refuse_unmade_sprites!
             refuse_unmade_fades!
-            refuse_unmade_main_volume!
           end
 
           # A DOS game saves in a file of 32K, written a byte at any time (Runtime::Saving). A game that names
@@ -795,18 +794,6 @@ module VBlank
 
           # The part of the build a game with such a fade waits for, for a test run to count skips by.
           PART_FADE = "a fade of part of the screen (`inside:`, `outside:`, `under:`)"
-          PART_MAIN_VOLUME = "a main volume for all the sound (`enable_sound main_volume:`)"
-
-          # The AdLib's chip has no volume for the whole sound, but the processor can set every voice's level
-          # lower, beeps and sound effects included, as it does for the music volume (Runtime::Music). That is
-          # not made yet.
-          def refuse_unmade_main_volume!
-            return unless @program.main_volume
-
-            raise NotMadeYet.new("This game sets the main volume of all its sound (`enable_sound main_volume:`). The " \
-                                 "#{CONSOLE.title} build does not make that yet. To fix this, take it out for now.",
-                                 part: PART_MAIN_VOLUME)
-          end
 
           # A fade of part of the screen is not a walk of the palette, which changes every pixel there is: how
           # the processor fades some of them is decided when it is made (Console::DOSAnswers, `fade`).

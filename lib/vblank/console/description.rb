@@ -798,8 +798,8 @@ module VBlank
                           # screen's area is (the same as the PlayStation's).
                           # ...and kept to the rows above a row the same way, which costs nothing more.
                           holds_background_above_row: true, background_box: :own_window, glides_recordings: false,
-                          # The AdLib's chip has no main volume register. The processor can set every voice's level
-                          # instead, which the build does not make yet (DOS::Lowering::PART_MAIN_VOLUME).
+                          # The AdLib's chip has no main volume register, so the build lowers every voice's carrier level
+                          # by it (OPL2.level_for, `main_volume:`), the beep's channel included.
                           sets_main_volume: true,
                           area_clips_called_routines: true,
                           # Nothing in the card limits sprites: the processor draws each one, so the limit is

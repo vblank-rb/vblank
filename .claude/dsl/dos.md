@@ -134,7 +134,7 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 - `rand` — works: the same as on the Advance.
 - `chance` — works: the same as on the Advance.
 - `random_numbers` — works: the same as on the Advance.
-- `enable_sound` — works: an AdLib card for music and effects, and a Sound Blaster for recordings.
+- `enable_sound` — works: an AdLib card for music and effects, and a Sound Blaster for recordings. A main volume lowers every AdLib voice, the beep included.
 - `define_sound` — works: a beep is one FM voice of the AdLib's chip, a plain sine wave. The chip cannot make the width of a square wave, so `duty:` is not heard. A fade lowers the voice one step of loudness every few 64ths of a second, as the other consoles' voices fade.
 - `beep` — works: see `define_sound`. A beep has an AdLib voice of its own, so it does not cut the second square part of a song as it does on the Advance.
 - `noise` — works: the AdLib has no noise voice. The processor mixes a hiss into the recordings the Sound Blaster plays.
@@ -164,5 +164,4 @@ and a game that reaches one of these steps is refused, naming the step, until it
 - sprites put in order by a list: a game that uses one is refused.
 - a screen of tiles with other colours, or a sprite turning in blocks; sprites painted from a list: a game that uses one is refused.
 - a fade of part of the screen (`inside:`, `outside:`, `under:`): a game that uses one is refused.
-- a main volume for all the sound (`enable_sound main_volume:`): a game that uses one is refused.
 - songs with a noise part or a recording part, sound effects that keep their voices through rests, sound effects on a timer that follows the music, starts an effect on a tick, stops with silent music or has its count set by a song's start, songs and sound effects sent after rows, and notes that wobble, slide, step their shape, swell, glide or come from one speaker: a game that uses one is refused.
