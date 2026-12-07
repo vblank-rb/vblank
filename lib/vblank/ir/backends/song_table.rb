@@ -457,10 +457,7 @@ module VBlank
           passes = IR::Tunes.loop_passes(song).fetch(song.voices.index(part))
           between = follows_level? ? [[:loudness, channel, 0]] : []
           lists = [passes.first, passes.again].map do |events|
-            ends = events.drop(1).map(&:first) << song.total_frames
-            events.zip(ends).map do |event, ending|
-              note_layout(song, part, channel, event, between, voicing, lasts: ending - event.first, &number_of)
-            end
+            events.map { |event| note_layout(song, part, channel, event, between, voicing, &number_of) }
           end
           layout = { lists: lists, holds: IR::Tunes.part_kind(part) != :noise, channel: channel }
           return layout if !follows_level? || self.class.recorded?(channel) # a recorded note's are its own (#recorded_level_record)
@@ -482,8 +479,8 @@ module VBlank
         end
 
         # One note of +song+'s +part+ on +channel+ (an +event+ of its list), with +between+ its head
-        # and its tail, and +lasts+ the frames until the part's next note.
-        def note_layout(song, part, channel, event, between, voicing, lasts: 0, &number_of)
+        # and its tail.
+        def note_layout(song, part, channel, event, between, voicing, &number_of)
           return recorded_note_layout(song, part, channel, event, between.any?, &number_of) if self.class.recorded?(channel)
 
           frame, frequency, _, volume = event
@@ -505,7 +502,7 @@ module VBlank
           swell = swell_record(song, channel, fade.step, side, voicing, &number_of) if (between.any? || counts_swells_without_level?) && self.class.swells_on_console_voice?(part, event)
           if Audio::PitchSlide.moves?(slide)
             written |= SLIDES
-            steps = slide_record(channel, frequency, slide, lasts, duty&.steps? ? nil : duty&.at(0) || part.duty)
+            steps = slide_record(channel, frequency, slide, duty&.steps? ? nil : duty&.at(0) || part.duty)
           end
           [frame, keep_group(commands.take(2).flatten(1)), keep_group(commands.drop(2 + between.size).flatten(1)),
            written, song.keeps_voices || song_writes.sounds?(channel, frequency, volume, fade), nil, wobble, shapes, swell, steps]
@@ -515,23 +512,26 @@ module VBlank
         # by itself, a step every so many 128ths of a second, and the sound chip here has nothing of
         # the kind. So the steps are worked out here (Audio::PitchSlide#counts_from), as a list with
         # a group for each frame of the note, nil where the frame moves nothing, and all the player
-        # does is walk it (Runtime::Music's rt_music_slides). The table holds a list for each note
-        # and length, and the list stops at the note's end or where the voice switches itself off.
+        # does is walk it (Runtime::Music's rt_music_slides). The table holds a list for each note,
+        # which goes on to where the slide stops moving or the voice switches itself off, however long the
+        # note is written for: the voice slides for as long as it sounds, and a held tune leaves it sounding.
+        # Frames at the end that write what the frame before wrote are left off.
         # IR::Tunes::COUNTED_A_FRAME is how many 256ths of a 64th of a second a frame lasts, which is
         # that many 128ths once shifted down seven places.
-        def slide_record(channel, frequency, slide, frames, shape)
+        def slide_record(channel, frequency, slide, shape)
           @sliding_from = frequency
           count = song_writes.slide_count(frequency)
           ticks = ->(frame) { (frame * IR::Tunes::COUNTED_A_FRAME) >> 7 }
-          counts = slide.counts_from(count, ticks.call(frames) / slide.every)
+          counts = slide.counts_to_the_end(count)
           record = [slide_frame_group(channel, counts.first.nil? ? counts.shift(1) : [], count, shape)]
-          (1...frames).each do |frame|
+          (1..).each do |frame|
             break if counts.empty?
 
             taken = counts.shift((ticks.call(frame) / slide.every) - (ticks.call(frame - 1) / slide.every))
             record << slide_frame_group(channel, taken, count, shape)
             count = taken.compact.last || count
           end
+          record.pop while record.size > 1 && (record.last.nil? || record.last == record[-2])
           @slide_records << record unless @slide_records.include?(record)
           record
         end
@@ -653,10 +653,7 @@ module VBlank
         def effect_layout(song, voicing, &number_of)
           order = @effect_names.index(song.name)
           parts = channels_of(song).map do |part, channel|
-            ends = part.events.drop(1).map(&:first) << song.total_frames
-            notes = part.events.zip(ends).map do |event, ending|
-              note_layout(song, part, channel, event, [], voicing, lasts: ending - event.first, &number_of)
-            end
+            notes = part.events.map { |event| note_layout(song, part, channel, event, [], voicing, &number_of) }
             { notes: notes, channel: channel, release: effect_release_group(song, channel, voicing, &number_of) }
           end
           { rank: IR::Tunes.effect_rank(song, order), group: group_number(song.group), priority: song.priority || 0,

@@ -103,6 +103,24 @@ module VBlank
       # The counts a note at +count+ moves through, a step at a time, at most +steps+ of them. A
       # nil in place of a count is the voice switching itself off, and nothing follows it. For a
       # console with no such circuit, which plays the steps itself.
+      # Every count the slide takes from +count+ until it stops moving: nil where the voice runs off the top and
+      # switches itself off, or the last count where each step is too small to change it (counts below 2 to the +shift+).
+      # The voice keeps sliding for as long as its note sounds, which a held tune leaves going.
+      def counts_to_the_end(count)
+        return [nil] if runs_out_from?(count)
+
+        counts = []
+        loop do
+          moved = stepped_from(count)
+          return counts << nil if moved.nil?
+          return counts if moved == count
+
+          counts << moved
+          count = moved
+          return counts << nil if runs_out_from?(count)
+        end
+      end
+
       def counts_from(count, steps)
         return [nil] if runs_out_from?(count)
 

@@ -549,6 +549,30 @@ class TestDOSMusicChanges < Minitest::Test
     assert_equal 1, levels.count(VBlank::Audio::OPL2.level_for(ceiling)), "and is written there once"
   end
 
+  # The voice's sweep goes on while the note sounds, and a held tune leaves the note sounding, so a slide goes on past
+  # the frames its note was written for.
+  def test_a_slide_goes_on_past_the_end_of_its_note_while_the_music_is_held
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      song :tune do
+        tempo 120
+        voice(:lead) { |v| 4.times { v.note 880, :eighth, slide_down: { every: 3, shift: 5 } } }
+      end
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        play_song :tune
+        hold_music if pass == 4
+      end
+    end
+    run = played(program, 90)
+    expected = slid_pitches(880, :down, 3, 5, 90)
+
+    assert follows_the_slide?(run, expected, from: 10, to: 80), run.pitch_each_frame.map { |hertz| hertz&.round }.inspect
+    assert_operator run.pitch_each_frame[80], :<, run.pitch_each_frame[30] * 0.6, "still falling long after the eighth note's frames"
+  end
+
   # A song's swelling note that also slides is struck at its loudness under the music volume, and climbs on from there
   # (a sliding note is not held at the volume's ceiling, since striking it again would start the slide over).
   def test_a_sliding_swelling_note_under_a_music_volume_climbs_from_the_loudness_it_is_struck_at

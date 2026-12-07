@@ -305,27 +305,30 @@ module VBlank
           # A slide run off the top of the pitches: the voice silent at once.
           def slide_stop(channel) = [Write.new(KEY_REGISTER + CHANNEL_VOICES.fetch(channel), 0)]
 
-          # The writes of a slide's steps after the [:voice ...] +entry+ that struck it, in the order the player makes them,
-          # as many as a note that lasts MOST_SLIDE_FRAMES frames would: what the table's record holds
-          # (SongTable#slide_record), worked out again here from the entry alone.
-          MOST_SLIDE_FRAMES = 600
+          # The first frame past a note's own that the slide's steps are counted from: a frame is COUNTED_A_FRAME 256ths
+          # of a 64th of a second, so (shifted down seven places) that many 128ths.
+          def slide_ticks(frame) = (frame * VBlank::IR::Tunes::COUNTED_A_FRAME) >> 7
 
+          # The writes of a slide's steps after the [:voice ...] +entry+ that struck it, in the order the player makes
+          # them, all the way to where the slide stops moving (what the table's record holds, SongTable#slide_record,
+          # worked out again here from the entry alone). The player makes as many of them as the note, or a held tune,
+          # lasts.
           def slide_writes(entry, main_volume = nil)
             _, channel, _, frequency, volume, fade, slide = entry
             return [] unless channel == SLIDING_CHANNEL && VBlank::Audio::PitchSlide.moves?(slide) && sounds?(channel, frequency, volume, fade)
 
-            ticks = ->(frame) { (frame * VBlank::IR::Tunes::COUNTED_A_FRAME) >> 7 }
-            count = slide_count(frequency)
-            counts = slide.counts_from(count, ticks.call(MOST_SLIDE_FRAMES) / slide.every)
+            counts = slide.counts_to_the_end(slide_count(frequency))
             return slide_stop(channel) if counts.first.nil?
 
             writes = []
-            (1...MOST_SLIDE_FRAMES).each do |frame|
-              taken = counts.shift(ticks.call(frame) / slide.every - ticks.call(frame - 1) / slide.every)
+            (1..).each do |frame|
+              break if counts.empty?
+
+              taken = counts.shift((slide_ticks(frame) / slide.every) - (slide_ticks(frame - 1) / slide.every))
               next if taken.empty?
               return writes + slide_stop(channel) if taken.include?(nil)
 
-              writes += slide_step(channel, taken.last, count, nil, main_volume: main_volume)
+              writes += slide_step(channel, taken.last, nil, nil, main_volume: main_volume)
             end
             writes
           end

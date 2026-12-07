@@ -24,6 +24,27 @@ class TestGenesisSound < Minitest::Test
     assert_equal 0, registers[Genesis::ChipWrites.psg_volume_register(1)]
   end
 
+  # The voice slides by itself while its note sounds, and a held tune leaves the note sounding, so the pitch goes on
+  # falling past the frames the note was written for. The PSG's tone register is a length, so a falling pitch is a
+  # growing number.
+  def test_a_slide_goes_on_past_the_end_of_its_note_while_the_music_is_held
+    tone = lambda do |frames|
+      run = checked(frames: frames) do
+        enable_sound
+        song(:tune) { voice(:lead) { |v| 4.times { v.note 880, :eighth, slide_down: :slow } } }
+        play_song :tune
+        pass = var :pass, 0
+        game_loop do
+          pass += 1
+          hold_music if pass == 3
+        end
+      end
+      run.chip_reads.last.last.first[Genesis::ChipWrites.psg_tone_register(0)]
+    end
+
+    assert_operator tone.call(60), :>, tone.call(30), "still falling long after the eighth note's frames"
+  end
+
   def test_nothing_reaches_the_chips_before_enable_sound
     run = checked(frames: 4) do
       n = 0
