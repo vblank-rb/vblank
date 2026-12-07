@@ -77,16 +77,25 @@ module VBlank
         def self.digest_of(nodes) = Digest::SHA256.hexdigest(nodes.map { |node| IR::Dump.source(node) }.join("\n"))
 
         # What differs first between this shape and +other+, in words (a declaration by its kind and
-        # name, or the game's own code), or nil where the two are the same.
+        # name, or the game's own code), or nil where the two are the same. A kind and name that
+        # several declarations share (a setup setting each item of one list) are compared as the
+        # ordered list of their digests, so a different count or order is a difference.
         def difference_from(other)
-          theirs = other.declarations.to_h { |kind, name, digest| [[kind, name], digest] }
-          ours = declarations.to_h { |kind, name, digest| [[kind, name], digest] }
-          differs = declarations.find { |kind, name, digest| theirs[[kind, name]] != digest } ||
-                    other.declarations.find { |kind, name, _| !ours.key?([kind, name]) }
+          theirs = digests_by_kind_and_name(other.declarations)
+          ours = digests_by_kind_and_name(declarations)
+          differs = ours.keys.find { |key| theirs[key] != ours[key] } || theirs.keys.find { |key| !ours.key?(key) }
           return "#{differs[0]} :#{differs[1]}" if differs
           return "the game's own code" unless rest == other.rest
 
           nil
+        end
+
+        private
+
+        def digests_by_kind_and_name(declarations)
+          declarations.each_with_object({}) do |(kind, name, digest), by_key|
+            (by_key[[kind, name]] ||= []) << digest
+          end
         end
       end
 
