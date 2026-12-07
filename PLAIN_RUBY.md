@@ -270,7 +270,7 @@ Limits: see [Refused › Arrays](#arrays-1), [Builds, but surprises you](#builds
 | `size`, `length`, `empty?` | Tells how many items it holds |
 | `fill` | Sets every item to one number |
 | `copy_from` | VBlank's, not Ruby's: copies a run of a `table` in at once |
-| `each`, `each_with_index` | A loop over the items, run as the game plays |
+| `each`, `each_with_index`, `each_index` | A loop over the items, run as the game plays |
 | `sum`, `min`, `max`, `include?` | Looks at every item; `min` and `max` of none are 0 |
 | `==`, `!=`, `eql?` with an Array | Compares every item, as Ruby does: equal only when the sizes match and each pair of items is equal |
 | `sort!`, `sort_by!`, `reverse!` | Puts the items in order (see below) |
