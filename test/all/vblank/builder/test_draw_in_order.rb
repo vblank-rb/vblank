@@ -694,6 +694,26 @@ class TestDrawInOrder < Minitest::Test
     assert_equal [GREEN], seen.uniq, "an even number is the same order every pass: the last one named in front"
   end
 
+  # A game's build runs the checks that `program do` skips, among them the one that stops a number
+  # worked out and never used: `by:` is used, so a game that names one builds, on each front end.
+  def test_a_game_taking_turns_by_a_number_builds_with_the_checks_on
+    block = BLOCK
+    [[{}, true], [{}, false], [{ plain_ruby: :compiled }, false]].each do |front_end, turn_by_round|
+      game = VBlank.game("TURNS", consoles: %i[gba], **front_end) do
+        screen :tiled
+        image(:one, "#" => :red) { block }
+        image(:two, "#" => :green) { block }
+        red = sprite :one, at: [60, 60]
+        green = sprite :two, at: [64, 60]
+        round = var :round, 0
+        draw_in_order red, green, take_turns: :first, by: (turn_by_round ? round : frames_since_power_on)
+        game_loop { round += 1 }
+      end
+
+      assert game.checked_program(err: StringIO.new), "built with #{front_end.inspect}"
+    end
+  end
+
   def test_by_without_take_turns_is_refused
     block = BLOCK
     message = refusal do
