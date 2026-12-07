@@ -158,7 +158,7 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 - `noise` — works: the AdLib has no noise voice. The processor mixes a hiss into the recordings the Sound Blaster plays.
 - `wave` — works: the waveform is played as a short recording of one wave on the Sound Blaster.
 - `stop_wave` — works: the same as on the Advance.
-- `song` — works: a song's two square parts and wave part play on the AdLib's FM voices, each a sine wave that holds at its loudness, or falls by the chip's own envelope where the note fades.
+- `song` — works: a song's two square parts and wave part play on the AdLib's FM voices, each a sine wave that holds at its loudness, or falls by the chip's own envelope where the note fades. A note's `vibrato:` moves the voice's pitch a frame at a time, as on the Advance. The card plays from one speaker, so a part between the speakers (`pan -0.7`) plays from it as any other.
 - `play_song` — works: the same as on the Advance.
 - `stop_music` — works: the same as on the Advance.
 - `hold_music` — works: the same as on the Advance.
@@ -182,4 +182,4 @@ and a game that reaches one of these steps is refused, naming the step, until it
 - sprites put in order by a list: a game that uses one is refused.
 - a screen of tiles with other colours, or a sprite turning in blocks; sprites painted from a list: a game that uses one is refused.
 - a fade of part of the screen (`inside:`, `outside:`, `under:`): a game that uses one is refused.
-- songs with a noise part or a recording part, sound effects that keep their voices through rests, sound effects on a timer that follows the music, starts an effect on a tick, stops with silent music or has its count set by a song's start, songs and sound effects sent after rows, and notes that wobble, slide, step their shape, swell, glide or come from one speaker: a game that uses one is refused.
+- songs with a noise part or a recording part, sound effects that keep their voices through rests, sound effects on a timer that follows the music, starts an effect on a tick, stops with silent music or has its count set by a song's start, songs and sound effects sent after rows, and notes that slide, step their shape, swell or glide: a game that uses one is refused.

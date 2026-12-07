@@ -203,7 +203,9 @@ module VBlank
         wave: works("the waveform is played as a short recording of one wave on the Sound Blaster."),
         stop_wave: works,
         song: works("a song's two square parts and wave part play on the AdLib's FM voices, each a sine wave that holds " \
-                    "at its loudness, or falls by the chip's own envelope where the note fades."),
+                    "at its loudness, or falls by the chip's own envelope where the note fades. A note's `vibrato:` moves the " \
+                    "voice's pitch a frame at a time, as on the Advance. The card plays from one speaker, so a part between the " \
+                    "speakers (`pan -0.7`) plays from it as any other."),
         play_song: works,
         stop_music: works,
         hold_music: works,

@@ -23,6 +23,13 @@ module VBlank
             # Whether +program+ plays songs and sets how loud its music is, and so its player follows the music volume.
             def self.follows_level?(program) = songs?(program) && DOS::Music.follows_level?(program)
 
+            # What the program's notes do while they hold, which the player moves on (Runtime::Music::Changes).
+            def self.changes_of(program)
+              return Runtime::Music::NO_CHANGES unless songs?(program)
+
+              Runtime::Music::Changes.new(wobbles: DOS::Music.wobbles?(program))
+            end
+
             # How many sound effects the program declares, or 0 for a program with no songs.
             def self.effect_count(program) = songs?(program) ? IR::Tunes.effects(program).uniq.size : 0
 
@@ -85,9 +92,17 @@ module VBlank
               effect = VBlank::Audio::Sound.resolve_effect(node.tone, duty: node.duty, decay: node.decay,
                                                                       volume: node.volume, defined: @defined_sounds)
               emit_sound_entry([:beep, effect]) do
+                emit_beep_takes_voice if @memory.reserved?(Runtime::Music::CHANGES_WALK)
                 emit_runtime_call("rt_sound_fade_start", Build.int(effect.volume), Build.int(ChipWrites.fade_step(effect)),
                                   Build.int(ChipWrites.key_up_byte(effect)))
               end
+            end
+
+            # The game's own sound takes a voice, so the song's note there wobbles no more (Reference::Player#game_sound_on).
+            # The beep sounds on a voice of its own here, but the song's note is not wobbled where the interpreter's is not.
+            def emit_beep_takes_voice
+              @asm.mov(:eax, Reference::Player::BEEP_CHANNEL)
+              @asm.call("rt_music_stop_changes")
             end
 
             # Reference#exec_play_song: the song named, from the next frame or from here.

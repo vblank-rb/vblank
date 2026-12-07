@@ -617,6 +617,11 @@ module VBlank
               asm.add(:ax, table_at)
               asm.mov(:si, :ax)
               asm.call("rt_music_group")
+              if memory.reserved?(Music::CHANGES_WALK)
+                asm.mov(:di, word.call(ENTRY))
+                asm.mov(:bx, word.call(NOTE))
+                asm.call("rt_music_note_changes")
+              end
               asm.label("rt_sfx_frame_next")
               asm.inc(at.call(PART))
               asm.jmp("rt_sfx_frame_part")
@@ -653,6 +658,10 @@ module VBlank
               asm.cmp(:eax, at.call(RELEASE_RANK))
               asm.jne("rt_sfx_finish_step")
               asm.mov(X86.mem(:bx, memory[HOLDERS], size: 32), 0)
+              if memory.reserved?(Music::CHANGES_WALK)
+                asm.mov(:eax, at.call(RELEASE_CHANNEL))
+                asm.call("rt_music_stop_changes")
+              end
               # Its part on that voice, whose group lets the voice go.
               asm.mov(:di, word.call(RECORD))
               asm.movzx(:eax, table.call(:di, m::EFFECT_PART_COUNT))
