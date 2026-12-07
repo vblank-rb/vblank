@@ -1347,7 +1347,7 @@ module VBlank
             ranked = if @routine_profile
                        frame_first(program, @routine_profile.order_by_work(names).select { |name| @routine_profile.worth_quick_memory?(name) }, names)
                      else
-                       reachable_first(program, names)
+                       reachable_first(program, names, sizes)
                      end
             beside_frame_routine(ranked, sizes, room)
           end
@@ -1425,14 +1425,60 @@ module VBlank
           # display draws, 228 times a frame, and is then the busiest thing in the game by a
           # wide margin. Anything else enters it once a frame and it is worth almost nothing,
           # so it goes last.
-          def reachable_first(program, names)
+          def reachable_first(program, names, sizes)
             candidates = names.to_set
+            frame_works = candidates.include?(FRAME_ROUTINE) && frame_does_work?(program)
             order = []
-            order << FRAME_ROUTINE if candidates.include?(FRAME_ROUTINE) && frame_does_work?(program)
             order << IRQ_ROUTINE if candidates.include?(IRQ_ROUTINE) && interrupts_often?(program)
 
-            reached = calls_outward_from(program, frame_body(program), candidates - order.to_set)
-            with_scene_routines(order + reached, candidates)
+            reached = calls_outward_from(program, frame_body(program), candidates - order.to_set - [FRAME_ROUTINE])
+            reached = frame_among(program, reached, sizes) if frame_works
+            with_scene_routines(order_with_frame_first(order, reached), candidates)
+          end
+
+          # The frame's own body goes before the routines it calls, as the loop runs every pass, unless some of them
+          # do more work for each byte they take. A body that is mostly code a frame never reaches (a long run of
+          # tests, each with a few lines behind it) takes room a counted loop in a routine it calls would use better:
+          # what keeping code in the quick memory saves is the work the code runs, and what it costs is its bytes.
+          # The routines that do more work a byte go first, in the order they were reached, then the frame's body,
+          # then the rest.
+          def frame_among(program, reached, sizes)
+            frame_density = static_work_per_byte(program, FRAME_ROUTINE, sizes)
+            denser, rest = reached.partition { |name| (density = static_work_per_byte(program, name, sizes)) && density > frame_density }
+            [*denser, FRAME_ROUTINE, *rest]
+          end
+
+          # The frame's body goes ahead of the routine the console interrupts into when it is first among the
+          # routines reached, as it always did; behind them it stays where #frame_among put it.
+          def order_with_frame_first(order, reached)
+            reached.first == FRAME_ROUTINE ? [FRAME_ROUTINE, *order, *reached.drop(1)] : [*order, *reached]
+          end
+
+          # How many turns a counted loop is taken to run when its count is not a number written in the program.
+          STATIC_LOOP_TURNS = 8
+
+          # The instructions the routine +name+ is estimated to run, for each byte it takes, read off the program:
+          # each statement and each part of it counts once, and the lines of a counted loop count as many times as
+          # the loop turns (STATIC_LOOP_TURNS where the count is not a number written in the program). Nil for a
+          # routine the program does not hold, such as one the build made. A tree has no profile to say which arm of
+          # a test runs, so every arm counts: it ranks a routine by the shape of its loops, which is a fact about
+          # the program and not a measurement.
+          def static_work_per_byte(program, name, sizes)
+            nodes = placeable_nodes(program, name)
+            return nil if nodes.empty? || sizes.fetch(name).to_i.zero?
+
+            nodes.sum { |node| static_work(node, 1) }.fdiv(sizes.fetch(name))
+          end
+
+          def static_work(node, turns)
+            inner = node.kind == :repeat ? turns * repeat_turns(node) : turns
+            node.operand_nodes.sum { |operand| static_work(operand, turns) } +
+              node.children.sum { |child| static_work(child, inner) } + turns
+          end
+
+          def repeat_turns(node)
+            count = node.count
+            count.kind == :int ? [count.value.to_i.abs, 1].max : STATIC_LOOP_TURNS
           end
 
           # Does the console interrupt often enough for that routine to be worth the room? Both
