@@ -14,7 +14,7 @@
       "data": 1122
     },
     "animate@snes": {
-      "code": 14595,
+      "code": 14597,
       "data": 16281
     },
     "bird": {
@@ -82,7 +82,7 @@
       "data": 880
     },
     "everywhere@snes": {
-      "code": 6600,
+      "code": 6602,
       "data": 2574
     },
     "floating_digits": {
@@ -102,7 +102,7 @@
       "data": 4720
     },
     "flowers@snes": {
-      "code": 5858,
+      "code": 5862,
       "data": 2832
     },
     "font_styles": {
@@ -154,7 +154,7 @@
       "data": 0
     },
     "hero@snes": {
-      "code": 52342,
+      "code": 52304,
       "data": 13831
     },
     "jukebox": {
@@ -166,7 +166,7 @@
       "data": 0
     },
     "lake@snes": {
-      "code": 6384,
+      "code": 6404,
       "data": 5636
     },
     "level": {
@@ -182,7 +182,7 @@
       "data": 2404
     },
     "level@snes": {
-      "code": 8251,
+      "code": 8257,
       "data": 3977
     },
     "lit_corridor": {
@@ -206,7 +206,7 @@
       "data": 2108
     },
     "maze@snes": {
-      "code": 6738,
+      "code": 6744,
       "data": 3322
     },
     "meadow": {
@@ -226,7 +226,7 @@
       "data": 15360
     },
     "pacman@snes": {
-      "code": 15782,
+      "code": 15740,
       "data": 7330
     },
     "panorama": {
@@ -298,7 +298,7 @@
       "data": 7520
     },
     "scoreboard@snes": {
-      "code": 5722,
+      "code": 5695,
       "data": 4908
     },
     "scroll": {
@@ -326,7 +326,7 @@
       "data": 8000
     },
     "sheet@snes": {
-      "code": 8251,
+      "code": 8257,
       "data": 3977
     },
     "shmup": {
@@ -370,7 +370,7 @@
       "data": 134
     },
     "sprite_mover@snes": {
-      "code": 15379,
+      "code": 15381,
       "data": 2407
     },
     "tiles": {
@@ -386,7 +386,7 @@
       "data": 2776
     },
     "tiles@snes": {
-      "code": 5144,
+      "code": 5148,
       "data": 6855
     },
     "tower": {
@@ -402,7 +402,7 @@
       "data": 3740
     },
     "tower@snes": {
-      "code": 11764,
+      "code": 11778,
       "data": 8091
     },
     "two_rooms": {
@@ -430,7 +430,7 @@
       "data": 9664
     },
     "wanderers@snes": {
-      "code": 10182,
+      "code": 10178,
       "data": 3297
     }
   }

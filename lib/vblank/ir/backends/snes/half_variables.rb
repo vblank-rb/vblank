@@ -17,7 +17,10 @@ module VBlank
         # Kept whole besides what the proof cannot bound: the frame's own counters and the music's
         # volume, which the runtime reads in four bytes (Lowering::NEAR_ONLY); a repeat's count and a
         # pool's own variables, which the lowering steps its own way; and the ones the lowering
-        # names (+also_whole+), a game loop's own numbers and any a try found it needed whole.
+        # names (+also_whole+), a game loop's own numbers and any a try found it needed whole. The
+        # variables a sprite or background is placed from stay whole too (+readings_whole+): the
+        # runtime's call to place a sprite takes its arguments in place when they are four bytes,
+        # and a two-byte one has to be worked out and passed, which costs more time every frame.
         module HalfVariables
           module_function
 
@@ -25,7 +28,7 @@ module VBlank
           def proven(program, plan, also_whole: [])
             loops = plan.game_loops.flat_map { |node| plan.console_loop(node).variables }
             whole = loops + also_whole + Lowering::NEAR_ONLY + stepped_by_lowering(program)
-            NumberRanges.new(program, also_whole: whole).variables_within(NumberRanges::HALF).to_set
+            NumberRanges.new(program, also_whole: whole, readings_whole: true).variables_within(NumberRanges::HALF).to_set
           end
 
           # The variables the lowering writes or reads in its own way, outside the statements that

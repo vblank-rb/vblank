@@ -56,6 +56,13 @@ class TestNumberRanges < Minitest::Test
     assert_equal 0..255, ranges.variable(:__obj1_y)
   end
 
+  # A lowering that cannot keep a sprite's place narrow yet asks for the readings' names whole.
+  def test_a_sprites_place_is_not_bounded_when_the_readings_are_asked_to_keep_it_whole
+    ranges = NumberRanges.new(sprite_game, readings_whole: true)
+
+    assert_nil ranges.variable(:__obj1_x)
+  end
+
   def test_a_value_has_the_range_of_what_it_is_made_of
     program = built
     ranges = NumberRanges.new(program)
