@@ -89,3 +89,91 @@ class TestDOSMusic < Minitest::Test
     assert_match(/noise/, error.message)
   end
 end
+
+# THE SONG ON THE CARD, in DOSBox, held to the interpreter's sound log pass for pass and then to the chip itself
+# (DOS::CheckedRun): the card's writes must be what each logged note and stop means (ChipWrites.difference).
+class TestDOSMusicPlayed < Minitest::Test
+  DOS = VBlank::IR::Backends::DOS
+
+  private def program_of(&game) = VBlank.game("DOSGAME", consoles: %i[dos], &game).program(console: :dos)
+
+  private def played(program, frames)
+    run = DOS::CheckedRun.new
+    run.run(program, frames: frames)
+    run
+  end
+
+  private def two_parts_song
+    program_of do
+      screen :bitmap
+      enable_sound
+      song :tune do
+        tempo 240
+        voice :lead do |v|
+          v.note :C4, :eighth
+          v.rest :eighth
+          v.note :E4, :eighth
+        end
+        voice :bass do |v|
+          v.duty :half
+          v.note :C3, :quarter
+          v.note :G3, :eighth
+        end
+      end
+      game_loop { play_song :tune }
+    end
+  end
+
+  def test_a_song_with_two_parts_plays_its_notes_on_the_card_as_the_interpreter_logs_them
+    run = played(two_parts_song, 90)
+
+    assert_includes run.audio.map(&:first), :voice
+    assert_operator run.audio.count { |entry| entry.first == :voice }, :>=, 6
+  end
+
+  def test_a_song_comes_round_to_its_loop_and_goes_on
+    run = played(two_parts_song, 200)
+
+    assert_operator run.audio.count { |entry| entry == [:note, :tune, 262] }, :>=, 2
+  end
+
+  def test_stopping_the_music_lets_the_voices_go_and_is_logged
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      song(:tune) { tempo 240 and note(:C4, :quarter) }
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        play_song :tune if pass == 2
+        stop_music if pass == 8
+      end
+    end
+    run = played(program, 20)
+
+    assert_includes run.audio, [:stop_music]
+  end
+
+  def test_naming_another_song_stops_the_first_and_starts_the_second
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      song(:low) { tempo 240 and note(:C3, :quarter) }
+      song(:high) { tempo 240 and note(:C5, :quarter) }
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        if pass < 10
+          play_song :low
+        else
+          play_song :high
+        end
+      end
+    end
+    run = played(program, 40)
+    notes = run.audio.select { |entry| entry.first == :note }.map(&:last)
+
+    assert_includes run.audio, [:stop_music]
+    assert_equal [131, 523], [notes.first, notes.last]
+  end
+end

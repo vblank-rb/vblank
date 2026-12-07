@@ -15,10 +15,11 @@ module VBlank
           # The sound log, and then the AdLib itself: the log must be the interpreter's, and the writes the card
           # was given must be what each entry of it means (ChipWrites.difference), so a write that never
           # arrived, or arrived at the wrong register, shows up in the chip and not only in the log.
-          def further_difference(_program, _before)
+          def further_difference(program, _before)
             return unless sound?
 
-            self.class.sounds_difference(@interpreter_sounds, audio_played) || ChipWrites.difference(audio_played, opl_writes, frames_played: @frames_recorded)
+            self.class.sounds_difference(@interpreter_sounds, audio_played) || ChipWrites.difference(audio_as_logged, opl_writes, frames_played: @frames_recorded,
+                                                                                                 voicing: Lowering::Sound.voicing_for(program))
           end
 
           # The same clock on both sides, started at the same moment (#clock_at), and one the interpreter is

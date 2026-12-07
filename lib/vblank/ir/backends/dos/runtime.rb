@@ -153,7 +153,7 @@ module VBlank
           # +saves+ is whether the game keeps anything in save memory, +clock+ whether it reads or sets the
           # clock, and +area+ whether it holds drawing to an area: a game that does none has none of them.
           def reserve(memory, saves:, clock:, area:, sprites:, walks:, view: false, turned: false, stacked: false, overlaps: false,
-                      sound: false)
+                      sound: false, music: false)
             Overlap.reserve(memory) if overlaps
             Fades.reserve(memory) if walks
             View.reserve(memory) if view
@@ -166,6 +166,7 @@ module VBlank
             Saving.reserve(memory) if saves
             Clock.reserve(memory) if clock
             Sound.reserve(memory) if sound
+            Music.reserve(memory) if music
           end
 
           # Where each of the runtime's names is, for a reader.
@@ -186,7 +187,7 @@ module VBlank
           # +sprites+ and +view+ are whether the game has sprites over its picture and whether it moves the
           # view over it or shows it in blocks: with either, the player is shown a second picture made from the game's.
           def emit(asm, memory, palette:, starts:, pictures:, saves:, clock:, area:, sprites:, regions:, walks:, view: false,
-                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, overlaps: false, scenery: nil, sound: false)
+                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil)
             second = sprites || view
             starts += whole_screen_area(memory) if area
             starts += [[memory[Frame::CHANGED_TOP], memory.screen.height]]
@@ -198,7 +199,9 @@ module VBlank
             Saving.emit(asm, memory) if saves
             Clock.emit(asm, memory) if clock
             Sound.emit(asm, memory) if sound
-            emit_frame(asm, memory, saves, second, walks, frame_begins, scenery: !scenery.nil?, bends: bends, sound: sound)
+            Music.emit(asm, memory, table_at: music_table_at) if music_table_at
+            emit_frame(asm, memory, saves, second, walks, frame_begins, scenery: !scenery.nil?, bends: bends, sound: sound,
+                                                                        music: !music_table_at.nil?)
             Fades.emit(asm, memory, palette) if walks
             emit_picture_shown(asm, memory, sprites: sprites, view: view) if second
             emit_keyboard(asm, memory)
@@ -328,7 +331,7 @@ module VBlank
           # +frame_begins+ is the game's routine run at each frame boundary (its timers, TimerSteps), or nil.
           # +scenery+ is whether the game shows a screen of tiles, whose view is built as each pass ends where it is owed.
           # +bends+ is the game's routine that works out each bent background's rows (Lowering::Scenery#emit_bend_routine).
-          def emit_frame(asm, memory, saves, second, walks, frame_begins = nil, scenery: false, bends: nil, sound: false)
+          def emit_frame(asm, memory, saves, second, walks, frame_begins = nil, scenery: false, bends: nil, sound: false, music: false)
             at = ->(name) { X86.mem(nil, memory[name], size: 32) }
             retrace = Console::DOSHardware::RETRACE_BIT
 
@@ -366,6 +369,14 @@ module VBlank
             asm.call("rt_scenery_paint_owed") if scenery
             asm.call("rt_picture_shown") if second # before a reader is told the pass has ended
             asm.mov(at.call(Frame::WAITING), 1)
+            if music
+              # The songs move on before the wait, so a reader sees them with the pass, unless the reader has taken
+              # the last pass it compares, after which the interpreter moves nothing on.
+              asm.cmp(at.call(Frame::LAST_PASS_TAKEN), 0)
+              asm.jne("rt_music_pass_ended")
+              asm.call("rt_music_pass_end")
+              asm.label("rt_music_pass_ended")
+            end
             asm.call("rt_save_flush") if saves # what the pass saved, to the disk while there is only waiting to do
             asm.call("rt_walk_work") if walks
             asm.call("rt_sleep_until_retrace")

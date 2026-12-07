@@ -202,7 +202,9 @@ module VBlank
         noise: works("the AdLib has no noise voice. The processor mixes a hiss into the recordings the Sound Blaster plays."),
         wave: works("the waveform is played as a short recording of one wave on the Sound Blaster."),
         stop_wave: works,
-        song: works("a song is played by the AdLib's nine FM voices."),
+        song: works("a song's two square parts and wave part play on the AdLib's FM voices, each a sine wave that dies away " \
+                         "by the chip's own envelope. A song with a noise part, a recording part, a note that wobbles, slides, " \
+                         "steps its shape, swells, glides or comes from one speaker, or a game that sets its music volume, is refused."),
         play_song: works,
         stop_music: works,
         hold_music: works,
@@ -276,7 +278,7 @@ module VBlank
                                                timer table chance rand roll seed randomize list pool
                                                save_data players_connected drawing_for_local_player tiles background layers layer status_bar
                                                colors_name_of computer_keys computer_gamepad shell_screen enable_sound define_sound beep
-                                               hold_frame in_scene table_groups]
+                                               hold_frame in_scene table_groups song play_song stop_music]
       })
 
       # The parts of a verb that works which the build does not make yet, each in the words its refusal
