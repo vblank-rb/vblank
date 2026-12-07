@@ -13,6 +13,9 @@ module VBlank
         # A row is counted from the start of the vertical blank, in the pass that asks,
         # and that pass ends where the frame does. Held to the frame, a pass's requests reach at most one
         # wake past the frame's last, so a driver keeps a few of them at once.
+        #--
+        # The driver is Audio::SoundDriver.
+        #++
         class RowPastFrame
           NAME = :row_past_frame
           PLAIN_NAME = "a request at a row past the frame"

@@ -16,6 +16,7 @@ module VBlank
         # cannot change, it does not copy.
         #
         #--
+        # What setup changed is put back by RubyCompiler::OutsideState.
         # Reports from data rather than from the tree: RubyCompiler::OutsideState#copied_data.
         #++
         class OutsideDataCopied

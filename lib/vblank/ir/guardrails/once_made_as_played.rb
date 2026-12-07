@@ -18,6 +18,7 @@ module VBlank
         # is first reached, and the game does the same.
         #
         #--
+        # What costs nothing is RubyCompiler::OnceAllowList.
         # Reports from data rather than from the tree: the build learned which onces it made as
         # the game plays (RubyCompiler::Once::MadeAsPlayed), and the flag it made for each is a
         # variable like any other. PerFrameVerbs#played_once_notes is the list.

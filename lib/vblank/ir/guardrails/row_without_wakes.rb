@@ -12,6 +12,9 @@ module VBlank
         #
         # A row moves a request to the driver's first wake past it, so with no wakes it
         # would change nothing, and is refused rather than ignored.
+        #--
+        # The driver is Audio::SoundDriver.
+        #++
         class RowWithoutWakes
           NAME = :row_without_wakes
           PLAIN_NAME = "a request at a row with no sound driver wakes"
