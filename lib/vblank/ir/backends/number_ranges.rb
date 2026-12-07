@@ -109,6 +109,9 @@ module VBlank
           whole = Set.new(also_whole) | Reach::FRAME_VARIABLES | @declared.keys
           program.walk { |node| record_naming(node, whole) }
           @counted_limits = counted_limits(program)
+          @whole = whole
+          @program_statements = program.children.to_a
+          @wall_ranges = {}
           @guarded_steps = GuardedSteps.new(program) { |step, name| leaves_alone?(step, name) }
           variables = @writes.keys.reject { |name| whole.include?(name) }
           @list_ranges = {}
@@ -393,7 +396,7 @@ module VBlank
           when :copy then vars.call(write.src)
           when :clamp then clamped_range(vars.call(write.var), write.min, write.max, vars)
           when :repeat then turns_range(write, vars)
-          when :add, :sub then counter_range(write) || counted_step_range(write, vars) || reset_step_range(write, vars) || guarded_step_range(write, vars) || stepped_range(write, vars)
+          when :add, :sub then counter_range(write) || counted_step_range(write, vars) || reset_step_range(write, vars) || guarded_step_range(write, vars) || walled_step_range(write) || stepped_range(write, vars)
           end
         end
 
@@ -413,14 +416,80 @@ module VBlank
         # meanwhile: so +vars+ is what the variable is at rest.
         def reset_step_range(write, vars)
           pair = @guarded_steps.reset_pair_of(write) or return nil
-          reset = range_of(pair.reset, vars) or return nil
           held = vars.call(write.var)
           step = range_of(write.operand, vars)
           return nil unless held && step
 
           sum = moved_range(write, held, step) or return nil
+          return clamped_range(sum, pair.min, pair.max, vars) if pair.is_a?(GuardedSteps::ClampPair)
+
+          reset = range_of(pair.reset, vars) or return nil
           kept = cut_range(sum, pair.constraints, vars)
           kept ? [kept.begin, reset.begin].min..[kept.end, reset.end].max : reset
+        end
+
+        # `add` or `sub` of a speed that a test next to it turns round at walls
+        # (GuardedSteps::WallPair): the range the place can reach, the same however the rounds go
+        # because it is worked out from the numbers the game wrote (#wall_range).
+        def walled_step_range(write)
+          return nil unless @guarded_steps.wall_pair_of(write)
+
+          @wall_ranges.fetch(write.var) { @wall_ranges[write.var] = wall_range(write.var) }
+        end
+
+        # The range of place +name+, whose only steps are by a speed turned round at walls, or nil.
+        #
+        # The speed has the size of the numbers the game sets it to, since turning it round keeps
+        # that. After each test the place is at most as far past a wall as one step takes it, and
+        # then it goes back, as the test is passed wherever it is past the wall: a place not past
+        # a wall is at most one step past it. This holds only where nothing else moves the place or
+        # the speed, so each is checked here: the place is set only to numbers the game wrote, the
+        # speed is set to them before any code runs and is otherwise only turned round by
+        # these tests, and every step is of one kind (a `+=` and a `-=` of one speed would put the place
+        # back past a wall the other had turned it from). Numbers beside the walls are the ones the tests name.
+        def wall_range(name)
+          walls = @guarded_steps.walls_of(name)
+          steps = walls.map(&:first)
+          others = @writes[name].reject { |write| steps.any? { |step| step.equal?(write) } }
+          return nil unless others.all? { |write| write.kind == :set && write.value.kind == :int }
+
+          return nil unless steps.map(&:kind).uniq.one?
+
+          speed = walls.map { |_step, pair| pair.speed }.uniq
+          return nil unless speed.one? && !@whole.include?(speed.first)
+
+          speed_sizes = speed_set_sizes(speed.first, walls.map { |_step, pair| pair.flip }, steps)
+          return nil unless speed_sizes
+
+          starts = others.map { |write| write.value.value } << 0
+          low = [walls.map { |_step, pair| pair.lower }.min, *starts].min - speed_sizes.max.to_i
+          high = [walls.map { |_step, pair| pair.upper }.max, *starts].max + speed_sizes.max.to_i
+          low..high if low >= Int32::MIN && high <= Int32::MAX
+        end
+
+        # Whether +statement+, a statement of the program itself, holds one of +steps+ or can run
+        # code written elsewhere (a call, a wait where a timer's handler runs, a loop): what a set
+        # of the speed has to come before.
+        def runs_code?(statement, steps)
+          [statement, *statement.walk].any? do |node|
+            UNSAFE_BETWEEN.include?(node.kind) || steps.any? { |step| step.equal?(node) }
+          end
+        end
+
+        # The sizes of the numbers +speed+ is set to, or nil where it is written any other way than
+        # that before +steps+ run or by one of +flips+ (the turning round).
+        def speed_set_sizes(speed, flips, steps)
+          first_run = @program_statements.index { |statement| runs_code?(statement, steps) }
+          sizes = []
+          @writes[speed].each do |write|
+            next if flips.any? { |flip| flip.equal?(write) }
+
+            at = @program_statements.index { |statement| statement.equal?(write) }
+            return nil unless write.kind == :set && write.value.kind == :int && at && (first_run.nil? || at < first_run)
+
+            sizes << write.value.value.abs
+          end
+          sizes
         end
 
         # +held+ moved by +step+ as +write+ (an `add` or `sub`) moves it, or nil where Int32 wraps.
