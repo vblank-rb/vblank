@@ -178,6 +178,8 @@ module VBlank
         end
         return choice_test(node, choice) { |object| apply(node, object, name, [], {}) } if %i[nil? !].include?(name) && arguments.empty?
 
+        return scene_choice_update(node, choice, arguments, keywords) if name == :update && choice.members.all? { |each| each.object && @builder.scene_object_name(each.object) }
+
         [*arguments, *keywords.values].each { |given| unused_until_asked(given) }
         if assigns_by?(node, name)
           given = taken(arguments.last)

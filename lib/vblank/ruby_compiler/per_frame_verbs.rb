@@ -124,17 +124,34 @@ module VBlank
       # Array is: the build does not warn of it at every `update`. A `case` that picks one scene a pass is how a game
       # runs its scenes, and never reaches it.
       def emit_scene_object_run(scene, place)
-        number = scene_objects.keys.index { |each| each.equal?(scene) } + 1
-        up = @ruby_compiler_scene_up
-        ran = @ruby_compiler_scene_ran
-        DSL::Condition.new(self, IR::Build.binop(:!=, IR::Build.var_ref(ran.node.name), IR::Build.int(0))).open_branch
+        emit_scene_ran_check(place)
+        emit_scene_object_pick(scene)
+        emit_scene_cases_of([scene])
+      end
+
+      # The stop for a second scene run in one pass, at +place+ (#emit_scene_object_run).
+      def emit_scene_ran_check(place)
+        DSL::Condition.new(self, IR::Build.binop(:!=, IR::Build.var_ref(@ruby_compiler_scene_ran.node.name), IR::Build.int(0))).open_branch
         record_stop("#{place}: Two scenes ran `update` in one pass. The screen shows the parts of one scene. To fix this, " \
                     "run the `update` of one scene in each pass.", checked: true)
         close_branch
-        record(IR::Build.set(ran.node.name, IR::Build.int(number)))
-        record(IR::Build.set(up.node.name, IR::Build.int(number)))
-        emit_scene_case(up, [[[number], scene_objects.fetch(scene)]])
       end
+
+      # Marks +scene+ as the one that runs in this pass and the one up.
+      def emit_scene_object_pick(scene)
+        number = scene_number(scene)
+        record(IR::Build.set(@ruby_compiler_scene_ran.node.name, IR::Build.int(number)))
+        record(IR::Build.set(@ruby_compiler_scene_up.node.name, IR::Build.int(number)))
+      end
+
+      # One scene dispatch running whichever of +scenes+ is up: the same `case` a `call` of a name the game keeps builds, so a
+      # lowering that works out each scene's own pictures and colours sees one dispatch however many scenes pick.
+      def emit_scene_cases_of(scenes)
+        emit_scene_case(@ruby_compiler_scene_up, scenes.map { |scene| [[scene_number(scene)], scene_objects.fetch(scene)] })
+      end
+
+      def scene_number(scene) = scene_objects.keys.index { |each| each.equal?(scene) } + 1
+      private :scene_number
 
       # As a pass starts, no scene has run in it (#emit_scene_object_run).
       def emit_scene_pass_start
