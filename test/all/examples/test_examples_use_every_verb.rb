@@ -38,8 +38,11 @@ class TestExamplesUseEveryVerb < Minitest::Test
   # `table_groups` is for a game whose tables are more than a console holds at once, and every
   # example's tables fit, so a group there would only change how its cartridge keeps them.
   # test/all/vblank/builder/test_table_groups.rb plays it on every run.
+  # `hold_frame` makes a pass take one more frame, which a port uses to be as late as the original was on a
+  # pass; an example has no original to be late against. test/all/vblank/builder/test_hold_frame.rb plays it
+  # on every run.
   NOT_FOR_AN_EXAMPLE = %i[debug_halt dump_func entry data_pack shell_screen colors_name_of built_for_computer?
-                          pulled pool in_scene sound_driver table_groups].freeze
+                          pulled pool in_scene sound_driver table_groups hold_frame].freeze
 
   def test_every_verb_is_called_in_an_example
     called = Dir[VBlank.root.join("examples/**/*.rb").to_s].each_with_object(Set.new) do |path, names|
