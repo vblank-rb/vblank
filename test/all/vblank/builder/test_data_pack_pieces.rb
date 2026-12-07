@@ -3,6 +3,7 @@
 require "test_helper"
 require "tmpdir"
 require "pieced_original"
+VBlank.require_game_file "../../../pieced_original_parts"
 
 # A part of the unpacking in pieces (`slots.fill_from_copy :music, pieces: n`, a slot's
 # `pieces:`): the pack is the same however the music is cut, and the routine split for several
@@ -88,6 +89,37 @@ class TestDataPackPieces < Minitest::Test
           yield slots
         end
       end.message
+    end
+  end
+
+  # A part made inside a part's block in pieces, whose numbers change as it works (PiecedSongMaker):
+  # the whole routine runs the block in a repeat of its own, which is not game code that runs every frame.
+  private def song_maker_pack(folder)
+    Builder.new.data_pack(from: pieced_original(folder), version: "1") do |slots|
+      slots.samples :music, count: 10, pieces: 2
+      slots.fill_from_copy(:music, pieces: 2) do |copy, pack, _release, song|
+        maker = PiecedSongMaker.new(copy, pack[:music].piece(song), song)
+        maker.fill(5)
+      end
+    end
+  end
+
+  def test_a_part_made_in_a_block_in_pieces_builds_in_the_whole_routine
+    Dir.mktmpdir do |folder|
+      whole = song_maker_pack(folder).unpacking
+      bytes = whole.run_as_ruby(frames: whole.most_frames).list_bytes(VBlank::Original::Unpacking::BYTES)
+
+      assert_equal (0...10).map { |i| COPY.getbyte(i % 5) + (i / 5) }.pack("C*").b, bytes.byteslice(0, 10).b
+    end
+  end
+
+  def test_a_part_made_in_a_block_in_pieces_builds_in_one_piece
+    Dir.mktmpdir do |folder|
+      split = song_maker_pack(folder).pieced_unpacking
+      piece = split.piece_unpacking(split.pieces.last, COPY)
+      bytes = piece.run_as_ruby(frames: piece.most_frames).list_bytes(VBlank::Original::Unpacking::BYTES)
+
+      assert_equal (0...5).map { |i| COPY.getbyte(i) + 1 }.pack("C*").b, bytes.byteslice(0, 5).b
     end
   end
 

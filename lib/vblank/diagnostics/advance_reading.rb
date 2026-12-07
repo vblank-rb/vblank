@@ -183,7 +183,33 @@ module VBlank
         ensure_rendered!
         return nil unless @passes_counted
 
-        [@probe.arrivals - @pass_in_flight, 0].max
+        [unclamped_finished_passes, 0].max
+      end
+
+      # The passes finished, which is -1 before the loop's first pass has begun where the loop is watched
+      # at its start (the pass in flight is not yet one). A state saved there keeps the -1, so the first
+      # arrival after it loads is not counted as a pass finished.
+      def unclamped_finished_passes
+        return @passes_put_back + @probe.arrivals - @arrivals_at_put_back if @passes_put_back
+
+        @probe.arrivals - @pass_in_flight
+      end
+
+      # The passes are counted by watching the emulator run, so a state put back counts none of them.
+      def counts_passes_by_watching? = @count_passes == true
+
+      def pass_count_to_save
+        passes && unclamped_finished_passes
+      end
+
+      # Count on from +count+, the passes finished when the state was saved. The arrivals the watch
+      # has seen so far are before the state's own, and are left out. A pass in flight when the state
+      # was saved finishes at the next arrival at the loop, whichever way the loop is watched, so the
+      # arrivals after the state add to the count whole.
+      def put_passes_back(count)
+        @passes_put_back = count
+        @arrivals_at_put_back = @probe.arrivals if count
+        count
       end
 
       # The sprites the console is drawing, each knowing which one the game declared it for.

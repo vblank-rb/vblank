@@ -18,10 +18,8 @@ class TestSNESSetCellCost < Minitest::Test
   DOWN = 14
   TOLD = 80
   WRITES = 12
-  # The column each round writes, along the top row. Out of order, so the rounds differ in more than
-  # numbers stepping evenly and the build writes every round out in both games
-  # (DSL::PlainRuby::Counts::KnownRounds), as a game writing a dozen cells in a burst does: the two
-  # games then differ in how the cell is written and nothing else.
+  # The column each round writes, along the top row, as a game writing a dozen cells in a burst does:
+  # the two games differ in how the cell is written and nothing else.
   COLUMNS = [3, 0, 7, 1, 10, 4, 11, 2, 8, 5, 9, 6].freeze
   # The told cells are at tiles 0, 2, 4 ... of video memory: a cell at tile t is t, t + 1, t + 16
   # and t + 17. Tile 17 takes turns in the games that say so: the bottom right quarter of cell 0

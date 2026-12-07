@@ -55,14 +55,21 @@ module VBlank
       include SaveProgram
 
       SCRATCH = %i[changed key half copies need room found row fits probe skip cursor pick
-                   low limit from to length up extra place first].freeze  # :nodoc:
+                   low limit from to length up extra place first table work editing].freeze  # :nodoc:
+
+      # The queue's fields (SaveJobs::SCRATCH) that hold nothing until a job is started.
+      SHARED_WITH_JOBS = %i[ask_copy ask_kind ask_src wait_copy wait_kind wait_src run_copy run_kind run_src run_phase
+                            run_at run_from run_done pieces hold serial].freeze  # :nodoc:
 
       # +memory+ is the IR::SaveLayout::Memory the records are laid out in, +records+ their
       # SaveRecords::Layouts by name, in declaration order (as SaveJobs is given them), and +table_record+ is called with the
-      # table's columns and where it sits, and gives back the table's own Layout.
-      def initialize(port, memory:, records:, table_record:)
+      # table's columns, where it sits and whether it is kept in save memory, and gives back the table's own
+      # Layout. +halves+ is the SaveHalf for +memory+.
+      def initialize(port, memory:, records:, table_record:, halves:)
         @port = port
         @memory = memory
+        @halves = halves
+        @in_save_memory = memory.battery? && port.console.save_snapshots_in_save_memory
         @records = records
         @table_record = table_record
         @save_table = nil
@@ -70,15 +77,23 @@ module VBlank
 
       # Declare the table, kept the way a record is, and the routine that places every record,
       # run at power-on before any record is looked at.
+      #
+      # ### Where the table is kept
+      #
+      # Where work memory is scarce (Console::Description#save_snapshots_in_save_memory) the table has no
+      # lists: its rows are read and written in save memory, in the body of a half of the table. Rows are
+      # read from the newer half. The first row written copies that half's body into the older one, and
+      # the rows go on being written there, so the newer half is never touched; the older half counts
+      # only once the table is committed, with its checksum last, so a cut leaves the table as it was.
       def declare
         # Each column starts as a whole table of empty rows, which a good table on the chip then
         # replaces: on an empty chip the table needs no rows added one at a time.
         kept = IR::SaveLayout::TABLE_COLUMNS.map do |column|
-          at_boot(Build.list_new(table_list(column), table_rows, width: :word, full_of: 0))
+          at_boot(Build.list_new(table_list(column), table_rows, width: :word, full_of: 0)) unless @in_save_memory
           SaveRecords::Kept.new(kind: :list, name: table_list(column), at: 0, width: :word, count: table_rows)
         end
-        @save_table = @table_record.call(kept, place: @memory.table_at)
-        SCRATCH.each { |what| ensure_var(places_name(what)) }
+        @save_table = @table_record.call(kept, place: @memory.table_at, in_save_memory: @in_save_memory)
+        SCRATCH.each { |what| ensure_var(scratch_name(what)) }
         unless @records.empty?
           at_boot(Build.list_new(record_rows, @records.length, width: :byte, full_of: -1))
           declare_fresh_tables
@@ -92,6 +107,7 @@ module VBlank
         declare_func(places_name(:grow)) { save_places_grow }
         declare_func(places_name(:move)) { save_places_move }
         declare_func(places_name(:clear)) { save_places_clear }
+        declare_func(places_name(:edit)) { save_places_edit } if @in_save_memory
         declare_func(places_name(:commit)) { save_places_commit }
         at_boot(Build.call(places_name(:boot)))
       end
@@ -101,12 +117,35 @@ module VBlank
       def table_rows = @memory.table_rows
       def table_list(column) = Messages::MadeNames.make(:save_table, column: column)
       def places_name(what) = Messages::MadeNames.make(:save_places, piece: what)
-      def place_var(what) = sd_var(places_name(what))
-      def set_place_var(what, value) = record(Build.set(places_name(what), value.is_a?(Integer) ? sd_int(value) : value))
+      def place_var(what) = sd_var(scratch_name(what))
+      def set_place_var(what, value) = record(Build.set(scratch_name(what), value.is_a?(Integer) ? sd_int(value) : value))
+
+      # The variable a scratch of the places routines is kept in. These routines run once, as the game starts,
+      # and where work memory is scarce the first scratch names are the queue's own fields (SaveJobs): each of
+      # those is set when a job starts and holds nothing before one, so the places routines can work in
+      # them. The queue's record fields, which must read nought until a job is asked for, are left alone.
+      def scratch_name(what)
+        shared = SHARED_WITH_JOBS[SCRATCH.index(what)] if @in_save_memory
+        shared ? Messages::MadeNames.make(:save_jobs, piece: shared) : places_name(what)
+      end
       def sp_call(what) = record(Build.call(places_name(what)))
 
-      def cell(column, row) = Build.list_get(table_list(column), row)
-      def set_cell(column, row, value) = record(Build.list_set(table_list(column), row, value))
+      def cell(column, row) = @in_save_memory ? sd_read(table_slot(column, row)) : Build.list_get(table_list(column), row)
+
+      # A row of +column+ written. In save memory the first write makes the older half the one being
+      # written (#save_places_edit).
+      def set_cell(column, row, value)
+        return record(Build.list_set(table_list(column), row, value)) unless @in_save_memory
+
+        sp_call(:edit)
+        record(Build.save_write(table_slot(column, row), value))
+      end
+
+      # Where row +row+ of +column+ is in save memory, in the half the table scratch names.
+      def table_slot(column, row)
+        @save_table.kept.fetch(IR::SaveLayout::TABLE_COLUMNS.index(column)).slot_at(place_var(:table), row)
+      end
+
       def row_in_use(row) = sd_op(:!=, cell(:key, row), sd_int(0))
       def row_size(row) = sd_op(:*, half_room(cell(:half, row)), sd_op(:*, cell(:copies, row), sd_int(2)))
 
@@ -130,8 +169,44 @@ module VBlank
         record(Build.set(@save_table.scratch(:copy), sd_int(0)))
         record(Build.call(@save_table.routine(:scan)))
         good = IR::SaveLayout::STATES.index(:good)
-        sd_when(sd_eq(@save_table.directory_at(:state, sd_int(0)), sd_int(good))) { save_places_from_table }
-          .else { save_places_fresh }
+        sd_when(sd_eq(@save_table.directory_at(:state, sd_int(0)), sd_int(good))) do
+          set_place_var(:table, newer_table_body) if @in_save_memory
+          save_places_from_table
+        end.else { save_places_fresh }
+      end
+
+      # Where the body of the newer half of the table starts, which is where its rows are read from.
+      def newer_table_body = sd_add(@halves.newer_half_at(@save_table, sd_int(0)), sd_int(IR::SaveLayout::HEADER))
+
+      # Rows are written in the older half's body: made a copy of the newer half's body where there is a
+      # good table, else every row empty. Only the first write since the table was read or committed does
+      # it (the editing scratch), and the rows are read from there from then on.
+      def save_places_edit
+        sd_when(sd_eq(place_var(:editing), sd_int(0))) do
+          older = sd_add(@halves.half_to_write(@save_table, sd_int(0)), sd_int(IR::SaveLayout::HEADER))
+          set_place_var(:work, older)
+          good = sd_eq(@save_table.directory_at(:state, sd_int(0)), sd_int(IR::SaveLayout::STATES.index(:good)))
+          sd_when(good) { save_places_copy_table_body }.else { save_places_empty_table_body }
+          set_place_var(:table, place_var(:work))
+          set_place_var(:editing, 1)
+        end
+      end
+
+      def save_places_copy_table_body
+        repeat(@save_table.body) do |k|
+          record(Build.save_write(sd_add(place_var(:work), k.node), sd_read(sd_add(place_var(:table), k.node), :byte),
+                                  width: :byte))
+        end
+      end
+
+      # Every row empty: each column the length of a whole table, and each key nought, which is all
+      # that marks a row as unused. The other columns of an unused row are never read, and each is
+      # written when the row is given to a record. A word at a time, since a write to save memory costs
+      # a call and the table is most of its words.
+      def save_places_empty_table_body
+        @save_table.kept.each { |item| record(Build.save_write(item.value_at(place_var(:work)), sd_int(table_rows))) }
+        keys = @save_table.kept.first
+        repeat(table_rows) { |k| record(Build.save_write(keys.slot_at(place_var(:work), k.node), sd_int(0))) }
       end
 
       # With no table to go by, every row is empty, and placing the records one by one as
@@ -187,12 +262,14 @@ module VBlank
       end
 
       def save_places_from_table
-        record(Build.call(@save_table.routine(:load)))
-        # A table written with fewer rows is filled out with empty ones. One never written, or
-        # damaged, is not loaded at all, so its columns are still the empty rows they started as.
-        IR::SaveLayout::TABLE_COLUMNS.each do |column|
-          short = sd_op(:-, sd_int(table_rows), Build.list_len(table_list(column)))
-          repeat(DSL::Value.new(handle, short)) { |_| record(Build.list_push(table_list(column), sd_int(0))) }
+        unless @in_save_memory
+          record(Build.call(@save_table.routine(:load)))
+          # A table written with fewer rows is filled out with empty ones. One never written, or
+          # damaged, is not loaded at all, so its columns are still the empty rows they started as.
+          IR::SaveLayout::TABLE_COLUMNS.each do |column|
+            short = sd_op(:-, sd_int(table_rows), Build.list_len(table_list(column)))
+            repeat(DSL::Value.new(handle, short)) { |_| record(Build.list_push(table_list(column), sd_int(0))) }
+          end
         end
         set_place_var(:changed, 0)
         repeat(table_rows) { |i| save_places_reconcile_row(i.node) }
@@ -473,7 +550,22 @@ module VBlank
 
       def save_places_commit
         record(Build.set(@save_table.scratch(:copy), sd_int(0)))
+        return save_places_commit_in_save_memory if @in_save_memory
+
         record(Build.call(@save_table.routine(:save)))
+        set_place_var(:changed, 0)
+      end
+
+      # The half the rows were written in opened and closed in the safe order (SaveHalf): the body is in
+      # already. Rows are read from the half just written from then on, and the next write copies it.
+      def save_places_commit_in_save_memory
+        set_place_var(:work, sd_op(:-, place_var(:table), sd_int(IR::SaveLayout::HEADER)))
+        @halves.emit_half_header(@save_table, place_var(:work), wipe: false)
+        held = sd_eq(@save_table.directory_at(:state, sd_int(0)), sd_int(IR::SaveLayout::STATES.index(:good)))
+        # Written once on a chip with no table, so not read back, as SaveRecords#save_data_save does.
+        @halves.emit_half_commit(@save_table, place_var(:work), sd_int(0), IR::SaveLayout::SAVED, read_back: held)
+        set_place_var(:editing, 0)
+        set_place_var(:table, newer_table_body)
         set_place_var(:changed, 0)
       end
     end

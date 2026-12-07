@@ -219,4 +219,31 @@ class TestShellCheck < Minitest::Test
 
     assert_match "from power-on", refused.message
   end
+  # A setup that sets several items of one list makes several declarations of one kind and name.
+  private def shape_of_slot_sets(*values)
+    game = VBlank.game("MADE UP", consoles: %i[gba]) do
+      slots = list :slot_kind, capacity: 4
+      values.each_with_index { |value, at| slots[at] = value }
+      game_loop { wait_vblank }
+    end
+    ShellCheck::ProgramShape.of(game.program)
+  end
+
+  def test_a_program_shape_with_many_sets_of_one_list_is_the_same_as_itself
+    shape = shape_of_slot_sets(1, 2, 3, 4)
+
+    assert_nil shape.difference_from(shape)
+  end
+
+  def test_a_program_shape_differs_from_one_that_sets_another_count_of_items
+    differs = shape_of_slot_sets(1, 2, 3).difference_from(shape_of_slot_sets(1, 2, 3, 4))
+
+    assert_match "list_set :slot_kind", differs
+  end
+
+  def test_a_program_shape_differs_from_one_that_sets_the_same_items_in_another_order
+    differs = shape_of_slot_sets(1, 2, 3).difference_from(shape_of_slot_sets(1, 3, 2))
+
+    assert_match "list_set :slot_kind", differs
+  end
 end

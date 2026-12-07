@@ -163,8 +163,21 @@ module VBlank
             def initialize(node: nil, saved: false, cold_bytes: 0, **rest) = super
           end
 
-          def detect(program)
+          # What the check counts, for a listing of a game it refuses (Diagnostics::MemoryListing.refused_by): each user
+          # of the memory, where a console keeps its numbers narrower as that console does, and +available+, the bytes
+          # free for the game's data once what the build keeps for a feature the game uses is taken off.
+          Counted = Data.define(:users, :available)
+
+          def count(program)
             console = program.described_console
+            kit = Console.for(console.name)
+            users = contributors(program, console, kit, narrowed: kit.narrows_variables?)
+            reserved = console.roomier_memory? ? [] : kit.work_memory_reserved(program)
+            kept = reserved.map { |item| MemoryUser.new(label: item.label, bytes: item.bytes, movable: false) }
+            Counted.new(users: users + kept, available: console.free_work_memory_bytes + (console.roomier_memory? ? console.roomier_memory_bytes : 0))
+          end
+
+          def detect(program)            console = program.described_console
             kit = Console.for(console.name)
             users = contributors(program, console, kit)
             pinned = users.reject(&:movable).sum(&:bytes)
@@ -182,6 +195,12 @@ module VBlank
             end
             work_reserved = console.roomier_memory? ? [] : kit.work_memory_reserved(program)
             free = console.free_work_memory_bytes - work_reserved.sum(&:bytes)
+            if total > free + roomier && kit.narrows_variables?
+              # The whole words are too many, and this console keeps some numbers narrower: count them as it does.
+              users = contributors(program, console, kit, narrowed: true)
+              pinned = users.reject(&:movable).sum(&:bytes)
+              total = users.sum(&:bytes)
+            end
             return list_placement_findings(program, console, kit, pinned, free) if total <= free + roomier
 
             # Blame the biggest user, which is the capacity to shrink. The plain
@@ -253,12 +272,13 @@ module VBlank
           # Everything the program reserves IWRAM for, each a MemoryUser, largest first — so the
           # message can name the total and point at the biggest users, and the finding can send
           # the author to the biggest one's line.
-          def contributors(program, console, kit)
+          def contributors(program, console, kit, narrowed: false)
             items = list_and_pool_items(program, kit)
 
             var_count = variable_names(program).size
             if var_count.positive?
-              items << MemoryUser.new(label: pluralize(var_count, "variable"), bytes: var_count * WORD,
+              bytes = narrowed ? kit.variable_bytes(program, variable_names(program)) : var_count * WORD
+              items << MemoryUser.new(label: pluralize(var_count, "variable"), bytes: bytes,
                                       movable: console.variables_go_far)
             end
 

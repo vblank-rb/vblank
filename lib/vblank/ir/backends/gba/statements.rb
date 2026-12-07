@@ -628,9 +628,7 @@ module VBlank
           # `k * 12 + 4`, multiplies every turn, where the console's own loops add: the number
           # is held in a register that starts at nought and has the factor added as each turn
           # ends, beside the count's own add, and each read of it is that register, read straight
-          # into the instruction that uses it (Expressions#emit_operand). What a Ruby `times` the
-          # build folds into one loop works its stepping numbers out as
-          # (PlainRuby::Counts::KnownRounds).
+          # into the instruction that uses it (Expressions#emit_operand).
           #
           # A factor is held where that pays: read more than once a turn, or one whose multiply is
           # more than one instruction (Expressions.one_instruction_factor?). One read of a cheap

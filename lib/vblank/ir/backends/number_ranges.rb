@@ -43,7 +43,12 @@ module VBlank
       #   after the sum it is within the list's capacity, moved by that number: a counter filling a
       #   list), or as the one more ending a counted while (Backends::LoopForm#counted_while), whose
       #   loop asks that the variable is below the limit before each turn, so the sum is at most
-      #   the limit.
+      #   the limit, or as a step that runs only while a test of the same variable allows it
+      #   (Backends::GuardedSteps: `s += 1 if s < 50`, and an `elsif` pair turning a place in from
+      #   either side). A step the ranges so far cannot reach widens nothing yet (NEVER_RUNS). And a
+      #   step a test next to it brings back (`g += 1; g = 0 if g > 100`) is stored for an instant, so
+      #   the sum is taken into the range after the rounds, and what is read meanwhile is the range at
+      #   rest.
       #
       # A list's writes widen its range by each item written (`list_set`, `list_push`); a slot keeps
       # its low bits, so a number past its slot widens the range to the slot's.
@@ -60,12 +65,22 @@ module VBlank
         HALF = (-0x8000..0x7FFF)
         WHOLE = (Int32::MIN..Int32::MAX)
 
-        # What a step between a list write and a sum can be while the variable is left alone:
-        # anything that runs no routine and ends no frame (a timer's tick can run at a wait).
+        # What a step between a statement and what relies on a variable being left alone (a list
+        # write and its sum, a test and the step it guards) can be: anything that runs no routine
+        # and ends no frame (a timer's tick can run at a wait).
         UNSAFE_BETWEEN = %i[call call_one_of case wait_vblank loop].freeze
+
+        # The program's fields naming where each sprite and background keeps its state, for the readers
+        # that look at a running game by name (ReadingByName). They read a variable at the width it is
+        # kept, so they say nothing of what a variable holds, and a variable they name is no less
+        # bounded for it.
+        READING_FIELDS = %i[sprite_readings background_readings].freeze
 
         # Operators whose answer is 1 or 0.
         TRUTHS = %i[< <= > >= == != and or].freeze
+
+        # What a write gives when, with the ranges so far, it does not run (#guarded_step_range).
+        NEVER_RUNS = :never_runs
 
         # Rounds of widening before a range still growing is taken to the next wider bounds.
         WIDENING_ROUNDS = 16
@@ -79,8 +94,10 @@ module VBlank
         NARROW_SLOTS = { byte: BYTE, half: HALF }.freeze
 
         # +also_whole+ is variables written outside any statement of +program+, which nothing here
-        # can bound.
-        def initialize(program, also_whole: [])
+        # can bound. +readings_whole+ keeps whole the variables the program's readings name
+        # (READING_FIELDS), for a lowering that cannot yet keep one of them narrow.
+        def initialize(program, also_whole: [], readings_whole: false)
+          @readings_whole = readings_whole
           @tables = program.walk.select { |node| node.kind == :table }.to_h { |node| [node.name, node] }
           @lists = lists_declared_once(program)
           @writes = Hash.new { |all, name| all[name] = [] }
@@ -90,11 +107,18 @@ module VBlank
           @holding_lists = {}.compare_by_identity
           @declared = (program.kept_widths || []).to_h.transform_values { |width| KeptWidths.lowest(width)..KeptWidths.highest(width) }
           whole = Set.new(also_whole) | Reach::FRAME_VARIABLES | @declared.keys
+          @negations = []
           program.walk { |node| record_naming(node, whole) }
           @counted_limits = counted_limits(program)
+          @program_statements = program.children.to_a
+          @wall_ranges = {}
+          @guarded_steps = GuardedSteps.new(program) { |step, name| leaves_alone?(step, name) }
+          whole_beside_flips(whole)
           variables = @writes.keys.reject { |name| whole.include?(name) }
           @list_ranges = {}
           widen_to_fixed_point(variables, @lists.keys.reject { |name| @lists_named_elsewhere.include?(name) })
+          narrow_after_widening(variables)
+          add_sums_between(variables)
           @bytes = variables.select { |name| NumberRanges.inside?(@ranges[name], BYTE) }
           @halves = variables.select { |name| NumberRanges.inside?(@ranges[name], HALF) } - @bytes
           @ranges = @declared.merge(@ranges.reject { |_name, range| range == WHOLE })
@@ -177,7 +201,21 @@ module VBlank
           when :set, :add, :sub, :clamp then @writes[node.var] << node
           when :copy then @writes[node.dest] << node
           when :repeat then node.index && @writes[node.index] << node
+          when :negate then @negations << node
           else whole.merge(names_in(node))
+          end
+        end
+
+        # Every variable a `negate` statement turns is whole, and so is one the walls turn round
+        # (`speed.flip!` right after its place's step, GuardedSteps::WallPair): kept whole where it is
+        # stored, since the lowerings keep a variable one `negate` writes in four bytes. @whole is
+        # what is whole for any other reason, which is what the proof of the walls asks.
+        def whole_beside_flips(whole)
+          flips = @guarded_steps.walls_of_all.map { |_step, pair| pair.flip }
+          @whole = whole.dup
+          @negations.each do |node|
+            whole.merge(names_in(node))
+            @whole.merge(names_in(node)) unless flips.any? { |flip| flip.equal?(node) }
           end
         end
 
@@ -200,7 +238,9 @@ module VBlank
         # variable is not proven.
         def names_in(node)
           found = [*Reach::VARIABLES_OF[node.kind]&.call(node)]
-          node.attrs.each_value { |value| symbols_in(value, found) }
+          node.attrs.each do |field, value|
+            symbols_in(value, found) unless !@readings_whole && node.kind == :program && READING_FIELDS.include?(field)
+          end
           found
         end
 
@@ -285,6 +325,42 @@ module VBlank
           slot.begin + ((number - slot.begin) % span)
         end
 
+        # Rounds of narrowing after the widening: every range is held, whatever took it past what
+        # its writes put there (a count held below 100 widened to 127 for creeping up, #next_bounds).
+        # Each variable's range is taken again from what its writes give given the ranges as they
+        # stand, and the nought it starts at. The ranges were widened until each write kept its
+        # variable inside, so what the writes give is inside the range, and a range made of it is
+        # one every write still keeps its variable inside (each write grows with what it reads).
+        NARROWING_ROUNDS = 4
+
+        def narrow_after_widening(variables)
+          vars = ->(name) { @ranges[name] || @declared[name] }
+          NARROWING_ROUNDS.times do
+            before = @ranges.dup
+            variables.each do |name|
+              written = variable_writes_range(name, vars)
+              @ranges[name] = [0, written.begin].min..[0, written.end].max if written && NumberRanges.inside?(written, @ranges[name])
+            end
+            break if @ranges == before
+          end
+        end
+
+        # Each sum a test brings back (#reset_step_range) is stored for an instant, so the range
+        # of the variable, which until now is what it is at rest, takes it in.
+        def add_sums_between(variables)
+          vars = ->(name) { @ranges[name] || @declared[name] }
+          variables.each do |name|
+            @writes[name].each do |write|
+              next unless %i[add sub].include?(write.kind) && @guarded_steps.reset_pair_of(write)
+
+              held = @ranges[name]
+              step = range_of(write.operand, vars)
+              sum = held && step && moved_range(write, held, step)
+              @ranges[name] = sum ? [held.begin, sum.begin].min..[held.end, sum.end].max : WHOLE
+            end
+          end
+        end
+
         # Widens +ranges+[+name+] to take in +written+ (nil for anything), held to +bounds+; true
         # when it grew.
         def widen!(ranges, name, written, bounds)
@@ -313,6 +389,9 @@ module VBlank
         # What every write of variable +name+ can leave in it, or nil for anything.
         def variable_writes_range(name, vars)
           ranges = @writes[name].map { |write| write_range(write, vars) }
+          ranges.delete(NEVER_RUNS)
+          return vars.call(name) if ranges.empty?
+
           ranges.include?(nil) ? nil : ranges.reduce { |all, range| [all.begin, range.begin].min..[all.end, range.end].max }
         end
 
@@ -332,7 +411,7 @@ module VBlank
           when :copy then vars.call(write.src)
           when :clamp then clamped_range(vars.call(write.var), write.min, write.max, vars)
           when :repeat then turns_range(write, vars)
-          when :add, :sub then counter_range(write) || counted_step_range(write, vars) || stepped_range(write, vars)
+          when :add, :sub then counter_range(write) || counted_step_range(write, vars) || reset_step_range(write, vars) || guarded_step_range(write, vars) || walled_step_range(write) || stepped_range(write, vars)
           end
         end
 
@@ -343,6 +422,129 @@ module VBlank
           return nil unless held && step
 
           write.kind == :add ? range_without_wrap(held.begin + step.begin, held.end + step.end) : range_without_wrap(held.begin - step.end, held.end - step.begin)
+        end
+
+        # `add` or `sub` that a test next to it brings back (GuardedSteps::ResetPair): what the
+        # variable is once the test has run, the sum when the test fails (held to what failing it
+        # allows), or what the test writes. The sum itself is stored for an instant between them, so it is added to
+        # the variable's range after the rounds (#add_sums_between), and nothing reads it
+        # meanwhile: so +vars+ is what the variable is at rest.
+        def reset_step_range(write, vars)
+          pair = @guarded_steps.reset_pair_of(write) or return nil
+          held = vars.call(write.var)
+          step = range_of(write.operand, vars)
+          return nil unless held && step
+
+          sum = moved_range(write, held, step) or return nil
+          return clamped_range(sum, pair.min, pair.max, vars) if pair.is_a?(GuardedSteps::ClampPair)
+
+          reset = range_of(pair.reset, vars) or return nil
+          kept = cut_range(sum, pair.constraints, vars)
+          kept ? [kept.begin, reset.begin].min..[kept.end, reset.end].max : reset
+        end
+
+        # `add` or `sub` of a speed that a test next to it turns round at walls
+        # (GuardedSteps::WallPair): the range the place can reach, the same however the rounds go
+        # because it is worked out from the numbers the game wrote (#wall_range).
+        def walled_step_range(write)
+          return nil unless @guarded_steps.wall_pair_of(write)
+
+          @wall_ranges.fetch(write.var) { @wall_ranges[write.var] = wall_range(write.var) }
+        end
+
+        # The range of place +name+, whose only steps are by a speed turned round at walls, or nil.
+        #
+        # The speed has the size of the numbers the game sets it to, since turning it round keeps
+        # that. After each test the place is at most as far past a wall as one step takes it, and
+        # then it goes back, as the test is passed wherever it is past the wall: a place not past
+        # a wall is at most one step past it. This holds only where nothing else moves the place or
+        # the speed, so each is checked here: the place is set only to numbers the game wrote, the
+        # speed is set to them before any code runs and is otherwise only turned round by
+        # these tests, and every step is of one kind (a `+=` and a `-=` of one speed would put the place
+        # back past a wall the other had turned it from). Numbers beside the walls are the ones the tests name.
+        def wall_range(name)
+          walls = @guarded_steps.walls_of(name)
+          steps = walls.map(&:first)
+          others = @writes[name].reject { |write| steps.any? { |step| step.equal?(write) } }
+          return nil unless others.all? { |write| write.kind == :set && write.value.kind == :int }
+
+          return nil unless steps.map(&:kind).uniq.one?
+
+          speed = walls.map { |_step, pair| pair.speed }.uniq
+          return nil unless speed.one? && !@whole.include?(speed.first)
+
+          speed_sizes = speed_set_sizes(speed.first, walls.map { |_step, pair| pair.flip }, steps)
+          return nil unless speed_sizes
+
+          starts = others.map { |write| write.value.value } << 0
+          low = [walls.map { |_step, pair| pair.lower }.min, *starts].min - speed_sizes.max.to_i
+          high = [walls.map { |_step, pair| pair.upper }.max, *starts].max + speed_sizes.max.to_i
+          low..high if low >= Int32::MIN && high <= Int32::MAX
+        end
+
+        # Whether +statement+, a statement of the program itself, holds one of +steps+ or can run
+        # code written elsewhere (a call, a wait where a timer's handler runs, a loop): what a set
+        # of the speed has to come before.
+        def runs_code?(statement, steps)
+          [statement, *statement.walk].any? do |node|
+            UNSAFE_BETWEEN.include?(node.kind) || steps.any? { |step| step.equal?(node) }
+          end
+        end
+
+        # The sizes of the numbers +speed+ is set to, or nil where it is written any other way than
+        # that before +steps+ run or by one of +flips+ (the turning round).
+        def speed_set_sizes(speed, flips, steps)
+          first_run = @program_statements.index { |statement| runs_code?(statement, steps) }
+          sizes = []
+          @writes[speed].each do |write|
+            next if flips.any? { |flip| flip.equal?(write) }
+
+            at = @program_statements.index { |statement| statement.equal?(write) }
+            return nil unless write.kind == :set && write.value.kind == :int && at && (first_run.nil? || at < first_run)
+
+            sizes << write.value.value.abs
+          end
+          sizes
+        end
+
+        # +held+ moved by +step+ as +write+ (an `add` or `sub`) moves it, or nil where Int32 wraps.
+        def moved_range(write, held, step)
+          if write.kind == :add
+            range_without_wrap(held.begin + step.begin, held.end + step.end)
+          else
+            range_without_wrap(held.begin - step.end, held.end - step.begin)
+          end
+        end
+
+        # +held+ cut to what +constraints+ (GuardedSteps::Constraint) allow, or nil where none is left.
+        def cut_range(held, constraints, vars)
+          low, high = held.begin, held.end
+          constraints.each do |constraint|
+            bound = range_of(constraint.bound, vars) or next
+            if constraint.side == :upper
+              high = [high, bound.end + constraint.slack].min
+            else
+              low = [low, bound.begin + constraint.slack].max
+            end
+          end
+          low..high unless low > high
+        end
+
+        # `add` or `sub` where a test of the same statement's branch bounds the variable first
+        # (GuardedSteps): the variable's range cut to what the test allows, then moved by the
+        # operand's, so `s += 1 if s < 50` stays at 50 and not above it. Nil where no test
+        # applies. NEVER_RUNS where the cut leaves nothing: with the ranges so far the step does
+        # not run, and a later round that widens the variable may let it.
+        def guarded_step_range(write, vars)
+          constraints = @guarded_steps.constraints_of(write)
+          return nil if constraints.empty?
+
+          held = vars.call(write.var)
+          step = range_of(write.operand, vars)
+          return nil unless held && step
+
+          cut = cut_range(held, constraints, vars)
+          cut ? moved_range(write, cut, step) : NEVER_RUNS
         end
 
         # The one more ending each counted while (LoopForm#counted_while), by itself, with the

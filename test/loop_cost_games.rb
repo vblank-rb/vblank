@@ -8,12 +8,12 @@ require "stringio"
 # `repeat` or a game's `while i < n` with `i += 1` last (a counted while, LoopForm#counted_while),
 # and its body sets a variable (:set) or reads a list at the loop's count into one (:read). A search
 # reads the list and asks whether to `break` (:break) or to go to its `next` round (:next) on an
-# item no slot holds, so every turn is made and asks. A Ruby `times` whose rounds the build folds
-# into one loop works four numbers out from its count each round, as the rounds written out would
-# hold them (:steps, PlainRuby::Counts::KnownRounds).
+# item no slot holds, so every turn is made and asks. A `repeat` works four numbers out from its count
+# each turn (:repeat_steps); a Ruby `times` on a plain number writes the same four out once a round
+# while building (:steps, PlainRuby::Counts), which is never slower than the loop.
 module LoopCostGames
   # The loops measured: how each is written, and what its body does.
-  LOOPS = %i[repeat_set repeat_read while_set while_read while_break while_next steps].freeze
+  LOOPS = %i[repeat_set repeat_read while_set while_read while_break while_next steps repeat_steps].freeze
 
   # The turns of the longer loop and of the shorter.
   MORE_TURNS = 64
@@ -63,6 +63,13 @@ module LoopCostGames
 
             c = 1
           end
+        when :repeat_steps
+          repeat(turns) do |k|
+            s += (k * 3) + 1
+            c += (k * 5) + 2
+            i ^= k + 7
+            s += 100 - k
+          end
         when :steps
           turns.times do |k|
             s += (k * 3) + 1
@@ -86,9 +93,11 @@ module LoopCostGames
   end
 
   # What one turn of +loop+ costs on +console+, in the console's +frame_cycles+ a frame.
-  def self.cycles_a_turn(console, loop, frame_cycles)
-    more = awake_share(console, game(console, loop, MORE_TURNS))
-    fewer = awake_share(console, game(console, loop, FEWER_TURNS))
-    (more - fewer) * frame_cycles / (MORE_TURNS - FEWER_TURNS)
+  # +more+ and +fewer+ are the turns of the two games: a console whose profile cannot resolve the few cycles
+  # 32 turns of a short body add gives them wider apart.
+  def self.cycles_a_turn(console, loop, frame_cycles, more: MORE_TURNS, fewer: FEWER_TURNS)
+    share_more = awake_share(console, game(console, loop, more))
+    share_fewer = awake_share(console, game(console, loop, fewer))
+    (share_more - share_fewer) * frame_cycles / (more - fewer)
   end
 end

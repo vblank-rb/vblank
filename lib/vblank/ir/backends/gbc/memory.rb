@@ -48,7 +48,17 @@ module VBlank
 
           # Raised when the game keeps more than there is room for. It is the game's to fix, so it
           # is a refusal like the lowering's others, said to the author in the same way.
-          class Full < LoweringError; end
+          class Full < LoweringError
+            # +memory+ is the memory as it was when it ran out, so a listing of what was in it can be made;
+            # +short_by+ is how many bytes the place it asked for was larger than the most room left in one place.
+            attr_reader :memory, :short_by
+
+            def initialize(message, memory: nil, short_by: 0)
+              super(message)
+              @memory = memory
+              @short_by = short_by
+            end
+          end
 
           attr_reader :scratch
 
@@ -63,6 +73,7 @@ module VBlank
             @next_high = HIGH_START
             @next_quick = QUICK_FIRST
             @places = {}
+            @claims = []
             @scratch = Scratch.new(cmp_top: quick(1), mul_by: quick(4), product: quick(4), div_n: quick(4),
                                    div_d: quick(4), div_r: quick(4), div_r_top: quick(1), sign_n: quick(1),
                                    sign_d: quick(1), fraction_bits: quick(1), wide: quick(8), wide_by: quick(8))
@@ -77,7 +88,9 @@ module VBlank
           # still goes in the always-there half if it fits (first fit). So nothing that would have
           # gone in the always-there half goes in the banked one instead, and room left at the end
           # of the always-there half is not lost.
-          def reserve(name, bytes) = @places.fetch(name) { @places[name] = place(name, bytes) }
+          def reserve(name, bytes, kind: :framework, subject: nil)
+            @places.fetch(name) { @places[name] = place(name, bytes, kind: kind, subject: subject) }
+          end
 
           # +bytes+ of work memory for +name+ that all share one page (one high byte of the address), for a
           # table read by putting its page in one register and its index in another. Asked first, it
@@ -90,15 +103,18 @@ module VBlank
           end
 
           # +bytes+ of quick memory, and its address.
-          def quick(bytes)
-            raise Full, "the processor's quick memory is full" if @next_quick + bytes > QUICK_END
+          def quick(bytes, name = QUICK_UNNAMED)
+            if @next_quick + bytes > QUICK_END
+              raise Full.new("the processor's quick memory is full", memory: self, short_by: @next_quick + bytes - QUICK_END)
+            end
 
+            @claims << Claim.new(name, bytes, :framework, nil, :quick)
             @next_quick.tap { @next_quick += bytes }
           end
 
           # +bytes+ of quick memory for +name+, kept among the names as work memory's places are: for
           # what an interrupt reads thousands of times a second, where the shorter reach counts.
-          def reserve_quick(name, bytes) = @places.fetch(name) { @places[name] = quick(bytes) }
+          def reserve_quick(name, bytes) = @places.fetch(name) { @places[name] = quick(bytes, name) }
 
           # The address +name+ was given.
           def [](name) = @places.fetch(name)
@@ -108,23 +124,51 @@ module VBlank
           # Whether anything was given a place in the banked half.
           def banked_half_used? = @next_high > HIGH_START
 
+          # What each place took, in the order they were asked for: its name, and the bytes it
+          # holds, with any bytes skipped to start a place on a page of its own (a claim of
+          # PAGE_SKIP). The bytes add up to #used, so a listing of the memory equals its own figure.
+          #
+          # +kind+ is what the claim holds, said by whoever reserved it: :variable or :list (with +subject+
+          # the game's name for it) or :framework. +memory+ is :work or :quick (the processor's own).
+          Claim = Data.define(:name, :bytes, :kind, :subject, :memory)
+          QUICK_UNNAMED = "what the runtime keeps here for its routines"
+          PAGE_SKIP = "bytes left unused to start a table on a page of its own"
+          attr_reader :claims
+
+          # Every work-memory byte there is for a game: both halves, less the stack.
+          def total = (LOW_END - FIRST) + (HIGH_END - HIGH_START)
+
           # Every name and where it went, for reading a running game back.
           def places = @places.dup
 
           # How many bytes of work memory are in use, in both halves.
           def used = (@next - FIRST) + (@next_high - HIGH_START)
 
+          # The processor's own quick memory: what there is, and how many bytes are in use.
+          def quick_total = QUICK_END - QUICK_FIRST
+
+          def quick_used = @next_quick - QUICK_FIRST
+
           private
 
           # The first of the two halves +bytes+ fit in, moving that half's next place on.
-          def place(name, bytes, in_page: false)
+          def place(name, bytes, in_page: false, kind: :framework, subject: nil)
             low = start_in(@next, bytes, in_page)
-            return low.tap { @next = low + bytes } if low + bytes <= LOW_END
+            if low + bytes <= LOW_END
+              claim_with_skip(name, bytes, low - @next, kind, subject)
+              return low.tap { @next = low + bytes }
+            end
 
             high = start_in(@next_high, bytes, in_page)
-            raise Full, full_message(name, bytes) if high + bytes > HIGH_END
+            raise Full.new(full_message(name, bytes), memory: self, short_by: high + bytes - HIGH_END) if high + bytes > HIGH_END
 
+            claim_with_skip(name, bytes, high - @next_high, kind, subject)
             high.tap { @next_high = high + bytes }
+          end
+
+          def claim_with_skip(name, bytes, skipped, kind, subject)
+            @claims << Claim.new(PAGE_SKIP, skipped, :framework, nil, :work) if skipped.positive?
+            @claims << Claim.new(name, bytes, kind, subject, :work)
           end
 
           # Where +bytes+ start from +at+: there, or at the next page where they would cross one.

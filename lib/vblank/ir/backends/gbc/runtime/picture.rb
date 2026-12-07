@@ -74,6 +74,12 @@ module VBlank
             CELL_SHOWN_NOW = "rt picture cell shown now"
             CELL_SHOWN_NOW_BYTES = 4
             CELLS_SHOWN_WITH_THE_PASS = 0x80
+            # A bit of the same byte, set while a grid put up in a pass is waiting to be copied in the blank
+            # (#emit_grid_put_up_noted), cleared once it is all up (rt_picture_cells). The blank copies the grid
+            # before it writes the cells noted in CELLS, over a cell written straight into video memory, so
+            # while it is set a cell shown now is noted like any other and not written in the pass: the
+            # counter's test for it (#emit_background_cell) never finds nought.
+            GRID_PUT_UP_PENDING = 0x40
             CELL_BYTES = 4
             # The cells a pass changes past CELLS_KEPT go on in a list of their own in a bank of work
             # memory nothing else uses (Memory: the banked half, 0xD000, holds bank 1 but while a
@@ -1408,6 +1414,7 @@ module VBlank
               # The cells changed during the pass (CELLS), each its tile into the first bank of video
               # memory and its colours into the second.
               asm.label("rt_picture_cells")
+              emit_grid_put_up_done(asm, memory)
               asm.load(:hl, memory[CELLS])
               asm.load(:a, [:hl])
               asm.and_a(:a)
@@ -1747,9 +1754,13 @@ module VBlank
             # more cells than a whole grid has, has them written where it asks (rt_cells_write_now).
             #
             # On the frame being drawn, for a cell the game asks to see there (CELL_SHOWN_NOW): it is
-            # written where the game asks, so the rows the display has not reached show it, and it
-            # goes into CELLS as well, so a change of the same cell waiting there cannot put the
-            # older tile back in the blank.
+            # written where the game asks, so the rows the display has not reached show it. Where CELLS
+            # holds cells already it goes into CELLS as well, so a change of the same cell waiting there
+            # cannot put the older tile back in the blank. Where CELLS is empty nothing waits to do that,
+            # and the cell is left out: a pass of cells all written there costs one write a cell, which
+            # is what lets a window's rows be laid a few at a time. While a grid put up in the pass is
+            # waiting to be copied (GRID_PUT_UP_PENDING) the cell is noted instead of written, since the
+            # blank would copy the grid over it.
             #
             # A grid with a cell changed is no longer the one declared, so the next put up of it puts
             # it up again (GRID_UP), as declared.
@@ -1805,10 +1816,11 @@ module VBlank
               if memory.reserved?(CELL_SHOWN_NOW)
                 asm.load(:a, [memory[CELL_SHOWN_NOW]])
                 asm.dec(:a)
-                asm.call(:z, "#{label}_shown")
+                asm.jump(:z, "#{label}_shown")
               end
               # Into the cells for the blank: HL where it goes, then the cell; past the first list's
               # room, into the far list (rt_cells_push_far).
+              asm.label("#{label}_queued")
               asm.load(:a, [memory[CELLS]])
               asm.cp_a(CELLS_KEPT)
               asm.jump(:nc, "rt_cells_push_far")
@@ -1818,22 +1830,34 @@ module VBlank
                 # has passed the cell's lines already, to leave such a cell to the blank, costs more
                 # than the wait it saves: the wait is for one line's drawing at most, and a game's
                 # pass starts as the display starts, above most of its cells. With the display off,
-                # or in the blank, STAT reads a mode that never waits. Each wait leaves A nought.
+                # or in the blank, STAT reads a mode that never waits. The wait leaves A nought.
+                # One wait covers both bytes: the gap lasts 87 dots or more (Pan Docs, "STAT") and the
+                # polling loop finds it within 16, which leaves room for two writes and two bank
+                # switches, about 13 cycles at double speed.
                 asm.label("#{label}_shown")
                 asm.di
                 asm.xor_a(:a)
-                [[0, :c], [1, :b]].each do |bank, byte|
-                  asm.load_high(h::VBK, :a)
-                  asm.label("#{label}_wait_#{bank}")
-                  asm.load_high(:a, h::STAT)
-                  asm.and_a(0x02)
-                  asm.jump_relative(:nz, "#{label}_wait_#{bank}")
-                  asm.load([:hl], byte)
-                  asm.inc(:a) if bank.zero? # bank 1 next
-                end
+                asm.load_high(h::VBK, :a)
+                asm.label("#{label}_wait")
+                asm.load_high(:a, h::STAT)
+                asm.and_a(0x02)
+                asm.jump_relative(:nz, "#{label}_wait")
+                asm.load([:hl], :c) # the tile, in bank 0
+                asm.inc(:a) # A is nought after the wait: bank 1 next
+                asm.load_high(h::VBK, :a)
+                asm.load([:hl], :b) # the colours
+                asm.xor_a(:a)
                 asm.load_high(h::VBK, :a) # A nought again: bank 0
                 asm.ei
-                asm.ret
+                # With nothing waiting in CELLS no older change of this cell is there to put its tile back in
+                # the blank, and the cell is in video memory for good: it is not queued as well. (While a grid
+                # put up is being copied the blank would copy it over the cell, so the counter's
+                # GRID_PUT_UP_PENDING bit keeps a cell from being written here at all: it waits for the
+                # blank, after the grid.) Jumped to, not called, so this returns to the game.
+                asm.load(:a, [memory[CELLS]])
+                asm.and_a(:a)
+                asm.ret(:z)
+                asm.jump("#{label}_queued")
               end
             end
 
@@ -2025,6 +2049,27 @@ module VBlank
               asm.ret
             end
 
+            # A grid put up while the display is on is copied in the blank before the cells (rt_upload): note
+            # it in the byte cells shown now count in (GRID_PUT_UP_PENDING). Leaves A changed. Nothing where
+            # no game shows a cell now.
+            def emit_grid_put_up_noted(asm, memory)
+              return unless memory.reserved?(CELL_SHOWN_NOW)
+            
+              asm.load(:a, [memory[CELL_SHOWN_NOW]])
+              asm.or_a(GRID_PUT_UP_PENDING)
+              asm.load([memory[CELL_SHOWN_NOW]], :a)
+            end
+            
+            # The grid is all up and the cells noted since are about to be written: cells shown now go straight
+            # in again. Leaves A changed, which rt_picture_cells loads anyway.
+            def emit_grid_put_up_done(asm, memory)
+              return unless memory.reserved?(CELL_SHOWN_NOW)
+            
+              asm.load(:a, [memory[CELL_SHOWN_NOW]])
+              asm.and_a(~GRID_PUT_UP_PENDING & 0xFF)
+              asm.load([memory[CELL_SHOWN_NOW]], :a)
+            end
+            
             # A cell into CELLS, which has room for it: A how many it holds, HL where the cell goes,
             # BC the cell. The last thing rt_background_cell does.
             def emit_cell_push_near(asm, memory)
@@ -2422,6 +2467,7 @@ module VBlank
               asm.load([memory[GRID_ROWS] + GRID_ROWS_REACHED], :a)
               asm.load(:a, :b)
               asm.load([memory[GRID_ROWS]], :a)
+              emit_grid_put_up_noted(asm, memory)
               asm.load_high(:a, h::LCDC) # with the screen off it goes in now
               asm.bit(7, :a)
               asm.ret(:nz)
@@ -2822,6 +2868,7 @@ module VBlank
               asm.load([memory[BAR_JOB] + 4], :a)
               asm.load(:a, rows)
               asm.load([memory[BAR_JOB]], :a)
+              emit_grid_put_up_noted(asm, memory)
               asm.load_high(:a, h::LCDC) # with the screen off it goes in now
               asm.bit(7, :a)
               asm.call(:z, "rt_bar_map_rows")

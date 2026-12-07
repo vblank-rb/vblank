@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "digest"
+require "json"
 require "fileutils"
 
 module VBlank
@@ -52,6 +53,11 @@ module VBlank
       SECONDS_A_DAY = 86_400
       SKIP_SETTING = "NO_SNAPSHOT_CACHE"
       EXTENSION = ".state"
+      # The file beside a snapshot that holds the count of passes it was made at, for a console that counts
+      # them outside its own memory.
+      PASSES = ".passes"
+      # The file beside a snapshot of a console that played a lead-in, holding the buttons the lead-in held.
+      LEAD_IN = ".lead_in"
       LOCK = ".lock"
       # The version of what goes into a key: a change to how a snapshot is made changes it.
       KEY_VERSION = 1
@@ -96,27 +102,46 @@ module VBlank
       # snapshot is taken, is of the voices heard, so a console hearing one voice put back from a
       # snapshot of all of them would start with a frame of the others in its sound.
       def console_after(presses, cartridge, save: nil, hearing: nil, &open)
-        path = File.join(@folder, "#{key_for(presses, cartridge, save, hearing)}#{EXTENSION}")
-        FileUtils.mkdir_p(@folder)
-        File.open("#{path}#{LOCK}", File::RDWR | File::CREAT) do |lock|
-          lock.flock(File::LOCK_EX)
-          kept = loaded_from(path, &open) unless @fresh
-          kept || played_and_stored(path, presses, &open)
-        end
+        started_after(presses, cartridge, save: save, hearing: hearing, &open).first
+      end
+
+      # The same for a console that played +lead_in+ (a Playthrough) first, from power-on: the console
+      # on the frame after +presses+ that follow it, and the buttons the lead-in held on each of its
+      # frames, one key mask a frame (what the lead-in of the other cartridge of a comparison is lined
+      # up by). The snapshot is kept under the lead-in's own fingerprint
+      # (Playthrough#snapshot_fingerprint, which a lead-in must have), and the buttons it held are kept
+      # in a file beside it, so a lead-in is played once and not on every run.
+      def console_after_lead_in(presses, cartridge, lead_in:, save: nil, &open)
+        started_after(presses, cartridge, save: save, lead_in: lead_in, &open)
       end
 
       private
 
+      def started_after(presses, cartridge, save: nil, hearing: nil, lead_in: nil, &open)
+        fingerprint = lead_in&.snapshot_fingerprint
+        path = File.join(@folder, "#{key_for(presses, cartridge, save, hearing, fingerprint)}#{EXTENSION}")
+        FileUtils.mkdir_p(@folder)
+        File.open("#{path}#{LOCK}", File::RDWR | File::CREAT) do |lock|
+          lock.flock(File::LOCK_EX)
+          kept = loaded_from(path, lead_in, &open) unless @fresh
+          kept || played_and_stored(path, presses, lead_in, &open)
+        end
+      end
+
       # The console with the snapshot at +path+ put back, or nil where there is none or it would not
       # load. A console that refused it is shut, since what it holds is part one state and part another.
-      def loaded_from(path)
+      def loaded_from(path, lead_in)
         return nil unless File.file?(path)
+
+        keys = lead_in ? lead_in_keys_kept(path) : []
+        return nil unless keys
 
         game = yield
         begin
           game.load_state(path)
+          pass_count_put_back?(game, path) or return close_and_answer_nil(game)
           File.utime(Time.now, Time.now, path)
-          game
+          [game, keys]
         rescue StandardError => e
           game.close
           VBlank.logger.warn("snapshots") { "The snapshot #{path} did not load (#{e.message}). It is played to again from power-on." }
@@ -124,17 +149,63 @@ module VBlank
         end
       end
 
-      def played_and_stored(path, presses)
+      # A console that counts its passes outside its own memory (Diagnostics::Verifier#counts_passes_by_watching?)
+      # has the count put back from the file beside the snapshot, written with it. Nothing is put back on
+      # a console that does not, and false is answered for a snapshot made by a run that did not count,
+      # which has no such file: it is played to again, and written with the count this time.
+      def pass_count_put_back?(game, path)
+        return true unless game.counts_passes_by_watching?
+
+        counted = "#{path}#{PASSES}"
+        return false unless File.file?(counted)
+
+        written = File.read(counted).strip
+        game.put_passes_back(written.empty? ? nil : Integer(written))
+        true
+      end
+
+      def close_and_answer_nil(game)
+        game.close
+        nil
+      end
+
+      def played_and_stored(path, presses, lead_in)
         game = yield
+        keys = lead_in ? lead_in.play_as_lead_in(game, stepper: game) : []
         presses.each { |held| game.step(held.frames, keys: held.keys) }
         temporary = "#{path}.#{Process.pid}.#{::Ractor.current.object_id}"
         game.save_state(temporary)
+        keep_passes(game, path)
+        keep_lead_in_keys(keys, path) if lead_in
         File.rename(temporary, path)
         prune
-        game
+        [game, keys]
       end
 
-      def key_for(presses, cartridge, save, hearing)
+      # The buttons a lead-in held, one key mask a frame, kept beside the snapshot written with it, and
+      # nil where the snapshot has none (it is played to again).
+      def lead_in_keys_kept(path)
+        kept = "#{path}#{LEAD_IN}"
+        File.file?(kept) ? JSON.parse(File.read(kept)) : nil
+      end
+
+      def keep_lead_in_keys(keys, path)
+        temporary = "#{path}#{LEAD_IN}.#{Process.pid}.#{::Ractor.current.object_id}"
+        File.write(temporary, JSON.generate(keys))
+        File.rename(temporary, "#{path}#{LEAD_IN}")
+      end
+
+      # Write the count of passes beside the snapshot, under a name of its own and renamed, before the
+      # snapshot is, so a snapshot that is there has its count.
+      def keep_passes(game, path)
+        return unless game.counts_passes_by_watching?
+
+        temporary = "#{path}#{PASSES}.#{Process.pid}.#{::Ractor.current.object_id}"
+        File.write(temporary, game.pass_count_to_save.to_s)
+        File.rename(temporary, "#{path}#{PASSES}")
+      end
+
+      def key_for(presses, cartridge, save, hearing, lead_in_fingerprint = nil)
         console = cartridge.console
         multitap = cartridge.respond_to?(:multitap?) && cartridge.multitap?
         save_said = save && [Digest::SHA256.hexdigest(save.to_sav), (save.clock_state if save.respond_to?(:clock_state))]
@@ -142,6 +213,7 @@ module VBlank
                  multitap, save_said, presses.map { |held| [held.frames, held.keys] }]
         # Every voice is the key it always was, so a sound's snapshot is the picture's and the probe's.
         parts << [:hearing, hearing.sort] if hearing
+        parts << [:lead_in, lead_in_fingerprint] if lead_in_fingerprint
         Digest::SHA256.hexdigest(parts.inspect)
       end
 
@@ -152,6 +224,8 @@ module VBlank
           next unless modified_before?(kept, expired_before)
 
           FileUtils.rm_f(kept)
+          FileUtils.rm_f("#{kept}#{PASSES}")
+          FileUtils.rm_f("#{kept}#{LEAD_IN}")
           remove_unheld_lock("#{kept}#{LOCK}")
         end
         stale_before = Time.now - SECONDS_A_DAY

@@ -315,7 +315,7 @@ module VBlank
             # ...and the ones a game loop keeps of its own in the Color's order (IR::Frames::ConsoleLoop).
             loops = game_loops.flat_map { |node| console_loop(node).variables }
             (Reach.variables(@program) | loops).each do |name|
-              @variables[name] = @memory.reserve("the variable #{name.inspect}", kept_bytes(name) || 4)
+              @variables[name] = @memory.reserve("the variable #{name.inspect}", kept_bytes(name) || 4, kind: :variable, subject: name)
             end
             @declared_lists.each_value do |node|
               next if held_run_on_list(node.name)
@@ -323,7 +323,7 @@ module VBlank
               width = LoweringPlan::SLOT_BYTES.fetch(list_width(node))
               # Named as the game names it, since running out of room says which list asked.
               capacity = @plan.most_list_capacity(node.name)
-              place = @memory.reserve("the list #{node.name.inspect}", Runtime::Lists::HEADER + (capacity * width))
+              place = @memory.reserve("the list #{node.name.inspect}", Runtime::Lists::HEADER + (capacity * width), kind: :list, subject: node.name)
               @lists[node.name] = [place, capacity, width, node.name.to_s]
             end
             place_pools
@@ -662,7 +662,7 @@ module VBlank
             name = DerivedNames.local_number_name(@routine, what, @locals.length + 1)
             return name.tap { @locals[name] = Memory::FIRST } if @measuring
 
-            @locals[name] = @memory.reserve("the game's number #{name}", 4)
+            @locals[name] = @memory.reserve("the game's number #{name}", 4, kind: :variable, subject: name)
             @starts << [@locals[name], start] unless start.zero?
             record_call_number(name, what)
             name
@@ -761,10 +761,19 @@ module VBlank
             # they stay whole.
             def narrow_variables
               @narrow_variables ||= begin
+                narrow = narrow_variables_found
+                narrow.bytes.to_h { |name| [name, :byte] }.merge(narrow.halves.to_h { |name| [name, :half] })
+              end
+            end
+
+            # How the runtime reads a sprite's on, scene and pose (NarrowVariables::Roles).
+            def sprite_roles = narrow_variables_found.roles
+
+            def narrow_variables_found
+              @narrow_variables_found ||= begin
                 plan = @cache.plan
                 loops = plan.game_loops.flat_map { |node| plan.console_loop(node).variables }
-                narrow = NarrowVariables.new(@cache.program, also_whole: loops + handed_over.to_a)
-                narrow.bytes.to_h { |name| [name, :byte] }.merge(narrow.halves.to_h { |name| [name, :half] })
+                NarrowVariables.new(@cache.program, also_whole: loops + handed_over.to_a)
               end
             end
 
@@ -795,6 +804,7 @@ module VBlank
             def keep_whole(name)
               handed_over << name
               @narrow_variables = nil
+              @narrow_variables_found = nil
             end
 
             # The tiles each background's `set_tile`s put in its cells, by the background's name.
@@ -1582,6 +1592,10 @@ module VBlank
 
           # The lists kept in two bytes read back with no sign, for reading them back (Places).
           public def unsigned_lists = @cache.facts.unsigned_lists.to_a
+
+          # How the runtime reads a sprite's on, scene and pose (NarrowVariables::Roles), for the
+          # runtime to be written to read that many bytes (Runtime::KeptSprites).
+          public def sprite_roles = @cache.facts.sprite_roles
 
           # A link kept as the slot times the stride (PoolLayout.strided_place), two bytes with NONE
           # as $FFFF, read back into BCDE as the tree holds it: its sign is spread already, so NONE

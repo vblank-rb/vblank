@@ -27,9 +27,8 @@ module VBlank
             # number by a known one with shifts and adds, `add a, a` and `add a, c` a bit at a time in
             # A, or `add hl, hl` and `add hl, de` in HL where the product needs two bytes (Pan Docs,
             # "CPU Instruction Set"), where the runtime's rt_mul32_byte shifts and adds all four bytes
-            # for each of the factor's eight bits. What a loop folded from a Ruby `times` works its
-            # stepping numbers out with (`k * 5 + 2`, PlainRuby::Counts::KnownRounds). True when it
-            # was done so.
+            # for each of the factor's eight bits. What a `repeat` works its stepping numbers out
+            # with (`k * 5 + 2`). True when it was done so.
             def emit_small_product(node)
               [[node.rhs, node.lhs], [node.lhs, node.rhs]].each do |by, other|
                 factor = folded(by)

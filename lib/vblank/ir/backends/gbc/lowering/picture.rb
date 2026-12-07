@@ -2487,11 +2487,18 @@ module VBlank
               return nil if on.nil? || lists.any?(Symbol) || obj.poses.length > 0xFF || lists.length > 0xFF
               return nil if (folded(on) && folded(on) != 1) ||
                             [obj.pose, obj.x, obj.y, *(obj.recolor unless lists.empty?)].any? { |number| folded(number) }
-              # The runtime reads each number the block names as a whole number where it is kept:
-              # one list, so the test and the block cannot name different numbers.
-              read_whole = [(on unless folded(on)), (Build.var_ref(scene.first) if scene), obj.pose, obj.x, obj.y,
-                            (obj.recolor unless lists.empty?)].compact.map { |number| value_node(number) }
-              return nil if read_whole.any? { |number| kept_variable_named(number) }
+              # The runtime reads each number the block names as many bytes as the proof leaves it
+              # (NarrowVariables::Roles: whole for the colours), and a place as its low two bytes.
+              # One list, so the test and the block cannot name different numbers. Each is
+              # [number, what it is].
+              read = [[(on unless folded(on)), :on], [(Build.var_ref(scene.first) if scene), :scene], [obj.pose, :pose],
+                      [obj.x, :place], [obj.y, :place], [(obj.recolor unless lists.empty?), :recolor]]
+                     .reject { |number, _| number.nil? }.map { |number, what| [value_node(number), what] }
+              return nil if read.any? { |number, what| kept_narrower_than_read?(number, what) }
+              # A byte of pose or scene is told from a number in range by comparing it alone
+              # (Runtime::KeptSprites#emit_upper_bytes_or), which holds while the numbers stay in 0..127.
+              return nil if sprite_roles.pose == :byte && obj.poses.length > 0x80
+              return nil if scene && sprite_roles.scene == :byte && scene.last > 0x7F
 
               pieces = single_pieces(obj)
               rows = pose_rows(obj, sprite_level(obj)).each_slice(obj.poses.length).flat_map do |list_rows|
@@ -2501,13 +2508,28 @@ module VBlank
                    @art.lends? ? row.palette : 0, *(pieces ? @art.piece_entry(pieces[pose]) : [0, 0])]
                 end
               end
-              places = read_whole.map { |number| little_endian(place_of(variable_named(number)), 2) }
+              places = read.map do |number, what|
+                little_endian(what == :recolor ? place_of(variable_named(number)) : kept_place_of(any_variable_named(number)), 2)
+              end
               on_place = folded(on) ? [0, 0] : places.shift
               scene_place = scene ? [*places.shift, scene.last] : [0, 0, 0]
               pose_place, x_place, y_place = places.shift(3)
               head = [pieces ? 1 : 0, *(pieces ? [pieces.first.dx, pieces.first.dy] : [0, 0]), *on_place, *scene_place,
                       *pose_place, obj.poses.length, *x_place, *y_place, *(lists.empty? ? [0, 0] : places.shift), lists.length]
               drawing_table("posed_sprite", 1, head + rows, banked: @bank_pose_tables)
+            end
+
+            # Whether a number of a sprite's block is kept in fewer bytes than the runtime reads of
+            # it: a place is read as two, the colours whole, and the rest as many as the role leaves
+            # (NarrowVariables::Roles). A number the game wrote in the program is kept in none.
+            def kept_narrower_than_read?(number, what)
+              kept = kept_bytes(any_variable_named(number)) || 4
+              read = case what
+                     when :place then 2
+                     when :recolor then 4
+                     else { whole: 4, half: 2, byte: 1 }.fetch(sprite_roles.to_h.fetch(what))
+                     end
+              kept < read
             end
 
             # The one piece each of a sprite's poses is drawn from, when every one is a single piece in
@@ -2681,7 +2703,7 @@ module VBlank
             # Whether +operand+ is worked out without a runtime routine that takes numbers (#emit_sprite_call):
             # a pool's sprite reads its place from one slot of a list (Lowering#fixed_slot).
             def read_without_args?(operand)
-              return true if folded(operand) || variable_named(operand)
+              return true if folded(operand) || any_variable_named(operand)
               return true if operand.is_a?(Node) && operand.kind == :list_get && fixed_slot(operand)
 
               operand.is_a?(Entry) && read_without_args?(operand.index)

@@ -267,11 +267,18 @@ module VBlank
         @save_memory_layout = save_memory
         @halves = SaveHalf.new(@port, memory: @save_memory_layout)
         SavePlaces.new(@port, memory: @save_memory_layout, records: @save_data,
-                              table_record: ->(kept, place:) { declare_table_record(kept, place: place) }).declare
+                              table_record: lambda do |kept, place:, in_save_memory:|
+                                declare_table_record(kept, place: place, in_save_memory: in_save_memory)
+                              end,
+                              halves: @halves).declare
         @jobs.lay_out(memory: @save_memory_layout, halves: @halves, fast: fast_for_queue)
         @save_data.each_value { |layout| declare_save_data_record(layout) }
         declare_save_var_saving
       end
+
+      # What a routine of any record sets and reads before it calls another record's: where a half is,
+      # whether it is good, and its sequence, for the scan, and the address a write or a load works at.
+      SHARED_SCRATCH = %i[at at0 at1 v0 v1 s0 s1 started winner].freeze  # :nodoc:
 
       # Everything the routines need to know about one record, worked out once. +place+ is
       # where it starts in save memory: a number for the table of places, which never moves,
@@ -291,7 +298,18 @@ module VBlank
       Layout = Data.define(:name, :copies, :kept, :body, :half, :place, :shape, :key, :number, :when_busy,  # :nodoc:
                            :pools, :fast) do
         def routine(job) = Messages::MadeNames.make(:save_record, record: name, piece: job)
-        def scratch(what) = Messages::MadeNames.make(:save_record, record: name, piece: what)
+        # The variables a routine of a record works in. The ones SHARED_SCRATCH names are shared by every
+        # record. That is safe while no shared variable is live across a call: a routine sets one and reads
+        # it again before it calls anything that can set it (every record's routines set the same ones).
+        # SaveJobs#save_job_snapshot_into_half is the case that depends on this: it sets `at` only after
+        # the call to pick_slot, which finishes a job and so works in `at` itself, and reads it before
+        # the next call. The rest (the copy a caller names, whether a save failed) hold a value between
+        # one routine and the next, so each record has its own.
+        def scratch(what)
+          return Messages::MadeNames.make(:save_jobs, piece: :"scan_#{what}") if SHARED_SCRATCH.include?(what)
+
+          Messages::MadeNames.make(:save_record, record: name, piece: what)
+        end
         def directory(what) = Messages::MadeNames.make(:save_directory, record: name, kept: what)
         def place_node = place.is_a?(Integer) ? Build.int(place) : Build.var_ref(place)
         # What the game knows about copy +copy+ without reading save memory (see
@@ -556,11 +574,13 @@ module VBlank
 
       # The table of places, laid out and declared the way a record is, with only the routines
       # it needs: it is found at power-on, read, and written back (see SavePlaces).
-      def declare_table_record(kept, place:)
+      def declare_table_record(kept, place:, in_save_memory:)
         table = lay_out_save_data(IR::SaveLayout::TABLE_RECORD, 1, kept, place: place)
         declare_save_data_vars(table)
         declare_save_data_lists(table)
-        declare_save_data_routines(table, %i[scan save load])
+        # Where the table is kept in save memory it is read and written there (SavePlaces), so it has no
+        # lists to load into or save from.
+        declare_save_data_routines(table, in_save_memory ? %i[scan] : %i[scan save load])
         table
       end
 

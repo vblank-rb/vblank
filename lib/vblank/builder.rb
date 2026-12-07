@@ -211,7 +211,6 @@ module VBlank
       @unique_names = Set.new  # variable names this build made unique (#unique_names)
       @hidden_variable_notes = []
       @placed_at_marks = {}.compare_by_identity # a statement #record_at put at an earlier place → that place
-      @counted_loop_notes = []
       @step_variables = {}.compare_by_identity # routine body → why → its shared hidden variable (#step_variable)
       @held_expressions = {}   # variable name → the value node it was set to (#register_held_expression)
       @value_statements = {}.compare_by_identity # value node → the statements it needs (#register_statements_for_value)
@@ -1621,15 +1620,15 @@ module VBlank
 
     def share_slots_across_routines = @share_slots_across_routines != false
 
-    # The copies the plain Ruby compiler kept that are never alive together, given one variable between them
+    # The copies and the locals the plain Ruby compiler kept that are never alive together, given one variable between them
     # (IR::SharedSlots), the variables given up forgotten.
     def share_pass_local_slots
-      kept = [*@pass_locals, *@field_copies].uniq.select { |name| @variables.include?(name) && name.start_with?(Build::KEPT_VARIABLE_PREFIX) }
+      kept = [*@pass_locals, *@field_copies].uniq.select { |name| @variables.include?(name) }
       kept -= @kept_pass_locals.to_a if @kept_pass_locals
       return if kept.empty?
 
       outside = IR::UnneededCopies.names_outside_main_flow(@program)
-      IR::SharedSlots.share!(@program, kept, outside, across_routines: share_slots_across_routines) { |name| @fraction_vars[name] }.each { |name| forget_dropped_variable(name) }
+      IR::SharedSlots.share!(@program, kept, outside, across_routines: share_slots_across_routines) { |name| [@fraction_vars[name], @kept_widths[name]] }.each { |name| forget_dropped_variable(name) }
     end
 
     # The sets before the game starts of +names+, pass locals, taken out of the program.
@@ -1686,6 +1685,7 @@ module VBlank
       forget_hidden_variable(name) || forget_variable_name(name)
       @unique_names.delete(name)
       @fraction_vars.delete(name)
+      @kept_widths.delete(name)
     end
 
     # A hidden variable nothing came to need, which then takes no memory and is not reported.
@@ -1693,9 +1693,8 @@ module VBlank
       forget_variable_name(name) if @hidden_variable_notes.reject! { |note| note.name == name }
     end
 
-    # A hidden variable for a loop to count in, declared and named: a `repeat`'s, the one a step
-    # that stands for a loop is handed (IR save_load_list, save_store_list, list_pack), and the one
-    # a counted Ruby loop made a loop counts in (PlainRuby::Counts::KnownRounds).
+    # A hidden variable for a loop to count in, declared and named: a `repeat`'s, and the one a step
+    # that stands for a loop is handed (IR save_load_list, save_store_list, list_pack).
     def declare_loop_counter
       @repeat_seq += 1
       :"__repeat_#{@repeat_seq}".tap do |index|
@@ -1704,26 +1703,19 @@ module VBlank
       end
     end
 
-    # A loop counter whose loop was dropped, which then takes no memory: the rounds after the first
-    # of a counted Ruby loop the build made a loop (PlainRuby::Counts::KnownRounds).
-    def forget_loop_counter(name) = forget_variable_name(name)
-
-    # One counted Ruby loop of game code whose count was known while building, and what the build
-    # made of it (PlainRuby::Counts::KnownRounds): +rounds+ times round, +written_size+ the IR nodes
-    # its rounds hold written out, +choice+ :written_out, :loop or :rounds_differ, and +worked_out+
-    # how many numbers a loop works out from its count in each round.
-    CountedLoopNote = Data.define(:source, :rounds, :written_size, :choice, :worked_out) do
-      def initialize(source:, rounds:, written_size:, choice:, worked_out: 0) = super
+    # A loop of the save machinery, counting in a variable of its own routine's: one for each depth of loops
+    # lexically inside one another. Loops that run one after another in a routine share it, and a routine
+    # called from inside a loop has variables of its own, so a counter is never reused while it is counting.
+    def repeat_in_save_routine(count, **settings, &body)
+      depth = @save_loop_depth ||= 0
+      index = :"__save_loop_#{@building_routine}_#{depth}"
+      ensure_var(index)
+      @unique_names << index
+      @save_loop_depth += 1
+      repeat_counting_in(index, count, **settings, &body)
+    ensure
+      @save_loop_depth -= 1
     end
-
-    # The counted loops of game code, for `rom.profile` (Diagnostics::CountedLoops).
-    attr_reader :counted_loop_notes
-
-    def record_counted_loop(note) = @counted_loop_notes << note
-
-    # The notes of counted loops recorded after the first +count+, which were inside rounds of
-    # a counted loop that the build dropped, making the first round a loop.
-    def drop_counted_loops_after(count) = @counted_loop_notes.slice!(count..)
 
     # Is what is recorded now code the game runs as it plays, rather than setting up?
     def recording_game_code? = @container_stack.length > 1
@@ -1749,7 +1741,7 @@ module VBlank
     # every pass: what it puts into its Arrays goes in on the first pass alone (#once_for_part).
     # Made while setting up, it runs once anyway, and nothing changes.
     def making_part # :nodoc:
-      return yield unless recording_game_code?
+      return yield unless recording_game_code_beyond_repeats_of_pieces?
 
       (@part_starts ||= []).push(PartStart.new(depth: @container_stack.length, made: Set.new, kept: keeping_parts?,
                                                keeper: @keeper_made_every_pass))
@@ -1818,7 +1810,24 @@ module VBlank
 
     # Is a part made now made again on every pass in Ruby: made by game code, and not kept
     # (#keeping_part)? DSL::PlainRuby::InstanceVariables refuses one whose numbers change.
-    def made_every_pass? = recording_game_code? && !keeping_parts? # :nodoc:
+    def made_every_pass? = recording_game_code_beyond_repeats_of_pieces? && !keeping_parts? # :nodoc:
+
+    # Runs the block, which records the round of a repeat VBlank writes itself around a block of
+    # the game (a data pack part in pieces runs its block once for each piece, in one). That repeat
+    # is how the unpacking program plays the pieces, not code the game runs every frame, so a part
+    # the game makes inside it is made once, as one made at set-up is. A repeat the game writes
+    # inside the block still counts.
+    def recording_repeat_of_pieces # :nodoc:
+      @repeats_of_pieces = (@repeats_of_pieces || 0) + 1
+      yield
+    ensure
+      @repeats_of_pieces -= 1
+    end
+
+    # Is what is recorded now code the game runs as it plays (#recording_game_code?), not counting
+    # the repeats of #recording_repeat_of_pieces? A part is made once where this is false.
+    def recording_game_code_beyond_repeats_of_pieces? = @container_stack.length - (@repeats_of_pieces || 0) > 1
+    private :recording_game_code_beyond_repeats_of_pieces?
 
     # Runs the block with what it records (a list made and filled) set to run once at program
     # start (#at_boot), wherever the build is recording, and returns what the block returns. A
@@ -2253,7 +2262,10 @@ module VBlank
     # The layer is read back off the objects in the tree rather than kept beside them
     # here, because the tree is where a backend will read it too — one fact, one place.
     def in_stack_order(names)
-      layer_of = @program.walk.each_with_object({}) do |node, found|
+      # The boot statements are not in the tree yet (#emit_boot_inits hoists them after this): an object
+      # a pool declares at boot is read from them, or it would name no layer and stay where it was put.
+      in_tree = [@program, *@boot_inits].flat_map { |node| node.walk.to_a }
+      layer_of = in_tree.each_with_object({}) do |node, found|
         found[node.name] = node.layer if node.kind == :object
       end
       IR::Stacking.order_by_stack(names, @layer_stack) { |name| layer_of[name] }

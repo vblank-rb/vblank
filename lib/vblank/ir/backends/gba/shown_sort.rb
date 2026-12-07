@@ -70,8 +70,8 @@ module VBlank
               keys = keys_set_by(node, &known)
               asked = node.shown.map { |showing| known.call(showing) != 1 }
               runs = rank_runs(node.shown, asked, Memory.whole_words(FLAGS + count), &known)
-              [node.name, Kept.new(block: memory.alloc(Memory.whole_words(FLAGS + count) + (runs.length * 4)),
-                                   spare: memory.alloc(count * 2), count: count, keys: keys, asked: asked,
+              [node.name, Kept.new(block: memory.alloc(Memory.whole_words(FLAGS + count) + (runs.length * 4), Memory::Purpose.framework("the order #{node.name} draws in")),
+                                   spare: memory.alloc(count * 2, Memory::Purpose.framework("the spare room of the order #{node.name} draws in")), count: count, keys: keys, asked: asked,
                                    runs: runs.to_h { |run| [run.first, run] })]
             end
           end

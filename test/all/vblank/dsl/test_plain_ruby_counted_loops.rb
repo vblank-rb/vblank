@@ -151,9 +151,9 @@ class TestPlainRubyCountedLoops < Minitest::Test
 
   private def repeats_in(program) = program.walk.count { |node| node.kind == :repeat }
 
-  # Five boxes a round, sixteen rounds: written out they are far past what the build writes out
-  # (Counts::KnownRounds::WRITTEN_OUT_MOST), so the build makes them one loop, as `repeat` does.
-  def test_a_large_body_counted_sixteen_times_is_a_loop_no_bigger_than_repeat
+  # Five boxes a round, sixteen rounds: a loop is slower every round than the rounds written out, so
+  # a body of any size is written out, with no `repeat` of the build's own.
+  def test_a_large_body_counted_sixteen_times_is_written_out_not_a_loop
     counted = built do
       game_loop do
         clear_screen :black
@@ -166,31 +166,18 @@ class TestPlainRubyCountedLoops < Minitest::Test
         end
       end
     end
-    repeated = built do
-      game_loop do
-        clear_screen :black
-        repeat(16) do |i|
-          draw_rect_at i * 9, 10, 4, 4, :red
-          draw_rect_at i * 9, 30, 4, 4, :green
-          draw_rect_at (i * 9) + 2, 50, 4, 4, :blue
-          draw_rect_at 4, 60 + (i * 4), 2, 2, :white
-          draw_rect_at 150 - (i * 3), 130, 2, 2, :yellow
-        end
-      end
-    end
 
-    assert_equal 1, repeats_in(counted), "the sixteen rounds are one loop"
-    assert_operator counted.walk.count, :<=, repeated.walk.count, "no bigger than the same game written with repeat"
+    assert_equal 0, repeats_in(counted), "the sixteen rounds are written out"
     shown = game_player.run(counted, frames: 2).screen
     [[0, 10, :red], [15 * 9, 30, :green], [(7 * 9) + 2, 50, :blue], [4, 60 + 60, :white], [150 - 45, 130, :yellow]]
       .each { |x, y, color| assert_equal Color.resolve(color), shown.pixel(x, y), "the box at #{x}, #{y}" }
   end
 
-  # A loop folded from rounds works its numbers out from its count: times a number, plus one, less
-  # from one, and each worked into a game's number by +, -, ^, | and &. The products here reach a
-  # byte's top (85 * 3 is 255) and pass it (k * 300), the sums carry into the bytes above, and a
-  # number taken away goes below nought; each must come to what Ruby's own rounds come to.
-  def test_numbers_worked_from_a_folded_loops_count_are_rubys
+  # A `repeat` works its numbers out from its count: times a number, plus one, less from one, and each
+  # worked into a game's number by +, -, ^, | and &. The products here reach a byte's top (85 * 3 is 255)
+  # and pass it (k * 300), the sums carry into the bytes above, and a number taken away goes below nought;
+  # each must come to what Ruby's own rounds come to, on every console's way of multiplying.
+  def test_numbers_worked_from_a_repeats_count_are_rubys
     player = played do
       a = 0
       b = 0
@@ -205,7 +192,7 @@ class TestPlainRubyCountedLoops < Minitest::Test
         d = 0
         e = -1
         f = -5
-        86.times do |k|
+        repeat(86) do |k|
           a += (k * 3) + 1
           b += (k * 300) + 2
           c ^= k + 7
@@ -225,6 +212,31 @@ class TestPlainRubyCountedLoops < Minitest::Test
     assert_equal rounds.reduce(-5) { |x, k| x | (k * 5) }, player[:f]
   end
 
+  # Every counting form on plain numbers is written out however large its body, as `times` is.
+  def test_each_counting_form_on_plain_numbers_is_written_out_however_large
+    program = built do
+      a = 1
+      total = 0
+      game_loop do
+        a += 1 if pressed(:a)
+        total = 0
+        2.upto(201) { |i| total += (i * a) + 1; total -= 1; total += i - i }
+        201.downto(2) { |i| total += (i * a) + 1; total -= 1; total += i - i }
+        0.step(597, 3) { |i| total += (i * a) + 1; total -= 1; total += i - i }
+        (0...200).each { |i| total += (i * a) + 1; total -= 1; total += i - i }
+        for i in 0..199
+          total += (i * a) + 1
+          total -= 1
+          total += i - i
+        end
+      end
+    end
+
+    assert_equal 0, repeats_in(program)
+    ruby = (2..201).sum + (2..201).sum + 0.step(597, 3).sum + (0...200).sum + (0..199).sum
+    assert_equal ruby, game_player.run(program, frames: 2)[:total]
+  end
+
   def test_a_two_line_body_counted_four_times_is_written_out
     program = built do
       game_loop do
@@ -241,8 +253,7 @@ class TestPlainRubyCountedLoops < Minitest::Test
     assert_equal [Color.resolve(:blue)] * 4, [10, 30, 50, 70].map { |x| shown.pixel(x, 10) }
   end
 
-  # Each round draws in another colour, picked while building: the rounds differ in more than a
-  # number counted up, so however many there are they stay written out.
+  # Each round draws in another colour, picked while building, and is written out.
   def test_rounds_that_differ_in_more_than_a_number_stay_written_out
     colors = %i[red green blue white]
     program = built do
@@ -260,55 +271,6 @@ class TestPlainRubyCountedLoops < Minitest::Test
     shown = game_player.run(program, frames: 2).screen
     assert_equal %i[red green blue white red].map { |color| Color.resolve(color) },
                  (0..4).map { |i| shown.pixel(i * 9, 10) }
-  end
-
-  # A counted loop inside another: the inner one is a loop in each outer round, and the outer
-  # rounds, alike but for their numbers and their inner loop's counter, are a loop too.
-  def test_a_counted_loop_inside_a_counted_loop
-    program = built do
-      total = 0
-      game_loop do
-        total = 0
-        8.times do |row|
-          16.times do |column|
-            total += (row * 100) + column
-            total += 1
-            total -= 1
-            total += column - column
-          end
-        end
-      end
-    end
-
-    assert_equal 2, repeats_in(program), "a loop in a loop"
-    total = game_player.run(program, frames: 2)[:total]
-    assert_equal (0...8).sum { |row| (0...16).sum { |column| (row * 100) + column } }, total
-  end
-
-  # Every counting form on plain numbers chooses the same way: these are each large enough to loop.
-  def test_each_counting_form_on_plain_numbers_is_a_loop_when_large
-    program = built do
-      a = 1
-      ups = downs = steps = ranged = fors = 0
-      game_loop do
-        a += 1 if pressed(:a)
-        ups = downs = steps = ranged = fors = 0
-        2.upto(17) { |i| ups += (i * a) + 1; ups -= 1; ups += i - i }
-        17.downto(2) { |i| downs += (i * a) + 1; downs -= 1; downs += i - i }
-        0.step(45, 3) { |i| steps += (i * a) + 1; steps -= 1; steps += i - i }
-        (0...16).each { |i| ranged += (i * a) + 1; ranged -= 1; ranged += i - i }
-        for i in 0..15
-          fors += (i * a) + 1
-          fors -= 1
-          fors += i - i
-        end
-      end
-    end
-
-    assert_equal 5, repeats_in(program)
-    player = game_player.run(program, frames: 2)
-    ruby = { ups: (2..17).sum, downs: (2..17).sum, steps: 0.step(45, 3).sum, ranged: (0...16).sum, fors: (0..15).sum }
-    assert_equal ruby, ruby.keys.to_h { |name| [name, player[name]] }
   end
 
   def test_a_range_to_a_game_number_refuses_what_it_cannot_go_over

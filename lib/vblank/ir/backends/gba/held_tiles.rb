@@ -282,7 +282,7 @@ module VBlank
 
           # The queue, in the console's big work memory: a word for each change it can hold.
           def held_queue_address
-            @held_queue_address ||= @memory.alloc_roomy(Nodes::ShowHeldTiles::MOST_CELLS * 4) or
+            @held_queue_address ||= @memory.alloc_roomy(Nodes::ShowHeldTiles::MOST_CELLS * 4, Memory::Purpose.framework("the queue of held tiles")) or
               raise LoweringError,
                     "The work memory of the console is full, so it has no room to keep the cell changes of a " \
                     "background with `held: true`. These changes need #{Nodes::ShowHeldTiles::MOST_CELLS * 4} " \

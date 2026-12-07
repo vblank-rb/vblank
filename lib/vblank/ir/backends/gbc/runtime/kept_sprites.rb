@@ -119,7 +119,7 @@ module VBlank
 
             def any?(memory) = memory.reserved?(ROUND)
 
-            def emit(asm, memory, lends:, tall_pieces: false)
+            def emit(asm, memory, lends:, tall_pieces: false, roles: nil)
               next_sprite = memory[Picture::NEXT_SPRITE]
               drawn = memory[Picture::DRAWN]
               asm.label("rt_sprite_kept")
@@ -209,7 +209,7 @@ module VBlank
               end
               asm.ret
 
-              emit_posed(asm, memory, lends: lends)
+              emit_posed(asm, memory, lends: lends, roles: roles)
               emit_place_kept_sprite(asm, memory, lends: lends, tall_pieces: tall_pieces)
             end
 
@@ -221,11 +221,11 @@ module VBlank
             # byte or two each, since none of them can pass a byte and still be drawn: a number of more
             # is a sprite not drawn, or drawn in its own colours, as Lowering::Picture#sprite_placement
             # decides. The block is read with its bank in view, and the caller's put back after.
-            def emit_posed(asm, memory, lends:)
+            def emit_posed(asm, memory, lends:, roles:)
               emit_in_bank(asm, "rt_sprite_posed", "rt_sprite_posed_read")
               emit_in_bank(asm, "rt_sprite_pose", "rt_sprite_pose_read")
-              emit_posed_read(asm, memory, lends: lends)
-              emit_pose_read(asm, memory, lends: lends)
+              emit_posed_read(asm, memory, lends: lends, roles: roles)
+              emit_pose_read(asm, memory, lends: lends, roles: roles)
             end
 
             # +label+(HL = a sprite's block, A = the bank it is in, nought for the part always in
@@ -255,7 +255,7 @@ module VBlank
             # rt_sprite_pose_read(HL = the block, its bank in view): as rt_sprite_posed_read, for a
             # sprite whose pose alone changed, its list's rows found already (SpriteArgs#rows_at): its
             # pose, one of its own, and the row that pose is — or C = 0 for a pose none of its own.
-            def emit_pose_read(asm, memory, lends:)
+            def emit_pose_read(asm, memory, lends:, roles:)
               args = SpriteArgs.new(memory, lends)
               asm.label("rt_sprite_pose_read")
               asm.load(:de, BLOCK_POSE)
@@ -266,8 +266,9 @@ module VBlank
               asm.load(:d, :a) # HL at how many poses
               asm.load(:a, [:de])
               asm.load(:c, :a) # C = the pose
-              emit_upper_bytes_or(asm)
-              asm.jump(:nz, "rt_sprite_posed_not_drawn")
+              emit_upper_bytes_check(asm, roles&.upper_bytes(:pose) || 3) do
+                asm.jump(:nz, "rt_sprite_posed_not_drawn")
+              end
               asm.load(:a, :c)
               asm.cp_a([:hl])
               asm.jump(:nc, "rt_sprite_posed_not_drawn")
@@ -282,7 +283,7 @@ module VBlank
             # rt_sprite_posed_read(HL = the block, its bank in view): as rt_sprite_posed, and the
             # piece a row of one piece is drawn from noted (Scratch#tile, #bits), with whether every
             # row is one piece in one place (Scratch#same_piece).
-            def emit_posed_read(asm, memory, lends:)
+            def emit_posed_read(asm, memory, lends:, roles:)
               args = SpriteArgs.new(memory, lends)
               asm.label("rt_sprite_posed_not_drawn") # before the reading, where its short jumps reach
               asm.load(:c, 0)
@@ -310,8 +311,9 @@ module VBlank
               asm.load(:a, [:de])
               asm.cp_a(1)
               asm.jump_relative(:nz, "rt_sprite_posed_not_drawn")
-              emit_upper_bytes_or(asm)
-              asm.jump_relative(:nz, "rt_sprite_posed_not_drawn")
+              emit_upper_bytes_check(asm, roles&.upper_bytes(:on) || 3) do
+                asm.jump_relative(:nz, "rt_sprite_posed_not_drawn")
+              end
               asm.label("rt_sprite_posed_on")
               # Its scene up: the variable the game picks its scenes with holding the number that
               # picks this one, or nought for a sprite of no scene.
@@ -326,8 +328,9 @@ module VBlank
               asm.load(:a, [:de])
               asm.cp_a(:c)
               asm.jump(:nz, "rt_sprite_posed_not_drawn")
-              emit_upper_bytes_or(asm)
-              asm.jump(:nz, "rt_sprite_posed_not_drawn")
+              emit_upper_bytes_check(asm, roles&.upper_bytes(:scene) || 3) do
+                asm.jump(:nz, "rt_sprite_posed_not_drawn")
+              end
               asm.label("rt_sprite_posed_up")
               asm.load(:a, [:hli])
               asm.load(:e, :a)
@@ -335,8 +338,10 @@ module VBlank
               asm.load(:d, :a)
               asm.load(:a, [:de])
               asm.load(:c, :a) # C = the pose
-              emit_upper_bytes_or(asm)
-              asm.jump_relative(:nz, "rt_sprite_posed_not_drawn") # below nought, or past a byte: none of its poses
+              # Below nought, or past a byte: none of its poses.
+              emit_upper_bytes_check(asm, roles&.upper_bytes(:pose) || 3) do
+                asm.jump_relative(:nz, "rt_sprite_posed_not_drawn")
+              end
               asm.load(:b, [:hl]) # B = how many poses
               asm.inc(:hl)
               asm.load(:a, :c)
@@ -946,19 +951,33 @@ module VBlank
               asm.add_hl(:de)
             end
 
-            # A = the three upper bytes of the number DE points at its lowest byte of, or'd, with DE
-            # moved to its last: the zero flag shows the number is a byte from 0 to 255.
-            def emit_upper_bytes_or(asm)
-              asm.inc(:de)
-              asm.load(:a, [:de])
-              asm.load(:b, :a)
-              asm.inc(:de)
-              asm.load(:a, [:de])
-              asm.or_a(:b)
-              asm.load(:b, :a)
-              asm.inc(:de)
-              asm.load(:a, [:de])
-              asm.or_a(:b)
+            # The check that the number DE points at the lowest byte of is a byte from 0 to 255, for
+            # the +upper+ bytes the proof leaves it: three of them or'd into A, then the block given
+            # (which jumps on the zero flag); one, loaded into A, then the block; none, where the
+            # lowest byte alone says (the block is not run, and DE is not moved on). A number kept in
+            # a byte holds -128 to 127, so a negative one has its low byte past 127, and one the
+            # runtime compares with a count of 128 or fewer (Lowering::Picture#posed_sprite_block)
+            # is told from a number in range by that compare alone.
+            def emit_upper_bytes_check(asm, upper)
+              case upper
+              when 0 then return
+              when 1
+                asm.inc(:de)
+                asm.load(:a, [:de])
+                asm.and_a(:a)
+              else
+                asm.inc(:de)
+                asm.load(:a, [:de])
+                asm.load(:b, :a)
+                asm.inc(:de)
+                asm.load(:a, [:de])
+                asm.or_a(:b)
+                asm.load(:b, :a)
+                asm.inc(:de)
+                asm.load(:a, [:de])
+                asm.or_a(:b)
+              end
+              yield
             end
 
             # A sprite left as it is, in a game whose sprites borrow their lists (HL = what it keeps):

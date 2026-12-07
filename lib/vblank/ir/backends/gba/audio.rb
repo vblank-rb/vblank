@@ -473,7 +473,7 @@ module VBlank
               @mixer.cuts_effect_notes! if IR::Tunes.effects_cut_notes?(program)
             end
             @effect_slot_bytes = Audio.effect_slot_bytes(@effect_lanes)
-            @effect_table = @memory.alloc_roomy(@effects.size * @effect_slot_bytes)
+            @effect_table = @memory.alloc_roomy(@effects.size * @effect_slot_bytes, Memory::Purpose.framework("the sound effects' table"))
           end
 
           # The lanes the sound effects play on, given their song nodes: as many square lanes as

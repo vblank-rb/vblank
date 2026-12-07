@@ -201,6 +201,30 @@ class TestDrawnArrays < Minitest::Test
     assert_equal in_struct, in_block
   end
 
+  # A draw order in one layer leaves what stands in a layer in front of it in front, however the things were declared.
+  def test_things_in_a_front_layer_stay_over_a_draw_order_in_a_layer_behind
+    program = built_program(:compiled) do
+      screen :tiled
+      layers :back, :front
+      image(:drop, "#" => :white) { Minitest::Test::SOLID_TILE }
+      image(:spark_a, "#" => :yellow) { Minitest::Test::SOLID_TILE }
+      image(:post, "#" => :green) { Minitest::Test::SOLID_TILE }
+      fronts = layer(:front) { Array.new(capacity: 1) }
+      post = layer(:back) { sprite(:post, at: [60, 100]) }
+      backs = layer(:back) { Array.new(capacity: 1) }
+      draw_in_order(post, backs) { |thing| thing.y }
+      game_loop do
+        fronts << DrawnDrop.new(60, 100, 0) if fronts.empty?
+        backs << DrawnRiser.new(60, 100, 0) if backs.empty?
+      end
+    end
+    player = game_player
+    seen = nil
+    player.each_vblank { seen = player.screen.pixel(62, 102) }
+    player.run(program, frames: 6)
+    assert_equal VBlank::Graphics::Color.resolve(:white), seen
+  end
+
   # Every thing of the Array is put in the layer the game picks, as a pool's things are (Pool#put_in_layer): behind
   # the scenery while the number picks the back layer, then in front of it.
   def test_things_put_in_the_layer_the_game_picks

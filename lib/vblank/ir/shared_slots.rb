@@ -35,12 +35,16 @@ module VBlank
       # One mention of a variable: where it falls in the order the lines run, and what it is a line of.
       Mention = Data.define(:position, :node, :group, :loops, :lists)
 
+      # A line that runs another routine or waits for the next frame, where it falls in the order the lines run and
+      # the routine it is a line of (nil for the main flow). A variable held across one is held across what it runs.
+      Break = Data.define(:position, :group, :kind)
+
       module_function
 
       # Rename the variables in +candidates+ that can share a slot, in +program+, and answer the names given
       # up, so a caller can forget them. With +across_routines+ false a routine's variables are given only to its own, as
       # a program built in parts needs, where each part's text must be the same built alone. +outside+ is UnneededCopies.names_outside_main_flow's answer, and
-      # +kind_of+ answers the kind of number a variable holds (equal kinds may share).
+      # +kind_of+ answers the kind of variable a name is, its fraction bits and its width (equal kinds may share).
       def share!(program, candidates, outside, across_routines: true, &kind_of)
         return [] if outside.nil?
 
@@ -106,6 +110,9 @@ module VBlank
       class Nesting
         def self.of(program) = new(program)
 
+        # The routines that can run inside +name+, however deep the calls go.
+        def inside(name) = @inside.fetch(name)
+
         def initialize(program)
           direct = program.walk.select { |node| node.kind == :func }.to_h do |func|
             [func.name, Reach.routines_named(Reach.statements_under(func))]
@@ -113,10 +120,8 @@ module VBlank
           @inside = direct.keys.to_h { |name| [name, reached_from(name, direct)] }
         end
 
-        # Can either of +one+ and +other+ run inside the other, or is either not a routine this knows?
+        # Can either of +one+ and +other+, routines of the program, run inside the other?
         def nested?(one, other)
-          return true unless @inside.key?(one) && @inside.key?(other)
-
           @inside.fetch(one).include?(other) || @inside.fetch(other).include?(one)
         end
 
@@ -147,7 +152,11 @@ module VBlank
           @mentions = Hash.new { |all, name| all[name] = [] }
           @refused = Set.new
           @loop_lines = {}.compare_by_identity
+          @breaks = []
         end
+
+        # The Break of each line that calls a routine (:call) or waits for the next frame (:wait), in the order the lines run.
+        attr_reader :breaks
 
         def run(program)
           @program = program
@@ -160,7 +169,7 @@ module VBlank
         # A Span for each variable that meets every condition of the module.
         def spans
           @mentions.filter_map do |name, mentions|
-            next if @refused.include?(name) || !starts_with_unread_set?(mentions)
+            next if @refused.include?(name) || !starts_with_plain_set?(name, mentions)
 
             group = mentions.first.group
             next unless mentions.all? { |mention| mention.group == group }
@@ -169,6 +178,21 @@ module VBlank
             Span.new(name: name, first: first, last: last, group: group)
           end
         end
+
+        # The lines of the program that name +name+, one Mention each, in the order the lines run; none for a name
+        # no line names or one the scan was not asked about.
+        def mentions_of(name) = @mentions.key?(name) ? @mentions[name] : []
+
+        # Does a line name +name+ other than by a plain `set` or read, or sit under a statement a variable's lines
+        # may not sit under?
+        def refused?(name) = @refused.include?(name)
+
+        # Is the first line to name +name+ a `set` that does not read it, and every other line a later line of the
+        # list that `set` is a line of (see the module)?
+        def plain_start?(name) = (mentions = mentions_of(name)).any? && starts_with_plain_set?(name, mentions)
+
+        # The first and the last line of +name+, widened over each loop that holds one of its lines.
+        def stretch_of(name) = lines_of(mentions_of(name))
 
         # Each name of +renames+ (given up, by the name that takes its slot) taken out of the program.
         def rename!(renames)
@@ -206,6 +230,8 @@ module VBlank
         end
 
         def note(node, position, group, loops, lists)
+          @breaks << Break.new(position: position, group: group, kind: :wait) if node.kind == :wait_vblank
+          @breaks << Break.new(position: position, group: group, kind: :call) unless node.callees.empty?
           names_of(node).each do |name|
             next unless @wanted.include?(name)
 
@@ -216,17 +242,38 @@ module VBlank
 
         def names_of(node) = UnneededCopies.names_in(node)
 
-        # Is the first line to name the variable a `set` that does not read it, and every other line that names it
-        # a later line of the list the `set` is a line of?
-        def starts_with_unread_set?(mentions)
+        # Is the first line to name the variable a `set` that does not read it, and every line that reads it after a
+        # `set` that does not, either an earlier line of a list that holds the read or a test that sets it in both arms?
+        # A line that sets it without reading it needs no `set` before: it is another write inside the lines the
+        # variable is alive over.
+        def starts_with_plain_set?(name, mentions)
           first = mentions.min_by(&:position)
-          node = first.node
-          return false unless node.kind == :set && node.value.walk.none? { |inner| inner.kind == :var_ref && inner.name == node.var }
+          return false unless plain_set?(first.node) && first.lists.last
 
-          holder, place = first.lists.last
-          return false if holder.nil?
+          mentions.all? { |mention| mention.equal?(first) || plain_set?(mention.node) || set_before?(name, mention, mentions) }
+        end
 
-          mentions.all? { |mention| mention.equal?(first) || mention.lists.any? { |list, at| list.equal?(holder) && at > place } }
+        def plain_set?(node) = node.kind == :set && node.value.walk.none? { |inner| inner.kind == :var_ref && inner.name == node.var }
+
+        # Does a `set` that does not read the variable come before +mention+ on every path to it?
+        def set_before?(name, mention, mentions)
+          mentions.any? { |other| other.position < mention.position && plain_set?(other.node) && later_line_of?(mention, other) } ||
+            mention.lists.any? { |list, at| list.children.first(at).any? { |line| sets_on_every_path?(line, name) } }
+        end
+
+        # Is +mention+ a line of a list +other+'s line is an earlier line of, or under such a later line?
+        def later_line_of?(mention, other)
+          holder, place = other.lists.last
+          !holder.nil? && mention.lists.any? { |list, at| list.equal?(holder) && at > place }
+        end
+
+        # Does +line+, a line of the program, set +name+ without reading it on every path through it: itself such a
+        # `set`, or a test with an else whose two arms each do?
+        def sets_on_every_path?(line, name)
+          return plain_set?(line) && line.var == name if line.kind == :set
+          return false unless line.kind == :if && line.else
+
+          [line.children, line.else.children].all? { |arm| arm.any? { |inner| sets_on_every_path?(inner, name) } }
         end
 
         # The first and the last line of +mentions+, widened over each loop that holds one of them, except a loop

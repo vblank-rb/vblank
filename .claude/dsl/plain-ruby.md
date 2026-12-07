@@ -334,7 +334,10 @@ instance variables.
   the game works out is still refused: a Hash has no list to be. On the plain Ruby compiler, a Hash
   setup wrote and game code only reads is a lookup table at a key the game works out
   (`RubyCompiler::KnownHashes`): `[]`, `fetch` and `key?` with whole-number, Symbol or true/false
-  keys, and items that are numbers, true/false, Symbols or nil. At a key known while building, one made
+  keys, and items that are numbers, true/false, Symbols or nil. A port's `Facts` (`VBlank::Original::Facts`) is read the
+  same way while building: `facts.of(...)` and `measured(...)` in a game module's method an unpacking routine calls
+  answer what the files held. A block that builds a new Hash from one (`transform_keys`, `map`) is refused, saying to
+  keep the Hash in a constant above the game verbs. At a key known while building, one made
   of words too (a step `[:make, 3]`), `[]` and `fetch` give whatever item is there, a Data or nil
   among them, worked out while building. A frozen Array of records (Data, or
   Structs frozen in setup, all of one class) that game code reads at a place it works out is a table
@@ -577,7 +580,7 @@ end
   would be, its fields the Struct's members, each starting at 0, or 0.0 where a put shows a
   fraction (`Spark.new(x, 0.0, 1.5)`). `<<`/`push`/`append` spawn, `shift` takes out the oldest,
   `clear` all, `delete_if`/`reject!` those the block holds for; `each` (oldest first),
-  `reverse_each`, `each_with_index` (the place in the walk); `size`/`length`/`count` (with a block,
+  `reverse_each`, `each_with_index` (the place in the walk), `each_index` (the place alone); `size`/`length`/`count` (with a block,
   how many it holds for), `empty?`, `any?`, `put_in_layer` (every thing into the layer named, or the one `showing:`
   picks of a list, `Pool#put_in_layer`; on an Array no line adds to, nothing). A method of the game's own can
   `yield` a thing to its caller's block. A walk hands an object of the game's own Struct, so its
@@ -636,6 +639,10 @@ end
   named, see "Instance variables").
 - Numbers have `abs`, `clamp`, `approach` and `abs!`, `clamp!`, `approach!`, as in Ruby: a method
   ending in `!` changes what it is called on, and one without gives a new value; `variables.md` has the arithmetic, division and fractions.
+- `n.anybits?(MASK)`, `n.allbits?(MASK)` and `n.nobits?(MASK)` test bits of a number on `plain_ruby: :compiled`, for a
+  number the game keeps and for a number the build knows (a loop's index, `3.times`). They are `(n & MASK) != 0`,
+  `(n & MASK) == MASK` and `(n & MASK) == 0`. The old front end (`:rewritten`) does not answer them: it stops with
+  a plain error naming the `&` form, which both front ends take.
 
 ## Tests
 
@@ -701,15 +708,11 @@ end
   `a.upto(b)`, `a.downto(b)`, `a.step(b, by)`, `(a...b).each`, `(a..b).step(by)` and `for i in a...b`.
   With a count or an end that is a game number, the loop is one the game runs (`repeat` underneath),
   reading its start and count once as it begins, as Ruby does. With every number known while
-  building, Ruby runs the rounds while building and the build chooses by size
-  (`PlainRuby::Counts::KnownRounds`): rounds whose IR nodes total at most 64 (`WRITTEN_OUT_MOST`)
-  are written out, `3.times { x += 1 }` adding 3 on every pass; larger rounds that differ only in
-  whole numbers stepping evenly from round to round are one loop the game runs, those numbers
-  worked out from its count with a multiply and an add each round (a running number in memory
-  measured dearer on the Advance, whose loop count is in a register); rounds that differ in anything else (a colour or picture picked by
-  `i`, a Ruby Array read at `i`, a test on `i`) are written out however large. A loop with a
-  `break` or `next` is written out. `rom.profile` lists each such line with its size and choice
-  (`Diagnostics::CountedLoops`). A step
+  building, Ruby runs the rounds while building and every round is written out, `3.times { x += 1 }`
+  adding 3 on every pass: a loop the game runs costs time on every round that written-out rounds do
+  not, so the build never folds rounds into one loop to save room. Where a large count fills the cartridge,
+  write `repeat(n) { |i| ... }` instead: one loop that costs the room of one round. A loop with a
+  `break` or `next` is written out. A step
   the game works out is refused (write it as a number), and so is any method but `each` and `step` on
   a range that ends at a game number (`(0...n).map`).
 - `.each`, `.map` and the rest on something written in the source (a literal, a constant, a range of

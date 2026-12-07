@@ -866,7 +866,17 @@ module VBlank
       # the same reason.
       UNANSWERED_NUMBER_VERBS = %i[fdiv].freeze # :nodoc:
 
+      # The bit tests of Ruby's Integer, and what each is written as with `&`, which a game's number
+      # answers.
+      BIT_TEST_FORMS = { anybits?: "(number & MASK) != 0", allbits?: "(number & MASK) == MASK",
+                         nobits?: "(number & MASK) == 0" }.freeze # :nodoc:
+
       def method_missing(name, *args, &) # :nodoc:
+        if BIT_TEST_FORMS.key?(name)
+          raise ArgumentError,
+                "A game's number does not answer `#{name}` on this front end. To test its bits, write " \
+                "`#{BIT_TEST_FORMS.fetch(name)}`. A game on `plain_ruby: :compiled` can use `#{name}`.#{at_dsl_line}"
+        end
         if UNANSWERED_NUMBER_VERBS.include?(name)
           raise ArgumentError,
                 "A game's number does not answer `#{name}` yet. To keep the whole part of a fraction, use " \
