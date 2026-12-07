@@ -13,7 +13,7 @@ class TestFramePlacementForGeneratedRoutines < Minitest::Test
 
   # A game with +SPRITES+ sprites drawn in order of their bottoms, and a loop body with +cold_statements+ lines
   # behind a test that is never true. +filler+ takes that many bytes of the quick memory first.
-  private def program_with_sorter(cold_statements: 600, filler: nil)
+  private def program_with_sorter(cold_statements: 600, filler: nil, scenes: false)
     builder = Builder.new
     builder.instance_eval do
       screen :tiled
@@ -23,8 +23,14 @@ class TestFramePlacementForGeneratedRoutines < Minitest::Test
       cold = 0
       flag = 0
       list :filler, capacity: filler, width: :byte, fast: true if filler
+      where = var :where, 0
+      if scenes
+        scene(:title) { cold += 1 }
+        scene(:play) { cold += 2 }
+      end
       game_loop do
         wait_vblank
+        call({ 0 => :title, 1 => :play }, number: :where) if scenes
         if pressed(:select)
           cold_statements.times { |n| cold = cold ^ (n + 3) }
         end
@@ -41,15 +47,22 @@ class TestFramePlacementForGeneratedRoutines < Minitest::Test
   end
 
   # Room for the loop's body and not for the sort as well, so the build must choose.
-  private def room_for_the_loop_or_sort
-    sizes = lowered(program_with_sorter).iwram_report.sizes
+  private def room_for_the_loop_or_sort(scenes: false)
+    sizes = lowered(program_with_sorter(scenes: scenes)).iwram_report.sizes
     sort = sizes.keys.find { |name| name.to_s.match?(/\A__draw_order_\d+__sort\z/) }
-    flat = lowered(program_with_sorter, fast_code: false)
-    program_with_sorter(filler: flat.iwram_report.free_bytes - sizes.fetch(Placement::FRAME_ROUTINE) - (sizes.fetch(sort) / 2))
+    flat = lowered(program_with_sorter(scenes: scenes), fast_code: false)
+    program_with_sorter(scenes: scenes, filler: flat.iwram_report.free_bytes - sizes.fetch(Placement::FRAME_ROUTINE) - (sizes.fetch(sort) / 2))
   end
 
   def test_the_sort_is_kept_ahead_of_a_loop_body_that_mostly_does_not_run
     funcs = lowered(room_for_the_loop_or_sort).iwram_report.funcs
+
+    assert(funcs.any? { |name| name.to_s.match?(/\A__draw_order_\d+__sort\z/) }, "the sort is not in quick memory")
+    refute_includes funcs, Placement::FRAME_ROUTINE
+  end
+
+  def test_the_sort_is_kept_ahead_of_a_loop_body_in_a_game_of_scenes
+    funcs = lowered(room_for_the_loop_or_sort(scenes: true)).iwram_report.funcs
 
     assert(funcs.any? { |name| name.to_s.match?(/\A__draw_order_\d+__sort\z/) }, "the sort is not in quick memory")
     refute_includes funcs, Placement::FRAME_ROUTINE
