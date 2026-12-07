@@ -2,32 +2,38 @@
 
 module VBlank
   module DSL
-    # A scene written as a class: the scene's parts made once, in `initialize`, and what it does each
-    # frame, in `update`.
+    # Scenes written as classes
+    #
+    # A scene written as a class holds the scene's parts, made once in `initialize`, and what it does
+    # each frame, in `update`.
     #
     # ```ruby
-    # class Sea < VBlank::Scene
-    #   def initialize(joypad)
-    #     @joypad = joypad
-    #     @diver = Diver.new(self)
-    #     @bubbles = Array.new(8) { Bubble.new(self) }
+    # class Diver
+    #   def initialize(game)
+    #     @game = game
+    #     @x = 0
     #   end
     #
-    #   def update
-    #     @diver.swim(@joypad)
-    #     @bubbles.each(&:rise)
+    #   def swim
+    #     @x += 1
+    #     @game.fill_rect @x, 40, 8, 8, :blue
     #   end
     # end
     #
-    # VBlank.game "DIVE", consoles: %i[gba], plain_ruby: :compiled do
-    #   joypad = Joypad.new(self)
-    #   sea = scene Sea, joypad
-    #   shore = scene Shore, joypad
-    #   current = sea
-    #   game_loop do
-    #     current.update
-    #     current = shore if sea.landed?
+    # class Sea < VBlank::Scene
+    #   def initialize
+    #     @diver = Diver.new(self)
     #   end
+    #
+    #   def update = @diver.swim
+    # end
+    #
+    # VBlank.game "DIVE",
+    #             consoles: %i[gba],
+    #             plain_ruby: :compiled do
+    #   screen :bitmap
+    #   sea = scene Sea
+    #   game_loop { sea.update }
     # end
     # ```
     #
@@ -38,7 +44,7 @@ module VBlank
     # scene for that pass: it is the one on screen, and what it declared shows, until another
     # scene's `update` runs. A pass that runs no `update` changes nothing, so a pause that skips
     # `update` leaves the scene on screen. A local or an instance variable that holds one of
-    # several scenes (`current` above) runs the one it holds. The scene's other public methods
+    # several scenes runs the one it holds. The scene's other public methods
     # (`sea.landed?`) are a part's methods, as any object's are.
     #
     # One scene runs in a pass: a second `update` in the same pass stops the game, naming the line,
@@ -48,7 +54,7 @@ module VBlank
     # ### The scene's settings
     #
     # A scene block's settings go on the `scene` line too, after what `initialize` is handed:
-    # `scene Sea, joypad, fast: false, loads_first: true`. `fast:`, `loads_first:` and `measure_holding:`
+    # `scene Sea, fast: false, loads_first: true`. `fast:`, `loads_first:` and `measure_holding:`
     # are the scene's (see Builder#scene), so `initialize` is never given them.
     #
     # ### initialize
