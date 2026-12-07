@@ -64,7 +64,8 @@ module VBlank
       def renames_across_routines(scan, &kind_of)
         nesting = Nesting.of(scan.program)
         spans = scan.spans.group_by { |span| [span.group.nil?, kind_of.call(span.name)] }
-        spans.flat_map { |(main_flow, _), group| main_flow ? slots_of(group) : slots_across_routines(group, nesting) }.to_h
+        within = spans.flat_map { |(main_flow, _), group| main_flow ? slots_of(group) : slots_across_routines(group, nesting) }.to_h
+        within.merge(HandedOverSlots.renames(scan, nesting, &kind_of))
       end
 
       # What the variables of +group+ take as the names they share: each one's name, by the name of the first
@@ -178,6 +179,9 @@ module VBlank
             Span.new(name: name, first: first, last: last, group: group)
           end
         end
+
+        # The names the scan was asked about that some line names.
+        def names = @mentions.keys
 
         # The lines of the program that name +name+, one Mention each, in the order the lines run; none for a name
         # no line names or one the scan was not asked about.

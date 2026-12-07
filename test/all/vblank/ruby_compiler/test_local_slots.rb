@@ -330,6 +330,384 @@ class CompiledPebbles
 
 end
 
+# A part whose long methods each call a long helper with a number and use the number it gives back, and whose methods
+# are called one after another in a pass: the number handed over is set by one routine and read by another.
+class CompiledHandOverChains
+  def initialize = @n = 0
+
+  def outer_a(k)
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    @n += 1
+    got = inner_a(k + 1)
+    got * 2 + @n
+  end
+
+  def inner_a(v)
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    @n += 5
+    v * 11
+  end
+
+  def outer_b(k)
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    @n += 2
+    got = inner_b(k + 2)
+    got * 3 + @n
+  end
+
+  def inner_b(v)
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    @n += 6
+    v * 13
+  end
+
+  def outer_c(k)
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    @n += 3
+    got = inner_c(k + 3)
+    got * 5 + @n
+  end
+
+  def inner_c(v)
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    @n += 7
+    v * 17
+  end
+
+  def outer_d(k)
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    @n += 4
+    got = inner_d(k + 4)
+    got * 7 + @n
+  end
+
+  def inner_d(v)
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    @n += 8
+    v * 19
+  end
+end
+
 # The variables the locals of methods keep, shared between methods once a method has returned (Builder#local_copy_for).
 class TestLocalSlots < Minitest::Test
   include RubyAnswers
@@ -662,6 +1040,33 @@ class TestLocalSlots < Minitest::Test
         m += part.beta
         m += part.epsilon
       end
+    end
+  end
+
+  # A number a method hands to a helper, or a helper hands back, is alive only while the method runs, so another method's
+  # handed-over number may use its variable (IR::HandedOverSlots).
+  def test_methods_that_hand_numbers_to_helpers_share_variables_for_them
+    one = variable_count do
+      part = CompiledHandOverChains.new
+      m = 0
+      game_loop { m = part.outer_a(m & 15) }
+    end
+    four = variable_count do
+      part = CompiledHandOverChains.new
+      m = 0
+      game_loop { m = part.outer_a(m & 15); m += part.outer_b(m & 15); m += part.outer_c(m & 15); m += part.outer_d(m & 15) }
+    end
+
+    # What the game loop itself reads of each method's answer keeps a variable each (the main flow runs every
+    # routine from the middle of its lines); what a helper hands its method shares.
+    assert_operator four - one, :<=, 4, "four methods kept #{four - one} more variables than one"
+  end
+
+  def test_methods_that_hand_numbers_to_helpers_answer_as_ruby_does
+    agrees("four methods handing numbers over", reads: %i[m], passes: 4, on: COMPILER) do
+      part = CompiledHandOverChains.new
+      m = 0
+      game_loop { m = part.outer_a(m & 15); m += part.outer_b(m & 15); m += part.outer_c(m & 15); m += part.outer_d(m & 15) }
     end
   end
 
