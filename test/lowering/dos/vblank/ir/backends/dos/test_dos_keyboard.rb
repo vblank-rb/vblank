@@ -102,8 +102,9 @@ class TestDOSKeyboard < Minitest::Test
   # Enough turns of a small loop to take a pass past one retrace and not past three.
   SLOW_WORK = 30_000
 
-  # A FIRST PASS OF MORE THAN ONE FRAME, here from work before the loop: a button held from power-on is
-  # held on every frame of it, as the interpreter reads it.
+  # A FIRST PASS OF MORE THAN ONE FRAME, here from work before the loop: the frames setting up took are
+  # counted apart (Reference#frames_setting_up), and a button held from power-on is still held on the
+  # frames after, as the interpreter reads it.
   def test_a_button_held_over_a_slow_first_pass_is_held_on_each_of_its_frames
     program = program_of do
       screen :bitmap
@@ -115,7 +116,7 @@ class TestDOSKeyboard < Minitest::Test
     run = DOS::CheckedRun.new.hold(:a)
     played = run.run(program, frames: 6)
 
-    assert_operator run.frames_took(1), :>, 1, "the first pass was meant to take more than a frame"
+    assert_operator run.setting_up_counted, :>, 0, "the first pass was meant to take more than a frame"
     assert_equal 6, played[:slid]
   end
 

@@ -23,8 +23,10 @@ module VBlank
           end
 
           # The same clock on both sides, started at the same moment (#clock_at), and one the interpreter is
-          # told of even where the run was not, since a PC always has one.
+          # told of even where the run was not, since a PC always has one. The frames setting up took are told
+          # too (CartridgeCheck#prepare_interpreter).
           def prepare_interpreter(interpreter)
+            super
             interpreter.clock_at(clock_given, set: clock_given_set?, keeps_date: true)
           end
         end
