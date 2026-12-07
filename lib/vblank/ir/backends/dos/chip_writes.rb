@@ -210,11 +210,37 @@ module VBlank
           # never fades is as wrong as one that fades wrongly. The frame each step is made in is read from the
           # log by a test of the fade.
           def difference(entries, writes, frames_played: nil, voicing: NO_VOICING)
+            %i[beep song].each do |stream|
+              mine = writes.select { |_, register, _| stream_of(register) == stream }
+              found = stream_difference(stream, entries, mine, frames_played, voicing)
+              return found if found
+            end
+            nil
+          end
+
+          # Which part of the chip a register is in: the beep's channel (operator cells 0 and 3 and the
+          # channel registers numbered 0), or the song voices'. A beep fades by steps of the program's own
+          # while a song plays on, so the two streams of writes are held to the log one at a time: each is in
+          # order, and neither waits for the other.
+          def stream_of(register)
+            if register.between?(PITCH_LOW, CONNECTION + VOICES - 1)
+              (register & 0x0F).zero? ? :beep : :song
+            elsif register >= CHARACTER && [CHARACTER, LEVEL, ATTACK_DECAY, SUSTAIN_RELEASE, WAVEFORM].include?(register & 0xE0)
+              [MODULATOR, CARRIER].include?(register & 0x1F) ? :beep : :song
+            else
+              :song
+            end
+          end
+
+          # +difference+ for the writes of one stream, as it is held to the entries' writes of that stream.
+          def stream_difference(stream, entries, writes, frames_played, voicing)
             actual = writes.map { |_, register, value| Write.new(register, value) }
             at = 0
             taken = 0
             entries.each_with_index do |entry, number|
-              expected = for_entry(entry, voicing)
+              expected = for_entry(entry, voicing).select { |write| stream_of(write.register) == stream }
+              next if expected.empty?
+
               got = actual[at, expected.size]
               # A fade that had only the key to let go is that write or the next strike's, which starts with it.
               if got != expected && taken.positive? && actual[at - 1, expected.size] == expected
