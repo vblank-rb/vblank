@@ -38,10 +38,10 @@ module VBlank
           def play_on_interpreter(program, frames, width, height, save)
             lagged = HeadlessRun.program_with_timer_lag(program)
             @request_stamp_moves = {}
-            return super(lagged, frames, width, height, save) unless HeadlessRun.timeline_of(lagged).timer?
+            return super(lagged, frames, width, height, save) unless HeadlessRun.timeline_of(program).timer?
 
             super(lagged, frames, width, height, save.dup)
-            @request_stamp_moves = request_stamp_moves(HeadlessRun.timeline_of(lagged))
+            @request_stamp_moves = request_stamp_moves(HeadlessRun.timeline_of(program))
             super(lagged, frames, width, height, save)
           end
 
