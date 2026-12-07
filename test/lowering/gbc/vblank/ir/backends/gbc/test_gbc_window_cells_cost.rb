@@ -145,4 +145,51 @@ class TestGBCWindowCellsCost < Minitest::Test
     assert_equal [BLUE, RED], colours.last, "cell 1 blue, cell 5 as the bar was declared"
     assert_equal [BLUE, RED], colours.first, "cell 1 blue from the frames after the press"
   end
+  # A pass of +runs+ runs of two rows of 20 cells, written when Down is pressed, each run giving every
+  # cell a tile of its own, so the bar shows the last run only once the whole pass is written. Every
+  # cell of the bar's first row is the red tile before the press and the last run's tile after it.
+  private def runs_on_press_game(runs, now:)
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    b.instance_eval do
+      screen :tiled
+      image(:red_tile, "#" => :red) { "########\n" * 8 }
+      image(:blue_tile, "#" => :blue) { "########\n" * 8 }
+      tiles :set, "r" => :red_tile, "b" => :blue_tile
+      bar = status_bar :menu, tiles: :set, map: ["r" * 20] * 2, top: screen_height - 16
+      game_loop do
+        if pressed(:down)
+          runs.times do |run|
+            tile = run == runs - 1 ? "b" : "r"
+            2.times { |row| 20.times { |col| bar.set_tile col, row, tile, now: now } }
+          end
+        end
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # The frames from the press on, as the colour at the bar's last cell of its first row (cell 19, the
+  # last one written of a run's row).
+  private def last_cell_colours_after_a_press(program)
+    rom = VBlank::Console.for(:gbc).builder.cartridge_for(program, title: "RUNS")
+    down = VBlank::Console::Hardware::KEY_DOWN
+    v = VBlank::Diagnostics::Verifier.new(rom, frames: 0, keys: ->(played) { played + 1 == PRESS ? down : 0 })
+    (PRESS + FRAMES_AFTER).times.map do
+      v.step
+      v.pixel_gba(156, BAR_ROW - 8)
+    end.last(FRAMES_AFTER + 1)
+  end
+
+  # Retail copies a run into the gaps between lines as the display draws, a few bytes a line, so a pass
+  # of 120 cells is on the screen on the frame it is written (Pan Docs, "STAT": mode 0). A pass of cells
+  # written now matches that: the last cell is blue on the first frame the first one is.
+  def test_three_runs_of_two_rows_written_now_all_show_on_the_frame_they_are_written
+    colours = last_cell_colours_after_a_press(runs_on_press_game(3, now: true))
+    changed = colours.index(BLUE)
+
+    refute_nil changed, "the last cell never turned blue: #{colours.inspect}"
+    plain = last_cell_colours_after_a_press(runs_on_press_game(3, now: false)).index(BLUE)
+    assert_operator changed, :<, plain, "written now it showed #{plain - changed} frames earlier than written plain"
+  end
 end
