@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "digest"
 require "tmpdir" # here and not where it is used: see the note at the top of the verifier
 
 module VBlank
@@ -74,6 +75,38 @@ module VBlank
 
       private def steps_for_playing = Script.new(@name).tap { |steps| steps.instance_eval(&@script) }.steps.freeze
 
+      # What a snapshot of a console that played this script as its lead-in is kept under
+      # (SnapshotCache): a digest of the steps, which on the same cartridge press the same buttons on the
+      # same frames every time. A step with a block (`wait_until`, `hold_until`, `steer`) is kept under
+      # the digest of the whole file the block is written in, and the line it starts on, so editing the
+      # block or the file beside it makes a new snapshot.
+      #
+      # That is as far as it can see. A block that calls a method, or reads a constant, from another
+      # file is not seen to change when that file does; `NO_SNAPSHOT_CACHE=1` plays the lead-in again to
+      # check a run against. Nil where a step cannot be kept under anything (a block written where there
+      # is no file to read, or a step holding an object that has no stable text): such a lead-in is played
+      # every time and no snapshot is kept of it.
+      def snapshot_fingerprint
+        parts = @steps.map { |step| step_fingerprint(step) }
+        parts.include?(nil) ? nil : Digest::SHA256.hexdigest(parts.inspect)
+      end
+
+      private def step_fingerprint(step)
+        case step
+        when Watch then block_fingerprint(step.condition)&.then { |block| [:watch, step.buttons, step.words, step.within, block] }
+        when Steer then block_fingerprint(step.chooser)&.then { |block| [:steer, step.words, step.within, block] }
+        else
+          text = step.inspect
+          text.match?(/0x\h{6,}/) ? nil : text
+        end
+      end
+
+      private def block_fingerprint(block)
+        file, line = block.source_location
+        return nil unless file && File.file?(file)
+
+        [Digest::SHA256.hexdigest(File.read(file)), line]
+      end
       # Play the script on +cartridge+, from power-on unless it is given a save to hold or a
       # lead-in to play first. At each named moment the block is
       # handed the moment's name and the running cartridge, so the game can be asked about

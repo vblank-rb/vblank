@@ -204,12 +204,17 @@ module SnapshotStartTests
     assert_match "forgiving_torn_frames_of", torn.message
   end
 
-  def test_a_start_with_lead_ins_is_refused
-    lead_in = VBlank.playthrough("wait") { wait frames: 2 }
-    error = assert_raises(ArgumentError) do
-      tape.compare(walker, walker, starting_after: START_AFTER, lead_ins: [lead_in, lead_in])
-    end
+  # A lead-in plays before the tape, so the start counts frames from where it ended, and a start from
+  # a snapshot finds what a start played from power-on finds.
+  def test_a_start_after_lead_ins_finds_what_power_on_finds
+    lead_in = VBlank.playthrough("wait") { wait frames: 12 }
+    ours = walker
+    late = walker(late: true)
+    from_power_on = tape.compare(ours, late, lead_ins: [lead_in, lead_in])
+    with_snapshots do |snapshots|
+      started = tape.compare(ours, late, lead_ins: [lead_in, lead_in], starting_after: START_AFTER, snapshots: snapshots)
 
-    assert_match "lead_ins", error.message
+      assert_equal outcome(from_power_on), outcome(started)
+    end
   end
 end
