@@ -176,4 +176,52 @@ class TestDOSMusicPlayed < Minitest::Test
     assert_includes run.audio, [:stop_music]
     assert_equal [131, 523], [notes.first, notes.last]
   end
+
+  private def tone_score(key)
+    notes = [VBlank::Audio::Score::Note.new(at: 0, key: key, length: 8)]
+    VBlank::Audio::Score.new(parts: [VBlank::Audio::Score::Part.new(plays: nil, notes: notes)], tempo: 150, ticks_per_beat: 4)
+  end
+
+  def test_a_song_picked_from_a_list_plays_the_one_at_that_place
+    low = tone_score(60)
+    high = tone_score(72)
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      music = songs :music, [low, high]
+      pass = var :pass, 0
+      pick = var :pick, 1
+      game_loop do
+        pass += 1
+        music.play pick if pass == 3
+        pick = 7 if pass == 4
+        music.play pick if pass == 5
+      end
+    end
+    run = played(program, 20)
+    notes = run.audio.select { |entry| entry.first == :note }.map(&:last)
+
+    assert_equal [523], notes.map(&:round).uniq
+  end
+
+  def test_a_held_song_waits_and_goes_on_when_released
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      song :tune do
+        tempo 240
+        voice(:lead) { |v| 4.times { v.note :C4, :eighth } }
+      end
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        play_song :tune
+        hold_music if pass == 6
+        release_music if pass == 16
+      end
+    end
+    run = played(program, 30)
+
+    assert_operator run.audio.count { |entry| entry.first == :note }, :>=, 2
+  end
 end

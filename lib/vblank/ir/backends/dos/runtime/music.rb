@@ -22,11 +22,12 @@ module VBlank
           # ENDED is the song that played to its end, which stays quiet for as long as it is still named.
           # SONG is where the playing song's record is, FRAME how far into it the player is, and AGAIN is 1
           # once it has come round, when each part reads its notes for the passes after the first. CURSORS is
-          # where each part is in its notes.
+          # where each part is in its notes. HELD is 1 while the game holds the song where it is: its frame
+          # does not move and no note of it starts (Reference::Player#hold).
           module Music
             WORDS = ["rt music wanted", "rt music playing", "rt music stops", "rt music stops seen", "rt music ended",
-                     "rt music song", "rt music frame", "rt music again", "rt music part", "rt music note"].freeze
-            WANTED, PLAYING, STOPS, STOPS_SEEN, ENDED, SONG, FRAME, AGAIN, PART, NOTE = WORDS
+                     "rt music song", "rt music frame", "rt music again", "rt music part", "rt music note", "rt music held"].freeze
+            WANTED, PLAYING, STOPS, STOPS_SEEN, ENDED, SONG, FRAME, AGAIN, PART, NOTE, HELD = WORDS
             CURSORS = "rt music cursors"
             PARTS = DOS::Music::PARTS
 
@@ -41,6 +42,7 @@ module VBlank
               word = ->(name) { X86.mem(nil, memory[name], size: 16) }
               table = ->(base, disp) { X86.mem(base, disp, seg: :es, size: 16) }
               emit_requests(asm, at)
+              emit_list_request(asm, at, table_at)
               emit_pass_end(asm, at)
               emit_frame(asm, at, word, table, table_at)
               emit_switch(asm, memory, at, word, table, table_at)
@@ -60,8 +62,15 @@ module VBlank
               asm.mov(at.call(WANTED), 0)
               asm.inc(at.call(STOPS))
               asm.ret
+              asm.label("rt_music_hold")
+              asm.mov(at.call(HELD), 1)
+              asm.ret
+              asm.label("rt_music_release")
+              asm.mov(at.call(HELD), 0)
+              asm.ret
               asm.label("rt_music_play_now")
               asm.mov(at.call(WANTED), :eax)
+              asm.label("rt_music_start_here")
               asm.push(:eax)
               asm.push(:ebx)
               asm.push(:ecx)
@@ -83,6 +92,50 @@ module VBlank
               asm.pop(:ecx)
               asm.pop(:ebx)
               asm.pop(:eax)
+              asm.ret
+            end
+
+            # rt_music_play_from_list: EAX = the place in song list ECX, named from the next frame; a place outside
+            # the list leaves the music as it is. rt_music_play_from_list_now: the same, and here. A place below
+            # nought is past the end of any list, so one test guards both ends.
+            def self.emit_list_request(asm, at, table_at)
+              asm.label("rt_music_play_from_list")
+              asm.call("rt_music_name_from_list")
+              asm.ret
+              asm.label("rt_music_play_from_list_now")
+              asm.call("rt_music_name_from_list")
+              asm.test(:eax, :eax)
+              asm.jne("rt_music_start_here")
+              asm.ret
+              asm.label("rt_music_name_from_list")
+              asm.push(:ebx)
+              asm.push(:edx)
+              asm.push(:esi)
+              asm.push(:es)
+              asm.mov_segment(:bx, :art)
+              asm.mov(:es, :bx)
+              asm.mov(:si, X86.mem(nil, table_at + SongTable::LISTS_AT, seg: :es, size: 16))
+              asm.add(:si, table_at)
+              asm.add(:cx, :cx)
+              asm.add(:si, :cx)
+              asm.mov(:si, X86.mem(:si, 0, seg: :es, size: 16))
+              asm.add(:si, table_at)
+              asm.movzx(:edx, X86.mem(:si, 0, seg: :es, size: 16))
+              asm.cmp(:eax, :edx)
+              asm.jae("rt_music_name_from_list_outside")
+              asm.add(:ax, :ax)
+              asm.mov(:bx, :ax)
+              asm.movzx(:eax, X86.mem(:bx, 2, index: :si, seg: :es, size: 16))
+              asm.mov(at.call(WANTED), :eax)
+              asm.mov(:eax, 1)
+              asm.jmp("rt_music_name_from_list_done")
+              asm.label("rt_music_name_from_list_outside")
+              asm.xor(:eax, :eax)
+              asm.label("rt_music_name_from_list_done")
+              asm.pop(:es)
+              asm.pop(:esi)
+              asm.pop(:edx)
+              asm.pop(:ebx)
               asm.ret
             end
 
@@ -167,6 +220,7 @@ module VBlank
               asm.label("rt_music_switch_change")
               asm.mov(:ecx, at.call(STOPS))
               asm.mov(at.call(STOPS_SEEN), :ecx)
+              asm.mov(at.call(HELD), 0) # whatever changes the song lets it go
               asm.cmp(at.call(PLAYING), 0)
               asm.je("rt_music_switch_named")
               asm.call("rt_music_quiet")
@@ -230,6 +284,8 @@ module VBlank
               m = SongTable
               _ = memory
               asm.label("rt_music_song_frame")
+              asm.cmp(at.call(HELD), 0)
+              asm.jne("rt_music_song_done") # held: no frame moves, and no note starts
               asm.mov(at.call(PART), 0)
               asm.label("rt_music_part")
               asm.mov(:eax, at.call(PART))
