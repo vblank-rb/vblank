@@ -368,6 +368,7 @@ module VBlank
             end
             asm.call("rt_scenery_paint_owed") if scenery
             asm.call("rt_picture_shown") if second # before a reader is told the pass has ended
+            emit_frames_this_pass(asm, at)
             asm.mov(at.call(Frame::WAITING), 1)
             if music
               # The songs move on before the wait, so a reader sees them with the pass, unless the reader has taken
@@ -380,6 +381,10 @@ module VBlank
             asm.call("rt_save_flush") if saves # what the pass saved, to the disk while there is only waiting to do
             asm.call("rt_walk_work") if walks
             asm.call("rt_sleep_until_retrace")
+            # The next pass's frames are counted from this retrace, so the time the picture takes to send, which
+            # can run past a retrace, is counted in the pass after it and no frame is lost.
+            asm.mov(:eax, at.call(Frame::TIMER_TICKS))
+            asm.mov(at.call(Frame::TICKS_MARK), :eax)
             # The buttons, taken from the keyboard's interrupt with interrupts off, so a key cannot go down
             # between the two halves and be lost. THEY ARE TAKEN AS THE RETRACE BEGINS, before anything is
             # sent to the card: a pass that changed the whole picture takes longer to send than the retrace
@@ -399,19 +404,8 @@ module VBlank
             asm.sti
             asm.call("rt_walk_send") if walks
             asm.call("rt_show_picture")
-            asm.cli
-            # The frames the pass took, into ECX: the timer's ticks since the last wait ended, rounded to
-            # frames, and one at the least.
-            asm.mov(:eax, at.call(Frame::TIMER_TICKS))
-            asm.mov(:ecx, :eax)
-            asm.sub(:ecx, at.call(Frame::TICKS_MARK))
-            asm.mov(at.call(Frame::TICKS_MARK), :eax)
-            asm.sti
-            asm.add(:ecx, TICKS_A_FRAME / 2)
-            asm.shr(:ecx, TICKS_A_FRAME.bit_length - 1)
-            asm.jne("rt_wait_took_some")
-            asm.mov(:ecx, 1)
-            asm.label("rt_wait_took_some")
+            # The frames the pass took, into ECX: counted once, before the wait began (#emit_frames_this_pass).
+            asm.mov(:ecx, at.call(Frame::FRAMES_TAKEN))
             asm.mov(:eax, at.call(Frame::PASSES))
             asm.mov(at.call(Frame::SHOWN), :eax)
             # Held for a reader until it has taken this pass, now shown (Frame::READER_HOLDS). A reader nearly
@@ -431,7 +425,6 @@ module VBlank
             asm.mov(:eax, at.call(Frame::FRAMES))
             asm.add(:eax, :ecx)
             asm.mov(at.call(Frame::FRAMES), :eax)
-            asm.mov(at.call(Frame::FRAMES_TAKEN), :ecx)
             asm.call("rt_sound_frames") if sound # each frame the pass took moves the fades on
             # The same number for a reader, a byte for each of the last passes, and for the game, which
             # catches up by no more than IR::Frames::MOST.
@@ -575,6 +568,23 @@ module VBlank
           # rt_show_picture: the rows that changed, copied to the card from the picture the player is shown
           # (+shown+, a segment's name: the game's own, or its picture with the sprites over it), and none
           # marked as changed after.
+          # The frames the pass takes, counted once as the pass ends and kept in FRAMES_TAKEN: the retraces
+          # that will have gone by when the wait is over, which is the timer's whole ticks since the last wait
+          # ended, a frame at a time, and the retrace the wait is for. At least one, and at most what a byte
+          # of the reader's record holds (Frame::STEPS). The songs, the beep's fade, the timers and the reader
+          # all take this one number.
+          def emit_frames_this_pass(asm, at)
+            asm.mov(:ecx, at.call(Frame::TIMER_TICKS))
+            asm.sub(:ecx, at.call(Frame::TICKS_MARK))
+            asm.shr(:ecx, TICKS_A_FRAME.bit_length - 1)
+            asm.inc(:ecx)
+            asm.cmp(:ecx, 255)
+            asm.jbe("rt_frames_this_pass_fit")
+            asm.mov(:ecx, 255)
+            asm.label("rt_frames_this_pass_fit")
+            asm.mov(at.call(Frame::FRAMES_TAKEN), :ecx)
+          end
+
           def emit_show_picture(asm, memory, shown)
             case memory.screen.mode
             when :mode_x then return ModeX.emit_show_picture(asm, memory, shown)
