@@ -139,6 +139,12 @@ module VBlank
               asm.sub(:eax, at.call(Frame::TICKS_MARK))
               asm.add(:eax, TICKS_A_FRAME / 2)
               asm.shr(:eax, TICKS_A_FRAME.bit_length - 1)
+              # The first pass is counted as one frame however long setting up took (Runtime.emit_frames_this_pass),
+              # so none of its frames are gone by when a beep is struck in it.
+              asm.cmp(at.call(Frame::PASSES), 0)
+              asm.jne("rt_sound_fade_skip_set")
+              asm.xor(:eax, :eax)
+              asm.label("rt_sound_fade_skip_set")
               asm.mov(at.call(FADE_SKIP), :eax)
               asm.ret
             end

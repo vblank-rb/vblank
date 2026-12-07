@@ -143,6 +143,28 @@ class TestDOSSound < Minitest::Test
   # Enough work to take a pass past two retraces.
   SLOW_WORK = 60_000
 
+  # The frames setting up took are counted apart (Reference#frames_setting_up), so a beep with a fade struck
+  # before the first wait fades in that first pass as the interpreter's does: the checked run stops at the
+  # first pass the two disagree on.
+  def test_a_beep_struck_in_a_slow_first_pass_fades_as_the_interpreter_does
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      work = var :work, 0
+      repeat(SLOW_WORK) { work += 1 }
+      beep 440, volume: 15, decay: :fast
+      game_loop { nil }
+    end
+    run = DOS::CheckedRun.new
+    run.run(program, frames: 20)
+    struck = run.opl_writes.find { |_, register, value| register == 0xB0 && value.anybits?(0x20) }.first
+    after_strike = run.opl_writes.drop_while { |_, register, _| register != 0xA0 }.drop(2)
+    first_step = after_strike.find { |_, register, _| register == 0x43 }.first
+
+    assert_operator first_step - struck, :<=, 2, "the fade moves on in the frame after the first pass ends"
+    assert_operator run.setting_up_counted, :>, 1, "the first pass was meant to take several frames"
+  end
+
   def test_a_program_that_never_fades_a_beep_is_wrong_when_the_run_lasted_long_enough_for_all_of_it
     effect = VBlank::Audio::Sound::Effect.new(frequency: 440, duty: :half, decay: :fast, volume: 4)
     entries = [[:enabled], [:beep, effect]]
