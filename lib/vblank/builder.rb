@@ -2253,7 +2253,10 @@ module VBlank
     # The layer is read back off the objects in the tree rather than kept beside them
     # here, because the tree is where a backend will read it too — one fact, one place.
     def in_stack_order(names)
-      layer_of = @program.walk.each_with_object({}) do |node, found|
+      # The boot statements are not in the tree yet (#emit_boot_inits hoists them after this): an object
+      # a pool declares at boot is read from them, or it would name no layer and stay where it was put.
+      in_tree = [@program, *@boot_inits].flat_map { |node| node.walk.to_a }
+      layer_of = in_tree.each_with_object({}) do |node, found|
         found[node.name] = node.layer if node.kind == :object
       end
       IR::Stacking.order_by_stack(names, @layer_stack) { |name| layer_of[name] }
