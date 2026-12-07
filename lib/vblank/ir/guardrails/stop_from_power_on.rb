@@ -17,6 +17,9 @@ module VBlank
         # > The game can stop as it plays: game.rb:7: too far (RuntimeError). Ruby raises this
         # > error when the line runs. Make sure that the line cannot run, or the game stops there.
         #
+        # A stop under a test of a number being 0, inside a test of the same number not being 0 that nothing has
+        # changed it since, can never run: a divide the game guards (`x / d if d != 0`) is not warned of.
+        #
         # A check of a number the game works out, such as a place in an Array (Nodes::Stop +checked+), is
         # at most lines of its kind and fails at few, so it is not said.
         #
@@ -41,7 +44,10 @@ module VBlank
 
           def detect(program)
             certain = certain_stops(program)
+            unreachable = unreachable_stops(program)
             program.walk.select { |node| node.kind == :stop }.filter_map do |stop|
+              next if unreachable.any? { |each| each.equal?(stop) }
+
               if certain.any? { |each| each.equal?(stop) }
                 Finding.new(check: NAME, severity: :error, message: every_time_message(stop.message), node: stop)
               elsif !stop.checked
@@ -60,6 +66,51 @@ module VBlank
           end
 
           private
+
+          # What a test says of a number: its expression, the variables it reads, and whether it is 0 where the test holds.
+          ZeroFact = Data.define(:expression, :names, :zero)
+
+          # The stops no run reaches: each under a test that says a number is 0 where an outer test says it is not, or the
+          # other way, with nothing changing the variables it reads between the two.
+          def unreachable_stops(program)
+            found = []
+            find_unreachable(program.children, [], found)
+            found
+          end
+
+          # Walks +statements+, in turn, with the +facts+ the tests around them give. A fact is dropped once a statement
+          # may change a variable it reads.
+          def find_unreachable(statements, facts, found)
+            statements.each do |statement|
+              if statement.kind == :if
+                fact = zero_fact(statement.cond)
+                enter(statement.children, fact, facts, found)
+                enter(statement.else&.children || [], fact && fact.with(zero: !fact.zero), facts, found)
+              else
+                find_unreachable(statement.children, facts, found)
+              end
+              facts = facts.select { |each| Unchanging.left_alone_by?(statement, each.names) }
+            end
+          end
+
+          # The lines of one side of a test, which holds +fact+ there (nil where the test says nothing of the kind).
+          def enter(lines, fact, facts, found)
+            return find_unreachable(lines, facts, found) if fact.nil?
+
+            if facts.any? { |each| each.zero != fact.zero && each.expression.same_shape?(fact.expression) }
+              lines.each { |line| found.concat(line.walk.select { |node| node.kind == :stop }) }
+            else
+              find_unreachable(lines, [*facts, fact], found)
+            end
+          end
+
+          # What +test+ says of a number's being 0, where it is `x == 0` or `x != 0` of an expression of variables.
+          def zero_fact(test)
+            return nil unless test.kind == :binop && %i[== !=].include?(test.op) && test.rhs.kind == :int && test.rhs.value.zero?
+            return nil unless test.lhs.walk.all? { |node| %i[var_ref int binop].include?(node.kind) }
+
+            ZeroFact.new(expression: test.lhs, names: test.lhs.walk.select { |node| node.kind == :var_ref }.map(&:name).uniq, zero: test.op == :==)
+          end
 
           # The stops reached on every path from power-on.
           def certain_stops(program)
