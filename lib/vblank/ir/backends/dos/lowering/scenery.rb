@@ -278,15 +278,29 @@ module VBlank
             def scenery_colors
               return [] unless scenery_used?
 
-              tiles = scenery_backgrounds.flat_map do |bg|
+              tiles = background_tile_colors(scenery_backgrounds)
+              (tiles + scenery_backdrop_colors).uniq
+            end
+
+            # Every colour the tiles of +backgrounds+ draw, in their own lists and in each list they follow.
+            def background_tile_colors(backgrounds)
+              tiles = backgrounds.flat_map do |bg|
                 [nil, *bg.recolors.to_a.each_index].flat_map do |set|
                   swaps = set && bg.list_swaps(set)
                   bg.tiles.uniq.reject { |name| painted_tiles.key?(name) }.flat_map { |name| tile_colors(name, swaps).compact }
                 end
               end
+              tiles.map { |color| Graphics::Color.resolve(color) }.uniq
+            end
+
+            # Every backdrop a screen shows, and the colours of the runs of tiles the game paints, which no
+            # one background owns.
+            def scenery_backdrop_colors
+              return [] unless scenery_used?
+
               backdrops = @program.walk.select { |node| node.kind == :screen }.filter_map { |node| @plan.handover.backdrop_of(node) }
               runs = painted_tiles.values.map(&:first).uniq.flat_map { |run| run.colors.drop(1).map { |color| color || 0 } }
-              (tiles + backdrops + runs).map { |color| Graphics::Color.resolve(color) }.uniq
+              (backdrops + runs).map { |color| Graphics::Color.resolve(color) }.uniq
             end
 
             # Each background's tiles, map and record in the art segment.
