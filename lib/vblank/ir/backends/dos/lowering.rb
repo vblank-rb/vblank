@@ -231,9 +231,10 @@ module VBlank
             colors |= scenery_colors - [0]
             colors |= sprite_tile_colors - [0]
             if colors.size >= TRANSPARENT_ENTRY
-              raise LoweringError, "This game paints with #{colors.size} colours besides black. DOS shows " \
-                                   "#{TRANSPARENT_ENTRY - 1} at once, and every list a sprite is drawn with adds its colours. " \
-                                   "To fix this, use fewer colours."
+              raise NotMadeYet.new("This game paints with #{colors.size} colours besides black. The DOS build keeps one " \
+                                   "palette of #{TRANSPARENT_ENTRY - 1} colours, and every list a sprite is drawn with adds its " \
+                                   "colours. It does not change the palette from scene to scene yet. To fix this, use fewer colours.",
+                                   part: "colours of all scenes together past #{TRANSPARENT_ENTRY - 1}")
             end
             [0, *colors]
           end
