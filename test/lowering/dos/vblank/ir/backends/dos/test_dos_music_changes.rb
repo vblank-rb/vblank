@@ -358,7 +358,14 @@ class TestDOSMusicChanges < Minitest::Test
   def test_every_slide_the_voice_has_plays_as_the_interpreter_logs_its_note
     (1..7).each do |every|
       [1, 4, 7].each do |shift|
-        %i[up down].each { |direction| played(slide_game(direction, every: every, shift: shift), 20) }
+        %i[up down].each do |direction|
+          run = played(slide_game(direction, every: every, shift: shift), 20)
+          struck = run.audio.find { |entry| entry.first == :voice }
+
+          assert_equal VBlank::Audio::PitchSlide.new(direction: direction, every: every, shift: shift), struck[6],
+                       "the voice is told the slide the game named"
+          assert run.opl_writes.any? { |_, register, value| register == KEY_REGISTER_OF_FIRST_SQUARE_VOICE && value.anybits?(0x20) }, "and its note is struck"
+        end
       end
     end
   end
@@ -617,14 +624,16 @@ class TestDOSMusicChanges < Minitest::Test
   # frame is found by playing the game in DOSBox, with a vibrato on every part and without. The turns are
   # measured as the test runs, never written down: how long a turn takes is the lowering's.
   #
-  # Budget: the vibrato takes under a tenth of the frame, the frame's own share being what the vibrato game's
-  # turns come to short of the game without one: a walk of five voices a frame and, where a swing turns, one
-  # group of two register writes.
+  # Budget: what a note's vibrato, slide or swell adds to the worst pass of the song may be 1% of the frame, about 220
+  # turns of the busy loop. No other PC game's player has been measured here to hold ours to, so the budget is written
+  # down from the work: a walk of five voices a frame and, where a swing turns or a step climbs, one group of two
+  # register writes. Measured at 50 turns of resolution each adds less than the resolution, so 1% is more than four
+  # times what is measured, and a regression of that size fails.
   LEAST_TURNS = 2_000
   MOST_TURNS = 60_000
-  TURNS_RESOLUTION = 500
+  TURNS_RESOLUTION = 50
   FRAMES_PLAYED = 30
-  BUDGET_SHARE = 0.1
+  BUDGET_SHARE = 0.01
 
   # +feature+ is nil for a plain song, :vibrato for a vibrato on every part, :slide for a slide on every note of the
   # first part.
@@ -669,7 +678,7 @@ class TestDOSMusicChanges < Minitest::Test
     fits
   end
 
-  def test_a_frame_of_music_with_a_vibrato_on_every_part_costs_under_a_tenth_of_a_frame
+  def test_a_frame_of_music_with_a_vibrato_on_every_part_costs_under_a_hundredth_of_a_frame
     without = most_turns_in_a_frame(feature: nil)
     with = most_turns_in_a_frame(feature: :vibrato)
 
@@ -678,7 +687,7 @@ class TestDOSMusicChanges < Minitest::Test
                     "the vibrato took #{without - with} of #{without} turns"
   end
 
-  def test_a_frame_of_music_with_a_slide_on_every_note_costs_under_a_tenth_of_a_frame
+  def test_a_frame_of_music_with_a_slide_on_every_note_costs_under_a_hundredth_of_a_frame
     without = most_turns_in_a_frame(feature: nil)
     with = most_turns_in_a_frame(feature: :slide)
 
@@ -686,7 +695,7 @@ class TestDOSMusicChanges < Minitest::Test
                     "the slide took #{without - with} of #{without} turns"
   end
 
-  def test_a_frame_of_music_with_a_swell_on_every_note_costs_under_a_tenth_of_a_frame
+  def test_a_frame_of_music_with_a_swell_on_every_note_costs_under_a_hundredth_of_a_frame
     without = most_turns_in_a_frame(feature: nil)
     with = most_turns_in_a_frame(feature: :swell)
 

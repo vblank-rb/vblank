@@ -522,7 +522,7 @@ module VBlank
           @sliding_from = frequency
           count = song_writes.slide_count(frequency)
           ticks = ->(frame) { (frame * IR::Tunes::COUNTED_A_FRAME) >> 7 }
-          counts = slide.counts_to_the_end(count)
+          counts = slide.counts_until_still(count)
           record = [slide_frame_group(channel, counts.first.nil? ? counts.shift(1) : [], count, shape)]
           (1..).each do |frame|
             break if counts.empty?
