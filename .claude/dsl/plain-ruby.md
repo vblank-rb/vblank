@@ -577,7 +577,7 @@ end
   would be, its fields the Struct's members, each starting at 0, or 0.0 where a put shows a
   fraction (`Spark.new(x, 0.0, 1.5)`). `<<`/`push`/`append` spawn, `shift` takes out the oldest,
   `clear` all, `delete_if`/`reject!` those the block holds for; `each` (oldest first),
-  `reverse_each`, `each_with_index` (the place in the walk); `size`/`length`/`count` (with a block,
+  `reverse_each`, `each_with_index` (the place in the walk), `each_index` (the place alone); `size`/`length`/`count` (with a block,
   how many it holds for), `empty?`, `any?`, `put_in_layer` (every thing into the layer named, or the one `showing:`
   picks of a list, `Pool#put_in_layer`; on an Array no line adds to, nothing). A method of the game's own can
   `yield` a thing to its caller's block. A walk hands an object of the game's own Struct, so its

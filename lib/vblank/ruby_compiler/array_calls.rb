@@ -894,7 +894,7 @@ module VBlank
 
       # --- walking ---
 
-      # `each`, `each_with_index` or `reverse_each` (+name+) of +room+'s Array with +block+, by index as Ruby walks one:
+      # `each`, `each_with_index`, `each_index` or `reverse_each` (+name+) of +room+'s Array with +block+, by index as Ruby walks one:
       # the size is asked again on every round where the block may change it. `reverse_each` goes from the last item to
       # the first, and its block must leave the size alone: Ruby moves its place back to the end of an Array that shrinks.
       # The index of `each_with_index` counts from +index_from+ (`each.with_index(1)`).
@@ -904,6 +904,7 @@ module VBlank
         values = case name
                  when :each then ->(at) { [room.read(at)] }
                  when :reverse_each then ->(at) { [room.read((at * -1) + (room.size - 1))] }
+                 when :each_index then ->(at) { [at] }
                  else ->(at) { [room.read(at), index_from(node, at, index_from)] }
                  end
         rounds = Loops::Rounds.new(count: room.size, values: values)
