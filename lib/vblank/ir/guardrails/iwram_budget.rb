@@ -180,6 +180,7 @@ module VBlank
           def detect(program)            console = program.described_console
             kit = Console.for(console.name)
             users = contributors(program, console, kit)
+            narrowed = false
             pinned = users.reject(&:movable).sum(&:bytes)
             total = users.sum(&:bytes)
             if console.roomier_memory? && pinned > console.free_work_memory_bytes
@@ -198,6 +199,7 @@ module VBlank
             if total > free + roomier && kit.narrows_variables?
               # The whole words are too many, and this console keeps some numbers narrower: count them as it does.
               users = contributors(program, console, kit, narrowed: true)
+              narrowed = true
               pinned = users.reject(&:movable).sum(&:bytes)
               total = users.sum(&:bytes)
             end
@@ -207,7 +209,8 @@ module VBlank
             # variable count and the sprites' save-buffers are sums over the whole
             # program with no one declaration behind them, so a program whose biggest
             # user is one of those blames the program itself.
-            [Finding.new(check: NAME, severity: :error, message: message(total, users, reserved, console, work_reserved),
+            copy_bytes = ->(names) { narrowed ? kit.variable_bytes(program, names) : names.size * WORD }
+            [Finding.new(check: NAME, severity: :error, message: message(total, users, reserved, console, work_reserved, copy_bytes),
                          node: users.first.node || :program)]
           end
 
@@ -355,16 +358,16 @@ module VBlank
 
           def round_up_word(bytes) = (bytes + 3) & ~3
 
-          def message(total, users, reserved, console, work_reserved)
+          def message(total, users, reserved, console, work_reserved, copy_bytes)
             "This program reserves about #{human_size(total)} of memory for its data. But " \
               "#{memory_message(console)}#{reserved_message(reserved)}#{work_reserved_message(work_reserved)} The biggest users are #{top_users(users)}. To fix this, use a " \
               "smaller capacity for a pool or a list. Or use fewer fields. Or use narrower items " \
               "(`width: :byte`).#{variables_advice(console)}#{save_record_advice(users)} Then it all " \
-              "fits.#{made_variables_message}"
+              "fits.#{made_variables_message(copy_bytes)}"
           end
 
           # What the author can look for, since no line of theirs writes `var` for these.
-          def made_variables_message
+          def made_variables_message(copy_bytes)
             names = @made_names.to_a
             hidden = @hidden_notes.length
             return "" if names.empty? && hidden.zero?
@@ -373,22 +376,22 @@ module VBlank
             more = names.length > NAMES_SHOWN ? " and #{names.length - NAMES_SHOWN} more" : ""
             made = names.empty? ? "" : " These names are variables with no `var` line: #{shown}#{more}."
             kept = hidden.zero? ? "" : " The build also made #{pluralize(hidden, 'hidden variable')}."
-            "#{made}#{kept}#{copies_message}"
+            "#{made}#{kept}#{copies_message(copy_bytes)}"
           end
 
           # The copies plain Ruby takes (PlainRuby::Steps.kept_answer): a local given a game value
           # keeps the number of its line, as Ruby's does, in a hidden variable of its own wherever
           # the game can change that number before the local is read. Named by the game's own file
           # and line, with what each costs, and the change to the Ruby that needs none.
-          def copies_message
+          def copies_message(copy_bytes)
             lines = @hidden_notes.select { |note| note.why == :copy }.group_by(&:source)
             return "" if lines.empty?
 
             count = lines.values.sum(&:length)
             shown = lines.sort_by { |_, copies| -copies.length }.first(COPY_LINES_SHOWN)
-                         .map { |source, copies| "#{source ? File.basename(source) : 'the library'} (#{human_size(copies.length * WORD)})" }
+                         .map { |source, copies| "#{source ? File.basename(source) : 'the library'} (#{human_size(copy_bytes.call(copies.map(&:name)))})" }
             more = lines.length > COPY_LINES_SHOWN ? ", and #{lines.length - COPY_LINES_SHOWN} more lines" : ""
-            " Of these, #{count} are copies (#{human_size(count * WORD)}): a name keeps the number it got on its line, " \
+            " Of these, #{count} are copies (#{human_size(copy_bytes.call(lines.values.flatten.map(&:name)))}): a name keeps the number it got on its line, " \
               "as in Ruby. #{shown.join(', ')}#{more}. The game can change that number before it reads the name. " \
               "#{COPY_ADVICE}"
           end
@@ -432,7 +435,7 @@ module VBlank
               "and the framework's own state. A list or a pool can move to the roomier memory; a variable " \
               "cannot, because a variable is reached by its distance from the start of the quick one. The " \
               "biggest users are #{top_users(users.reject { |u| u.movable })}. To fix this, use fewer " \
-              "variables. Or keep the same numbers in a list, which can move.#{made_variables_message}"
+              "variables. Or keep the same numbers in a list, which can move.#{made_variables_message(->(names) { names.size * WORD })}"
           end
 
           # The lists and pools kept out of the quick memory, against the roomier memory alone.

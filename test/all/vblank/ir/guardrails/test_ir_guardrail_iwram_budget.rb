@@ -454,8 +454,8 @@ class TestIRGuardrailIwramBudget < Minitest::Test
     end
 
     copy_line = "test_ir_guardrail_iwram_budget.rb:#{__LINE__ - 8}"
-    assert_includes err.string, "64 are copies (256B)"
-    assert_includes err.string, "#{copy_line} (256B)"
+    assert_includes err.string, "64 are copies (64B)"
+    assert_includes err.string, "#{copy_line} (64B)"
     assert_includes err.string, "read the name before"
     refute_includes err.string, "`var`."
 
