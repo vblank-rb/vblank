@@ -204,7 +204,7 @@ class TestUnknownYet < Minitest::Test
   # once, as Ruby changes it.
   def test_a_part_of_a_scene_the_build_does_not_know_yet
     made = []
-    game = VBlank.game("WORDS", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("WORDS", consoles: %i[gba gbc snes genesis ps1 dos], plain_ruby: :compiled) do
       screen :tiled
       state = 0
       m = 0
@@ -225,7 +225,7 @@ class TestUnknownYet < Minitest::Test
       end
     end
 
-    player = game_player.run(game.checked_program(err: StringIO.new, for_computer: false), frames: 4)
+    player = game_player.run(game.checked_program(err: StringIO.new, for_computer: false, console: game_console), frames: 4)
     assert_equal [3, 109], [player[:m], player[:n]]
     assert_equal [1], made
   end
