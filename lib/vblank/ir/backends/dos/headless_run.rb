@@ -86,6 +86,19 @@ module VBlank
 
           def kit = Console.for(:dos)
 
+          # The song the player is on. The runtime moves the songs on as a pass ends, before the reader finds the
+          # game waiting (Runtime::Music.emit_pass_end), so that is already the interpreter's at the boundary: a
+          # song that has played to its end is on until the next step, as the interpreter's is (Reference::Player).
+          def next_song_number = music_field(Runtime::Music::PLAYING, 4)
+
+          # A field of the player's, a word of the data segment, nil for a game with no player. Its low half
+          # is read, which holds a song's number.
+          def music_field(name, _bytes)
+            return nil unless @places.runtime.key?(name)
+
+            half(runtime_place(name))
+          end
+
           # The size of the screen the program was built for: its variant's, or the plain one.
           def screen_size = [screen_built_for.width, screen_built_for.height]
 
@@ -282,6 +295,7 @@ module VBlank
 
           # The moment of +frame+ — a pass's number, or :end for the moment the run ended on.
           def record_moment(frame, variables, lists, picture, sounds)
+            @setting_up = read32(runtime_place(Runtime::Frame::SETTING_UP))
             @sounds = sounds
             @vars = variables
             @lists = lists

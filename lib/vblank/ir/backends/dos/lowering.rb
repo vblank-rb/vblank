@@ -670,6 +670,13 @@ module VBlank
 
             @asm.mov(:eax, number_at(Frames::COUNT))
             @asm.add(:eax, runtime_at(Runtime::Frame::FRAMES_TAKEN))
+            # The first pass counts the frames setting up took too (Reference#store_frame_counters).
+            not_first = fresh_label("not_first_pass")
+            @asm.cmp(runtime_at(Runtime::Frame::PASSES), 1)
+            @asm.jne(not_first)
+            @asm.add(:eax, runtime_at(Runtime::Frame::SETTING_UP))
+            @asm.sub(:eax, 1)
+            @asm.label(not_first)
             emit_store(Frames::COUNT)
             emit_store(Frames::SEEN)
             @asm.mov(:eax, runtime_at(Runtime::Frame::STEP_TAKEN))

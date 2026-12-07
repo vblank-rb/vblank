@@ -96,6 +96,9 @@ module VBlank
             FRAMES = "rt frames" # frames counted since the game began
             STEP_TAKEN = "rt step"
             FRAMES_TAKEN = "rt frames taken"
+            # The frames the game's first pass took, which is the time setting up took: one more than the frames
+            # before the first picture, as every console keeps it (CartridgeHeadlessRun#setting_up_counted).
+            SETTING_UP = "rt setting up"
             # The rows of the picture drawn in since the card was last sent it: from the first, up to and not
             # the row after the last. None is from the screen's height to nought.
             CHANGED_TOP = "rt changed top"
@@ -120,7 +123,7 @@ module VBlank
             END_SHOWN = 0xFFFF_FFFF
 
             WORDS = [STATE, WAITING, PASSES, SHOWN, HELD, SEEN, PRESSED, HOLD, LAST_PASS_TAKEN, FRAMES, STEP_TAKEN,
-                     FRAMES_TAKEN, CHANGED_TOP, CHANGED_BOTTOM, TIMER_TICKS, TICKS_MARK, BIOS_TIME, BIOS_TIMER, KEY_HELD, KEY_PRESSED,
+                     FRAMES_TAKEN, SETTING_UP, CHANGED_TOP, CHANGED_BOTTOM, TIMER_TICKS, TICKS_MARK, BIOS_TIME, BIOS_TIMER, KEY_HELD, KEY_PRESSED,
                      KEY_EXTENDED, KEY_SKIP, READER_HOLDS, PASS_TAKEN].freeze
           end
 
@@ -172,7 +175,8 @@ module VBlank
           # Where each of the runtime's names is, for a reader.
           def places(memory, sprites: false, view: false, sound: false)
             names = Frame::WORDS + [Frame::FAULT, Frame::STEPS] + (sprites ? Sprites.places(memory) : []) + (view ? View::PLACES : []) + (sound ? Sound::PLACES : []) +
-                    (memory.reserved?(Frame::LAST_PASS) ? [Frame::LAST_PASS] : [])
+                    (memory.reserved?(Frame::LAST_PASS) ? [Frame::LAST_PASS] : []) +
+                    (memory.reserved?(Music::PLAYING) ? Music::WORDS : [])
             names.to_h { |name| [name, memory[name]] }
           end
 
@@ -592,6 +596,14 @@ module VBlank
             asm.jbe("rt_frames_this_pass_fit")
             asm.mov(:ecx, 255)
             asm.label("rt_frames_this_pass_fit")
+            # THE FIRST PASS TAKES ONE FRAME however long the game took to set up: the frames before its first
+            # picture move no music, timer or fade (Reference#frames_setting_up), and only the count of frames
+            # shown takes them (#emit_wait_vblank).
+            asm.cmp(at.call(Frame::PASSES), 1)
+            asm.jne("rt_frames_this_pass_kept")
+            asm.mov(at.call(Frame::SETTING_UP), :ecx)
+            asm.mov(:ecx, 1)
+            asm.label("rt_frames_this_pass_kept")
             asm.mov(at.call(Frame::FRAMES_TAKEN), :ecx)
           end
 
