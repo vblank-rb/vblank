@@ -11,7 +11,7 @@ module VBlank
     #
     # A class keeps what its lines name and mark in constants of its own, which every Ractor that builds a
     # game can read; the game block's lines are kept by its builder (BlockMarks).
-    module GameVariables
+    module GameVariables # :nodoc:
       # The constant a class keeps the instance variables it names in, as `:@busy`.
       NAMES_CONSTANT = :VBLANK_GAME_VARIABLES
 

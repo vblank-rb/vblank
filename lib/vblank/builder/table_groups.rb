@@ -15,8 +15,9 @@ module VBlank
     #   screen :bitmap
     #   forest = table :forest, [2, 4, 6, 8]
     #   cave = table :cave, [9, 7, 5, 3]
-    #   levels = table_groups :levels, { 0 => [:forest], 1 => [:cave] }
-    #   # the forest's numbers are in; the cave's take no room until group 1 is loaded
+    #   groups = { 0 => [:forest], 1 => [:cave] }
+    #   levels = table_groups :levels, groups
+    #   # The forest is in; the cave waits.
     #   levels.load 0
     #   fill_rect 0, 0, forest[3] * 10, 20, :green
     #   levels.load 1
