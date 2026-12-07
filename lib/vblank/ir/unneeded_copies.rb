@@ -14,6 +14,10 @@ module VBlank
     # - nothing that runs outside the main flow names those variables: a timer's handler or a bend
     #   runs between any two lines of the game, and so does every routine either calls.
     #
+    # A read may be in a routine that one line calls and nothing else names, where that line follows the `set` before
+    # anything may change those variables and the routine's own lines read before they do: the routine's lines are the
+    # lines that follow the call. The copy must not be named outside the main flow either, or the routine runs there too.
+    #
     # The caller may know more: that a list is never read past its end, so a copy of its item reads it
     # later and gets the same answer where no line between changes the list (#drop!'s block); and that a
     # working-out costs more than a variable's read, so it is worth doing in the copy's place at most once.
@@ -71,7 +75,7 @@ module VBlank
         return false if read.nil? || [*read.variables, *read.lists].any? { |each_name| outside.include?(each_name) }
 
         container = copies.container(set)
-        slots = slots_before_change(container, set, name, read, reads)
+        slots = slots_before_change(container, set, name, read, reads, (copies unless outside.include?(name)))
         return false unless slots && slots.length == reads
         return false if worked_out_once && slots.any? { |slot| in_loop?(slot.node, container) }
 
@@ -104,8 +108,11 @@ module VBlank
           @reads = Hash.new(0)
           @others = Hash.new(0)
           @containers = {}.compare_by_identity
+          @mentions = Hash.new(0)
+          @routines = {}
           program.walk do |node|
             count(node, 1)
+            note_routine_mentions(node)
             node.children.each { |child| @containers[child] ||= node if wanted_set?(child) }
           end
         end
@@ -120,6 +127,13 @@ module VBlank
         # The statement whose lines hold +set+: the first met in the walk.
         def container(set) = @containers.fetch(set)
 
+        # The func +statement+ calls, where it is a `call` and nothing else in the program names that func: its one call.
+        def routine_called_once_by(statement)
+          return nil unless statement.kind == :call && @mentions[statement.target] == 1
+
+          @routines[statement.target]
+        end
+
         # The copy +name+ is left out: its `set` is gone and its reads became +filled+ fresh copies of
         # +working_out+, so what that reads is read +filled+ times where it was read once.
         #--
@@ -131,6 +145,13 @@ module VBlank
         end
 
         private
+
+        # A func is told apart from the nodes that name it, so each name counts the nodes outside the func that hold it.
+        def note_routine_mentions(node)
+          return @routines[node.name] = node if node.kind == :func
+
+          UnneededCopies.names_in(node).uniq.each { |each_name| @mentions[each_name] += 1 }
+        end
 
         def wanted_set?(node) = node.kind == :set && @wanted.include?(node.var)
 
@@ -265,25 +286,32 @@ module VBlank
       # a stop test reads after the write. A line that changes a list works its numbers out first
       # where it only puts one in an item. Once the +reads+ the whole program holds are found, no later
       # line can hold one, so the lines after are not looked at.
-      def slots_before_change(container, set, name, read, reads)
+      def slots_before_change(container, set, name, read, reads, copies = nil)
         after = container.children.drop_while { |child| !child.equal?(set) }.drop(1)
-        slots_in_lines(after, name, read, reads)
+        slots_in_lines(after, name, read, reads, copies)
       end
 
       # Where +name+ is read in +lines+, run in turn, each a Slot, or nil where one is read after a line that may change
       # what +read+ names (#slots_before_change). The walk stops once +reads+ are found, where it is given.
-      def slots_in_lines(lines, name, read, reads = nil)
+      def slots_in_lines(lines, name, read, reads = nil, copies = nil)
         slots = []
         open = true
         lines.each do |statement|
           break if reads && slots.length == reads
 
-          found = slots_holding(statement, name)
-          return nil if !found.empty? && !open
-          next slots.concat(found) if Unchanging.reads_left_alone_by?(statement, read)
+          routine = copies&.routine_called_once_by(statement)
+          found = routine ? slots_in_lines(routine.children, name, read, nil, copies) : slots_holding(statement, name)
+          return nil if found.nil? || (!found.empty? && !open)
+          next slots.concat(found) if routine.nil? && Unchanging.reads_left_alone_by?(statement, read)
+          if routine
+            # What the routine's lines change is not looked at past the call: the reads are all found by then.
+            slots.concat(found)
+            open = false
+            next
+          end
 
           unless found.empty?
-            read_first = slots_read_first(statement, name, read, found) or return nil
+            read_first = slots_read_first(statement, name, read, found, copies) or return nil
             slots.concat(read_first)
           end
           open = false
@@ -296,11 +324,11 @@ module VBlank
       # question out before either side runs, and each side's lines run in turn, so a read in the question, or in a
       # side before the side's first line that may change them, comes first too. A loop's test is asked again after
       # its lines run, so a loop is none of these.
-      def slots_read_first(statement, name, read, found)
+      def slots_read_first(statement, name, read, found, copies = nil)
         return found if statement.leaf? && works_out_first?(statement, read)
         return nil unless statement.kind == :if
 
-        sides = [statement.children, statement.else&.children || []].map { |lines| slots_in_lines(lines, name, read) }
+        sides = [statement.children, statement.else&.children || []].map { |lines| slots_in_lines(lines, name, read, nil, copies) }
         return nil if sides.any?(&:nil?)
 
         # A test holds lines in its question and its two sides alone, so these are every read +found+ holds.
