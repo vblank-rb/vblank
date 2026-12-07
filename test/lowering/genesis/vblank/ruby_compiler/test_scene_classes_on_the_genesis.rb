@@ -53,6 +53,8 @@ class TestSceneClassesOnTheGenesis < Minitest::Test
     end
     program = program.copy.tap { |copy| copy.console = :genesis }
 
+    # The three scenes are picked by one dispatch, which is what lets each have colours of its own.
+    assert_equal 1, program.walk.count { |node| node.kind == :case }
     Genesis.new.build(program)
     Genesis::CheckedRun.new.run(program, frames: 14)
   end
