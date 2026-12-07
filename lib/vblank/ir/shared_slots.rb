@@ -181,7 +181,7 @@ module VBlank
 
         # The lines of the program that name +name+, one Mention each, in the order the lines run; none for a name
         # no line names or one the scan was not asked about.
-        def mentions_of(name) = @mentions.key?(name) ? @mentions[name] : []
+        def mentions_of(name) = @mentions.fetch(name, [])
 
         # Does a line name +name+ other than by a plain `set` or read, or sit under a statement a variable's lines
         # may not sit under?
