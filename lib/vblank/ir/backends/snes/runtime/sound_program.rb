@@ -1062,7 +1062,14 @@ module VBlank
                   SoundProgram.emit_effects_count_stepped(self, timer)
                 end
                 SoundProgram.emit_phase_mark(self, :deciding)
-                call "effects_decide" if effected # the asks taken in before the mark, against the last wake's state
+                if effected # the asks taken in before the mark, against the last wake's state
+                  if timer&.starts_on_tick # an ask waits, kept as asked, for a wake where the effects' count comes round
+                    mov :a, abs("effects_tick")
+                    beq "effects_decide_waits"
+                  end
+                  call "effects_decide"
+                  label "effects_decide_waits" if timer&.starts_on_tick
+                end
                 SoundProgram.emit_phase_mark(self, :decided)
                 incw direct(WAKES)
                 mov :a, direct(ASKED_STOPS) # a hold asked: Reference::Player#hold, before the song is caught up with
@@ -1420,7 +1427,7 @@ module VBlank
             # The timer a program wakes on: the divider timer 0 counts to between two wakes (+target+), and
             # what the effects' tempo count adds each wake, in 65536ths of a tick (+effect_step+,
             # IR::Tunes.effect_tempo_step), a whole tick or more where the driver names no tempo for them.
-            TimerClock = Data.define(:target, :effect_step, :song_steps)
+            TimerClock = Data.define(:target, :effect_step, :song_steps, :starts_on_tick)
 
             # The timer that gives +program+'s driver its rate, or nil for a game whose driver names
             # no timer, or whose rate no divider of timer 0 gives (so the game keeps the console's own
@@ -1431,7 +1438,7 @@ module VBlank
               return unless target.denominator == 1 && target.between?(1, MOST_TIMER_TARGET)
 
               TimerClock.new(target: target.to_i, effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
-                             song_steps: song_steps(program, rate))
+                             song_steps: song_steps(program, rate), starts_on_tick: IR::Tunes.effects_start_on_tick?(program))
             end
 
             # What the song count adds a wake while each song plays, by the song's place among the declared songs
