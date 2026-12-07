@@ -65,6 +65,26 @@ class TestCLI < Minitest::Test
     end
   end
 
+  # A game the Color's build refuses for want of memory is still listed, with the overflow marked, and the command fails.
+  def test_memory_lists_a_game_the_build_refuses_for_want_of_memory
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "full.rb"), <<~RUBY)
+        require "vblank"
+        VBlank.game "MEMFULL", consoles: %i[gbc] do
+          screen :bitmap
+          numbers = Array.new(1700) { |at| var(:"n\#{at}", 0) }
+          game_loop { numbers.each { |number| number.increase!(1) } }
+        end
+      RUBY
+
+      out, status = cli("memory", "full.rb", dir: dir)
+
+      refute status.success?, out
+      assert_match(/OVER BY/, out)
+      assert_match(/1700 variables/, out)
+    end
+  end
+
   def test_new_scaffolds_a_game_that_builds_and_runs
     Dir.mktmpdir do |dir|
       out, status = cli("new", "demo", dir: dir)

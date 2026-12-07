@@ -163,8 +163,21 @@ module VBlank
             def initialize(node: nil, saved: false, cold_bytes: 0, **rest) = super
           end
 
-          def detect(program)
+          # What the check counts, for a listing of a game it refuses (Diagnostics::MemoryListing.refused_by): each user
+          # of the memory, where a console keeps its numbers narrower as that console does, and +available+, the bytes
+          # free for the game's data once what the build keeps for a feature the game uses is taken off.
+          Counted = Data.define(:users, :available)
+
+          def count(program)
             console = program.described_console
+            kit = Console.for(console.name)
+            users = contributors(program, console, kit, narrowed: kit.narrows_variables?)
+            reserved = console.roomier_memory? ? [] : kit.work_memory_reserved(program)
+            kept = reserved.map { |item| MemoryUser.new(label: item.label, bytes: item.bytes, movable: false) }
+            Counted.new(users: users + kept, available: console.free_work_memory_bytes + (console.roomier_memory? ? console.roomier_memory_bytes : 0))
+          end
+
+          def detect(program)            console = program.described_console
             kit = Console.for(console.name)
             users = contributors(program, console, kit)
             pinned = users.reject(&:movable).sum(&:bytes)

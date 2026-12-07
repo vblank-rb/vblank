@@ -25,10 +25,13 @@ module VBlank
       # One memory and what is in it. +used+ and +free+ are the build's own figures for it, and
       # +total+ what the console has there; +entries+ is biggest first.
       #
+      # +overflow+ is how many bytes a game needs that the memory does not have, for a game the build refused
+      # (MemoryListing.refused_by); 0 for one that was built.
+      #
       # +listed_only+ marks a list that is not a memory: the routines run from the cartridge, with the
       # bytes of code each is. It has no free figure, and its totals are only what its entries add up to.
-      Region = Data.define(:name, :total, :used, :free, :entries, :listed_only) do
-        def initialize(listed_only: false, **rest) = super
+      Region = Data.define(:name, :total, :used, :free, :entries, :listed_only, :overflow) do
+        def initialize(listed_only: false, overflow: 0, **rest) = super
 
         # The bytes each kind of entry takes here.
         def bytes_by_kind = entries.group_by(&:kind).transform_values { |each_kind| each_kind.sum(&:bytes) }
@@ -67,6 +70,44 @@ module VBlank
         new(console: "gba", regions: AdvanceReading.new(built).regions)
       end
 
+      # The listing of a game the build refused for want of memory, marked with how far over it is, or nil where
+      # +error+ is not about memory. +program+ is the game's tree, read before the build stopped (VBlank.build's
+      # +on_read+). A refusal made while the Color's memory was laid out lists what was laid out so far; one made by
+      # the build's memory check before anything was laid out lists what that check counted, with the same figures.
+      def self.refused_by(error, program)
+        full = [error, error.cause].find { |raised| raised.is_a?(IR::Backends::GBC::Memory::Full) }
+        return of_laid_out_memory(full, program) if full&.memory
+
+        checked = [error, error.cause].any?(VBlank::StoppedByChecks)
+        checked && program ? of_counted_memory(program) : nil
+      end
+
+      def self.of_laid_out_memory(full, program)
+        memory = full.memory
+        overflowed = OverflowedMemory.new(work_claims: memory.claims, work_total: memory.total, work_used: memory.used,
+                                                quick_total: memory.quick_total, quick_used: memory.quick_used, source_program: program)
+        regions = ColorReading.new(overflowed).regions
+        work, quick = regions
+        marked = full.message.include?("quick memory") ? [work, quick.with(overflow: full.short_by)] : [work.with(overflow: full.short_by), quick]
+        new(console: "gbc", regions: marked)
+      end
+
+      # What the build's own check counted: each user of the memory with its bytes, against what is free for a game's data.
+      def self.of_counted_memory(program)
+        counted = IR::Guardrails::Checks::IwramBudget.new.count(program)
+        entries = counted.users.map do |user|
+          Entry.new(key: user.label, name: user.label, kind: user.movable ? :list : :variable, bytes: user.bytes,
+                    reason: "counted before the game is laid out, so about")
+        end.sort_by { |entry| [-entry.bytes, entry.key] }
+        used = entries.sum(&:bytes)
+        region = Region.new(name: "work memory, as the build counted it", total: counted.available, used: used,
+                            free: [counted.available - used, 0].max, entries: entries, overflow: [used - counted.available, 0].max)
+        new(console: program.described_console.name.to_s, regions: [region])
+      end
+
+      # The pieces of a build that ColorReading reads, for memory that ran out before it was a built game's.
+      OverflowedMemory = Data.define(:work_claims, :work_total, :work_used, :quick_total, :quick_used, :source_program)
+
       # The listing a +hash+ written by #to_h says, read back to compare it with another.
       def self.from_h(hash)
         regions = hash.fetch("regions").map do |region|
@@ -75,7 +116,8 @@ module VBlank
                       bytes: entry.fetch("bytes"), reason: entry.fetch("reason"))
           end
           Region.new(name: region.fetch("name"), total: region.fetch("total"), used: region.fetch("used"),
-                     free: region.fetch("free"), entries: entries, listed_only: region.fetch("listed_only", false))
+                     free: region.fetch("free"), entries: entries, listed_only: region.fetch("listed_only", false),
+                     overflow: region.fetch("overflow", 0))
         end
         new(console: hash.fetch("console"), regions: regions)
       end
@@ -85,7 +127,7 @@ module VBlank
       def to_h
         { console: console,
           regions: regions.map do |region|
-            { name: region.name, total: region.total, used: region.used, free: region.free, listed_only: region.listed_only,
+            { name: region.name, total: region.total, used: region.used, free: region.free, listed_only: region.listed_only, overflow: region.overflow,
               entries: region.entries.map(&:to_h) }
           end }
       end
@@ -101,6 +143,7 @@ module VBlank
                                                                               used: MemoryListing.bytes_in_words(region.used),
                                                                               total: MemoryListing.bytes_in_words(region.total),
                                                                               free: MemoryListing.bytes_in_words(region.free))
+          out.puts format("  OVER BY %s: the game needs more than this memory has, so the build was refused.", MemoryListing.bytes_in_words(region.overflow)) if region.overflow.positive?
           out.puts format("  %-10s held back for the console and the build, not for the game", MemoryListing.bytes_in_words(region.held_back)) if region.held_back.positive?
           region.bytes_by_kind.sort_by { |_kind, bytes| -bytes }.each do |kind, bytes|
             out.puts format("  %-10s %s", MemoryListing.bytes_in_words(bytes), KIND_WORDS.fetch(kind))
