@@ -23,6 +23,15 @@ module VBlank
             # How many sound effects the program declares, or 0 for a program with no songs.
             def self.effect_count(program) = songs?(program) ? IR::Tunes.effects(program).uniq.size : 0
 
+            # The timer the game's sound effects tick on, or nil for effects that count frames
+            # (IR::Tunes.effect_clock_step and IR::Tunes.effect_tempo_step).
+            def self.effect_timer(program)
+              return unless effect_count(program).positive?
+
+              clock_step = IR::Tunes.effect_clock_step(program, program.described_console) or return nil
+              Runtime::Effects::Timer.new(clock_step: clock_step, tempo_step: IR::Tunes.effect_tempo_step(program))
+            end
+
             # What a game's songs make of the chip writes (ChipWrites::Voicing), for any program.
             def self.voicing_for(program)
               return ChipWrites::NO_VOICING unless songs?(program)

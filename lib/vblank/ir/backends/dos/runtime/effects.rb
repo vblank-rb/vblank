@@ -55,6 +55,28 @@ module VBlank
             WALK_END = "rt sfx walk end"
             # Which side of the song a pass plays: 1 for the effects that outrank it.
             SIDE = "rt sfx side"
+            # The sound effects' timer (Timer): its count of 65536ths of a tick, the driver's tempo count on its
+            # own interrupt, how many ticks the frame holds, whether its first interrupt is one, and the number of
+            # the frame (counted from 1) an effect last started on, by effect.
+            CLOCK = "rt sfx clock"
+            TEMPO_COUNT = "rt sfx tempo count"
+            TICKS = "rt sfx ticks"
+            TICK_FIRST = "rt sfx tick first"
+            SERIAL = "rt sfx serial"
+            STARTED_ON = "rt sfx started on"
+            # Which walk over the effects is being made (one of the SWEEP_ numbers), and whether it leaves out an
+            # effect that started on this frame.
+            SWEEP = "rt sfx sweep"
+            SKIP_STARTED = "rt sfx skip started"
+            # Every effect, one frame, as a game with no timer plays it.
+            SWEEP_FRAME = 0
+            # What a frame with a timer plays first: only an effect asked for or being cut off.
+            SWEEP_START = 1
+            # Then, on a frame with a tick, every effect one tick.
+            SWEEP_TICK = 2
+            # Then each further tick of the frame, every effect in rank order whatever side of the song.
+            SWEEP_LATER = 3
+            BOTH_SIDES = 2
             # Nought when no effect is asked for or sounding: a frame then skips both passes over the effects.
             ACTIVE = "rt sfx active"
             # ACTIVE as a frame began, which both of its passes go by.
@@ -84,24 +106,31 @@ module VBlank
 
             WORDS = [HOLDER_END, CLAIM_CHANNEL, CLAIM_RANK, CLAIM_SOUNDS, TUNE_RANK, EFFECT, RECORD, STATE, PART, PARTS,
                      ENTRY, NOTE, WALK, WALK_END, RELEASE_RANK, RELEASE_WALK, RELEASE_CHANNEL, ASKED_EFFECT,
-                     ASKED_GROUP, ASKED_PRIORITY, SIDE, ACTIVE, WALKING].freeze
+                     ASKED_GROUP, ASKED_PRIORITY, SIDE, ACTIVE, WALKING, CLOCK, TEMPO_COUNT, TICKS, TICK_FIRST, SERIAL, SWEEP,
+                     SKIP_STARTED].freeze
+
+            # What the sound effects' timer adds a frame, in 65536ths of a tick (IR::Tunes.effect_clock_step), and what
+            # the driver's tempo adds on each of its interrupts where it has one (IR::Tunes.effect_tempo_step).
+            Timer = Data.define(:clock_step, :tempo_step)
 
             def self.reserve(memory, effects)
               WORDS.each { |name| memory.reserve(name, 4) }
               [HOLDERS, HOLDER_ORDER, HOLDER_SEEN].each { |name| memory.reserve(name, CHANNELS * 4) }
               memory.reserve(STATES, effects * STATE_BYTES)
+              memory.reserve(STARTED_ON, effects * 4)
               memory.reserve(GROUP_LAST, (effects + 1) * 4)
             end
 
-            def self.emit(asm, memory, table_at:)
+            def self.emit(asm, memory, table_at:, timer: nil)
               at = ->(name, disp = 0) { X86.mem(nil, memory[name] + disp, size: 32) }
               word = ->(name) { X86.mem(nil, memory[name], size: 16) }
               table = ->(base, disp) { X86.mem(base, disp, seg: :es, size: 16) }
               state = ->(field) { X86.mem(:si, field, size: 32) }
               emit_requests(asm, memory, at, word, table, state, table_at)
               emit_select(asm, memory, at, word, table, table_at)
-              emit_passes(asm, at, word, table, table_at)
-              emit_frame(asm, at, word, table, state, table_at)
+              emit_passes(asm, memory, at, word, table, state, table_at, timer)
+              emit_clock(asm, at, timer) if timer
+              emit_frame(asm, memory, at, word, table, state, table_at)
               emit_finish(asm, memory, at, word, table, state, table_at)
               emit_claim(asm, memory, at)
               emit_effect_holds(asm, memory, table, table_at)
@@ -299,7 +328,12 @@ module VBlank
             # rt_sfx_above and rt_sfx_below: a frame's effects that outrank the song, played before its parts,
             # and the rest, after (Reference::Player#advance). An effect outranks the song when its rank's place
             # is at least TUNE_RANK. Both need ES to be the art segment.
-            def self.emit_passes(asm, at, word, table, table_at)
+            #
+            # With a timer (Reference::Player#play_effects_first_pass), each side first plays what was asked for
+            # or is being cut off, which starts at once; then, on a frame with a tick, every effect one tick,
+            # except one that started on this frame where the tick is too soon after its start
+            # (SKIP_STARTED). rt_sfx_later is the frame's ticks after the first, every effect in rank order.
+            def self.emit_passes(asm, memory, at, word, table, state, table_at, timer)
               emit_walk(asm, at, table, table_at)
               asm.label("rt_sfx_above")
               asm.mov(at.call(ACTIVE), 0)
@@ -312,36 +346,170 @@ module VBlank
               asm.mov(at.call(TUNE_RANK), :eax)
               asm.label("rt_sfx_above_tune")
               asm.mov(at.call(SIDE), 1)
-              asm.jmp("rt_sfx_pass")
+              asm.jmp("rt_sfx_side")
               asm.label("rt_sfx_below")
               asm.mov(at.call(SIDE), 0)
-              asm.label("rt_sfx_pass")
+              asm.label("rt_sfx_side")
+              if timer
+                asm.mov(at.call(SWEEP), SWEEP_START)
+                asm.call("rt_sfx_sweep")
+                asm.cmp(at.call(TICKS), 0)
+                asm.je("rt_sfx_side_done")
+                asm.mov(at.call(SWEEP), SWEEP_TICK)
+                # On its own timer a tick is always too soon after a start; on the driver's interrupt, only
+                # one on the interrupt the effect started on.
+                if timer.tempo_step
+                  asm.mov(:eax, at.call(TICK_FIRST))
+                  asm.mov(at.call(SKIP_STARTED), :eax)
+                else
+                  asm.mov(at.call(SKIP_STARTED), 1)
+                end
+                asm.call("rt_sfx_sweep")
+                asm.label("rt_sfx_side_done")
+              else
+                asm.mov(at.call(SWEEP), SWEEP_FRAME)
+                asm.call("rt_sfx_sweep")
+              end
+              asm.ret
+
+              emit_sweep(asm, memory, at, word, table, state)
+              emit_later(asm, at, timer) if timer
+            end
+
+            # rt_sfx_clock: the timer moved on a frame (Reference::Player#step_effect_clock): TICKS is how many
+            # ticks the frame holds. On the driver's own interrupt (Reference::Player#count_ticks_on_interrupts),
+            # the clock's wraps are its interrupts, each adding the tempo's step to a count whose wraps are the
+            # ticks, and TICK_FIRST says whether the first interrupt is one. Changes EAX, ECX and EDX.
+            def self.emit_clock(asm, at, timer)
+              asm.label("rt_sfx_clock")
+              asm.mov(:eax, at.call(CLOCK))
+              asm.add(:eax, timer.clock_step)
+              asm.mov(:ecx, :eax)
+              asm.and(:eax, 0xFFFF)
+              asm.mov(at.call(CLOCK), :eax)
+              asm.shr(:ecx, 16)
+              unless timer.tempo_step
+                asm.mov(at.call(TICKS), :ecx)
+                asm.ret
+                return
+              end
+              asm.mov(at.call(TICKS), 0)
+              asm.mov(at.call(TICK_FIRST), 0)
+              asm.xor(:edx, :edx)
+              asm.label("rt_sfx_clock_next")
+              asm.test(:ecx, :ecx)
+              asm.je("rt_sfx_clock_done")
+              asm.mov(:eax, at.call(TEMPO_COUNT))
+              asm.add(:eax, timer.tempo_step)
+              asm.cmp(:eax, 0x10000)
+              asm.jb("rt_sfx_clock_held")
+              asm.sub(:eax, 0x10000)
+              asm.inc(at.call(TICKS))
+              asm.test(:edx, :edx)
+              asm.jne("rt_sfx_clock_held")
+              asm.mov(at.call(TICK_FIRST), 1)
+              asm.label("rt_sfx_clock_held")
+              asm.mov(at.call(TEMPO_COUNT), :eax)
+              asm.mov(:edx, 1)
+              asm.dec(:ecx)
+              asm.jmp("rt_sfx_clock_next")
+              asm.label("rt_sfx_clock_done")
+              asm.ret
+            end
+
+            # rt_sfx_later: the frame's ticks after its first, each a walk of every effect in rank order
+            # (Reference::Player#advance). On its own timer an effect that started on this frame has no tick of
+            # this frame to move it on; on the driver's interrupt every later tick does.
+            def self.emit_later(asm, at, timer)
+              asm.label("rt_sfx_later")
+              asm.mov(at.call(SIDE), BOTH_SIDES)
+              asm.mov(at.call(SWEEP), SWEEP_LATER)
+              asm.mov(at.call(SKIP_STARTED), timer.tempo_step ? 0 : 1)
+              asm.mov(:ecx, at.call(TICKS))
+              asm.label("rt_sfx_later_next")
+              asm.dec(:ecx)
+              asm.jle("rt_sfx_later_done")
+              asm.push(:ecx)
+              asm.call("rt_sfx_sweep")
+              asm.pop(:ecx)
+              asm.jmp("rt_sfx_later_next")
+              asm.label("rt_sfx_later_done")
+              asm.ret
+            end
+
+            # rt_sfx_sweep: a walk over the effects in rank order, those on SIDE of the song (or every one for
+            # BOTH_SIDES), each played as SWEEP says.
+            def self.emit_sweep(asm, memory, at, word, table, state)
+              asm.label("rt_sfx_sweep")
               asm.call("rt_sfx_walk_start")
-              asm.label("rt_sfx_pass_next")
+              asm.label("rt_sfx_sweep_next")
               asm.call("rt_sfx_walk_select")
               asm.test(:eax, :eax)
-              asm.je("rt_sfx_pass_done")
+              asm.je("rt_sfx_sweep_done")
+              asm.cmp(at.call(SIDE), BOTH_SIDES)
+              asm.je("rt_sfx_sweep_play")
               asm.mov(:di, word.call(RECORD))
               asm.xor(:ebx, :ebx)
               asm.movzx(:eax, table.call(:di, SongTable::EFFECT_RANK))
               asm.cmp(:eax, at.call(TUNE_RANK))
-              asm.jb("rt_sfx_pass_side")
+              asm.jb("rt_sfx_sweep_side")
               asm.mov(:ebx, 1)
-              asm.label("rt_sfx_pass_side")
+              asm.label("rt_sfx_sweep_side")
               asm.cmp(:ebx, at.call(SIDE))
-              asm.jne("rt_sfx_pass_step")
+              asm.jne("rt_sfx_sweep_step")
+              asm.label("rt_sfx_sweep_play")
+              asm.cmp(at.call(SWEEP), SWEEP_START)
+              asm.je("rt_sfx_sweep_start")
+              asm.cmp(at.call(SWEEP), SWEEP_FRAME)
+              asm.je("rt_sfx_sweep_frame")
+              # A tick: leave out an effect that started on this frame, where that is too soon.
+              asm.cmp(at.call(SKIP_STARTED), 0)
+              asm.je("rt_sfx_sweep_frame")
+              asm.call("rt_sfx_started_this_frame")
+              asm.test(:eax, :eax)
+              asm.jne("rt_sfx_sweep_step")
+              asm.label("rt_sfx_sweep_frame")
               asm.call("rt_sfx_frame")
-              asm.label("rt_sfx_pass_step")
+              asm.jmp("rt_sfx_sweep_step")
+              asm.label("rt_sfx_sweep_start")
+              asm.mov(:si, word.call(STATE))
+              asm.cmp(state.call(ASKED_OFFSET), 0)
+              asm.jne("rt_sfx_sweep_started")
+              asm.cmp(state.call(STOPPING_OFFSET), 0)
+              asm.je("rt_sfx_sweep_marked")
+              asm.label("rt_sfx_sweep_started")
+              asm.call("rt_sfx_frame")
+              asm.label("rt_sfx_sweep_marked")
+              # A timer moves an effect on only on its ticks, so one that is waiting for its next stays on the
+              # list, and the frame goes on looking at it.
+              asm.mov(:si, word.call(STATE))
+              asm.cmp(state.call(RUNNING_OFFSET), 0)
+              asm.je("rt_sfx_sweep_step")
+              asm.mov(at.call(ACTIVE), 1)
+              asm.label("rt_sfx_sweep_step")
               asm.inc(at.call(WALK))
-              asm.jmp("rt_sfx_pass_next")
-              asm.label("rt_sfx_pass_done")
+              asm.jmp("rt_sfx_sweep_next")
+              asm.label("rt_sfx_sweep_done")
+              asm.ret
+
+              # rt_sfx_started_this_frame: EAX = 1 when the effect selected started on this frame.
+              asm.label("rt_sfx_started_this_frame")
+              asm.mov(:eax, at.call(EFFECT))
+              asm.shl(:eax, 2)
+              asm.mov(:bx, :ax)
+              asm.mov(:eax, X86.mem(:bx, memory[STARTED_ON], size: 32))
+              asm.cmp(:eax, at.call(SERIAL))
+              asm.mov(:eax, 0)
+              asm.jne("rt_sfx_started_no")
+              asm.mov(:eax, 1)
+              asm.label("rt_sfx_started_no")
               asm.ret
             end
 
             # rt_sfx_frame: one frame of the effect selected (Reference::Player#play_effect_frame). Cut off, it
             # stops first; asked for, it starts from its first note; at its end, it lets go of its voices;
             # sounding, each part plays its note whose frame has come, on the voice its rank lets it take.
-            def self.emit_frame(asm, at, word, table, state, table_at)
+            def self.emit_frame(asm, memory, at, word, table, state, table_at)
               m = SongTable
               asm.label("rt_sfx_frame")
               asm.mov(:si, word.call(STATE))
@@ -354,6 +522,11 @@ module VBlank
               asm.cmp(state.call(ASKED_OFFSET), 0)
               asm.je("rt_sfx_frame_not_asked")
               asm.mov(state.call(ASKED_OFFSET), 0)
+              asm.mov(:eax, at.call(EFFECT))
+              asm.shl(:eax, 2)
+              asm.mov(:bx, :ax)
+              asm.mov(:eax, at.call(SERIAL))
+              asm.mov(X86.mem(:bx, memory[STARTED_ON], size: 32), :eax)
               asm.mov(state.call(RUNNING_OFFSET), 1)
               asm.mov(state.call(FRAME_OFFSET), 0)
               SongTable::CONSOLE_PARTS.times { |part| asm.mov(state.call(CURSORS_OFFSET + (part * 4)), 0) }

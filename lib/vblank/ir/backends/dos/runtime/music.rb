@@ -38,15 +38,15 @@ module VBlank
             end
 
             # Where the table's own words are, read from the table at +table_at+ in the art segment.
-            def self.emit(asm, memory, table_at:, effects: false)
+            def self.emit(asm, memory, table_at:, effects: false, effect_timer: nil)
               at = ->(name, disp = 0) { X86.mem(nil, memory[name] + disp, size: 32) }
               word = ->(name) { X86.mem(nil, memory[name], size: 16) }
               table = ->(base, disp) { X86.mem(base, disp, seg: :es, size: 16) }
-              Effects.emit(asm, memory, table_at: table_at) if effects
+              Effects.emit(asm, memory, table_at: table_at, timer: effect_timer) if effects
               emit_requests(asm, at)
               emit_list_request(asm, at, table_at)
               emit_pass_end(asm, at)
-              emit_frame(asm, at, effects)
+              emit_frame(asm, at, effects, effect_timer)
               emit_switch(asm, at, table, table_at)
               emit_quiet(asm, memory, at, word, table, table_at, effects)
               emit_song_frame(asm, memory, at, word, table, table_at, effects)
@@ -164,7 +164,7 @@ module VBlank
             # rt_music_frame: one frame of the player, changing no register the caller keeps
             # (Reference::Player#advance, without sound effects): the song the game named is taken up, then
             # each part's note whose frame has come is played, and the frame moves on.
-            def self.emit_frame(asm, at, effects)
+            def self.emit_frame(asm, at, effects, effect_timer)
               asm.label("rt_music_frame")
               asm.push(:eax)
               asm.push(:ebx)
@@ -176,6 +176,10 @@ module VBlank
               asm.mov_segment(:ax, :art)
               asm.mov(:es, :ax)
               asm.call("rt_music_switch")
+              if effect_timer
+                asm.inc(at.call(Effects::SERIAL))
+                asm.call("rt_sfx_clock")
+              end
               if effects
                 asm.mov(:eax, at.call(Effects::ACTIVE))
                 asm.mov(at.call(Effects::WALKING), :eax)
@@ -192,6 +196,7 @@ module VBlank
                 asm.cmp(at.call(Effects::WALKING), 0)
                 asm.je("rt_music_frame_done")
                 asm.call("rt_sfx_below")
+                asm.call("rt_sfx_later") if effect_timer
                 asm.label("rt_music_frame_done")
               end
               asm.pop(:es)

@@ -75,7 +75,7 @@ class TestSoundEffectOnTimer < Minitest::Test
   # The console this run plays the game as, whose frames the timer is counted against: the game
   # names none, so each run plays it as its own.
   private def console_played(program)
-    VBlank::Testing.console ? VBlank::Console.described(VBlank::Testing.console) : program.described_console
+    VBlank::Testing.console ? VBlank::Testing.described_console : program.described_console
   end
 
   # The frame from power-on, counted from 1, of each tick of the timer on +console+: a frame that
