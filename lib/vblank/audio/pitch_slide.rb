@@ -106,7 +106,7 @@ module VBlank
       # Every count the slide takes from +count+ until it stops moving: nil where the voice runs off the top and
       # switches itself off, or the last count where each step is too small to change it (counts below 2 to the +shift+).
       # The voice keeps sliding for as long as its note sounds, which a held tune leaves going.
-      def counts_to_the_end(count)
+      def counts_until_still(count)
         return [nil] if runs_out_from?(count)
 
         counts = []

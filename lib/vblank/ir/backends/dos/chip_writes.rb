@@ -48,7 +48,13 @@ module VBlank
 
           # The chip channel each of the interpreter's song channels plays on: the two square parts and the
           # wave part, after the beep's. The noise part has none: it is not made yet (Music::PART).
+          #
+          # Each song channel is the chip channel of the same number. #difference holds the writes of each chip channel
+          # to the log entries of the song channel with that number (#stream_channel), the runtime keeps a voice's state
+          # at its channel's place, and the beep (channel 0) is the first voice, so a map that moved a channel must change
+          # those too: the check below stops the load if it ever does.
           CHANNEL_VOICES = { 1 => 1, 2 => 2, 3 => 3 }.freeze
+          raise "ChipWrites::CHANNEL_VOICES must map each song channel to the chip channel of the same number" unless CHANNEL_VOICES.all? { |channel, voice| channel == voice }
 
           # The song parts the game has, for the writes that depend on them: +parts+, each song's parts
           # by [the song's name, its channel] (a sound effect's among them), +effects+, the names of
@@ -305,8 +311,8 @@ module VBlank
           # A slide run off the top of the pitches: the voice silent at once.
           def slide_stop(channel) = [Write.new(KEY_REGISTER + CHANNEL_VOICES.fetch(channel), 0)]
 
-          # The first frame past a note's own that the slide's steps are counted from: a frame is COUNTED_A_FRAME 256ths
-          # of a 64th of a second, so (shifted down seven places) that many 128ths.
+          # How many 128ths of a second have passed after +frame+ frames: a frame is COUNTED_A_FRAME 256ths of a 64th of a
+          # second, which shifted down seven places is that many 128ths.
           def slide_ticks(frame) = (frame * VBlank::IR::Tunes::COUNTED_A_FRAME) >> 7
 
           # The writes of a slide's steps after the [:voice ...] +entry+ that struck it, in the order the player makes
@@ -317,7 +323,7 @@ module VBlank
             _, channel, _, frequency, volume, fade, slide = entry
             return [] unless channel == SLIDING_CHANNEL && VBlank::Audio::PitchSlide.moves?(slide) && sounds?(channel, frequency, volume, fade)
 
-            counts = slide.counts_to_the_end(slide_count(frequency))
+            counts = slide.counts_until_still(slide_count(frequency))
             return slide_stop(channel) if counts.first.nil?
 
             writes = []
