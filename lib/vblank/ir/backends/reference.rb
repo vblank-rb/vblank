@@ -196,6 +196,13 @@ module VBlank
         # sample by sample. The game's own sound in a pass not yet over is not in it yet.
         def timed_audio = @sound ? @sound.timed : []
 
+        # Before a run: stamp the plain sound requests of the passes ending at these blanks (frame => moment) at the
+        # moment given and not at the blank (SoundProgram#move_stamps).
+        def move_request_stamps(moves)
+          @request_stamp_moves = moves
+          self
+        end
+
         # +save+ is the cartridge's save memory (an IR::SaveImage) — it outlives the
         # interpreter, so passing the same one to two Reference.new(...).run calls models
         # a power cycle (the second boot sees what the first one saved). Defaults to a
@@ -700,6 +707,7 @@ module VBlank
           @timer_handlers = Nodes::OnTimer.of(node)
           timeline = @sound_timeline = IR::SoundTimeline.of(node, @console)
           @sound = SoundProgram.new(player: @player, log: @sound_log, timeline: timeline, keeps_last_request: IR::Tunes.keeps_last_request?(node))
+          @sound.move_stamps(@request_stamp_moves) if @request_stamp_moves
           @player.count_on_timer(Player::TimerCounting.of(node, timeline.wakes_a_second)) if timeline.timer?
           node.walk do |n|
             case n.kind

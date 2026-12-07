@@ -101,6 +101,14 @@ module VBlank
             @level = nil     # the music volume the program last picked up, nil for a game that never sets one
             @own = []        # the game's own sound the log holds from a pass not yet over, timed as it ends
             @timed = []      # every entry timed so far (PlacedSound)
+            @stamp_moves = {} # blank frame => the moment its pass's plain requests are stamped at, instead of the blank
+          end
+
+          # Stamp the plain requests of the passes ending at these blanks (frame => moment) at the moment given, in
+          # place of the blank. For a checker that holds a console to the interpreter where hardware has no single
+          # right wake for a request, because it falls as close to a wake as the console can tell apart.
+          def move_stamps(moves)
+            @stamp_moves = moves
           end
 
           # A request reached as the game runs, kept until a wake picks it up. +at_row+ is its moment for a
@@ -136,7 +144,8 @@ module VBlank
           # The pass from blank +started+ to blank +ended+ is over: its plain requests and the game's own
           # sound it made are stamped (IR::SoundTimeline#plain_stamp_frame).
           def end_pass(started, ended)
-            stamp = Stamp.new(moment: @timeline.blank(@timeline.plain_stamp_frame(started, ended)), rank: PASS_END_RANK)
+            frame = @timeline.plain_stamp_frame(started, ended)
+            stamp = Stamp.new(moment: @stamp_moves.fetch(frame) { @timeline.blank(frame) }, rank: PASS_END_RANK)
             @requests.concat(@plain.map { |sent| SoundRequest.new(**sent.to_h, stamp: stamp) })
             @plain.clear
             time_logged(stamp, nil, @own + @log.take_untimed)
