@@ -126,6 +126,36 @@ class TestSNESTimerWakes < Minitest::Test
     assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 100
   end
 
+  # A song's start sets the effects' count to the driver's figure (`tick_count_at_song_start:`), which the count
+  # adds until it comes round, so an effect's ticks after a song starts or switches fall where the interpreter's
+  # do (Reference::Player#step_tempo_counts).
+  def test_effects_agree_when_a_song_start_sets_their_count
+    tune = Score.new(tempo: 120, ticks_per_beat: 24, length: 96, priority: 5,
+                     parts: [Score::Part.new(notes: %i[C4 E4].each_with_index.map { |key, i| Score::Note.new(at: i * 48, key: key, length: 40) })])
+    effects = { low: chime(:C4), high: chime(:G5, length: 6) }
+    program = VBlank.game("TIMER START", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver(interrupts_per_second: WAKES, tick_count_at_song_start: Rational(1, 3))
+      list = sound_effects :sfx, effects
+      music = songs(:music, [tune, tune])
+      count = var(:count, 0)
+      game_loop do
+        music.play 0 if count == 2
+        music.play 1 if count == 250
+        list.play :low if count % 9 == 3
+        list.play :high if count % 14 == 5
+        count.store! count + 1
+        wait_vblank
+      end
+    end.program(console: :snes)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 700)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 40
+  end
+
   def test_a_song_walks_on_the_timer_beside_effects
     program = song_game.program(console: :snes)
     assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"

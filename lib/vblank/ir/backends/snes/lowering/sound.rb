@@ -195,7 +195,7 @@ module VBlank
             # A score's +tick_rate+ and the timer's own settings (+timer_rate+, +interrupt_rate+, +laid_in_ticks+ and +tick_rates+)
             # are read only on a sound driver's timer, and a game names one only where #timer_on_program? lets it.
             PLAIN_SONG_SETTINGS = %i[name voices total_frames loop_frame low_notes_intended priority group tick_rate cuts_own_notes note_fade_out
-                                     plays_once timer_rate interrupt_rate laid_in_ticks tick_rates starts_on_tick].freeze
+                                     plays_once timer_rate interrupt_rate laid_in_ticks tick_rates starts_on_tick tick_count_at_song_start].freeze
 
             # Whether +program+'s sound effects, each in one list, all have room in the sound program
             # (EffectPlan#fits?), and every one of them asked in one pass still leaves each wake inside
@@ -218,7 +218,8 @@ module VBlank
 
               nodes = program.walk.to_a
               SNES::Runtime::SoundProgram.timer_clock(program) &&
-                IR::Tunes.effect_count_at_song_start(program).nil? && IR::Tunes.first_wake_at(program).nil? &&
+                (IR::Tunes.effect_count_at_song_start(program).nil? || SNES::Runtime::SoundProgram.timer_clock(program).effect_step < IR::Tunes::CLOCK_MODULUS) &&
+                IR::Tunes.first_wake_at(program).nil? &&
                 !IR::Tunes.effects_on_tune_tempo?(program) &&
                 !IR::Tunes.silent_music_stops_ticks?(program) && !IR::Tunes.keeps_last_request?(program) &&
                 !SNES::Music.follows_level?(program) &&
