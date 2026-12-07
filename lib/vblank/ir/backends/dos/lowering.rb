@@ -52,14 +52,17 @@ module VBlank
           # The statements that paint in a colour the game names, which the palette must hold.
           PAINTING_KINDS = %i[clear_screen pixel fill_rect dma_fill_rect draw_rect_at draw_text draw_digit].freeze
 
-          # EVERY KIND THIS LOWERING CANNOT MAKE YET: all the others. A kind leaves the list the day it is made
+          # EVERY KIND THIS LOWERING CANNOT MAKE YET: all the others, by the part of the build each waits on
+          # (Console::DOSAnswers::KINDS_OF_PARTS), so a skip names the part. A kind leaves the list the day it is made
           # (the coverage test holds the list and the two above to every kind there is).
-          NOT_LOWERED_YET = Ractor.make_shareable({
-            Console::DOSAnswers::NOT_MADE_YET_PART =>
-              (Nodes.of_role(:statement) + Nodes.of_role(:value) + Nodes.of_role(:declaration))
-                .reject { |kind| Portability.hardware_only?(kind) }
-                .reject { |kind| STATEMENT_KINDS.include?(kind) || VALUE_KINDS.include?(kind) }.sort
-          })
+          NOT_LOWERED_YET = begin
+            unmade = (Nodes.of_role(:statement) + Nodes.of_role(:value) + Nodes.of_role(:declaration))
+                     .reject { |kind| Portability.hardware_only?(kind) }
+                     .reject { |kind| STATEMENT_KINDS.include?(kind) || VALUE_KINDS.include?(kind) }.sort
+            named = Console::DOSAnswers::KINDS_OF_PARTS.transform_values { |kinds| kinds & unmade }.reject { |_, kinds| kinds.empty? }
+            unnamed = unmade - named.values.flatten
+            Ractor.make_shareable(unnamed.empty? ? named : named.merge(Console::DOSAnswers::PART_UNNAMED => unnamed))
+          end
 
           # The label of the routine the program itself is, which the runtime calls at power-on.
           MAIN = "main"
