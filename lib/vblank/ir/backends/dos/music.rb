@@ -23,7 +23,7 @@ module VBlank
           # The part of the build a game with a song it does not make yet waits for, for a test run to count
           # skips by.
           PART = "songs with a noise part, a recording part or a music volume, sound effects that keep their voices through " \
-                 "rests or count their steps on a timer, songs and sound effects sent after rows, and notes that wobble, slide, step their shape, swell, glide or come from one speaker"
+                 "rests, sound effects on a timer that follows the music, starts an effect on a tick or stops with silent music, songs and sound effects sent after rows, and notes that wobble, slide, step their shape, swell, glide or come from one speaker"
 
           RECORDED_PARTS = 0
           PARTS = CONSOLE_PARTS
@@ -52,7 +52,7 @@ module VBlank
             refuse!(song, "a part that plays a recording") if song.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded }
             refuse!(song, "a game that sets its music volume") if follows_level?
             refuse!(song, "a sound effect that keeps its voices through its rests") if song.keeps_voices
-            refuse!(song, "a timer that counts its steps") if steps_on_timer?(song)
+            refuse!(song, "a timer that follows the music, starts effects on a tick or stops with silent music") if follows_music_timer?(song)
             song.voices.each do |part|
               part.events.each do |event|
                 next unless event[1].positive?
@@ -62,9 +62,10 @@ module VBlank
             end
           end
 
-          # A sound effect or song stepped on a timer or the sound driver's interrupt, which the interpreter plays on
-          # its ticks (Reference::Player, effect_clock_step and effect_tempo_step), not on every frame.
-          def steps_on_timer?(song) = song.timer_rate || song.interrupt_rate || song.starts_on_tick || song.on_tune_tempo
+          # A sound driver's habits with its timer that the DOS build does not play yet: the effects' tempo counted
+          # at the tempo of the song playing, an effect keyed only on a tick, ticks that stop while the music is
+          # silent, and a song's start that sets the tempo count (IR::Tunes, "On the driver's own interrupt").
+          def follows_music_timer?(song) = song.starts_on_tick || song.on_tune_tempo || song.silent_music_stops_ticks || song.tick_count_at_song_start
 
           # What the note +event+ of +part+ asks that the AdLib is not asked for here, or nil.
           def note_refusal(part, event)

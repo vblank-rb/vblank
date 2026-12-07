@@ -161,7 +161,8 @@ module VBlank
                                     lists: Lowering::Lists.used_in?(program), sorts: Lowering::Lists.sorted_in?(program),
                                     overlaps: Lowering.overlaps_in?(program), scenery: lowering.scenery_plan,
                                     sound: Lowering::Sound.used_by?(program), music_table_at: lowering.music_table_at,
-                                    effects: Lowering::Sound.effect_count(program))
+                                    effects: Lowering::Sound.effect_count(program),
+                                    effect_timer: Lowering::Sound.effect_timer(program))
           refuse_too_much_code!(asm.here)
           art_segment = (asm.here + 15) / 16
           art = lowering.art.ljust((lowering.art.bytesize + 15) / 16 * 16, "\0")

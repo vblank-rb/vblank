@@ -28,13 +28,14 @@ class TestDOSSoundEffects < Minitest::Test
   # One long note of a song, which would sound all through the run.
   private def long_song = score([note(0, 60, 400)])
 
-  private def song_with_effect(effect, asked_on: 10, this_frame: false)
+  private def song_with_effect(effect, asked_on: 10, this_frame: false, effects_first: false)
     tune = long_song
     program_of do
       screen :bitmap
       enable_sound
+      sfx = sound_effects :sfx, [effect] if effects_first
       music = songs :music, [tune]
-      sfx = sound_effects :sfx, [effect]
+      sfx = sound_effects :sfx, [effect] unless effects_first
       pass = var :pass, 0
       game_loop do
         pass += 1
@@ -179,6 +180,62 @@ class TestDOSSoundEffects < Minitest::Test
   def test_a_frame_with_sixty_four_effects_and_one_sounding_fits_the_work_a_frame_with_one_does
     sounding = score([note(0, 72, 400)], priority: 1)
     others = Array.new(63) { |number| score([note(0, 60 + (number % 12), 4)], priority: number % 3) }
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      sfx = sound_effects :sfx, [sounding] + others
+      pass = var :pass, 0
+      work = var :work, 0
+      game_loop do
+        pass += 1
+        sfx.play 0 if pass == 2
+        repeat(22_000) { work += 1 } if pass > 4
+      end
+    end
+    run = played(program, 30)
+
+    assert_equal [1], (5..14).map { |pass| run.frames_took(pass) }.uniq
+  end
+
+  # An effect on a timer lasts as long as its ticks do, whatever the rate: a second of ticks at 50 a second
+  # and at 240 a second (more than three ticks in a frame) end on the same frame, to within one, as heard on
+  # the card, where the voice goes quiet.
+  private def frame_the_effect_ends_on(rate, interrupts: nil)
+    tempo = rate * 60 / 24
+    effect = Score.new(tempo: tempo, ticks_per_beat: 24, length: rate, plays_once: true, on_timer: true, priority: 1,
+                       interrupts_per_second: interrupts, parts: [Score::Part.new(notes: [note(0, 72, rate)])])
+    run = played(song_with_effect(effect, effects_first: !interrupts.nil?), 160)
+    loud = run.loudest_each_frame
+    heard = loud.each_index.select { |frame| loud[frame] > 1000 }
+    assert_includes heard, 12, "the effect sounds soon after it is asked for"
+    loud.each_index.find { |frame| frame > 12 && loud[frame] < 100 }
+  end
+
+  def test_an_effect_on_a_timer_ends_when_its_ticks_do_whatever_the_rate
+    slow = frame_the_effect_ends_on(50)
+    fast = frame_the_effect_ends_on(240)
+
+    refute_nil slow
+    assert_in_delta slow, fast, 2
+  end
+
+  def test_an_effect_on_a_drivers_interrupt_ends_when_its_ticks_do
+    plain = frame_the_effect_ends_on(50)
+    interrupt = frame_the_effect_ends_on(50, interrupts: 200)
+
+    assert_in_delta plain, interrupt, 2
+  end
+
+  # On a timer a frame walks the effects twice a side (what was asked for, then the tick), and again for each tick
+  # after the first. Same budget and measure as above: 64 effects on a timer of 240 ticks a second, one sounding,
+  # still fit the 22000 passes of work a frame holds.
+  def test_a_frame_with_sixty_four_effects_on_a_timer_fits_the_same_work
+    timed = lambda do |notes, priority|
+      Score.new(tempo: 600, ticks_per_beat: 24, length: 400, plays_once: true, on_timer: true, priority: priority,
+                parts: [Score::Part.new(notes: notes)])
+    end
+    sounding = timed.call([note(0, 72, 400)], 1)
+    others = Array.new(63) { |number| timed.call([note(0, 60 + (number % 12), 4)], number % 3) }
     program = program_of do
       screen :bitmap
       enable_sound
