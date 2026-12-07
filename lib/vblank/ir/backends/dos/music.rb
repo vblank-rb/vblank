@@ -48,6 +48,7 @@ module VBlank
           # The table of words, with the writes of every note under the main volume the voicing names.
           def words(voicing, **, &)
             @song_writes = ChipWrites.under(voicing.main_volume)
+            @silent_writes = ChipWrites.under(voicing.main_volume, silent: true)
             super
           end
 
@@ -58,7 +59,30 @@ module VBlank
 
           # The table's writes, under the main volume the game switched its sound on with, once the table is made
           # (#words gives it).
-          def song_writes = @song_writes || ChipWrites
+          def song_writes
+            return @song_writes || ChipWrites unless @note_silent
+
+            @silent_writes
+          end
+
+          # A note that sounds nothing (a volume of nought) keeps its key up through a vibrato, and has no slide to
+          # step: its pitch is not heard, and a write of the pitch's high bits would key the voice down.
+          def note_layout(song, part, channel, event, between, voicing, lasts: 0, &)
+            _, frequency, _, volume = event
+            @note_silent = !ChipWrites.sounds?(channel, frequency, volume || part.volume, IR::Tunes.said_fade(part, event))
+            super
+          ensure
+            @note_silent = false
+          end
+
+          def slide_record(*)
+            if @note_silent
+              @slide_records << [nil] unless @slide_records.include?([nil])
+              return [nil]
+            end
+
+            super
+          end
           def sound_command(write) = [COMMAND_OPL_WRITE, write.register, write.value]
           def music_assembler = raise(ArgumentError, "the DOS table is kept as bytes (#section)")
           def not_made_yet_error = Lowering::NotMadeYet
