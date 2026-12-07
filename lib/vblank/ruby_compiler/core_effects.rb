@@ -24,7 +24,7 @@ module VBlank
 
       # The pure methods, by the class they are asked of.
       PURE = {
-        Integer => [*NUMBER_OPERATORS, *KIND_QUESTIONS, *SAMENESS, *ROUNDING, :&, :|, :^, :<<, :>>, :~, :even?, :odd?,
+        Integer => [*NUMBER_OPERATORS, *KIND_QUESTIONS, *SAMENESS, *ROUNDING, :&, :|, :^, :<<, :>>, :~, :even?, :odd?, :anybits?, :allbits?, :nobits?,
                     :succ, :pred, :gcd, :lcm, :pow, :bit_length, :to_s, :ord, :chr].freeze,
         Float => [*NUMBER_OPERATORS, *KIND_QUESTIONS, *ROUNDING, :nan?, :finite?, :infinite?].freeze,
         Symbol => [*KIND_QUESTIONS, *SAMENESS, :==, :!=, :to_s, :to_sym, :size, :length].freeze,
