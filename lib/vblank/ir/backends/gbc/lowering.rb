@@ -761,10 +761,19 @@ module VBlank
             # they stay whole.
             def narrow_variables
               @narrow_variables ||= begin
+                narrow = narrow_variables_found
+                narrow.bytes.to_h { |name| [name, :byte] }.merge(narrow.halves.to_h { |name| [name, :half] })
+              end
+            end
+
+            # How the runtime reads a sprite's on, scene and pose (NarrowVariables::Roles).
+            def sprite_roles = narrow_variables_found.roles
+
+            def narrow_variables_found
+              @narrow_variables_found ||= begin
                 plan = @cache.plan
                 loops = plan.game_loops.flat_map { |node| plan.console_loop(node).variables }
-                narrow = NarrowVariables.new(@cache.program, also_whole: loops + handed_over.to_a)
-                narrow.bytes.to_h { |name| [name, :byte] }.merge(narrow.halves.to_h { |name| [name, :half] })
+                NarrowVariables.new(@cache.program, also_whole: loops + handed_over.to_a)
               end
             end
 
@@ -795,6 +804,7 @@ module VBlank
             def keep_whole(name)
               handed_over << name
               @narrow_variables = nil
+              @narrow_variables_found = nil
             end
 
             # The tiles each background's `set_tile`s put in its cells, by the background's name.
@@ -1582,6 +1592,10 @@ module VBlank
 
           # The lists kept in two bytes read back with no sign, for reading them back (Places).
           public def unsigned_lists = @cache.facts.unsigned_lists.to_a
+
+          # How the runtime reads a sprite's on, scene and pose (NarrowVariables::Roles), for the
+          # runtime to be written to read that many bytes (Runtime::KeptSprites).
+          public def sprite_roles = @cache.facts.sprite_roles
 
           # A link kept as the slot times the stride (PoolLayout.strided_place), two bytes with NONE
           # as $FFFF, read back into BCDE as the tree holds it: its sign is spread already, so NONE

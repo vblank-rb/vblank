@@ -161,4 +161,81 @@ class TestGBCSpritePlaceStorage < Minitest::Test
     b.finalize_program
     GBC::CheckedRun.new.run(b.program, frames: 100)
   end
+
+  # Sprites whose pose is a number the game steps through a range that includes numbers below
+  # nought and past the poses, so the runtime tells a pose in range from one out of it, as many bytes
+  # as the proof leaves the pose (NarrowVariables::Roles).
+  private def stepping_game(modulus:, below:)
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    b.instance_eval do
+      screen :tiled
+      image(:dot_a, "#" => :white) { (["########"] * 8).join("\n") }
+      image(:dot_b, "#" => :red) { (["########"] * 8).join("\n") }
+      walkers = Array.new(SPRITES) { |n| sprite :dot_a, at: [20 + (n * 30), 40], facing: { dot_a: :dot_a, dot_b: :dot_b } }
+      step = var :step, 0
+      game_loop do
+        step = ((step + 1) % modulus) - below
+        walkers.each { |walker| walker.face %i[dot_a dot_b], showing: step }
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  def test_a_pose_proven_in_a_byte_is_kept_and_read_as_one_byte_and_shows_as_the_interpreter_shows
+    program = stepping_game(modulus: 6, below: 2)
+    assert_equal 1, built_game(program).variable_bytes(:step)
+    GBC::CheckedRun.new.run(program, frames: 60)
+  end
+
+  def test_a_pose_proven_in_two_bytes_is_kept_and_read_as_two_bytes_and_shows_as_the_interpreter_shows
+    program = stepping_game(modulus: 700, below: 3)
+    assert_equal 2, built_game(program).variable_bytes(:step)
+    GBC::CheckedRun.new.run(program, frames: 320)
+  end
+
+  def test_a_pose_the_proof_cannot_bound_is_kept_whole_and_shows_as_the_interpreter_shows
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    b.instance_eval do
+      screen :tiled
+      image(:dot_a, "#" => :white) { (["########"] * 8).join("\n") }
+      image(:dot_b, "#" => :red) { (["########"] * 8).join("\n") }
+      walker = sprite :dot_a, at: [20, 40], facing: { dot_a: :dot_a, dot_b: :dot_b }
+      step = var :step, 1
+      game_loop do
+        step = (step * 3) + 1
+        walker.face %i[dot_a dot_b], showing: step
+      end
+    end
+    b.finalize_program
+    program = b.program
+    assert_equal 4, built_game(program).variable_bytes(:step)
+    GBC::CheckedRun.new.run(program, frames: 60)
+  end
+
+  # A sprite hidden and shown as the game runs, with two poses so it is placed from a block: whether
+  # it is on is a variable proven in a byte, read as one byte.
+  def test_a_sprite_hidden_and_shown_has_its_on_kept_in_a_byte_and_shows_as_the_interpreter_shows
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    b.instance_eval do
+      screen :tiled
+      image(:dot_a, "#" => :white) { (["########"] * 8).join("\n") }
+      image(:dot_b, "#" => :red) { (["########"] * 8).join("\n") }
+      walker = sprite :dot_a, at: [20, 40], facing: { dot_a: :dot_a, dot_b: :dot_b }
+      frame = var :frame, 0
+      game_loop do
+        frame = (frame + 1) % 8
+        walker.face %i[dot_a dot_b], showing: frame % 2
+        if frame < 3
+          walker.hide
+        else
+          walker.show
+        end
+      end
+    end
+    b.finalize_program
+    program = b.program
+    assert_equal 1, built_game(program).variable_bytes(:__obj1_on)
+    GBC::CheckedRun.new.run(program, frames: 60)
+  end
 end
