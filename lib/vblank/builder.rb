@@ -1614,6 +1614,13 @@ module VBlank
       IR::UnneededCopies.drop_unread!(@program, candidates).each { |name| forget_dropped_variable(name) }
     end
 
+    # Whether copies of routines may share a variable with another routine's (IR::SharedSlots). A program built in
+    # parts (a data pack's unpacking) turns it off: a part must be the same text built alone as built with the others,
+    # which another part's routines would change.
+    attr_writer :share_slots_across_routines
+
+    def share_slots_across_routines = @share_slots_across_routines != false
+
     # The copies the plain Ruby compiler kept that are never alive together, given one variable between them
     # (IR::SharedSlots), the variables given up forgotten.
     def share_pass_local_slots
@@ -1622,7 +1629,7 @@ module VBlank
       return if kept.empty?
 
       outside = IR::UnneededCopies.names_outside_main_flow(@program)
-      IR::SharedSlots.share!(@program, kept, outside) { |name| @fraction_vars[name] }.each { |name| forget_dropped_variable(name) }
+      IR::SharedSlots.share!(@program, kept, outside, across_routines: share_slots_across_routines) { |name| @fraction_vars[name] }.each { |name| forget_dropped_variable(name) }
     end
 
     # The sets before the game starts of +names+, pass locals, taken out of the program.

@@ -184,6 +184,169 @@ class TestLocalSlots < Minitest::Test
     end
   end
 
+  # Two routines the game loop calls one after another cannot run inside each other, so a copy of each is one variable.
+  def test_copies_of_two_routines_that_never_run_inside_each_other_share_a_variable
+    build = VBlank::IR::Build
+    shared = build.program(
+      build.func(:one, build.set(:__kept_1, build.int(5)), build.set(:a, build.var_ref(:__kept_1))),
+      build.func(:two, build.set(:__kept_2, build.int(9)), build.set(:b, build.var_ref(:__kept_2))),
+      build.loop_(build.wait_vblank, build.call(:one), build.call(:two))
+    )
+    renamed = VBlank::IR::SharedSlots.share!(shared, %i[__kept_1 __kept_2], Set.new) { nil }
+
+    assert_equal [:__kept_2], renamed
+    run = VBlank::IR::Backends::Reference.new.run(shared, frames: 3)
+    assert_equal [5, 9], [run[:a], run[:b]]
+  end
+
+  # A routine that calls another runs while the other does not, and holds its copy across the call: they must not share.
+  def test_copies_of_a_routine_and_one_it_calls_do_not_share_a_variable
+    build = VBlank::IR::Build
+    shared = build.program(
+      build.func(:inner, build.set(:__kept_2, build.int(9)), build.set(:b, build.var_ref(:__kept_2))),
+      build.func(:outer, build.set(:__kept_1, build.int(5)), build.call(:inner), build.set(:a, build.var_ref(:__kept_1))),
+      build.loop_(build.wait_vblank, build.call(:outer))
+    )
+    renamed = VBlank::IR::SharedSlots.share!(shared, %i[__kept_1 __kept_2], Set.new) { nil }
+
+    assert_empty renamed
+    run = VBlank::IR::Backends::Reference.new.run(shared, frames: 3)
+    assert_equal [5, 9], [run[:a], run[:b]]
+  end
+
+  # A program built in parts turns the sharing between routines off (Builder#share_slots_across_routines), since a part's
+  # text must not depend on another part's routines.
+  def test_routines_share_no_variable_where_sharing_across_routines_is_off
+    build = VBlank::IR::Build
+    shared = build.program(
+      build.func(:one, build.set(:__kept_1, build.int(5)), build.set(:a, build.var_ref(:__kept_1))),
+      build.func(:two, build.set(:__kept_2, build.int(9)), build.set(:b, build.var_ref(:__kept_2))),
+      build.loop_(build.wait_vblank, build.call(:one), build.call(:two))
+    )
+
+    assert_empty VBlank::IR::SharedSlots.share!(shared, %i[__kept_1 __kept_2], Set.new, across_routines: false) { nil }
+  end
+
+  # Three routines deep, each reading its copy after the call: every pair is nested, so none shares, and a sibling
+  # called after the whole chain takes a variable of one of them. The calls go three ways, which the nesting follows alike.
+  %i[call call_one_of case].each do |how|
+    define_method(:"test_copies_three_routines_deep_called_by_#{how}_do_not_share") do
+      build = VBlank::IR::Build
+      into = lambda do |name|
+        case how
+        when :call then build.call(name)
+        when :call_one_of then build.call_one_of([name], which: build.int(0))
+        else build.case_(:pick, [[0, name]])
+        end
+      end
+      tree = build.program(
+        build.func(:inner, build.set(:__kept_3, build.int(9)), build.set(:c, build.var_ref(:__kept_3))),
+        build.func(:mid, build.set(:__kept_2, build.int(7)), into.call(:inner), build.set(:b, build.var_ref(:__kept_2))),
+        build.func(:outer, build.set(:__kept_1, build.int(5)), into.call(:mid), build.set(:a, build.var_ref(:__kept_1))),
+        build.func(:side, build.set(:__kept_4, build.int(3)), build.set(:d, build.var_ref(:__kept_4))),
+        build.set(:pick, build.int(0)),
+        build.loop_(build.wait_vblank, build.call(:outer), build.call(:side))
+      )
+      renamed = VBlank::IR::SharedSlots.share!(tree, %i[__kept_1 __kept_2 __kept_3 __kept_4], Set.new) { nil }
+
+      assert_equal 1, renamed.size, "only the sibling takes another's variable"
+      assert_includes %i[__kept_4], renamed.first
+      run = VBlank::IR::Backends::Reference.new.run(tree, frames: 3)
+      assert_equal [5, 7, 9, 3], [run[:a], run[:b], run[:c], run[:d]]
+    end
+  end
+
+  # A routine a timer's handler reaches can run between any two lines, so a copy of it shares with no routine's.
+  def test_copies_of_a_routine_a_timer_handler_calls_are_not_shared
+    build = VBlank::IR::Build
+    tree = build.program(
+      build.func(:tick, build.set(:__kept_1, build.int(5)), build.set(:a, build.var_ref(:__kept_1))),
+      build.func(:other, build.set(:__kept_2, build.int(9)), build.set(:b, build.var_ref(:__kept_2))),
+      build.timer_start(:t, 60),
+      build.on_timer(:t, build.call(:tick)),
+      build.loop_(build.wait_vblank, build.call(:other))
+    )
+    outside = VBlank::IR::UnneededCopies.names_outside_main_flow(tree)
+
+    assert_includes outside, :__kept_1
+    assert_empty VBlank::IR::SharedSlots.share!(tree, %i[__kept_1 __kept_2], outside) { nil }
+  end
+
+  # The plain Ruby compiler's own routines: two long methods called in turn, and one that calls one that calls a third and
+  # reads its local after each. Every console's run plays this, so a wrong share is a wrong answer.
+  class SharedRoutines
+    def initialize = @n = 0
+
+    def alpha
+      t = @n * 2
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      t + @n
+    end
+
+    def beta
+      t = @n * 3
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      t + @n
+    end
+
+    def gamma
+      t = @n * 5
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      t + @n
+    end
+
+    def delta
+      t = @n * 7
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      got = gamma
+      t + got + @n
+    end
+
+    def epsilon
+      t = @n * 11
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1; @n += 1
+      got = delta
+      t + got + @n
+    end
+  end
+
+  def test_long_methods_nested_three_deep_and_in_turn_answer_as_ruby_does
+    agrees("alpha, beta, then epsilon calling delta calling gamma", reads: %i[m], passes: 3, on: COMPILER) do
+      part = TestLocalSlots::SharedRoutines.new
+      m = 0
+      game_loop do
+        m = part.alpha
+        m += part.beta
+        m += part.epsilon
+      end
+    end
+  end
+
   private def variable_count(&game)
     names = Set.new
     built_program(:compiled, &game).walk do |node|
