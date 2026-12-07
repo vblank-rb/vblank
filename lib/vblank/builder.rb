@@ -1704,6 +1704,20 @@ module VBlank
       end
     end
 
+    # A loop of the save machinery, counting in a variable of its own routine's: one for each depth of loops
+    # lexically inside one another. Loops that run one after another in a routine share it, and a routine
+    # called from inside a loop has variables of its own, so a counter is never reused while it is counting.
+    def repeat_in_save_routine(count, **settings, &body)
+      depth = @save_loop_depth ||= 0
+      index = :"__save_loop_#{@building_routine}_#{depth}"
+      ensure_var(index)
+      @unique_names << index
+      @save_loop_depth += 1
+      repeat_counting_in(index, count, **settings, &body)
+    ensure
+      @save_loop_depth -= 1
+    end
+
     # A loop counter whose loop was dropped, which then takes no memory: the rounds after the first
     # of a counted Ruby loop the build made a loop (PlainRuby::Counts::KnownRounds).
     def forget_loop_counter(name) = forget_variable_name(name)
