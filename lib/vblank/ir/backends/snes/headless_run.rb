@@ -497,14 +497,16 @@ module VBlank
           # How long after the timeline's first wake, in the sound unit's samples, bsnes wakes the program first.
           # The program starts its timer only once it has taken in the first blank's mark, and the timer's
           # 8000-a-second divider runs on its own, so the first wake falls a little after the moment
-          # IR::SoundTimeline gives it, and every wake after it by the same. The interpreter is told where
-          # the first wake is through the game's own +first_wake_at+ (HeadlessRun.program_with_timer_lag), so it
+          # IR::SoundTimeline gives it, and every wake after it by the same. The interpreter is told where the
+          # first wake is through the game's own +first_wake_at+ (HeadlessRun.program_with_timer_lag), so it
           # stays the answer key and keeps its exact clock. Measured in bsnes, as the lag with which games of
-          # several request rhythms agree with the interpreter. It is a phase, not a clock error: a longer run
-          # keeps to it. But a wake that falls within a small fraction of a sample of a blank is taken in or
-          # not by how long the pass takes to send its mark, so past the first such wake a game's run can
-          # disagree on that one request.
-          TIMER_START_LAG_SAMPLES = Rational(3, 2)
+          # several request rhythms agree with the interpreter over thousands of frames; it is a phase, not a
+          # clock error. The blank's mark goes out first in the blank interrupt (Runtime::Frame), so the lag
+          # does not depend on the work a game does in the blank. What is left is how the sound unit's own
+          # polling loop meets the console's write, a fraction of a sample that differs from game to game: a
+          # wake that falls within that of a blank is taken in or not by chance, as on the console, so a run
+          # of some thousands of frames can disagree on one request.
+          TIMER_START_LAG_SAMPLES = Rational(8, 5)
 
           # The first wake's moment in seconds as the cartridge has it, or nil for a game on no timer or one
           # that names its own first wake.

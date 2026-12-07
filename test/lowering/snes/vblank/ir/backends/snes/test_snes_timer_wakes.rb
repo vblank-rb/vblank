@@ -20,7 +20,7 @@ class TestSNESTimerWakes < Minitest::Test
   end
 
   # Two effects asked for on different passes, on a driver with a timer of its own.
-  private def effects_game
+  private def effects_game(low_every: 9, high_every: 14)
     effects = { low: chime(:C4), high: chime(:G5, length: 6) }
     VBlank.game("TIMER EFFECTS", consoles: %i[snes]) do
       screen :bitmap
@@ -29,8 +29,8 @@ class TestSNESTimerWakes < Minitest::Test
       list = sound_effects :sfx, effects
       count = var(:count, 0)
       game_loop do
-        list.play :low if count % 9 == 3
-        list.play :high if count % 14 == 5
+        list.play :low if count % low_every == 3
+        list.play :high if count % high_every == 5
         count.store! count + 1
         wait_vblank
       end
@@ -62,6 +62,20 @@ class TestSNESTimerWakes < Minitest::Test
   # Its wakes come from the timer, not the blank: over a stretch of frames the unit has woken as often
   # as the interpreter's timeline says, to within the one a blank can split. The last pass is read as the
   # blank after it begins, so the count is the timeline's at that blank.
+  # A wake that falls at a blank is taken in the same way whatever the game asks and however
+  # often: the blank's mark goes out at a moment of its own, before the game's work in the blank.
+  # The timeline puts a wake within two samples of a blank first at frame 3225, so these play past it,
+  # on request rhythms that put one or two asks in a pass.
+  def test_effects_agree_past_the_first_wake_that_falls_at_a_blank_on_other_request_rhythms
+    [[7, 11], [5, 13], [4, 7]].each do |low_every, high_every|
+      program = effects_game(low_every: low_every, high_every: high_every).program(console: :snes)
+
+      run = SNES::CheckedRun.new.run(program, frames: 3400)
+
+      assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 500, "every #{low_every} and #{high_every}"
+    end
+  end
+
   def test_the_sound_unit_wakes_as_often_as_the_timer_ticks
     program = effects_game.program(console: :snes)
     run = SNES::CheckedRun.new.run(program, frames: 60)
