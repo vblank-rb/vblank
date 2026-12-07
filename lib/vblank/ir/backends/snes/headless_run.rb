@@ -237,6 +237,7 @@ module VBlank
 
           def start_run(program)
             @near = HeadlessRun.near_pictures?(program)
+            @timeline = HeadlessRun.timeline_of(program)
             @pixel_size = program.described_console.pixel_size
             @logged_entries = []
             @cpu_entries = [] # in a game on the sound program, the console's entries, each with its marks
@@ -377,7 +378,7 @@ module VBlank
             if sound_program? && frame != :end
               logged = console_logged(logged_by_pass(frame))
               read_sound_entries(logged)
-              @wakes_by_pass[frame] = marks_total(marks_by_pass(frame))
+              @wakes_by_pass[frame] = wakes_expected(marks_total(marks_by_pass(frame)))
               @sounds = merged_count(logged, @wakes_by_pass[frame])
               @last_pass_read = frame
             elsif sound_program? && @last_pass_read
@@ -405,7 +406,7 @@ module VBlank
           def sounds_at_end
             logged = console_logged(half(runtime_place(Runtime::Sound::LOGGED)))
             read_sound_entries(logged)
-            count = merged_count(logged, marks_total(marks_by_pass(@last_pass_read)))
+            count = merged_count(logged, wakes_expected(marks_total(marks_by_pass(@last_pass_read))))
             @dsp_reads.pop if @dsp_reads.last && @dsp_reads.last.first > count
             @unfinished_wakes -= 1 if @last_read_unfinished
             count
@@ -440,11 +441,12 @@ module VBlank
             count = merged_count(logged, done)
             @marks_late = half(runtime_place(Runtime::SoundProgram::MARKS_LATE))
             @wakes_ended_late = spc_word(Runtime::SoundProgram::WAKES_LATE)
-            @last_read_unfinished = done != marks_total(half(runtime_place(Runtime::SoundProgram::MARKS)))
-            if @last_read_unfinished
+            settled = wakes_settled?(done)
+            @last_read_unfinished = settled.nil? ? false : !settled
+            if settled
+              @dsp_reads << [timer_count(logged, done, count), @core.dsp_registers]
+            elsif !settled.nil?
               @unfinished_wakes += 1
-            else
-              @dsp_reads << [count, @core.dsp_registers]
             end
             @wakes_watched ||= compact_songs_played.lanes?
             read_dsp_after_frame if @wakes_watched
@@ -457,7 +459,7 @@ module VBlank
           # a frame that ended part way through one holds neither that wake's nor the one's before.
           def read_dsp_after_frame
             done = wakes_done
-            @dsp_by_wake[done] = @core.dsp_registers if done == marks_total(half(runtime_place(Runtime::SoundProgram::MARKS)))
+            @dsp_by_wake[done] = @core.dsp_registers if wakes_settled?(done)
           end
 
           # The S-DSP's registers as the sound program left them at the wake at the blank ending pass
@@ -486,10 +488,102 @@ module VBlank
           # the program.
           def marks_late = @marks_late || 0
 
+          # How far from a blank, in the sound unit's samples, a wake may fall and be counted either side of it
+          # when the cartridge's registers are read: the time a blank's mark takes to be taken in. Measured in
+          # bsnes on games of three request rhythms played for thousands of frames, as the most a started wake
+          # was found from the timeline's count; it is the whole allowance, and no wider.
+          MAILBOX_DELAY_SAMPLES = 3
+
+          # How long after the timeline's first wake, in the sound unit's samples, bsnes wakes the program first.
+          # The program starts its timer only once it has taken in the first blank's mark, and the timer's
+          # 8000-a-second divider runs on its own, so the first wake falls a little after the moment
+          # IR::SoundTimeline gives it, and every wake after it by the same. The interpreter is told where
+          # the first wake is through the game's own +first_wake_at+ (HeadlessRun.program_with_timer_lag), so it
+          # stays the answer key and keeps its exact clock. Measured in bsnes, as the lag with which games of
+          # several request rhythms agree with the interpreter. It is a phase, not a clock error: a longer run
+          # keeps to it. But a wake that falls within a small fraction of a sample of a blank is taken in or
+          # not by how long the pass takes to send its mark, so past the first such wake a game's run can
+          # disagree on that one request.
+          TIMER_START_LAG_SAMPLES = Rational(3, 2)
+
+          # The first wake's moment in seconds as the cartridge has it, or nil for a game on no timer or one
+          # that names its own first wake.
+          def self.lagged_first_wake(program)
+            console = program.described_console
+            plain = IR::SoundTimeline.of(program, console)
+            return nil unless plain.timer? && IR::Tunes.first_wake_at(program).nil? && console.sound_unit_hz
+
+            (Rational(plain.timer_wake(1)) / console.cycles_a_second) + (TIMER_START_LAG_SAMPLES / console.sound_unit_hz)
+          end
+
+          # The timeline of +program+'s sound with the first wake where the cartridge has it.
+          def self.timeline_of(program)
+            console = program.described_console
+            plain = IR::SoundTimeline.of(program, console)
+            first = lagged_first_wake(program)
+            first ? IR::SoundTimeline.new(console: console, wakes_a_second: plain.wakes_a_second, first_wake_at: first) : plain
+          end
+
+          # A copy of +program+ whose first wake is where the cartridge has it, for the interpreter to play
+          # (Node#copy leaves +program+ as it was), or +program+ itself where there is no timer.
+          def self.program_with_timer_lag(program)
+            first = lagged_first_wake(program) or return program
+            copy = program.copy
+            copy.walk.find { |node| node.kind == :song && node.interrupt_rate }.first_wake_at = first
+            copy
+          end
+
+          # How many wakes the sound program had finished as the last pass was read, for a test of how often it woke
+          # (0 for a game with no sound program).
+          public def wakes_finished = @wakes_done
+
           # The wakes the sound program has finished, as a whole count (SixteenBitCount).
           def wakes_done
             @wakes_done = SixteenBitCount.forward(@wakes_done, spc_word(Runtime::SoundProgram::WAKES_DONE))
           end
+
+          # Whether the sound program stands where the blanks so far put it, as the game is found waiting:
+          # true when its registers can be held to the log, nil when they cannot be read (a wake in flight),
+          # false when it is not where the clock puts it.
+          #
+          # On the blank clock that is each blank's mark answered. On the timer the game is found waiting
+          # as the next blank begins, so the wakes started are those the timeline puts before that blank
+          # (IR::SoundTimeline#wakes_before). One more or fewer is allowed where that wake falls within
+          # MAILBOX_DELAY_SAMPLES of the blank, the time its mark takes to reach the sound unit.
+          def wakes_settled?(done)
+            marks = marks_total(half(runtime_place(Runtime::SoundProgram::MARKS)))
+            return done == wakes_expected(marks) unless @timeline.timer?
+
+            started = SixteenBitCount.nearest(done, spc_word(Runtime::SoundProgram::WAKES))
+            return false unless wakes_on_the_clock?(started, marks + 1)
+
+            started == done ? true : nil
+          end
+
+          # Whether +started+ wakes is where the timer puts the sound unit at blank +blank+.
+          def wakes_on_the_clock?(started, blank)
+            expected = @timeline.wakes_before(@timeline.blank(blank))
+            return true if started == expected
+
+            nearest = [started, expected].max # the wake the two disagree about
+            (started - expected).abs == 1 &&
+              (@timeline.sample(@timeline.timer_wake(nearest)) - @timeline.sample(@timeline.blank(blank))).abs <= MAILBOX_DELAY_SAMPLES
+          end
+
+          # The log entries the registers stand for: the console's and the wakes done so far, which on the
+          # timer is not the pass's own count (+count+), for the sound unit has gone on some wakes since.
+          def timer_count(logged, done, count)
+            @timeline.timer? ? merged_count(logged, done) : count
+          end
+
+          # How many of the timer's wakes the timeline puts before blank +marks+ (IR::SoundTimeline#wakes_before),
+          # or on the blank clock one for each mark.
+          def wakes_expected(marks) = @timeline.timer? ? @timeline.wakes_before(@timeline.blank(marks)) : marks
+
+          # Where the console's entry, logged with +marks+ marks sent, falls among the program's wakes: after
+          # the wakes before the blank that ends its pass (the pass's end is stamped there,
+          # Reference::SoundProgram#end_pass), or on the blank clock after as many wakes as marks.
+          def console_entry_wakes(marks) = @timeline.timer? ? wakes_expected(marks + 1) : marks
 
           # A count of marks the console kept in two bytes, as a whole count: marks and wakes stay
           # within a few of each other.
@@ -593,7 +687,7 @@ module VBlank
             return [] if places.zero?
 
             pass = frame == :end ? @last_pass_read : frame
-            wake = (marks_total(marks_by_pass(pass)) if pass)
+            wake = (wakes_expected(marks_total(marks_by_pass(pass))) if pass)
             return [] if wake&.zero? # no wake yet, so no row of the ring written
 
             at = wake ? program::PLACES_KEPT_AT + ((wake % program::PLACES_KEPT) * program::MOST_PLACES) : program::PLACES_HELD
@@ -655,7 +749,7 @@ module VBlank
             return true unless sound?
             return false unless half(logged_slot(pass)) == (pass & 0xFFFF)
 
-            !sound_program? || wakes_done >= marks_total(marks_by_pass(pass))
+            !sound_program? || wakes_done >= wakes_expected(marks_total(marks_by_pass(pass)))
           end
 
           def logged_slot(pass)
@@ -685,7 +779,7 @@ module VBlank
             marks = runtime_place(Runtime::SoundProgram::LOG_MARKS)
             (@cpu_entries.size...logged).each do |count|
               at = (count % Runtime::Sound::LOG_LENGTH) * 2
-              @cpu_entries << [@places.sound_entries.fetch(half(ring + at)), marks_total(half(marks + at))]
+              @cpu_entries << [@places.sound_entries.fetch(half(ring + at)), console_entry_wakes(marks_total(half(marks + at)))]
             end
             read_spc_entries
             @logged_entries = merged_sound_entries

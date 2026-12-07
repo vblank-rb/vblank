@@ -396,8 +396,9 @@ module VBlank
           # (### Recorded parts), as the build keeps its recordings; +recording_voices+ are the voices
           # recordings play on, the first lane's place's first (SNES::Music.recording_voices).
           def initialize(songs, waves: [], follows_level: false, effect_lists: [], recorded: nil, recording_voices: DSPWrites::RECORDING_VOICES,
-                         &sound_of)
+                         timer: nil, &sound_of)
             @songs = songs
+            @timer = timer
             @waves = waves
             @follows_level = follows_level
             @recording_voices = recording_voices
@@ -439,8 +440,13 @@ module VBlank
             lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
             new(IR::Tunes.declared_songs(program), waves: waves, follows_level: SNES::Music.follows_level?(program),
                                                    effect_lists: lists, recorded: recorded,
-                                                   recording_voices: SNES::Music.recording_voices(program), &)
+                                                   recording_voices: SNES::Music.recording_voices(program),
+                                                   timer: Runtime::SoundProgram.timer_clock(program), &)
           end
+
+          # The sound unit's timer the program wakes on (Runtime::SoundProgram::TimerClock), or nil for a game
+          # whose sound program wakes at each blank.
+          attr_reader :timer
 
           # The voices recordings play on, the first lane's place's first.
           attr_reader :recording_voices

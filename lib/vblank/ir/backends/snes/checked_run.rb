@@ -28,6 +28,12 @@ module VBlank
           # (Runtime::Frame#emit_sleep_unless_in_blank).
           def cartridge_builder = SNES.new(sleeps_every_pass: true)
 
+          # The interpreter plays the game with its first wake where the cartridge has it
+          # (HeadlessRun::TIMER_START_LAG_SAMPLES).
+          def play_on_interpreter(program, frames, width, height, save)
+            super(HeadlessRun.program_with_timer_lag(program), frames, width, height, save)
+          end
+
           def further_difference(program, before)
             difference = self.class.sounds_difference(@interpreter_sounds, audio_played)
             difference ||= unfinished_wakes_difference
