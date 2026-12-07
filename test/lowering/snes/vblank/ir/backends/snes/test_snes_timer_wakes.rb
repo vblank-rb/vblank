@@ -177,6 +177,19 @@ class TestSNESTimerWakes < Minitest::Test
     assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 100
   end
 
+  # The ask for an effect falls a little over one sample before a wake, so the program's mailbox has not
+  # delivered it by then and takes it in at the wake after (HeadlessRun::REQUEST_WINDOW_SAMPLES).
+  def test_effects_agree_when_the_timer_starts_at_the_second_blank
+    console = effects_game.program(console: :snes).described_console
+    first = (Rational(2 * console.cycles_a_frame, console.cycles_a_second)) + Rational(100, 8000)
+    program = effects_game(first_wake_at: first).program(console: :snes)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 700)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 100
+  end
+
   def test_a_song_walks_on_the_timer_beside_effects
     program = song_game.program(console: :snes)
     assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
