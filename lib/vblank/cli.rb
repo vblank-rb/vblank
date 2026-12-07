@@ -1966,7 +1966,7 @@ module VBlank
       path = options[:output] || File.join(File.dirname(File.expand_path(game_file)), game.default_filename(console: console))
       rom.write(path)
       # The Advance's cartridge keeps no names of its routines, so the build leaves them beside it for `profile`.
-      VBlank::Diagnostics::RoutineMap.write(rom, path) if console == :gba
+      VBlank::Diagnostics::RoutineMap.write(rom, path) if VBlank::Console.for(console).routine_map_beside_cartridge?
       # A PlayStation game that reads a disc as it runs is written as the disc, its cue sheet the file to open.
       played = VBlank::Console.for(console).played_path(rom, path)
       say "Built #{File.basename(played)} (#{rom.size} bytes#{' of program, on a disc' unless played == path})"
