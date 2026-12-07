@@ -52,8 +52,8 @@ class TestNumberRanges < Minitest::Test
     program = sprite_game
     ranges = NumberRanges.new(program)
 
-    assert_equal 0..255, ranges.variable(:__obj1_x)
-    assert_equal 0..255, ranges.variable(:__obj1_y)
+    assert_equal 0..239, ranges.variable(:__obj1_x)
+    assert_equal 0..191, ranges.variable(:__obj1_y)
   end
 
   # A lowering that cannot keep a sprite's place narrow yet asks for the readings' names whole.
