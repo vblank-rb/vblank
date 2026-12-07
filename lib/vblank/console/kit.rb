@@ -234,6 +234,13 @@ module VBlank
       # kind #roomier_memory_reserved gives. Empty where nothing optional is counted.
       def work_memory_reserved(_program) = []
 
+      # Does this console's build keep some variables narrower than a word? Where it does, the memory check counts a
+      # variable by #variable_bytes once the whole words are too many.
+      def narrows_variables? = false
+
+      # How many bytes the variables +names+ of +program+ take in this console's build: a word each (4 bytes).
+      def variable_bytes(_program, names) = names.size * 4
+
       # How many bytes one list of +capacity+ slots of +width+ takes in its build, for the same
       # check: its slots and two words of its own (where it starts and how full it is). +ring+
       # marks a list the game shifts from (#ring_lists), which a build may lay out its own way.
@@ -379,6 +386,20 @@ module VBlank
       # a recording's player, a status bar's place and the rest (IR::Backends::GBC::WorkReservations
       # says which, and which it cannot size before the game is laid out).
       def work_memory_reserved(program) = IR::Backends::GBC::WorkReservations.reserved_for(program)
+
+      def narrows_variables? = true
+
+      # A variable the game declared narrow, or that the build shows only ever holds a byte or two
+      # (IR::Backends::GBC::NarrowVariables), is kept in that many bytes; any other in four. The shown ones are
+      # read from the program as the game wrote it, so a number the build keeps for a game loop of its own, which it keeps
+      # whole, is counted narrow here when it would be whole: the count is at most what the layout takes.
+      def variable_bytes(program, names)
+        narrow = IR::Backends::GBC::NarrowVariables.new(program)
+        names.sum do |name|
+          width = program.kept_width_of(name) || (:byte if narrow.bytes.include?(name)) || (:half if narrow.halves.include?(name))
+          width ? IR::KeptWidths::BYTES.fetch(width) : 4
+        end
+      end
     end
 
     # The Super Nintendo's. Its cartridges play in bsnes rather than libmgba, through
