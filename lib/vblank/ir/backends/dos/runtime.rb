@@ -388,6 +388,16 @@ module VBlank
               # the last pass it compares, after which the interpreter moves nothing on.
               asm.cmp(at.call(Frame::LAST_PASS_TAKEN), 0)
               asm.jne("rt_music_pass_ended")
+              # ...or the pass that just ended comes after the last one it compares (Frame::LAST_PASS), as the
+              # timers' gate before the wait is written.
+              if memory.reserved?(Frame::LAST_PASS)
+                asm.mov(:eax, at.call(Frame::LAST_PASS))
+                asm.test(:eax, :eax)
+                asm.je("rt_music_pass_steps")
+                asm.cmp(:eax, at.call(Frame::PASSES))
+                asm.jb("rt_music_pass_ended")
+                asm.label("rt_music_pass_steps")
+              end
               asm.call("rt_music_pass_end")
               asm.label("rt_music_pass_ended")
             end

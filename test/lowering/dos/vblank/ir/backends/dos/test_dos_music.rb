@@ -170,7 +170,7 @@ class TestDOSMusicPlayed < Minitest::Test
         stop_music if pass == 8
       end
     end
-    run = played(program, 20)
+    run = played(program, 25)
 
     assert_includes run.audio, [:stop_music]
   end
@@ -219,7 +219,7 @@ class TestDOSMusicPlayed < Minitest::Test
         music.play pick if pass == 5
       end
     end
-    run = played(program, 20)
+    run = played(program, 25)
     notes = run.audio.select { |entry| entry.first == :note }.map(&:last)
 
     assert_equal [523], notes.map(&:round).uniq
@@ -291,5 +291,28 @@ class TestDOSMusicPlayed < Minitest::Test
     run = played(program, 40)
 
     assert_operator (1..8).map { |pass| run.frames_took(pass) }.max, :>, 2, "a pass was meant to take several frames"
+  end
+
+  # A timer whose tick waits keeps the number of the last pass the reader compares; the songs stop moving on
+  # after it as the timers do, so a run that ends there has the same sound log as the interpreter.
+  def test_a_song_beside_a_timer_whose_tick_waits_stays_in_step
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      song :tune do
+        tempo 240
+        voice { |v| 30.times { |i| v.note :C4, :sixteenth } }
+      end
+      beat = timer :beat, per_second: 60
+      n = var :n, 0
+      beat.on_tick do
+        n += 1
+        wait_vblank if n == 3
+      end
+      game_loop { play_song :tune }
+    end
+    run = played(program, 25)
+
+    assert_includes run.audio.map(&:first), :voice
   end
 end
