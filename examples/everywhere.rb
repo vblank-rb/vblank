@@ -1,17 +1,17 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Everywhere — one game file for four consoles.
+# Everywhere — one game file for five consoles.
 #
-# The consoles are the Game Boy Advance, the Game Boy Color, the Super Nintendo and the Sega
-# Genesis. `ruby examples/everywhere.rb` builds a cartridge for each of them from the one block
-# below.
+# The consoles are the Game Boy Advance, the Game Boy Color, the Super Nintendo, the Sega Genesis
+# and DOS. `ruby examples/everywhere.rb` builds a cartridge for each of the four consoles, and a
+# program for DOS, from the one block below.
 #
 # A ball bounces round the edges of the screen with a click at every wall, under the game's name,
 # while a little tune plays.
 #
-# The four screens are four sizes, from the Color's 160×144 to the Genesis's 320×224. So the
-# game never writes a number for one screen: every place comes from `screen_width` and
+# The five screens are different sizes, from the Color's 160×144 to the Genesis's 320×224, and
+# DOS's is 320×200. So the game never writes a number for one screen: every place comes from `screen_width` and
 # `screen_height`, the size of the screen this build is for, read like any other Ruby number. That
 # one habit is most of what fitting a game to several consoles takes, and there is ONE game loop.
 #
