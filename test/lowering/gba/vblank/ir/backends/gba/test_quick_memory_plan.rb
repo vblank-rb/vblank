@@ -182,6 +182,18 @@ class TestQuickMemoryPlan < Minitest::Test
     refute plan.kept?(:light_rows)
   end
 
+  # A routine ranked ahead of the game loop by its work for each byte (Placement#frame_among) keeps its place
+  # when the scenes are given sets of their own. Nothing was measured, so no scene's work reads the loop cheap, and
+  # the order the build ranked them in is the only thing that says which is worth the room.
+  def test_an_unmeasured_routine_ranked_ahead_of_the_game_loop_keeps_its_place_in_a_split
+    plan = Plan.choose([claim(:sort, 500), claim(:__frame, 700, every_frame: true), claim(:play_work, 250, scene: :_scene_play),
+                        claim(:title_work, 60, scene: :_scene_title)],
+                       room: 1000, dispatch: Plan::Dispatch.new(scenes: %i[_scene_title _scene_play], clauses: 2))
+
+    assert plan.kept?(:sort)
+    refute plan.kept?(:__frame)
+  end
+
   # The promise the rule is for: however play grows, what the file screen insisted on keeps its
   # room — and whatever the build would have picked ahead of it, measured or not, the answer for
   # what the author insisted on is the same.
