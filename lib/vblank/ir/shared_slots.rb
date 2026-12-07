@@ -44,7 +44,7 @@ module VBlank
       # Rename the variables in +candidates+ that can share a slot, in +program+, and answer the names given
       # up, so a caller can forget them. With +across_routines+ false a routine's variables are given only to its own, as
       # a program built in parts needs, where each part's text must be the same built alone. +outside+ is UnneededCopies.names_outside_main_flow's answer, and
-      # +kind_of+ answers the kind of number a variable holds (equal kinds may share).
+      # +kind_of+ answers the kind of variable a name is, its fraction bits and its width (equal kinds may share).
       def share!(program, candidates, outside, across_routines: true, &kind_of)
         return [] if outside.nil?
 
@@ -169,7 +169,7 @@ module VBlank
         # A Span for each variable that meets every condition of the module.
         def spans
           @mentions.filter_map do |name, mentions|
-            next if @refused.include?(name) || !starts_with_plain_set?(mentions)
+            next if @refused.include?(name) || !starts_with_plain_set?(name, mentions)
 
             group = mentions.first.group
             next unless mentions.all? { |mention| mention.group == group }
@@ -189,7 +189,7 @@ module VBlank
 
         # Is the first line to name +name+ a `set` that does not read it, and every other line a later line of the
         # list that `set` is a line of (see the module)?
-        def plain_start?(name) = (mentions = mentions_of(name)).any? && starts_with_plain_set?(mentions)
+        def plain_start?(name) = (mentions = mentions_of(name)).any? && starts_with_plain_set?(name, mentions)
 
         # The first and the last line of +name+, widened over each loop that holds one of its lines.
         def stretch_of(name) = lines_of(mentions_of(name))
@@ -242,17 +242,38 @@ module VBlank
 
         def names_of(node) = UnneededCopies.names_in(node)
 
-        # Is the first line to name the variable a `set` that does not read it, and every other line that names it
-        # a later line of the list the `set` is a line of?
-        def starts_with_plain_set?(mentions)
+        # Is the first line to name the variable a `set` that does not read it, and every line that reads it after a
+        # `set` that does not, either an earlier line of a list that holds the read or a test that sets it in both arms?
+        # A line that sets it without reading it needs no `set` before: it is another write inside the lines the
+        # variable is alive over.
+        def starts_with_plain_set?(name, mentions)
           first = mentions.min_by(&:position)
-          node = first.node
-          return false unless node.kind == :set && node.value.walk.none? { |inner| inner.kind == :var_ref && inner.name == node.var }
+          return false unless plain_set?(first.node) && first.lists.last
 
-          holder, place = first.lists.last
-          return false if holder.nil?
+          mentions.all? { |mention| mention.equal?(first) || plain_set?(mention.node) || set_before?(name, mention, mentions) }
+        end
 
-          mentions.all? { |mention| mention.equal?(first) || mention.lists.any? { |list, at| list.equal?(holder) && at > place } }
+        def plain_set?(node) = node.kind == :set && node.value.walk.none? { |inner| inner.kind == :var_ref && inner.name == node.var }
+
+        # Does a `set` that does not read the variable come before +mention+ on every path to it?
+        def set_before?(name, mention, mentions)
+          mentions.any? { |other| other.position < mention.position && plain_set?(other.node) && in_a_later_line_of?(mention, other) } ||
+            mention.lists.any? { |list, at| list.children.first(at).any? { |line| sets_on_every_path?(line, name) } }
+        end
+
+        # Is +mention+ a line of a list +other+'s line is an earlier line of, or under such a later line?
+        def in_a_later_line_of?(mention, other)
+          holder, place = other.lists.last
+          !holder.nil? && mention.lists.any? { |list, at| list.equal?(holder) && at > place }
+        end
+
+        # Does +line+, a line of the program, set +name+ without reading it on every path through it: itself such a
+        # `set`, or a test with an else whose two arms each do?
+        def sets_on_every_path?(line, name)
+          return plain_set?(line) && line.var == name if line.kind == :set
+          return false unless line.kind == :if && line.else
+
+          [line.children, line.else.children].all? { |arm| arm.any? { |inner| sets_on_every_path?(inner, name) } }
         end
 
         # The first and the last line of +mentions+, widened over each loop that holds one of them, except a loop

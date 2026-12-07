@@ -1620,15 +1620,15 @@ module VBlank
 
     def share_slots_across_routines = @share_slots_across_routines != false
 
-    # The copies the plain Ruby compiler kept that are never alive together, given one variable between them
+    # The copies and the locals the plain Ruby compiler kept that are never alive together, given one variable between them
     # (IR::SharedSlots), the variables given up forgotten.
     def share_pass_local_slots
-      kept = [*@pass_locals, *@field_copies].uniq.select { |name| @variables.include?(name) && name.start_with?(Build::KEPT_VARIABLE_PREFIX) }
+      kept = [*@pass_locals, *@field_copies].uniq.select { |name| @variables.include?(name) }
       kept -= @kept_pass_locals.to_a if @kept_pass_locals
       return if kept.empty?
 
       outside = IR::UnneededCopies.names_outside_main_flow(@program)
-      IR::SharedSlots.share!(@program, kept, outside, across_routines: share_slots_across_routines) { |name| @fraction_vars[name] }.each { |name| forget_dropped_variable(name) }
+      IR::SharedSlots.share!(@program, kept, outside, across_routines: share_slots_across_routines) { |name| [@fraction_vars[name], @kept_widths[name]] }.each { |name| forget_dropped_variable(name) }
     end
 
     # The sets before the game starts of +names+, pass locals, taken out of the program.
@@ -1685,6 +1685,7 @@ module VBlank
       forget_hidden_variable(name) || forget_variable_name(name)
       @unique_names.delete(name)
       @fraction_vars.delete(name)
+      @kept_widths.delete(name)
     end
 
     # A hidden variable nothing came to need, which then takes no memory and is not reported.
