@@ -58,7 +58,7 @@ class TestComputerControls < Minitest::Test
   def test_the_keys_of_x_y_and_c_are_taken_only_where_the_console_has_them
     assert_match(/already presses :x on a computer/, refusal_on(:snes) { computer_keys a: :w })
     assert_match(/already uses/, refusal_on(:genesis) { computer_gamepad start: :west })
-    assert_match(/:north :left_stick :right_stick/, refusal_on(:genesis) { computer_gamepad start: :west })
+    assert_match(/one of these: :left_stick :right_stick\./, refusal_on(:genesis) { computer_gamepad start: :west })
     assert built_on(:snes) { computer_keys x: :d }
     assert built_with { computer_keys a: :w, b: :c }
     assert built_with { computer_gamepad start: :west }
