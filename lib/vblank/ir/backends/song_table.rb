@@ -488,7 +488,7 @@ module VBlank
           wobble = wobble_record(channel, frequency, vibrato, &number_of) if Audio::Vibrato.moves?(vibrato)
           shapes = shape_record(channel, frequency, duty, &number_of) if duty&.steps?
           written = frequency.zero? ? 0 : volume
-          written |= RINGS_ALONE if frequency.positive? && follows_level? && IR::Tunes.changes_by_itself?(part, event)
+          written |= RINGS_ALONE if follows_level? && IR::Tunes.changes_by_itself?(part, event)
           written |= side == :left ? LEFT_ONLY : RIGHT_ONLY if side && between.any? && frequency.positive? && volume.positive?
           swell = swell_record(song, channel, fade.step, side, voicing, &number_of) if between.any? && self.class.swells_on_console_voice?(part, event)
           if Audio::PitchSlide.moves?(slide)
