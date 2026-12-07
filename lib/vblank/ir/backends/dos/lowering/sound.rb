@@ -5,8 +5,10 @@ module VBlank
     module Backends
       class DOS
         class Lowering
-          # SOUND, LOWERED FOR A PC: each sound statement the register writes its entry of the interpreter's
-          # sound log means (ChipWrites), written to the AdLib one by one (Runtime::Sound, rt_opl_write), and
+          ### Sound, lowered for a PC
+          #
+          # Each sound statement writes the registers its entry of the interpreter's sound log
+          # means (ChipWrites) to the AdLib one by one (Runtime::Sound, rt_opl_write), and
           # then the entry's number added to the program's own sound log (rt_sound_log), which a run reads
           # back as the interpreter's words (#sound_entries). Mixed into Lowering.
           module Sound

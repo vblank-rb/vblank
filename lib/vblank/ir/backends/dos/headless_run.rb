@@ -289,13 +289,13 @@ module VBlank
             end
             @stopped = true
             @sprites = read_sprites
-            play_frames_a_fade_takes if sound?
+            play_frames_until_fade_ends if sound?
             record_moment(:end, read_variables, read_lists, picture_now(nil), read_sounds)
           end
 
           # THE FADE OF A BEEP GOES ON AFTER THE GAME STOPS (Runtime::Sound), so the frames it takes are played and
           # the card's writes for them are recorded: as many as the slowest fade lasts.
-          def play_frames_a_fade_takes
+          def play_frames_until_fade_ends
             Runtime::Sound::FRAMES_A_FADE_TAKES.times { play_frame }
           end
 

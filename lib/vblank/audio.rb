@@ -19,6 +19,5 @@ require_relative "audio/envelope"     # How a note starts and ends, so an edge i
 require_relative "audio/snes_envelope" # The Super Nintendo sound chip's own envelope bytes
 require_relative "audio/snes_recording" # A recording in the Super Nintendo sound chip's own format, BRR
 require_relative "audio/wav"         # A recording read from a file
-require_relative "audio/opl2"         # The AdLib chip: one channel of it, and what a sound effect plays
+require_relative "audio/opl2"         # The AdLib chip's operators and pitch maths
 require_relative "audio/opl2_track"   # The whole chip, played from a log of register writes
-require_relative "audio/opl2_score"   # A log of register writes read back as notes

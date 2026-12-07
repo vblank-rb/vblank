@@ -17,15 +17,9 @@ module VBlank
     # rate, down at the decay rate to the sustain level, and down at the release rate after the note
     # ends.
     #
-    # A sound effect drives it very simply. One channel, the instrument's registers once, feedback
-    # nought whatever the instrument says, and then every tick a byte: the low part of the pitch, with
-    # the key held down, or nought to let go. The high part of the pitch never changes, so the block is
-    # the octave of the whole effect (see Effect).
-    #
-    # Not here: rhythm mode and the percussion; the feedback and additive connection, which a sound
-    # effect never turns on; and vibrato, which on the chip moves a pitch by its top three bits, and an
-    # effect's pitch is one byte, so they are always nought. Music uses all three, and OPL2Track is all
-    # nine channels, made of this file's Operator.
+    # Not here: rhythm mode and the percussion. The channel wiring, the registers' meanings and the
+    # slow tremolo and vibrato wobbles are OPL2Track's, which plays all nine channels made of this
+    # file's Operator.
     class OPL2
       # The numbers a program writes to the chip to make a note.
       #
@@ -47,7 +41,7 @@ module VBlank
       end
 
       # The carrier's total level register value for a volume of 0 to +loudest+ (nought is silent): how far down
-      # the chip plays the carrier, in steps of 0.75 decibel, out of 63. The inverse of OPL2Score.volume_of.
+      # the chip plays the carrier, in steps of 0.75 decibel, out of 63. Each step lower is 0.75 decibel quieter.
       def self.level_for(volume, loudest: 15)
         return LEVELS - 1 if volume <= 0
 
@@ -57,19 +51,8 @@ module VBlank
       LEVELS = 64
       LEVEL_DECIBELS = 0.75
 
-      # The chip's own sample rate, and a seventh of it, which is about the rate of a short
-      # recording. Each sample written is seven of the chip's, averaged, which keeps out the high notes
-      # that would fold back down as noise.
+      # The chip's own sample rate, in samples a second (the data sheet's 3.58 MHz clock over 72).
       NATIVE_RATE = 49_716
-      RATE_DIVIDER = 7
-      RENDER_RATE = NATIVE_RATE / RATE_DIVIDER
-
-      # A sound effect plays one note a tick.
-      TICKS_PER_SECOND = 140
-      NATIVE_SAMPLES_PER_TICK = NATIVE_RATE / TICKS_PER_SECOND
-
-      # A note ends and its release may still be sounding. Half a second is more than any effect's.
-      TAIL_SAMPLES = NATIVE_RATE / 2
 
       # A place in a cycle is 20 bits: the top ten pick one of SINE's 1024
       # places and the low ten are the fraction. A step moves it by the pitch shifted up by the
@@ -122,8 +105,7 @@ module VBlank
       PHASE_RATIO_BITS = 10
 
       # How often an operator is stepped, and what that makes of its tables. The chip steps at
-      # Native_RATE, which is what the effects use. The music steps at the rate it is written at, so
-      # it moves further each step: by +phase_ratio+ out of 1 << PHASE_RATIO_BITS, and its envelope by
+      # NATIVE_RATE. A program can step it at a lower rate, so it moves further each step: by +phase_ratio+ out of 1 << PHASE_RATIO_BITS, and its envelope by
       # its own +fall+ and +rise+ for each rate.
       Clock = Data.define(:phase_ratio, :fall, :rise)
 
@@ -186,21 +168,10 @@ module VBlank
       SUSTAIN = 3
       RELEASE = 4
 
-      # Seven samples at full wave, which a written sample is a share of, out of FULL_SAMPLE.
-      FULL_SUM = RATE_DIVIDER * FULL_WAVE
-      FULL_SAMPLE = 127
-
-      # An operator's five registers (the values the chip is written), the two operators of an
-      # instrument, and a sound effect: an instrument, the block (octave) it plays in, and a note a tick,
-      # each the low byte of the pitch, nought for a rest.
-      OperatorRegisters = Data.define(:char, :scale, :attack, :sustain, :wave)
-      Instrument = Data.define(:modulator, :carrier)
-      Effect = Data.define(:instrument, :block, :notes)
-
       # One of the two sine waves, and its envelope. It starts with every register nought and its key
       # up. A write to any of its five registers, or a new pitch, settles at once what the operator
       # keeps for its steps: how far a step moves it, how fast it rises and falls, the loss its key
-      # scaling takes. The music writes them while a note sounds; an effect, once before its notes.
+      # scaling takes. A program writes them while a note sounds.
       class Operator
         attr_reader :stage
 
@@ -226,15 +197,6 @@ module VBlank
           @risen = 0
           @phase = 0
           retune
-        end
-
-        # The five registers of +registers+ (OperatorRegisters), as an instrument sets them.
-        def load(registers)
-          self.char = registers.char
-          self.scale = registers.scale
-          self.attack = registers.attack
-          self.sustain = registers.sustain
-          self.wave = registers.wave
         end
 
         # Register 0x20: tremolo, vibrato, whether the sustain holds, whether the rates scale by the
@@ -401,76 +363,6 @@ module VBlank
         end
       end
 
-      # Effect to samples: signed bytes at RENDER_RATE, ending when the sound does.
-      def self.render(effect) = new(effect).render
-
-      def initialize(effect)
-        @block = effect.block & 7
-        @notes = effect.notes
-        @modulator = operator_of(effect.instrument.modulator)
-        @carrier = operator_of(effect.instrument.carrier)
-        @clock = 0
-        @sum = 0
-        @tremor = 0
-        @out = []
-      end
-
-      def render
-        @notes.each do |note|
-          key_note(note)
-          NATIVE_SAMPLES_PER_TICK.times { play_sample }
-        end
-        key_off_both
-        TAIL_SAMPLES.times do
-          break if @carrier.quiet?
-
-          play_sample
-        end
-        @out.pop while @out.last&.zero?
-        @out
-      end
-
-      private
-
-      # The instrument's registers, at the effect's block, every rate settled by it alone: a pitch of
-      # one byte never reaches the bit of fnum that would move them.
-      def operator_of(registers)
-        operator = Operator.new(NATIVE_CLOCK)
-        operator.load(registers)
-        operator.tune(@block, 0)
-        operator
-      end
-
-      def key_note(note)
-        count = (@clock / TREMOLO_SAMPLES) % (2 * TREMOLO_PEAK)
-        @tremor = (count < TREMOLO_PEAK ? count : (2 * TREMOLO_PEAK) - count) >> TREMOLO_SHIFT
-        return key_off_both if note.zero?
-
-        [@modulator, @carrier].each do |operator|
-          operator.tune(@block, note)
-          operator.key_on
-        end
-      end
-
-      def key_off_both
-        @modulator.key_off
-        @carrier.key_off
-      end
-
-      def play_sample
-        bend = @modulator.stage == OFF ? 0 : @modulator.step(0, @tremor)
-        @sum += @carrier.stage == OFF ? 0 : @carrier.step(bend, @tremor)
-        @clock += 1
-        return unless (@clock % RATE_DIVIDER).zero?
-
-        @out << sample_of(@sum)
-        @sum = 0
-      end
-
-      # The seven samples' average out of FULL_SAMPLE, to the nearest. The sum is lifted above
-      # nought before it is divided, since game code and Ruby divide a number below nought
-      # differently.
-      def sample_of(sum) = ((((sum + FULL_SUM) * FULL_SAMPLE) + (FULL_SUM / 2)) / FULL_SUM) - FULL_SAMPLE
     end
   end
 end

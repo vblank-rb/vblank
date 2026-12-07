@@ -3,8 +3,8 @@
 module VBlank
   module Audio
     # A track played through the whole chip: nine channels of two operators each (OPL2::Operator),
-    # driven by a log of register writes, each with the ticks to wait after it. OPL2 is the one channel a sound effect
-    # needs.
+    # driven by a log of register writes, each with the ticks to wait after it. OPL2 holds what one
+    # operator does.
     #
     # It is in whole numbers, as OPL2 is, so the same arithmetic can be written again as a program's
     # own code and held to this one.
@@ -14,24 +14,18 @@ module VBlank
     # modulator and carrier are three cells apart. A channel has a low byte of pitch, a high byte
     # holding the key, the block and the top of the pitch, and a byte of feedback and connection.
     #
-    # The ticks are 700 A SECOND (SDL_IMFMusicPlayer), where other games' files of this format run at
-    # 560. Getting that wrong plays every track at the wrong speed, and it sounds like a poor
-    # conversion rather than a wrong constant.
+    # ### Ticks
     #
+    # The log's waits are counted in ticks, and how many ticks a second is the caller's to say
+    # (+ticks_per_second+): a log written for a driver that waits at one rate plays at the wrong speed
+    # at another, which sounds like a poor conversion rather than a wrong number.
+
     # Not here: the rhythm section of register 0xBD. A song made of notes never turns it on.
     class OPL2Track
-      TICKS_PER_SECOND = 700
-
-      # Samples a second, by what plays them. A byte at the rate sound effects use is static and a
-      # muffle when it is music; the console can afford this much, and a computer the most a speaker
-      # takes. Both divide STEP_RATE.
-      CONSOLE_SAMPLE_RATE = 22_050
-      COMPUTER_SAMPLE_RATE = 44_100
-
-      # The operators are stepped at the computer's rate, a little under the chip's own, so a tick is
-      # a whole number of steps and a computer's sample is one step; the console's is two, averaged.
-      STEP_RATE = COMPUTER_SAMPLE_RATE
-      STEPS_PER_TICK = STEP_RATE / TICKS_PER_SECOND
+      # The operators are stepped this many times a second, a little under the chip's own rate. A
+      # sample rate given to #render must divide it, and so must the ticks a second, so a tick is a whole
+      # number of steps.
+      STEP_RATE = 44_100
       CLOCK = Ractor.make_shareable(OPL2.clock(STEP_RATE))
 
       # Which channel and which of its two operators each cell of the chip is. Cells 6, 7, 14 and 15
@@ -68,7 +62,7 @@ module VBlank
       # The loudest moment of a track is put at the top of a byte, less one step for the dither, since a
       # byte has so few steps that a quiet track uses half of them and is heard as static. How loud a
       # track's loudest step is, is counted with .loudest; each sample is scaled by
-      # Loudest_SAMPLE over it, in SCALE_BITS of fraction.
+      # LOUDEST_SAMPLE over it, in SCALE_BITS of fraction.
       LOUDEST_SAMPLE = 126
       SCALE_BITS = 16
 
@@ -152,20 +146,27 @@ module VBlank
         end
       end
 
-      # +writes+ played at +rate+ samples a second (CONSOLE_SAMPLE_RATE or COMPUTER_SAMPLE_RATE), its
-      # loudest step +loudest+ (#loudest): signed bytes, as long as the track is.
-      def self.render(writes, rate:, loudest:) = new(writes).render(rate: rate, loudest: loudest)
+      # +writes+ played at +rate+ samples a second, its loudest step +loudest+ (#loudest), with
+      # +ticks_per_second+ ticks to each second of waits: signed bytes, as long as the track is.
+      def self.render(writes, rate:, loudest:, ticks_per_second:)
+        new(writes, ticks_per_second: ticks_per_second).render(rate: rate, loudest: loudest)
+      end
 
       # How far from nought the loudest step of +writes+ goes, the nine channels together; one for a
       # silent track, so it can be divided by.
-      def self.loudest(writes)
+      def self.loudest(writes, ticks_per_second:)
         most = 1
-        new(writes).play { |sum| most = sum.abs if sum.abs > most }
+        new(writes, ticks_per_second: ticks_per_second).play { |sum| most = sum.abs if sum.abs > most }
         most
       end
 
-      def initialize(writes)
+      def initialize(writes, ticks_per_second:)
+        unless (STEP_RATE % ticks_per_second).zero?
+          raise ArgumentError, "OPL2Track cannot count #{ticks_per_second} ticks a second. Give a rate that divides #{STEP_RATE}."
+        end
+
         @writes = writes
+        @steps_per_tick = STEP_RATE / ticks_per_second
         @channels = Array.new(CHANNELS) { Channel.new }
         @tremolo_shift = OPL2::TREMOLO_SHIFT
         @vibrato_shift = VIBRATO_SHIFT
@@ -199,7 +200,7 @@ module VBlank
           write(register, value)
           wait.times do
             start_tick
-            STEPS_PER_TICK.times do
+            @steps_per_tick.times do
               sum = 0
               @channels.each { |channel| sum += channel.step(@tremor) unless channel.silent? }
               @steps += 1

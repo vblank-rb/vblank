@@ -4,12 +4,16 @@ module VBlank
   module IR
     module Backends
       class DOS
-        # WHAT A SOUND IS, ON THE ADLIB'S CHIP (the OPL2, Audio::OPL2). This gives the register writes each of
+        ### What a sound is, on the AdLib's chip
+        #
+        # The chip is the OPL2 (Audio::OPL2). This gives the register writes each of
         # the interpreter's sound-log entries means. The lowering makes them (Lowering::Sound), and a
         # checked run holds the writes the emulator logged to them (ChipWrites.difference), so a write that
         # never arrived, or arrived to the wrong register, shows up in the chip itself.
         #
-        # THE BEEP VOICE. A game's beep is channel 0 of the chip, a pair of operators. The modulator is
+        ### The beep voice
+        #
+        # A game's beep is channel 0 of the chip, a pair of operators. The modulator is
         # turned right down, so what is heard is the carrier alone: a plain sine wave, which the answers
         # table says (the OPL2 has no way to make the width of a square wave). The carrier holds its
         # level for as long as its key is down and lets go at once when the key goes up, so a beep's
