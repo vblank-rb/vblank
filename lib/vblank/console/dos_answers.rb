@@ -193,7 +193,8 @@ module VBlank
         seed: works, randomize: works, roll: works, rand: works, chance: works, random_numbers: works,
 
         # --- sound and music ---
-        enable_sound: works("an AdLib card for music and effects, and a Sound Blaster for recordings."),
+        enable_sound: works("an AdLib card for music and effects, and a Sound Blaster for recordings. `main_volume:` is " \
+                            "refused: the AdLib's chip has no main volume."),
         define_sound: works("a beep is one FM voice of the AdLib's chip, a plain sine wave. The chip cannot make the width of " \
                             "a square wave, so `duty:` is not heard. A fade lowers the voice one step of loudness every few " \
                             "64ths of a second, as the other consoles' voices fade."),
@@ -212,7 +213,7 @@ module VBlank
         songs: works,
         sound_effects: works("see `song`."),
         sound_driver: works("`effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's " \
-                            "`sent_after_rows:` are refused: the build does not make a song or a sound effect yet."),
+                            "`sent_after_rows:` are refused: they set the sound driver of the Game Boy Advance, which a PC does not have."),
         sample: works("the processor mixes recordings, up to eight at a time, each with its own loudness, and the " \
                       "Sound Blaster plays the mix."),
         instrument: works("see `sample`.")
