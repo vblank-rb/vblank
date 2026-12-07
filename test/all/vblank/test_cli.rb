@@ -35,6 +35,36 @@ class TestCLI < Minitest::Test
     Open3.capture2e(RUBY, "-I", LIB, path, chdir: dir)
   end
 
+  # `vblank memory` lists what a game keeps in the console's memory, and compares two builds
+  # through a listing saved as JSON: the array added in the second is the one thing that grew.
+  def test_memory_lists_a_game_and_compares_it_with_a_saved_listing
+    Dir.mktmpdir do |dir|
+      game = <<~RUBY
+        require "vblank"
+        VBlank.game "MEMCLI", consoles: %i[gba] do
+          screen :bitmap
+          counted = 0
+          game_loop { counted += 1 }
+        end
+      RUBY
+      File.write(File.join(dir, "before.rb"), game)
+      File.write(File.join(dir, "after.rb"), game.sub("counted = 0\n", "counted = 0\n  items = Array.new(capacity: 64, width: :half)\n").sub("counted += 1 }", "counted += 1; items.push(counted) if counted < 9 }"))
+
+      listing, status = cli("memory", "before.rb", dir: dir)
+      assert status.success?, listing
+      assert_match(/Quick memory: .* used/, listing)
+      assert_match(/counted/, listing)
+
+      saved, err, saved_status = Open3.capture3(RUBY, BIN, "memory", "before.rb", "--format", "json", chdir: dir)
+      assert saved_status.success?, err
+      File.write(File.join(dir, "before.json"), saved)
+
+      out, status = cli("memory", "after.rb", "--against", "before.json", dir: dir)
+      assert status.success?, out
+      assert_match(/new: list :items/, out)
+    end
+  end
+
   def test_new_scaffolds_a_game_that_builds_and_runs
     Dir.mktmpdir do |dir|
       out, status = cli("new", "demo", dir: dir)

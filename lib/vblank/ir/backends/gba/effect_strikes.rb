@@ -107,7 +107,7 @@ module VBlank
             @step = step
             @timer = timer
             @line_free = line_free
-            @list = memory.alloc_roomy(LIST_BYTES) ||
+            @list = memory.alloc_roomy(LIST_BYTES, Memory::Purpose.framework("the sound effects' strike list")) ||
                     raise(LoweringError, "There is no room in the roomy memory for the sound effects' strike list.")
           end
 

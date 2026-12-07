@@ -170,7 +170,7 @@ module VBlank
           end
 
           # Where what went wrong is kept: the checked build's record, or one of its own.
-          def fault_at = @fault_at ||= @bookkeeping ? @bookkeeping.fault_at : @memory.alloc(Frame::FAULT_BYTES)
+          def fault_at = @fault_at ||= @bookkeeping ? @bookkeeping.fault_at : @memory.alloc(Frame::FAULT_BYTES, Memory::Purpose.framework("where a stop of the game says why"))
         end
       end
     end

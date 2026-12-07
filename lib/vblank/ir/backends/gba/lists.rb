@@ -700,7 +700,7 @@ module VBlank
           # ceiling, and the message says which one gave way.
           def place_list(name, want, fast, ring: true)
             if fast == false || !@memory.room_for?(want)
-              addr = @memory.alloc_roomy(want)
+              addr = @memory.alloc_roomy(want, Memory::Purpose.list(name))
               return [addr, true] if addr
 
               raise LoweringError, no_room_message(name, want) if fast == false
@@ -709,12 +709,12 @@ module VBlank
               base = @measured_near_bases[name]
               return [base, false] if base
             elsif near_list?(name, want, ring)
-              base = @memory.alloc_near_base(want)
+              base = @memory.alloc_near_base(want, Memory::Purpose.list(name))
               @near_places[name] = NearPlace.new(base: base, bytes: want)
               return [base, false]
             end
 
-            [@memory.alloc(want), false]
+            [@memory.alloc(want, Memory::Purpose.list(name)), false]
           end
 
           # Where a list kept beside the variables went, and how many bytes it took there.
@@ -737,7 +737,7 @@ module VBlank
 
           # Claim the room the measuring pass gave list +name+ beside the variables.
           def claim_measured_near_list(name, bytes)
-            base = @memory.alloc_near_base(bytes)
+            base = @memory.alloc_near_base(bytes, Memory::Purpose.list(name))
             @near_places[name] = NearPlace.new(base: base, bytes: bytes)
             @measured_near_bases[name] = base
           end
@@ -879,7 +879,7 @@ module VBlank
               next if placement.layout == :lists
 
               bytes = Memory.whole_words(placement.areas.values.sum { |area| Memory.whole_words(area) })
-              block, in_roomy = pool_block_place(bytes, prefer_roomy: shape.slot_lists.keys.any? { |list| roomy.include?(list) || cold.include?(list) })
+              block, in_roomy = pool_block_place(bytes, Memory::Purpose.pool(shape.name), prefer_roomy: shape.slot_lists.keys.any? { |list| roomy.include?(list) || cold.include?(list) })
               next unless block
 
               @pool_blocks[shape.name] = block
@@ -892,10 +892,10 @@ module VBlank
 
           # Where a pool's block of +bytes+ goes: [its address, whether in the roomy memory], or nil
           # where neither memory has room.
-          def pool_block_place(bytes, prefer_roomy:)
-            return [@memory.alloc(bytes), false] if !prefer_roomy && @memory.room_for?(bytes)
+          def pool_block_place(bytes, purpose, prefer_roomy:)
+            return [@memory.alloc(bytes, purpose), false] if !prefer_roomy && @memory.room_for?(bytes)
 
-            roomy = @memory.alloc_roomy(bytes)
+            roomy = @memory.alloc_roomy(bytes, purpose)
             roomy ? [roomy, true] : nil
           end
 
@@ -961,7 +961,7 @@ module VBlank
                     "(#{existing.width}x#{existing.height} and #{width}x#{height})"
             end
 
-            base = @memory.alloc(((width * height * 2) + 3) & ~3) # bytes, rounded up to a word
+            base = @memory.alloc(((width * height * 2) + 3) & ~3, Memory::Purpose.framework("the backing buffer #{name}")) # bytes, rounded up to a word
             @backing[name] = BackingBuffer.new(width: width, height: height, base: base)
           end
 

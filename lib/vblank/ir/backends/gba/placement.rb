@@ -174,8 +174,8 @@ module VBlank
           # anything the build chose — what to name when one of those left out something the
           # build would have kept first.
           Report = Data.define(:funcs, :code_bytes, :used_bytes, :free_bytes, :total_bytes,
-                               :sizes, :passed_over, :chosen_from, :scenes, :insisted) do
-            def initialize(chosen_from: :shape, scenes: {}, insisted: [], **rest) = super
+                               :sizes, :passed_over, :chosen_from, :scenes, :insisted, :claims) do
+            def initialize(chosen_from: :shape, scenes: {}, insisted: [], claims: [], **rest) = super
           end
 
           # A routine the chooser skipped, and by how much. +measured+ is what the routine was
@@ -198,7 +198,8 @@ module VBlank
                        passed_over: @passed_over || [],
                        chosen_from: @routine_profile ? :measurement : :shape,
                        scenes: scene_sets_by_name,
-                       insisted: (@insisted || []).to_a)
+                       insisted: (@insisted || []).to_a,
+                       claims: @memory.claims)
           end
 
           # Decide what moves. Runs before anything is emitted, and answers a set of func
@@ -695,10 +696,10 @@ module VBlank
             # what comes back is already on a word.
             unless @fast_funcs.empty?
               @hot_bytes = @emit.label_offset(HOT_END) - @emit.label_offset(HOT_START)
-              @hot_base = @memory.alloc(@hot_bytes)
+              @hot_base = @memory.alloc(@hot_bytes, Memory::Purpose.code("the routines kept in quick memory"))
             end
             # Every scene's set goes to one place, as big as the biggest of them.
-            @swap_base = @memory.alloc(biggest_set_bytes) if swaps_quick_memory?
+            @swap_base = @memory.alloc(biggest_set_bytes, Memory::Purpose.code("the room the scenes' routines are copied into")) if swaps_quick_memory?
             check_fast_code_fits!
           end
 

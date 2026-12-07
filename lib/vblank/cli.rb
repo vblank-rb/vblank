@@ -1234,6 +1234,52 @@ module VBlank
       say_match_summary(network, events_said: true)
     end
 
+    desc "memory GAME_FILE", "List what the game keeps in each of the console's memories"
+    help_page "memory", <<~TEXT
+      Usage: vblank memory GAME_FILE [options]
+
+      Build the game in GAME_FILE and list what it keeps in each of the console's
+      memories: each number, list and pool by the name the game gave it, how many
+      bytes it takes, and why. The totals are the build's own figures.
+
+      With --format json, the list is written as data. Save one from each build
+      of a game. Then give one as GAME_FILE and the other as --against, and the
+      command says what grew, what shrank, what is new and what moved between
+      memories, the biggest change first:
+
+        vblank memory game.rb --format json > before.json
+        (change the game)
+        vblank memory game.rb --against before.json
+
+      GAME_FILE can also be a list saved this way, to compare two saved lists.
+      --top N lists only the N biggest values of each memory. --console names the
+      console of a game for more than one. This works for the Game Boy Advance's
+      quick and roomy memories and the Game Boy Color's work memory.
+        #{SET}
+    TEXT
+    option :console, banner: "NAME", enum: CONSOLES
+    option :format, banner: "NAME", default: "human"
+    option :against, banner: "PATH"
+    option :top, type: :numeric, banner: "N"
+    option :set, type: :array, banner: "NAME=VALUE", default: []
+    def memory(game_file)
+      format = options[:format]
+      raise Thor::Error, "#{format.inspect} is not a memory format. The formats are: human, json." unless %w[human json].include?(format)
+
+      listing = memory_listing_of(game_file)
+      limit = options[:top]&.to_i
+      if options[:against]
+        before = memory_listing_of(options[:against])
+        VBlank::Diagnostics::MemoryListing::Comparison.new(before, listing).render(limit: limit)
+      elsif format == "json"
+        puts listing.to_json
+      else
+        listing.render(limit: limit)
+      end
+    rescue ArgumentError, VBlank::BuildError => e
+      raise build_stopped(e)
+    end
+
     desc "inspect ROM_FILE", "Print a .gba's header and first instructions"
     help_page "inspect", <<~TEXT
       Usage: vblank inspect ROM_FILE
@@ -1287,6 +1333,21 @@ module VBlank
     HELP_PAGES.freeze
 
     private
+
+    # The memory listing of a game file (built first) or of a list saved with --format json.
+    def memory_listing_of(path)
+      raise Thor::Error, "I cannot find #{path}." unless File.file?(path)
+      if path.end_with?(".json")
+        begin
+          return VBlank::Diagnostics::MemoryListing.from_h(JSON.parse(File.read(path)))
+        rescue JSON::ParserError, KeyError
+          raise Thor::Error, "#{path} is not a list saved by vblank memory --format json."
+        end
+      end
+
+      game = load_game(path)
+      VBlank::Diagnostics::MemoryListing.of(game.build_rom(settings: given_settings, console: console_to_run(game, "memory")))
+    end
 
     # `vblank profile game.gba --tape t.tape --frames 480..560`: a cartridge already built, measured
     # where each frame of a tape went, with the routine names `vblank build` left beside it.

@@ -519,19 +519,19 @@ module VBlank
             @mixer_rate = @sample_clock.rate
             @mixer_spf = @sample_clock.samples_a_frame
             refuse_samples_not_whole_passes!
-            @mix_buf0 = @memory.alloc_roomy(buffer_bytes)
-            @mix_buf1 = @memory.alloc_roomy(buffer_bytes)
+            @mix_buf0 = @memory.alloc_roomy(buffer_bytes, Memory::Purpose.framework("the first buffer of the mix of recordings"))
+            @mix_buf1 = @memory.alloc_roomy(buffer_bytes, Memory::Purpose.framework("the second buffer of the mix of recordings"))
             # What goes in the quick memory is decided by how often the mix touches it. The
             # running total of every voice — a halfword per output sample, read and written
             # again for every voice at every sample — goes there. The voice slots do not: the
             # mix reads a sounding voice's slot once a frame and writes it back once, so they
             # cost the same in the roomy memory, and the room they would have taken is the room
             # the totals need.
-            @mix_totals = @memory.alloc(@mixer_spf * 2)
+            @mix_totals = @memory.alloc(@mixer_spf * 2, Memory::Purpose.framework("the running total of the mix of recordings"))
             # ...and in a game whose notes can find no voice at all, one slot more past the end,
             # which nothing mixes: where such a note is written (see #unmixed_slot_address).
-            @voice_base = @memory.alloc_roomy(Mixer.voice_slots_bytes(ranks_voices?))
-            @mix_routine_iwram = @memory.alloc(mix_routine_bytes) # the mix routine is copied here from ROM at boot
+            @voice_base = @memory.alloc_roomy(Mixer.voice_slots_bytes(ranks_voices?), Memory::Purpose.framework("the voices of the mix of recordings"))
+            @mix_routine_iwram = @memory.alloc(mix_routine_bytes, Memory::Purpose.code("the routine that mixes recordings")) # the mix routine is copied here from ROM at boot
             @timers.reserve!(COUNT_TIMER + 1, because: "Sampled sound uses two of them: one to play the " \
                                                        "sound, and one to count how much of it has played.")
           end

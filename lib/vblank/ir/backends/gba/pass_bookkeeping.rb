@@ -149,7 +149,7 @@ module VBlank
           end
 
           # Where what went wrong is kept, a word each (Frame::FAULT).
-          def fault_at = @fault_at ||= @memory.alloc(Frame::FAULT_BYTES)
+          def fault_at = @fault_at ||= @memory.alloc(Frame::FAULT_BYTES, Memory::Purpose.framework("where a stop of the game says why"))
 
           # Where a halt and a fault go, emitted once at the end of the program: the frame after
           # shows what the game drew last, then the end is marked as on the screen and the game
@@ -191,7 +191,7 @@ module VBlank
           def stopping_label = @stopping_label ||= @emitter.gensym
           def stopped_label = @stopped_label ||= @emitter.gensym
 
-          def steps_at = @steps_at ||= @memory.alloc(Frame::STEPS_KEPT)
+          def steps_at = @steps_at ||= @memory.alloc(Frame::STEPS_KEPT, Memory::Purpose.framework("the steps counted in a pass"))
         end
       end
     end

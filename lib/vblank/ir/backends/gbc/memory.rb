@@ -63,6 +63,7 @@ module VBlank
             @next_high = HIGH_START
             @next_quick = QUICK_FIRST
             @places = {}
+            @claims = []
             @scratch = Scratch.new(cmp_top: quick(1), mul_by: quick(4), product: quick(4), div_n: quick(4),
                                    div_d: quick(4), div_r: quick(4), div_r_top: quick(1), sign_n: quick(1),
                                    sign_d: quick(1), fraction_bits: quick(1), wide: quick(8), wide_by: quick(8))
@@ -108,6 +109,17 @@ module VBlank
           # Whether anything was given a place in the banked half.
           def banked_half_used? = @next_high > HIGH_START
 
+          # What each place took, in the order they were asked for: its name, and the bytes it
+          # holds, with any bytes skipped to start a place on a page of its own (a claim of
+          # PAGE_SKIP). The bytes add up to #used, so a listing of the memory equals its own figure.
+          # A Claim is not kept for the quick memory, which has no free figure of its own.
+          Claim = Data.define(:name, :bytes)
+          PAGE_SKIP = "bytes left unused to start a table on a page of its own"
+          attr_reader :claims
+
+          # Every work-memory byte there is for a game: both halves, less the stack.
+          def total = (LOW_END - FIRST) + (HIGH_END - HIGH_START)
+
           # Every name and where it went, for reading a running game back.
           def places = @places.dup
 
@@ -119,12 +131,21 @@ module VBlank
           # The first of the two halves +bytes+ fit in, moving that half's next place on.
           def place(name, bytes, in_page: false)
             low = start_in(@next, bytes, in_page)
-            return low.tap { @next = low + bytes } if low + bytes <= LOW_END
+            if low + bytes <= LOW_END
+              claim_with_skip(name, bytes, low - @next)
+              return low.tap { @next = low + bytes }
+            end
 
             high = start_in(@next_high, bytes, in_page)
             raise Full, full_message(name, bytes) if high + bytes > HIGH_END
 
+            claim_with_skip(name, bytes, high - @next_high)
             high.tap { @next_high = high + bytes }
+          end
+
+          def claim_with_skip(name, bytes, skipped)
+            @claims << Claim.new(PAGE_SKIP, skipped) if skipped.positive?
+            @claims << Claim.new(name, bytes)
           end
 
           # Where +bytes+ start from +at+: there, or at the next page where they would cross one.

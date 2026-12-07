@@ -89,7 +89,7 @@ module VBlank
         # kept in two bytes read back with no sign (Lowering#unsigned_list?).
         Places = Data.define(:variables, :lists, :runtime, :source_program, :code, :routines, :sound_tables, :notes,
                              :music_follows_level, :sound_effects, :recordings, :picture_checks, :together_checks,
-                             :kept_bytes, :slot_places, :unsigned_lists) do
+                             :kept_bytes, :slot_places, :unsigned_lists, :work_claims, :work_total, :work_used) do
           # How many bytes variable +name+ is kept in: four for a whole number. A narrow one reads
           # back with its sign copied up from its top byte.
           def variable_bytes(name) = kept_bytes.fetch(name, 4)
@@ -448,7 +448,8 @@ module VBlank
                              sound_effects: lowering.music.effects.map(&:name), recordings: lowering.clips.recordings,
                              picture_checks: lowering.picture_checks,
                              together_checks: lowering.together_checks, kept_bytes: lowering.kept_variable_bytes,
-                             slot_places: lowering.slot_places, unsigned_lists: lowering.unsigned_lists)
+                             slot_places: lowering.slot_places, unsigned_lists: lowering.unsigned_lists,
+                             work_claims: lowered.memory.claims, work_total: lowered.memory.total, work_used: lowered.memory.used)
           save_bytes = SaveLayout.named_by?(program) ? Runtime::Saving::SIZE : 0
           Cartridge::GBCROM.new(linked.banks, title: title, save_bytes: save_bytes, clock: lowering.clock?,
                                               rumble: lowering.rumbles?, built: built)

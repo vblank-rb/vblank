@@ -47,7 +47,7 @@ module VBlank
           # note below is about. See {Memory}.
           def var_addr(name)
             @var_mentions << [@emitter.pos, name]
-            @vars[name] ||= roomy_var?(name) ? claim_roomy_var(name) : @memory.alloc_near_base(4)
+            @vars[name] ||= roomy_var?(name) ? claim_roomy_var(name) : @memory.alloc_near_base(4, Memory::Purpose.variable(name))
           end
 
           # A variable a collection owns goes where the collection went. A list keeps how many
@@ -72,7 +72,7 @@ module VBlank
           # before it has placed the collections that decide it (see
           # Placement#allocate_variables_where_measured).
           def claim_roomy_var(name)
-            @vars[name] ||= @memory.alloc_roomy_var ||
+            @vars[name] ||= @memory.alloc_roomy_var(Memory::Purpose.variable(name)) ||
                             raise(LoweringError, "The console's roomy memory is full. A list or pool kept there " \
                                                  "needs room for one more number of its own. To fix this, use " \
                                                  "a smaller capacity, or narrower items (`width: :byte`).")
