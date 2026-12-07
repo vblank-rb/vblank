@@ -269,17 +269,17 @@ module VBlank
       # part; the lowering's coverage test holds the parts to the lowering's.
       # Each part is named by what a game would see missing, and by the steps it is made of: a skip in a
       # test run, and a refusal, name the part, so it reads as the thing to make.
-      PART_PLACES = "3D places (draw_place, fill_face)"
-      PART_LIGHTS = "lights (shade_outside, show_light_now)"
-      PART_SEE_THROUGH = "a layer seen through another (see_through)"
-      PART_SAVED_LISTS = "a list packed into save memory (list_pack)"
-      PART_TABLE_GROUPS = "table groups a game loads (load_table_group)"
-      PART_NOISE_AND_WAVE = "the noise and wave voices (noise, wave, stop_wave)"
-      PART_SAMPLES = "sampled sound (play_sample, stop_sample)"
-      PART_PULL = "how far a trigger is pulled (pulled)"
-      PART_RUMBLE = "rumble (rumble)"
-      PART_TILE_BLOCKS = "a block of tiles set at once (set_tile_block)"
-      PART_STOPS = "a game stopping on an error (stop, stop_full)"
+      PART_PLACES = "3D places"
+      PART_LIGHTS = "lights"
+      PART_SEE_THROUGH = "a layer seen through another"
+      PART_SAVED_LISTS = "a list packed into save memory"
+      PART_TABLE_GROUPS = "table groups a game loads"
+      PART_NOISE_AND_WAVE = "the noise and wave voices"
+      PART_SAMPLES = "sampled sound"
+      PART_PULL = "how far a trigger is pulled"
+      PART_RUMBLE = "rumble"
+      PART_TILE_BLOCKS = "a block of tiles set at once"
+      PART_STOPS = "a game stopping on an error"
 
       # The steps of each part (Backends::DOS::Lowering::NOT_LOWERED_YET lists the ones still not lowered).
       KINDS_OF_PARTS = Ractor.make_shareable({
@@ -299,10 +299,13 @@ module VBlank
       # The part a step is in that no part names, so a kind added later is refused and counted as it is.
       PART_UNNAMED = "steps no part names yet"
 
+      # The verbs a game can reach each part with. A verb is listed for the use that is refused, and the same
+      # verb in another use builds (`pool` is refused when it stops the game on a full pool, `save_data` when
+      # it keeps a list); the DOS kind coverage test plays a game of each and holds this list to the build.
       VERBS_NOT_MADE_YET = Ractor.make_shareable({
-        PART_PLACES => %i[place viewer change_picture shading screen_spot draw_place],
-        PART_LIGHTS => %i[spotlight],
-        PART_SEE_THROUGH => %i[layer],
+        PART_PLACES => %i[draw_place],
+        PART_LIGHTS => %i[spotlight iris_in iris_out iris_shut?],
+        PART_SEE_THROUGH => %i[],
         PART_SAVED_LISTS => %i[save_data],
         PART_TABLE_GROUPS => %i[table_groups],
         PART_NOISE_AND_WAVE => %i[noise wave stop_wave],
@@ -310,7 +313,7 @@ module VBlank
         PART_PULL => %i[pulled],
         PART_RUMBLE => %i[rumble],
         PART_TILE_BLOCKS => %i[background],
-        PART_STOPS => %i[pool list]
+        PART_STOPS => %i[pool]
       })
 
       # The parts of a verb that works which the build does not make yet, each in the words its refusal
@@ -325,10 +328,11 @@ module VBlank
           not_yet.empty?
 
         "An answer above is what DOS does with a verb. The build for it is still growing,\n" \
-          "and a game that reaches one of these steps is refused, naming the step, until it is made.\n\n" +
+          "and a game that reaches one of these parts is refused, naming the part, until it is made.\n\n" +
           not_yet.map do |part, kinds|
             verbs = VERBS_NOT_MADE_YET.fetch(part, []).map { |verb| "`#{verb}`" }.join(", ")
-            "- #{part}: the verbs #{verbs}; the steps #{kinds.map { |kind| "`#{kind}`" }.join(', ')}"
+            reached = verbs.empty? ? "no verb of its own reaches it" : "reached with #{verbs}"
+            "- #{part}: #{reached}; the steps #{kinds.map { |kind| "`#{kind}`" }.join(', ')}"
           end.join("\n")
       end
     end
