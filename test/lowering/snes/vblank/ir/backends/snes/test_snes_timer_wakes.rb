@@ -132,7 +132,9 @@ class TestSNESTimerWakes < Minitest::Test
   def test_effects_agree_when_a_song_start_sets_their_count
     tune = Score.new(tempo: 120, ticks_per_beat: 24, length: 96, priority: 5,
                      parts: [Score::Part.new(notes: %i[C4 E4].each_with_index.map { |key, i| Score::Note.new(at: i * 48, key: key, length: 40) })])
-    effects = { low: chime(:C4), high: chime(:G5, length: 6) }
+    run_of_six = Score.new(tempo: 150, ticks_per_beat: 24, length: 6, plays_once: true,
+                           parts: [Score::Part.new(notes: %i[C4 E4 G4 C5 G4 E4].each_with_index.map { |key, at| Score::Note.new(at: at, key: key) })])
+    effects = { low: chime(:C4), high: chime(:G5, length: 6), run: run_of_six }
     program = VBlank.game("TIMER START", consoles: %i[snes]) do
       screen :bitmap
       enable_sound
@@ -142,7 +144,9 @@ class TestSNESTimerWakes < Minitest::Test
       count = var(:count, 0)
       game_loop do
         music.play 0 if count == 2
-        music.play 1 if count == 250
+        music.play 1 if count == 150
+        music.play 0 if count == 250
+        list.play :run if [2, 150, 250, 253].include?(count)
         list.play :low if count % 9 == 3
         list.play :high if count % 14 == 5
         count.store! count + 1
