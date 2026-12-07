@@ -315,7 +315,7 @@ module VBlank
             # ...and the ones a game loop keeps of its own in the Color's order (IR::Frames::ConsoleLoop).
             loops = game_loops.flat_map { |node| console_loop(node).variables }
             (Reach.variables(@program) | loops).each do |name|
-              @variables[name] = @memory.reserve("the variable #{name.inspect}", kept_bytes(name) || 4)
+              @variables[name] = @memory.reserve("the variable #{name.inspect}", kept_bytes(name) || 4, kind: :variable, subject: name)
             end
             @declared_lists.each_value do |node|
               next if held_run_on_list(node.name)
@@ -323,7 +323,7 @@ module VBlank
               width = LoweringPlan::SLOT_BYTES.fetch(list_width(node))
               # Named as the game names it, since running out of room says which list asked.
               capacity = @plan.most_list_capacity(node.name)
-              place = @memory.reserve("the list #{node.name.inspect}", Runtime::Lists::HEADER + (capacity * width))
+              place = @memory.reserve("the list #{node.name.inspect}", Runtime::Lists::HEADER + (capacity * width), kind: :list, subject: node.name)
               @lists[node.name] = [place, capacity, width, node.name.to_s]
             end
             place_pools
@@ -662,7 +662,7 @@ module VBlank
             name = DerivedNames.local_number_name(@routine, what, @locals.length + 1)
             return name.tap { @locals[name] = Memory::FIRST } if @measuring
 
-            @locals[name] = @memory.reserve("the game's number #{name}", 4)
+            @locals[name] = @memory.reserve("the game's number #{name}", 4, kind: :variable, subject: name)
             @starts << [@locals[name], start] unless start.zero?
             record_call_number(name, what)
             name

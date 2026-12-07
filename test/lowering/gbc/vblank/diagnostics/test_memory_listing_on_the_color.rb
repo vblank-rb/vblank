@@ -23,10 +23,24 @@ class TestMemoryListingOnTheColor < Minitest::Test
     assert_match(/byte/, counted.reason)
   end
 
-  def test_no_name_the_build_made_up_reaches_the_author
-    work = Listing.of(Pacman.build_rom(console: :gbc, out: nil, err: nil)).region("work memory")
+  def test_the_processors_own_quick_memory_is_listed_with_totals_that_add_up
+    quick = Listing.of(build(small_game(0))).region("processor's quick memory")
 
-    assert_empty work.entries.map(&:name).grep(/__|\brt\b/)
+    assert_equal quick.total, quick.used + quick.free
+    assert_equal quick.used, quick.entries.sum(&:bytes)
+    assert_operator quick.used, :>, 0
+  end
+
+  def test_a_list_and_a_number_are_told_apart_by_what_was_reserved_not_by_its_label
+    work = Listing.of(build(small_game(40))).region("work memory")
+
+    assert_equal %i[list variable], work.entries.select { |entry| %w[list\ items counted].include?(entry.key) }.map(&:kind).sort
+  end
+
+  def test_no_name_the_build_made_up_reaches_the_author
+    Listing.of(Pacman.build_rom(console: :gbc, out: nil, err: nil)).regions.each do |region|
+      assert_empty region.entries.map(&:name).grep(/__|\brt\b/), region.name
+    end
   end
 
   def test_the_comparison_lists_exactly_the_array_added
