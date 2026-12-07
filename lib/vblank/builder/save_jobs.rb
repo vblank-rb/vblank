@@ -27,6 +27,14 @@ module VBlank
     # load all read save memory, so each one first finishes any job of that record still in
     # hand: a file screen shown straight after a save shows the save.
     #
+    # Where work memory is scarce (the Color's 8K: Console::Description#save_snapshots_in_save_memory) and
+    # save memory is plain battery-backed memory, a save has no buffer. Asking writes what the record
+    # keeps into the body of the half the save will go to, the older one, and the pieces after write only
+    # the header and the checksum. A half only counts once its checksum is in, and a body written over an
+    # older half's makes its old checksum wrong, so a cut at any point leaves the other half, the last
+    # good save. Two jobs on one copy would write one half twice, so asking for a job on the copy the
+    # running job is on finishes the running job first, as asking a third job does.
+    #
     # The order the bytes go in is the order a save always had — marker and shape, the body,
     # then the sequence and kind, the checksum last of all — so the power going off between two
     # passes is the same as the power going off half way through a save, and loses nothing.
@@ -105,6 +113,7 @@ module VBlank
         @records = records
         @memory = nil
         @halves = nil
+        @snapshot_in_save_memory = false
         SCRATCH.each { |what| ensure_var(jobs_name(what)) }
       end
 
@@ -115,6 +124,7 @@ module VBlank
       def lay_out(memory:, halves:, fast: nil)
         @memory = memory
         @halves = halves
+        @snapshot_in_save_memory = memory.battery? && @port.console.save_snapshots_in_save_memory
         declare_func(jobs_name(:tick), fast: fast) { save_jobs_tick }
         declare_func(jobs_name(:step_running), fast: fast) { save_jobs_step_running }
         declare_func(jobs_name(:finish), fast: fast) { save_jobs_finish }
@@ -134,11 +144,14 @@ module VBlank
       def idle = sd_and(sd_eq(job_var(:run_rec), sd_int(0)), sd_eq(job_var(:wait_rec), sd_int(0)))
 
       # What each record needs of its own: two snapshots' worth of buffer, kept in the roomy
-      # memory since it is read only while a job runs, and the flag that marks a job just ended.
+      # memory since it is read only while a job runs (none where the snapshot goes into save
+      # memory), and the flag that marks a job just ended.
       def declare_snapshot_buffer(layout)
-        stage = layout.scratch(:stage)
-        size = [layout.body * 2, 1].max
-        at_boot(Build.list_new(stage, size, width: :byte, fast: false, full_of: 0))
+        unless @snapshot_in_save_memory
+          stage = layout.scratch(:stage)
+          size = [layout.body * 2, 1].max
+          at_boot(Build.list_new(stage, size, width: :byte, fast: false, full_of: 0))
+        end
         ensure_var(layout.scratch(:finished))
       end
 
@@ -268,7 +281,17 @@ module VBlank
         sd_when(sd_op(:!=, job_var(:wait_rec), sd_int(0))) { record(Build.call(jobs_name(:finish))) }
         same_record = sd_eq(job_var(:run_rec), job_var(:ask_rec))
         set_job_var(:ask_slot, sd_int(0))
+        return finish_job_on_ask_copy(same_record) if @snapshot_in_save_memory
+
         sd_when(same_record) { set_job_var(:ask_slot, sd_op(:-, sd_int(1), job_var(:run_slot))) }
+      end
+
+      # The running job finished when it is on the copy the ask names. The snapshot of a new save goes
+      # into the half that job writes or has just closed, and which half a save goes to is worked out
+      # from what the copy holds once the job is over.
+      def finish_job_on_ask_copy(same_record)
+        on_ask_copy = sd_and(same_record, sd_eq(job_var(:run_copy), job_var(:ask_copy)))
+        sd_when(on_ask_copy) { record(Build.call(jobs_name(:finish))) }
       end
 
       # The job the ask scratch names is snapshotted, if it wanted one: it goes in line.
@@ -307,6 +330,7 @@ module VBlank
 
       def save_job_snapshot_all(layout, kind)
         return unless kind == SAVE
+        return save_job_snapshot_into_half(layout) if @snapshot_in_save_memory
 
         base = sd_op(:*, job_var(:ask_slot), sd_int(layout.body))
         layout.kept.each { |item| save_job_snapshot(item, base, layout) }
@@ -331,6 +355,27 @@ module VBlank
         # the work.
         record(Build.list_pack(item.name, into: stage, at: item.slot_at(base, sd_int(0)), width: item.width,
                                           index: declare_loop_counter))
+      end
+
+      # What the record keeps, written into the body of the half the save will go to, for a copy the
+      # record has. That half is the one the job works out again when it starts
+      # (SaveHalf#half_to_write), which is the same one, since jobs on one copy never overlap. The
+      # bytes are the ones a whole save writes (SaveRecords#emit_write_kept_item).
+      def save_job_snapshot_into_half(layout)
+        sd_when(layout.copy_in_range(job_var(:ask_copy))) do
+          at = layout.scratch(:at)
+          record(Build.set(at, @halves.half_to_write(layout, job_var(:ask_copy))))
+          body = sd_add(sd_var(at), sd_int(IR::SaveLayout::HEADER))
+          layout.kept.each { |item| save_job_write_kept_item(item, body) }
+        end
+      end
+
+      def save_job_write_kept_item(item, body)
+        return record(Build.save_write(item.value_at(body), sd_var(item.name))) if item.kind == :var
+
+        record(Build.save_write(item.value_at(body), Build.list_len(item.name)))
+        record(Build.save_store_list(item.name, at: item.slot_at(body, sd_int(0)), width: item.width,
+                                                index: declare_loop_counter))
       end
 
       def save_job_start(layout)
@@ -376,7 +421,13 @@ module VBlank
         @halves.emit_half_header(layout, job_var(:run_at), wipe: false)
         set_job_var(:run_done, 0)
         set_job_var(:run_phase, WRITING)
-        sd_when(sd_eq(job_var(:run_kind), sd_int(ERASE))) { set_job_var(:run_done, layout.body) }
+        # An erase has no body, and a save's is in the half already where its snapshot went into it.
+        bodiless = if @snapshot_in_save_memory
+                     sd_op(:!=, job_var(:run_kind), sd_int(COPY))
+                   else
+                     sd_eq(job_var(:run_kind), sd_int(ERASE))
+                   end
+        sd_when(bodiless) { set_job_var(:run_done, layout.body) }
       end
 
       def save_job_piece(layout)
@@ -392,9 +443,11 @@ module VBlank
           repeat(DSL::Value.new(handle, job_var(:pieces))) do |i|
             j = sd_add(job_var(:run_done), i.node)
             to = sd_add(body, j)
-            sd_when(sd_eq(job_var(:run_kind), sd_int(COPY))) do
-              record(Build.save_write(to, sd_read(sd_add(job_var(:run_from), j), :byte), width: :byte))
-            end.else do
+            copy_byte = -> { record(Build.save_write(to, sd_read(sd_add(job_var(:run_from), j), :byte), width: :byte)) }
+            # Where the snapshot went into save memory, a save has no body left to write here.
+            next sd_when(sd_eq(job_var(:run_kind), sd_int(COPY))) { copy_byte.call } if @snapshot_in_save_memory
+
+            sd_when(sd_eq(job_var(:run_kind), sd_int(COPY))) { copy_byte.call }.else do
               record(Build.save_write(to, Build.list_get(layout.scratch(:stage), sd_add(base, j)), width: :byte))
             end
           end

@@ -176,6 +176,12 @@ module VBlank
     # Advance's ARM), so a routine built once, outside any area, draws past the area of whoever calls
     # it, and the build refuses such a call (Checks::CallInsideArea).
     #
+    # +save_snapshots_in_save_memory+ marks a console with so little work memory that a `save_data` save
+    # takes its snapshot of what the record keeps straight into save memory, where it will be written, and
+    # not into a buffer of the record's own in work memory (Builder::SaveJobs). Only on battery-backed
+    # memory, which takes a byte written in place as often as it is asked. False elsewhere: the snapshot
+    # is a buffer in the roomy memory, which costs the frame of the save less.
+    #
     # +save_memories+ is the save memory a cartridge of the console can carry, smallest first, each
     # [kilobytes, chip] (chip :battery, :flash or :eeprom): the build gives a game that saves the
     # smallest its records fit in (IR::SaveLayout.chosen), never the EEPROM unasked. The Advance's
@@ -199,7 +205,7 @@ module VBlank
                               :pose_lists, :sprites_in_blocks, :voices_read_sound_memory, :big_background_tiles,
                               :shown_rows, :gives_up_rows, :save_memories, :sprite_rows_settled, :pool_layouts,
                               :screen_of_its_own, :largest_list_bytes, :sound_unit_hz, :cycles_a_line,
-                              :background_colour_zero_drawn) do
+                              :background_colour_zero_drawn, :save_snapshots_in_save_memory) do
       # +largest_list_bytes+ is the most one list can take, where the console keeps each list whole
       # in one part of its work memory and the parts differ in size: the Color's banked half, the
       # largest of its two. Nil is no limit but the memory itself (Checks::IwramBudget).
@@ -286,7 +292,7 @@ module VBlank
                      sprite_pixels_drawn_a_line: nil, sprite_piece_shape: :small, sprite_table_filled_from: :front,
                      save_memories: ADVANCE_SAVE_MEMORIES, layer_for_held_rows: false, cells_in_front: false, sprites_over_cells_in_front: false,
                      sprite_rows_settled: false, pool_layouts: %i[lists].freeze, screen_of_its_own: false, largest_list_bytes: nil, sound_unit_hz: nil,
-                     cycles_a_line: nil, background_colour_zero_drawn: false, **rest) = super
+                     cycles_a_line: nil, background_colour_zero_drawn: false, save_snapshots_in_save_memory: false, **rest) = super
 
       # Whether one sprite can show poses drawn from different lists of colours (see +pose_lists+).
       def poses_keep_own_lists? = pose_lists != :one
@@ -464,6 +470,9 @@ module VBlank
                             buttons: %i[a b select start right left up down].freeze, controllers: 1,
                             holds_background_above_row: false, background_box: nil, cells_in_front: true, sprites_over_cells_in_front: false,
                             background_colour_zero_drawn: true,
+                            # The Color's 8K of work memory has no room beside the record's own lists
+                            # for two snapshots of it (Builder::SaveJobs).
+                            save_snapshots_in_save_memory: true,
                             glides_recordings: false, sets_main_volume: true, sprites: 40, sprite_places: 40,
                             # rt_paint_area keeps the area in memory (GBC::Lowering::Picture#emit_inside).
                             area_clips_called_routines: true,
