@@ -93,9 +93,11 @@ module LoopCostGames
   end
 
   # What one turn of +loop+ costs on +console+, in the console's +frame_cycles+ a frame.
-  def self.cycles_a_turn(console, loop, frame_cycles)
-    more = awake_share(console, game(console, loop, MORE_TURNS))
-    fewer = awake_share(console, game(console, loop, FEWER_TURNS))
-    (more - fewer) * frame_cycles / (MORE_TURNS - FEWER_TURNS)
+  # +more+ and +fewer+ are the turns of the two games: a console whose profile cannot resolve the few cycles
+  # 32 turns of a short body add gives them wider apart.
+  def self.cycles_a_turn(console, loop, frame_cycles, more: MORE_TURNS, fewer: FEWER_TURNS)
+    share_more = awake_share(console, game(console, loop, more))
+    share_fewer = awake_share(console, game(console, loop, fewer))
+    (share_more - share_fewer) * frame_cycles / (more - fewer)
   end
 end

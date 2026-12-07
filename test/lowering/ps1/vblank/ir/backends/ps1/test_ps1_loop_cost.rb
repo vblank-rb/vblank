@@ -23,19 +23,22 @@ class TestPS1LoopCost < Minitest::Test
   # A `repeat` working four numbers out from its count each turn (`k * 3 + 1`,
   # `k * 5 + 2`, `k + 7`, `100 - k`, LoopCostGames :repeat_steps): 47.5 a turn; the same rounds written out are
   # 40.5 a round.
-  # A repeat setting a variable costs a little more since Runtime::Frame::STEPS grew by one instruction: the
-  # program moved by four bytes and the loop's place among the instruction cache's lines moved with it, which a
-  # loop this short feels. Its count is still in a register.
+  # The loops that set a variable add so few cycles that 32 more turns are inside what the profile's sampling can
+  # tell: the same loop read from 8 to 16 a turn between short spans, moving with where the program's code fell,
+  # and about 9 between long ones. So these two are measured between 1000 turns and 600.
   #
   # The same four numbers in a Ruby `times` on a plain number (LoopCostGames :steps), which the build writes
   # out once a round while it builds, as a game written out by hand would be: a round costs what the rounds
   # written out cost, and the loop above is slower, so the build never makes a `times` that loop to save room.
-  BOUNDS = { repeat_set: 11, repeat_read: 21, while_set: 11, while_read: 21, while_break: 23, while_next: 53,
+  BOUNDS = { repeat_set: 10, repeat_read: 21, while_set: 11, while_read: 21, while_break: 23, while_next: 53,
              repeat_steps: 50, steps: 43 }.freeze
+
+  WIDE_SPAN = %i[repeat_set while_set].freeze
 
   BOUNDS.each do |loop, bound|
     define_method(:"test_a_turn_of_#{loop}_costs_under_#{bound}_cycles") do
-      cost = LoopCostGames.cycles_a_turn(:ps1, loop, FRAME_CYCLES)
+      spans = WIDE_SPAN.include?(loop) ? { more: 1000, fewer: 600 } : {}
+      cost = LoopCostGames.cycles_a_turn(:ps1, loop, FRAME_CYCLES, **spans)
 
       assert_operator cost, :<, bound, "a turn of #{loop} costs #{cost.round(1)} cycles"
     end
