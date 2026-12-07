@@ -67,7 +67,7 @@ class TestSoundEffectOnTimer < Minitest::Test
       logged = player.audio.size
     end
     # The interpreter by name plays the game as the console of the run, as the run's own player does.
-    program = player.is_a?(Reference) && VBlank::Testing.console ? b.program.copy.tap { |p| p.console = VBlank::Testing.console } : b.program
+    program = player.is_a?(Reference) && VBlank::Testing.console ? b.program.copy.tap { |p| p.console, p.variant = VBlank::Testing.console, VBlank::Testing.variant } : b.program
     player.run(program, frames: frames)
     [b.program, started, notes]
   end

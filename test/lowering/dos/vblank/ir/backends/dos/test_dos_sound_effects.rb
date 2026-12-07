@@ -252,4 +252,17 @@ class TestDOSSoundEffects < Minitest::Test
 
     assert_equal [1], (5..14).map { |pass| run.frames_took(pass) }.uniq
   end
+
+  def test_an_effect_whose_tempo_count_a_song_start_sets_is_refused_naming_it
+    effect = score([note(0, 72, 8)], on_timer: true, interrupts_per_second: 200, tick_count_at_song_start: 255 / 256r, length: 8)
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      sfx = sound_effects :sfx, [effect]
+      game_loop { sfx.play 0 }
+    end
+
+    error = assert_raises(VBlank::BuildError) { VBlank::IR::Backends::DOS.new.build(program) }
+    assert_match(/set by a song's start/, error.message)
+  end
 end
