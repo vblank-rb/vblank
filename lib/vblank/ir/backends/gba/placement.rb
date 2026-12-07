@@ -1457,23 +1457,56 @@ module VBlank
           # How many turns a counted loop is taken to run when its count is not a number written in the program.
           STATIC_LOOP_TURNS = 8
 
+          # How much of a test's work is counted for each of its arms. A tree has no profile to say which arm runs,
+          # and a frame that is idle most of the time runs the arm of a test that rarely passes almost never, so
+          # each arm counts for half: a body that is mostly tests with code behind them is worth less a byte than
+          # a loop that runs every frame.
+          STATIC_ARM_WEIGHT = 0.5
+
+          # How many statements one entry of a sort is worth: reading its number, comparing it with its
+          # neighbour's and, where they are out of order, moving it. The sort starts from last frame's order, so a
+          # frame where nobody passed anybody does one compare for each entry.
+          STATIC_SORT_STATEMENTS_PER_ENTRY = 4
+
           # The instructions the routine +name+ is estimated to run, for each byte it takes, read off the program:
-          # each statement and each part of it counts once, and the lines of a counted loop count as many times as
-          # the loop turns (STATIC_LOOP_TURNS where the count is not a number written in the program). Nil for a
-          # routine the program does not hold, such as one the build made. A tree has no profile to say which arm of
-          # a test runs, so every arm counts: it ranks a routine by the shape of its loops, which is a fact about
-          # the program and not a measurement.
+          # each statement and each part of it counts once, the lines of a counted loop count as many times as the
+          # loop turns (STATIC_LOOP_TURNS where the count is not a number written in the program), each arm of a test
+          # counts for STATIC_ARM_WEIGHT, and a statement the build writes as a loop of its own counts for the
+          # turns of that loop: a sort for its entries. Nil for a routine the program does not hold, such as one the
+          # build made with no statement of the program in it. It ranks a routine by the shape of its loops, which
+          # is a fact about the program and not a measurement.
           def static_work_per_byte(program, name, sizes)
             nodes = placeable_nodes(program, name)
             return nil if nodes.empty? || sizes.fetch(name).to_i.zero?
 
-            nodes.sum { |node| static_work(node, 1) }.fdiv(sizes.fetch(name))
+            capacities = list_capacities(program)
+            nodes.sum { |node| static_work(node, 1, capacities) }.fdiv(sizes.fetch(name))
           end
 
-          def static_work(node, turns)
-            inner = node.kind == :repeat ? turns * repeat_turns(node) : turns
-            node.operand_nodes.sum { |operand| static_work(operand, turns) } +
-              node.children.sum { |child| static_work(child, inner) } + turns
+          def static_work(node, turns, capacities)
+            case node.kind
+            when :if
+              arm = turns * STATIC_ARM_WEIGHT
+              static_work_of_nodes(node.operand_nodes - Array(node.else).flatten, turns, capacities) +
+                static_work_of_nodes(Array(node.else).flatten, arm, capacities) +
+                static_work_of_nodes(node.children, arm, capacities) + turns
+            when :list_sort
+              static_work_of_nodes(node.operand_nodes, turns, capacities) +
+                (turns * (1 + (capacities.fetch(node.name, 1) * STATIC_SORT_STATEMENTS_PER_ENTRY)))
+            else
+              inner = node.kind == :repeat ? turns * repeat_turns(node) : turns
+              static_work_of_nodes(node.operand_nodes, turns, capacities) +
+                static_work_of_nodes(node.children, inner, capacities) + turns
+            end
+          end
+
+          def static_work_of_nodes(nodes, turns, capacities) = nodes.sum { |node| static_work(node, turns, capacities) }
+
+          # How many entries each list the program declares holds, by name.
+          def list_capacities(program)
+            @list_capacities = nil unless @list_capacities_of.equal?(program)
+            @list_capacities_of = program
+            @list_capacities ||= program.walk.select { |node| node.kind == :list_new }.to_h { |node| [node.name, node.capacity] }
           end
 
           def repeat_turns(node)
