@@ -132,7 +132,12 @@ module VBlank
             # that scene, and the game loop ran from the cartridge everywhere, play included. And
             # measured per scene the game loop reads cheap, since each scene's frame spends most of
             # its time somewhere else, though it is the one routine every scene runs.
-            def every_frame_first(claims) = claims.partition(&:every_frame).flatten
+            #
+            # Only for what was measured. That reading, a scene's frame spending most of its time elsewhere, is
+            # what makes the loop look cheap, and a claim nothing measured has no such reading: the order the
+            # build ranked it in (Placement#frame_among, by work for each byte) is all there is, and a routine
+            # ranked ahead of the loop keeps its place.
+            def every_frame_first(claims) = claims.partition { |claim| claim.every_frame && claim.scene_work }.flatten
 
             # +claims+ by the most a frame of any one scene was measured to spend in each, dearest
             # first; those never measured last, in the order given.
