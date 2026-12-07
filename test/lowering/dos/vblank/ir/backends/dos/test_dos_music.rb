@@ -315,4 +315,58 @@ class TestDOSMusicPlayed < Minitest::Test
 
     assert_includes run.audio.map(&:first), :voice
   end
+
+  private def short_score(plays_once:)
+    notes = [VBlank::Audio::Score::Note.new(at: 0, key: 60, length: 3), VBlank::Audio::Score::Note.new(at: 4, key: 64, length: 3)]
+    VBlank::Audio::Score.new(parts: [VBlank::Audio::Score::Part.new(plays: nil, notes: notes)], tempo: 150, ticks_per_beat: 4,
+                             length: 8, plays_once: plays_once)
+  end
+
+  def test_a_song_that_plays_once_ends_and_stays_quiet_while_it_is_still_named
+    once = short_score(plays_once: true)
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      music = songs :music, [once]
+      game_loop { music.play 0 }
+    end
+    run = played(program, 60)
+    notes = run.audio.select { |entry| entry.first == :voice && entry[3].positive? }
+
+    assert_equal 2, notes.size, "the two notes play once and the song does not start over"
+    assert_includes run.audio, [:stop_music]
+  end
+
+  def test_a_song_started_this_frame_sounds_in_the_pass_that_asked_for_it
+    tune = short_score(plays_once: false)
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      music = songs :music, [tune]
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        music.play 0, this_frame: true if pass == 2
+      end
+    end
+    run = played(program, 6)
+
+    assert_includes run.audio.map(&:first), :note
+  end
+
+  def test_a_song_named_this_frame_in_a_play_song_sounds_in_the_pass_that_asked_for_it
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      song(:tune) { tempo 240 and voice { |v| v.note :C4, :quarter } }
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        play_song :tune, this_frame: true if pass == 2
+      end
+    end
+    run = played(program, 6)
+
+    assert_includes run.audio.map(&:first), :note
+  end
 end
