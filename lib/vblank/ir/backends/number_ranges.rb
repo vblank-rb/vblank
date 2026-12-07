@@ -107,12 +107,13 @@ module VBlank
           @holding_lists = {}.compare_by_identity
           @declared = (program.kept_widths || []).to_h.transform_values { |width| KeptWidths.lowest(width)..KeptWidths.highest(width) }
           whole = Set.new(also_whole) | Reach::FRAME_VARIABLES | @declared.keys
+          @negations = []
           program.walk { |node| record_naming(node, whole) }
           @counted_limits = counted_limits(program)
-          @whole = whole
           @program_statements = program.children.to_a
           @wall_ranges = {}
           @guarded_steps = GuardedSteps.new(program) { |step, name| leaves_alone?(step, name) }
+          whole_beside_flips(whole)
           variables = @writes.keys.reject { |name| whole.include?(name) }
           @list_ranges = {}
           widen_to_fixed_point(variables, @lists.keys.reject { |name| @lists_named_elsewhere.include?(name) })
@@ -200,7 +201,21 @@ module VBlank
           when :set, :add, :sub, :clamp then @writes[node.var] << node
           when :copy then @writes[node.dest] << node
           when :repeat then node.index && @writes[node.index] << node
+          when :negate then @negations << node
           else whole.merge(names_in(node))
+          end
+        end
+
+        # Every variable a `negate` statement turns is whole, and so is one the walls turn round
+        # (`speed.flip!` right after its place's step, GuardedSteps::WallPair): kept whole where it is
+        # stored, since the lowerings keep a variable one `negate` writes in four bytes. @whole is
+        # what is whole for any other reason, which is what the proof of the walls asks.
+        def whole_beside_flips(whole)
+          flips = @guarded_steps.walls_of_all.map { |_step, pair| pair.flip }
+          @whole = whole.dup
+          @negations.each do |node|
+            whole.merge(names_in(node))
+            @whole.merge(names_in(node)) unless flips.any? { |flip| flip.equal?(node) }
           end
         end
 

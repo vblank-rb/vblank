@@ -67,6 +67,9 @@ module VBlank
         # The WallPair a +step+ (an `add` or `sub` node) is the first half of, or nil.
         def wall_pair_of(step) = @walls[step]
 
+        # Every [step, WallPair] of the program.
+        def walls_of_all = @walls.to_a
+
         # Every [step, WallPair] whose step changes variable +name+.
         def walls_of(name) = @walls.select { |step, _pair| step.var == name }.to_a
 
@@ -137,6 +140,7 @@ module VBlank
         end
 
         def turns_speed?(statement, speed_name)
+          return true if statement&.kind == :negate && statement.var == speed_name
           return false unless statement&.kind == :set && statement.var == speed_name
 
           value = statement.value
