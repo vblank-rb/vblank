@@ -12,13 +12,13 @@ module VBlank
           # then the entry's number added to the program's own sound log (rt_sound_log), which a run reads
           # back as the interpreter's words (#sound_entries). Mixed into Lowering.
           module Sound
-            STATEMENT_KINDS = %i[enable_sound beep play_song stop_music].freeze
+            STATEMENT_KINDS = %i[enable_sound beep play_song stop_music play_from_list hold_music].freeze
 
             # Whether +program+ makes any sound this build plays.
             def self.used_by?(program) = program.walk.any? { |node| STATEMENT_KINDS.include?(node.kind) }
 
             # Whether +program+ plays songs, and so carries their table and their player (Runtime::Music).
-            def self.songs?(program) = program.walk.any? { |node| %i[play_song stop_music].include?(node.kind) }
+            def self.songs?(program) = program.walk.any? { |node| %i[play_song stop_music play_from_list hold_music].include?(node.kind) }
 
             # What a game's songs make of the chip writes (ChipWrites::Voicing), for any program.
             def self.voicing_for(program)
@@ -49,6 +49,8 @@ module VBlank
               when :beep then emit_beep(node)
               when :play_song then emit_play_song(node)
               when :stop_music then emit_runtime_call("rt_music_stop")
+              when :hold_music then emit_runtime_call(node.held ? "rt_music_hold" : "rt_music_release")
+              when :play_from_list then emit_play_from_list(node)
               else raise LoweringError, "no writer here for #{node.kind.inspect}"
               end
             end
@@ -72,6 +74,13 @@ module VBlank
               raise NotMadeYet.new("A song that is sent after rows is something the DOS build does not make yet.", part: "the sound") if node.sent_after_rows
 
               emit_runtime_call(node.this_frame ? "rt_music_play_now" : "rt_music_play", Build.int(@music.number(node.name)))
+            end
+
+            # Reference#exec_play_from_list: the song at the place the game works out, of the list.
+            def emit_play_from_list(node)
+              raise NotMadeYet.new("A song that is sent after rows is something the DOS build does not make yet.", part: "the sound") if node.sent_after_rows
+
+              emit_runtime_call(node.this_frame ? "rt_music_play_from_list_now" : "rt_music_play_from_list", node.which, Build.int(@music.list_number(node.name)))
             end
 
             # The table of the game's songs, written into the art segment (Runtime::Music reads it there), its

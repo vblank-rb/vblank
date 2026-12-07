@@ -273,7 +273,7 @@ module VBlank
                                                timer table chance rand roll seed randomize list pool
                                                save_data players_connected drawing_for_local_player tiles background layers layer status_bar
                                                colors_name_of computer_keys computer_gamepad shell_screen enable_sound define_sound beep
-                                               hold_frame in_scene table_groups song play_song stop_music]
+                                               hold_frame in_scene table_groups song songs play_song stop_music hold_music release_music]
       })
 
       # The parts of a verb that works which the build does not make yet, each in the words its refusal
