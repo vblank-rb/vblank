@@ -68,7 +68,7 @@ class TestEmulatorOpenFiles < Minitest::Test
     Dir.mktmpdir("open-files") do |folder|
       rom = File.join(folder, "score.gba")
       bios = File.join(folder, "bios.bin")
-      VBlank.build("OPEN", console: :gba, code: "TOPN", maker: "01") do
+      VBlank.build("OPEN", console: :gba, code: "TOPN", maker: "01", out: nil, err: nil) do
         screen :bitmap
         game_loop {}
       end.write(rom)
