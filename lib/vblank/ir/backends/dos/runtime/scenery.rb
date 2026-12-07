@@ -877,10 +877,8 @@ module VBlank
               asm.movzx(:eax, X86.mem(:si, field(:above_row), seg: :gs, size: 16))
               asm.test(:eax, :eax)
               asm.je("rt_scenery_clipped_no_row")
-              # A background that has turned is drawn on every row the backgrounds are seen in, its own row or not,
-              # as the interpreter draws it (Reference#paint_affine_background_window).
-              asm.cmp(X86.mem(:bx, TURNED, size: 32), 0)
-              asm.jne("rt_scenery_clipped_no_row")
+              # A background that has turned stops at its row too, as the interpreter draws it
+              # (Reference#rows_shown_of, read by #paint_affine_background_window).
               asm.cmp(:eax, clip.call(CLIP_BOTTOM))
               asm.jge("rt_scenery_clipped_no_row")
               asm.mov(clip.call(CLIP_BOTTOM), :eax)

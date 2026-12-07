@@ -151,9 +151,9 @@ class TestDOSScenery < Minitest::Test
     assert_equal VBlank::Graphics::Color.resolve(:black), run.screen.pixel(1, 0), "a see-through pixel of the top shows the backdrop"
   end
 
-  # A background held above a row that turns is drawn on every row, as the interpreter draws a turned background
-  # (Reference#paint_affine_background_window reads the rows the backgrounds are seen in, not its own row).
-  def test_a_turned_background_held_above_a_row_is_drawn_on_every_row
+  # A background held above a row that turns stops at that row, as the interpreter draws it
+  # (Reference#paint_affine_background_window reads Reference#rows_shown_of).
+  def test_a_turned_background_held_above_a_row_stops_at_its_row
     test = self
     checked(frames: 3) do
       screen :rotozoom, backdrop: :black
