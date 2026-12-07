@@ -45,6 +45,17 @@ class TestNumberRanges < Minitest::Test
     assert_equal(-1..1, ranges.variable(:turned_round))
   end
 
+  # A sprite's place is named in the program's readings (Program#sprite_readings), which tell a
+  # reader of the running game where to find it. That names the variable without writing it, so the
+  # sprite's place is bounded by what the game writes to it.
+  def test_a_sprites_place_is_bounded_though_the_readings_name_it
+    program = sprite_game
+    ranges = NumberRanges.new(program)
+
+    assert_equal 0..255, ranges.variable(:__obj1_x)
+    assert_equal 0..255, ranges.variable(:__obj1_y)
+  end
+
   def test_a_value_has_the_range_of_what_it_is_made_of
     program = built
     ranges = NumberRanges.new(program)
@@ -276,5 +287,20 @@ class TestNumberRanges < Minitest::Test
         leftover = ((climbing * 7) % 13) - 6
       end
     end
+  end
+
+  private def sprite_game
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: VBlank::Testing.console))
+    b.instance_eval do
+      screen :tiled
+      image(:dot, "#" => :white) { (["########"] * 8).join("\n") }
+      walker = sprite :dot, at: [8, 8]
+      game_loop do
+        walker.x = (walker.x + 3) % 240
+        walker.y = (walker.y + 2) % 192
+      end
+    end
+    b.finalize_program
+    b.program
   end
 end
