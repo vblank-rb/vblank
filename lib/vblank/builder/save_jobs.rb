@@ -12,7 +12,7 @@ module VBlank
     # several passes instead, so nothing the player is watching stops.
     #
     # The save holds the moment it was asked for. Asking copies what the record keeps into a
-    # buffer of the record's own, there and then, and the buffer is what is written — so the
+    # buffer of the record's own (or, on the Color, into save memory: see below), there and then, and the buffer is what is written — so the
     # hearts can change on the next pass without the save picking up half of the change. A copy
     # needs no buffer: the copy it reads from changes only through jobs, and jobs run one at a
     # time, in the order they were asked for.
@@ -100,7 +100,8 @@ module VBlank
       # A save of copy 0 of the record numbered +number+, running: each variable of the queue's
       # running job by name, with what it holds the pass after the game asks for that save with
       # nothing else in hand (see #save_jobs_queue). Writing these starts the save from outside the
-      # game; it writes whatever that record's first buffer holds.
+      # game; it writes whatever that record's first buffer holds (on the Color, the body
+      # the older half already has).
       def self.save_started(number)
         running = { rec: number, copy: 0, kind: SAVE, slot: 0, src: 0, phase: STARTING }
         running.transform_keys { |field| Messages::MadeNames.make(:save_jobs, piece: :"run_#{field}") }
@@ -158,7 +159,8 @@ module VBlank
       # --- the three a record's own routines reach the queue through ---
 
       # Ask for a JOB on +layout+'s copy in its copy scratch: room is made, a save is
-      # snapshotted into its buffer there and then, and the job goes in line.
+      # snapshotted there and then (into its buffer, or into save memory where the console has
+      # none: see the class comment), and the job goes in line.
       #
       # What happens when one of this record's jobs is already in hand is the record's to choose
       # (`when_busy:`): :wait goes in line behind it; :refuse does nothing and reports it through
@@ -276,7 +278,7 @@ module VBlank
 
       # Take a JOB, named by the ask scratch: it runs now when nothing does, and waits otherwise.
       # Make room first (see the class comment), and pick which of its record's two buffers a
-      # snapshot goes in.
+      # snapshot goes in (none on the Color, where ask_slot means nothing).
       def save_jobs_pick_slot
         sd_when(sd_op(:!=, job_var(:wait_rec), sd_int(0))) { record(Build.call(jobs_name(:finish))) }
         same_record = sd_eq(job_var(:run_rec), job_var(:ask_rec))
