@@ -39,11 +39,13 @@ module VBlank
       # The methods that take the path they read first, wrapped while recording, by the object they
       # are called on. Dir's globs (GlobNoting), the environment's reads (SettingNoting) and a file
       # opened for reading (FileOpenNoting) are wrapped too.
-      PATH_METHODS = {
-        IO => %i[read binread readlines foreach],
-        File => %i[exist? file? directory? size size? zero? empty? mtime stat lstat ftype readable? symlink?],
-        Dir => %i[children entries each_child foreach exist? empty?]
-      }.freeze
+      PATH_METHODS = Ractor.make_shareable(
+        {
+          IO => %i[read binread readlines foreach],
+          File => %i[exist? file? directory? size size? zero? empty? mtime stat lstat ftype readable? symlink?],
+          Dir => %i[children entries each_child foreach exist? empty?]
+        }
+      )
 
       class << self
         # The recording under way, or nil: read only on the main Ractor.
