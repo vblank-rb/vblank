@@ -549,6 +549,45 @@ class TestDOSMusicChanges < Minitest::Test
     assert_equal 1, levels.count(VBlank::Audio::OPL2.level_for(ceiling)), "and is written there once"
   end
 
+  # A song's swelling note that also slides is struck at its loudness under the music volume, and climbs on from there
+  # (a sliding note is not held at the volume's ceiling, since striking it again would start the slide over).
+  def test_a_sliding_swelling_note_under_a_music_volume_climbs_from_the_loudness_it_is_struck_at
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      song :tune do
+        tempo 120
+        voice(:pad) { |v| v.volume 8; v.note 440, :whole, swell: 3, slide_down: :slow }
+      end
+      game_loop do
+        music_volume 50
+        play_song :tune
+      end
+    end
+    run = played(program, 60)
+    _, writes = level_writes(run)
+    struck_at = 4 # 8 of 15, at half the music volume
+
+    assert_equal VBlank::Audio::OPL2.level_for(struck_at), writes.reject { |_, level| level == VBlank::Audio::OPL2.level_for(0) }.first.last
+    assert_equal climb_of(3, struck_at), writes.drop_while { |_, level| level != VBlank::Audio::OPL2.level_for(struck_at) }.drop(1)
+  end
+
+  # What ChipWrites.difference lets a swell's climb be: levels of loudnesses that rise, nothing more.
+  private def climb_difference(levels)
+    writes = DOS::ChipWrites.for_entry([:voice, 1, :tune, 440, 0, VBlank::Audio::NoteFade.swelling(3)]).map { |write| [0, write.register, write.value] }
+    climbs = levels.each_with_index.map { |volume, frame| [frame + 1, 0x44, VBlank::Audio::OPL2.level_for(volume)] }
+    DOS::ChipWrites.difference([[:voice, 1, :tune, 440, 0, VBlank::Audio::NoteFade.swelling(3)]], writes + climbs, frames_played: 40)
+  end
+
+  def test_difference_allows_a_swell_whose_levels_rise
+    assert_nil climb_difference([1, 2, 5, 15])
+  end
+
+  def test_difference_refuses_a_swell_whose_levels_fall_or_repeat
+    assert_includes climb_difference([1, 5, 3]).to_s, "more times than the sound log says"
+    assert_includes climb_difference([1, 1]).to_s, "more times than the sound log says"
+  end
+
   # The cost of the walk over the voices, in work. A song of three parts that strike a note every few frames is
   # played with a busy loop after each pass, and the most turns of that loop a pass can have and still end in its
   # frame is found by playing the game in DOSBox, with a vibrato on every part and without. The turns are

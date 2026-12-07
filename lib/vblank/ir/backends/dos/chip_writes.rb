@@ -381,50 +381,111 @@ module VBlank
 
           STREAMS = [:beep, :song, *(1...VOICES).map { |voice| :"voice#{voice}" }].freeze
 
-          # +difference+ for the writes of one stream, as it is held to the entries' writes of that stream.
+          # One entry of the sound log, as one stream sees it: its writes in the stream, and whether it starts a note the
+          # player swells (nil for an entry that starts no note on the stream's voice).
+          Step = Data.define(:number, :entry, :expected, :swells_now)
+
+          # Where the walk over a stream's writes has got to: the next write, the writes the last entry's fade took, the
+          # slide steps still to come of the last note, whether the last note swells, and the loudness it has climbed to.
+          Cursor = Data.define(:at, :taken, :sliding, :climbing, :floor)
+
+          # What a stream is held to: its writes and the run they are from.
+          StreamRun = Data.define(:actual, :writes, :channel, :frames_played, :voicing)
+
+          # +difference+ for the writes of one stream, as it is held to the entries' writes of that stream. A climb or a
+          # slide step can write what the next entry writes, so where the walk can go on in more than one way each is
+          # tried, the fewest writes taken as unlogged first, and the first way's complaint is the one told.
           def stream_difference(stream, entries, writes, frames_played, voicing)
-            actual = writes.map { |_, register, value| Write.new(register, value) }
-            at = 0
-            taken = 0
+            run = StreamRun.new(actual: writes.map { |_, register, value| Write.new(register, value) }, writes: writes,
+                                channel: stream_channel(stream), frames_played: frames_played, voicing: voicing)
+            steps = stream_steps(stream, entries, voicing, run.channel)
+            walk_steps(steps, 0, Cursor.new(at: 0, taken: 0, sliding: [], climbing: false, floor: -1), run)
+          end
+
+          def stream_steps(stream, entries, voicing, channel)
             effect_voices = 0
             frequencies = {} # the pitch each channel's note was struck at, which a wobble moves from
             silent = {} # whether each channel's note is one that sounds nothing, which a wobble leaves silent
-            sliding = [] # the steps still to come of the slide the last note on this voice struck
-            climbing = false # whether the last note on this stream's voice swells, which the player climbs a level at a time
-            channel = stream_channel(stream)
-            entries.each_with_index do |entry, number|
+            entries.each_with_index.map do |entry, number|
               effect_voices = held_by_effects(effect_voices, entry, voicing) if entry.first == :voice
               frequencies[entry[1]] = entry[3] if entry.first == :voice
               silent[entry[1]] = !sounds?(entry[1], entry[3], entry[4], entry[FADE_OF_VOICE_ENTRY]) if entry.first == :voice
+              expected = for_entry(entry, voicing, effect_voices: effect_voices, frequency: frequencies[entry[1]], silent: silent[entry[1]])
+                         .select { |write| stream_of(write.register) == stream }
               swells_now = swelling_voice?(entry) if entry.first == :voice && entry[1] == channel
-              expected = for_entry(entry, voicing, effect_voices: effect_voices, frequency: frequencies[entry[1]], silent: silent[entry[1]]).select { |write| stream_of(write.register) == stream }
-              if expected.empty?
-                climbing = swells_now unless swells_now.nil?
+              Step.new(number: number, entry: entry, expected: expected, swells_now: swells_now)
+            end
+          end
+
+          # The complaint about the stream from entry +index+ on, or nil.
+          def walk_steps(steps, index, cursor, run)
+            while (step = steps[index])
+              if step.expected.empty?
+                cursor = cursor.with(climbing: step.swells_now) unless step.swells_now.nil?
+                index += 1
                 next
               end
 
-              slid, climbed = unlogged_before(sliding, climbing && channel, actual, at, expected, voicing.main_volume)
-              at += slid + climbed
-              sliding = sliding.drop(slid)
-              climbing = swells_now unless swells_now.nil?
-              got = actual[at, expected.size]
-              # A fade that had only the key to let go is that write or the next strike's, which starts with it.
-              if got != expected && taken.positive? && actual[at - 1, expected.size] == expected
-                at -= 1
-                got = expected
-              end
-              return "entry #{number + 1} of the sound log (#{entry.first}): the AdLib was written #{describe(got)}, not #{describe(expected)}" if got != expected
+              options = unlogged_options(cursor, step, run)
+              return try_each_way(steps, index, cursor, options, run) if options.size > 1
 
-              struck_in = writes[at + expected.size - 1].first
-              at += expected.size
-              taken = fade_taken(entry, actual, at, voicing.main_volume)
-              at += taken
-              sliding = slide_writes(entry, voicing.main_volume) unless entry.first == :loudness
-              lost = unfinished_fade(entry, taken, struck_in, at < writes.size ? writes[at].first : frames_played, voicing.main_volume)
-              return "entry #{number + 1} of the sound log (#{entry.first}): #{lost}" if lost
+              cursor = strike_entry(step, take_unlogged(cursor, step, options.first), run)
+              return cursor if cursor.is_a?(String)
+
+              index += 1
             end
-            at += unlogged_before(sliding, climbing && channel, actual, at, [], voicing.main_volume).sum
-            "the AdLib was written #{actual.size - at} more times than the sound log says: #{describe(actual.drop(at))}" if at != actual.size
+            writes_left_over(cursor, run)
+          end
+
+          def try_each_way(steps, index, cursor, options, run)
+            first_complaint = nil
+            options.each do |way|
+              moved = strike_entry(steps[index], take_unlogged(cursor, steps[index], way), run)
+              complaint = moved.is_a?(String) ? moved : walk_steps(steps, index + 1, moved, run)
+              return nil unless complaint
+
+              first_complaint ||= complaint
+            end
+            first_complaint
+          end
+
+          def take_unlogged(cursor, step, way)
+            slid, climbed, floor = way
+            taken = cursor.with(at: cursor.at + slid + climbed, sliding: cursor.sliding.drop(slid), floor: floor)
+            step.swells_now.nil? ? taken : taken.with(climbing: step.swells_now)
+          end
+
+          # The cursor after +step+'s own writes and the fade they start, or the complaint about them.
+          def strike_entry(step, cursor, run)
+            entry = step.entry
+            expected = step.expected
+            at = cursor.at
+            got = run.actual[at, expected.size]
+            # A fade that had only the key to let go is that write or the next strike's, which starts with it.
+            if got != expected && cursor.taken.positive? && run.actual[at - 1, expected.size] == expected
+              at -= 1
+              got = expected
+            end
+            return "entry #{step.number + 1} of the sound log (#{entry.first}): the AdLib was written #{describe(got)}, not #{describe(expected)}" if got != expected
+
+            floor = cursor.floor
+            floor = run.voicing.level_follows?(entry[2]) ? -1 : entry[4] if entry.first == :voice && entry[1] == run.channel
+            floor = entry[2] if entry.first == :loudness && entry[1] == run.channel
+            struck_in = run.writes[at + expected.size - 1].first
+            at += expected.size
+            taken = fade_taken(entry, run.actual, at, run.voicing.main_volume)
+            at += taken
+            lost = unfinished_fade(entry, taken, struck_in, at < run.writes.size ? run.writes[at].first : run.frames_played, run.voicing.main_volume)
+            return "entry #{step.number + 1} of the sound log (#{entry.first}): #{lost}" if lost
+
+            sliding = entry.first == :loudness ? cursor.sliding : slide_writes(entry, run.voicing.main_volume)
+            cursor.with(at: at, taken: taken, sliding: sliding, floor: floor)
+          end
+
+          def writes_left_over(cursor, run)
+            slid, climbed, = unlogged_options(cursor, Step.new(number: nil, entry: nil, expected: [], swells_now: nil), run).last
+            at = cursor.at + slid + climbed
+            "the AdLib was written #{run.actual.size - at} more times than the sound log says: #{describe(run.actual.drop(at))}" if at != run.actual.size
           end
 
           # The most frames a fade of +volume+ steps takes, at the fastest frame rate a PC card here has (71 a
@@ -456,51 +517,42 @@ module VBlank
             fade&.swells_by_itself? && entry[1] != WAVE_CHANNEL && sounds?(entry[1], entry[3], entry[4], fade)
           end
 
-          # How many of the writes from +at+ are the climb of a swelling note on +channel+ (false for none): the carrier's
-          # level at a loudness the note has reached. Which loudness each is, is the player's count, which the log does not
-          # say (a swell is held to the log only where the music volume holds it, as [:loudness] entries); that the
-          # level is one a loudness has is held here, and the loudness itself by the test that listens to the voice. The
-          # entry's own writes (+expected+) come first where a write could be either.
-          def climbs_before(channel, actual, at, expected, main_volume)
-            return 0 unless channel
+          # The loudness the next write at +at+ climbs a swelling note on +channel+ to (false for no swelling note), or
+          # nil where it is not a climb: the carrier's level for a loudness above +floor+, the loudness the note has
+          # reached so far. Which loudness it is is the player's count, which the log does not say (a swell is held to the
+          # log only where the music volume holds it, as [:loudness] entries), so the lowest loudness that has that level is
+          # taken; the frames and the levels themselves are held by the tests that count them by hand.
+          def climb_to(channel, floor, actual, at, main_volume)
+            return unless channel && at < actual.size
 
-            register = LEVEL + cell(CHANNEL_VOICES.fetch(channel), CARRIER)
-            levels = (0..15).map { |volume| VBlank::Audio::OPL2.level_for(volume, main_volume: main_volume) }
-            taken = 0
-            while at + taken < actual.size && actual[at + taken].register == register && levels.include?(actual[at + taken].value)
-              break if !expected.empty? && actual[at + taken, expected.size] == expected
+            write = actual[at]
+            return unless write.register == LEVEL + cell(CHANNEL_VOICES.fetch(channel), CARRIER)
 
-              taken += 1
-            end
-            taken
+            ((floor + 1)..15).find { |volume| VBlank::Audio::OPL2.level_for(volume, main_volume: main_volume) == write.value }
           end
 
-          # The writes the player makes between entries on a voice that nothing logs, a slide's steps and a swell's climb,
-          # in whatever order they came: how many slide steps (of +sliding+) were taken, and how many climbs.
-          def unlogged_before(sliding, climbing_channel, actual, at, expected, main_volume)
+          # The ways the writes before +step+'s own can be the player's unlogged ones, a slide's steps and a swell's climb in
+          # whatever order they came: each is [slide steps taken, climbs taken, the loudness the last climb reached], the
+          # fewest taken first, and each leaves the step's own writes next (all of them, for the end of the run). A way
+          # taking none is always there, to say what was wrong where no way fits.
+          def unlogged_options(cursor, step, run)
             slid = climbed = 0
+            floor = cursor.floor
+            channel = cursor.climbing && run.channel
+            options = []
             loop do
-              step = slide_steps_before(sliding.drop(slid), actual, at + slid + climbed, expected).clamp(0, 1)
-              slid += step
-              next if step.positive?
-
-              more = climbs_before(climbing_channel, actual, at + slid + climbed, expected, main_volume).clamp(0, 1)
-              climbed += more
-              break if more.zero?
+              position = cursor.at + slid + climbed
+              options << [slid, climbed, floor] if step.expected.empty? || run.actual[position, step.expected.size] == step.expected
+              if slid < cursor.sliding.size && run.actual[position] == cursor.sliding[slid]
+                slid += 1
+              elsif (reached = climb_to(channel, floor, run.actual, position, run.voicing.main_volume))
+                climbed += 1
+                floor = reached
+              else
+                break
+              end
             end
-            [slid, climbed]
-          end
-
-          # How many of the writes from +at+ are the next steps of a slide (+sliding+, the steps still to come), as far as it
-          # got: not those where the next entry's own writes (+expected+) begin, which come first.
-          def slide_steps_before(sliding, actual, at, expected)
-            taken = 0
-            while taken < sliding.size && actual[at + taken] == sliding[taken]
-              break if !expected.empty? && actual[at + taken, expected.size] == expected
-
-              taken += 1
-            end
-            taken
+            options.empty? ? [[0, 0, cursor.floor]] : options
           end
 
           # How many of the writes from +at+ are the fade of +entry+, as far as the fade got.

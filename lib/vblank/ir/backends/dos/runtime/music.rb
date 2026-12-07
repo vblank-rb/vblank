@@ -757,15 +757,17 @@ module VBlank
               asm.movzx(:eax, :dx)
               asm.and(:eax, m::PLAIN_VOLUME)
               if level
+                # A song's note is struck at its loudness under the music volume, whether or not it can be held there.
                 asm.cmp(X86.mem(nil, memory[SWELL_SONG], size: 32), 0)
                 asm.je("rt_music_note_swell_counts")
-                asm.test(:dx, m::SLIDES)
-                asm.jne("rt_music_note_swell_counts")
-                asm.mov(mem.call(SWELL_FREE), 0)
                 asm.mov(:ecx, X86.mem(nil, memory[LEVEL_SEEN], size: 32))
                 asm.xor(:ecx, IR::Tunes::FULL_LEVEL)
                 asm.imul(:eax, :ecx)
                 asm.shr(:eax, IR::Tunes::LEVEL_SHIFT)
+                # ...but a sliding note is left to climb to full: striking it again would start its slide over.
+                asm.test(:dx, m::SLIDES)
+                asm.jne("rt_music_note_swell_counts")
+                asm.mov(mem.call(SWELL_FREE), 0)
               end
               asm.label("rt_music_note_swell_counts")
               asm.mov(mem.call(SWELL_VOLUME), :eax)
