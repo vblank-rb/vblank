@@ -257,12 +257,12 @@ module VBlank
 
         # Does a `set` that does not read the variable come before +mention+ on every path to it?
         def set_before?(name, mention, mentions)
-          mentions.any? { |other| other.position < mention.position && plain_set?(other.node) && in_a_later_line_of?(mention, other) } ||
+          mentions.any? { |other| other.position < mention.position && plain_set?(other.node) && later_line_of?(mention, other) } ||
             mention.lists.any? { |list, at| list.children.first(at).any? { |line| sets_on_every_path?(line, name) } }
         end
 
         # Is +mention+ a line of a list +other+'s line is an earlier line of, or under such a later line?
-        def in_a_later_line_of?(mention, other)
+        def later_line_of?(mention, other)
           holder, place = other.lists.last
           !holder.nil? && mention.lists.any? { |list, at| list.equal?(holder) && at > place }
         end
