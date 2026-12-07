@@ -89,15 +89,15 @@ private def counting_up = COUNTING_UP.program(console: :gbc)
     assert_equal 9, run[:loaded]
   end
 
-def test_saves_asked_for_in_one_pass_on_one_copy_each_keep_their_own_moment
-  store = SaveImage.new
-  GBC::CheckedRun.new(save: store).run(CRAMMED.program(console: :gbc), frames: 30)
-  run = GBC::CheckedRun.new(save: store).run(CRAMMED.program(console: :gbc), frames: 4)
+  def test_saves_asked_for_in_one_pass_on_one_copy_each_keep_their_own_moment
+    store = SaveImage.new
+    GBC::CheckedRun.new(save: store).run(CRAMMED.program(console: :gbc), frames: 30)
+    run = GBC::CheckedRun.new(save: store).run(CRAMMED.program(console: :gbc), frames: 4)
 
-  assert_equal [4, 3], [run[:first], run[:second]]
-end
+    assert_equal [4, 3], [run[:first], run[:second]]
+  end
 
-def test_save_memory_other_than_32k_of_battery_is_refused_in_plain_words
+  def test_save_memory_other_than_32k_of_battery_is_refused_in_plain_words
     game = VBlank.game("FLASHY", consoles: %i[gba gbc], save_memory: 128) do
       best = save_var :best, 5
       game_loop { best += 1 }
