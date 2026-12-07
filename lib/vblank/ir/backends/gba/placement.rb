@@ -1443,12 +1443,13 @@ module VBlank
           # do more work for each byte they take. A body that is mostly code a frame never reaches (a long run of
           # tests, each with a few lines behind it) takes room a counted loop in a routine it calls would use better:
           # what keeping code in the quick memory saves is the work the code runs, and what it costs is its bytes.
-          # The routines that do more work a byte go first, in the order they were reached, then the frame's body,
-          # then the rest.
+          # The routines that do more work a byte go first, the most work a byte first and ties in the order they were
+          # reached, then the frame's body, then the rest.
           def frame_among(program, reached, sizes)
             frame_density = static_work_per_byte(program, FRAME_ROUTINE, sizes)
-            denser, rest = reached.partition { |name| (density = static_work_per_byte(program, name, sizes)) && density > frame_density }
-            [*denser, FRAME_ROUTINE, *rest]
+            densities = reached.to_h { |name| [name, static_work_per_byte(program, name, sizes)] }
+            denser, rest = reached.partition { |name| densities[name] && densities[name] > frame_density }
+            [*denser.each_with_index.sort_by { |name, index| [-densities[name], index] }.map(&:first), FRAME_ROUTINE, *rest]
           end
 
           # The frame's body goes ahead of the routine the console interrupts into when it is first among the
