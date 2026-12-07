@@ -250,7 +250,7 @@ class TestDOSCheckedRun < Minitest::Test
     error = assert_raises(DOS::Lowering::NotMadeYet) do
       checked(frames: 2) do
         enable_sound
-        beep 440
+        noise :hit
         game_loop { wait_vblank }
       end
     end

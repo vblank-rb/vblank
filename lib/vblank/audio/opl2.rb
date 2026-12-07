@@ -27,6 +27,36 @@ module VBlank
     # effect's pitch is one byte, so they are always nought. Music uses all three, and OPL2Track is all
     # nine channels, made of this file's Operator.
     class OPL2
+      # The numbers a program writes to the chip to make a note.
+      #
+      # A note's pitch is ten bits (the "fnum") in one of eight octaves (the "block"): the data sheet's
+      # F = fnum * 49716 * 2^(block - 20) hertz. #pitch_for gives the pair nearest +hertz+, in the lowest
+      # octave that holds it, since a low octave steps the pitch finest.
+      PITCH_CLOCK = 49_716
+      PITCH_SHIFT = 20
+      FNUM_TOP = 1023
+      BLOCKS = 8
+
+      # [fnum, block] for a note of +hertz+; the highest note the chip makes where +hertz+ is higher.
+      def self.pitch_for(hertz)
+        BLOCKS.times do |block|
+          fnum = (hertz * (2.0**(PITCH_SHIFT - block)) / PITCH_CLOCK).round
+          return [fnum, block] if fnum <= FNUM_TOP
+        end
+        [FNUM_TOP, BLOCKS - 1]
+      end
+
+      # The carrier's total level register value for a volume of 0 to +loudest+ (nought is silent): how far down
+      # the chip plays the carrier, in steps of 0.75 decibel, out of 63. The inverse of OPL2Score.volume_of.
+      def self.level_for(volume, loudest: 15)
+        return LEVELS - 1 if volume <= 0
+
+        [(-20 * Math.log10([volume, loudest].min.to_f / loudest) / LEVEL_DECIBELS).round, LEVELS - 1].min
+      end
+
+      LEVELS = 64
+      LEVEL_DECIBELS = 0.75
+
       # The chip's own sample rate, and a seventh of it, which is about the rate of a short
       # recording. Each sample written is seven of the chip's, averaged, which keeps out the high notes
       # that would fold back down as noise.

@@ -156,7 +156,8 @@ module VBlank
 
           # +saves+ is whether the game keeps anything in save memory, +clock+ whether it reads or sets the
           # clock, and +area+ whether it holds drawing to an area: a game that does none has none of them.
-          def reserve(memory, saves:, clock:, area:, sprites:, walks:, view: false, turned: false, stacked: false, overlaps: false)
+          def reserve(memory, saves:, clock:, area:, sprites:, walks:, view: false, turned: false, stacked: false, overlaps: false,
+                      sound: false)
             Overlap.reserve(memory) if overlaps
             Fades.reserve(memory) if walks
             View.reserve(memory) if view
@@ -168,11 +169,12 @@ module VBlank
             memory.reserve(Frame::STEPS, Frame::STEPS_KEPT)
             Saving.reserve(memory) if saves
             Clock.reserve(memory) if clock
+            Sound.reserve(memory) if sound
           end
 
           # Where each of the runtime's names is, for a reader.
-          def places(memory, sprites: false, view: false)
-            names = Frame::WORDS + [Frame::FAULT, Frame::STEPS] + (sprites ? Sprites.places(memory) : []) + (view ? View::PLACES : []) +
+          def places(memory, sprites: false, view: false, sound: false)
+            names = Frame::WORDS + [Frame::FAULT, Frame::STEPS] + (sprites ? Sprites.places(memory) : []) + (view ? View::PLACES : []) + (sound ? Sound::PLACES : []) +
                     (memory.reserved?(Frame::LAST_PASS) ? [Frame::LAST_PASS] : [])
             names.to_h { |name| [name, memory[name]] }
           end
@@ -188,17 +190,19 @@ module VBlank
           # +sprites+ and +view+ are whether the game has sprites over its picture and whether it moves the
           # view over it or shows it in blocks: with either, the player is shown a second picture made from the game's.
           def emit(asm, memory, palette:, starts:, pictures:, saves:, clock:, area:, sprites:, regions:, walks:, view: false,
-                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, overlaps: false, scenery: nil)
+                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, overlaps: false, scenery: nil, sound: false)
             second = sprites || view
             starts += whole_screen_area(memory) if area
             starts += [[memory[Frame::CHANGED_TOP], memory.screen.height]]
             starts += Sprites.starts(memory) if sprites
             starts += View.starts(memory) if view
             starts += Scenery.starts(memory) if scenery
+            starts += Sound.starts(memory) if sound
             emit_start(asm, memory, palette, starts, saves, clock, second)
             Saving.emit(asm, memory) if saves
             Clock.emit(asm, memory) if clock
-            emit_frame(asm, memory, saves, second, walks, frame_begins, scenery: !scenery.nil?, bends: bends)
+            Sound.emit(asm, memory) if sound
+            emit_frame(asm, memory, saves, second, walks, frame_begins, scenery: !scenery.nil?, bends: bends, sound: sound)
             Fades.emit(asm, memory, palette) if walks
             emit_picture_shown(asm, memory, sprites: sprites, view: view) if second
             emit_keyboard(asm, memory)
@@ -328,7 +332,7 @@ module VBlank
           # +frame_begins+ is the game's routine run at each frame boundary (its timers, TimerSteps), or nil.
           # +scenery+ is whether the game shows a screen of tiles, whose view is built as each pass ends where it is owed.
           # +bends+ is the game's routine that works out each bent background's rows (Lowering::Scenery#emit_bend_routine).
-          def emit_frame(asm, memory, saves, second, walks, frame_begins = nil, scenery: false, bends: nil)
+          def emit_frame(asm, memory, saves, second, walks, frame_begins = nil, scenery: false, bends: nil, sound: false)
             at = ->(name) { X86.mem(nil, memory[name], size: 32) }
             retrace = Console::DOSHardware::RETRACE_BIT
 
@@ -430,6 +434,7 @@ module VBlank
             asm.add(:eax, :ecx)
             asm.mov(at.call(Frame::FRAMES), :eax)
             asm.mov(at.call(Frame::FRAMES_TAKEN), :ecx)
+            asm.call("rt_sound_frames") if sound # each frame the pass took moves the fades on
             # The same number for a reader, a byte for each of the last passes, and for the game, which
             # catches up by no more than IR::Frames::MOST.
             asm.mov(:eax, :ecx)

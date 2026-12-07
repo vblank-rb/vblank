@@ -29,6 +29,7 @@ module VBlank
           include Sprites
           include Lists
           include Scenery
+          include Sound
 
           # A program refused because it reaches something the build does not make yet, with the +part+ of
           # the build that is missing, for a test run to count skips by.
@@ -42,7 +43,7 @@ module VBlank
             program set add sub copy negate abs negate_abs clamp call call_one_of halt wait_vblank screen clear_screen pixel fill_rect
             draw_rect_at blit blit_pose inside draw_text draw_digit save_region restore_region fade tint camera pixelate draw_column_at save_init save_store save_write save_erase
             save_load_list save_store_list
-          ] + ControlFlow::STATEMENT_KINDS + TimerSteps::STATEMENT_KINDS + Clock::STATEMENT_KINDS + Sprites::STATEMENT_KINDS + Lists::STATEMENT_KINDS + Scenery::STATEMENT_KINDS +
+          ] + ControlFlow::STATEMENT_KINDS + TimerSteps::STATEMENT_KINDS + Clock::STATEMENT_KINDS + Sound::STATEMENT_KINDS + Sprites::STATEMENT_KINDS + Lists::STATEMENT_KINDS + Scenery::STATEMENT_KINDS +
             Nodes.of_role(:declaration)).freeze
 
           VALUE_KINDS = (%i[int var_ref binop neg clamped absolute bit_not shift_right mul_fix div_fix chance data_byte table_get
@@ -128,6 +129,7 @@ module VBlank
             @routine = MAIN
             @art = "".b
             @art_places = {}
+            prepare_sound
           end
 
           # Writes the game's code, as the routine MAIN, into +asm+ (an X86).
@@ -396,6 +398,7 @@ module VBlank
             when *ControlFlow::STATEMENT_KINDS then emit_control_flow_statement(node)
             when *TimerSteps::STATEMENT_KINDS then emit_timer_statement(node)
             when *Lists::STATEMENT_KINDS then emit_list_statement(node)
+            when *Sound::STATEMENT_KINDS then emit_sound_statement(node)
             when :call then emit_call(node)
             when :call_one_of then emit_call_one_of(node)
             when :halt then emit_halt
