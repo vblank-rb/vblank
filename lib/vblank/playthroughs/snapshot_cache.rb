@@ -52,6 +52,9 @@ module VBlank
       SECONDS_A_DAY = 86_400
       SKIP_SETTING = "NO_SNAPSHOT_CACHE"
       EXTENSION = ".state"
+      # The file beside a snapshot that holds the count of passes it was made at, for a console that counts
+      # them outside its own memory.
+      PASSES = ".passes"
       LOCK = ".lock"
       # The version of what goes into a key: a change to how a snapshot is made changes it.
       KEY_VERSION = 1
@@ -115,6 +118,7 @@ module VBlank
         game = yield
         begin
           game.load_state(path)
+          pass_count_put_back?(game, path) or return close_and_answer_nil(game)
           File.utime(Time.now, Time.now, path)
           game
         rescue StandardError => e
@@ -124,14 +128,45 @@ module VBlank
         end
       end
 
+      # A console that counts its passes outside its own memory (Diagnostics::Verifier#counts_passes_by_watching?)
+      # has the count put back from the file beside the snapshot, written with it. Nothing is put back on
+      # a console that does not, and false is answered for a snapshot made by a run that did not count,
+      # which has no such file: it is played to again, and written with the count this time.
+      def pass_count_put_back?(game, path)
+        return true unless game.counts_passes_by_watching?
+
+        counted = "#{path}#{PASSES}"
+        return false unless File.file?(counted)
+
+        written = File.read(counted).strip
+        game.put_passes_back(written.empty? ? nil : Integer(written))
+        true
+      end
+
+      def close_and_answer_nil(game)
+        game.close
+        nil
+      end
+
       def played_and_stored(path, presses)
         game = yield
         presses.each { |held| game.step(held.frames, keys: held.keys) }
         temporary = "#{path}.#{Process.pid}.#{::Ractor.current.object_id}"
         game.save_state(temporary)
+        keep_passes(game, path)
         File.rename(temporary, path)
         prune
         game
+      end
+
+      # Write the count of passes beside the snapshot, under a name of its own and renamed, before the
+      # snapshot is, so a snapshot that is there has its count.
+      def keep_passes(game, path)
+        return unless game.counts_passes_by_watching?
+
+        temporary = "#{path}#{PASSES}.#{Process.pid}.#{::Ractor.current.object_id}"
+        File.write(temporary, game.pass_count_to_save.to_s)
+        File.rename(temporary, "#{path}#{PASSES}")
       end
 
       def key_for(presses, cartridge, save, hearing)
@@ -152,6 +187,7 @@ module VBlank
           next unless modified_before?(kept, expired_before)
 
           FileUtils.rm_f(kept)
+          FileUtils.rm_f("#{kept}#{PASSES}")
           remove_unheld_lock("#{kept}#{LOCK}")
         end
         stale_before = Time.now - SECONDS_A_DAY

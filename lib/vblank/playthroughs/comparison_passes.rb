@@ -140,6 +140,10 @@ module VBlank
         # The setting's name, for an error about settings it cannot be used with.
         def setting_name = "`by_passes:`"
 
+        # Whether a comparison lined up this way can start after a frame of its tape (`starting_after:`):
+        # each cartridge's count at the start is read off the console put there.
+        def starts_after_a_frame? = true
+
         # One cartridge's count of passes as it plays, counted on past each wrap so that a later
         # pass is always a bigger number. +side+ is 0 for the first cartridge and 1 for the second.
         class Count
