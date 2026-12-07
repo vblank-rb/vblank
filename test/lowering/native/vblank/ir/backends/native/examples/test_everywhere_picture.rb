@@ -19,6 +19,6 @@ class TestEverywherePicture < Minitest::Test
 
     last = assert_native_matches_reference(program, frames: FRAMES)
 
-    assert_operator last.variables[:dx], :<, 0, "the ball should have turned round at the right wall"
+    assert_operator last.variables[:dx0], :<, 0, "the ball should have turned round at the right wall"
   end
 end

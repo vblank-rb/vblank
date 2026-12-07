@@ -245,7 +245,10 @@ module VBlank
           is 320×240 and `variants: { dos: :vesa_640x480 }` is 640×480), pictures the processor draws,
           colours of fifteen bits and lists of 256. A frame is one vertical retrace of the card: 70 a
           second in mode 13h, 60 in the taller modes. The build makes an MZ EXE, the file DOS loads and
-          DOSBox runs. Every verb has one of two answers there, decided once in `Console::DOSAnswers`:
+          DOSBox runs. `examples/everywhere.rb` is one game file built for the Advance and DOS among
+          others: it lays itself out from `screen_width` and `screen_height`, and asks `built_for?(:dos)`
+          to give DOS's program a second ball, to show how. Every verb has one of two answers there,
+          decided once in `Console::DOSAnswers`:
 
           - **works** — the same game, played the same way. The DOS lowering's run of `rake test:all`
             holds the program to the interpreter after every pass.
