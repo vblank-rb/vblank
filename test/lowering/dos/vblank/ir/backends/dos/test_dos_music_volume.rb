@@ -436,13 +436,24 @@ class TestDOSMusicVolume < Minitest::Test
     assert_operator run.audio.count { |entry| entry.first == :loudness }, :>, 3
   end
 
-  # Each frame the volume is checked, and a volume that moved is written to every voice holding a note. Budget: a
-  # song of three parts, each striking a note every few frames, with a volume that moves every frame leaves a frame
-  # room for 20000 loop passes of work. Measured in DOSBox at its default speed, as test_dos_sound_effects.rb
-  # measures the effects' walk: the same game without a music volume fits 21000 passes and not 21500, and with
-  # the volume 20000 fit and 21000 did not, so the volume costs under 1500 loop passes, under a tenth of a frame.
-  def test_a_frame_of_music_with_a_volume_that_moves_fits_the_work_a_frame_without_one_does
-    program = program_of do
+  # The cost of the volume, in work. A song of three parts that strike a note every few frames is played with a
+  # busy loop after each pass, and the most turns of that loop a pass can have and still end in its frame is
+  # found by playing the game in DOSBox, with the volume moving every frame and without a volume. The turns
+  # are measured as the test runs, never written down: how long a turn takes is the lowering's, and it gets
+  # quicker.
+  #
+  # Budget: the volume takes under a tenth of the frame from the work, the frame's own share being what the
+  # volume game's turns come to short of the game without one. A tenth because a PC's frame has to leave
+  # the game most of itself, and the volume's work is one level check a frame and, in a frame the level
+  # moved, one register write for each voice holding a note (three here, the most a song has).
+  LEAST_TURNS = 2_000
+  MOST_TURNS = 60_000
+  TURNS_RESOLUTION = 500
+  FRAMES_PLAYED = 30
+  BUDGET_SHARE = 0.1
+
+  private def song_game(turns, volume:)
+    program_of do
       screen :bitmap
       enable_sound
       song :tune do
@@ -456,12 +467,39 @@ class TestDOSMusicVolume < Minitest::Test
       game_loop do
         pass += 1
         play_song :tune
-        music_volume pass % 100
-        repeat(20_000) { work += 1 } if pass > 4
+        music_volume pass % 100 if volume
+        repeat(turns) { work += 1 } if pass > 4
       end
     end
-    run = played(program, 30)
+  end
 
-    assert_equal [1], (5..24).map { |pass| run.frames_took(pass) }.uniq
+  # Whether every pass from the fifth to the twenty-fourth ended in the frame it began in.
+  private def pass_fits_its_frame?(turns, volume:)
+    run = DOS::HeadlessRun.new
+    run.run(song_game(turns, volume: volume), frames: FRAMES_PLAYED)
+    (5..24).all? { |pass| run.frames_took(pass) == 1 }
+  end
+
+  # The most turns whose pass fits its frame, to within TURNS_RESOLUTION: a bisection from a count that fits to one
+  # that does not.
+  private def most_turns_in_a_frame(volume:)
+    fits = LEAST_TURNS
+    over = MOST_TURNS
+    assert pass_fits_its_frame?(fits, volume: volume), "#{fits} turns should fit a frame"
+    refute pass_fits_its_frame?(over, volume: volume), "#{over} turns should not fit a frame"
+    while over - fits > TURNS_RESOLUTION
+      middle = (fits + over) / 2
+      pass_fits_its_frame?(middle, volume: volume) ? fits = middle : over = middle
+    end
+    fits
+  end
+
+  def test_a_frame_of_music_with_a_volume_that_moves_costs_under_a_tenth_of_a_frame
+    without = most_turns_in_a_frame(volume: false)
+    with = most_turns_in_a_frame(volume: true)
+
+    assert_operator without, :>, 10_000, "a frame of this song leaves room for work"
+    assert_operator without - with, :<=, (without * BUDGET_SHARE) + TURNS_RESOLUTION,
+                    "the volume took #{without - with} of #{without} turns"
   end
 end
