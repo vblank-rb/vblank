@@ -136,4 +136,29 @@ class TestGBCSpritePlaceStorage < Minitest::Test
     b.finalize_program
     built_game(b.program)
   end
+
+  # A pose the game declared one byte wide and sets to a written number, over and over, then a
+  # different one: the sprite is marked changed only when the number differs, with one byte compared.
+  def test_a_one_byte_pose_written_a_literal_number_shows_as_the_interpreter_shows
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    b.instance_eval do
+      screen :tiled
+      image(:dot_a, "#" => :white) { (["########"] * 8).join("\n") }
+      image(:dot_b, "#" => :red, "." => :blue) { (["##..##.."] * 8).join("\n") }
+      hero = sprite :dot_a, at: [40, 40], facing: { dot_a: :dot_a, dot_b: :dot_b }
+      frame = var :frame, 0
+      pose = var :pose, 0, width: :byte
+      game_loop do
+        frame += 1
+        if frame % 7 == 0
+          pose = 1
+        else
+          pose = 0
+        end
+        hero.face %i[dot_a dot_b], showing: pose
+      end
+    end
+    b.finalize_program
+    GBC::CheckedRun.new.run(b.program, frames: 100)
+  end
 end

@@ -85,8 +85,10 @@ module VBlank
         NARROW_SLOTS = { byte: BYTE, half: HALF }.freeze
 
         # +also_whole+ is variables written outside any statement of +program+, which nothing here
-        # can bound.
-        def initialize(program, also_whole: [])
+        # can bound. +readings_whole+ keeps whole the variables the program's readings name
+        # (READING_FIELDS), for a lowering that cannot yet keep one of them narrow.
+        def initialize(program, also_whole: [], readings_whole: false)
+          @readings_whole = readings_whole
           @tables = program.walk.select { |node| node.kind == :table }.to_h { |node| [node.name, node] }
           @lists = lists_declared_once(program)
           @writes = Hash.new { |all, name| all[name] = [] }
@@ -207,7 +209,7 @@ module VBlank
         def names_in(node)
           found = [*Reach::VARIABLES_OF[node.kind]&.call(node)]
           node.attrs.each do |field, value|
-            symbols_in(value, found) unless node.kind == :program && READING_FIELDS.include?(field)
+            symbols_in(value, found) unless !@readings_whole && node.kind == :program && READING_FIELDS.include?(field)
           end
           found
         end
