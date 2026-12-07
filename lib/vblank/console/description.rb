@@ -798,7 +798,7 @@ module VBlank
                           # screen's area is (the same as the PlayStation's).
                           # ...and kept to the rows above a row the same way, which costs nothing more.
                           holds_background_above_row: true, background_box: :own_window, glides_recordings: false,
-                          # No sound is built for DOS yet, so a main volume is refused until there is.
+                          # The AdLib's chip has no main volume register, so a main volume is refused.
                           sets_main_volume: false,
                           area_clips_called_routines: true,
                           # Nothing in the card limits sprites: the processor draws each one, so the limit is
