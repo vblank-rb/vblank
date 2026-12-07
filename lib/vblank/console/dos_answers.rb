@@ -267,20 +267,50 @@ module VBlank
       # parts of Backends::DOS::Lowering::NOT_LOWERED_YET, and the other parts it refuses by name
       # (Lowering#refuse_unmade_parts!). A verb is here when a game that uses it reaches a step of the
       # part; the lowering's coverage test holds the parts to the lowering's.
-      NOT_MADE_YET_PART = "everything past numbers, the game loop and a painted screen of pixels, rectangles, pictures, text and numbers"
+      # Each part is named by what a game would see missing, and by the steps it is made of: a skip in a
+      # test run, and a refusal, name the part, so it reads as the thing to make.
+      PART_PLACES = "3D places (draw_place, fill_face)"
+      PART_LIGHTS = "lights (shade_outside, show_light_now)"
+      PART_SEE_THROUGH = "a layer seen through another (see_through)"
+      PART_SAVED_LISTS = "a list packed into save memory (list_pack)"
+      PART_TABLE_GROUPS = "table groups a game loads (load_table_group)"
+      PART_NOISE_AND_WAVE = "the noise and wave voices (noise, wave, stop_wave)"
+      PART_SAMPLES = "sampled sound (play_sample, stop_sample)"
+      PART_PULL = "how far a trigger is pulled (pulled)"
+      PART_RUMBLE = "rumble (rumble)"
+      PART_TILE_BLOCKS = "a block of tiles set at once (set_tile_block)"
+      PART_STOPS = "a game stopping on an error (stop, stop_full)"
+
+      # The steps of each part (Backends::DOS::Lowering::NOT_LOWERED_YET lists the ones still not lowered).
+      KINDS_OF_PARTS = Ractor.make_shareable({
+        PART_PLACES => %i[draw_place fill_face],
+        PART_LIGHTS => %i[shade_outside show_light_now],
+        PART_SEE_THROUGH => %i[see_through],
+        PART_SAVED_LISTS => %i[list_pack],
+        PART_TABLE_GROUPS => %i[load_table_group],
+        PART_NOISE_AND_WAVE => %i[noise wave stop_wave],
+        PART_SAMPLES => %i[play_sample stop_sample],
+        PART_PULL => %i[pulled],
+        PART_RUMBLE => %i[rumble],
+        PART_TILE_BLOCKS => %i[set_tile_block],
+        PART_STOPS => %i[stop stop_full]
+      })
+
+      # The part a step is in that no part names, so a kind added later is refused and counted as it is.
+      PART_UNNAMED = "steps no part names yet"
 
       VERBS_NOT_MADE_YET = Ractor.make_shareable({
-        NOT_MADE_YET_PART => ANSWERS.keys - %i[setting feature? built_for_computer? built_for? screen_width screen_height
-                                               border halt debug_halt game_loop once_a_frame frames_since_power_on
-                                               each_pass repeat wait_vblank screen clear_screen pixel fill_rect max_players
-                                               draw_rect_at image blit draw_text draw_number color rgb rgb8
-                                               var held pressed save_var clock inside sprite fade tint camera pixelate colors recolor draw_column_at
-                                               func call scene every after shake_screen
-                                               timer table chance rand roll seed randomize list pool
-                                               save_data players_connected drawing_for_local_player tiles background layers layer status_bar
-                                               colors_name_of computer_keys computer_gamepad shell_screen enable_sound define_sound beep
-                                               hold_frame in_scene table_groups song songs play_song stop_music hold_music release_music sound_effects
-                                               music_volume fade_music_in fade_music_out]
+        PART_PLACES => %i[place viewer change_picture shading screen_spot draw_place],
+        PART_LIGHTS => %i[spotlight],
+        PART_SEE_THROUGH => %i[layer],
+        PART_SAVED_LISTS => %i[save_data],
+        PART_TABLE_GROUPS => %i[table_groups],
+        PART_NOISE_AND_WAVE => %i[noise wave stop_wave],
+        PART_SAMPLES => %i[sample],
+        PART_PULL => %i[pulled],
+        PART_RUMBLE => %i[rumble],
+        PART_TILE_BLOCKS => %i[background],
+        PART_STOPS => %i[pool list]
       })
 
       # The parts of a verb that works which the build does not make yet, each in the words its refusal
