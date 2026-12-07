@@ -8,32 +8,37 @@ module VBlank
     # each frame, in `update`.
     #
     # ```ruby
-    # class Diver
-    #   def initialize(game)
-    #     @game = game
+    # class Sea < VBlank::Scene
+    #   def initialize(speed)
     #     @x = 0
+    #     @speed = speed
     #   end
     #
-    #   def swim
-    #     @x += 1
-    #     @game.fill_rect @x, 40, 8, 8, :blue
+    #   def landed? = @x > 200
+    #
+    #   def update
+    #     @x += @speed
+    #     fill_rect @x, 40, 8, 8, :blue
     #   end
     # end
     #
-    # class Sea < VBlank::Scene
-    #   def initialize
-    #     @diver = Diver.new(self)
+    # class Shore < VBlank::Scene
+    #   def update
+    #     fill_rect 0, 90, 240, 8, :green
     #   end
-    #
-    #   def update = @diver.swim
     # end
     #
     # VBlank.game "DIVE",
     #             consoles: %i[gba],
     #             plain_ruby: :compiled do
     #   screen :bitmap
-    #   sea = scene Sea
-    #   game_loop { sea.update }
+    #   sea = scene Sea, 2
+    #   shore = scene Shore
+    #   current = sea
+    #   game_loop do
+    #     current.update
+    #     current = shore if sea.landed?
+    #   end
     # end
     # ```
     #
@@ -44,7 +49,7 @@ module VBlank
     # scene for that pass: it is the one on screen, and what it declared shows, until another
     # scene's `update` runs. A pass that runs no `update` changes nothing, so a pause that skips
     # `update` leaves the scene on screen. A local or an instance variable that holds one of
-    # several scenes runs the one it holds. The scene's other public methods
+    # several scenes (`current` above) runs the one it holds. The scene's other public methods
     # (`sea.landed?`) are a part's methods, as any object's are.
     #
     # One scene runs in a pass: a second `update` in the same pass stops the game, naming the line,
@@ -54,7 +59,7 @@ module VBlank
     # ### The scene's settings
     #
     # A scene block's settings go on the `scene` line too, after what `initialize` is handed:
-    # `scene Sea, fast: false, loads_first: true`. `fast:`, `loads_first:` and `measure_holding:`
+    # `scene Sea, 2, fast: false, loads_first: true`. `fast:`, `loads_first:` and `measure_holding:`
     # are the scene's (see Builder#scene), so `initialize` is never given them.
     #
     # ### initialize
@@ -86,7 +91,7 @@ module VBlank
     # An instance variable of the scene that `update` changes is a number the game keeps, and it
     # belongs to the scene: `start_over sea` puts it back as `initialize` left it, and
     # `save_data(:game) { keep part: sea }` keeps it. Only the scene's own instance variables go
-    # back. A field of a part the scene holds (the `@diver` above) is not the scene's, since the
+    # back. A field of a part the scene holds (a `@diver`) is not the scene's, since the
     # game or another scene may hold the part too. So where `update` changes such a field, as
     # `@diver.swim` does, the build cannot put it back, and every `start_over` and `keep part:` in
     # the game is refused, naming the field. The same holds for an Array the scene holds that the
