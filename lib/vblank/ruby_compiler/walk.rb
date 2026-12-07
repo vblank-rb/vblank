@@ -1018,6 +1018,22 @@ module VBlank
       # It is refused inside a scene or a `func`: a scene runs from the game loop, one in each pass. Run from another
       # scene's `update`, both would have run in the pass, and the screen shows the parts of one.
       def scene_update(node, scene, arguments, keywords)
+        refuse_scene_update!(node, arguments, keywords)
+        @builder.emit_scene_object_run(scene, place(node))
+        note_scene_updates(node, [scene])
+      end
+
+      # `update` of a variable that holds one of several scene objects: the game picks the scene, and one dispatch runs it.
+      def scene_choice_update(node, choice, arguments, keywords)
+        refuse_scene_update!(node, arguments, keywords)
+        @builder.emit_scene_ran_check(place(node))
+        scenes = []
+        choice_dispatch(node, choice, wanted: false) { |scene| scenes << scene.tap { |each| @builder.emit_scene_object_pick(each) } }
+        @builder.emit_scene_cases_of(scenes)
+        note_scene_updates(node, scenes)
+      end
+
+      def refuse_scene_update!(node, arguments, keywords)
         if @routine
           raise Refused.at(place(node), "`update` of a scene inside another scene's `update` or a `func`",
                            why: "The game loop runs one scene in each pass, and the screen shows the parts of that scene.",
@@ -1025,9 +1041,10 @@ module VBlank
         end
         refuse_not_built!(node, "`update` given arguments") unless arguments.empty? && keywords.empty?
         refuse_not_built!(node, "The answer of `update`") unless unused?(node)
+      end
 
-        @builder.emit_scene_object_run(scene, place(node))
-        @builder.note_routine_call(@routine, [@builder.scene_object_name(scene)], live_locals?, place(node))
+      def note_scene_updates(node, scenes)
+        @builder.note_routine_call(@routine, scenes.map { |scene| @builder.scene_object_name(scene) }, live_locals?, place(node))
         @places.note_call(@builder.statement_mark.last, @routine)
         nil
       end
