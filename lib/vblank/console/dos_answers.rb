@@ -193,7 +193,7 @@ module VBlank
         seed: works, randomize: works, roll: works, rand: works, chance: works, random_numbers: works,
 
         # --- sound and music ---
-        enable_sound: works("an AdLib card for music and effects, and a Sound Blaster for recordings."),
+        enable_sound: works("an AdLib card for music and effects, and a Sound Blaster for recordings. A main volume lowers every AdLib voice, the beep included."),
         define_sound: works("a beep is one FM voice of the AdLib's chip, a plain sine wave. The chip cannot make the width of " \
                             "a square wave, so `duty:` is not heard. A fade lowers the voice one step of loudness every few " \
                             "64ths of a second, as the other consoles' voices fade."),

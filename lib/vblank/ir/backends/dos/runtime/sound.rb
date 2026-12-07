@@ -59,9 +59,9 @@ module VBlank
               memory.reserve(LEVELS, VOLUMES * 4)
             end
 
-            # The levels table, set as the program starts: [place, number] for each.
-            def self.starts(memory)
-              Array.new(VOLUMES) { |volume| [memory[LEVELS] + (volume * 4), VBlank::Audio::OPL2.level_for(volume)] }
+            # The levels table, set as the program starts: [place, number] for each, under the +main_volume+ the game named.
+            def self.starts(memory, main_volume: nil)
+              Array.new(VOLUMES) { |volume| [memory[LEVELS] + (volume * 4), VBlank::Audio::OPL2.level_for(volume, main_volume: main_volume)] }
             end
 
             # A step of a fade counts 64ths of a second, so each frame adds this many frames' worth of the

@@ -42,10 +42,24 @@ module VBlank
 
       # The carrier's total level register value for a volume of 0 to +loudest+ (nought is silent): how far down
       # the chip plays the carrier, in steps of 0.75 decibel, out of 63. Each step lower is 0.75 decibel quieter.
-      def self.level_for(volume, loudest: 15)
+      #
+      # +main_volume+ (0 to MAIN_VOLUME_LOUDEST, or nil for none) is a main volume a game named for all its sound: the
+      # chip has no volume for the whole chip, so each carrier is played that much lower, as many 0.75 decibel
+      # steps further down (the AdLib programming guide's total level, which adds).
+      def self.level_for(volume, loudest: 15, main_volume: nil)
         return LEVELS - 1 if volume <= 0
 
-        [(-20 * Math.log10([volume, loudest].min.to_f / loudest) / LEVEL_DECIBELS).round, LEVELS - 1].min
+        level = (-20 * Math.log10([volume, loudest].min.to_f / loudest) / LEVEL_DECIBELS).round
+        level += main_attenuation(main_volume) if main_volume
+        [level, LEVELS - 1].min
+      end
+
+      # How many steps of total level a main volume of +main_volume+ (of MAIN_VOLUME_LOUDEST) takes off: all of them
+      # for none.
+      def self.main_attenuation(main_volume)
+        return LEVELS - 1 unless main_volume.positive?
+
+        (-20 * Math.log10(main_volume.to_f / Sound::MAIN_VOLUME_LOUDEST) / LEVEL_DECIBELS).round
       end
 
       LEVELS = 64

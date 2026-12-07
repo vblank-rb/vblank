@@ -164,7 +164,7 @@ module VBlank
                                     sound: Lowering::Sound.used_by?(program), music_table_at: lowering.music_table_at,
                                     effects: Lowering::Sound.effect_count(program),
                                     effect_timer: Lowering::Sound.effect_timer(program),
-                                    music_level: Lowering::Sound.follows_level?(program))
+                                    music_level: Lowering::Sound.follows_level?(program), main_volume: program.main_volume)
           refuse_too_much_code!(asm.here)
           art_segment = (asm.here + 15) / 16
           art = lowering.art.ljust((lowering.art.bytesize + 15) / 16 * 16, "\0")
