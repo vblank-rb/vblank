@@ -82,13 +82,34 @@ module VBlank
             # E (and D) into the variable's bytes.
             def store_kept_bytes(name)
               place = kept_place_of(name)
+              unless sprites_placed_from(name).empty?
+                # A sprite is marked changed only by another number than the one there, as a whole
+                # variable's store marks it (Lowering#store): a place set again every pass leaves
+                # the sprite as it is.
+                same = fresh("same_kept")
+                @asm.load(:a, [place])
+                @asm.cp_a(:e)
+                if kept_bytes(name) == 2
+                  changed = fresh("changed_kept")
+                  @asm.jump_relative(:nz, changed)
+                  @asm.load(:a, [place + 1])
+                  @asm.cp_a(:d)
+                  @asm.jump(:z, same)
+                  @asm.label(changed)
+                else
+                  @asm.jump(:z, same)
+                end
+              end
               @asm.load(:a, :e)
               @asm.load([place], :a)
               if kept_bytes(name) == 2
                 @asm.load(:a, :d)
                 @asm.load([place + 1], :a)
               end
-              emit_sprites_changed(name) unless sprites_placed_from(name).empty?
+              return if sprites_placed_from(name).empty?
+
+              emit_sprites_changed(name)
+              @asm.label(same)
             end
 
             # `x = ...`, of which only the bytes kept are worked out. The wrap after it is nothing here.
@@ -103,19 +124,46 @@ module VBlank
               return low_value(node.value, bytes).then { store(name) } if bytes == 2
 
               emit_low_byte_in_a(node.value)
-              @asm.load([kept_place_of(name)], :a)
-              emit_sprites_changed(name) unless sprites_placed_from(name).empty?
+              place = kept_place_of(name)
+              return @asm.load([place], :a) if sprites_placed_from(name).empty?
+
+              same = fresh("same_kept")
+              @asm.load(:c, :a)
+              @asm.load(:a, [place])
+              @asm.cp_a(:c)
+              @asm.jump(:z, same)
+              @asm.load(:a, :c)
+              @asm.load([place], :a)
+              emit_sprites_changed(name)
+              @asm.label(same)
             end
 
             def emit_written_number_kept(name, number)
               place = kept_place_of(name)
+              unless sprites_placed_from(name).empty?
+                # Marked only when the number is another than the one there (#store_kept_bytes).
+                same = fresh("same_kept")
+                changed = fresh("changed_kept")
+                @asm.load(:a, [place])
+                @asm.cp_a(number & 0xFF)
+                if kept_bytes(name) == 2
+                  @asm.jump_relative(:nz, changed)
+                  @asm.load(:a, [place + 1])
+                  @asm.cp_a((number >> 8) & 0xFF)
+                end
+                @asm.jump(:z, same)
+                @asm.label(changed)
+              end
               @asm.load(:a, number & 0xFF)
               @asm.load([place], :a)
               if kept_bytes(name) == 2
                 @asm.load(:a, (number >> 8) & 0xFF)
                 @asm.load([place + 1], :a)
               end
-              emit_sprites_changed(name) unless sprites_placed_from(name).empty?
+              return if sprites_placed_from(name).empty?
+
+              emit_sprites_changed(name)
+              @asm.label(same)
             end
 
             # Whether +number+ is one variable +name+ can hold.

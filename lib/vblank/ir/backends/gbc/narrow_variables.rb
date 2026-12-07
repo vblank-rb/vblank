@@ -16,14 +16,18 @@ module VBlank
         # (KeptVariables#load_kept_variable).
         #
         # Kept whole besides what the proof cannot bound: one a sprite is placed from as it stands
-        # (#sprite_numbers_read_whole), and the ones the lowering names (+also_whole+).
+        # (#sprite_numbers_read_whole), and the ones the lowering names (+also_whole+). A sprite's
+        # place (x and y) is read two bytes at a time, so one the proof puts in a byte is kept in two
+        # (#sprite_places).
         class NarrowVariables
           # +also_whole+ is variables the lowering writes or reads in four bytes itself, outside
           # any statement of +program+.
           def initialize(program, also_whole: [])
-            sprites = program.walk.select { |node| node.kind == :object }.flat_map { |object| sprite_numbers_read_whole(object) }
+            objects = program.walk.select { |node| node.kind == :object }
+            sprites = objects.flat_map { |object| sprite_numbers_read_whole(object) }
+            places = objects.flat_map { |object| sprite_places(object) }
             ranges = NumberRanges.new(program, also_whole: also_whole + sprites)
-            @bytes = ranges.variables_within(NumberRanges::BYTE)
+            @bytes = ranges.variables_within(NumberRanges::BYTE) - places
             @halves = ranges.variables_within(NumberRanges::HALF) - @bytes
           end
 
@@ -33,7 +37,7 @@ module VBlank
 
           private
 
-          # The variables a sprite is placed from as they stand: its pose, its place, its list, whether
+          # The variables a sprite is placed from as they stand: its pose, its list, whether
           # it is on, and the variable picking a scene's sprites (Picture#showing_parts). A sprite
           # kept as it was is placed by the runtime from a block naming where each of these is kept,
           # read as a whole number there (Picture#posed_sprite_block), so they stay whole and keep
@@ -45,8 +49,14 @@ module VBlank
               on = active.lhs
               scene = active.rhs.lhs if active.rhs.is_a?(Node) && active.rhs.kind == :binop && active.rhs.op == :==
             end
-            [on, scene, object.pose, object.x, object.y, object.recolor]
+            [on, scene, object.pose, object.recolor]
               .filter_map { |number| number.name if number.is_a?(Node) && number.kind == :var_ref }
+          end
+
+          # The variables a sprite's place is read from, as the low two bytes of each (Picture
+          # #posed_sprite_block): kept in two bytes or four, never one.
+          def sprite_places(object)
+            [object.x, object.y].filter_map { |number| number.name if number.is_a?(Node) && number.kind == :var_ref }
           end
         end
       end
