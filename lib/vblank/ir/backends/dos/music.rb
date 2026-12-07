@@ -22,8 +22,8 @@ module VBlank
 
           # The part of the build a game with a song it does not make yet waits for, for a test run to count
           # skips by.
-          PART = "songs with a noise part, a recording part or a music volume, and notes that wobble, slide, step " \
-                 "their shape, swell, glide or come from one speaker"
+          PART = "songs with a noise part, a recording part or a music volume, sound effects that keep their voices through " \
+                 "rests, and notes that wobble, slide, step their shape, swell, glide or come from one speaker"
 
           RECORDED_PARTS = 0
           PARTS = CONSOLE_PARTS
@@ -51,6 +51,7 @@ module VBlank
             refuse!(song, "a noise part") if song.voices.any? { |part| IR::Tunes.part_kind(part) == :noise }
             refuse!(song, "a part that plays a recording") if song.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded }
             refuse!(song, "a game that sets its music volume") if follows_level?
+            refuse!(song, "a sound effect that keeps its voices through its rests") if song.keeps_voices
             song.voices.each do |part|
               part.events.each do |event|
                 next unless event[1].positive?

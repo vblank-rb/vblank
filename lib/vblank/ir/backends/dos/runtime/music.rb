@@ -31,23 +31,25 @@ module VBlank
             CURSORS = "rt music cursors"
             PARTS = DOS::Music::PARTS
 
-            def self.reserve(memory)
+            def self.reserve(memory, effects: 0)
               WORDS.each { |name| memory.reserve(name, 4) }
               memory.reserve(CURSORS, PARTS * 4)
+              Effects.reserve(memory, effects) if effects.positive?
             end
 
             # Where the table's own words are, read from the table at +table_at+ in the art segment.
-            def self.emit(asm, memory, table_at:)
+            def self.emit(asm, memory, table_at:, effects: false)
               at = ->(name, disp = 0) { X86.mem(nil, memory[name] + disp, size: 32) }
               word = ->(name) { X86.mem(nil, memory[name], size: 16) }
               table = ->(base, disp) { X86.mem(base, disp, seg: :es, size: 16) }
+              Effects.emit(asm, memory, table_at: table_at) if effects
               emit_requests(asm, at)
               emit_list_request(asm, at, table_at)
               emit_pass_end(asm, at)
-              emit_frame(asm, at)
+              emit_frame(asm, at, effects)
               emit_switch(asm, at, table, table_at)
-              emit_quiet(asm, word, table, table_at)
-              emit_song_frame(asm, memory, at, word, table, table_at)
+              emit_quiet(asm, memory, at, word, table, table_at, effects)
+              emit_song_frame(asm, memory, at, word, table, table_at, effects)
               emit_group(asm, table)
             end
 
@@ -162,7 +164,7 @@ module VBlank
             # rt_music_frame: one frame of the player, changing no register the caller keeps
             # (Reference::Player#advance, without sound effects): the song the game named is taken up, then
             # each part's note whose frame has come is played, and the frame moves on.
-            def self.emit_frame(asm, at)
+            def self.emit_frame(asm, at, effects)
               asm.label("rt_music_frame")
               asm.push(:eax)
               asm.push(:ebx)
@@ -174,10 +176,12 @@ module VBlank
               asm.mov_segment(:ax, :art)
               asm.mov(:es, :ax)
               asm.call("rt_music_switch")
+              asm.call("rt_sfx_above") if effects
               asm.cmp(at.call(PLAYING), 0)
-              asm.je("rt_music_frame_done")
+              asm.je("rt_music_frame_played")
               asm.call("rt_music_song_frame")
-              asm.label("rt_music_frame_done")
+              asm.label("rt_music_frame_played")
+              asm.call("rt_sfx_below") if effects
               asm.pop(:es)
               asm.pop(:edi)
               asm.pop(:esi)
@@ -253,7 +257,7 @@ module VBlank
 
             # rt_music_quiet: the playing song stops (Reference::Player#silence_song): every voice its parts
             # play on has its key let go, lowest first, and the song's own stop is logged.
-            def self.emit_quiet(asm, word, table, table_at)
+            def self.emit_quiet(asm, memory, at, word, table, table_at, effects)
               asm.label("rt_music_quiet")
               asm.mov(:si, word.call(SONG))
               asm.mov(:dx, table.call(:si, SongTable::VOICES))
@@ -261,6 +265,16 @@ module VBlank
               asm.label("rt_music_quiet_voice")
               asm.test(:dx, 1)
               asm.je("rt_music_quiet_next")
+              if effects
+                # A voice a sound effect holds is the effect's, and stays; any other holder lets go
+                # (Reference::Player#silence_song).
+                asm.call("rt_sfx_effect_holds")
+                asm.test(:eax, :eax)
+                asm.jne("rt_music_quiet_next")
+                asm.movzx(:ebx, :cx)
+                asm.shl(:ebx, 2)
+                asm.mov(X86.mem(:bx, memory[Effects::HOLDERS], size: 32), 0)
+              end
               asm.mov(:al, :cl)
               asm.add(:al, ChipWrites::KEY_REGISTER)
               asm.mov(:bl, 0)
@@ -280,7 +294,7 @@ module VBlank
 
             # rt_music_song_frame: each part's next note, if its frame is this one, and then the frame on
             # (Reference::Player#play_song_frame and #advance_song_frame).
-            def self.emit_song_frame(asm, memory, at, word, table, table_at)
+            def self.emit_song_frame(asm, memory, at, word, table, table_at, effects)
               m = SongTable
               asm.label("rt_music_song_frame")
               asm.cmp(at.call(HELD), 0)
@@ -320,6 +334,21 @@ module VBlank
               # The note's two groups: what it writes and logs, then what follows it.
               asm.movzx(:edx, :si)
               asm.mov(at.call(NOTE), :edx)
+              if effects
+                # A voice a sound effect holds with a higher rank: the part carries on in time, silent here
+                # (Reference::Player#play_song_frame).
+                asm.movzx(:eax, table.call(:di, m::CHANNEL))
+                asm.mov(at.call(Effects::CLAIM_CHANNEL), :eax)
+                asm.mov(:bx, word.call(SONG))
+                asm.movzx(:eax, table.call(:bx, m::RANK))
+                asm.mov(at.call(Effects::CLAIM_RANK), :eax)
+                asm.mov(:bx, word.call(NOTE))
+                asm.movzx(:eax, table.call(:bx, m::NOTE_SOUNDS))
+                asm.mov(at.call(Effects::CLAIM_SOUNDS), :eax)
+                asm.call("rt_sfx_claim")
+                asm.test(:eax, :eax)
+                asm.je("rt_music_part_passed")
+              end
               asm.mov(:ax, table.call(:si, m::NOTE_HEAD))
               asm.add(:ax, table_at)
               asm.mov(:si, :ax)
@@ -329,6 +358,7 @@ module VBlank
               asm.add(:ax, table_at)
               asm.mov(:si, :ax)
               asm.call("rt_music_group")
+              asm.label("rt_music_part_passed")
               asm.mov(:eax, at.call(PART))
               asm.shl(:eax, 2)
               asm.mov(:si, :ax)

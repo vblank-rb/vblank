@@ -78,13 +78,13 @@ module VBlank
 
           # The writes one sound-log entry means: the whole chip set up for [:enabled], a beep struck for
           # [:beep, effect] (an Audio::Sound::Effect).
-          def for_entry(entry, voicing = NO_VOICING)
+          def for_entry(entry, voicing = NO_VOICING, effect_voices: 0)
             case entry.first
             when :enabled then enable(voicing.channels)
             when :beep then beep(entry.last)
             when :note, :sound_effect, :duty, :wave, :stop_wave then [] # a song's note is its [:voice ...] entry's to write
             when :voice then song_note(*entry[1, 4], fade: entry[FADE_OF_VOICE_ENTRY])
-            when :stop_music then song_stop(voicing.song_voices(entry.fetch(1)))
+            when :stop_music then song_stop(voicing.song_voices(entry.fetch(1)) & ~effect_voices)
             else raise ArgumentError, "the DOS build does not play #{entry.first.inspect} yet"
             end
           end
@@ -182,6 +182,15 @@ module VBlank
           # The song channel of the wave part, which has four loudness steps and not a range (Audio::Sound.wave_level).
           WAVE_CHANNEL = 3
 
+          # +voices+, the voices sound effects hold (a bit each), after a [:voice ...] +entry+: a sound effect's
+          # note that sounds takes its voice, and any other note there lets it go. A stopped song leaves such
+          # voices alone (Reference::Player#silence_song).
+          def held_by_effects(voices, entry, voicing)
+            _, channel, who, frequency, volume, fade = entry
+            bit = 1 << CHANNEL_VOICES.fetch(channel)
+            voicing.effects.include?(who) && sounds?(channel, frequency, volume, fade) ? voices | bit : voices & ~bit
+          end
+
           # Whether a song's note makes a sound, as every backend answers it (IR::Tunes.note_sounds?).
           def sounds?(channel, frequency, volume, fade = nil)
             VBlank::IR::Tunes.note_sounds?(channel == WAVE_CHANNEL ? :wave : :square, frequency, volume, fade)
@@ -259,8 +268,10 @@ module VBlank
             actual = writes.map { |_, register, value| Write.new(register, value) }
             at = 0
             taken = 0
+            effect_voices = 0
             entries.each_with_index do |entry, number|
-              expected = for_entry(entry, voicing).select { |write| stream_of(write.register) == stream }
+              effect_voices = held_by_effects(effect_voices, entry, voicing) if entry.first == :voice
+              expected = for_entry(entry, voicing, effect_voices: effect_voices).select { |write| stream_of(write.register) == stream }
               next if expected.empty?
 
               got = actual[at, expected.size]
