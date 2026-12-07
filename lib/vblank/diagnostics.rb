@@ -57,7 +57,6 @@ require_relative "diagnostics/save_starts"       # A save started on each scene 
 require_relative "diagnostics/split_hints"       # Which part of a routine too big for quick memory to make a func of
 require_relative "diagnostics/routine_lines"     # Which lines of any routine its time went to
 require_relative "diagnostics/hidden_variables"  # Variables normal Ruby needed that nobody declared
-require_relative "diagnostics/counted_loops"     # Counted Ruby loops, and whether each was written out
 require_relative "diagnostics/instance_variable_numbers" # Numbers kept in instance variables
 require_relative "diagnostics/build_notes"        # The three notes a build keeps, for a profile
 require_relative "diagnostics/routine_sizes"      # How many bytes each routine of the game takes, for a profile

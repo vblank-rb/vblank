@@ -20,11 +20,18 @@ class TestPS1LoopCost < Minitest::Test
   # set a hidden number the loop's test and the rest of the turn read; 20.8 and 47.7 with a jump that
   # is a branch (the `next` loop is a while that is not counted).
   #
-  # A Ruby `times` folded into one loop, working four numbers out from its count each turn (`k * 3 + 1`,
-  # `k * 5 + 2`, `k + 7`, `100 - k`, LoopCostGames :steps): 47.5 a turn; the same rounds written out are
+  # A `repeat` working four numbers out from its count each turn (`k * 3 + 1`,
+  # `k * 5 + 2`, `k + 7`, `100 - k`, LoopCostGames :repeat_steps): 47.5 a turn; the same rounds written out are
   # 40.5 a round.
-  BOUNDS = { repeat_set: 10, repeat_read: 21, while_set: 11, while_read: 21, while_break: 23, while_next: 53,
-             steps: 50 }.freeze
+  # A repeat setting a variable costs a little more since Runtime::Frame::STEPS grew by one instruction: the
+  # program moved by four bytes and the loop's place among the instruction cache's lines moved with it, which a
+  # loop this short feels. Its count is still in a register.
+  #
+  # The same four numbers in a Ruby `times` on a plain number (LoopCostGames :steps), which the build writes
+  # out once a round while it builds, as a game written out by hand would be: a round costs what the rounds
+  # written out cost, and the loop above is slower, so the build never makes a `times` that loop to save room.
+  BOUNDS = { repeat_set: 11, repeat_read: 21, while_set: 11, while_read: 21, while_break: 23, while_next: 53,
+             repeat_steps: 50, steps: 43 }.freeze
 
   BOUNDS.each do |loop, bound|
     define_method(:"test_a_turn_of_#{loop}_costs_under_#{bound}_cycles") do

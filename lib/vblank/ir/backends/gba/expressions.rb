@@ -203,8 +203,8 @@ module VBlank
 
           # n - x for a small n: one reverse subtract, the number riding inside the instruction
           # (GBATEK, "ARM Opcodes: Data Processing", RSB), where `100 - i` would otherwise load
-          # the 100 into a register of its own. What a counted loop's stepping number comes to when
-          # it falls by one a round (PlainRuby::Counts::KnownRounds).
+          # the 100 into a register of its own. What a `repeat`'s stepping number comes to when it falls
+          # by one a round.
           def emit_subtract_from_constant(node)
             value = @primitives.const_int(node.lhs)
             return false unless value && SMALL_NUMBERS.cover?(value)
@@ -653,9 +653,9 @@ module VBlank
 
           # x * -1, x * (2**k + 1) and x * (2**k - 1) in one instruction, the barrel shifter adding
           # or taking the number shifted up from itself (GBATEK, "ARM Opcodes: Data Processing"):
-          # what `i * 3` and `100 - i` come to where a counted loop works a number out from its count
-          # (PlainRuby::Counts::KnownRounds). A MUL by a number in a register is two instructions,
-          # the number loaded first, and a cycle or more of its own. Any other factor is not handled.
+          # what `i * 3` and `100 - i` come to where a `repeat` works a number out from its count.
+          # A MUL by a number in a register is two instructions, the number loaded first, and a cycle
+          # or more of its own. Any other factor is not handled.
           def emit_multiply_by_shifted_sum(lhs, factor)
             above = power_of_two_bits(factor - 1)
             below = power_of_two_bits(factor + 1)

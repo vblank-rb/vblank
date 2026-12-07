@@ -193,7 +193,6 @@ module VBlank
           out.puts(JSON.generate(result.to_h
                                        .merge(Diagnostics::BuildReport.as_json(self))
                                        .merge(Diagnostics::HiddenVariables.as_json(self))
-                                       .merge(Diagnostics::CountedLoops.as_json(self))
                                        .merge(Diagnostics::InstanceVariableNumbers.as_json(self))
                                        .merge(findings: findings_json)))
         else raise ArgumentError, "unknown profile format #{format.inspect} (use :human or :json)"

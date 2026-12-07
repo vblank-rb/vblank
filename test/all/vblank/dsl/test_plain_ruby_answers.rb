@@ -163,8 +163,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  # A known count whose rounds are large: the build makes them one loop.
-  def test_a_large_known_count_made_a_loop
+  # A known count whose rounds are large: the rounds are written out, as small ones are.
+  def test_a_large_known_count_written_out
     agrees("16.times, 2.upto(17), (0...16).each and for with large bodies", reads: %i[m n o p], passes: 3, on: BOTH) do
       a = 1
       m = n = o = p = 0
@@ -195,8 +195,7 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  # A known count whose rounds are small, and one whose rounds differ beyond a number counted up:
-  # each is written out.
+  # A known count of small rounds, and one whose rounds read a table at the round: each is written out.
   def test_known_counts_written_out
     agrees("4.times small, and 16.times reading a table while building", reads: %i[m n]) do
       table = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9, 3]
@@ -215,7 +214,7 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  # A known count inside a known count, each large enough to be a loop.
+  # A known count inside a known count.
   def test_a_known_count_inside_a_known_count
     agrees("8.times around 16.times", reads: %i[m], on: BOTH) do
       a = 1

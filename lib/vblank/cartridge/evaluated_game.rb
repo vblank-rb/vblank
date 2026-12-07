@@ -148,9 +148,6 @@ module VBlank
       # The variables normal Ruby needed that nobody declared (see Diagnostics::HiddenVariables).
       def hidden_variable_notes = @builder.hidden_variable_notes
 
-      # The counted loops of game code and what the build made of each (see Diagnostics::CountedLoops).
-      def counted_loop_notes = @builder.counted_loop_notes
-
       # The game variables kept in instance variables (see Diagnostics::InstanceVariableNumbers).
       def instance_variable_numbers = @builder.instance_variable_uses.part_variable_notes
 

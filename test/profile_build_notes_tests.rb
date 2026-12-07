@@ -3,11 +3,11 @@
 require "json"
 require "stringio"
 
-# What `rom.profile` tells of a build besides the measured frames: the hidden variables, the counted
-# loops and the instance variable numbers (Diagnostics::BuildNotes), and the game's routines by size
+# What `rom.profile` tells of a build besides the measured frames: the hidden variables
+# and the instance variable numbers (Diagnostics::BuildNotes), and the game's routines by size
 # (Diagnostics::RoutineSizes). Each console's file includes this module and gives `console`.
 module ProfileBuildNotesTests
-  # A game with one hidden variable (the item `shift` takes off a plain Array) and one counted loop.
+  # A game with one hidden variable (the item `shift` takes off a plain Array).
   private def notes_rom
     VBlank.build("NOTES", console: console, out: nil, err: nil) do
       trail = Array.new(capacity: 8)
@@ -17,7 +17,6 @@ module ProfileBuildNotesTests
         item = trail.shift
         total += item
         trail << item
-        3.times { total += 1 }
       end
     end
   end
@@ -34,7 +33,6 @@ module ProfileBuildNotesTests
 
     assert_includes printed, "hidden variables: 1"
     assert_includes printed, "item = trail.shift"
-    assert_includes printed, "counted loops:"
     assert_includes printed, "Your routines by size:"
     assert_includes printed, "In all:"
     assert_operator printed.index("hidden variables:"), :<, printed.index("Your routines by size:")
@@ -46,7 +44,6 @@ module ProfileBuildNotesTests
     report = JSON.parse(out.string)
 
     assert_operator report.dig("hidden_variables", "count"), :>=, 1
-    refute_empty report.dig("counted_loops", "lines")
     refute_empty report.fetch("routine_sizes")
   end
 end
