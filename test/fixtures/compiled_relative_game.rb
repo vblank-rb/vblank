@@ -6,7 +6,7 @@ require_relative "compiled_relative_game_part"
 
 module CompiledRelativeGame
   def self.game
-    VBlank.game("RELATIVE", consoles: %i[gba gbc snes genesis ps1], plain_ruby: :compiled) do
+    VBlank.game("RELATIVE", consoles: %i[gba gbc snes genesis ps1 dos], plain_ruby: :compiled) do
       counter = CompiledRelativeCounter.new
       m = 0
       game_loop do

@@ -1048,7 +1048,7 @@ class TestTestsAndLoops < Minitest::Test
   end
 
   def test_division_toward_zero_when_the_game_asks
-    game = VBlank.game("ZERO", consoles: %i[gba gbc snes genesis ps1], plain_ruby: :compiled, division: :toward_zero) do
+    game = VBlank.game("ZERO", consoles: %i[gba gbc snes genesis ps1 dos], plain_ruby: :compiled, division: :toward_zero) do
       screen :bitmap
       n = -7
       a = 0

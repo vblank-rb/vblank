@@ -41,7 +41,7 @@ class TestSource < Minitest::Test
     File.write(path, written)
     File.utime(time, time, path)
     block = eval(written, binding, path, 1) # rubocop:disable Security/Eval -- the game this test wrote
-    game = VBlank.game("RELOADED", consoles: %i[gba gbc snes genesis ps1], plain_ruby: :compiled, &block)
+    game = VBlank.game("RELOADED", consoles: %i[gba gbc snes genesis ps1 dos], plain_ruby: :compiled, &block)
     game_player.run(game.program(console: game_console), frames: 1).screen.pixel(1, 1)
   end
 end
