@@ -29,6 +29,14 @@ module HandMadeProgram
      0xEB, 0xF9].pack("C*") # JMP back to the IN
   end
 
+  # Writes +value+ to the AdLib's register +register+ (the address to port 388h, the data to 389h), then loops forever.
+  def write_adlib_register(register, value)
+    [0xBA, 0x88, 0x03, # MOV DX,388h
+     0xB0, register, 0xEE, # MOV AL,register ; OUT DX,AL
+     0x42, 0xB0, value, 0xEE, # INC DX ; MOV AL,value ; OUT DX,AL
+     0xEB, 0xFE].pack("C*") # JMP $
+  end
+
   # The program written into a folder of its own as TEST.COM; the path is handed to the block.
   def written(program)
     Dir.mktmpdir("hand-made") do |dir|

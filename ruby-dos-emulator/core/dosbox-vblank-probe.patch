@@ -1,6 +1,6 @@
 diff --color -ruN a/libretro/Makefile.libretro b/libretro/Makefile.libretro
---- a/libretro/Makefile.libretro
-+++ b/libretro/Makefile.libretro
+--- a/libretro/Makefile.libretro	2026-12-07 06:30:00
++++ b/libretro/Makefile.libretro	2026-12-07 06:30:00
 @@ -66,7 +66,13 @@
  ifeq ($(platform), osx)
  	COMMONFLAGS += -DC_HAVE_MPROTECT="1"
@@ -17,8 +17,8 @@ diff --color -ruN a/libretro/Makefile.libretro b/libretro/Makefile.libretro
  	ifndef ($(UNIVERSAL))
  		CFLAGS += $(ARCHFLAGS)
 diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
---- a/libretro/libretro.cpp
-+++ b/libretro/libretro.cpp
+--- a/libretro/libretro.cpp	2026-12-07 06:30:00
++++ b/libretro/libretro.cpp	2026-12-07 06:30:26
 @@ -186,7 +186,10 @@
  unsigned disk_count = 0;
  bool disk_tray_ejected;
@@ -31,10 +31,11 @@ diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
  
  /* helper functions */
  static char last_written_character = 0;
-@@ -608,6 +611,17 @@
+@@ -608,6 +611,19 @@
      disk_add_image_index,
  };
  
++void vblank_opl_frame_ended(void); /* VBlank probe: see adlib.cpp */
 +/* VBlank probe: where the machine hands a finished picture's time back to the frontend, and where it is
 +   resumed. When it is resumed to be shut (retro_deinit), it leaves the way DOSBox leaves when its window
 +   is closed: by throwing, which unwinds to start_dosbox and lets the configuration free what every part
@@ -42,6 +43,7 @@ diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
 +   dropped where it stands and all of that memory is left behind. */
 +void vblank_leave_frame(void)
 +{
++    vblank_opl_frame_ended();
 +    co_switch(mainThread);
 +    if (frontend_exit) throw 0;
 +}
@@ -49,7 +51,7 @@ diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
  static void leave_thread(Bitu)
  {
      MIXER_CallBack(0, audioData, samplesPerFrame * 4);
-@@ -1504,7 +1518,7 @@
+@@ -1504,7 +1520,7 @@
              log_cb(RETRO_LOG_INFO, "[dosbox] loading default configuration %s\n", configPath.c_str());
          }
  
@@ -58,7 +60,7 @@ diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
          // Change the current working directory so that it's possible to have paths in .conf and
          // .bat files (like MOUNT commands) that are relative to the content directory.
          std::string dir = gamePath.substr(0, gamePath.find_last_of(PATH_SEPARATOR));
-@@ -1619,22 +1633,36 @@
+@@ -1619,22 +1635,36 @@
      restart_program(control->startup_params);
  }
  
@@ -100,7 +102,7 @@ diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
  }
  
  /* Stubs */
-@@ -1663,3 +1691,100 @@
+@@ -1663,3 +1693,100 @@
  }
  
  #endif
@@ -202,14 +204,14 @@ diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
 +    return held;
 +}
 diff --color -ruN a/libretro/link-macos.txt b/libretro/link-macos.txt
---- a/libretro/link-macos.txt
-+++ b/libretro/link-macos.txt
+--- a/libretro/link-macos.txt	1969-12-31 18:00:00
++++ b/libretro/link-macos.txt	2026-12-07 06:30:00
 @@ -0,0 +1,2 @@
 +_retro_*
 +_vblank_*
 diff --color -ruN a/libretro/link.T b/libretro/link.T
---- a/libretro/link.T
-+++ b/libretro/link.T
+--- a/libretro/link.T	2026-12-07 06:30:00
++++ b/libretro/link.T	2026-12-07 06:30:00
 @@ -1,5 +1,4 @@
  {
 -   global: retro_*;
@@ -218,8 +220,8 @@ diff --color -ruN a/libretro/link.T b/libretro/link.T
  };
 -
 diff --color -ruN a/src/gui/render.cpp b/src/gui/render.cpp
---- a/src/gui/render.cpp
-+++ b/src/gui/render.cpp
+--- a/src/gui/render.cpp	2026-12-07 06:30:00
++++ b/src/gui/render.cpp	2026-12-07 06:30:00
 @@ -214,13 +214,16 @@
  }
  
@@ -247,9 +249,52 @@ diff --color -ruN a/src/gui/render.cpp b/src/gui/render.cpp
  #endif
  }
  
+diff --color -ruN a/src/hardware/adlib.cpp b/src/hardware/adlib.cpp
+--- a/src/hardware/adlib.cpp	2026-12-07 06:30:00
++++ b/src/hardware/adlib.cpp	2026-12-07 06:30:26
+@@ -33,6 +33,31 @@
+ #include "mame/fmopl.h"
+ #include "mame/ymf262.h"
+ 
++/* VBlank probe: a log of every write to the AdLib's registers, for a test that holds the notes a program
++   plays to what the interpreter's song says. A program writes a register by sending its number to port 388h
++   and then the value to port 389h; each pair is kept as three numbers: the frame the machine was in (how
++   many pictures it had finished), the register and the value. The log is read and emptied by the harness
++   (vblank_take_opl_writes), and is the chip's own, so it holds the writes whether or not a sound results. */
++#include <vector>
++static std::vector<Bit32u> vblank_opl_log;
++static Bit32u vblank_opl_frame = 0;
++void vblank_opl_frame_ended(void) { vblank_opl_frame++; }
++static void vblank_opl_logged(Bitu reg, Bitu val)
++{
++	vblank_opl_log.push_back(vblank_opl_frame);
++	vblank_opl_log.push_back((Bit32u)reg);
++	vblank_opl_log.push_back((Bit32u)val);
++}
++/* Copies out and forgets the writes made so far, as many 32-bit values (three to a write) as fit; returns how many it held. */
++extern "C" __attribute__((visibility("default")))
++size_t vblank_take_opl_writes(Bit32u* into, size_t room)
++{
++	size_t held = vblank_opl_log.size(), taken = held < room ? held : room;
++	if (into && taken) memcpy(into, vblank_opl_log.data(), taken * 4);
++	vblank_opl_log.erase(vblank_opl_log.begin(), vblank_opl_log.begin() + taken);
++	return held;
++}
++
+ #define OPL2_INTERNAL_FREQ    3600000   // The OPL2 operates at 3.6MHz
+ #define OPL3_INTERNAL_FREQ    14400000  // The OPL3 operates at 14.4MHz
+ 
+@@ -579,6 +604,7 @@
+ 			//Fall-through if not handled by control chip
+ 		case MODE_OPL2:
+ 		case MODE_OPL3:
++			vblank_opl_logged( reg.normal, val ); /* VBlank probe */
+ 			if ( !chip[0].Write( reg.normal, val ) ) {
+ 				handler->WriteReg( reg.normal, val );
+ 				CacheWrite( reg.normal, val );
 diff --color -ruN a/src/hardware/cmos.cpp b/src/hardware/cmos.cpp
---- a/src/hardware/cmos.cpp
-+++ b/src/hardware/cmos.cpp
+--- a/src/hardware/cmos.cpp	2026-12-07 06:30:00
++++ b/src/hardware/cmos.cpp	2026-12-07 06:30:00
 @@ -123,6 +123,23 @@
  
  #define MAKE_RETURN(_VAL) (cmos.bcd ? ((((_VAL) / 10) << 4) | ((_VAL) % 10)) : (_VAL));

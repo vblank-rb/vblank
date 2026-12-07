@@ -171,6 +171,12 @@ module RubyDOSEmulator
     # #sample_rate a second.
     def take_audio = @machine.take_sound.unpack("s<*").each_slice(2).to_a
 
+    # The writes the program made to the AdLib since this was last asked, oldest first, each as
+    # [frame, register, value]: the frame the machine was in (how many pictures it had finished), the
+    # register the program addressed through port 388h and the byte it gave port 389h. The core's own log,
+    # kept whether or not the write makes a sound, so a test holds the notes to what a song says.
+    def take_opl_writes = @machine.take_opl_writes.unpack("L<*").each_slice(3).to_a
+
     # --- the files ---
 
     # What a program saved on drive C: (its name in capitals, as DOS keeps it), or nil.

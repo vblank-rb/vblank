@@ -100,4 +100,14 @@ class TestCore < Minitest::Test
       assert_equal 2, sound.first.size
     end
   end
+
+  def test_a_write_to_the_adlib_is_logged_with_its_register_and_value_and_the_frame
+    played(write_adlib_register(0xB0, 0x2A), 6) do |core|
+      writes = core.take_opl_writes
+
+      assert_equal [[0xB0, 0x2A]], writes.map { |write| write.values_at(1, 2) }
+      assert_operator writes.first.first, :<=, 6
+      assert_empty core.take_opl_writes, "a write is given once"
+    end
+  end
 end
