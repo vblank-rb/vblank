@@ -51,6 +51,7 @@ module VBlank
         once_a_frame: works,
         frames_since_power_on: works,
         each_pass: works,
+        hold_frame: works("a wait for the card's next retrace, as `wait_vblank` is."),
         every: works,
         after: works,
         repeat: works,
@@ -166,6 +167,8 @@ module VBlank
         list: works,
         func: works("`fast:` means nothing on DOS, which runs all of its code alike."),
         call: works,
+        in_scene: works,
+        table_groups: works("the program holds every table in reach the whole time, so `load` reads nothing and costs nothing."),
         scene: works("see `func` for `fast:`."),
         case_var: works,
         uses: works("a pack's verbs are verbs of the game's own, and each one has its answer here."),
@@ -191,7 +194,9 @@ module VBlank
 
         # --- sound and music ---
         enable_sound: works("an AdLib card for music and effects, and a Sound Blaster for recordings."),
-        define_sound: works("a square is an FM voice of the AdLib's chip with a plain wave."),
+        define_sound: works("a beep is one FM voice of the AdLib's chip, a plain sine wave. The chip cannot make the width of " \
+                            "a square wave, so `duty:` is not heard. A fade lowers the voice one step of loudness every few " \
+                            "64ths of a second, as the other consoles' voices fade."),
         beep: works("see `define_sound`."),
         noise: works("the AdLib has no noise voice. The processor mixes a hiss into the recordings the Sound Blaster plays."),
         wave: works("the waveform is played as a short recording of one wave on the Sound Blaster."),
@@ -206,6 +211,8 @@ module VBlank
         fade_music_out: works,
         songs: works,
         sound_effects: works("see `song`."),
+        sound_driver: works("`effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's " \
+                            "`sent_after_rows:` are refused: the build does not make a song or a sound effect yet."),
         sample: works("the processor mixes recordings, up to eight at a time, each with its own loudness, and the " \
                       "Sound Blaster plays the mix."),
         instrument: works("see `sample`.")
@@ -267,7 +274,8 @@ module VBlank
                                                func call scene case_var every after shake_screen
                                                timer table chance rand roll seed randomize list pool
                                                save_data players_connected drawing_for_local_player tiles background layers layer status_bar
-                                               colors_name_of computer_keys computer_gamepad shell_screen]
+                                               colors_name_of computer_keys computer_gamepad shell_screen enable_sound define_sound beep
+                                               hold_frame in_scene table_groups]
       })
 
       # The parts of a verb that works which the build does not make yet, each in the words its refusal

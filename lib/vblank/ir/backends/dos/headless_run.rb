@@ -26,10 +26,26 @@ module VBlank
           # A keyboard has no motor, so it never runs (Reference#motor_on?).
           def motor_on? = false
 
-          # The build makes no sound yet, so the sound log is empty, as the interpreter's is for a game whose
-          # sound the build refuses.
-          def audio = []
-          def audio_played = []
+          # The sound log up to the moment the run ended, or the one at the frame boundary a watching block is
+          # asked at, in the interpreter's words (the build's sound_entries, by the number the program's own
+          # log keeps: Runtime::Sound). It is the test's to clear as it watches, as the interpreter's is: what
+          # comes after is added to what the test left.
+          def audio
+            @audio.concat(@logged_entries[@audio_handed...@sounds]) if @sounds > @audio_handed
+            @audio_handed = [@audio_handed, @sounds].max
+            @audio
+          end
+
+          # The sound log up to the moment the run ended, every entry, whatever a test did to #audio.
+          def audio_played = @logged_entries.take(@sounds)
+
+          # Every write the program made to the AdLib, as [frame, register, value], oldest first: what the
+          # emulator's core logged (RubyDOSEmulator::Core#take_opl_writes), for a game that makes sound.
+          attr_reader :opl_writes
+
+          # What was heard: the loudest sample in each frame from power-on, a number from 0 to 32768, for a
+          # game that makes sound.
+          attr_reader :loudest_each_frame
 
           # The rest of what the interpreter answers, each refused by name.
           refuses :mixed_sound, :active_samples
@@ -143,6 +159,12 @@ module VBlank
           # (CartridgeHeadlessRun#decide_buttons): the runtime counts the frames of its first pass by the
           # timer, as it counts every pass's, so a first pass of several frames reads each frame's keys.
           def start_run(_program)
+            @logged_entries = []
+            @sounds = 0
+            @audio = []
+            @audio_handed = 0
+            @opl_writes = []
+            @loudest_each_frame = []
             @frames_played = 0
             @picture_before = nil
             @stopped = false
@@ -247,6 +269,7 @@ module VBlank
 
           # The moment of +frame+ — a pass's number, or :end for the moment the run ended on.
           def record_moment(frame, variables, lists, picture, sounds)
+            @sounds = sounds
             @vars = variables
             @lists = lists
             @screen = picture
@@ -273,6 +296,35 @@ module VBlank
             @frames_played += 1
             decide_buttons unless @frames_played == 1
             @core.run_frame
+            listen_to_frame if sound?
+          end
+
+          # What the card was written and what it sounded in the frame just played.
+          def listen_to_frame
+            @opl_writes.concat(@core.take_opl_writes)
+            heard = @core.take_audio
+            @loudest_each_frame << (heard.flatten.map(&:abs).max || 0)
+          end
+
+          # Whether the program makes sound, and so keeps a log of it (Runtime::Sound).
+          def sound? = @places.runtime.key?(Runtime::Sound::LOGGED)
+
+          # How many sounds the program's log holds now, those read into the log in the interpreter's words;
+          # 0 for a game that makes no sound.
+          def read_sounds
+            return 0 unless sound?
+
+            logged = read32(runtime_place(Runtime::Sound::LOGGED))
+            if logged - @logged_entries.size > Runtime::Sound::LOG_LENGTH
+              raise CannotAnswer, "the #{kit.title} program logged more than #{Runtime::Sound::LOG_LENGTH} sounds in one pass, " \
+                                  "more than its sound log holds"
+            end
+
+            ring = runtime_place(Runtime::Sound::LOG)
+            (@logged_entries.size...logged).each do |count|
+              @logged_entries << @places.sound_entries.fetch(half(ring + ((count % Runtime::Sound::LOG_LENGTH) * 2)))
+            end
+            logged
           end
 
           # The picture the game has drawn now, in the colours the card's palette has now.

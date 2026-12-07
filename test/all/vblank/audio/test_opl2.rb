@@ -112,4 +112,27 @@ class TestOPL2 < Minitest::Test
   def test_the_same_effect_renders_the_same
     assert_equal OPL2.render(effect([200] * 14)), OPL2.render(effect([200] * 14))
   end
+
+  def test_a_pitch_is_the_pair_of_fnum_and_block_nearest_the_note_in_the_lowest_octave_that_holds_it
+    fnum, block = OPL2.pitch_for(440.0)
+
+    assert_equal 4, block
+    assert_in_delta 440.0, fnum * 49_716 * (2.0**(block - 20)), 1.5
+    assert_operator fnum, :<=, 1023
+    assert_operator fnum, :>, 511, "a lower octave would not hold it, so this is the finest step"
+  end
+
+  def test_a_note_too_high_for_the_chip_is_its_highest
+    assert_equal [1023, 7], OPL2.pitch_for(20_000.0)
+  end
+
+  def test_a_level_is_three_quarters_of_a_decibel_a_step_down_from_full
+    assert_equal 0, OPL2.level_for(15)
+    assert_equal 7, OPL2.level_for(8), "5.5 decibels down, about half as loud"
+    assert_equal 63, OPL2.level_for(0), "nothing is as quiet as the chip goes"
+  end
+
+  def test_a_level_is_the_inverse_of_a_volume_of_a_score
+    (1..15).each { |volume| assert_equal volume, VBlank::Audio::OPL2Score.volume_of(OPL2.level_for(volume)) }
+  end
 end

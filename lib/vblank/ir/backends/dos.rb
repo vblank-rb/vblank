@@ -16,11 +16,13 @@ end
 require_relative "dos/x86"
 require_relative "dos/screen"
 require_relative "dos/memory"
+require_relative "dos/chip_writes"
 require_relative "dos/runtime"
 require_relative "dos/runtime/rows"
 require_relative "dos/runtime/mode_x"
 require_relative "dos/runtime/saving"
 require_relative "dos/runtime/clock"
+require_relative "dos/runtime/sound"
 require_relative "dos/runtime/sprites"
 require_relative "dos/runtime/sprite_blocks"
 require_relative "dos/runtime/lists"
@@ -33,6 +35,7 @@ require_relative "dos/runtime/fades"
 require_relative "dos/lowering/sprites"
 require_relative "dos/lowering/lists"
 require_relative "dos/lowering/clock"
+require_relative "dos/lowering/sound"
 require_relative "dos/lowering/scenery"
 require_relative "dos/lowering"
 require_relative "dos/headless_run"
@@ -111,7 +114,7 @@ module VBlank
         # the game's name (its offset in the data segment), every list (none are made yet), where the runtime
         # keeps how the run stands (Runtime::Frame's names), and the program it was built from. +bytes+ gives
         # what the program comes to (ByteCounts).
-        Places = Data.define(:variables, :lists, :runtime, :source_program, :code, :bytes, :routines) do
+        Places = Data.define(:variables, :lists, :runtime, :source_program, :code, :bytes, :routines, :sound_entries) do
           # Where the runtime counts the times the game has waited for the screen.
           def waits_counted_at = runtime.fetch(Runtime::Frame::PASSES)
         end
@@ -138,7 +141,8 @@ module VBlank
                                   area: Lowering.area_used_by?(program), sprites: sprites,
                                   walks: walks, view: view, turned: Lowering::Sprites.turned_in?(program),
                                   stacked: Lowering::Scenery.stacks_sprites?(program),
-                                  overlaps: Lowering.overlaps_in?(program))
+                                  overlaps: Lowering.overlaps_in?(program), sound: Lowering::Sound.used_by?(program))
+          memory.reserve(Runtime::Frame::LAST_PASS, 4) if cache.plan.keeps_last_pass_number?
           Lowering::Sprites.reserve(memory, program)
           Lowering::Scenery.reserve(memory, program)
           lowering = Lowering.new(program, memory: memory, cache: cache)
@@ -151,7 +155,8 @@ module VBlank
                                     walks: walks, view: view, columns: Lowering.draws_columns?(program),
                                     fractions: Lowering.divides_fractions?(program), frame_begins: lowering.frame_begins, bends: lowering.bends_routine,
                                     lists: Lowering::Lists.used_in?(program), sorts: Lowering::Lists.sorted_in?(program),
-                                    overlaps: Lowering.overlaps_in?(program), scenery: lowering.scenery_plan)
+                                    overlaps: Lowering.overlaps_in?(program), scenery: lowering.scenery_plan,
+                                    sound: Lowering::Sound.used_by?(program))
           refuse_too_much_code!(asm.here)
           art_segment = (asm.here + 15) / 16
           art = lowering.art.ljust((lowering.art.bytesize + 15) / 16 * 16, "\0")
@@ -162,9 +167,10 @@ module VBlank
           assembled = asm.assemble(art: art_segment, data: data_segment, back: data_segment + PICTURE_AFTER_DATA,
                                    shown: data_segment + shown, save: data_segment + after_pictures)
           places = Places.new(variables: lowering.variables, lists: lowering.lists,
-                              runtime: Runtime.places(memory, sprites: sprites.positive?, view: view),
+                              runtime: Runtime.places(memory, sprites: sprites.positive?, view: view, sound: Lowering::Sound.used_by?(program)),
                               source_program: program, code: asm.here,
-                              bytes: ByteCounts.new(code: asm.here, data: art.bytesize), routines: [])
+                              bytes: ByteCounts.new(code: asm.here, data: art.bytesize), routines: [],
+                              sound_entries: lowering.sound_entries)
           Cartridge::DOSEXE.new(assembled.bytes.ljust(art_segment * 16, "\0") + art, title: title, entry: [0, 0],
                                 stack: [data_segment, 0xFFFE], relocations: assembled.segment_words.map { |at| [0, at] },
                                 extra_paragraphs: after_pictures + (lowering.saves? ? SAVE_PARAGRAPHS : 0),
