@@ -205,7 +205,7 @@ module VBlank
         song: works("a song's two square parts and wave part play on the AdLib's FM voices, each a sine wave that holds " \
                     "at its loudness, or falls by the chip's own envelope where the note fades. A note's `vibrato:` moves the " \
                     "voice's pitch a frame at a time, as on the Advance, and a first square part's `slide_up:` and `slide_down:` " \
-                    "move it the same way. The card plays from one speaker, so a part between the speakers (`pan -0.7`) plays " \
+                    "move it the same way. A note that `swell:`s climbs a loudness at a time, held at the music volume as on the Advance. The card plays from one speaker, so a part between the speakers (`pan -0.7`) plays " \
                     "from it as any other. The chip has no width of pulse, so a `duty:` that steps from shape to shape is not " \
                     "heard: the note holds its tone."),
         play_song: works,

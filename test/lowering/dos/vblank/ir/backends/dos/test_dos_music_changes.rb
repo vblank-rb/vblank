@@ -395,6 +395,118 @@ class TestDOSMusicChanges < Minitest::Test
     end
   end
 
+  # ### Swells
+  #
+  # A swelling note starts at the loudness it is written at and climbs one loudness every `swell` 64ths of a second
+  # until it is full (IR::Tunes::Swell). The AdLib has no climbing envelope to a level it names, so the player writes the
+  # carrier's level for each loudness the note reaches. The frames those writes fall on are counted here by hand: a frame
+  # is 274 of the 256 counted in a 64th, so a swell of step 3 reaches a loudness after the frames it takes 274 a frame to
+  # pass 768 times that loudness.
+  CARRIER_LEVEL_OF_FIRST_SQUARE_VOICE = 0x44
+  KEY_REGISTER_OF_FIRST_SQUARE_VOICE = 0xB1
+
+  # Public because a game block calls it back (test = self).
+  def swelling_tune(builder, step, written: 0)
+    builder.song :tune do
+      tempo 120
+      voice(:pad) { |v| v.volume written; v.note 440, :whole, swell: step }
+    end
+  end
+
+  private def swell_game(step, main_volume: nil, written: 0, &between)
+    test = self
+    program_of do
+      screen :bitmap
+      main_volume ? enable_sound(main_volume: main_volume) : enable_sound
+      test.swelling_tune(self, step, written: written)
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        instance_exec(pass, &between) if between
+        play_song :tune
+      end
+    end
+  end
+
+  # [frame, level] of each carrier level write after the note struck: the climb, and what else the note wrote.
+  private def level_writes(run)
+    struck = run.opl_writes.find { |_, register, value| register == KEY_REGISTER_OF_FIRST_SQUARE_VOICE && value.anybits?(0x20) }.first
+    writes = run.opl_writes.select { |_, register, _| register == CARRIER_LEVEL_OF_FIRST_SQUARE_VOICE }
+    # The frame before is the song coming on, which silences the voice.
+    [struck, writes.map { |frame, _, value| [frame - struck, value] }.reject { |frame, _| frame.negative? }]
+  end
+
+  # The [frames after the strike, level] pairs a swell of +step+ climbs through from loudness +from+, counted by hand.
+  private def climb_of(step, from, main_volume: nil, frames: 120)
+    previous = from
+    (1..frames).filter_map do |counted_frames|
+      volume = [from + ((VBlank::IR::Tunes::COUNTED_A_FRAME * counted_frames) / (step * 256)), 15].min
+      next if volume == previous
+
+      previous = volume
+      [counted_frames - 1, VBlank::Audio::OPL2.level_for(volume, main_volume: main_volume)]
+    end
+  end
+
+  def test_a_swelling_note_climbs_a_loudness_at_the_frames_the_voice_counts_it
+    run = played(swell_game(3), 80)
+    _, writes = level_writes(run)
+
+    assert_equal [[0, VBlank::Audio::OPL2.level_for(0)], *climb_of(3, 0)], writes
+  end
+
+  def test_a_swelling_note_that_climbs_a_step_a_frame_is_counted_with_the_carried_part
+    run = played(swell_game(1), 40)
+    _, writes = level_writes(run)
+
+    assert_equal [[0, VBlank::Audio::OPL2.level_for(0)], *climb_of(1, 0)], writes
+  end
+
+  def test_a_swelling_note_climbs_from_the_volume_it_is_written_at
+    run = played(swell_game(2, written: 9), 80)
+    _, writes = level_writes(run)
+
+    assert_equal [[0, VBlank::Audio::OPL2.level_for(9)], *climb_of(2, 9)], writes
+  end
+
+  def test_a_swelling_note_climbs_under_a_main_volume
+    run = played(swell_game(3, main_volume: 80), 80)
+    _, writes = level_writes(run)
+
+    assert_equal [[0, VBlank::Audio::OPL2.level_for(0, main_volume: 80)], *climb_of(3, 0, main_volume: 80)], writes
+  end
+
+  def test_a_swelling_note_goes_on_climbing_while_the_music_is_held
+    run = played(swell_game(3) { |pass| hold_music if pass == 5 }, 80)
+    _, writes = level_writes(run)
+
+    assert_equal [[0, VBlank::Audio::OPL2.level_for(0)], *climb_of(3, 0)], writes
+  end
+
+  def test_the_loudness_heard_climbs_with_the_swell_and_stops_at_full
+    run = played(swell_game(3), 80)
+    heard = run.loudest_each_frame
+    first = heard.index { |loudness| loudness.positive? }
+
+    assert first, "the note is heard once it has climbed a step"
+    window = heard.drop(first).take(48)
+    assert_equal window.sort, window, "never quieter as it climbs"
+    assert_operator window.last, :>, window.first * 4
+    assert_equal heard.last, heard[first + 50], "full at the end of its climb: the same loudness as it ends"
+  end
+
+  def test_a_swelling_note_stops_at_the_loudness_the_music_volume_lets_a_note_be
+    run = played(swell_game(1) { |pass| music_volume 50 if pass == 1 }, 60)
+    _, writes = level_writes(run)
+    ceiling = VBlank::IR::Tunes.ceiling(VBlank::IR::Tunes::FULL_LEVEL / 2)
+    levels = writes.map(&:last)
+
+    assert_equal 7, ceiling
+    assert_equal VBlank::Audio::OPL2.level_for(ceiling), levels.min, "no write is louder than the ceiling"
+    assert_equal VBlank::Audio::OPL2.level_for(ceiling), levels.last, "and it stays there"
+    assert_equal 1, levels.count(VBlank::Audio::OPL2.level_for(ceiling)), "and is written there once"
+  end
+
   # The cost of the walk over the voices, in work. A song of three parts that strike a note every few frames is
   # played with a busy loop after each pass, and the most turns of that loop a pass can have and still end in its
   # frame is found by playing the game in DOSBox, with a vibrato on every part and without. The turns are
@@ -414,12 +526,13 @@ class TestDOSMusicChanges < Minitest::Test
   private def three_part_game(turns, feature:)
     vibrato = feature == :vibrato
     slide = feature == :slide
+    swell = feature == :swell
     program_of do
       screen :bitmap
       enable_sound
       song :tune do
         tempo 240
-        voice(:lead) { |v| (v.vibrato depth: 6, speed: 2, after: 0) if vibrato; 60.times { slide ? v.note(:C4, :sixteenth, slide_down: :slow) : v.note(:C4, :sixteenth) } }
+        voice(:lead) { |v| (v.vibrato depth: 6, speed: 2, after: 0) if vibrato; 60.times { slide ? v.note(:C4, :sixteenth, slide_down: :slow) : v.note(:C4, :sixteenth, **(swell ? { swell: 3 } : {})) } }
         voice(:second) { |v| (v.vibrato depth: 6, speed: 2, after: 0) if vibrato; 60.times { v.note :E4, :sixteenth } }
         voice(:bass, plays: :triangle) { |v| (v.vibrato depth: 6, speed: 2, after: 0) if vibrato; 60.times { v.note :C3, :sixteenth } }
       end
@@ -466,5 +579,13 @@ class TestDOSMusicChanges < Minitest::Test
 
     assert_operator without - with, :<=, (without * BUDGET_SHARE) + TURNS_RESOLUTION,
                     "the slide took #{without - with} of #{without} turns"
+  end
+
+  def test_a_frame_of_music_with_a_swell_on_every_note_costs_under_a_tenth_of_a_frame
+    without = most_turns_in_a_frame(feature: nil)
+    with = most_turns_in_a_frame(feature: :swell)
+
+    assert_operator without - with, :<=, (without * BUDGET_SHARE) + TURNS_RESOLUTION,
+                    "the swell took #{without - with} of #{without} turns"
   end
 end
