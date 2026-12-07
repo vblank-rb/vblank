@@ -229,6 +229,48 @@ class TestDOSMusicChanges < Minitest::Test
     assert_operator run.audio.count { |entry| entry.first == :wobble }, :>, 6
   end
 
+  # ### Silent notes
+  #
+  # A note of volume 0 sounds nothing, and its vibrato and slide must not change that. On the AdLib the pitch's high
+  # bits share a register with the key bit, so every write that moves the pitch must carry the key bit the note was
+  # struck with, which is off for a silent note.
+  def silent_after_a_loud_note(feature)
+    test = self
+    program_of do
+      screen :bitmap
+      enable_sound
+      test.silent_note_tune(self, feature)
+      game_loop { play_song :tune }
+    end
+  end
+
+  # Public because a game block calls it back (test = self).
+  def silent_note_tune(builder, feature)
+    builder.song :tune do
+      tempo 120
+      voice(:lead) do |v|
+        v.note 440, :whole
+        case feature
+        when :vibrato then v.note 440, :whole, volume: 0, vibrato: { depth: 15, speed: 4, after: 0 }
+        else v.note 440, :whole, volume: 0, slide_down: :slow
+        end
+      end
+    end
+  end
+
+  def test_a_silent_note_with_a_vibrato_stays_silent
+    run = played(silent_after_a_loud_note(:vibrato), 220)
+    # A whole note at tempo 120 is about 130 frames of this card, and the voice is let go after it.
+    assert_equal 0, run.loudest_each_frame.drop(140).max
+    assert_operator run.audio.count { |entry| entry.first == :wobble }, :>, 3, "the vibrato is still logged"
+  end
+
+  def test_a_silent_note_that_slides_stays_silent
+    run = played(silent_after_a_loud_note(:slide), 220)
+
+    assert_equal 0, run.loudest_each_frame.drop(140).max
+  end
+
   # ### Slides
   #
   # The first square voice slides its own pitch on the Advance: every `every` 128ths of a second it moves the pitch

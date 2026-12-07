@@ -83,7 +83,7 @@ module VBlank
 
           # The writes one sound-log entry means: the whole chip set up for [:enabled], a beep struck for
           # [:beep, effect] (an Audio::Sound::Effect).
-          def for_entry(entry, voicing = NO_VOICING, effect_voices: 0, frequency: nil)
+          def for_entry(entry, voicing = NO_VOICING, effect_voices: 0, frequency: nil, silent: false)
             case entry.first
             when :enabled then enable(voicing.channels)
             when :beep then beep(entry.last, voicing.main_volume)
@@ -92,7 +92,7 @@ module VBlank
                                                                   main_volume: voicing.main_volume)
             when :stop_music then song_stop(voicing.song_voices(entry.fetch(1)) & ~effect_voices)
             when :loudness then loudness_at(entry[1], entry[2], voicing.main_volume)
-            when :wobble then wobble(entry[1], frequency, entry[2], voicing.main_volume)
+            when :wobble then wobble(entry[1], frequency, entry[2], voicing.main_volume, silent)
             else raise ArgumentError, "the DOS build does not play #{entry.first.inspect} yet"
             end
           end
@@ -248,26 +248,26 @@ module VBlank
           # from it (Audio::Vibrato, whose steps are counted in the pitch number the Advance's voices are tuned by:
           # 131072 Hz over the number for a square voice, 65536 for the wave voice). The note is not struck again, so
           # its key stays down: the pitch's two registers are written, and the key register with the key bit as it
-          # was.
-          def wobble(channel, frequency, steps, main_volume = nil)
+          # was: down for a +silent+ note, whose volume of nothing sounds nothing, however its pitch moves.
+          def wobble(channel, frequency, steps, main_volume = nil, silent = false)
             voice = CHANNEL_VOICES.fetch(channel)
             pitch_clock = channel == WAVE_CHANNEL ? 65_536.0 : 131_072.0
             moved = pitch_clock / ((pitch_clock / frequency) - steps)
             fnum, block = VBlank::Audio::OPL2.pitch_for(moved)
             [Write.new(PITCH_LOW + voice, fnum & 0xFF),
-             Write.new(KEY_REGISTER + voice, (block << 2) | (fnum >> 8) | key_on_bit(main_volume))]
+             Write.new(KEY_REGISTER + voice, (block << 2) | (fnum >> 8) | (silent ? 0 : key_on_bit(main_volume)))]
           end
 
           # These writes as a song table asks for them (SongTable's song_writes), for a game that switches its sound on
           # with +main_volume+: every write that sounds a note keeps that main volume. A module of its own, since the
           # table reads CHANNEL_VOICES from it and calls each of its writes by name.
-          def under(main_volume)
+          def under(main_volume, silent: false)
             writes = self
             Module.new do
               const_set(:CHANNEL_VOICES, CHANNEL_VOICES)
               define_singleton_method(:sounds?) { |channel, frequency, volume, fade = nil| writes.sounds?(channel, frequency, volume, fade) }
               define_singleton_method(:loudness_at) { |channel, volume, *| writes.loudness_at(channel, volume, main_volume) }
-              define_singleton_method(:wobble) { |channel, frequency, steps| writes.wobble(channel, frequency, steps, main_volume) }
+              define_singleton_method(:wobble) { |channel, frequency, steps| writes.wobble(channel, frequency, steps, main_volume, silent) }
               define_singleton_method(:slide_count) { |frequency| writes.slide_count(frequency) }
               define_singleton_method(:slide_step) { |channel, count, was, shape, from: nil| writes.slide_step(channel, count, was, shape, from: from, main_volume: main_volume) }
               define_singleton_method(:swell_strike) { |entry, _voicing, _song| writes.loudness_at(entry[1], entry[2], main_volume) }
@@ -295,8 +295,7 @@ module VBlank
 
           # A note sliding: the voice on +channel+ taken to the pitch of +count+ (Audio::PitchSlide), its key still down
           # (under +main_volume+, which keeps it up for a main volume of nothing), as a wobble moves it.
-          def slide_step(channel, count, _was, _shape, from: nil, main_volume: nil)
-            _ = from
+          def slide_step(channel, count, _was, _shape, main_volume: nil, **)
             fnum, block = VBlank::Audio::OPL2.pitch_for(SQUARE_CLOCK / (VBlank::Audio::PitchSlide::COUNT_TOP - count))
             voice = CHANNEL_VOICES.fetch(channel)
             [Write.new(PITCH_LOW + voice, fnum & 0xFF),
@@ -389,14 +388,16 @@ module VBlank
             taken = 0
             effect_voices = 0
             frequencies = {} # the pitch each channel's note was struck at, which a wobble moves from
+            silent = {} # whether each channel's note is one that sounds nothing, which a wobble leaves silent
             sliding = [] # the steps still to come of the slide the last note on this voice struck
             climbing = false # whether the last note on this stream's voice swells, which the player climbs a level at a time
             channel = stream_channel(stream)
             entries.each_with_index do |entry, number|
               effect_voices = held_by_effects(effect_voices, entry, voicing) if entry.first == :voice
               frequencies[entry[1]] = entry[3] if entry.first == :voice
+              silent[entry[1]] = !sounds?(entry[1], entry[3], entry[4], entry[FADE_OF_VOICE_ENTRY]) if entry.first == :voice
               swells_now = swelling_voice?(entry) if entry.first == :voice && entry[1] == channel
-              expected = for_entry(entry, voicing, effect_voices: effect_voices, frequency: frequencies[entry[1]]).select { |write| stream_of(write.register) == stream }
+              expected = for_entry(entry, voicing, effect_voices: effect_voices, frequency: frequencies[entry[1]], silent: silent[entry[1]]).select { |write| stream_of(write.register) == stream }
               if expected.empty?
                 climbing = swells_now unless swells_now.nil?
                 next
