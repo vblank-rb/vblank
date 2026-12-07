@@ -21,7 +21,10 @@ module VBlank
     # - the lines from its first to its last name, widened over any loop that holds one of them (a loop
     #   runs its lines again), do not meet the other's.
     #
-    # A routine's own variables are only given to one another: two routines can run one inside the other.
+    # A routine's variables are given to another routine's only where neither can run inside the other, however
+    # deep the calls go (Nesting): then at most one of them is running at any moment, and what one held is dead
+    # when it ends. The main flow's own variables are given only to one another, since it calls any routine
+    # from the middle of its lines.
     module SharedSlots
       # The statements a variable's lines may sit under. A loop widens the variable's lines to the whole loop.
       PATH_KINDS = %i[program loop if else func repeat].freeze
@@ -35,17 +38,29 @@ module VBlank
       module_function
 
       # Rename the variables in +candidates+ that can share a slot, in +program+, and answer the names given
-      # up, so a caller can forget them. +outside+ is UnneededCopies.names_outside_main_flow's answer, and
+      # up, so a caller can forget them. With +across_routines+ false a routine's variables are given only to its own, as
+      # a program built in parts needs, where each part's text must be the same built alone. +outside+ is UnneededCopies.names_outside_main_flow's answer, and
       # +kind_of+ answers the kind of number a variable holds (equal kinds may share).
-      def share!(program, candidates, outside, &kind_of)
+      def share!(program, candidates, outside, across_routines: true, &kind_of)
         return [] if outside.nil?
 
         scan = Scan.new(candidates.to_set - outside)
         scan.run(program)
-        spans = scan.spans.group_by { |span| [span.group, kind_of.call(span.name)] }
-        renames = spans.values.flat_map { |group| slots_of(group) }.to_h
+        renames = across_routines ? renames_across_routines(scan, &kind_of) : renames_within_routines(scan, &kind_of)
         scan.rename!(renames)
         renames.keys
+      end
+
+      # Each routine's variables given only to that routine's own, and the main flow's to its own.
+      def renames_within_routines(scan, &kind_of)
+        scan.spans.group_by { |span| [span.group, kind_of.call(span.name)] }.values.flat_map { |group| slots_of(group) }.to_h
+      end
+
+      # The main flow's variables given only to its own, and each routine's to those of a routine it is not nested with.
+      def renames_across_routines(scan, &kind_of)
+        nesting = Nesting.of(scan.program)
+        spans = scan.spans.group_by { |span| [span.group.nil?, kind_of.call(span.name)] }
+        spans.flat_map { |(main_flow, _), group| main_flow ? slots_of(group) : slots_across_routines(group, nesting) }.to_h
       end
 
       # What the variables of +group+ take as the names they share: each one's name, by the name of the first
@@ -64,6 +79,63 @@ module VBlank
         end
       end
 
+      # Like #slots_of, for the variables of routines: a variable takes a slot where each routine already using it
+      # cannot run inside this variable's routine, or inside which this one cannot run, and where one of the
+      # same routine ended before this one's first line.
+      def slots_across_routines(group, nesting)
+        slots = [] # [name, the last line of each routine's variables in it] of each
+        group.sort_by(&:first).filter_map do |span|
+          slot = slots.find { |_, lasts| fits_slot?(lasts, span, nesting) }
+          if slot
+            slot[1][span.group] = span.last
+            [span.name, slot[0]]
+          else
+            slots << [span.name, { span.group => span.last }]
+            nil
+          end
+        end
+      end
+
+      def fits_slot?(lasts, span, nesting)
+        return lasts[span.group] < span.first if lasts.key?(span.group)
+
+        lasts.keys.none? { |other| nesting.nested?(span.group, other) }
+      end
+
+      # Which routines can run inside which, from the calls the routines make: a call, a call of one of a few, a case.
+      class Nesting
+        def self.of(program) = new(program)
+
+        def initialize(program)
+          direct = program.walk.select { |node| node.kind == :func }.to_h do |func|
+            [func.name, Reach.routines_named(Reach.statements_under(func))]
+          end
+          @inside = direct.keys.to_h { |name| [name, reached_from(name, direct)] }
+        end
+
+        # Can either of +one+ and +other+ run inside the other, or is either not a routine this knows?
+        def nested?(one, other)
+          return true unless @inside.key?(one) && @inside.key?(other)
+
+          @inside.fetch(one).include?(other) || @inside.fetch(other).include?(one)
+        end
+
+        private
+
+        def reached_from(name, direct)
+          found = Set.new
+          waiting = direct.fetch(name).dup
+          until waiting.empty?
+            callee = waiting.shift
+            next if found.include?(callee) || !direct.key?(callee)
+
+            found << callee
+            waiting.concat(direct.fetch(callee))
+          end
+          found
+        end
+      end
+
       # The lines of a variable from its first to its last, and the routine it is in (nil for the main flow).
       Span = Data.define(:name, :first, :last, :group)
 
@@ -77,7 +149,13 @@ module VBlank
           @loop_lines = {}.compare_by_identity
         end
 
-        def run(program) = visit(program, nil, [], [])
+        def run(program)
+          @program = program
+          visit(program, nil, [], [])
+        end
+
+        # The program last run.
+        attr_reader :program
 
         # A Span for each variable that meets every condition of the module.
         def spans

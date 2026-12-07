@@ -657,7 +657,7 @@ module VBlank
       def built_unpacking(start, bytes, slots, routines, reading, release:, frames:, slot_uses:, built_names:, piece:, part_programs:)
         # A shell's unpacking shows in the game's window, so it takes the screen the game was given.
         # It is a game of its own, built in a session of its own: the game's parts made in it are its.
-        made = -> { Builder.new(options: unpacking_options, screen_size: @program.screen_size) }
+        made = -> { Builder.new(options: unpacking_options, screen_size: @program.screen_size).tap { |maker| maker.share_slots_across_routines = false } }
         Session.building(made, part_of: self) do |maker|
           maker.instance_eval(&start) if start
           copy_size = bytes ? bytes.bytesize : release.size
