@@ -75,21 +75,21 @@ module VBlank
 
             # Reference#exec_play_song: the song named, from the next frame or from here.
             def emit_play_song(node)
-              raise NotMadeYet.new("A song that is sent after rows is something the DOS build does not make yet.", part: "the sound") if node.sent_after_rows
+              raise NotMadeYet.new("A song that is sent after rows is something the DOS build does not make yet.", part: Music::PART) if node.sent_after_rows
 
               emit_runtime_call(node.this_frame ? "rt_music_play_now" : "rt_music_play", Build.int(@music.number(node.name)))
             end
 
             # Reference#exec_play_from_list: the song at the place the game works out, of the list.
             def emit_play_from_list(node)
-              raise NotMadeYet.new("A song that is sent after rows is something the DOS build does not make yet.", part: "the sound") if node.sent_after_rows
+              raise NotMadeYet.new("A song that is sent after rows is something the DOS build does not make yet.", part: Music::PART) if node.sent_after_rows
 
               emit_runtime_call(node.this_frame ? "rt_music_play_from_list_now" : "rt_music_play_from_list", node.which, Build.int(@music.list_number(node.name)))
             end
 
             # Reference#exec_play_sound_effect: the effect at the place the game works out, of the list.
             def emit_play_sound_effect(node)
-              raise NotMadeYet.new("A sound effect that is sent after rows is something the DOS build does not make yet.", part: "the sound") if node.sent_after_rows
+              raise NotMadeYet.new("A sound effect that is sent after rows is something the DOS build does not make yet.", part: Music::PART) if node.sent_after_rows
 
               emit_runtime_call(node.this_frame ? "rt_sfx_play_now" : "rt_sfx_play", node.which, Build.int(@music.effect_list_number(node.name)))
             end

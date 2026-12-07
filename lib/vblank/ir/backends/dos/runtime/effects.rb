@@ -20,9 +20,12 @@ module VBlank
           # otherwise stops that one on the next frame and starts in its place
           # (Reference::Player#request_effect).
           #
-          # A PC has the time to look at every effect each frame, so there is no list of the effects that
-          # sound: a frame walks them all in rank order, and an effect nothing has asked for costs a few
-          # compares.
+          # ### What a frame costs
+          #
+          # A frame with no effect asked for or sounding skips the effects altogether: a few instructions.
+          # Otherwise it walks every effect in rank order, twice (above the song and below it, each effect
+          # in the pass its rank falls in), and each effect costs the instructions of rt_sfx_select and a
+          # few compares, whatever it is doing. TestDOSSoundEffects pins what that comes to with 64 effects.
           module Effects
             # Who holds each voice, by channel (a word from channel 0's): the holder's rank's place, nought for
             # nobody. HOLDER_ORDER is the channels in the order each was first held, as the interpreter's Hash
@@ -52,6 +55,10 @@ module VBlank
             WALK_END = "rt sfx walk end"
             # Which side of the song a pass plays: 1 for the effects that outrank it.
             SIDE = "rt sfx side"
+            # Nought when no effect is asked for or sounding: a frame then skips both passes over the effects.
+            ACTIVE = "rt sfx active"
+            # ACTIVE as a frame began, which both of its passes go by.
+            WALKING = "rt sfx walking"
             # An effect's end: its rank's place, where in HOLDER_ORDER it is, and the voice it is letting go.
             RELEASE_RANK = "rt sfx release rank"
             RELEASE_WALK = "rt sfx release walk"
@@ -66,18 +73,18 @@ module VBlank
             # Each effect's state, STATE_BYTES apart: asked for since the last frame; to be cut off; sounding;
             # how far into it; each part's next note.
             STATES = "rt sfx states"
-            ASKED = 0
-            STOPPING = 4
-            RUNNING = 8
-            FRAME = 12
-            CURSORS = 16
-            STATE_BYTES = CURSORS + (SongTable::CONSOLE_PARTS * 4)
+            ASKED_OFFSET = 0
+            STOPPING_OFFSET = 4
+            RUNNING_OFFSET = 8
+            FRAME_OFFSET = 12
+            CURSORS_OFFSET = 16
+            STATE_BYTES = CURSORS_OFFSET + (SongTable::CONSOLE_PARTS * 4)
             # The voices a song or an effect plays on are the chip's own, numbered as the sound log's channels.
             CHANNELS = 5
 
             WORDS = [HOLDER_END, CLAIM_CHANNEL, CLAIM_RANK, CLAIM_SOUNDS, TUNE_RANK, EFFECT, RECORD, STATE, PART, PARTS,
                      ENTRY, NOTE, WALK, WALK_END, RELEASE_RANK, RELEASE_WALK, RELEASE_CHANNEL, ASKED_EFFECT,
-                     ASKED_GROUP, ASKED_PRIORITY, SIDE].freeze
+                     ASKED_GROUP, ASKED_PRIORITY, SIDE, ACTIVE, WALKING].freeze
 
             def self.reserve(memory, effects)
               WORDS.each { |name| memory.reserve(name, 4) }
@@ -135,9 +142,9 @@ module VBlank
               asm.jmp("rt_sfx_play_now_step")
               asm.label("rt_sfx_play_now_other")
               asm.mov(:si, word.call(STATE))
-              asm.cmp(state.call(STOPPING), 0)
+              asm.cmp(state.call(STOPPING_OFFSET), 0)
               asm.je("rt_sfx_play_now_step")
-              asm.mov(state.call(STOPPING), 0)
+              asm.mov(state.call(STOPPING_OFFSET), 0)
               asm.call("rt_sfx_finish")
               asm.label("rt_sfx_play_now_step")
               asm.inc(at.call(WALK))
@@ -196,24 +203,25 @@ module VBlank
               asm.dec(:eax)
               asm.call("rt_sfx_select")
               asm.mov(:si, word.call(STATE))
-              asm.cmp(state.call(ASKED), 0)
+              asm.cmp(state.call(ASKED_OFFSET), 0)
               asm.jne("rt_sfx_request_current")
-              asm.cmp(state.call(RUNNING), 0)
+              asm.cmp(state.call(RUNNING_OFFSET), 0)
               asm.je("rt_sfx_request_ask")
-              asm.cmp(state.call(STOPPING), 0)
+              asm.cmp(state.call(STOPPING_OFFSET), 0)
               asm.jne("rt_sfx_request_ask")
               asm.label("rt_sfx_request_current")
               asm.mov(:di, word.call(RECORD))
               asm.movzx(:eax, table.call(:di, m::EFFECT_PRIORITY))
               asm.cmp(:eax, at.call(ASKED_PRIORITY))
               asm.ja("rt_sfx_request_none") # the one sounding outranks it
-              asm.mov(state.call(ASKED), 0)
-              asm.mov(state.call(STOPPING), 1)
+              asm.mov(state.call(ASKED_OFFSET), 0)
+              asm.mov(state.call(STOPPING_OFFSET), 1)
               asm.label("rt_sfx_request_ask")
               asm.mov(:eax, at.call(ASKED_EFFECT))
               asm.call("rt_sfx_select")
               asm.mov(:si, word.call(STATE))
-              asm.mov(state.call(ASKED), 1)
+              asm.mov(state.call(ASKED_OFFSET), 1)
+              asm.mov(at.call(ACTIVE), 1)
               asm.mov(:di, word.call(RECORD))
               asm.movzx(:eax, table.call(:di, m::EFFECT_GROUP))
               asm.test(:eax, :eax)
@@ -294,6 +302,7 @@ module VBlank
             def self.emit_passes(asm, at, word, table, table_at)
               emit_walk(asm, at, table, table_at)
               asm.label("rt_sfx_above")
+              asm.mov(at.call(ACTIVE), 0)
               asm.mov(at.call(TUNE_RANK), 0)
               asm.cmp(at.call(Music::PLAYING), 0)
               asm.je("rt_sfx_above_tune")
@@ -336,18 +345,18 @@ module VBlank
               m = SongTable
               asm.label("rt_sfx_frame")
               asm.mov(:si, word.call(STATE))
-              asm.cmp(state.call(STOPPING), 0)
+              asm.cmp(state.call(STOPPING_OFFSET), 0)
               asm.je("rt_sfx_frame_not_cut")
-              asm.mov(state.call(STOPPING), 0)
+              asm.mov(state.call(STOPPING_OFFSET), 0)
               asm.call("rt_sfx_finish")
               asm.label("rt_sfx_frame_not_cut")
               asm.mov(:si, word.call(STATE))
-              asm.cmp(state.call(ASKED), 0)
+              asm.cmp(state.call(ASKED_OFFSET), 0)
               asm.je("rt_sfx_frame_not_asked")
-              asm.mov(state.call(ASKED), 0)
-              asm.mov(state.call(RUNNING), 1)
-              asm.mov(state.call(FRAME), 0)
-              SongTable::CONSOLE_PARTS.times { |part| asm.mov(state.call(CURSORS + (part * 4)), 0) }
+              asm.mov(state.call(ASKED_OFFSET), 0)
+              asm.mov(state.call(RUNNING_OFFSET), 1)
+              asm.mov(state.call(FRAME_OFFSET), 0)
+              SongTable::CONSOLE_PARTS.times { |part| asm.mov(state.call(CURSORS_OFFSET + (part * 4)), 0) }
               asm.mov(:di, word.call(RECORD))
               asm.mov(:ax, table.call(:di, m::EFFECT_START_LOG))
               asm.add(:ax, table_at)
@@ -355,16 +364,16 @@ module VBlank
               asm.call("rt_music_group")
               asm.jmp("rt_sfx_frame_sounding")
               asm.label("rt_sfx_frame_not_asked")
-              asm.cmp(state.call(RUNNING), 0)
+              asm.cmp(state.call(RUNNING_OFFSET), 0)
               asm.je("rt_sfx_frame_sounding")
               asm.mov(:di, word.call(RECORD))
               asm.movzx(:eax, table.call(:di, m::EFFECT_LENGTH))
-              asm.cmp(state.call(FRAME), :eax)
+              asm.cmp(state.call(FRAME_OFFSET), :eax)
               asm.jb("rt_sfx_frame_sounding")
               asm.call("rt_sfx_finish")
               asm.label("rt_sfx_frame_sounding")
               asm.mov(:si, word.call(STATE))
-              asm.cmp(state.call(RUNNING), 0)
+              asm.cmp(state.call(RUNNING_OFFSET), 0)
               asm.jne("rt_sfx_frame_parts")
               asm.ret
               asm.label("rt_sfx_frame_parts")
@@ -387,7 +396,7 @@ module VBlank
               asm.mov(:ebx, at.call(PART))
               asm.shl(:ebx, 2)
               asm.add(:si, :bx)
-              asm.mov(:eax, state.call(CURSORS))
+              asm.mov(:eax, state.call(CURSORS_OFFSET))
               asm.movzx(:ecx, table.call(:di, m::NOTE_COUNT))
               asm.cmp(:eax, :ecx)
               asm.jae("rt_sfx_frame_next")
@@ -398,7 +407,7 @@ module VBlank
               asm.mov(:bx, :dx)
               asm.movzx(:eax, table.call(:bx, m::NOTE_FRAME))
               asm.mov(:si, word.call(STATE))
-              asm.cmp(:eax, state.call(FRAME))
+              asm.cmp(:eax, state.call(FRAME_OFFSET))
               asm.jne("rt_sfx_frame_next")
               asm.movzx(:edx, :dx)
               asm.mov(at.call(NOTE), :edx)
@@ -406,7 +415,7 @@ module VBlank
               asm.mov(:ebx, at.call(PART))
               asm.shl(:ebx, 2)
               asm.add(:si, :bx)
-              asm.inc(state.call(CURSORS))
+              asm.inc(state.call(CURSORS_OFFSET))
               # May the note take its voice? (rt_sfx_claim)
               asm.movzx(:eax, table.call(:di, m::CHANNEL))
               asm.mov(at.call(CLAIM_CHANNEL), :eax)
@@ -434,7 +443,8 @@ module VBlank
               asm.jmp("rt_sfx_frame_part")
               asm.label("rt_sfx_frame_done")
               asm.mov(:si, word.call(STATE))
-              asm.inc(state.call(FRAME))
+              asm.mov(at.call(ACTIVE), 1) # still sounding: the next frame looks at the effects again
+              asm.inc(state.call(FRAME_OFFSET))
               asm.ret
             end
 
@@ -445,7 +455,7 @@ module VBlank
               m = SongTable
               asm.label("rt_sfx_finish")
               asm.mov(:si, word.call(STATE))
-              asm.mov(state.call(RUNNING), 0)
+              asm.mov(state.call(RUNNING_OFFSET), 0)
               asm.mov(:di, word.call(RECORD))
               asm.movzx(:eax, table.call(:di, m::EFFECT_RANK))
               asm.mov(at.call(RELEASE_RANK), :eax)

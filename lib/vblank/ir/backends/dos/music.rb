@@ -23,7 +23,7 @@ module VBlank
           # The part of the build a game with a song it does not make yet waits for, for a test run to count
           # skips by.
           PART = "songs with a noise part, a recording part or a music volume, sound effects that keep their voices through " \
-                 "rests, and notes that wobble, slide, step their shape, swell, glide or come from one speaker"
+                 "rests or count their steps on a timer, songs and sound effects sent after rows, and notes that wobble, slide, step their shape, swell, glide or come from one speaker"
 
           RECORDED_PARTS = 0
           PARTS = CONSOLE_PARTS
@@ -52,6 +52,7 @@ module VBlank
             refuse!(song, "a part that plays a recording") if song.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded }
             refuse!(song, "a game that sets its music volume") if follows_level?
             refuse!(song, "a sound effect that keeps its voices through its rests") if song.keeps_voices
+            refuse!(song, "a timer that counts its steps") if steps_on_timer?(song)
             song.voices.each do |part|
               part.events.each do |event|
                 next unless event[1].positive?
@@ -60,6 +61,10 @@ module VBlank
               end
             end
           end
+
+          # A sound effect or song stepped on a timer or the sound driver's interrupt, which the interpreter plays on
+          # its ticks (Reference::Player, effect_clock_step and effect_tempo_step), not on every frame.
+          def steps_on_timer?(song) = song.timer_rate || song.interrupt_rate || song.starts_on_tick || song.on_tune_tempo
 
           # What the note +event+ of +part+ asks that the AdLib is not asked for here, or nil.
           def note_refusal(part, event)
