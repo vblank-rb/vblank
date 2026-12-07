@@ -36,6 +36,19 @@ class TestDOSSound < Minitest::Test
     assert_equal 440, run.audio.last.last.frequency
   end
 
+  # The AdLib has no main volume, but software can scale every voice's level, so it is a part not made yet.
+  def test_a_main_volume_is_refused_as_not_made_yet
+    program = program_of do
+      screen :bitmap
+      enable_sound main_volume: 96
+      game_loop { nil }
+    end
+    error = assert_raises(VBlank::IR::Backends::DOS::Lowering::NotMadeYet) { DOS.new.build(program) }
+
+    assert_match(/main volume/, error.message)
+    assert_equal DOS::Lowering::PART_MAIN_VOLUME, error.part
+  end
+
   def test_a_beep_is_written_to_the_card_as_its_pitch_level_and_key
     run = DOS::CheckedRun.new
     run.run(beeping(decay: :none), frames: 10)

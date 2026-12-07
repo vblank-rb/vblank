@@ -798,8 +798,9 @@ module VBlank
                           # screen's area is (the same as the PlayStation's).
                           # ...and kept to the rows above a row the same way, which costs nothing more.
                           holds_background_above_row: true, background_box: :own_window, glides_recordings: false,
-                          # The AdLib's chip has no main volume register, so a main volume is refused.
-                          sets_main_volume: false,
+                          # The AdLib's chip has no main volume register. The processor can set every voice's level
+                          # instead, which the build does not make yet (DOS::Lowering::PART_MAIN_VOLUME).
+                          sets_main_volume: true,
                           area_clips_called_routines: true,
                           # Nothing in the card limits sprites: the processor draws each one, so the limit is
                           # time. 256 shown, as many as a 386 draws in a frame of small ones.

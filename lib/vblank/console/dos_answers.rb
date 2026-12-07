@@ -188,8 +188,7 @@ module VBlank
         seed: works, randomize: works, roll: works, rand: works, chance: works, random_numbers: works,
 
         # --- sound and music ---
-        enable_sound: works("an AdLib card for music and effects, and a Sound Blaster for recordings. `main_volume:` is " \
-                            "refused: the AdLib's chip has no main volume."),
+        enable_sound: works("an AdLib card for music and effects, and a Sound Blaster for recordings."),
         define_sound: works("a beep is one FM voice of the AdLib's chip, a plain sine wave. The chip cannot make the width of " \
                             "a square wave, so `duty:` is not heard. A fade lowers the voice one step of loudness every few " \
                             "64ths of a second, as the other consoles' voices fade."),
@@ -273,7 +272,8 @@ module VBlank
                                                timer table chance rand roll seed randomize list pool
                                                save_data players_connected drawing_for_local_player tiles background layers layer status_bar
                                                colors_name_of computer_keys computer_gamepad shell_screen enable_sound define_sound beep
-                                               hold_frame in_scene table_groups song songs play_song stop_music hold_music release_music sound_effects]
+                                               hold_frame in_scene table_groups song songs play_song stop_music hold_music release_music sound_effects
+                                               music_volume fade_music_in fade_music_out]
       })
 
       # The parts of a verb that works which the build does not make yet, each in the words its refusal
