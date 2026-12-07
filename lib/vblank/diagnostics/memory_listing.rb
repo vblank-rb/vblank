@@ -24,7 +24,12 @@ module VBlank
 
       # One memory and what is in it. +used+ and +free+ are the build's own figures for it, and
       # +total+ what the console has there; +entries+ is biggest first.
-      Region = Data.define(:name, :total, :used, :free, :entries) do
+      #
+      # +listed_only+ marks a list that is not a memory: the routines run from the cartridge, with the
+      # bytes of code each is. It has no free figure, and its totals are only what its entries add up to.
+      Region = Data.define(:name, :total, :used, :free, :entries, :listed_only) do
+        def initialize(listed_only: false, **rest) = super
+
         # The bytes each kind of entry takes here.
         def bytes_by_kind = entries.group_by(&:kind).transform_values { |each_kind| each_kind.sum(&:bytes) }
 
@@ -35,6 +40,8 @@ module VBlank
       # The two memories of the Advance, by the names a build report calls them.
       QUICK_MEMORY = "quick memory"
       ROOMY_MEMORY = "roomy memory"
+      # The routines of the game that are not kept in the quick memory: they run from the cartridge.
+      CARTRIDGE_ROUTINES = "routines run from the cartridge"
 
       # What each kind of entry is called in a list of totals.
       KIND_WORDS = { variable: "numbers the game keeps", list: "lists", pool: "pools", code: "routines kept here",
@@ -68,7 +75,7 @@ module VBlank
                       bytes: entry.fetch("bytes"), reason: entry.fetch("reason"))
           end
           Region.new(name: region.fetch("name"), total: region.fetch("total"), used: region.fetch("used"),
-                     free: region.fetch("free"), entries: entries)
+                     free: region.fetch("free"), entries: entries, listed_only: region.fetch("listed_only", false))
         end
         new(console: hash.fetch("console"), regions: regions)
       end
@@ -78,7 +85,7 @@ module VBlank
       def to_h
         { console: console,
           regions: regions.map do |region|
-            { name: region.name, total: region.total, used: region.used, free: region.free,
+            { name: region.name, total: region.total, used: region.used, free: region.free, listed_only: region.listed_only,
               entries: region.entries.map(&:to_h) }
           end }
       end
@@ -88,6 +95,8 @@ module VBlank
       # The listing in words: each memory with its totals, then its values, biggest first.
       def render(out: $stdout, limit: nil)
         regions.each do |region|
+          next render_listed_only(region, out, limit) if region.listed_only
+
           out.puts format("%<name>s: %<used>s of %<total>s used, %<free>s free", name: MemoryListing.capitalized(region.name),
                                                                               used: MemoryListing.bytes_in_words(region.used),
                                                                               total: MemoryListing.bytes_in_words(region.total),
@@ -106,6 +115,15 @@ module VBlank
         end
       end
 
+
+      private def render_listed_only(region, out, limit)
+        out.puts "#{MemoryListing.capitalized(region.name)}: #{region.entries.size} of them, #{MemoryListing.bytes_in_words(region.used)} of code"
+        out.puts
+        shown = limit ? region.entries.first(limit) : region.entries
+        shown.each { |entry| out.puts format("  %8s  %s (%s)", MemoryListing.bytes_in_words(entry.bytes), entry.name, entry.reason) }
+        out.puts "  and #{region.entries.size - shown.size} more" if shown.size < region.entries.size
+        out.puts
+      end
 
       # A size in the words of a report.
       def self.bytes_in_words(bytes) = bytes < 1024 ? "#{bytes} B" : format("%.1f KB", bytes / 1024.0)
@@ -214,7 +232,7 @@ module VBlank
         end
 
         def regions
-          [quick_region, roomy_region].compact
+          [quick_region, roomy_region, cartridge_routines_region].compact
         end
 
         private
@@ -224,7 +242,77 @@ module VBlank
         def quick_region
           placement = @built.placement
           Region.new(name: QUICK_MEMORY, total: placement.total_bytes, used: placement.used_bytes,
-                     free: placement.free_bytes, entries: entries_of(claims.select { |claim| %i[near far].include?(claim.place) }))
+                     free: placement.free_bytes, entries: with_routines(entries_of(claims.select { |claim| %i[near far].include?(claim.place) })))
+        end
+
+        # The quick memory's one lump of code, as the routines in it. Each is its own size; what the
+        # lump takes more or less than their sizes add up to is one entry of its own, so the entries
+        # still add up to the memory used. A routine in a scene's set, copied in while that scene is
+        # up, shares one room with the others of its scene and the other scenes', so it is listed with
+        # no bytes of its own: its size is in its reason.
+        def with_routines(entries)
+          placement = @built.placement
+          lump = entries.find { |entry| entry.kind == :code && entry.name == IR::Backends::GBA::Placement::KEPT_ROUTINES_CLAIM_NAME }
+          return (entries + routines_in_scene_sets(placement)).sort_by { |entry| [-entry.bytes, entry.key] } unless lump
+
+          kept = placement.funcs.map { |name| routine_entry(name, routine_bytes(placement, name)) }
+          refuse_routines_not_adding_up!(lump.bytes, kept.sum(&:bytes))
+          (entries - [lump] + kept + routines_in_scene_sets(placement)).sort_by { |entry| [-entry.bytes, entry.key] }
+        end
+
+        # What the routines kept add up to is the block the build set aside for them, to the byte.
+        # A difference is a wrong number in the build or in this listing, so it is never listed as a
+        # line of its own that makes the figures agree.
+        def refuse_routines_not_adding_up!(block_bytes, routines_bytes)
+          return if block_bytes == routines_bytes
+
+          raise VBlank::BuildError, "The routines kept in quick memory add up to #{routines_bytes} bytes, but the build set aside " \
+                                    "#{block_bytes} bytes for them. One of these numbers is wrong."
+        end
+
+        # How many bytes a routine came out at: its size in the finished code where the build has it,
+        # and the build's estimate where it does not.
+        def routine_bytes(placement, name) = placement.emitted_sizes.fetch(name) { placement.sizes.fetch(name, 0) }
+
+        def estimated?(placement, name) = !placement.emitted_sizes.key?(name)
+
+        def routine_entry(name, bytes)
+          words = estimated?(@built.placement, name) ? ", estimated" : ""
+          Entry.new(key: "routine #{name}", name: Messages::PlainWords.routine(name), kind: :code, bytes: bytes,
+                    reason: "kept in quick memory for the whole game#{words}")
+        end
+
+        def routines_in_scene_sets(placement)
+          placement.scenes.flat_map do |scene, names|
+            names.map do |name|
+              size = MemoryListing.bytes_in_words(routine_bytes(placement, name))
+              Entry.new(key: "scene routine #{name}", name: Messages::PlainWords.routine(name), kind: :code, bytes: 0,
+                        reason: "#{size}#{estimated?(placement, name) ? ' estimated' : ''}, copied in while scene #{scene.inspect} is up, in the room the scenes share")
+            end
+          end
+        end
+
+        # Every routine the build made that is not kept in quick memory, with its size: it runs from
+        # the cartridge. One the build wanted there and could not fit says what it needed.
+        def cartridge_routines_region
+          placement = @built.placement
+          kept = placement.funcs.to_set | placement.scenes.values.flatten
+          over = placement.passed_over.to_h { |each| [each.name, each] }
+          names = (placement.emitted_sizes.keys + placement.sizes.keys).uniq.reject { |name| kept.include?(name) }
+          entries = names.map do |name|
+            reason = over.key?(name) ? passed_over_reason(over.fetch(name)) : "not wanted in quick memory"
+            Entry.new(key: "routine #{name}", name: Messages::PlainWords.routine(name), kind: :code, bytes: routine_bytes(placement, name),
+                      reason: estimated?(placement, name) ? "#{reason}, size estimated" : reason)
+          end
+          return nil if entries.empty?
+
+          entries.sort_by! { |entry| [-entry.bytes, entry.key] }
+          Region.new(name: CARTRIDGE_ROUTINES, total: entries.sum(&:bytes), used: entries.sum(&:bytes), free: 0, entries: entries,
+                     listed_only: true)
+        end
+
+        def passed_over_reason(over)
+          "wanted in quick memory, needed #{MemoryListing.bytes_in_words(over.bytes)} and #{MemoryListing.bytes_in_words(over.room)} was left"
         end
 
         def roomy_region
@@ -362,12 +450,14 @@ module VBlank
           raise ArgumentError, "These two listings are of different consoles (#{before.console} and #{after.console}). To fix this, compare two builds for one console." unless before.console == after.console
 
           @totals = totals_of(before, after)
+          @code_only_names = (before.regions + after.regions).select(&:listed_only).map(&:name).uniq
           @changes = changes_of(before, after).sort_by { |change| [-change.delta.abs, change.key] }
         end
 
         def render(out: $stdout, limit: nil)
           totals.each do |name, (before, after)|
-            out.puts format("%<name>s: %<before>s used before, %<after>s now (%<change>s)",
+            what = @code_only_names.include?(name) ? "of code" : "used"
+            out.puts format("%<name>s: %<before>s %<what>s before, %<after>s now (%<change>s)", what: what,
                             name: name.sub(/\A./, &:upcase), before: words(before), after: words(after), change: signed(after - before))
           end
           out.puts

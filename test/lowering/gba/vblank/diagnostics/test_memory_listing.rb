@@ -100,6 +100,90 @@ class TestMemoryListing < Minitest::Test
     end
   end
 
+  def test_each_routine_kept_in_quick_memory_is_listed_by_name_with_its_bytes
+    rom = build(routine_game(0))
+    placement = rom.built.placement
+    listing = Listing.of(rom)
+    quick = listing.region("quick memory")
+
+    wipe = quick.entries.find { |entry| entry.key == "routine wipe" }
+    assert_equal [:code, "func :wipe"], [wipe.kind, wipe.name]
+    assert_equal placement.emitted_sizes.fetch(:wipe), wipe.bytes
+    assert_equal placement.used_bytes, quick.entries.sum(&:bytes), "the routines and the rest add up to what was used"
+  end
+
+  def test_a_routine_that_did_not_fit_is_listed_as_run_from_the_cartridge_with_what_it_needed
+    rom = build(routine_game(6400))
+    listing = Listing.of(rom)
+    left_out = listing.region(Listing::CARTRIDGE_ROUTINES)
+    passed = rom.built.placement.passed_over.first
+
+    entry = left_out.entries.find { |each_entry| each_entry.key == "routine #{passed.name}" }
+    assert_equal rom.built.placement.emitted_sizes.fetch(passed.name), entry.bytes
+    assert_match(/needed/, entry.reason)
+    assert_nil listing.region("quick memory").entries.find { |each_entry| each_entry.key == entry.key }
+    assert_equal left_out.used, left_out.entries.sum(&:bytes)
+  end
+
+  def test_the_comparison_names_a_routine_that_moved_out_of_quick_memory
+    before = Listing.of(build(routine_game(0)))
+    after = Listing.of(build(routine_game(6400)))
+
+    moved = Listing::Comparison.new(before, after).changes.select { |change| change.change == :moved && change.key.start_with?("routine ") }
+
+    refute_empty moved
+    assert_equal ["quick memory"], moved.map(&:from_region).uniq
+    assert_equal [Listing::CARTRIDGE_ROUTINES], moved.map(&:region).uniq
+  end
+
+  def test_a_build_that_does_not_measure_routines_still_lists_the_sizes_they_came_out_at
+    rom = VBlank.build("MEMORY UNMEASURED", console: :gba, fast_code: false, out: StringIO.new, err: StringIO.new) do
+      screen :bitmap
+      func :wipe, fast: true do
+        4.times { |i| fill_rect i, i, 20, 20, :red }
+      end
+      game_loop { call :wipe }
+    end
+    quick = Listing.of(rom).region("quick memory")
+
+    wipe = quick.entries.find { |entry| entry.key == "routine wipe" }
+    assert_equal rom.built.placement.emitted_sizes.fetch(:wipe), wipe.bytes
+    assert_operator wipe.bytes, :>, 0
+    assert_equal rom.built.placement.used_bytes, quick.entries.sum(&:bytes)
+  end
+
+  def test_the_comparison_does_not_call_the_cartridge_routines_used
+    out = StringIO.new
+    Listing::Comparison.new(Listing.of(build(routine_game(0))), Listing.of(build(routine_game(6400)))).render(out: out)
+
+    assert_match(/^Routines run from the cartridge: .* of code before/, out.string)
+    assert_match(/^Quick memory: .* used before/, out.string)
+  end
+
+  def test_the_listing_with_routines_survives_a_round_trip_through_json
+    listing = Listing.of(build(routine_game(6400)))
+
+    again = Listing.from_h(JSON.parse(listing.to_json))
+
+    assert_equal listing.regions, again.regions
+  end
+
+  private def routine_game(filler_words)
+    VBlank.game("MEMORY ROUTINES", consoles: %i[gba]) do
+      screen :bitmap
+      counted = 0
+      filler = Array.new(capacity: filler_words, width: :word) if filler_words.positive?
+      func :wipe do
+        40.times { |i| fill_rect i, i, 20, 20, :red }
+      end
+      game_loop do
+        counted += 1
+        call :wipe
+        filler.push(counted) if filler_words.positive? && counted < 5
+      end
+    end
+  end
+
   private def roomy_game
     VBlank.game("MEMORY ROOMY", consoles: %i[gba]) do
       screen :bitmap

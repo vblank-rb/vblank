@@ -1239,7 +1239,9 @@ module VBlank
 
       Build the game in GAME_FILE and list what it keeps in each of the console's
       memories: each number, list and pool by the name the game gave it, how many
-      bytes it takes, and why. The totals are the build's own figures.
+      bytes it takes, and why. The totals are the build's own figures. On the
+      Advance it also names each routine kept in quick memory with its bytes,
+      and lists the routines that run from the cartridge instead.
 
       With --format json, the list is written as data. Save one from each build
       of a game. Then give one as GAME_FILE and the other as --against, and the
