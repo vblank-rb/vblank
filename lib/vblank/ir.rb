@@ -38,6 +38,7 @@ require_relative "ir/unchanging"            # Which values change nothing by bei
 require_relative "ir/reach"                 # What a run can reach: its routines and variables
 require_relative "ir/unneeded_copies"       # A kept copy whose number cannot change before its reads
 require_relative "ir/shared_slots"          # Kept copies never alive together, given one variable
+require_relative "ir/liveness"              # What a kept copy's life looks like, for a lowering to place it by
 require_relative "ir/parity"
 require_relative "ir/affine"
 require_relative "ir/modes"

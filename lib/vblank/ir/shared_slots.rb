@@ -35,6 +35,10 @@ module VBlank
       # One mention of a variable: where it falls in the order the lines run, and what it is a line of.
       Mention = Data.define(:position, :node, :group, :loops, :lists)
 
+      # A line that runs another routine or waits for the next frame, where it falls in the order the lines run and
+      # the routine it is a line of (nil for the main flow). A variable held across one is held across what it runs.
+      Break = Data.define(:position, :group, :kind)
+
       module_function
 
       # Rename the variables in +candidates+ that can share a slot, in +program+, and answer the names given
@@ -106,6 +110,9 @@ module VBlank
       class Nesting
         def self.of(program) = new(program)
 
+        # The routines that can run inside +name+, however deep the calls go.
+        def inside(name) = @inside.fetch(name)
+
         def initialize(program)
           direct = program.walk.select { |node| node.kind == :func }.to_h do |func|
             [func.name, Reach.routines_named(Reach.statements_under(func))]
@@ -145,7 +152,11 @@ module VBlank
           @mentions = Hash.new { |all, name| all[name] = [] }
           @refused = Set.new
           @loop_lines = {}.compare_by_identity
+          @breaks = []
         end
+
+        # The Break of each line that calls a routine (:call) or waits for the next frame (:wait), in the order the lines run.
+        attr_reader :breaks
 
         def run(program)
           @program = program
@@ -167,6 +178,21 @@ module VBlank
             Span.new(name: name, first: first, last: last, group: group)
           end
         end
+
+        # The lines of the program that name +name+, one Mention each, in the order the lines run; none for a name
+        # no line names or one the scan was not asked about.
+        def mentions_of(name) = @mentions.key?(name) ? @mentions[name] : []
+
+        # Does a line name +name+ other than by a plain `set` or read, or sit under a statement a variable's lines
+        # may not sit under?
+        def refused?(name) = @refused.include?(name)
+
+        # Is the first line to name +name+ a `set` that does not read it, and every other line a later line of the
+        # list that `set` is a line of (see the module)?
+        def plain_start?(name) = (mentions = mentions_of(name)).any? && starts_with_plain_set?(mentions)
+
+        # The first and the last line of +name+, widened over each loop that holds one of its lines.
+        def stretch_of(name) = lines_of(mentions_of(name))
 
         # Each name of +renames+ (given up, by the name that takes its slot) taken out of the program.
         def rename!(renames)
@@ -204,6 +230,8 @@ module VBlank
         end
 
         def note(node, position, group, loops, lists)
+          @breaks << Break.new(position: position, group: group, kind: :wait) if node.kind == :wait_vblank
+          @breaks << Break.new(position: position, group: group, kind: :call) unless node.callees.empty?
           names_of(node).each do |name|
             next unless @wanted.include?(name)
 
