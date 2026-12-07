@@ -508,6 +508,18 @@ module VBlank
           # of some thousands of frames can disagree on one request.
           TIMER_START_LAG_SAMPLES = Rational(8, 5)
 
+          # How close to a wake, in the sound unit's samples, a pass's blank can fall for the cartridge to take
+          # its requests at either that wake or the one after (CheckedRun#request_stamp_moves). Hardware has no single
+          # right wake for such a request: the sound unit's polling loop meets the console's write at a phase that
+          # differs a little from game to game. Measured in bsnes as the farthest from a wake a blank was found
+          # with its requests taken the other way, on games of several request rhythms over thousands of frames;
+          # it is the whole latitude, given to that one request and no other.
+          REQUEST_WINDOW_SAMPLES = Rational(2, 5)
+
+          # Each entry the sound program logged, with the number of the wake that logged it, in the interpreter's
+          # words, for a checked run to find which wake took in a request.
+          def spc_entry_wakes = @spc_entries.map { |wake, entry| [wake, Music.interpreter_entry(entry)] }
+
           # The first wake's moment in seconds as the cartridge has it, or nil for a game on no timer or one
           # that names its own first wake.
           def self.lagged_first_wake(program)

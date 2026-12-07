@@ -76,6 +76,17 @@ class TestSNESTimerWakes < Minitest::Test
     end
   end
 
+  # A request whose blank falls within a fraction of a sample of a wake may be taken in by that wake or the one
+  # after, and the checker accepts either for that request. On the rhythm 7/11 the first one the lag leaves split
+  # is at frame 4940.
+  def test_a_request_at_a_wake_may_be_taken_in_by_the_wake_before_or_after
+    program = effects_game(low_every: 7, high_every: 11).program(console: :snes)
+
+    run = SNES::CheckedRun.new.run(program, frames: 5200)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 700
+  end
+
   def test_the_sound_unit_wakes_as_often_as_the_timer_ticks
     program = effects_game.program(console: :snes)
     run = SNES::CheckedRun.new.run(program, frames: 60)

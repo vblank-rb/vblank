@@ -30,8 +30,51 @@ module VBlank
 
           # The interpreter plays the game with its first wake where the cartridge has it
           # (HeadlessRun::TIMER_START_LAG_SAMPLES).
+          #
+          # A request that falls as close to a wake as HeadlessRun::REQUEST_WINDOW_SAMPLES may have been taken in by
+          # the wake before or the wake after on the cartridge, so the interpreter plays the game twice: once as the
+          # timeline says, to find the requests the cartridge took in by the other wake, and then with those
+          # requests stamped to be taken in by it too (#request_stamp_moves).
           def play_on_interpreter(program, frames, width, height, save)
-            super(HeadlessRun.program_with_timer_lag(program), frames, width, height, save)
+            lagged = HeadlessRun.program_with_timer_lag(program)
+            @request_stamp_moves = {}
+            return super(lagged, frames, width, height, save) unless HeadlessRun.timeline_of(lagged).timer?
+
+            super(lagged, frames, width, height, save.dup)
+            @request_stamp_moves = request_stamp_moves(HeadlessRun.timeline_of(lagged))
+            super(lagged, frames, width, height, save)
+          end
+
+          def prepare_interpreter(interpreter)
+            super
+            @interpreter_in_play = interpreter
+            interpreter.move_request_stamps(@request_stamp_moves)
+          end
+
+          # Where to stamp the requests the cartridge took in by the wake next to the one the interpreter did
+          # (blank frame => moment): the nth sound effect started on one is the nth on the other. A request whose
+          # blank falls within HeadlessRun::REQUEST_WINDOW_SAMPLES of the wake it moves across is stamped just on the
+          # other side of that wake; one farther from it is left, to be reported as a difference.
+          def request_stamp_moves(timeline)
+            started = ->(entry) { entry.first == :sound_effect }
+            wanted = @interpreter_in_play.timed_audio.select { |placed| started.(placed.entry) }
+            taken = spc_entry_wakes.select { |_, entry| started.(entry) }
+            window = HeadlessRun::REQUEST_WINDOW_SAMPLES
+            wanted.zip(taken).each_with_object({}) do |(placed, (took, entry)), moves|
+              next if took.nil? || entry != placed.entry || !placed.wake&.timer?
+
+              wake = placed.wake.number
+              next unless (took - wake).abs == 1
+
+              frame = (timeline.timer_wake(wake) / timeline.blank(1)).floor
+              blank = timeline.blank(frame)
+              next unless blank > timeline.timer_wake(wake - 1)
+
+              across = took < wake ? timeline.timer_wake(took) : timeline.timer_wake(wake)
+              next unless timeline.sample((blank - across).abs) <= window
+
+              moves[frame] = took < wake ? across - 1 : across + 1
+            end
           end
 
           def further_difference(program, before)
