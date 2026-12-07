@@ -13,7 +13,7 @@ module VBlank
     #      as a save that was started, so a copy with no good save before it reads as damaged
     #      rather than as never saved. Neither can make the half pass for good on its own.
     #   2. The body — whatever the caller writes between opening and closing.
-    #   3. CLOSE: the sequence number (one past the copy's), the kind (saved or erased), and the
+    #   3. CLOSE: the kind (saved or erased), the sequence number (one past the copy's), and the
     #      checksum last of all. Until the checksum matches, the half is not good, so the other
     #      half is still the copy. Then the copy is looked over again, which is also the read
     #      back: a half that does not come back as it should means the chip did not keep it.
@@ -64,7 +64,10 @@ module VBlank
         end
       end
 
-      # Step 3: the sequence, the kind and the checksum, then the read back. +kind+ is saved or
+      # Step 3: the kind, the sequence and the checksum, then the read back. The kind goes before the
+      # sequence: an erase leaves the half's body as it was, so its old checksum still matches, and a
+      # cut after the new sequence but before the new kind would give the save before last the
+      # highest sequence. Cut before the sequence, the half is an older one that the newer half outranks. +kind+ is saved or
       # ERASED, as a number written in the program or one the game works out. The record's
       # `copy` must already name +copy+, since looking it over reads which copy from there.
       # +read_back+ is true, or a test the game works out: where it fails the copy is not looked
@@ -72,9 +75,9 @@ module VBlank
       # and never asked about again before the next power-on (SaveRecords#save_data_save).
       def emit_half_commit(layout, here, copy, kind, read_back: true)
         kind_node = kind.is_a?(Integer) ? sd_int(kind) : kind
+        record(Build.save_write(sd_add(here, sd_int(IR::SaveLayout::KIND_AT)), kind_node))
         record(Build.save_write(sd_add(here, sd_int(IR::SaveLayout::SEQUENCE_AT)),
                                 sd_add(layout.directory_at(:seq, copy), sd_int(1))))
-        record(Build.save_write(sd_add(here, sd_int(IR::SaveLayout::KIND_AT)), kind_node))
         record(Build.save_write(sd_add(here, sd_int(IR::SaveLayout::CHECKSUM_AT)),
                                 Build.save_sum(sd_add(here, sd_int(IR::SaveLayout::HEADER)), sd_int(layout.body))))
         return emit_read_back(layout, copy, kind) if read_back == true
