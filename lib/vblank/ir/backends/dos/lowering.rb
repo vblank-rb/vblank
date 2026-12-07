@@ -233,13 +233,57 @@ module VBlank
             colors |= recolored_sprite_colors - [0]
             colors |= scenery_colors - [0]
             colors |= sprite_tile_colors - [0]
-            if colors.size >= TRANSPARENT_ENTRY
+            refuse_palette_past_entries!(colors) if colors.size >= TRANSPARENT_ENTRY
+            [0, *colors]
+          end
+
+          # A game with more colours than the palette holds. Where every scene fits on its own and only the colours
+          # of all of them together are over, the build does not make that yet (the card can be given another palette
+          # as a scene comes up). Where one scene has more than a palette holds, no palette can show it.
+          def refuse_palette_past_entries!(colors)
+            scenes = scene_funcs_that_run
+            outside = colors_of(reachable_outside(scenes)) | colors_of_everywhere
+            scene_colors = scenes.map { |scene| outside | colors_of(scene.walk.to_a) }
+            if scenes.size > 1 && scene_colors.all? { |each| each.size < TRANSPARENT_ENTRY }
               raise NotMadeYet.new("This game paints with #{colors.size} colours besides black. The DOS build keeps one " \
                                    "palette of #{TRANSPARENT_ENTRY - 1} colours, and every list a sprite is drawn with adds its " \
                                    "colours. It does not change the palette from scene to scene yet. To fix this, use fewer colours.",
                                    part: "colours of all scenes together past #{TRANSPARENT_ENTRY - 1}")
             end
-            [0, *colors]
+            raise LoweringError, "This game paints with #{colors.size} colours besides black#{' in one scene' if scenes.size > 1}. " \
+                                 "DOS shows #{TRANSPARENT_ENTRY - 1} at once, and every list a sprite is drawn with adds its colours. " \
+                                 "To fix this, use fewer colours."
+          end
+
+          # The funcs of scenes that a run can reach.
+          def scene_funcs_that_run = @plan.called.filter_map { |name| @plan.funcs.fetch(name) if Modes.scene_func?(name) }
+
+          # What a run reaches outside every scene's func.
+          def reachable_outside(scenes)
+            inside = scenes.flat_map { |scene| scene.walk.to_a }.to_set(&:object_id)
+            @plan.reachable.reject { |node| inside.include?(node.object_id) }
+          end
+
+          # The colours the game's sprites, tiles of screens and backdrops show, which no one scene owns.
+          def colors_of_everywhere
+            (recolored_sprite_colors + sprite_tile_colors + scenery_backdrop_colors - [0]).uniq
+          end
+
+          # The colours painted by, and in the pictures and backgrounds of, +nodes+ (as #palette_of counts them).
+          def colors_of(nodes)
+            painted = nodes.select { |node| PAINTING_KINDS.include?(node.kind) }
+                           .flat_map { |node| [node.color, (node.picked if node.kind == :draw_text)].compact }
+                           .map { |color| Graphics::Color.resolve(color) }
+            pictures = nodes.flat_map do |node|
+              case node.kind
+              when :blit, :draw_column_at then [node.name]
+              when :blit_pose then node.poses
+              when :pixels_overlap then node.a_poses + node.b_poses
+              else []
+              end
+            end.uniq.flat_map { |name| picture_colors(name) }
+            tiles = background_tile_colors(scenery_backgrounds.select { |bg| nodes.any? { |node| node.equal?(bg) } })
+            (painted + pictures + tiles - [0]).uniq
           end
 
           # The palette entry that means "nothing here" in a picture, so no colour is given it.
