@@ -442,15 +442,16 @@ class TestDOSMusicVolume < Minitest::Test
   # are measured as the test runs, never written down: how long a turn takes is the lowering's, and it gets
   # quicker.
   #
-  # Budget: the volume takes under a tenth of the frame from the work, the frame's own share being what the
-  # volume game's turns come to short of the game without one. A tenth because a PC's frame has to leave
-  # the game most of itself, and the volume's work is one level check a frame and, in a frame the level
-  # moved, one register write for each voice holding a note (three here, the most a song has).
+  # Budget: the volume may take 1% of the frame from the work, about 220 turns of the busy loop. No other PC game's
+  # player has been measured here to hold ours to, so the budget is written down from the work: one level check a
+  # frame and, in a frame the level moved, one register write for each voice holding a note (three here, the most a
+  # song has). Measured at 50 turns of resolution the volume adds less than the resolution (22163 turns with and
+  # without), so 1% is more than four times what is measured, and a regression of that size fails.
   LEAST_TURNS = 2_000
   MOST_TURNS = 60_000
-  TURNS_RESOLUTION = 500
+  TURNS_RESOLUTION = 50
   FRAMES_PLAYED = 30
-  BUDGET_SHARE = 0.1
+  BUDGET_SHARE = 0.01
 
   private def song_game(turns, volume:)
     program_of do
@@ -494,7 +495,7 @@ class TestDOSMusicVolume < Minitest::Test
     fits
   end
 
-  def test_a_frame_of_music_with_a_volume_that_moves_costs_under_a_tenth_of_a_frame
+  def test_a_frame_of_music_with_a_volume_that_moves_costs_under_a_hundredth_of_a_frame
     without = most_turns_in_a_frame(volume: false)
     with = most_turns_in_a_frame(volume: true)
 
