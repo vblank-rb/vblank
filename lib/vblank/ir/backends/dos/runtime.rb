@@ -592,17 +592,18 @@ module VBlank
             asm.sub(:ecx, at.call(Frame::TICKS_MARK))
             asm.shr(:ecx, TICKS_A_FRAME.bit_length - 1)
             asm.inc(:ecx)
-            asm.cmp(:ecx, 255)
-            asm.jbe("rt_frames_this_pass_fit")
-            asm.mov(:ecx, 255)
-            asm.label("rt_frames_this_pass_fit")
             # THE FIRST PASS TAKES ONE FRAME however long the game took to set up: the frames before its first
             # picture move no music, timer or fade (Reference#frames_setting_up), and only the count of frames
-            # shown takes them (#emit_wait_vblank).
+            # shown takes them (#emit_wait_vblank). That count is kept whole, a word wide, not cut to a byte.
             asm.cmp(at.call(Frame::PASSES), 1)
-            asm.jne("rt_frames_this_pass_kept")
+            asm.jne("rt_frames_this_pass_cut")
             asm.mov(at.call(Frame::SETTING_UP), :ecx)
             asm.mov(:ecx, 1)
+            asm.jmp("rt_frames_this_pass_kept")
+            asm.label("rt_frames_this_pass_cut")
+            asm.cmp(:ecx, 255)
+            asm.jbe("rt_frames_this_pass_kept")
+            asm.mov(:ecx, 255)
             asm.label("rt_frames_this_pass_kept")
             asm.mov(at.call(Frame::FRAMES_TAKEN), :ecx)
           end

@@ -120,6 +120,21 @@ class TestDOSKeyboard < Minitest::Test
     assert_equal 6, played[:slid]
   end
 
+  # A SETUP OF MORE THAN A BYTE'S FRAMES (the reader's record keeps a byte for each pass) still counts every frame
+  # in `frames_since_power_on`. It is played without the interpreter, whose step budget a setup so long runs out.
+  def test_frames_since_power_on_counts_a_setup_of_more_than_255_frames
+    program = program_of do
+      screen :bitmap
+      work = var :work, 0
+      seen = var :seen, 0
+      repeat(SLOW_WORK * 250) { work += 1 }
+      game_loop { seen = frames_since_power_on }
+    end
+    played = DOS::HeadlessRun.new.run(program, frames: 3)
+
+    assert_operator played[:seen], :>, 258, "the setup was meant to take more than 255 frames"
+  end
+
   # A PASS THAT CLEARS THE WHOLE SCREEN is heavy: its picture takes most of a frame to send to the card.
   # A tap one frame long is still the press of the pass the interpreter gives it to, not a pass early.
   def test_a_tap_is_pressed_on_the_interpreter_s_pass_where_each_pass_clears_the_screen

@@ -86,9 +86,12 @@ module VBlank
 
           def kit = Console.for(:dos)
 
-          # The song the player is on. The runtime moves the songs on as a pass ends, before the reader finds the
-          # game waiting (Runtime::Music.emit_pass_end), so that is already the interpreter's at the boundary: a
-          # song that has played to its end is on until the next step, as the interpreter's is (Reference::Player).
+          # The song the player is on. The runtime moves the songs on as a pass ends (Runtime::Music.emit_pass_end),
+          # so that is the interpreter's at the boundary: a song that has played to its end is on until the next
+          # step, as the interpreter's is (Reference::Player). The game is marked as waiting before the step, not
+          # after it, so that the reader can take the pass while the step runs: marked after, a step of the
+          # heaviest music holds the next pass back a few frames. The reader looks between frames, and a step
+          # spanning one is the only time it could read the song as it was.
           def next_song_number = music_field(Runtime::Music::PLAYING, 4)
 
           # A field of the player's, a word of the data segment, nil for a game with no player. Its low half
