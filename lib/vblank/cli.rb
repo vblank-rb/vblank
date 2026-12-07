@@ -1239,7 +1239,9 @@ module VBlank
 
       Build the game in GAME_FILE and list what it keeps in each of the console's
       memories: each number, list and pool by the name the game gave it, how many
-      bytes it takes, and why. The totals are the build's own figures. On the
+      bytes it takes, and why. The totals are the build's own figures. A game the
+      build refuses for want of memory is listed too, with how far over it is, and
+      the command fails. On the
       Advance it also names each routine kept in quick memory with its bytes,
       and lists the routines that run from the cartridge instead.
 
@@ -1267,16 +1269,18 @@ module VBlank
       format = options[:format]
       raise Thor::Error, "#{format.inspect} is not a memory format. The formats are: human, json." unless %w[human json].include?(format)
 
-      listing = memory_listing_of(game_file)
+      listing, refusal = memory_listing_of(game_file)
       limit = options[:top]&.to_i
       if options[:against]
-        before = memory_listing_of(options[:against])
+        before, = memory_listing_of(options[:against])
         VBlank::Diagnostics::MemoryListing::Comparison.new(before, listing).render(limit: limit)
       elsif format == "json"
         puts listing.to_json
       else
         listing.render(limit: limit)
       end
+      # A game the build refused for want of memory is listed, and the command still fails.
+      raise build_stopped(refusal) if refusal
     rescue ArgumentError, VBlank::BuildError => e
       raise build_stopped(e)
     end
@@ -1340,14 +1344,21 @@ module VBlank
       raise Thor::Error, "I cannot find #{path}." unless File.file?(path)
       if path.end_with?(".json")
         begin
-          return VBlank::Diagnostics::MemoryListing.from_h(JSON.parse(File.read(path)))
+          return [VBlank::Diagnostics::MemoryListing.from_h(JSON.parse(File.read(path))), nil]
         rescue JSON::ParserError, KeyError
           raise Thor::Error, "#{path} is not a list saved by vblank memory --format json."
         end
       end
 
       game = load_game(path)
-      VBlank::Diagnostics::MemoryListing.of(game.build_rom(settings: given_settings, console: console_to_run(game, "memory")))
+      read = nil
+      begin
+        rom = game.build_rom(settings: given_settings, console: console_to_run(game, "memory"), on_read: ->(evaluated) { read = evaluated.program })
+        [VBlank::Diagnostics::MemoryListing.of(rom), nil]
+      rescue VBlank::BuildError => e
+        refused = VBlank::Diagnostics::MemoryListing.refused_by(e, read) or raise
+        [refused, e]
+      end
     end
 
     # `vblank profile game.gba --tape t.tape --frames 480..560`: a cartridge already built, measured

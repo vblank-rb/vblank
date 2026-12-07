@@ -48,7 +48,17 @@ module VBlank
 
           # Raised when the game keeps more than there is room for. It is the game's to fix, so it
           # is a refusal like the lowering's others, said to the author in the same way.
-          class Full < LoweringError; end
+          class Full < LoweringError
+            # +memory+ is the memory as it was when it ran out, so a listing of what was in it can be made;
+            # +short_by+ is how many bytes the place it asked for was larger than the most room left in one place.
+            attr_reader :memory, :short_by
+
+            def initialize(message, memory: nil, short_by: 0)
+              super(message)
+              @memory = memory
+              @short_by = short_by
+            end
+          end
 
           attr_reader :scratch
 
@@ -94,7 +104,9 @@ module VBlank
 
           # +bytes+ of quick memory, and its address.
           def quick(bytes, name = QUICK_UNNAMED)
-            raise Full, "the processor's quick memory is full" if @next_quick + bytes > QUICK_END
+            if @next_quick + bytes > QUICK_END
+              raise Full.new("the processor's quick memory is full", memory: self, short_by: @next_quick + bytes - QUICK_END)
+            end
 
             @claims << Claim.new(name, bytes, :framework, nil, :quick)
             @next_quick.tap { @next_quick += bytes }
@@ -148,7 +160,7 @@ module VBlank
             end
 
             high = start_in(@next_high, bytes, in_page)
-            raise Full, full_message(name, bytes) if high + bytes > HIGH_END
+            raise Full.new(full_message(name, bytes), memory: self, short_by: high + bytes - HIGH_END) if high + bytes > HIGH_END
 
             claim_with_skip(name, bytes, high - @next_high, kind, subject)
             high.tap { @next_high = high + bytes }
