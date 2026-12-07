@@ -414,19 +414,25 @@ module VBlank
       def column_proved_even?(column) = column.is_a?(Integer) ? column.even? : IR::Parity.even?(column.node)
 
       # The routine that draws one of +poses+ by DIGIT_SHOWN at DIGIT_COLUMN, DIGIT_ROW, declared
-      # the first time a number in +font+ needs it.
+      # the first time a number in +font+ needs it. A number drawn inside an area gets a routine of
+      # its own for that area, which clips inside itself: on the Advance a routine is built once, so
+      # an area round the call would not reach what the routine draws.
       def picture_digit_routine(font, poses, halved)
-        routine = :"__picture_digits_#{font}#{'_halved' if halved}"
+        area = @inside_area
+        routine = :"__picture_digits_#{font}#{'_halved' if halved}#{"_in_#{area.join('_')}" if area}"
         return routine if @functions.key?(routine)
 
         declare_func(routine) do
           column = DSL::Value.new(self, Build.var_ref(DIGIT_COLUMN))
           column = column * 2 if halved
-          if poses.map { |pose| @images.fetch(pose) }.uniq.one?
-            blit(poses, column, DIGIT_ROW, showing: DIGIT_SHOWN)
-          else
-            emit_blit_by_digit_shown(poses, column)
+          draw_digit = lambda do
+            if poses.map { |pose| @images.fetch(pose) }.uniq.one?
+              blit(poses, column, DIGIT_ROW, showing: DIGIT_SHOWN)
+            else
+              emit_blit_by_digit_shown(poses, column)
+            end
           end
+          area ? inside(*area, &draw_digit) : draw_digit.call
         end
         routine
       end
