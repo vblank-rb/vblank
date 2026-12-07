@@ -2487,11 +2487,13 @@ module VBlank
               return nil if on.nil? || lists.any?(Symbol) || obj.poses.length > 0xFF || lists.length > 0xFF
               return nil if (folded(on) && folded(on) != 1) ||
                             [obj.pose, obj.x, obj.y, *(obj.recolor unless lists.empty?)].any? { |number| folded(number) }
-              # The runtime reads each number the block names as a whole number where it is kept:
-              # one list, so the test and the block cannot name different numbers.
-              read_whole = [(on unless folded(on)), (Build.var_ref(scene.first) if scene), obj.pose, obj.x, obj.y,
-                            (obj.recolor unless lists.empty?)].compact.map { |number| value_node(number) }
-              return nil if read_whole.any? { |number| kept_variable_named(number) }
+              # The runtime reads each number the block names as a whole number where it is kept, but
+              # the place, whose low two bytes it reads (so a place may be kept in two): one list, so
+              # the test and the block cannot name different numbers. Each is [number, is a place].
+              read = [[(on unless folded(on)), false], [(Build.var_ref(scene.first) if scene), false], [obj.pose, false],
+                      [obj.x, true], [obj.y, true], [(obj.recolor unless lists.empty?), false]]
+                     .reject { |number, _| number.nil? }.map { |number, place| [value_node(number), place] }
+              return nil if read.any? { |number, place| place ? kept_bytes(any_variable_named(number)) == 1 : kept_variable_named(number) }
 
               pieces = single_pieces(obj)
               rows = pose_rows(obj, sprite_level(obj)).each_slice(obj.poses.length).flat_map do |list_rows|
@@ -2501,7 +2503,9 @@ module VBlank
                    @art.lends? ? row.palette : 0, *(pieces ? @art.piece_entry(pieces[pose]) : [0, 0])]
                 end
               end
-              places = read_whole.map { |number| little_endian(place_of(variable_named(number)), 2) }
+              places = read.map do |number, place|
+                little_endian(place ? kept_place_of(any_variable_named(number)) : place_of(variable_named(number)), 2)
+              end
               on_place = folded(on) ? [0, 0] : places.shift
               scene_place = scene ? [*places.shift, scene.last] : [0, 0, 0]
               pose_place, x_place, y_place = places.shift(3)
@@ -2681,7 +2685,7 @@ module VBlank
             # Whether +operand+ is worked out without a runtime routine that takes numbers (#emit_sprite_call):
             # a pool's sprite reads its place from one slot of a list (Lowering#fixed_slot).
             def read_without_args?(operand)
-              return true if folded(operand) || variable_named(operand)
+              return true if folded(operand) || any_variable_named(operand)
               return true if operand.is_a?(Node) && operand.kind == :list_get && fixed_slot(operand)
 
               operand.is_a?(Entry) && read_without_args?(operand.index)
