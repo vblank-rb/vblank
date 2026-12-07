@@ -226,7 +226,47 @@ class TestUnneededCopies < Minitest::Test
     assert_equal 2, game_player.run(looped)[:y]
   end
 
+  # A copy handed to a routine that one line calls is read there, after the line, before anything changes what it
+  # copied: the routine's lines are the lines that follow, so the copy is not needed.
+  def test_a_copy_read_in_the_one_routine_that_one_line_calls_is_left_out
+    tree = program(set(:x, int(5)), set(:t, var_ref(:x)), call(:use), halt, func(:use, set(:y, add_expression(:t))))
+
+    assert VBlank::IR::UnneededCopies.drop!(tree, :t, Set.new), "the copy of x read in the one routine that is called once was kept"
+    assert_equal 6, game_player.run(tree)[:y]
+  end
+
+  def test_a_copy_read_in_a_routine_called_from_two_lines_is_kept
+    tree = program(set(:x, int(5)), set(:t, var_ref(:x)), call(:use), set(:x, int(9)), call(:use), halt,
+                   func(:use, set(:y, add_expression(:t))))
+
+    refute VBlank::IR::UnneededCopies.drop!(tree, :t, Set.new), "the copy of x was left out though its routine is called twice"
+    assert_equal 6, game_player.run(tree)[:y]
+  end
+
+  def test_a_copy_read_in_a_routine_that_writes_its_variable_before_the_read_is_kept
+    tree = program(set(:x, int(5)), set(:t, var_ref(:x)), call(:use), halt,
+                   func(:use, set(:x, int(9)), set(:y, add_expression(:t))))
+
+    refute VBlank::IR::UnneededCopies.drop!(tree, :t, Set.new), "the copy of x was left out though its routine writes x first"
+    assert_equal 6, game_player.run(tree)[:y]
+  end
+
+  def test_a_copy_read_in_a_routine_after_a_line_that_writes_its_variable_is_kept
+    tree = program(set(:x, int(5)), set(:t, var_ref(:x)), set(:x, int(9)), call(:use), halt, func(:use, set(:y, add_expression(:t))))
+
+    refute VBlank::IR::UnneededCopies.drop!(tree, :t, Set.new), "the copy of x was left out though x is written before the call"
+    assert_equal 6, game_player.run(tree)[:y]
+  end
+
+  def test_a_copy_read_in_a_routine_a_handler_reaches_is_kept
+    tree = program(set(:x, int(5)), set(:t, var_ref(:x)), call(:use), halt, func(:use, set(:y, add_expression(:t))))
+
+    refute VBlank::IR::UnneededCopies.drop!(tree, :t, Set[:t]), "the copy was left out though a handler's routines name it"
+  end
+
   private
+
+  def add_expression(name) = binop(:+, var_ref(name), int(1))
 
   # An item of xs, 5, copied into t, then +after+ (statements), and t read into y where +read+.
   def item_copied(*after, read: true)
