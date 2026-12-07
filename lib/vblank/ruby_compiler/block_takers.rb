@@ -22,7 +22,7 @@ module VBlank
       # What the library itself hands a block of its own, and no game calls.
       LIBRARYS_OWN = %i[record_at register_statements_for_value once_for_part record_conditional record_else with_expressions_untracked
                         record_container drop_unneeded_item_copies recording_at_boot making_part keeping_in_part_made_every_pass
-                        keeping_part record_light_shape record_row_bend with_test declare_instance_routine
+                        keeping_part recording_repeat_of_pieces record_light_shape record_row_bend with_test declare_instance_routine
                         declare_routine_once repeat_in_save_routine repeat_counting_in].freeze
 
       # The methods of handles whose block is game code the compiler builds: `bounce!`'s is built where the method is
