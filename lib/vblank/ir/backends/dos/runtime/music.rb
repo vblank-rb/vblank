@@ -44,16 +44,16 @@ module VBlank
               emit_requests(asm, at)
               emit_list_request(asm, at, table_at)
               emit_pass_end(asm, at)
-              emit_frame(asm, at, word, table, table_at)
-              emit_switch(asm, memory, at, word, table, table_at)
-              emit_quiet(asm, at, word, table, table_at)
+              emit_frame(asm, at)
+              emit_switch(asm, at, table, table_at)
+              emit_quiet(asm, word, table, table_at)
               emit_song_frame(asm, memory, at, word, table, table_at)
               emit_group(asm, table)
             end
 
             # rt_music_play: EAX = the song's number from 1, named. rt_music_stop: no song named, and a stop
             # counted. rt_music_play_now: the same as rt_music_play, and the song's first frame played here
-            # (`this_frame: true`), the way the interpreter takes it up (Reference::Player#start_song_here).
+            # (`this_frame: true`), the way the interpreter takes it up (Reference::Player#start_song_here). Both routines keep every register.
             def self.emit_requests(asm, at)
               asm.label("rt_music_play")
               asm.mov(at.call(WANTED), :eax)
@@ -76,6 +76,7 @@ module VBlank
               asm.push(:ecx)
               asm.push(:edx)
               asm.push(:esi)
+              asm.push(:edi)
               asm.push(:es)
               asm.mov_segment(:ax, :art)
               asm.mov(:es, :ax)
@@ -87,6 +88,7 @@ module VBlank
               asm.call("rt_music_song_frame")
               asm.label("rt_music_play_now_done")
               asm.pop(:es)
+              asm.pop(:edi)
               asm.pop(:esi)
               asm.pop(:edx)
               asm.pop(:ecx)
@@ -111,6 +113,7 @@ module VBlank
               asm.push(:ebx)
               asm.push(:edx)
               asm.push(:esi)
+              asm.push(:edi)
               asm.push(:es)
               asm.mov_segment(:bx, :art)
               asm.mov(:es, :bx)
@@ -133,6 +136,7 @@ module VBlank
               asm.xor(:eax, :eax)
               asm.label("rt_music_name_from_list_done")
               asm.pop(:es)
+              asm.pop(:edi)
               asm.pop(:esi)
               asm.pop(:edx)
               asm.pop(:ebx)
@@ -155,16 +159,17 @@ module VBlank
               asm.ret
             end
 
-            # rt_music_frame: one frame of the player, changing nothing the caller keeps
+            # rt_music_frame: one frame of the player, changing no register the caller keeps
             # (Reference::Player#advance, without sound effects): the song the game named is taken up, then
             # each part's note whose frame has come is played, and the frame moves on.
-            def self.emit_frame(asm, at, _word, _table, _table_at)
+            def self.emit_frame(asm, at)
               asm.label("rt_music_frame")
               asm.push(:eax)
               asm.push(:ebx)
               asm.push(:ecx)
               asm.push(:edx)
               asm.push(:esi)
+              asm.push(:edi)
               asm.push(:es)
               asm.mov_segment(:ax, :art)
               asm.mov(:es, :ax)
@@ -174,6 +179,7 @@ module VBlank
               asm.call("rt_music_song_frame")
               asm.label("rt_music_frame_done")
               asm.pop(:es)
+              asm.pop(:edi)
               asm.pop(:esi)
               asm.pop(:edx)
               asm.pop(:ecx)
@@ -184,8 +190,7 @@ module VBlank
 
             # rt_music_switch: take up the song the game named (Reference::Player#switch_to_wanted_song).
             # Leaves EAX 1 where a song has just started, and 0 where nothing changed or it is quiet.
-            def self.emit_switch(asm, memory, at, word, table, table_at)
-              _ = memory
+            def self.emit_switch(asm, at, table, table_at)
               asm.label("rt_music_switch")
               asm.mov(:eax, at.call(ENDED))
               asm.test(:eax, :eax)
@@ -244,12 +249,11 @@ module VBlank
               PARTS.times { |part| asm.mov(at.call(CURSORS, part * 4), 0) }
               asm.mov(:eax, 1)
               asm.ret
-              _ = word
             end
 
             # rt_music_quiet: the playing song stops (Reference::Player#silence_song): every voice its parts
             # play on has its key let go, lowest first, and the song's own stop is logged.
-            def self.emit_quiet(asm, at, word, table, table_at)
+            def self.emit_quiet(asm, word, table, table_at)
               asm.label("rt_music_quiet")
               asm.mov(:si, word.call(SONG))
               asm.mov(:dx, table.call(:si, SongTable::VOICES))
@@ -271,7 +275,6 @@ module VBlank
               asm.add(:ax, table_at)
               asm.mov(:si, :ax)
               asm.call("rt_music_group")
-              _ = at
               asm.ret
             end
 
@@ -279,7 +282,6 @@ module VBlank
             # (Reference::Player#play_song_frame and #advance_song_frame).
             def self.emit_song_frame(asm, memory, at, word, table, table_at)
               m = SongTable
-              _ = memory
               asm.label("rt_music_song_frame")
               asm.cmp(at.call(HELD), 0)
               asm.jne("rt_music_song_done") # held: no frame moves, and no note starts
