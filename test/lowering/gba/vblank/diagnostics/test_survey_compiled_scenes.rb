@@ -95,6 +95,17 @@ class TestSurveyCompiledScenes < Minitest::Test
     assert_equal 3, survey.scenes.keys.compact.size, "each screen is played on its own: #{survey.scenes.keys.inspect}"
   end
 
+  # A screen run by `update` is held by the tests above it, so `scene:` names it as it names a `case`'s.
+  def test_a_profile_can_hold_a_screen_class_of_a_compiled_game
+    require_emulator!
+    built = rom_of_screen_classes
+    names = Profiler.survey_scenes(built, frames: 8).scenes.keys.compact
+
+    measured = built.profile(format: :json, out: StringIO.new, scene: names.last, frames: 8)
+
+    assert_operator measured.fps, :>, 0
+  end
+
   def test_each_screen_counts_the_variables_it_touched
     require_emulator!
     survey = Profiler.survey_scenes(rom, frames: 8)
