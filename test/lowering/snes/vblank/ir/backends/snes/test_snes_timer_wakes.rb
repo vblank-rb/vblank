@@ -20,12 +20,12 @@ class TestSNESTimerWakes < Minitest::Test
   end
 
   # Two effects asked for on different passes, on a driver with a timer of its own.
-  private def effects_game(low_every: 9, high_every: 14)
+  private def effects_game(low_every: 9, high_every: 14, **driver)
     effects = { low: chime(:C4), high: chime(:G5, length: 6) }
     VBlank.game("TIMER EFFECTS", consoles: %i[snes]) do
       screen :bitmap
       enable_sound
-      sound_driver interrupts_per_second: WAKES
+      sound_driver(interrupts_per_second: WAKES, **driver)
       list = sound_effects :sfx, effects
       count = var(:count, 0)
       game_loop do
@@ -113,6 +113,17 @@ class TestSNESTimerWakes < Minitest::Test
         wait_vblank
       end
     end
+  end
+
+  # An effect asked for waits for the effects' next tick to key (`effects_start: :on_next_tick`), as in the
+  # interpreter (Reference::Player#effects_starting), and one asked twice before it is heard once.
+  def test_effects_that_start_on_the_next_tick_agree_with_the_interpreter
+    program = effects_game(effects_start: :on_next_tick).program(console: :snes)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 1200)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 100
   end
 
   def test_a_song_walks_on_the_timer_beside_effects
