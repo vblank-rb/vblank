@@ -10,7 +10,7 @@ module VBlank
         # > frame the driver picks the request up. To fix this, give `sound_driver` an `interrupts_per_second:`,
         # > or remove `sent_after_rows:`.
         #
-        # A row moves a request to the driver's first wake past it (Audio::SoundDriver), so with no wakes it
+        # A row moves a request to the driver's first wake past it, so with no wakes it
         # would change nothing, and is refused rather than ignored.
         class RowWithoutWakes
           NAME = :row_without_wakes

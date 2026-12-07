@@ -6,21 +6,21 @@ module VBlank
       module Checks
         # An error the game raises as it plays: a `raise`, or one Ruby raises itself (a divide by
         # 0, a method nil lacks), which stops the game with Ruby's words where the line runs
-        # (IR::Nodes::Stop). Only the plain Ruby compiler records one. Where every path from
+        #. Only the plain Ruby compiler records one. Where every path from
         # power-on reaches it, the game can never play, so the build stops:
         #
         # > The game stops every time it plays, on its first pass: game.rb:7: never ready
-        # > (RuntimeError). To fix this, change the line that the message names.
+        # > `(RuntimeError)`. To fix this, change the line that the message names.
         #
         # Anywhere else it is a warning, since the line may never run:
         #
-        # > The game can stop as it plays: game.rb:7: too far (RuntimeError). Ruby raises this
+        # > The game can stop as it plays: game.rb:7: too far `(RuntimeError)`. Ruby raises this
         # > error when the line runs. Make sure that the line cannot run, or the game stops there.
         #
         # A stop under a test of a number being 0, inside a test of the same number not being 0 that nothing has
         # changed it since, can never run: a divide the game guards (`x / d if d != 0`) is not warned of.
         #
-        # A check of a number the game works out, such as a place in an Array (Nodes::Stop +checked+), is
+        # A check of a number the game works out, such as a place in an Array, is
         # at most lines of its kind and fails at few, so it is not said.
         #
         #--
