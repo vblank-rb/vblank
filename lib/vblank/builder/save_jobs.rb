@@ -181,7 +181,7 @@ module VBlank
             sd_and(sd_eq(job_var(:"#{which}_rec"), sd_int(layout.number)), sd_eq(job_var(:"#{which}_copy"), job_var(:ask_copy)))
           end
           sd_when(same.call(:wait)) do
-            set_job_var(:ask_slot, job_var(:wait_slot))
+            set_job_var(:ask_slot, job_var(:wait_slot)) unless @snapshot_in_save_memory
             save_job_snapshot_all(layout, kind)
             %i[kind src].each { |what| set_job_var(:"wait_#{what}", job_var(:"ask_#{what}")) }
           end.else do
@@ -231,8 +231,11 @@ module VBlank
       def job_var(what) = sd_var(jobs_name(what))
       def set_job_var(what, value) = record(Build.set(jobs_name(what), value.is_a?(Integer) ? sd_int(value) : value))
 
+      # Which buffer holds a job's snapshot is a field of it only where there are buffers.
+      def job_fields = @snapshot_in_save_memory ? JOB - [:slot] : JOB
+
       # Move the whole job in place +from+ into place +to+.
-      def move_job(to:, from:) = JOB.each { |field| set_job_var(:"#{to}_#{field}", job_var(:"#{from}_#{field}")) }
+      def move_job(to:, from:) = job_fields.each { |field| set_job_var(:"#{to}_#{field}", job_var(:"#{from}_#{field}")) }
 
       # Once a pass: last pass's "just finished" is over, and the running job moves on a piece.
       def save_jobs_tick
@@ -282,9 +285,9 @@ module VBlank
       def save_jobs_pick_slot
         sd_when(sd_op(:!=, job_var(:wait_rec), sd_int(0))) { record(Build.call(jobs_name(:finish))) }
         same_record = sd_eq(job_var(:run_rec), job_var(:ask_rec))
-        set_job_var(:ask_slot, sd_int(0))
         return finish_job_on_ask_copy(same_record) if @snapshot_in_save_memory
 
+        set_job_var(:ask_slot, sd_int(0))
         sd_when(same_record) { set_job_var(:ask_slot, sd_op(:-, sd_int(1), job_var(:run_slot))) }
       end
 
@@ -437,7 +440,7 @@ module VBlank
         set_job_var(:pieces, Build.clamped(left, sd_int(0), most_written_this_pass))
         sd_when(sd_op(:!=, job_var(:run_kind), sd_int(ERASE))) do
           body = sd_add(job_var(:run_at), sd_int(IR::SaveLayout::HEADER))
-          base = sd_op(:*, job_var(:run_slot), sd_int(layout.body))
+          base = sd_op(:*, job_var(:run_slot), sd_int(layout.body)) unless @snapshot_in_save_memory
           # A save writes from the snapshot it took and a copy from the half it copies. Only a
           # copy reads save memory, which matters on the EEPROM: a read there of the block
           # being written writes it back first (see GBA::EepromChip), so a save that also read

@@ -273,6 +273,10 @@ module VBlank
         declare_save_var_saving
       end
 
+      # What a routine of any record sets and reads before it calls another record's: where a half is,
+      # whether it is good, and its sequence, for the scan, and the address a write or a load works at.
+      SHARED_SCRATCH = %i[at at0 at1 v0 v1 s0 s1 started winner].freeze  # :nodoc:
+
       # Everything the routines need to know about one record, worked out once. +place+ is
       # where it starts in save memory: a number for the table of places, which never moves,
       # and for a record the name of a variable, set at power-on from that table. +number+
@@ -291,7 +295,18 @@ module VBlank
       Layout = Data.define(:name, :copies, :kept, :body, :half, :place, :shape, :key, :number, :when_busy,  # :nodoc:
                            :pools, :fast) do
         def routine(job) = Messages::MadeNames.make(:save_record, record: name, piece: job)
-        def scratch(what) = Messages::MadeNames.make(:save_record, record: name, piece: what)
+        # The variables a routine of a record works in. The ones SHARED_SCRATCH names are shared by every
+        # record. That is safe while no shared variable is live across a call: a routine sets one and reads
+        # it again before it calls anything that can set it (every record's routines set the same ones).
+        # SaveJobs#save_job_snapshot_into_half is the case that depends on this: it sets `at` only after
+        # the call to pick_slot, which finishes a job and so works in `at` itself, and reads it before
+        # the next call. The rest (the copy a caller names, whether a save failed) hold a value between
+        # one routine and the next, so each record has its own.
+        def scratch(what)
+          return Messages::MadeNames.make(:save_jobs, piece: :"scan_#{what}") if SHARED_SCRATCH.include?(what)
+
+          Messages::MadeNames.make(:save_record, record: name, piece: what)
+        end
         def directory(what) = Messages::MadeNames.make(:save_directory, record: name, kept: what)
         def place_node = place.is_a?(Integer) ? Build.int(place) : Build.var_ref(place)
         # What the game knows about copy +copy+ without reading save memory (see

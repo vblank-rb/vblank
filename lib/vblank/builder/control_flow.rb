@@ -229,7 +229,12 @@ module VBlank
       def repeat(count, stop_when: nil, &block)
         raise ArgumentError, "repeat needs a block: repeat(n) { |i| ... }" unless block
 
-        index = declare_loop_counter
+        repeat_counting_in(declare_loop_counter, count, stop_when: stop_when, &block)
+      end
+
+      # A repeat that counts in +index+, a variable the caller names: the loops of one routine that run one
+      # after another can count in one variable (Saves, which has many small ones).
+      def repeat_counting_in(index, count, stop_when: nil, &block) # :nodoc:
         ensure_var(count)
         i = DSL::Value.new(self, Build.var_ref(index), name: index)
         # A Condition carries its own node; anything else is an ordinary value, where not-zero

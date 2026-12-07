@@ -349,7 +349,13 @@ module VBlank
       def saves
         @saves ||= Saves.new(Saves::Port.new(
           handle: self, record: ->(node) { record(node) },
-          repeat: ->(count, **settings, &body) { repeat(count, **settings, &body) },
+          # Where work memory is scarce the save machinery's loops share counters, which costs the Advance's
+          # code more than it saves (Console::Description#save_snapshots_in_save_memory).
+          repeat: lambda do |count, **settings, &body|
+            next repeat(count, **settings, &body) unless @console.save_snapshots_in_save_memory
+
+            repeat_in_save_routine(count, **settings, &body)
+          end,
           at_boot: ->(node) { at_boot(node) }, ensure_var: ->(name) { ensure_var(name) },
           loop_counter: -> { declare_loop_counter },
           declare_func: ->(name, fast: nil, &body) { declare_func(name, fast: fast, &body) },

@@ -37,6 +37,28 @@ class TestSaveDataWorkMemoryOnTheColor < Minitest::Test
     with - without
   end
 
+  # The variables a program names, as the build's memory check counts them: each takes a word of the Color's
+  # work memory. Which kinds of node name one is the check's own table (Guardrails::Checks::IwramBudget),
+  # so the loops of `every` and `after` are counted here too.
+  private def variable_count(program)
+    names = {}
+    program.walk do |node|
+      VBlank::IR::Guardrails::Checks::IwramBudget::VARIABLES_OF[node.kind]&.call(node)&.each { |name| names[name] = true }
+    end
+    names.size
+  end
+
+  # The most variables the machinery behind one record may add. What it keeps, the table of places and the
+  # queue of saves each take some; a variable here is a word of 8K.
+  RECORD_VARIABLES = 72
+
+  def test_a_record_adds_few_variables_to_the_color
+    with = variable_count(game_keeping(130, record: true).program(console: :gbc))
+    without = variable_count(game_keeping(130, record: false).program(console: :gbc))
+
+    assert_operator with - without, :<=, RECORD_VARIABLES
+  end
+
   def test_a_record_costs_the_color_the_same_whatever_it_keeps
     small = record_cost(130, :gbc)
     big = record_cost(1000, :gbc)
