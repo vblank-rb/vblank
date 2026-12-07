@@ -1022,7 +1022,7 @@ module VBlank
               spc.data_bytes((0...8).map { |voice| 1 << voice })
               if timer
                 %w[timer_started effects_count_low effects_count_high effects_tick effects_next_tick song_count_low song_count_high
-                   song_tick effects_share_low effects_share_high effects_added_low effects_added_high].each do |kept|
+                   song_tick effects_share_low effects_share_high effects_added_low effects_added_high timer_marks timer_first_pending].each do |kept|
                   spc.label(kept)
                   spc.data_bytes([0])
                 end
@@ -1056,9 +1056,17 @@ module VBlank
                 mov :a, direct(Sound::LAST_ANSWERED) # answered: the console can set out its next
                 mov direct(ports[0]), :a
                 if timer # the mark only hands over what the pass asked for: the timer's next wake decides it
-                  SoundProgram.emit_timer_start(self, timer.target)
+                  SoundProgram.emit_timer_start(self, timer.target, timer.first_start)
                   jmp "wait"
                   label "timer_wake"
+                  if timer.first_start # the first wake has come: the timer counts to the driver's divider from here
+                    mov :a, abs("timer_first_pending")
+                    beq "timer_first_done"
+                    mov direct(Strikes::TIMER_0_TARGET), imm(timer.target & 0xFF)
+                    mov :a, imm(0)
+                    mov abs("timer_first_pending"), :a
+                    label "timer_first_done"
+                  end
                   SoundProgram.emit_effects_count_stepped(self, timer)
                 end
                 SoundProgram.emit_phase_mark(self, :deciding)
@@ -1427,7 +1435,13 @@ module VBlank
             # The timer a program wakes on: the divider timer 0 counts to between two wakes (+target+), and
             # what the effects' tempo count adds each wake, in 65536ths of a tick (+effect_step+,
             # IR::Tunes.effect_tempo_step), a whole tick or more where the driver names no tempo for them.
-            TimerClock = Data.define(:target, :effect_step, :song_steps, :starts_on_tick, :count_at_song_start)
+            TimerClock = Data.define(:target, :effect_step, :song_steps, :starts_on_tick, :count_at_song_start, :first_start)
+
+            # Where a driver that names its first wake (`first_wake_at:`) has the timer start: the number of the
+            # mark that starts it (+mark+, the blank it comes at) and the counts of the timer to its first wake
+            # (+counts+, at most MOST_TIMER_TARGET), which the program writes as the timer's divider until that
+            # wake and then sets to the rate's.
+            FirstStart = Data.define(:mark, :counts)
 
             # The timer that gives +program+'s driver its rate, or nil for a game whose driver names
             # no timer, or whose rate no divider of timer 0 gives (so the game keeps the console's own
@@ -1437,9 +1451,27 @@ module VBlank
               target = Rational(TIMER_COUNTS_A_SECOND) / Rational(rate)
               return unless target.denominator == 1 && target.between?(1, MOST_TIMER_TARGET)
 
+              placed = first_start(program)
+              return if placed == :unplaceable
+
               TimerClock.new(target: target.to_i, effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
                              song_steps: song_steps(program, rate), starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
-                             count_at_song_start: IR::Tunes.effect_count_at_song_start(program))
+                             count_at_song_start: IR::Tunes.effect_count_at_song_start(program), first_start: placed)
+            end
+
+            # The FirstStart of +program+'s driver, or nil where it names no first wake. The timer starts at the
+            # last mark before the moment, so its counts to the first wake are between one and the divider
+            # limit. A moment before the first mark's timer can reach is no first start (nil: the game keeps
+            # the console's own player, as with a rate no divider gives).
+            def self.first_start(program)
+              moment = IR::Tunes.first_wake_at(program) or return nil
+              console = program.described_console
+              frame = Rational(console.cycles_a_frame, console.cycles_a_second)
+              mark = (Rational(moment) / frame).ceil - 1
+              counts = ((Rational(moment) - (mark * frame)) * TIMER_COUNTS_A_SECOND).round
+              return :unplaceable unless mark.between?(1, 255) && counts.between?(1, MOST_TIMER_TARGET)
+
+              FirstStart.new(mark: mark, counts: counts)
             end
 
             # What the song count adds a wake while each song plays, by the song's place among the declared songs
@@ -3795,13 +3827,26 @@ module VBlank
             # The first mark starts timer 0 counting to +target+ (TIMER_COUNTS_A_SECOND), once; a later mark
             # leaves it running. The timer's tick count is read, and so cleared, as it starts. The
             # divider 256 is written as 0.
-            def self.emit_timer_start(spc, target)
+            def self.emit_timer_start(spc, target, first = nil)
               spc.instance_eval do
                 mov :a, abs("timer_started")
-                beq "timer_start"
+                beq "timer_start_marks"
                 jmp "wait"
+                label "timer_start_marks"
+                if first # the timer starts at the mark that is the driver's, and counts to its first wake
+                  mov :a, abs("timer_marks")
+                  inc :a
+                  mov abs("timer_marks"), :a
+                  cmp :a, imm(first.mark)
+                  beq "timer_start"
+                  jmp "wait"
+                end
                 label "timer_start"
-                mov direct(Strikes::TIMER_0_TARGET), imm(target & 0xFF)
+                mov direct(Strikes::TIMER_0_TARGET), imm((first ? first.counts : target) & 0xFF)
+                if first
+                  mov :a, imm(1)
+                  mov abs("timer_first_pending"), :a
+                end
                 mov direct(Strikes::TIMER_CONTROL), imm(Strikes::TIMER_0_ON)
                 mov :a, direct(Strikes::TIMER_0_COUNTER)
                 mov :a, imm(1)

@@ -520,12 +520,12 @@ module VBlank
           # words, for a checked run to find which wake took in a request.
           def spc_entry_wakes = @spc_entries.map { |wake, entry| [wake, Music.interpreter_entry(entry)] }
 
-          # The first wake's moment in seconds as the cartridge has it, or nil for a game on no timer or one
-          # that names its own first wake.
+          # The first wake's moment in seconds as the cartridge has it, or nil for a game on no timer: the
+          # timeline's (the game's own where it names one) and the lag of the timer's start.
           def self.lagged_first_wake(program)
             console = program.described_console
             plain = IR::SoundTimeline.of(program, console)
-            return nil unless plain.timer? && IR::Tunes.first_wake_at(program).nil? && console.sound_unit_hz
+            return nil unless plain.timer? && console.sound_unit_hz
 
             (Rational(plain.timer_wake(1)) / console.cycles_a_second) + (TIMER_START_LAG_SAMPLES / console.sound_unit_hz)
           end

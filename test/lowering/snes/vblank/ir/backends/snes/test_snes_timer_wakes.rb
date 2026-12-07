@@ -160,6 +160,23 @@ class TestSNESTimerWakes < Minitest::Test
     assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 40
   end
 
+  # A driver that names where its timer's first wake falls (`first_wake_at:`) has the program's timer start there,
+  # not one wake after the first blank: here ninety-eight counts of the timer after the third blank, which the
+  # program starts its timer at, and then the wakes follow at the driver's rate as the interpreter's do. The timer counts in
+  # steps of an eighth of a millisecond, on a grid of its own, so the program's first wake falls on that grid within
+  # a few samples of the moment named; a first wake whose count lands a little further along the grid than the
+  # checker allows (HeadlessRun::MAILBOX_DELAY_SAMPLES) is not played here.
+  def test_effects_agree_when_the_timer_starts_at_the_drivers_own_first_wake
+    console = effects_game.program(console: :snes).described_console
+    first = (Rational(3 * console.cycles_a_frame, console.cycles_a_second)) + Rational(98, 8000)
+    program = effects_game(first_wake_at: first).program(console: :snes)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 1500)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 100
+  end
+
   def test_a_song_walks_on_the_timer_beside_effects
     program = song_game.program(console: :snes)
     assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
