@@ -98,7 +98,24 @@ module VBlank
         # buttons of the pass as ever (the buttons). A press on a frame of the first's lead-in after
         # the second has caught up comes too late for the second, which is already comparing.
         def start_after_lead_ins!(second_led_in:, first_lead_in_keys:, second_lead_in_keys:)
+          start_on_first_pass!(second_led_in: second_led_in, first_lead_in_keys: first_lead_in_keys,
+                               second_lead_in_keys: second_lead_in_keys, left_by: :lead_in)
+        end
+
+        # The same, for two cartridges that were each played to one frame of the tape without being
+        # looked at (`starting_after:`), from a snapshot or from power-on. Neither has a lead-in, and
+        # each has played the tape's presses frame by frame, so the second is on the pass those
+        # presses took it to, behind the first's or ahead of it. Behind, it is played on to the first's
+        # pass as after a lead-in. Ahead, the passes it is past cannot be played again, and it is refused.
+        def start_after_frame!(frames)
+          start_on_first_pass!(second_led_in: true, first_lead_in_keys: [], second_lead_in_keys: [], left_by: :start)
+          @second_frames = frames
+        end
+
+        private def start_on_first_pass!(second_led_in:, first_lead_in_keys:, second_lead_in_keys:, left_by:)
           return unless @passes
+
+          @left_by = left_by
 
           cut_short = first_lead_in_keys.take(second_lead_in_keys.size) == second_lead_in_keys
           @catch_up_keys = cut_short ? first_lead_in_keys.drop(second_lead_in_keys.size) : []
@@ -108,7 +125,7 @@ module VBlank
           if second_led_in
             @second.read_after_frame!
             second_pass = @second.count_in_lap_of!(@start_pass)
-            refuse_second_ahead!(second_pass, "the lead-in of the second cartridge left its count") if second_pass > @start_pass
+            refuse_second_ahead!(second_pass, second_left_words) if second_pass > @start_pass
           end
           @shown = @at_end ? @start_pass - 1 : @start_pass
         end
@@ -191,14 +208,29 @@ module VBlank
         # comparing starts. Both are counted in one lap. +where+ says how the second got there.
         def refuse_second_ahead!(second_pass, where)
           ahead = second_pass - @start_pass
-          raise SecondAheadAfterLeadIns,
-                "The lead-in of the first cartridge left its count of passes at pass #{@start_pass_as_read}, and " \
-                "#{where} at pass #{@second.count_as_read}. The second cartridge is #{ahead} " \
-                "#{ahead == 1 ? 'pass' : 'passes'} ahead. The comparison starts on the pass of the first cartridge, so the " \
-                "passes before it on the second cartridge cannot be compared. Make the lead-in of the second cartridge " \
-                "shorter, or give it no lead-in, like `lead_ins: [lead_in, nil]`. Then the second cartridge plays on to " \
-                "the pass of the first cartridge. If the count of the second cartridge starts past that pass, count from " \
-                "the same number on both."
+          raise SecondAheadAfterLeadIns, "#{first_left_message} pass #{@start_pass_as_read}, and " \
+                                         "#{where} at pass #{@second.count_as_read}. The second cartridge is #{ahead} " \
+                                         "#{ahead == 1 ? 'pass' : 'passes'} ahead. The comparison starts on the pass of the first cartridge, so the " \
+                                         "passes before it on the second cartridge cannot be compared. #{second_ahead_fix_message}"
+        end
+
+        private def first_left_message
+          @left_by == :start ? "The start of the comparison put the first cartridge at" : "The lead-in of the first cartridge left its count of passes at"
+        end
+
+        private def second_left_words
+          @left_by == :start ? "the start put the second cartridge" : "the lead-in of the second cartridge left its count"
+        end
+
+        private def second_ahead_fix_message
+          if @left_by == :start
+            "Give the cartridge that is ahead as the first, so the other plays on to its pass. Or start the comparison " \
+              "earlier in the tape. If the count of the second cartridge starts past that pass, count from the same number on both."
+          else
+            "Make the lead-in of the second cartridge shorter, or give it no lead-in, like `lead_ins: [lead_in, nil]`. " \
+              "Then the second cartridge plays on to the pass of the first cartridge. If the count of the second cartridge " \
+              "starts past that pass, count from the same number on both."
+          end
         end
 
         # Whether the second cartridge's count has reached +step+: shows it, or a later one; or,

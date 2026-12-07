@@ -61,6 +61,10 @@ module VBlank
         # The setting's name, for an error about settings it cannot be used with.
         def setting_name = "`skipping_still_frames_of:`"
 
+        # Whether a comparison lined up this way can start after a frame of its tape: no, since it
+        # counts the frames whose picture changed from power-on.
+        def starts_after_a_frame? = false
+
         # One cartridge's count of its frames, with its still frames left out of it when
         # +skipping+, as it plays.
         class Count

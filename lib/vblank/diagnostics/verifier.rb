@@ -391,6 +391,19 @@ module VBlank
         self
       end
 
+      # Whether this reader's count of passes lives outside the console's own memory, so that a
+      # state saved and loaded (#save_state, #load_state) does not carry it. The Advance's reader
+      # counts them by watching the emulator run, and says so when it was asked to count; the other
+      # consoles' runtimes keep the count in memory, which a state holds.
+      def counts_passes_by_watching? = false
+
+      # The count of passes to keep beside a saved state, for #put_passes_back, or nil for none
+      # (a program with no game loop).
+      def pass_count_to_save = nil
+
+      # Count on from +count+ passes, the count a saved state was made at, after #load_state.
+      def put_passes_back(count) = count
+
       # Write the console's whole state to the file +path+, for #load_state to put it back: every
       # byte of its memory and where its processor is. It is how a moment that took long to reach is
       # asked several questions, each from the moment itself.

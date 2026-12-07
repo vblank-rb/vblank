@@ -209,7 +209,9 @@ module VBlank
       # from the first frame. Each cartridge is put on that frame from a snapshot of its console kept
       # in +snapshots+ (a SnapshotCache), made the first time and loaded every time after, so a
       # comparison deep in a tape costs the frames it compares. Without +snapshots+ each is played
-      # there from power-on. Frames, moments and drifts are counted from power-on either way.
+      # there from power-on. Frames, moments and drifts are counted from power-on either way, and so
+      # are passes (`by_passes:`): the count each console shows at the start is read off the console put there,
+      # or carried in the snapshot where the console keeps it outside its memory.
       def initialize(first, second, moments, ignoring_frames: [], readings: {}, comparing: nil, carrying_on: false,
                      same: :tape, frames_apart: nil, save: nil, saves: nil, lead_ins: nil, reports_in: nil, layers: nil,
                      ignoring_sprites: nil, forgiving_torn_frames_of: nil, by_passes: nil, pass_count_wraps_at: nil,
@@ -431,6 +433,8 @@ module VBlank
         if @lead_ins.any?
           lined_up&.start_after_lead_ins!(second_led_in: !@lead_ins.last.nil?, first_lead_in_keys: first_started.lead_in_keys,
                                           second_lead_in_keys: second_started.lead_in_keys)
+        elsif start.positive?
+          lined_up&.start_after_frame!(start)
         end
         sprite_boxes = @sprite_boxes&.start_watch(consoles, cartridges, @likeness.screen_size)
         readings_before = @readings.start_watch(consoles) if lined_up&.at_end?
@@ -613,7 +617,8 @@ module VBlank
 
       # What a start after a frame of the tape cannot be given. A lead-in is a script that watches the
       # game, whose presses are not known until it has played, so nothing can say which snapshot it
-      # reaches. Two lined up step by step count passes from power-on, which a snapshot does not hold.
+      # reaches. Frames whose picture changed (`skipping_still_frames_of:`) are counted from power-on,
+      # which a snapshot does not hold. Passes are not refused: each console's count is read off it.
       # On the same script there is no tape to start part way through. The strict rule for torn
       # frames looks at the frames before one to decide it, and the frames before the start are not
       # looked at.
@@ -628,7 +633,7 @@ module VBlank
 
         said = []
         said << "`lead_ins:`" if @lead_ins.any?
-        said << @step_count.setting_name if @step_count
+        said << @step_count.setting_name if @step_count && !@step_count.starts_after_a_frame?
         said << "`same: :script`" if same_script?
         said << "`forgiving_torn_frames_of:`" if @torn_side
         return if said.empty?
@@ -659,7 +664,7 @@ module VBlank
         presses = SnapshotCache.presses_up_to(tape, start)
         starts.each { |side| refuse_snapshot_without_save_memory!(side) }
         starts.map do |side|
-          open = -> { Playthrough.power_on(side.cartridge, save: side.save) }
+          open = -> { Playthrough.power_on(side.cartridge, save: side.save, count_passes: side.count_passes) }
           game = if @snapshots
                    @snapshots.console_after(presses, side.cartridge, save: side.save, &open)
                  else
