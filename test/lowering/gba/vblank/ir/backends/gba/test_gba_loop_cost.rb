@@ -31,16 +31,20 @@ class TestGBALoopCost < Minitest::Test
   def test_a_turn_of_while_break_costs_under_14_cycles = assert_turn_under(:while_break, 14)
   def test_a_turn_of_while_next_costs_under_50_cycles = assert_turn_under(:while_next, 50)
 
-  # A Ruby `times` folded into one loop, working four numbers out from its count each turn
+  # A `repeat` working four numbers out from its count each turn
   # (`k * 3 + 1`, `k * 5 + 2`, `k + 7`, `100 - k`). Measured: 32 a turn, the loop running four
   # copies of its body a turn (LoopForm.unrolled_copies) with k * 3 and k * 5 stepped in registers of
   # their own (Statements#held_steps), so every number is one instruction from a register, as
   # written out it is one from the instruction itself; 38 while each was worked out from the count
   # every round. Written out, the same rounds measure 19 a round here. The profile reads a turn by
   # sampling, which reads straight-line code low: counted exactly, in the cycles the processor was
-  # busy a frame, a round is 30 folded and 27 written out, a turn's add, compare, branch and steps
+  # busy a frame, a round is 30 in the `repeat` and 27 written out, a turn's add, compare, branch and steps
   # shared by four rounds.
-  def test_a_turn_of_folded_steps_costs_under_34_cycles = assert_turn_under(:steps, 34)
+  def test_a_turn_of_repeat_steps_costs_under_34_cycles = assert_turn_under(:repeat_steps, 34)
+
+  # The same four numbers in a Ruby `times` on a plain number, which the build writes out once a round (the
+  # loop above is slower, so it never makes a `times` that loop to save room). Measured: 19 a turn.
+  def test_a_turn_of_written_out_steps_costs_under_22_cycles = assert_turn_under(:steps, 22)
 
   private def assert_turn_under(loop, bound)
     cost = LoopCostGames.cycles_a_turn(:gba, loop, FRAME_CYCLES)

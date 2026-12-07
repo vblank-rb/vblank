@@ -7,7 +7,9 @@ module VBlank
       # `each` and `step`, and `for x in a...b`, as a rewritten game block calls them, and
       # `loop do` with a `break` in it.
       #
-      # On plain numbers each is Ruby's own and runs while building, written out once a round.
+      # On plain numbers each is Ruby's own and runs while building, written out once a round: a loop the
+      # game runs costs time every round that rounds written out do not, so the build never folds rounds
+      # into one to save room.
       # Where a number at either end is one the game keeps, nobody knows while building how many
       # rounds there are, so the loop is one the game runs as it plays (Builder#repeat): it goes
       # round as many times as Ruby's would, handing the block each number Ruby would hand it.
@@ -22,31 +24,12 @@ module VBlank
         # through a Start; anything else is left to answer for itself.
         def start(value, jumps = nil) = value.is_a?(Integer) || value.is_a?(Value) ? Start.new(value, jumps) : value
 
-        # The range of `(a...b).each { }` or `for x in a...b`: Ruby's own on plain numbers, its
-        # rounds written out or made a loop (KnownRange).
+        # The range of `(a...b).each { }` or `for x in a...b`: Ruby's own on plain numbers, its rounds
+        # written out while building (always the quicker form, which a loop is not).
         def range(from, upto, exclusive, jumps = nil)
           return GameRange.new(from, upto, exclusive, jumps) if [from, upto].any?(Value)
-          return Range.new(from, upto, exclusive) if jumps
 
-          KnownRange.new(from, upto, exclusive)
-        end
-
-        # Ruby's own loop, which the block runs given the round's block, on numbers known while
-        # building: in game code with no `break` or `next`, its rounds are written out or made a
-        # loop (KnownRounds); anywhere else it is only Ruby's.
-        def known_rounds(jumps, body, &ruby_loop)
-          builder = VBlank::Builder::Session.builder
-          return ruby_loop.call(body) if jumps || builder.nil? || body.nil?
-
-          KnownRounds.run(builder, body, &ruby_loop)
-        end
-
-        # A Ruby range of plain numbers whose `each` and `step` with a block are counted loops
-        # (Counts.known_rounds). Everything else is Range's own.
-        class KnownRange < Range
-          def each(&body) = body ? Counts.known_rounds(nil, body) { |round| super(&round) } : super
-
-          def step(*given, &body) = body ? Counts.known_rounds(nil, body) { |round| super(*given, &round) } : super
+          Range.new(from, upto, exclusive)
         end
 
         # `loop do ... end` with a `break` in it. It is Ruby's, its rounds run while building,
@@ -160,14 +143,14 @@ module VBlank
           end
 
           def times(&body)
-            return Counts.known_rounds(@jumps, body) { |round| @start.times(&round) } unless Counts.game?(@start)
+            return @start.times(&body) unless Counts.game?(@start)
 
             Counts.game_loop(0, @start, 1, @jumps, &body)
             @start
           end
 
           def upto(last, &body)
-            return Counts.known_rounds(@jumps, body) { |round| @start.upto(last, &round) } unless Counts.game?(@start, last)
+            return @start.upto(last, &body) unless Counts.game?(@start, last)
 
             first = Counts.held(@start)
             Counts.game_loop(first, last - first + 1, 1, @jumps, &body)
@@ -175,7 +158,7 @@ module VBlank
           end
 
           def downto(last, &body)
-            return Counts.known_rounds(@jumps, body) { |round| @start.downto(last, &round) } unless Counts.game?(@start, last)
+            return @start.downto(last, &body) unless Counts.game?(@start, last)
 
             first = Counts.held(@start)
             Counts.game_loop(first, first - last + 1, -1, @jumps, &body)
@@ -187,7 +170,7 @@ module VBlank
           # and gives no rounds for a limit behind the start, whichever way the divide rounds.
           def step(*given, **options, &body)
             unless Counts.game?(@start, *given, *options.values)
-              return Counts.known_rounds(@jumps, body) { |round| @start.step(*given, **options, &round) }
+              return @start.step(*given, **options, &body)
             end
 
             limit = options.fetch(:to, given[0])

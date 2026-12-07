@@ -21,12 +21,15 @@ class TestSNESLoopCost < Minitest::Test
   # hidden number the loop's test and the rest of the turn read; 315 and 956 with a jump that is a
   # branch (the `next` loop is a while that is not counted).
   #
-  # A Ruby `times` folded into one loop, working four numbers out from its count each turn (`k * 3 + 1`,
-  # `k * 5 + 2`, `k + 7`, `100 - k`, LoopCostGames :steps): 3506 a turn while each product was four
+  # A `repeat` working four numbers out from its count each turn (`k * 3 + 1`,
+  # `k * 5 + 2`, `k + 7`, `100 - k`, LoopCostGames :repeat_steps): 3506 a turn while each product was four
   # turns of the console's multiplier and the adding up, one for each byte of a whole number; 2150 with
   # a product of a count proven to fit a byte one turn of it. The same rounds written out are 572 a round.
+  # The same four numbers in a Ruby `times` on a plain number (LoopCostGames :steps), which the build writes
+  # out once a round while it builds, as a game written out by hand would be: a round costs what the rounds
+  # written out cost, and the loop above is slower, so the build never makes a `times` that loop to save room.
   BOUNDS = { repeat_set: 170, repeat_read: 390, while_set: 170, while_read: 390, while_break: 345, while_next: 1050,
-             steps: 2250 }.freeze
+             repeat_steps: 2250, steps: 600 }.freeze
 
   BOUNDS.each do |loop, bound|
     define_method(:"test_a_turn_of_#{loop}_costs_under_#{bound}_master_clocks") do

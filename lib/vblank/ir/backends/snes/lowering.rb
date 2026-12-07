@@ -5101,8 +5101,7 @@ module VBlank
           # A = a number proven to stay from 0 to 255 times a byte written in the program, by one turn
           # of the console's multiplier: the product of two bytes is all of it, 16 bits from nought up,
           # where a whole number takes four turns and the adding up after (#emit_product_by_byte_of_r0).
-          # What a loop folded from a Ruby `times` works its stepping numbers out with (`k * 5 + 2`,
-          # PlainRuby::Counts::KnownRounds). True when it was done so.
+          # What a `repeat` works its stepping numbers out with (`k * 5 + 2`). True when it was done so.
           def emit_byte_product_into_a(node)
             return false unless node.is_a?(Node) && node.kind == :binop && node.op == :*
 

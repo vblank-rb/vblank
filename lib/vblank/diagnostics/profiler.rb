@@ -1069,7 +1069,6 @@ module VBlank
           BuildReport.render(rom, out: out)
           printer.puts("")
           HiddenVariables.render(rom, printer)
-          CountedLoops.render(rom, printer)
           InstanceVariableNumbers.render(rom, printer)
         end
         printer.puts("where your frames went, measured over #{result.frames} frames#{held_keys_suffix(result.keys)}")

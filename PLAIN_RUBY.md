@@ -3673,15 +3673,11 @@ end
 </details>
 
 <details>
-<summary>Don't: expect a counting loop to be a loop. Do: read <code>rom.profile</code></summary>
+<summary>Don't: expect a counting loop to be a loop. Do: write `repeat(n)` where the room matters</summary>
 
-When every number of `n.times`, `upto`, `downto`, `step`, `each` on a range or `for` is known while building, the build chooses how to make it, and the same game always builds the same way:
+When every number of `n.times`, `upto`, `downto`, `step`, `each` on a range or `for` is known while building, the body is written out once for each time round. That is the fastest form: a loop the game runs counts and goes back on every round, and works out each number that counts up with `i`, which rounds written out do not. A large count makes the cartridge bigger, and the build never trades the speed for that room. Where a large count fills the cartridge, write `repeat(n) { |i| ... }`: it is one loop that costs the room of one round, and each round costs a little more time.
 
-- Small rounds are written out once for each time round, which is the fastest. Rounds are small while together they have a size of at most 64. One `draw_rect_at` line is a size of 5, so 4 rounds of two such lines are written out.
-- Larger rounds are one loop the game runs, which costs the room of one round. The round number `i` is then a number the game counts, and each round costs time: the loop counts, goes back, and works out each number that counts up with `i`.
-- Rounds that differ in more than a number that counts up are written out, however large: a colour or a picture picked by `i` while building, a value read from a Ruby Array at `i`, or a test on `i`. Only a round written out knows its `i` while building.
-
-When a count or an end is a number the game keeps, the loop is a loop in the game, and it goes round as many times as the number holds when the loop starts. `rom.profile` lists each counting loop with its line, its size and what the build chose.
+When a count or an end is a number the game keeps, the loop is a loop in the game, and it goes round as many times as the number holds when the loop starts.
 
 ```ruby
 screen :bitmap

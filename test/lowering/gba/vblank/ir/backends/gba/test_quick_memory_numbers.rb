@@ -156,9 +156,7 @@ class TestQuickMemoryNumbers < Minitest::Test
 
   SHRINKING = 260
 
-  # The numbers the rounds of the two long routines use, read from a Ruby Array at the round so
-  # each round is written out: rounds alike but for a number counting up are made one loop, which
-  # would leave nothing long (PlainRuby::Counts::KnownRounds).
+  # The numbers the rounds of the two long routines use, read from a Ruby Array at the round.
   ADDS_BY_ROUND = Array.new(600) { |n| 1 + (n % 2) }
   SHRINKING_NUMBERS = Array.new(SHRINKING) { |n| PLAIN + 1 + n + ((n % 2) << 16) }
 

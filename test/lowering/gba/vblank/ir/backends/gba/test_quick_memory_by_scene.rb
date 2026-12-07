@@ -14,10 +14,8 @@ require "differential"
 class TestQuickMemoryByScene < Minitest::Test
   include Differential
 
-  # Added to each round of a busy routine by turns, so each round is written out and the routine
-  # is as long as its count says: rounds alike but for a number counting up are made one loop
-  # (PlainRuby::Counts::KnownRounds), which takes no room to speak of. The two cancel over an even
-  # count, so a routine still adds its count times its step.
+  # Added to each round of a busy routine by turns, so the routine is as long as its count says.
+  # The two cancel over an even count, so a routine still adds its count times its step.
   ALTERNATE = [5, -5].freeze
 
   # A game of two screens that each spend their frame in a routine of their own, each about

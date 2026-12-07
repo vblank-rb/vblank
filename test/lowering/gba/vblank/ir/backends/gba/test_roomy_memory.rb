@@ -28,9 +28,8 @@ class TestRoomyMemory < Minitest::Test
 
   private def roomy_of(rom) = rom.built.roomy_memory
 
-  # What each round of a busy routine adds, read from a Ruby Array at the round so each round is
-  # written out and the routine is as long as its count says: rounds alike but for a number
-  # counting up are made one loop (PlainRuby::Counts::KnownRounds), which takes no room to speak of.
+  # What each round of a busy routine adds, read from a Ruby Array at the round, so the routine is as
+  # long as its count says.
   ADDS_BY_ROUND = Array.new(1375) { |n| 1 + (n % 2) }
 
   # --- a game that used to fail to build ---

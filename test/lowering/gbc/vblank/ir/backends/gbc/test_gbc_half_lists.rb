@@ -125,8 +125,7 @@ class TestGBCHalfLists < Minitest::Test
       total = var :total, 0
       shown = var :shown, 0
       game_loop do
-        # A number picked by a test on the round keeps each round written out, so the pass is the
-        # queue's work alone and not a loop's besides (PlainRuby::Counts::KnownRounds).
+        # A number picked by a test on the round, so the pass is the queue's work alone.
         75.times do |n|
           xs.push(n.even? ? 700 : 701)
           total += xs[0]
