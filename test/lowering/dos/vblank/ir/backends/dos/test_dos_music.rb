@@ -266,4 +266,30 @@ class TestDOSMusicPlayed < Minitest::Test
     assert_operator faded[55], :<, faded[6] / 2, "a fading note should be quieter near its end"
     assert_operator held[55], :>, held[8] * 0.8, "a held note should stay as loud"
   end
+
+  # Enough work to take a pass past two retraces.
+  SLOW_WORK = 60_000
+
+  def test_a_song_takes_a_step_for_every_frame_of_a_pass_that_took_several
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      song :tune do
+        tempo 240
+        voice { |v| 60.times { |i| v.note(i.even? ? :C4 : :E4, :sixteenth) } }
+      end
+      pass = var :pass, 0
+      work = var :work, 0
+      game_loop do
+        pass += 1
+        play_song :tune
+        clear_screen :red if pass % 2 == 1
+        clear_screen :blue if pass % 2 == 0
+        repeat(SLOW_WORK) { work += 1 } if pass == 3 || pass == 6
+      end
+    end
+    run = played(program, 40)
+
+    assert_operator (1..8).map { |pass| run.frames_took(pass) }.max, :>, 2, "a pass was meant to take several frames"
+  end
 end
