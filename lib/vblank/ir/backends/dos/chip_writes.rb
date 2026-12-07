@@ -209,12 +209,12 @@ module VBlank
           # the next sound or the run's end (FADE_FRAMES_MOST), the whole fade must be there: a program that
           # never fades is as wrong as one that fades wrongly. The frame each step is made in is read from the
           # log by a test of the fade.
-          def difference(entries, writes, frames_played: nil)
+          def difference(entries, writes, frames_played: nil, voicing: NO_VOICING)
             actual = writes.map { |_, register, value| Write.new(register, value) }
             at = 0
             taken = 0
             entries.each_with_index do |entry, number|
-              expected = for_entry(entry)
+              expected = for_entry(entry, voicing)
               got = actual[at, expected.size]
               # A fade that had only the key to let go is that write or the next strike's, which starts with it.
               if got != expected && taken.positive? && actual[at - 1, expected.size] == expected

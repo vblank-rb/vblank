@@ -12,10 +12,24 @@ module VBlank
           # then the entry's number added to the program's own sound log (rt_sound_log), which a run reads
           # back as the interpreter's words (#sound_entries). Mixed into Lowering.
           module Sound
-            STATEMENT_KINDS = %i[enable_sound beep].freeze
+            STATEMENT_KINDS = %i[enable_sound beep play_song stop_music].freeze
 
             # Whether +program+ makes any sound this build plays.
             def self.used_by?(program) = program.walk.any? { |node| STATEMENT_KINDS.include?(node.kind) }
+
+            # Whether +program+ plays songs, and so carries their table and their player (Runtime::Music).
+            def self.songs?(program) = program.walk.any? { |node| %i[play_song stop_music].include?(node.kind) }
+
+            # What a game's songs make of the chip writes (ChipWrites::Voicing), for any program.
+            def self.voicing_for(program)
+              return ChipWrites::NO_VOICING unless songs?(program)
+
+              music = DOS::Music.new(program)
+              ChipWrites::Voicing.new(parts: music.parts, effects: music.effect_names)
+            end
+
+            # Where the songs' table is in the art segment, or nil for a program with no songs.
+            attr_reader :music_table_at
 
             # Every entry of the sound log the program can write, by the number it writes.
             def sound_entries = @sound_entries.dup
@@ -25,6 +39,7 @@ module VBlank
             def prepare_sound
               @sound_entries = []
               @sound_entry_numbers = {}
+              @music = DOS::Music.new(@program) if Sound.songs?(@program)
               @defined_sounds = @program.walk.select { |node| node.kind == :define_sound }.to_h { |node| [node.name, node.effect] }
             end
 
@@ -32,6 +47,8 @@ module VBlank
               case node.kind
               when :enable_sound then emit_enable_sound
               when :beep then emit_beep(node)
+              when :play_song then emit_play_song(node)
+              when :stop_music then emit_runtime_call("rt_music_stop")
               else raise LoweringError, "no writer here for #{node.kind.inspect}"
               end
             end
@@ -50,9 +67,27 @@ module VBlank
               end
             end
 
+            # Reference#exec_play_song: the song named, from the next frame or from here.
+            def emit_play_song(node)
+              raise NotMadeYet.new("A song that is sent after rows is something the DOS build does not make yet.", part: "the sound") if node.sent_after_rows
+
+              emit_runtime_call(node.this_frame ? "rt_music_play_now" : "rt_music_play", Build.int(@music.number(node.name)))
+            end
+
+            # The table of the game's songs, written into the art segment (Runtime::Music reads it there), its
+            # notes' sound-log entries numbered among the rest.
+            def make_music_table
+              return unless @music
+
+              @music_table_at = @art.bytesize
+              @art << @music.section(@music.words(sound_voicing) { |entry| sound_entry_number(entry) })
+            end
+
+            def sound_voicing = @sound_voicing ||= ChipWrites::Voicing.new(parts: @music&.parts || {}, effects: @music&.effect_names || [])
+
             # +entry+'s writes, anything the block adds, then its number into the sound log.
             def emit_sound_entry(entry)
-              ChipWrites.for_entry(entry).each do |write|
+              ChipWrites.for_entry(entry, sound_voicing).each do |write|
                 @asm.mov(:al, write.register)
                 @asm.mov(:bl, write.value)
                 @asm.call("rt_opl_write")

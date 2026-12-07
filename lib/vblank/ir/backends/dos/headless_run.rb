@@ -31,13 +31,19 @@ module VBlank
           # log keeps: Runtime::Sound). It is the test's to clear as it watches, as the interpreter's is: what
           # comes after is added to what the test left.
           def audio
-            @audio.concat(@logged_entries[@audio_handed...@sounds]) if @sounds > @audio_handed
+            @audio.concat(in_interpreter_words(@logged_entries[@audio_handed...@sounds])) if @sounds > @audio_handed
             @audio_handed = [@audio_handed, @sounds].max
             @audio
           end
 
           # The sound log up to the moment the run ended, every entry, whatever a test did to #audio.
-          def audio_played = @logged_entries.take(@sounds)
+          def audio_played = in_interpreter_words(audio_as_logged)
+
+          # The same, as the program logged it: a song's stop names the song, so the chip writes it meant can be
+          # told (SongTable.stop_entry).
+          def audio_as_logged = @logged_entries.take(@sounds)
+
+          private def in_interpreter_words(entries) = entries.map { |entry| SongTable.interpreter_entry(entry) }
 
           # Every write the program made to the AdLib, as [frame, register, value], oldest first: what the
           # emulator's core logged (RubyDOSEmulator::Core#take_opl_writes), for a game that makes sound.

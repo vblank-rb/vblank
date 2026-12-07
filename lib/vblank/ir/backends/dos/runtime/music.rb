@@ -1,0 +1,333 @@
+# frozen_string_literal: true
+
+module VBlank
+  module IR
+    module Backends
+      class DOS
+        module Runtime
+          # The songs, played on the AdLib a frame at a time from the table the build wrote (DOS::Music, a
+          # SongTable). The player does no sums about a note: the table holds, for each note, the groups
+          # of commands to run when its frame comes (a write to a register of the chip, or an entry for the
+          # program's sound log), and the player walks each part's notes and runs those. So a note is played
+          # exactly as the build plays a beep, and the log and the card agree with the interpreter's.
+          #
+          # The table is in the art segment, which ES points at for the length of a frame. A place in it is
+          # counted from the table's start, so the player adds where the table is (+table_at+) to every one.
+          #
+          # ### What the player keeps
+          #
+          # Each is a word of the data segment. WANTED is the song the game last named (nought for none),
+          # and PLAYING the one the player is on. STOPS counts every stop the game asked for and STOPS_SEEN
+          # those the player has taken up, so a stop and a play in one frame still start the song over.
+          # ENDED is the song that played to its end, which stays quiet for as long as it is still named.
+          # SONG is where the playing song's record is, FRAME how far into it the player is, and AGAIN is 1
+          # once it has come round, when each part reads its notes for the passes after the first. CURSORS is
+          # where each part is in its notes.
+          module Music
+            WORDS = ["rt music wanted", "rt music playing", "rt music stops", "rt music stops seen", "rt music ended",
+                     "rt music song", "rt music frame", "rt music again", "rt music part", "rt music note"].freeze
+            WANTED, PLAYING, STOPS, STOPS_SEEN, ENDED, SONG, FRAME, AGAIN, PART, NOTE = WORDS
+            CURSORS = "rt music cursors"
+            PARTS = DOS::Music::PARTS
+
+            def self.reserve(memory)
+              WORDS.each { |name| memory.reserve(name, 4) }
+              memory.reserve(CURSORS, PARTS * 4)
+            end
+
+            # Where the table's own words are, read from the table at +table_at+ in the art segment.
+            def self.emit(asm, memory, table_at:)
+              at = ->(name, disp = 0) { X86.mem(nil, memory[name] + disp, size: 32) }
+              word = ->(name) { X86.mem(nil, memory[name], size: 16) }
+              table = ->(base, disp) { X86.mem(base, disp, seg: :es, size: 16) }
+              emit_requests(asm, at)
+              emit_pass_end(asm, at)
+              emit_frame(asm, at, word, table, table_at)
+              emit_switch(asm, memory, at, word, table, table_at)
+              emit_quiet(asm, at, word, table, table_at)
+              emit_song_frame(asm, memory, at, word, table, table_at)
+              emit_group(asm, table)
+            end
+
+            # rt_music_play: EAX = the song's number from 1, named. rt_music_stop: no song named, and a stop
+            # counted. rt_music_play_now: the same as rt_music_play, and the song's first frame played here
+            # (`this_frame: true`), the way the interpreter takes it up (Reference::Player#start_song_here).
+            def self.emit_requests(asm, at)
+              asm.label("rt_music_play")
+              asm.mov(at.call(WANTED), :eax)
+              asm.ret
+              asm.label("rt_music_stop")
+              asm.mov(at.call(WANTED), 0)
+              asm.inc(at.call(STOPS))
+              asm.ret
+              asm.label("rt_music_play_now")
+              asm.mov(at.call(WANTED), :eax)
+              asm.push(:eax)
+              asm.push(:ebx)
+              asm.push(:ecx)
+              asm.push(:edx)
+              asm.push(:esi)
+              asm.push(:es)
+              asm.mov_segment(:ax, :art)
+              asm.mov(:es, :ax)
+              asm.call("rt_music_switch")
+              asm.test(:eax, :eax)
+              asm.je("rt_music_play_now_done")
+              asm.cmp(at.call(PLAYING), 0)
+              asm.je("rt_music_play_now_done")
+              asm.call("rt_music_song_frame")
+              asm.label("rt_music_play_now_done")
+              asm.pop(:es)
+              asm.pop(:esi)
+              asm.pop(:edx)
+              asm.pop(:ecx)
+              asm.pop(:ebx)
+              asm.pop(:eax)
+              asm.ret
+            end
+
+            # rt_music_pass_end: the songs take a step for each frame the pass that is ending takes: the frames
+            # gone by since the last wait ended, and the one the wait is for. A reader of the running program is
+            # told the pass has ended while the wait goes on, so the steps are made before it, where the
+            # interpreter makes them (Reference#advance_frame, as the pass ends). Changes nothing.
+            def self.emit_pass_end(asm, at)
+              asm.label("rt_music_pass_end")
+              asm.push(:ecx)
+              asm.mov(:ecx, at.call(Frame::TIMER_TICKS))
+              asm.sub(:ecx, at.call(Frame::TICKS_MARK))
+              asm.shr(:ecx, TICKS_A_FRAME.bit_length - 1)
+              asm.inc(:ecx)
+              asm.label("rt_music_pass_end_frame")
+              asm.call("rt_music_frame")
+              asm.dec(:ecx)
+              asm.jne("rt_music_pass_end_frame")
+              asm.pop(:ecx)
+              asm.ret
+            end
+
+            # rt_music_frame: one frame of the player, changing nothing the caller keeps
+            # (Reference::Player#advance, without sound effects): the song the game named is taken up, then
+            # each part's note whose frame has come is played, and the frame moves on.
+            def self.emit_frame(asm, at, _word, _table, _table_at)
+              asm.label("rt_music_frame")
+              asm.push(:eax)
+              asm.push(:ebx)
+              asm.push(:ecx)
+              asm.push(:edx)
+              asm.push(:esi)
+              asm.push(:es)
+              asm.mov_segment(:ax, :art)
+              asm.mov(:es, :ax)
+              asm.call("rt_music_switch")
+              asm.cmp(at.call(PLAYING), 0)
+              asm.je("rt_music_frame_done")
+              asm.call("rt_music_song_frame")
+              asm.label("rt_music_frame_done")
+              asm.pop(:es)
+              asm.pop(:esi)
+              asm.pop(:edx)
+              asm.pop(:ecx)
+              asm.pop(:ebx)
+              asm.pop(:eax)
+              asm.ret
+            end
+
+            # rt_music_switch: take up the song the game named (Reference::Player#switch_to_wanted_song).
+            # Leaves EAX 1 where a song has just started, and 0 where nothing changed or it is quiet.
+            def self.emit_switch(asm, memory, at, word, table, table_at)
+              _ = memory
+              asm.label("rt_music_switch")
+              asm.mov(:eax, at.call(ENDED))
+              asm.test(:eax, :eax)
+              asm.je("rt_music_switch_live")
+              asm.cmp(:eax, at.call(WANTED))
+              asm.jne("rt_music_switch_forget")
+              asm.mov(:ecx, at.call(STOPS))
+              asm.cmp(:ecx, at.call(STOPS_SEEN))
+              asm.jne("rt_music_switch_forget")
+              # Still named, and no stop since: the song that ended stays quiet.
+              asm.cmp(at.call(PLAYING), 0)
+              asm.je("rt_music_switch_ended")
+              asm.call("rt_music_quiet")
+              asm.label("rt_music_switch_ended")
+              asm.mov(at.call(PLAYING), 0)
+              asm.xor(:eax, :eax)
+              asm.ret
+              asm.label("rt_music_switch_forget")
+              asm.mov(at.call(ENDED), 0)
+              asm.label("rt_music_switch_live")
+              asm.mov(:eax, at.call(WANTED))
+              asm.cmp(:eax, at.call(PLAYING))
+              asm.jne("rt_music_switch_change")
+              asm.mov(:ecx, at.call(STOPS))
+              asm.cmp(:ecx, at.call(STOPS_SEEN))
+              asm.jne("rt_music_switch_change")
+              asm.xor(:eax, :eax)
+              asm.ret
+              asm.label("rt_music_switch_change")
+              asm.mov(:ecx, at.call(STOPS))
+              asm.mov(at.call(STOPS_SEEN), :ecx)
+              asm.cmp(at.call(PLAYING), 0)
+              asm.je("rt_music_switch_named")
+              asm.call("rt_music_quiet")
+              asm.label("rt_music_switch_named")
+              asm.mov(:eax, at.call(WANTED))
+              asm.mov(at.call(PLAYING), :eax)
+              asm.test(:eax, :eax)
+              asm.jne("rt_music_switch_start")
+              asm.mov(:eax, 0)
+              asm.ret
+              asm.label("rt_music_switch_start")
+              # The song's record: its place is the word at SONGS_AT's list, one word for each song.
+              asm.dec(:eax)
+              asm.add(:ax, :ax)
+              asm.add(:ax, table.call(nil, table_at + SongTable::SONGS_AT))
+              asm.mov(:si, :ax)
+              asm.add(:si, table_at)
+              asm.mov(:ax, table.call(:si, 0))
+              asm.add(:ax, table_at)
+              asm.movzx(:eax, :ax)
+              asm.mov(at.call(SONG), :eax)
+              asm.mov(at.call(FRAME), 0)
+              asm.mov(at.call(AGAIN), 0)
+              PARTS.times { |part| asm.mov(at.call(CURSORS, part * 4), 0) }
+              asm.mov(:eax, 1)
+              asm.ret
+              _ = word
+            end
+
+            # rt_music_quiet: the playing song stops (Reference::Player#silence_song): every voice its parts
+            # play on has its key let go, lowest first, and the song's own stop is logged.
+            def self.emit_quiet(asm, at, word, table, table_at)
+              asm.label("rt_music_quiet")
+              asm.mov(:si, word.call(SONG))
+              asm.mov(:dx, table.call(:si, SongTable::VOICES))
+              asm.xor(:cx, :cx)
+              asm.label("rt_music_quiet_voice")
+              asm.test(:dx, 1)
+              asm.je("rt_music_quiet_next")
+              asm.mov(:al, :cl)
+              asm.add(:al, ChipWrites::KEY_REGISTER)
+              asm.mov(:bl, 0)
+              asm.call("rt_opl_write")
+              asm.label("rt_music_quiet_next")
+              asm.shr(:dx, 1)
+              asm.inc(:cx)
+              asm.cmp(:cx, ChipWrites::VOICES)
+              asm.jb("rt_music_quiet_voice")
+              asm.mov(:si, word.call(SONG))
+              asm.mov(:ax, table.call(:si, SongTable::STOP_LOG))
+              asm.add(:ax, table_at)
+              asm.mov(:si, :ax)
+              asm.call("rt_music_group")
+              _ = at
+              asm.ret
+            end
+
+            # rt_music_song_frame: each part's next note, if its frame is this one, and then the frame on
+            # (Reference::Player#play_song_frame and #advance_song_frame).
+            def self.emit_song_frame(asm, memory, at, word, table, table_at)
+              m = SongTable
+              _ = memory
+              asm.label("rt_music_song_frame")
+              asm.mov(at.call(PART), 0)
+              asm.label("rt_music_part")
+              asm.mov(:eax, at.call(PART))
+              asm.mov(:si, word.call(SONG))
+              asm.cmp(:ax, table.call(:si, m::PART_COUNT))
+              asm.jae("rt_music_parts_done")
+              # The part's entry, after the song's record.
+              asm.shl(:ax, 4)
+              asm.add(:si, :ax)
+              asm.add(:si, m::RECORD_BYTES)
+              asm.mov(:di, :si)
+              # The notes of this time round, or of every time after the first.
+              asm.xor(:bx, :bx)
+              asm.cmp(at.call(AGAIN), 0)
+              asm.je("rt_music_part_list")
+              asm.mov(:bx, m::AGAIN)
+              asm.label("rt_music_part_list")
+              asm.mov(:cx, X86.mem(:bx, m::NOTE_COUNT, index: :di, seg: :es, size: 16))
+              asm.mov(:dx, X86.mem(:bx, m::NOTES_AT, index: :di, seg: :es, size: 16))
+              asm.mov(:eax, at.call(PART))
+              asm.shl(:eax, 2)
+              asm.mov(:si, :ax)
+              asm.mov(:eax, X86.mem(:si, memory[CURSORS], size: 32))
+              asm.cmp(:ax, :cx)
+              asm.jae("rt_music_part_next")
+              asm.shl(:ax, 4)
+              asm.add(:dx, :ax)
+              asm.add(:dx, table_at)
+              asm.mov(:si, :dx)
+              asm.mov(:ax, table.call(:si, m::NOTE_FRAME))
+              asm.cmp(:ax, word.call(FRAME))
+              asm.jne("rt_music_part_next")
+              # The note's two groups: what it writes and logs, then what follows it.
+              asm.movzx(:edx, :si)
+              asm.mov(at.call(NOTE), :edx)
+              asm.mov(:ax, table.call(:si, m::NOTE_HEAD))
+              asm.add(:ax, table_at)
+              asm.mov(:si, :ax)
+              asm.call("rt_music_group")
+              asm.mov(:si, word.call(NOTE))
+              asm.mov(:ax, table.call(:si, m::NOTE_TAIL))
+              asm.add(:ax, table_at)
+              asm.mov(:si, :ax)
+              asm.call("rt_music_group")
+              asm.mov(:eax, at.call(PART))
+              asm.shl(:eax, 2)
+              asm.mov(:si, :ax)
+              asm.inc(X86.mem(:si, memory[CURSORS], size: 32))
+              asm.label("rt_music_part_next")
+              asm.inc(at.call(PART))
+              asm.jmp("rt_music_part")
+              asm.label("rt_music_parts_done")
+              asm.inc(at.call(FRAME))
+              asm.mov(:si, word.call(SONG))
+              asm.mov(:ax, word.call(FRAME))
+              asm.cmp(:ax, table.call(:si, m::LENGTH))
+              asm.jb("rt_music_song_done")
+              asm.cmp(table.call(:si, m::PLAYS_ONCE), 0)
+              asm.je("rt_music_round")
+              asm.mov(:eax, at.call(PLAYING))
+              asm.mov(at.call(ENDED), :eax)
+              asm.ret
+              asm.label("rt_music_round")
+              asm.movzx(:eax, table.call(:si, m::LOOP_FRAME))
+              asm.mov(at.call(FRAME), :eax)
+              asm.mov(at.call(AGAIN), 1)
+              PARTS.times { |part| asm.mov(at.call(CURSORS, part * 4), 0) }
+              asm.label("rt_music_song_done")
+              asm.ret
+            end
+
+            # rt_music_group: SI = the place of a group of commands in the art segment. Each is three
+            # words: the command, then its two numbers. 1 writes the chip's register named by the first the
+            # value of the second; 4 logs the sound-log entry the first names (SongTable::GROUP_LOG); 0 ends
+            # the group. Changes EAX, EBX and ESI.
+            def self.emit_group(asm, table)
+              asm.label("rt_music_group")
+              asm.mov(:ax, table.call(:si, 0))
+              asm.test(:ax, :ax)
+              asm.je("rt_music_group_done")
+              asm.cmp(:ax, DOS::Music::COMMAND_OPL_WRITE)
+              asm.jne("rt_music_group_log")
+              asm.mov(:bx, table.call(:si, SongTable::COMMAND_SECOND))
+              asm.mov(:ax, table.call(:si, SongTable::COMMAND_FIRST))
+              asm.call("rt_opl_write")
+              asm.jmp("rt_music_group_next")
+              asm.label("rt_music_group_log")
+              asm.mov(:ax, table.call(:si, SongTable::COMMAND_FIRST))
+              asm.call("rt_sound_log")
+              asm.label("rt_music_group_next")
+              asm.add(:si, SongTable::COMMAND_BYTES)
+              asm.jmp("rt_music_group")
+              asm.label("rt_music_group_done")
+              asm.ret
+            end
+          end
+        end
+      end
+    end
+  end
+end
