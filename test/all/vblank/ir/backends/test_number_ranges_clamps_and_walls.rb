@@ -44,6 +44,18 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
     assert_stays_proven(walled_game, ranges, %i[pos started_outside speed outside_speed])
   end
 
+  # The DSL's own verb for reversing a direction.
+  def test_a_place_turned_round_at_walls_with_flip_stays_a_step_past_them
+    ranges = ranges_of(flipped_game)
+
+    assert_equal(-3..233, ranges.variable(:pos))
+    assert_stays_proven(flipped_game, ranges, %i[pos])
+  end
+
+  def test_a_place_whose_speed_is_flipped_outside_the_wall_test_is_not_proven
+    assert_nil ranges_of(unwalled_games.fetch(:speed_flipped_elsewhere)).variable(:pos)
+  end
+
   def test_a_place_with_a_wall_on_one_side_only_is_not_proven
     assert_nil ranges_of(unwalled_games.fetch(:one_wall)).variable(:pos)
   end
@@ -141,6 +153,18 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
     end
   end
 
+  private def flipped_game
+    VBlank.game("FLIPPED AT WALLS", consoles: %i[gba gbc snes genesis ps1]) do
+      screen :bitmap
+      pos = 100
+      speed = var :speed, 3
+      game_loop do
+        pos += speed
+        speed.flip! if pos > 230 || pos < 10
+      end
+    end
+  end
+
   private def unwalled_games
     {
       one_wall: VBlank.game("ONE WALL", consoles: %i[gba gbc snes genesis ps1]) do
@@ -196,6 +220,18 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
           speed = -speed if pos > 230 || pos < 10
           other_pos += speed
           speed = -speed if other_pos > 230 || other_pos < 10
+        end
+      end,
+      speed_flipped_elsewhere: VBlank.game("SPEED FLIPPED ELSEWHERE", consoles: %i[gba gbc snes genesis ps1]) do
+        screen :bitmap
+        pos = 100
+        speed = var :speed, 3
+        count = 0
+        game_loop do
+          count = (count + 1) & 7
+          pos += speed
+          speed.flip! if pos > 230 || pos < 10
+          speed.flip! if count == 2
         end
       end,
       both_ways: VBlank.game("STEPPED BOTH WAYS", consoles: %i[gba gbc snes genesis ps1]) do
