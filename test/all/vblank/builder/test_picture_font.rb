@@ -377,4 +377,72 @@ class TestPictureFont < Minitest::Test
     err = refusal { draw_text "HI", 20, 30 }
     assert_match(/colou?r/, err.message)
   end
+  # --- a column the game works out ---
+
+  # A game that moves a window over a larger layout draws a number where the layout puts it, less an
+  # offset the game works out. The column is a number the game works out, so it is drawn where it comes to.
+  private def pan_game(column, tear_free:, space: false)
+    b = Builder.new
+    b.instance_eval do
+      screen :bitmap, tear_free: tear_free
+      TestPictureFont.declare_numerals(self, space: space)
+      pan = var :pan, 3
+      game_loop do
+        clear_screen :black
+        draw_number 42, instance_exec(pan, &column), 20, digits: 3, font: :numerals, leading_zeros: true
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  def test_a_number_at_a_column_the_game_works_out_is_drawn_there
+    prog = pan_game(->(pan) { 100 - (pan * 2) }, tear_free: false)
+    s = game_player.run(prog, frames: 3).screen
+    assert_numeral(s, "0", 94, 20)
+    assert_numeral(s, "4", 98, 20)
+    assert_numeral(s, "2", 102, 20)
+  end
+
+  def test_a_number_at_a_column_proved_even_is_drawn_on_the_tear_free_screen
+    prog = pan_game(->(pan) { 100 - (pan * 2) }, tear_free: true)
+    s = game_player.run(prog, frames: 4).screen
+    assert_numeral(s, "0", 94, 20)
+    assert_numeral(s, "4", 98, 20)
+    assert_numeral(s, "2", 102, 20)
+  end
+
+  def test_a_live_number_at_a_column_proved_even_is_drawn_on_the_tear_free_screen
+    b = Builder.new
+    b.instance_eval do
+      screen :bitmap, tear_free: true
+      TestPictureFont.declare_numerals(self)
+      pan = var :pan, 3
+      score = var :score, 407
+      game_loop do
+        clear_screen :black
+        draw_number score, 100 - (pan * 2), 20, digits: 3, font: :numerals
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    s = game_player.run(b.program, frames: 4).screen
+    assert_numeral(s, "4", 94, 20)
+    assert_numeral(s, "0", 98, 20)
+    assert_numeral(s, "7", 102, 20)
+  end
+
+  def test_a_column_not_proved_even_on_the_tear_free_screen_is_refused_in_plain_words
+    prog = pan_game(->(pan) { 100 - pan }, tear_free: true)
+    err = assert_raises(VBlank::IR::Backends::GBA::LoweringError) { assemble_rom(prog, name: "ODDCOL") }
+    assert_match(/even/, err.message)
+  end
+
+  def test_a_column_the_game_works_out_on_a_tiled_screen_is_refused_in_plain_words
+    err = assert_raises(ArgumentError) do
+      tiled_game { draw_number var(:score, 1), 100 - (var(:pan, 3) * 2), 30, digits: 2, font: :numerals }
+    end
+    assert_match(/left edge/, err.message)
+  end
 end
