@@ -59,15 +59,20 @@ module VBlank
             WOBBLE_WORDS = [WOBBLE_RECORD, WOBBLE_WAIT, WOBBLE_LEFT, WOBBLE_RISING].freeze
             CHANGES_WALK = "rt music changes walk" # The channel being moved on
             # What a game's songs do to a note as it holds (Runtime::Music::Changes).
-            Changes = Data.define(:wobbles) do
-              def any? = wobbles
+            #
+            # A slide is the cursor into its record, the groups of writes for each frame of the note, an art segment place
+            # (nought for no note sliding): only the first square voice slides, a note at a time.
+            SLIDE_CURSOR = "rt music slide cursor"
+            Changes = Data.define(:wobbles, :slides) do
+              def any? = wobbles || slides
             end
-            NO_CHANGES = Changes.new(wobbles: false)
+            NO_CHANGES = Changes.new(wobbles: false, slides: false)
 
             def self.reserve(memory, effects: 0, level: false, changes: NO_CHANGES)
               if changes.any?
                 memory.reserve(CHANGES_WALK, 4)
                 WOBBLE_WORDS.each { |name| memory.reserve(name, SOUNDING_CHANNELS * 4) } if changes.wobbles
+                memory.reserve(SLIDE_CURSOR, 4) if changes.slides
               end
               WORDS.each { |name| memory.reserve(name, 4) }
               memory.reserve(CURSORS, PARTS * 4)
@@ -491,9 +496,22 @@ module VBlank
             # rt_music_changes: every voice that wobbles moved on a frame, the voices in order, once everything due
             # on the frame has played (Reference::Player#step_wobbles, IR::Tunes::Wobble#stepped). A held tune's
             # voices hold still, and a sound effect's move on (Reference::Player#held_still?).
-            def self.emit_changes(asm, memory, at, table, table_at, effects, _changes)
+            def self.emit_changes(asm, memory, at, table, table_at, effects, changes)
+              emit_note_changes(asm, memory, table, table_at, changes)
+              emit_stop_changes(asm, memory, effects, changes)
+              emit_slides(asm, memory, table, table_at) if changes.slides
+              asm.label("rt_music_changes")
+              asm.call("rt_music_slides") if changes.slides
+              if changes.wobbles
+                emit_wobbles(asm, memory, at, table, table_at, effects)
+              else
+                asm.ret
+              end
+            end
+
+            # rt_music_note_changes: the wobble and slide a note sets.
+            def self.emit_note_changes(asm, memory, table, table_at, changes)
               m = SongTable
-              slot = ->(name) { X86.mem(:bx, memory[name], size: 32) }
               asm.label("rt_music_note_changes")
               asm.push(:eax)
               asm.push(:ebx)
@@ -501,38 +519,66 @@ module VBlank
               asm.push(:esi)
               asm.movzx(:esi, table.call(:di, m::CHANNEL))
               asm.shl(:esi, 2)
-              asm.xor(:eax, :eax)
               asm.mov(:dx, table.call(:bx, m::NOTE_VOLUME))
-              asm.test(:dx, m::SLIDES)
-              asm.jne("rt_music_note_changes_store")
-              asm.mov(:ax, table.call(:bx, m::NOTE_WOBBLE))
-              asm.test(:ax, :ax)
-              asm.je("rt_music_note_changes_store")
-              asm.add(:ax, table_at)
-              asm.label("rt_music_note_changes_store")
-              asm.mov(X86.mem(:si, memory[WOBBLE_RECORD], size: 32), :eax)
-              asm.test(:eax, :eax)
-              asm.je("rt_music_note_changes_done")
-              asm.mov(:bx, :ax)
-              asm.movzx(:edx, table.call(:bx, m::WOBBLE_WAITS))
-              asm.mov(X86.mem(:si, memory[WOBBLE_WAIT], size: 32), :edx)
-              # A vibrato that carries takes the swing up where the voice's last wobble left it, however long ago.
-              asm.cmp(table.call(:bx, m::WOBBLE_CARRIES), 0)
-              asm.jne("rt_music_note_changes_done")
-              asm.mov(X86.mem(:si, memory[WOBBLE_LEFT], size: 32), 0)
-              asm.mov(X86.mem(:si, memory[WOBBLE_RISING], size: 32), 0)
+              if changes.slides
+                # The first square voice's note slides, from the record its wobble word holds, or no longer slides.
+                cursor = X86.mem(nil, memory[SLIDE_CURSOR], size: 32)
+                asm.cmp(:si, ChipWrites::SLIDING_CHANNEL * 4)
+                asm.jne("rt_music_note_changes_wobble")
+                asm.mov(cursor, 0)
+                asm.test(:dx, m::SLIDES)
+                asm.je("rt_music_note_changes_wobble")
+                asm.movzx(:eax, table.call(:bx, m::NOTE_WOBBLE))
+                asm.add(:eax, table_at)
+                asm.mov(cursor, :eax)
+                asm.label("rt_music_note_changes_wobble")
+              end
+              if changes.wobbles
+                asm.xor(:eax, :eax)
+                # A note that slides does not wobble: its wobble word is its slide's record.
+                asm.test(:dx, m::SLIDES)
+                asm.jne("rt_music_note_changes_store")
+                asm.mov(:ax, table.call(:bx, m::NOTE_WOBBLE))
+                asm.test(:ax, :ax)
+                asm.je("rt_music_note_changes_store")
+                asm.add(:ax, table_at)
+                asm.label("rt_music_note_changes_store")
+                asm.mov(X86.mem(:si, memory[WOBBLE_RECORD], size: 32), :eax)
+                asm.test(:eax, :eax)
+                asm.je("rt_music_note_changes_done")
+                asm.mov(:bx, :ax)
+                asm.movzx(:edx, table.call(:bx, m::WOBBLE_WAITS))
+                asm.mov(X86.mem(:si, memory[WOBBLE_WAIT], size: 32), :edx)
+                # A vibrato that carries takes the swing up where the voice's last wobble left it, however long ago.
+                asm.cmp(table.call(:bx, m::WOBBLE_CARRIES), 0)
+                asm.jne("rt_music_note_changes_done")
+                asm.mov(X86.mem(:si, memory[WOBBLE_LEFT], size: 32), 0)
+                asm.mov(X86.mem(:si, memory[WOBBLE_RISING], size: 32), 0)
+              end
               asm.label("rt_music_note_changes_done")
               asm.pop(:esi)
               asm.pop(:edx)
               asm.pop(:ebx)
               asm.pop(:eax)
               asm.ret
+            end
 
+            # rt_music_stop_changes: EAX = a voice that wobbles or slides no more. rt_music_stop_tune_changes: the voices
+            # the song holds do neither, but those a sound effect holds go on (Reference::Player#silence_song).
+            def self.emit_stop_changes(asm, memory, effects, changes)
+              slot = ->(name) { X86.mem(:bx, memory[name], size: 32) }
+              cursor = changes.slides ? X86.mem(nil, memory[SLIDE_CURSOR], size: 32) : nil
               asm.label("rt_music_stop_changes")
               asm.push(:ebx)
               asm.mov(:ebx, :eax)
               asm.shl(:ebx, 2)
-              asm.mov(slot.call(WOBBLE_RECORD), 0)
+              asm.mov(slot.call(WOBBLE_RECORD), 0) if changes.wobbles
+              if changes.slides
+                asm.cmp(:eax, ChipWrites::SLIDING_CHANNEL)
+                asm.jne("rt_music_stop_changes_done")
+                asm.mov(cursor, 0)
+                asm.label("rt_music_stop_changes_done")
+              end
               asm.pop(:ebx)
               asm.ret
 
@@ -550,7 +596,12 @@ module VBlank
               end
               asm.mov(:ebx, :ecx)
               asm.shl(:ebx, 2)
-              asm.mov(slot.call(WOBBLE_RECORD), 0)
+              asm.mov(slot.call(WOBBLE_RECORD), 0) if changes.wobbles
+              if changes.slides
+                asm.cmp(:ecx, ChipWrites::SLIDING_CHANNEL)
+                asm.jne("rt_music_stop_tune_kept")
+                asm.mov(cursor, 0)
+              end
               asm.label("rt_music_stop_tune_kept")
               asm.inc(:ecx)
               asm.cmp(:ecx, SOUNDING_CHANNELS)
@@ -560,8 +611,40 @@ module VBlank
               asm.pop(:ebx)
               asm.pop(:eax)
               asm.ret
+            end
 
-              asm.label("rt_music_changes")
+            # rt_music_slides: the sliding note's next frame, every frame the player runs: on the Advance the voice moves
+            # by itself, even under `hold_music`. A word of nought is a frame that moves nothing, and SLIDE_END ends the
+            # record.
+            def self.emit_slides(asm, memory, table, table_at)
+              cursor = X86.mem(nil, memory[SLIDE_CURSOR], size: 32)
+              asm.label("rt_music_slides")
+              asm.mov(:esi, cursor)
+              asm.test(:esi, :esi)
+              asm.je("rt_music_slides_done")
+              asm.movzx(:eax, table.call(:si, 0))
+              asm.add(:esi, 2)
+              asm.mov(cursor, :esi)
+              asm.cmp(:ax, SongTable::SLIDE_END)
+              asm.je("rt_music_slides_over")
+              asm.test(:ax, :ax)
+              asm.je("rt_music_slides_done")
+              asm.add(:ax, table_at)
+              asm.mov(:si, :ax)
+              asm.call("rt_music_group")
+              asm.ret
+              asm.label("rt_music_slides_over")
+              asm.mov(cursor, 0)
+              asm.label("rt_music_slides_done")
+              asm.ret
+            end
+
+            # rt_music_changes' walk over the voices that wobble: every one moved on a frame, the voices in order, once
+            # everything due on the frame has played (Reference::Player#step_wobbles, IR::Tunes::Wobble#stepped). A held
+            # tune's voices hold still, and a sound effect's move on (Reference::Player#held_still?).
+            def self.emit_wobbles(asm, memory, at, table, table_at, effects)
+              m = SongTable
+              slot = ->(name) { X86.mem(:bx, memory[name], size: 32) }
               # With no sound effects a held tune holds every voice still.
               unless effects
                 asm.cmp(at.call(HELD), 0)

@@ -229,6 +229,143 @@ class TestDOSMusicChanges < Minitest::Test
     assert_operator run.audio.count { |entry| entry.first == :wobble }, :>, 6
   end
 
+  # ### Slides
+  #
+  # The first square voice slides its own pitch on the Advance: every `every` 128ths of a second it moves the pitch
+  # number by itself shifted down `shift` places (Audio::PitchSlide). The expected pitches here are counted from that
+  # description by hand, a frame's share of 128ths at a time, and not from the lowering's tables.
+  SLIDE_FRAME_TICKS = VBlank::IR::Tunes::COUNTED_A_FRAME
+  TOP = VBlank::Audio::PitchSlide::COUNT_TOP
+
+  # The pitch of the voice at the end of each of the note's frames, in hertz, or nil once the voice runs off the top
+  # and goes silent (the card's own highest pitch is about 6 kHz, so a pitch above that is played at it): +frames+ of a note struck at +hertz+, sliding +direction+ by +shift+ every +every+ 128ths.
+  private def slid_pitches(hertz, direction, every, shift, frames)
+    count = TOP - (131_072.0 / hertz).round
+    steps_before = 0
+    (1..frames).map do |frame|
+      steps = ((frame * SLIDE_FRAME_TICKS) >> 7) / every
+      (steps - steps_before).times do
+        next if count.nil?
+
+        by = count >> shift
+        count = direction == :down ? count - by : count + by
+        # The voice looks one step ahead after each step, and switches off where the next would pass the top.
+        count = nil if direction == :up && count + (count >> shift) >= TOP
+      end
+      steps_before = steps
+      count && 131_072.0 / (TOP - count)
+    end
+  end
+
+  # Public because a game block calls it back (test = self).
+  def sliding_tune(builder, direction, every, shift)
+    builder.song :tune do
+      tempo 120
+      voice(:lead) { |v| v.note 440, :whole, "slide_#{direction}": { every: every, shift: shift } }
+    end
+  end
+
+  private def slide_game(direction, every: 3, shift: 5)
+    test = self
+    program_of do
+      screen :bitmap
+      enable_sound
+      test.sliding_tune(self, direction, every, shift)
+      game_loop { play_song :tune }
+    end
+  end
+
+  # The audio lags the player by a few frames, so a frame's pitch is found among the expected ones a few frames back.
+  # A frame where a step lands holds two pitches and has no one pitch to read, so it is passed over, as long as most
+  # of the frames are read.
+  private def follows_the_slide?(run, expected, from:, to:)
+    heard = (from..to).map { |frame| [frame, run.pitch_each_frame[frame]] }.reject { |_, hertz| hertz.nil? }
+    return false if heard.size < (to - from + 1) * 0.6
+
+    heard.all? do |frame, hertz|
+      # A pitch read while a step lands is between the two pitches either side of it.
+      (2..6).any? do |lag|
+        wanted = expected[frame - lag - 1]
+        before = expected[frame - lag - 2] || wanted
+        wanted && hertz.between?([wanted, before].min * 0.92, [wanted, before].max * 1.08)
+      end
+    end
+  end
+
+  def test_a_note_that_slides_down_falls_in_pitch_as_the_voice_counts_it
+    run = played(slide_game(:down), 50)
+    expected = slid_pitches(440, :down, 3, 5, 50)
+
+    assert_operator run.pitch_each_frame[40], :<, run.pitch_each_frame[8] * 0.6
+    assert follows_the_slide?(run, expected, from: 8, to: 40), run.pitch_each_frame.map { |hertz| hertz&.round }.inspect
+  end
+
+  def test_a_note_that_slides_up_climbs_and_then_goes_silent_off_the_top
+    run = played(slide_game(:up, every: 7, shift: 5), 70)
+    expected = slid_pitches(440, :up, 7, 5, 70)
+    silent_from = expected.index(nil)
+
+    assert silent_from, "the slide runs off the top"
+    assert_operator run.pitch_each_frame[8], :<, run.pitch_each_frame[silent_from - 3]
+    audible = expected.take(silent_from).rindex { |hertz| hertz < 5000 }
+    assert follows_the_slide?(run, expected, from: 8, to: audible + 2), run.pitch_each_frame.map { |hertz| hertz&.round }.inspect
+    assert_operator run.loudest_each_frame[silent_from + 10], :<, 100, "the voice is silent once it has run off the top"
+    assert_operator run.loudest_each_frame[silent_from - 8], :>, 1000
+  end
+
+  def test_every_slide_the_voice_has_plays_as_the_interpreter_logs_its_note
+    (1..7).each do |every|
+      [1, 4, 7].each do |shift|
+        %i[up down].each { |direction| played(slide_game(direction, every: every, shift: shift), 20) }
+      end
+    end
+  end
+
+  def test_a_slide_goes_on_beside_a_music_volume_that_moves_and_under_a_hold
+    test = self
+    program = program_of do
+      screen :bitmap
+      enable_sound main_volume: 80
+      test.sliding_tune(self, :down, 3, 5)
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        music_volume 50 if pass == 10
+        play_song :tune
+        hold_music if pass == 20
+      end
+    end
+    run = played(program, 50)
+
+    assert_operator run.pitch_each_frame[16], :>, run.pitch_each_frame[40], "the slide goes on under a hold, as the voice does by itself"
+  end
+
+  # A sound effect that takes the first square voice slides on it, and the song's slide there ends where the
+  # interpreter ends it.
+  def test_a_sound_effect_slides_on_the_voice_it_takes_from_a_sliding_song
+    effect = VBlank::Audio::Score.new(
+      parts: [VBlank::Audio::Score::Part.new(plays: nil,
+                                             notes: [VBlank::Audio::Score::Note.new(at: 0, key: 84, length: 40, slide_down: { every: 3, shift: 5 })])],
+      tempo: 150, ticks_per_beat: 4, priority: 1
+    )
+    test = self
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      test.sliding_tune(self, :down, 7, 6)
+      sfx = sound_effects :sfx, [effect]
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        play_song :tune
+        sfx.play 0 if pass == 8
+      end
+    end
+    run = played(program, 60)
+
+    assert_equal 2, run.audio.count { |entry| entry.first == :voice && entry[6] }
+  end
+
   # The cost of the walk over the voices, in work. A song of three parts that strike a note every few frames is
   # played with a busy loop after each pass, and the most turns of that loop a pass can have and still end in its
   # frame is found by playing the game in DOSBox, with a vibrato on every part and without. The turns are
@@ -243,13 +380,17 @@ class TestDOSMusicChanges < Minitest::Test
   FRAMES_PLAYED = 30
   BUDGET_SHARE = 0.1
 
-  private def three_part_game(turns, vibrato:)
+  # +feature+ is nil for a plain song, :vibrato for a vibrato on every part, :slide for a slide on every note of the
+  # first part.
+  private def three_part_game(turns, feature:)
+    vibrato = feature == :vibrato
+    slide = feature == :slide
     program_of do
       screen :bitmap
       enable_sound
       song :tune do
         tempo 240
-        voice(:lead) { |v| (v.vibrato depth: 6, speed: 2, after: 0) if vibrato; 60.times { v.note :C4, :sixteenth } }
+        voice(:lead) { |v| (v.vibrato depth: 6, speed: 2, after: 0) if vibrato; 60.times { slide ? v.note(:C4, :sixteenth, slide_down: :slow) : v.note(:C4, :sixteenth) } }
         voice(:second) { |v| (v.vibrato depth: 6, speed: 2, after: 0) if vibrato; 60.times { v.note :E4, :sixteenth } }
         voice(:bass, plays: :triangle) { |v| (v.vibrato depth: 6, speed: 2, after: 0) if vibrato; 60.times { v.note :C3, :sixteenth } }
       end
@@ -263,30 +404,38 @@ class TestDOSMusicChanges < Minitest::Test
     end
   end
 
-  private def pass_fits_its_frame?(turns, vibrato:)
+  private def pass_fits_its_frame?(turns, feature:)
     run = DOS::HeadlessRun.new
-    run.run(three_part_game(turns, vibrato: vibrato), frames: FRAMES_PLAYED)
+    run.run(three_part_game(turns, feature: feature), frames: FRAMES_PLAYED)
     (5..24).all? { |pass| run.frames_took(pass) == 1 }
   end
 
-  private def most_turns_in_a_frame(vibrato:)
+  private def most_turns_in_a_frame(feature:)
     fits = LEAST_TURNS
     over = MOST_TURNS
-    assert pass_fits_its_frame?(fits, vibrato: vibrato), "#{fits} turns should fit a frame"
-    refute pass_fits_its_frame?(over, vibrato: vibrato), "#{over} turns should not fit a frame"
+    assert pass_fits_its_frame?(fits, feature: feature), "#{fits} turns should fit a frame"
+    refute pass_fits_its_frame?(over, feature: feature), "#{over} turns should not fit a frame"
     while over - fits > TURNS_RESOLUTION
       middle = (fits + over) / 2
-      pass_fits_its_frame?(middle, vibrato: vibrato) ? fits = middle : over = middle
+      pass_fits_its_frame?(middle, feature: feature) ? fits = middle : over = middle
     end
     fits
   end
 
   def test_a_frame_of_music_with_a_vibrato_on_every_part_costs_under_a_tenth_of_a_frame
-    without = most_turns_in_a_frame(vibrato: false)
-    with = most_turns_in_a_frame(vibrato: true)
+    without = most_turns_in_a_frame(feature: nil)
+    with = most_turns_in_a_frame(feature: :vibrato)
 
     assert_operator without, :>, 10_000, "a frame of this song leaves room for work"
     assert_operator without - with, :<=, (without * BUDGET_SHARE) + TURNS_RESOLUTION,
                     "the vibrato took #{without - with} of #{without} turns"
+  end
+
+  def test_a_frame_of_music_with_a_slide_on_every_note_costs_under_a_tenth_of_a_frame
+    without = most_turns_in_a_frame(feature: nil)
+    with = most_turns_in_a_frame(feature: :slide)
+
+    assert_operator without - with, :<=, (without * BUDGET_SHARE) + TURNS_RESOLUTION,
+                    "the slide took #{without - with} of #{without} turns"
   end
 end
