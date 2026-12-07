@@ -370,7 +370,8 @@ class TestIRGuardrailIwramBudget < Minitest::Test
     prog = program(
       screen(:tiled),
       *Array.new(count) { |i| set(:"v#{i}", int(0)) },
-      loop_(wait_vblank, halt),
+      # Counting up with no end, so no variable is shown to fit a byte or two, which the Color keeps in fewer bytes.
+      loop_(wait_vblank, *Array.new(count) { |i| add(:"v#{i}", int(1)) }, halt),
       console: :gbc,
     )
     message = findings_for(prog).first.message
@@ -413,8 +414,9 @@ class TestIRGuardrailIwramBudget < Minitest::Test
         lives = 3
         a = 1
         b = 2
-        2200.times { |i| var :"filler#{i}", 0 }
+        fillers = Array.new(2200) { |i| var :"filler#{i}", 0 }
         game_loop do
+          fillers.each { |filler| filler.increase!(1) }
           lives -= 1
           a, b = b, a
         end
@@ -431,7 +433,7 @@ class TestIRGuardrailIwramBudget < Minitest::Test
   # those copies run the game out. The error names the line, what its copies cost, and how to
   # write the Ruby so it needs none. The same game reading each item after the move fits.
   def test_running_out_of_memory_through_copies_names_their_line_and_the_change_that_needs_none
-    fillers = (VBlank::Console::COLOR.free_work_memory_bytes / Budget::WORD) - 40
+    fillers = (VBlank::Console::COLOR.free_work_memory_bytes / Budget::WORD) - 8
     err = StringIO.new
     assert_raises(VBlank::ROMError) do
       VBlank.build("COPIES", console: :gbc, out: StringIO.new, err: err) do
@@ -439,8 +441,9 @@ class TestIRGuardrailIwramBudget < Minitest::Test
         packed = table :packed, [10, 20, 30], width: :byte
         at = var :at, 0
         total = var :total, 0
-        fillers.times { |i| var :"filler#{i}", 0 }
+        counters = Array.new(fillers) { |i| var :"filler#{i}", 0 }
         game_loop do
+          counters.each { |filler| filler.increase!(1) }
           64.times do
             flags = packed[at]
             bump(at)
@@ -461,8 +464,9 @@ class TestIRGuardrailIwramBudget < Minitest::Test
       packed = table :packed, [10, 20, 30], width: :byte
       at = var :at, 0
       total = var :total, 0
-      fillers.times { |i| var :"filler#{i}", 0 }
+      counters = Array.new(fillers) { |i| var :"filler#{i}", 0 }
       game_loop do
+        counters.each { |filler| filler.increase!(1) }
         64.times do
           bump(at)
           total += packed[at]
