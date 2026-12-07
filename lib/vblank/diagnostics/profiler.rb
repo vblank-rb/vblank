@@ -649,6 +649,9 @@ module VBlank
       def self.scene_state(rom, scene)
         return [] unless scene
 
+        held = compiled_scene_words(rom)[scene.to_sym]
+        return held if held
+
         dispatch = Analyzer.scenes(rom.built.source_program)
         raise ArgumentError, "this game has no scenes, so there is no #{scene.inspect} to profile. " \
                              "To profile it as it boots, leave `scene:` out." unless dispatch
@@ -663,6 +666,15 @@ module VBlank
         raise ArgumentError, "this game's scenes are not held in a variable this can reach." unless address
 
         [[address, value]]
+      end
+
+      # What holds each screen of a game on the plain Ruby compiler that runs its screens with `update` (see
+      # Analyzer.compiled_scene_holds), as [[address, value]], by the screen's name.
+      def self.compiled_scene_words(rom)
+        addresses = rom.built.var_addresses
+        Analyzer.compiled_scene_holds(rom.built.source_program).transform_values do |words|
+          words.filter_map { |variable, value| [addresses[variable], value] if addresses[variable] }
+        end.reject { |_, words| words.empty? }
       end
 
       # Hold the game in one scene and measure that, without playing it there.
@@ -790,12 +802,9 @@ module VBlank
       # game's `case` on a number (Analyzer.scenes), or a compiled game's screens run by `update` under tests of a
       # variable of its own (Analyzer.compiled_scene_holds).
       def self.scenes_to_play(rom)
+        return [compiled_scene_words(rom), true] unless Analyzer.compiled_scene_holds(rom.built.source_program).empty?
+
         addresses = rom.built.var_addresses
-        compiled = Analyzer.compiled_scene_holds(rom.built.source_program)
-        unless compiled.empty?
-          held = compiled.transform_values { |words| words.filter_map { |variable, value| [addresses[variable], value] if addresses[variable] } }
-          return [held.reject { |_, words| words.empty? }, true]
-        end
 
         dispatch = Analyzer.scenes(rom.built.source_program)
         address = dispatch && addresses[dispatch[:selector]]
