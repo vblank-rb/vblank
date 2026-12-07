@@ -175,19 +175,19 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 ## Not made yet
 
 An answer above is what DOS does with a verb. The build for it is still growing,
-and a game that reaches one of these steps is refused, naming the step, until it is made.
+and a game that reaches one of these parts is refused, naming the part, until it is made.
 
-- 3D places (draw_place, fill_face): the verbs `place`, `viewer`, `change_picture`, `shading`, `screen_spot`, `draw_place`; the steps `draw_place`, `fill_face`
-- lights (shade_outside, show_light_now): the verbs `spotlight`; the steps `shade_outside`, `show_light_now`
-- a layer seen through another (see_through): the verbs `layer`; the steps `see_through`
-- a list packed into save memory (list_pack): the verbs `save_data`; the steps `list_pack`
-- table groups a game loads (load_table_group): the verbs `table_groups`; the steps `load_table_group`
-- the noise and wave voices (noise, wave, stop_wave): the verbs `noise`, `wave`, `stop_wave`; the steps `noise`, `wave`, `stop_wave`
-- sampled sound (play_sample, stop_sample): the verbs `sample`; the steps `play_sample`, `stop_sample`
-- how far a trigger is pulled (pulled): the verbs `pulled`; the steps `pulled`
-- rumble (rumble): the verbs `rumble`; the steps `rumble`
-- a block of tiles set at once (set_tile_block): the verbs `background`; the steps `set_tile_block`
-- a game stopping on an error (stop, stop_full): the verbs `pool`, `list`; the steps `stop`, `stop_full`
+- 3D places: reached with `draw_place`; the steps `draw_place`, `fill_face`
+- lights: reached with `spotlight`, `iris_in`, `iris_out`, `iris_shut?`; the steps `shade_outside`, `show_light_now`
+- a layer seen through another: no verb of its own reaches it; the steps `see_through`
+- a list packed into save memory: reached with `save_data`; the steps `list_pack`
+- table groups a game loads: reached with `table_groups`; the steps `load_table_group`
+- the noise and wave voices: reached with `noise`, `wave`, `stop_wave`; the steps `noise`, `wave`, `stop_wave`
+- sampled sound: reached with `sample`; the steps `play_sample`, `stop_sample`
+- how far a trigger is pulled: reached with `pulled`; the steps `pulled`
+- rumble: reached with `rumble`; the steps `rumble`
+- a block of tiles set at once: reached with `background`; the steps `set_tile_block`
+- a game stopping on an error: reached with `pool`; the steps `stop`, `stop_full`
 - the 640 × 480 screen (variants: { dos: :vesa_640x480 }): a game that uses one is refused.
 - sprites put in order by a list: a game that uses one is refused.
 - a screen of tiles with other colours, or a sprite turning in blocks; sprites painted from a list: a game that uses one is refused.
