@@ -160,7 +160,7 @@ module VBlank
         # A Span for each variable that meets every condition of the module.
         def spans
           @mentions.filter_map do |name, mentions|
-            next if @refused.include?(name) || !first_is_a_set?(mentions)
+            next if @refused.include?(name) || !starts_with_unread_set?(mentions)
 
             group = mentions.first.group
             next unless mentions.all? { |mention| mention.group == group }
@@ -218,7 +218,7 @@ module VBlank
 
         # Is the first line to name the variable a `set` that does not read it, and every other line that names it
         # a later line of the list the `set` is a line of?
-        def first_is_a_set?(mentions)
+        def starts_with_unread_set?(mentions)
           first = mentions.min_by(&:position)
           node = first.node
           return false unless node.kind == :set && node.value.walk.none? { |inner| inner.kind == :var_ref && inner.name == node.var }
