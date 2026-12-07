@@ -37,7 +37,7 @@ class TestGameBlock < Minitest::Test
 
   Refused = VBlank::RubyCompiler::Refused
 
-  CONSOLES = %i[gba gbc snes genesis ps1].freeze
+  CONSOLES = %i[gba gbc snes genesis ps1 dos].freeze
 
   # A screen, a number that counts every pass, and one that counts only while A is held.
   def self.counting_game(plain_ruby)

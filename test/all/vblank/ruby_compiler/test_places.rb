@@ -11,7 +11,7 @@ RoundPart = Struct.new(:level)
 class TestCompilerPlaces < Minitest::Test
   Refused = VBlank::RubyCompiler::Refused
 
-  CONSOLES = %i[gba gbc snes genesis ps1].freeze
+  CONSOLES = %i[gba gbc snes genesis ps1 dos].freeze
 
   # A local written by a routine and only read by the loop, which calls the routine first.
   def self.read_elsewhere(plain_ruby)
