@@ -66,8 +66,9 @@ module VBlank
 
       # One order the game declared: its number, counting from 1; the sprites and pools in
       # it; which end of the number is in front; how a thing's number is worked out; and,
-      # for an order that takes turns, which one named starts in front (:first or :last).
-      Order = Data.define(:number, :things, :front, :key, :turns) do  # :nodoc:
+      # for an order that takes turns, which one named starts in front (:first or :last); and +turn_number+,
+      # the IR number whose parity picks the order each pass (nil: the order turns round every pass).
+      Order = Data.define(:number, :things, :front, :key, :turns, :turn_number) do  # :nodoc:
         def part(name) = Messages::MadeNames.make(:draw_order, number: number, part: name)
         def routine = part(:sort)
         def keys_list = part(:keys)
@@ -108,10 +109,15 @@ module VBlank
       # * `front:` - `:highest` (the default) or `:lowest`: which number is in front.
       # * `take_turns:` - `false` (the default), or `true` or `:first` to put the first one named in
       #   front on the first frame shown, or `:last` for the last one named.
-      def draw_in_order(*things, front: nil, take_turns: false, &key)
+      # * `by:` - with `take_turns:`, a number of the game's own (`frames_since_power_on`, a count it
+      #   keeps). Where it is odd the order is the first one named in front (`:first`, or with `:last`
+      #   the last one named), and where even the other way round. Without it the order turns round
+      #   once a pass, starting from the first pass.
+      def draw_in_order(*things, front: nil, take_turns: false, by: nil, &key)
         # An Array of Structs is ordered as the pool it is built as (DSL::StructArray).
         things = things.flatten.map { |thing| thing.is_a?(DSL::StructArray) ? thing.pool : thing }
         turns = turn_start!(take_turns, front, key)
+        turn_number = turn_number_node!(by, turns)
         front ||= :highest
         refuse_unknown_front!(front)
         things.each { |thing| refuse_unorderable_thing!(thing) }
@@ -125,7 +131,7 @@ module VBlank
         from_block = !key.nil?
         key ||= ->(thing) { thing.bottom }
         refuse_mixed_key_kinds!(things, key, from_block: from_block) unless turns
-        order = Order.new(number: draw_orders.length + 1, things: things, front: front, key: key, turns: turns)
+        order = Order.new(number: draw_orders.length + 1, things: things, front: front, key: key, turns: turns, turn_number: turn_number)
         # A pool's things are ordered one by one, so each needs its number (see Pool#order_by).
         things.each { |thing| thing.order_by(key) if thing.is_a?(DSL::Pool) } unless turns
         draw_orders << order
@@ -406,8 +412,39 @@ module VBlank
       def order_turn_nodes(order)
         count = object_names_in(order).length
         turn = order.turn_var
+        return order_turn_nodes_by_number(order, count) if order.turn_number
+
         [Build.list_copy(order.order_list, table: order.part(:turns), at: Build.var_ref(turn), count: count),
          Build.set(turn, Build.binop(:-, Build.int(count), Build.var_ref(turn)))]
+      end
+
+      # With `by:`, the turn is worked out from the game's number each pass, so a pass that
+      # follows another by more than a frame, or a setup that took longer, still lands on the
+      # half the number says: the first half (the first one named in front) where the number is
+      # odd for :first, even for :last.
+      def order_turn_nodes_by_number(order, count)
+        odd = Build.binop(:&, order.turn_number.copy, Build.int(1))
+        back = order.turns == :first ? Build.binop(:-, Build.int(1), odd) : odd
+        turn = order.turn_var
+        [Build.set(turn, Build.binop(:*, Build.int(count), back)),
+         Build.list_copy(order.order_list, table: order.part(:turns), at: Build.var_ref(turn), count: count)]
+      end
+
+      # The IR number for +by:+ (nil when none), refusing it without `take_turns:`.
+      def turn_number_node!(by, turns)
+        return nil if by.nil?
+
+        unless turns
+          raise ArgumentError,
+                "draw_in_order was given by: without take_turns:. The number only says which way round the " \
+                "things take turns. Add take_turns: :first or take_turns: :last, or remove by:."
+        end
+        unless by.is_a?(DSL::Value)
+          raise ArgumentError,
+                "draw_in_order was given by: #{by.inspect}. It must be a number of the game's, such as " \
+                "frames_since_power_on or a variable."
+        end
+        DSL::Value.node_for(by)
       end
 
       # Which one named starts in front for +take_turns+ (nil when the order does not take

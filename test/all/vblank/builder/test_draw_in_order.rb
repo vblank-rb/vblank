@@ -638,6 +638,74 @@ class TestDrawInOrder < Minitest::Test
     assert_backends_agree(turns_program(:last), frames: 1)
   end
 
+  # Two blocks taking turns by the frames since power-on, after a setup that spins +busy+ times (which
+  # takes frames on a console, so the first pass falls on a later frame there). The game keeps
+  # the reading of each pass in :seen.
+  private def turns_by_power_on_program(busy, from: :first)
+    block = BLOCK
+    at = TURNS_AT
+    program do
+      screen :tiled
+      image(:block_red, "#" => :red) { block }
+      image(:block_green, "#" => :green) { block }
+      red = sprite :block_red, at: at
+      green = sprite :block_green, at: [at[0] + 4, at[1]]
+      draw_in_order red, green, take_turns: from, by: frames_since_power_on
+      spin = 0
+      seen = 0
+      repeat(busy) { spin += 1 }
+      game_loop { seen = frames_since_power_on }
+    end
+  end
+
+  # Which one is in front follows the frame counted from power-on, not the passes since the game
+  # started: where a pass reads an odd frame the first one named is in front (with :last, the last),
+  # where even the other, however long setting up took.
+  def test_taking_turns_by_the_frames_since_power_on_follows_their_parity
+    [0, 200_000].each do |busy|
+      { first: [RED, GREEN], last: [GREEN, RED] }.each do |from, (odd, even)|
+        prog = turns_by_power_on_program(busy, from: from)
+        (1..4).each do |pass|
+          reading = game_player.run(prog, frames: pass).var(:seen)
+          shown = game_player.run(prog, frames: pass).screen.pixel(*RED_GREEN)
+
+          assert_equal reading.odd? ? odd : even, shown, "pass #{pass} read #{reading}, taking turns :#{from}, spin #{busy}"
+        end
+      end
+    end
+  end
+
+  def test_taking_turns_by_a_number_of_the_games_own
+    block = BLOCK
+    at = TURNS_AT
+    prog = program do
+      screen :tiled
+      image(:block_red, "#" => :red) { block }
+      image(:block_green, "#" => :green) { block }
+      red = sprite :block_red, at: at
+      green = sprite :block_green, at: [at[0] + 4, at[1]]
+      round = var :round, 0
+      draw_in_order red, green, take_turns: :first, by: round
+      game_loop { round += 2 }
+    end
+
+    seen = (1..3).map { |frames| game_player.run(prog, frames: frames + framework_drawing_lag).screen.pixel(*RED_GREEN) }
+
+    assert_equal [GREEN], seen.uniq, "an even number is the same order every pass: the last one named in front"
+  end
+
+  def test_by_without_take_turns_is_refused
+    block = BLOCK
+    message = refusal do
+      image(:one, "#" => :red) { block }
+      one = sprite :one, at: [0, 0]
+      two = sprite :one, at: [4, 0]
+      draw_in_order one, two, by: frames_since_power_on
+    end
+
+    assert_match(/by:/, message)
+  end
+
   # A pool's things take turns one by one, beside a sprite: a red thing of the pool and the blue
   # hero overlap, and which shows changes every frame.
   def test_a_pools_things_take_turns_with_a_sprite
