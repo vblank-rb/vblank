@@ -210,8 +210,9 @@ module VBlank
 
             # Whether a game's sound driver is one the program plays: none that names a timer, or one whose
             # timer is a divider of timer 0 (SoundProgram.timer_clock) and whose habits are made so far.
-            # On the timer it plays sound effects of square parts, and no more yet: no song, no recorded
-            # part, no music volume, none of the driver's habits and no request at a row.
+            # On the timer it plays sound effects and songs of one tempo each, of plain parts, and no more
+            # yet: no `play_song`, no recorded part, no music volume, none of the driver's habits and no
+            # request at a row.
             def self.timer_on_program?(program)
               return !IR::Tunes.keeps_last_request?(program) unless IR::SoundTimeline.of(program, program.described_console).timer?
 
@@ -221,8 +222,18 @@ module VBlank
                 !IR::Tunes.effects_on_tune_tempo?(program) && !IR::Tunes.effects_start_on_tick?(program) &&
                 !IR::Tunes.silent_music_stops_ticks?(program) && !IR::Tunes.keeps_last_request?(program) &&
                 !SNES::Music.follows_level?(program) &&
-                nodes.none? { |node| %i[play_song play_from_list].include?(node.kind) } &&
+                songs_in_one_tempo?(program) &&
                 nodes.none? { |node| node.kind == :song && node.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded } }
+            end
+
+            # Whether every song the game plays (not its effects) keeps one tempo, so the song count adds one step
+            # while it plays: a song with stretches of tempo would add another from the tick it reaches.
+            def self.songs_in_one_tempo?(program)
+              rate = IR::Tunes.effect_interrupt_rate(program)
+              effects = IR::Tunes.effects(program)
+              IR::Tunes.declared_songs(program).all? do |song|
+                effects.include?(song.name) || IR::Tunes.song_wake_steps(song, rate).size == 1
+              end
             end
 
             # The parts of each kind a song of #sound_program?'s kind has at most: a voice each.

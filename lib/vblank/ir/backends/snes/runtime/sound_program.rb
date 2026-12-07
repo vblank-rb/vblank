@@ -1000,7 +1000,7 @@ module VBlank
               steps = !(wobbles_at.nil? && shapes_at.nil? && slides_at.nil? && swells_at.nil?)
               emit_wake(spc, ports, levels, effected, timer: timer)
               opened = opening_bytes(openings, levels)
-              emit_switch(spc, opened, steps, lanes&.songs?, ends: !ends.nil?, lane_levels: lanes&.levels?)
+              emit_switch(spc, opened, steps, lanes&.songs?, ends: !ends.nil?, lane_levels: lanes&.levels?, timer: !timer.nil?)
               emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: drum_swells, lanes: lanes, ends: !ends.nil?, sides_at: sides_at,
                               timer: timer)
               emit_lanes(spc, rows_at, lanes) if lanes
@@ -1012,7 +1012,7 @@ module VBlank
                 emit_effect_bits_decided(spc, plan, first_voices, timer: timer)
                 emit_effect_frame(spc, steps, effect_lanes: lanes&.effects?)
               end
-              emit_voice_writes_planned(spc, plan, levels, effect_lanes: lanes&.effects?)
+              emit_voice_writes_planned(spc, plan, levels, effect_lanes: lanes&.effects?, timer_songs: !timer&.song_steps.nil?)
               emit_claims(spc, levels, alone: alone, lane_levels: lanes&.levels?)
               emit_effect_tables(spc, plan, scripts, first_voices, started) if effected
               emit_song_tables(spc, plan, ends)
@@ -1021,9 +1021,16 @@ module VBlank
               spc.label("player_voice_bits")
               spc.data_bytes((0...8).map { |voice| 1 << voice })
               if timer
-                %w[timer_started effects_count_low effects_count_high effects_tick effects_next_tick].each do |kept|
+                %w[timer_started effects_count_low effects_count_high effects_tick effects_next_tick song_count_low song_count_high
+                   song_tick].each do |kept|
                   spc.label(kept)
                   spc.data_bytes([0])
+                end
+                if timer.song_steps
+                  spc.label("song_steps_low")
+                  spc.data_bytes(timer.song_steps.map { |step| step & 0xFF })
+                  spc.label("song_steps_high")
+                  spc.data_bytes(timer.song_steps.map { |step| step >> 8 })
                 end
               end
             end
@@ -1077,7 +1084,7 @@ module VBlank
               end
             end
 
-            def emit_switch(spc, opened, steps, lanes, ends: false, lane_levels: false)
+            def emit_switch(spc, opened, steps, lanes, ends: false, lane_levels: false, timer: false)
               dsp = DSPWrites
               spc.instance_eval do
                 label "frame_switch"
@@ -1172,6 +1179,11 @@ module VBlank
                 mov :a, imm(STARTED)
                 call "player_log"
                 label "frame_switch_none_started"
+                if timer # the mark's stops byte, which STOPPED_SONG borrowed, is put back: no mark comes before the next wake
+                  mov :a, direct(STOPS_SEEN)
+                  or_ :a, direct(HOLDS_SEEN)
+                  mov direct(ASKED_STOPS), :a
+                end
                 ret
               end
             end
@@ -1408,7 +1420,7 @@ module VBlank
             # The timer a program wakes on: the divider timer 0 counts to between two wakes (+target+), and
             # what the effects' tempo count adds each wake, in 65536ths of a tick (+effect_step+,
             # IR::Tunes.effect_tempo_step), a whole tick or more where the driver names no tempo for them.
-            TimerClock = Data.define(:target, :effect_step)
+            TimerClock = Data.define(:target, :effect_step, :song_steps)
 
             # The timer that gives +program+'s driver its rate, or nil for a game whose driver names
             # no timer, or whose rate no divider of timer 0 gives (so the game keeps the console's own
@@ -1418,7 +1430,19 @@ module VBlank
               target = Rational(TIMER_COUNTS_A_SECOND) / Rational(rate)
               return unless target.denominator == 1 && target.between?(1, MOST_TIMER_TARGET)
 
-              TimerClock.new(target: target.to_i, effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS)
+              TimerClock.new(target: target.to_i, effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
+                             song_steps: song_steps(program, rate))
+            end
+
+            # What the song count adds a wake while each song plays, by the song's place among the declared songs
+            # counted from 1 (the byte PLAYING holds) and nought for none, in 65536ths of a tick: the step of its
+            # first stretch of tempo (IR::Tunes.song_wake_steps). Nil where no song is played but the effects.
+            def self.song_steps(program, rate)
+              songs = IR::Tunes.declared_songs(program)
+              effects = IR::Tunes.effects(program)
+              return nil if songs.all? { |song| effects.include?(song.name) }
+
+              [0] + songs.map { |song| IR::Tunes.song_wake_steps(song, rate).first.last }
             end
 
             # The LanesAt of +songs+ (CompactSongs) laid out from +origin+; nil where no song has a
@@ -3321,14 +3345,42 @@ module VBlank
             def emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: false, lanes: nil, ends: false, sides_at: nil, timer: nil)
               emit_ranked_walk(spc, plan, steps, lanes: lanes, timer: timer)
               spc.label("song_frame")
+              if timer&.song_steps # a song walks on the wake its own count comes round (Reference::Player#timer_wake)
+                spc.mov :a, spc.abs("song_tick")
+                spc.beq "song_frame_end"
+              end
               emit_song_frame(spc, levels, "song_frame_end", lanes: lanes&.songs?, walked: ("song_frame_counted" if ends), lane_levels: lanes&.levels?)
               SoundProgram.emit_song_frame_counted(spc) if ends
               spc.label("song_frame_end")
               spc.ret
+              SoundProgram.emit_song_count_stepped(spc, timer) if timer&.song_steps
               emit_part(spc, rows_at, levels, steps, fades, drum_swells: drum_swells, sides_at: sides_at)
               emit_noise_note(spc, levels, drum_swells: drum_swells, sides: !sides_at.nil?)
               emit_reads(spc)
               emit_swell_rises(spc) if fades || drum_swells
+            end
+
+            # song_count_stepped, once a wake after the song it plays is settled: the song count adds the step of the song
+            # playing, nothing while none plays, and the carry is whether the song ticks this wake, left in "song_tick"
+            # (Reference::Player::TempoCount#stepped).
+            def self.emit_song_count_stepped(spc, timer)
+              spc.instance_eval do
+                label "song_count_stepped"
+                mov :a, direct(PLAYING)
+                and_ :a, imm(SONG_ENDING - 1)
+                mov :y, :a
+                clrc
+                mov :a, abs_y("song_steps_low")
+                adc :a, abs("song_count_low")
+                mov abs("song_count_low"), :a
+                mov :a, abs_y("song_steps_high")
+                adc :a, abs("song_count_high")
+                mov abs("song_count_high"), :a
+                mov :a, imm(0)
+                adc :a, imm(0)
+                mov abs("song_tick"), :a
+                ret
+              end
             end
 
             # The wake's walk in a game with sound effects (Reference::Player#blank_wake): every effect,
@@ -3338,6 +3390,7 @@ module VBlank
               count = plan.effects.size
               spc.instance_eval do
                 label "frame_walk_switched" # a wake that switched songs: logged once the voices are written
+                call "song_count_stepped" if timer&.song_steps
                 SoundProgram.emit_phase_mark(self, :voices_planning)
                 call "voice_writes_planned"
                 call "play_lanes" if lanes
@@ -3345,11 +3398,16 @@ module VBlank
                 SoundProgram.emit_phase_mark(self, :switch_logged)
                 bra "frame_walk_written"
                 label "frame_walk"
+                call "song_count_stepped" if timer&.song_steps
                 if timer && timer.effect_step < IR::Tunes::CLOCK_MODULUS && !lanes
                   # A wake with no tick of the effects and nothing asked moves no effect, so there is no voice to plan
                   # for, and the voices the effects marked due stay marked for the wake whose tick moves them.
                   mov :a, abs("effects_tick")
                   bne "frame_walk_plan"
+                  if timer.song_steps
+                    mov :a, abs("song_tick")
+                    bne "frame_walk_plan"
+                  end
                   mov :a, direct(VOICES_OPEN)
                   beq "frame_walk_written"
                   label "frame_walk_plan"
@@ -5199,7 +5257,7 @@ module VBlank
             # same in for its song's first frame ("A song switched to"). So the voices' work reads no
             # song stream, as a driver's tick reads each track's next event and writes the voices
             # after (the SNESdev wiki, "Audio drivers").
-            def emit_voice_writes_planned(spc, plan, levels, effect_lanes: false)
+            def emit_voice_writes_planned(spc, plan, levels, effect_lanes: false, timer_songs: false)
               word_bytes = (effect_words(plan.effects.size) + 7) / 8
               voices = DSPWrites::CHANNEL_VOICES.size
               compact = CompactSongs
@@ -5232,6 +5290,12 @@ module VBlank
                 beq "voices_songs_heard"
                 DSPWrites::CHANNEL_VOICES.size.times { |voice| mov direct(SONG_DUE + voice), imm(0) }
                 label "voices_songs_heard"
+                if timer_songs # a song that does not tick this wake walks none of its parts: what is due waits for the tick
+                  mov :a, abs("song_tick")
+                  bne "voices_song_ticks"
+                  DSPWrites::CHANNEL_VOICES.size.times { |voice| mov direct(SONG_DUE + voice), imm(0) }
+                  label "voices_song_ticks"
+                end
                 mov :a, direct(VOICES_OPEN) # the voices the effects due can change, and those asked
                 or_ :a, direct(VOICES_DUE)
                 mov direct(VOICES_OPEN), :a
