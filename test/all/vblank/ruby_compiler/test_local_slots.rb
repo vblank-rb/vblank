@@ -194,7 +194,7 @@ class TestLocalSlots < Minitest::Test
     )
     renamed = VBlank::IR::SharedSlots.share!(shared, %i[__kept_1 __kept_2], Set.new) { nil }
 
-    assert_equal [:__kept_2], renamed
+    assert_equal %i[__kept_2], renamed
     run = VBlank::IR::Backends::Reference.new.run(shared, frames: 3)
     assert_equal [5, 9], [run[:a], run[:b]]
   end
