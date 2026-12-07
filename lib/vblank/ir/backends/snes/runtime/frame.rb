@@ -273,6 +273,11 @@ module VBlank
 
               asm.label("rt_vblank_interrupt")
               emit_interrupt_body(asm, memory) do
+                # The sound unit's mark goes first, at the moment the blank begins and before any work that
+                # takes a different time in each game (the controller read, a picture sent behind the game):
+                # the interpreter stamps a pass's requests at the blank, so a wake falling at the blank must
+                # find them there or not in the same way for every game (SoundProgram).
+                asm.jsr(asm.abs("rt_spc_frame_mark")) if sound_program
                 # The read marked due, or taken now in a pass (#emit_auto_read).
                 asm.label("rt_pad_read")
                 asm.lda(at.call(WAITING))
@@ -286,7 +291,6 @@ module VBlank
                 asm.label("rt_vblank_buttons_kept")
                 # A picture of big pixels sent behind the game, a blank at a time.
                 asm.jsr(asm.abs("rt_paint_doubled_behind")) if PaintDoubledSend.behind?(memory)
-                asm.jsr(asm.abs("rt_spc_frame_mark")) if sound_program # the sound unit wakes (SoundProgram)
               end
 
               # The end of a pass: count it, move on what keeps time by the frame, mark the game as
