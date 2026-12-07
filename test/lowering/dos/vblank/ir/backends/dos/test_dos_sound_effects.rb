@@ -87,23 +87,37 @@ class TestDOSSoundEffects < Minitest::Test
     end
   end
 
-  def test_an_effect_of_a_group_is_cut_off_by_one_of_higher_priority_and_not_by_a_lower
-    low = score([note(0, 60, 40)], priority: 1, group: :menu)
-    high = score([note(0, 72, 40)], priority: 2, group: :menu)
-    [[0, 1], [1, 0]].each do |first, second|
-      program = program_of do
-        screen :bitmap
-        enable_sound
-        sfx = sound_effects :sfx, [low, high]
-        pass = var :pass, 0
-        game_loop do
-          pass += 1
-          sfx.play first if pass == 3
-          sfx.play second if pass == 12
-        end
+  # Two effects of one group, the long one asked for first and the short one on pass 12. Heard on the card, the
+  # short one that outranks the long one cuts it off, so the voice is quiet once the short one ends; one that
+  # does not outrank it is not played, and the long one sounds on.
+  private def group_run(long_priority:, short_priority:)
+    long = score([note(0, 60, 40)], priority: long_priority, group: :menu)
+    short = score([note(0, 72, 2)], priority: short_priority, group: :menu)
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      sfx = sound_effects :sfx, [long, short]
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        sfx.play 0 if pass == 3
+        sfx.play 1 if pass == 12
       end
-      played(program, 80)
     end
+    played(program, 70)
+  end
+
+  def test_an_effect_of_a_group_is_cut_off_by_one_of_higher_priority
+    run = group_run(long_priority: 1, short_priority: 2)
+
+    assert_operator run.loudest_each_frame[3, 8].max, :>, 1000, "the long effect sounds first"
+    assert_operator run.loudest_each_frame[50, 15].max, :<, 100, "it was cut off, and the short one has ended"
+  end
+
+  def test_an_effect_of_a_group_is_not_played_while_one_of_higher_priority_sounds
+    run = group_run(long_priority: 2, short_priority: 1)
+
+    assert_operator run.loudest_each_frame[50, 15].min, :>, 1000, "the long effect sounds on"
   end
 
   def test_an_effect_asked_this_frame_and_a_place_outside_the_list_play_as_the_interpreter_does
@@ -141,7 +155,8 @@ class TestDOSSoundEffects < Minitest::Test
       game_loop { sfx.play 0, sent_after_rows: 20 }
     end
 
-    assert_raises(VBlank::BuildError) { VBlank::IR::Backends::DOS.new.build(program) }
+    error = assert_raises(VBlank::BuildError) { VBlank::IR::Backends::DOS.new.build(program) }
+    assert_match(/sent after rows/, error.message)
   end
 
   def test_an_effect_that_keeps_its_voices_through_rests_is_refused_in_plain_words
@@ -155,5 +170,29 @@ class TestDOSSoundEffects < Minitest::Test
 
     error = assert_raises(VBlank::BuildError) { VBlank::IR::Backends::DOS.new.build(program) }
     assert_match(/keeps its voices|keep their voices|keeps_voices/, error.message)
+  end
+
+  # A frame that has an effect sounding walks every effect the game declares, twice. Budget: 64 effects with one
+  # sounding cost less than 2000 loop passes of work (measured in DOSBox at its default speed: the same work,
+  # 22000 passes, fits a frame with 1 effect and with 64, and 24000 passes does not fit either), under a tenth
+  # of a frame, so the AdLib's sound step leaves the game nine tenths of its frame on a PC.
+  def test_a_frame_with_sixty_four_effects_and_one_sounding_fits_the_work_a_frame_with_one_does
+    sounding = score([note(0, 72, 400)], priority: 1)
+    others = Array.new(63) { |number| score([note(0, 60 + (number % 12), 4)], priority: number % 3) }
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      sfx = sound_effects :sfx, [sounding] + others
+      pass = var :pass, 0
+      work = var :work, 0
+      game_loop do
+        pass += 1
+        sfx.play 0 if pass == 2
+        repeat(22_000) { work += 1 } if pass > 4
+      end
+    end
+    run = played(program, 30)
+
+    assert_equal [1], (5..14).map { |pass| run.frames_took(pass) }.uniq
   end
 end

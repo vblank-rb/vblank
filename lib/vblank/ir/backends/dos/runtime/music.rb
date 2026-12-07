@@ -176,12 +176,24 @@ module VBlank
               asm.mov_segment(:ax, :art)
               asm.mov(:es, :ax)
               asm.call("rt_music_switch")
-              asm.call("rt_sfx_above") if effects
+              if effects
+                asm.mov(:eax, at.call(Effects::ACTIVE))
+                asm.mov(at.call(Effects::WALKING), :eax)
+                asm.test(:eax, :eax)
+                asm.je("rt_music_frame_no_effects")
+                asm.call("rt_sfx_above")
+                asm.label("rt_music_frame_no_effects")
+              end
               asm.cmp(at.call(PLAYING), 0)
               asm.je("rt_music_frame_played")
               asm.call("rt_music_song_frame")
               asm.label("rt_music_frame_played")
-              asm.call("rt_sfx_below") if effects
+              if effects
+                asm.cmp(at.call(Effects::WALKING), 0)
+                asm.je("rt_music_frame_done")
+                asm.call("rt_sfx_below")
+                asm.label("rt_music_frame_done")
+              end
               asm.pop(:es)
               asm.pop(:edi)
               asm.pop(:esi)
