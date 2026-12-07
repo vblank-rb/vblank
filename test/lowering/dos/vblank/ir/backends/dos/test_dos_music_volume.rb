@@ -413,6 +413,29 @@ class TestDOSMusicVolume < Minitest::Test
     assert_operator loud[40, 10].max, :<, loud[6] * 0.6
   end
 
+  # A part whose own decay is set rings on a rest too, so the volume does not reach its voice until its next note,
+  # and the voices that did hold a note are written in the order the interpreter has them.
+  def test_a_part_with_a_decay_of_its_own_that_rests_is_not_held_for_a_new_volume
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      song :tune do
+        tempo 120
+        voice(:lead) { |v| v.decay :slow and v.rest :quarter and v.note(:C4, :whole, decay: :none) and v.note(:C4, :whole, decay: :none) }
+        voice(:second) { |v| v.note :E4, :whole and v.note :E4, :whole }
+      end
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        play_song :tune
+        music_volume 50 if pass == 40
+      end
+    end
+    run = played(program, 45)
+
+    assert_operator run.audio.count { |entry| entry.first == :loudness }, :>, 3
+  end
+
   # Each frame the volume is checked, and a volume that moved is written to every voice holding a note. Budget: a
   # song of three parts, each striking a note every few frames, with a volume that moves every frame leaves a frame
   # room for 20000 loop passes of work. Measured in DOSBox at its default speed, as test_dos_sound_effects.rb
