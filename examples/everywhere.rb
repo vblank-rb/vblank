@@ -43,7 +43,7 @@ module Everywhere
   BALL_SIZE = 8
   TITLE_ROW = 8 # how far down the title's letters are
 
-  GAME = VBlank.game("EVERYWHERE", consoles: %i[gba gbc snes genesis]) do
+  GAME = VBlank.game("EVERYWHERE", consoles: %i[gba gbc snes genesis dos]) do
     # A screen of tiles and sprites, with nothing behind the ball but a dark blue backdrop.
     screen :tiled, backdrop: rgb(0, 0, 8)
     enable_sound
