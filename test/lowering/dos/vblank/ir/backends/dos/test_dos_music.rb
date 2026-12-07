@@ -57,6 +57,16 @@ class TestDOSMusic < Minitest::Test
                   ChipWrites::Write.new(0xB1, 0x20 | block << 2 | fnum >> 8)], writes
   end
 
+  def test_every_fade_speed_the_song_can_say_has_a_decay_rate_and_the_slower_the_lower
+    rates = (1..VBlank::Audio::NoteFade::SLOWEST).map do |step|
+      entry = [:voice, 1, :tune, 261.63, 15, VBlank::Audio::NoteFade.fading(step), nil, nil, nil, nil]
+      ChipWrites.for_entry(entry).find { |write| write.register == 0x64 }.value & 0x0F
+    end
+
+    assert_equal rates.sort.reverse, rates
+    assert_equal rates.uniq, rates
+  end
+
   def test_a_rest_lets_the_voice_go
     assert_equal [ChipWrites::Write.new(0xB2, 0)], ChipWrites.for_entry([:voice, 2, :tune, 0, 0, nil, nil, nil, nil, nil])
   end

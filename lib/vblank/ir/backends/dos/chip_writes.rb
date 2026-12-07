@@ -172,8 +172,8 @@ module VBlank
           # The carrier's decay rate (the low half of its attack and decay register) for a note's fade:
           # nought holds the note, and a higher rate dies away sooner (YM3812 manual, the envelope generator).
           # The rates are the ones that take the loudness down about as fast as the fade's steps do: one 64th
-          # of a second a step is the fastest, five the slowest.
-          DECAY_RATES = { 0 => 0x0, 1 => 0xC, 2 => 0xB, 3 => 0xA, 4 => 0x9, 5 => 0x8 }.freeze
+          # of a second a step is the fastest, seven (NoteFade::SLOWEST) the slowest.
+          DECAY_RATES = { 0 => 0x0, 1 => 0xC, 2 => 0xB, 3 => 0xA, 4 => 0x9, 5 => 0x8, 6 => 0x7, 7 => 0x6 }.freeze
 
           def decay_rate(fade) = fade ? DECAY_RATES.fetch(fade.step) : 0
 
