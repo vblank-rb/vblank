@@ -144,8 +144,12 @@ module VBlank
 
             writes + [Write.new(LEVEL + CARRIER, VBlank::Audio::OPL2.level_for(effect.volume, main_volume: main_volume)),
                       Write.new(PITCH_LOW + BEEP_CHANNEL, fnum & 0xFF),
-                      Write.new(KEY_REGISTER + BEEP_CHANNEL, up | KEY_ON)]
+                      Write.new(KEY_REGISTER + BEEP_CHANNEL, up | key_on_bit(main_volume))]
           end
+
+          # The key bit that starts a note: none under a main volume of nothing, since the chip's lowest level
+          # is still faintly heard and a console's main volume of nothing is silence.
+          def key_on_bit(main_volume) = main_volume&.zero? ? 0 : KEY_ON
 
           # A song's note on song +channel+, or the voice let go for a rest. A note is a key let go (so a note
           # still sounding starts again), the level, the pitch, the fade's decay rate and the level it falls to, and the key down. The
@@ -172,7 +176,7 @@ module VBlank
              Write.new(PITCH_LOW + voice, fnum & 0xFF),
              Write.new(ATTACK_DECAY + cell(voice, CARRIER), FASTEST_ATTACK | decay_rate(fade)),
              Write.new(SUSTAIN_RELEASE + cell(voice, CARRIER), (fade ? FADES_TO_SILENCE : FULL_SUSTAIN) | FASTEST_RELEASE),
-             Write.new(KEY_REGISTER + voice, up | KEY_ON)]
+             Write.new(KEY_REGISTER + voice, up | key_on_bit(main_volume))]
           end
 
           # The music volume reaching a note held on song +channel+, now at +volume+ (0 to 15, as the note's written

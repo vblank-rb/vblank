@@ -36,10 +36,14 @@ module VBlank
             end
 
             # What a game's songs make of the chip writes (ChipWrites::Voicing), for any program.
-            def self.voicing_for(program)
-              return program.main_volume ? ChipWrites::Voicing.new(main_volume: program.main_volume) : ChipWrites::NO_VOICING unless songs?(program)
+            def self.voicing_for(program, music = nil)
+              unless songs?(program)
+                return ChipWrites::NO_VOICING unless program.main_volume
 
-              music = DOS::Music.new(program)
+                return ChipWrites::Voicing.new(main_volume: program.main_volume)
+              end
+
+              music ||= DOS::Music.new(program)
               ChipWrites::Voicing.new(parts: music.parts, effects: music.effect_names, follows_level: music.follows_level?,
                                       main_volume: program.main_volume)
             end
@@ -116,7 +120,7 @@ module VBlank
               @art << @music.section(@music.words(sound_voicing) { |entry| sound_entry_number(entry) })
             end
 
-            def sound_voicing = @sound_voicing ||= Sound.voicing_for(@program)
+            def sound_voicing = @sound_voicing ||= Sound.voicing_for(@program, @music)
 
             # +entry+'s writes, anything the block adds, then its number into the sound log.
             def emit_sound_entry(entry)

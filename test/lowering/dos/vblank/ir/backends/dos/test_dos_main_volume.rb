@@ -101,10 +101,11 @@ class TestDOSMainVolume < Minitest::Test
     assert_equal loudness(played(beep_at(nil), 40), 10..38), loudness(played(beep_at(127), 40), 10..38)
   end
 
+  # The chip's lowest level is still about 47 decibels down, so a main volume of nothing keeps every key up.
   def test_a_main_volume_of_nothing_is_silent
-    assert_operator loudness(played(song_at(0), 40), 20..38), :<, 100
-    assert_operator loudness(played(beep_at(0), 40), 10..38), :<, 100
-    assert_operator loudness(played(effect_at(0), 40), 10..38), :<, 100
+    assert_equal 0, loudness(played(song_at(0), 40), 20..38)
+    assert_equal 0, loudness(played(beep_at(0), 40), 10..38)
+    assert_equal 0, loudness(played(effect_at(0), 40), 10..38)
   end
 
   def test_every_accepted_main_volume_plays_as_the_interpreter_logs_it
@@ -122,6 +123,24 @@ class TestDOSMainVolume < Minitest::Test
 
     assert_operator both, :<, full
     assert_operator both, :<, main_only
+    # Music volume 50% is 6 decibels down and a main volume of 64 is 6 more: a quarter of the sound's strength, within a step.
+    assert_in_delta 0.25, both.to_f / loudness(played(song_at(nil), 40), 20..38), 0.04
+  end
+
+  # Pinned from the decibels, not from OPL2.level_for: 64 of 127 is 5.9 dB down, which is 8 steps of 0.75 dB.
+  def test_the_attenuation_of_each_main_volume_is_in_decibels
+    assert_equal 0, OPL2.main_attenuation(127)
+    assert_equal 8, OPL2.main_attenuation(64)
+    assert_equal 3, OPL2.main_attenuation(96)
+    assert_equal 16, OPL2.main_attenuation(32)
+    assert_equal 56, OPL2.main_attenuation(1)
+  end
+
+  def test_a_main_volume_of_64_is_about_half_as_loud_as_127
+    full = loudness(played(song_at(127), 40), 20..38)
+    half = loudness(played(song_at(64), 40), 20..38)
+
+    assert_in_delta 0.5, half.to_f / full, 0.06
   end
 
   def test_a_beep_that_fades_is_lowered_at_each_step
