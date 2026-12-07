@@ -89,7 +89,7 @@ module VBlank
             @core.clock_at(clock_given, kept: clock_given_set?)
             frames = 0
             until @core.gate_closed?
-              @core.run_frame
+              run_setup_frame
               frames += 1
               refuse_stuck_game! if frames > LONGEST_PASS_FRAMES
             end
@@ -128,7 +128,7 @@ module VBlank
             down = Buttons.mask(@held.map(&:to_sym) & KEYS.keys)
             frames = 0
             until read32(runtime_place(Runtime::Frame::KEY_HELD)) & down == down
-              @core.run_frame
+              run_setup_frame
               frames += 1
               next unless frames > LONGEST_PASS_FRAMES
 
@@ -165,6 +165,7 @@ module VBlank
             @audio_handed = 0
             @opl_writes = []
             @loudest_each_frame = []
+            @frames_recorded = 0
             @frames_played = 0
             @picture_before = nil
             @stopped = false
@@ -288,7 +289,14 @@ module VBlank
             end
             @stopped = true
             @sprites = read_sprites
+            play_frames_a_fade_takes if sound?
             record_moment(:end, read_variables, read_lists, picture_now(nil), read_sounds)
+          end
+
+          # THE FADE OF A BEEP GOES ON AFTER THE GAME STOPS (Runtime::Sound), so the frames it takes are played and
+          # the card's writes for them are recorded: as many as the slowest fade lasts.
+          def play_frames_a_fade_takes
+            Runtime::Sound::FRAMES_A_FADE_TAKES.times { play_frame }
           end
 
           # One frame is one retrace of the card's, as the shipped program sees it.
@@ -296,14 +304,21 @@ module VBlank
             @frames_played += 1
             decide_buttons unless @frames_played == 1
             @core.run_frame
-            listen_to_frame if sound?
+            record_frame_sound if sound?
+          end
+
+          # A frame played before the game's first pass is over: the program's start-up and the wait for held keys.
+          def run_setup_frame
+            @core.run_frame
+            record_frame_sound if sound?
           end
 
           # What the card was written and what it sounded in the frame just played.
-          def listen_to_frame
+          def record_frame_sound
             @opl_writes.concat(@core.take_opl_writes)
             heard = @core.take_audio
             @loudest_each_frame << (heard.flatten.map(&:abs).max || 0)
+            @frames_recorded += 1
           end
 
           # Whether the program makes sound, and so keeps a log of it (Runtime::Sound).

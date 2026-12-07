@@ -452,6 +452,12 @@ module VBlank
             asm.call("rt_show_picture")
             asm.mov(at.call(Frame::SHOWN), Frame::END_SHOWN)
             asm.label("rt_stopped")
+            # A stopped game still lets a beep die away, a frame at a time: the chip would hold its note for ever.
+            if sound
+              asm.call("rt_sleep_until_retrace")
+              asm.mov(:ecx, 1)
+              asm.call("rt_sound_frames")
+            end
             asm.jmp("rt_stopped")
 
             emit_show_picture(asm, memory, second ? :shown : :back)

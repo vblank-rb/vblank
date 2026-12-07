@@ -80,6 +80,80 @@ class TestDOSSound < Minitest::Test
     assert_empty after_strike, "nothing is written after the strike"
   end
 
+  # A game that stops while a beep fades does not leave its key down: the fade goes on while it is stopped.
+  def test_a_beep_struck_before_halt_still_lets_its_key_go
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      beep 440, volume: 15, decay: :fast
+      halt
+    end
+    run = DOS::CheckedRun.new
+    run.run(program, frames: 60)
+    fnum, block = VBlank::Audio::OPL2.pitch_for(440.0)
+
+    assert_equal [0xB0, (block << 2) | (fnum >> 8)], run.opl_writes.last.drop(1)
+  end
+
+
+  # A fast fade steps once every 64th of a second, a little more than once a frame at the 60 frames a second
+  # of the taller screen, so the program takes every step a frame owes and the key goes up in the 15th frame.
+  def test_a_fast_fade_at_sixty_frames_a_second_takes_every_step_it_owes
+    program = VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :mode_x }) do
+      screen :bitmap
+      enable_sound
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        beep 440, volume: 15, decay: :fast if pass == 2
+      end
+    end.program(console: :dos)
+    run = DOS::CheckedRun.new
+    run.run(program, frames: 40)
+    struck = run.opl_writes.find { |_, register, value| register == 0xB0 && value.anybits?(0x20) }.first
+    fade = run.opl_writes.drop_while { |_, register, _| register != 0xA0 }.drop(2)
+
+    assert_equal 15, fade.size, "fourteen lower levels and the key let go"
+    assert_equal (1..15).to_a, fade.map { |frame, _, _| frame - struck }
+  end
+
+  # Frames of the pass the beep is struck in that had gone by before it do not count toward its fade: struck at
+  # the end of a pass of several frames, a fast fade has not stepped twice in the frame the pass ends.
+  def test_a_beep_struck_at_the_end_of_a_long_pass_fades_from_the_strike
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      pass = var :pass, 0
+      work = var :work, 0
+      game_loop do
+        pass += 1
+        repeat(SLOW_WORK) { work += 1 } if pass == 2
+        beep 440, volume: 15, decay: :fast if pass == 2
+      end
+    end
+    run = DOS::CheckedRun.new
+    run.run(program, frames: 40)
+    struck = run.opl_writes.find { |_, register, value| register == 0xB0 && value.anybits?(0x20) }.first
+    fade = run.opl_writes.drop_while { |_, register, _| register != 0xA0 }.drop(2).map(&:first)
+
+    assert_operator (1..5).map { |pass| run.frames_took(pass) }.max, :>, 2, "the pass was meant to take several frames"
+    assert_operator fade.first, :>, struck
+  end
+
+  # Enough work to take a pass past two retraces.
+  SLOW_WORK = 60_000
+
+  def test_a_program_that_never_fades_a_beep_is_wrong_when_the_run_lasted_long_enough_for_all_of_it
+    effect = VBlank::Audio::Sound::Effect.new(frequency: 440, duty: :half, decay: :fast, volume: 4)
+    entries = [[:enabled], [:beep, effect]]
+    writes = (ChipWrites.for_entry(entries[0]) + ChipWrites.for_entry(entries[1])).each_with_index.map do |write, i|
+      [i, write.register, write.value]
+    end
+
+    assert_nil ChipWrites.difference(entries, writes, frames_played: 3), "a fade has the next frames to happen in"
+    assert_match(/fade made 0 of its 4 writes/, ChipWrites.difference(entries, writes, frames_played: 60))
+  end
+
   def test_a_second_beep_while_the_first_fades_starts_again_at_its_own_volume
     program = program_of do
       screen :bitmap

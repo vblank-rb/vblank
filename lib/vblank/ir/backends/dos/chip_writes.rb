@@ -106,9 +106,11 @@ module VBlank
           # What is wrong with the writes a program made (+writes+, each [frame, register, value] as the
           # emulator logged them) for the sound-log +entries+ it logged, or nil. Each entry's own writes come
           # first, exactly; then as many of its fade as had time to happen, in order, each lower level once and
-          # the key let go last. Each frame a fade's step is made in is on time to a frame, which a test of
-          # the fade reads from the log itself.
-          def difference(entries, writes)
+          # the key let go last. Where the run played +frames_played+ frames and a fade had time to finish before
+          # the next sound or the run's end (FADE_FRAMES_MOST), the whole fade must be there: a program that
+          # never fades is as wrong as one that fades wrongly. The frame each step is made in is read from the
+          # log by a test of the fade.
+          def difference(entries, writes, frames_played: nil)
             actual = writes.map { |_, register, value| Write.new(register, value) }
             at = 0
             taken = 0
@@ -122,11 +124,30 @@ module VBlank
               end
               return "entry #{number + 1} of the sound log (#{entry.first}): the AdLib was written #{describe(got)}, not #{describe(expected)}" if got != expected
 
+              struck_in = writes[at + expected.size - 1].first
               at += expected.size
               taken = fade_taken(entry, actual, at)
               at += taken
+              lost = unfinished_fade(entry, taken, struck_in, at < writes.size ? writes[at].first : frames_played)
+              return "entry #{number + 1} of the sound log (#{entry.first}): #{lost}" if lost
             end
             "the AdLib was written #{actual.size - at} more times than the sound log says: #{describe(actual.drop(at))}" if at != actual.size
+          end
+
+          # The most frames a fade of +volume+ steps takes, at the fastest frame rate a PC card here has (71 a
+          # second), with a frame to spare at each end.
+          FASTEST_FRAMES_A_SECOND = 71
+
+          def fade_frames_most(effect) = ((effect.volume * fade_step(effect) * FASTEST_FRAMES_A_SECOND) / 64.0).ceil + 2
+
+          # What is wrong with a fade that stopped after +taken+ writes, when it had until frame +until_frame+ (nil
+          # where the run's length is not known), or nil.
+          def unfinished_fade(entry, taken, struck_in, until_frame)
+            return unless entry.first == :beep && fade_step(entry.last).positive? && until_frame
+            return unless until_frame - struck_in > fade_frames_most(entry.last)
+
+            whole = fade_writes(entry.last).size
+            "the beep's fade made #{taken} of its #{whole} writes in the #{until_frame - struck_in} frames it had" if taken < whole
           end
 
           # How many of the writes from +at+ are the fade of +entry+, as far as the fade got.
