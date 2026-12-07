@@ -175,11 +175,18 @@ module VBlank
     # Advance's ARM), so a routine built once, outside any area, draws past the area of whoever calls
     # it, and the build refuses such a call (Checks::CallInsideArea).
     #
-    # +save_snapshots_in_save_memory+ marks a console with so little work memory that a `save_data` save
-    # takes its snapshot of what the record keeps straight into save memory, where it will be written, and
-    # not into a buffer of the record's own in work memory (Builder::SaveJobs). Only on battery-backed
-    # memory, which takes a byte written in place as often as it is asked. False elsewhere: the snapshot
-    # is a buffer in the roomy memory, which costs the frame of the save less.
+    # +save_snapshots_in_save_memory+ marks a console with so little work memory that what a `save_data`
+    # record costs there is cut three ways (Builder::SaveJobs, SavePlaces, Saves):
+    # - a save takes its snapshot of what the record keeps straight into save memory, where it will be
+    #   written, and not into a buffer of the record's own in work memory;
+    # - the table of where each record lives is read from save memory when it is needed, and not kept as
+    #   lists in work memory all game long;
+    # - the loops of the save machinery share counters, one for each depth in each routine
+    #   (records share the variables their routines work in on every console, not only here).
+    # The first two rely on battery-backed memory, which takes a byte written in place as often as it is
+    # asked, so they apply only where the cartridge's save memory is that (the Color's is). The third needs
+    # no such memory. False elsewhere: the snapshot is a buffer in the roomy memory, which costs the frame of
+    # the save less, and a loop with a counter of its own costs less code.
     #
     # +save_memories+ is the save memory a cartridge of the console can carry, smallest first, each
     # [kilobytes, chip] (chip :battery, :flash or :eeprom): the build gives a game that saves the
