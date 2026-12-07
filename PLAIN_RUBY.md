@@ -72,6 +72,7 @@ Numbers have these methods, as Ruby's do:
 
 - `abs`, `clamp` and `approach`, and `abs!`, `clamp!` and `approach!`, which change the number they are called on.
 - `floor`, `ceil`, `round` and `truncate` give a whole number from a fraction. `round` takes a half away from zero: -2.5 becomes -3.
+- `anybits?(MASK)`, `allbits?(MASK)` and `nobits?(MASK)` test the bits of a whole number, for a number the game keeps and for a loop's index. They work on `plain_ruby: :compiled`. On `plain_ruby: :rewritten`, write `(n & MASK) != 0`, `(n & MASK) == MASK` or `(n & MASK) == 0`, which work on both.
 - `succ` and `pred` add or take away 1 from a whole number, and `q, r = cell.divmod(30)` gives Ruby's answer, for negative numbers too.
 - `x**2` works where the power is written in the game, from 0 to 32.
 
