@@ -636,6 +636,10 @@ end
   named, see "Instance variables").
 - Numbers have `abs`, `clamp`, `approach` and `abs!`, `clamp!`, `approach!`, as in Ruby: a method
   ending in `!` changes what it is called on, and one without gives a new value; `variables.md` has the arithmetic, division and fractions.
+- `n.anybits?(MASK)`, `n.allbits?(MASK)` and `n.nobits?(MASK)` test bits of a number on `plain_ruby: :compiled`, for a
+  number the game keeps and for a number the build knows (a loop's index, `3.times`). They are `(n & MASK) != 0`,
+  `(n & MASK) == MASK` and `(n & MASK) == 0`. The old front end (`:rewritten`) does not answer them: it stops with
+  a plain error naming the `&` form, which both front ends take.
 
 ## Tests
 
