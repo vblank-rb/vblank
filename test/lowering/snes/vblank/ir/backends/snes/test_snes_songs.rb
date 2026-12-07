@@ -284,6 +284,27 @@ class TestSNESSongs < Minitest::Test
     assert_equal 0, dsp.getbyte(FIRST + ENVX), "and the voice has switched itself off, past the top"
   end
 
+  # The voice slides by itself while its note sounds, and a held tune leaves the note sounding, so the pitches go on
+  # past the frames the note was written for.
+  def test_a_slide_goes_on_past_the_end_of_its_note_while_the_music_is_held
+    program = VBlank.game("HELDSLIDE", consoles: %i[gba snes]) do
+      enable_sound
+      song(:tune) { voice(:lead) { |v| 4.times { v.note :C5, :eighth, slide_down: :slow } } }
+      play_song :tune
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        hold_music if pass == 3
+      end
+    end.program(console: :snes)
+    pitch = lambda do |frames|
+      dsp = SNES::CheckedRun.new.run(program, frames: frames).dsp_registers
+      dsp.getbyte(FIRST + 2) | (dsp.getbyte(FIRST + 3) << 8)
+    end
+
+    assert_operator pitch.call(60), :<, pitch.call(30), "still falling long after the eighth note's frames"
+  end
+
   private def slide_game(**slide)
     VBlank.game("SLIDES", consoles: %i[gba snes]) do
       enable_sound
