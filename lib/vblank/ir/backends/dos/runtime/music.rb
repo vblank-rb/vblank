@@ -31,18 +31,38 @@ module VBlank
             CURSORS = "rt music cursors"
             PARTS = DOS::Music::PARTS
 
-            def self.reserve(memory, effects: 0)
+            # What a game that sets its music volume keeps more (IR::Tunes::LEVEL is the game's own variable, 0 to
+            # FULL_LEVEL). LEVEL_SEEN is the level the notes sounding were last set at, kept as the level with
+            # FULL_LEVEL's bits flipped so that nought, how memory starts, is the full level a game starts at.
+            # SOUNDING_END is how many voices hold a note for a new level to reach, SOUNDING_ORDER those voices
+            # (by channel) in the order they first took one, as the interpreter's Hash keeps them
+            # (Reference::Player#record_note_volume), SOUNDING_VOLUMES each channel's written volume plus one
+            # (nought for no note held) and SOUNDING_ENTRIES the part that plays it.
+            LEVEL_SEEN = "rt music level seen"
+            SOUNDING_END = "rt music sounding end"
+            SOUNDING_WALK = "rt music sounding walk"
+            SOUNDING_VOLUMES = "rt music sounding volumes"
+            SOUNDING_ENTRIES = "rt music sounding entries"
+            SOUNDING_ORDER = "rt music sounding order"
+            LEVEL_WORDS = [LEVEL_SEEN, SOUNDING_END, SOUNDING_WALK].freeze
+            SOUNDING_CHANNELS = 5
+
+            def self.reserve(memory, effects: 0, level: false)
               WORDS.each { |name| memory.reserve(name, 4) }
               memory.reserve(CURSORS, PARTS * 4)
+              if level
+                LEVEL_WORDS.each { |name| memory.reserve(name, 4) }
+                [SOUNDING_VOLUMES, SOUNDING_ENTRIES, SOUNDING_ORDER].each { |name| memory.reserve(name, SOUNDING_CHANNELS * 4) }
+              end
               Effects.reserve(memory, effects) if effects.positive?
             end
 
             # Where the table's own words are, read from the table at +table_at+ in the art segment.
-            def self.emit(asm, memory, table_at:, effects: false, effect_timer: nil)
+            def self.emit(asm, memory, table_at:, effects: false, effect_timer: nil, level: false)
               at = ->(name, disp = 0) { X86.mem(nil, memory[name] + disp, size: 32) }
               word = ->(name) { X86.mem(nil, memory[name], size: 16) }
               table = ->(base, disp) { X86.mem(base, disp, seg: :es, size: 16) }
-              Effects.emit(asm, memory, table_at: table_at, timer: effect_timer) if effects
+              Effects.emit(asm, memory, table_at: table_at, timer: effect_timer, level: level) if effects
               emit_requests(asm, at)
               emit_list_request(asm, at, table_at)
               emit_pass_end(asm, at)
@@ -51,6 +71,7 @@ module VBlank
               emit_quiet(asm, memory, at, word, table, table_at, effects)
               emit_song_frame(asm, memory, at, word, table, table_at, effects)
               emit_group(asm, table)
+              emit_level(asm, memory, at, table, table_at) if level
             end
 
             # rt_music_play: EAX = the song's number from 1, named. rt_music_stop: no song named, and a stop
@@ -276,6 +297,7 @@ module VBlank
             # play on has its key let go, lowest first, and the song's own stop is logged.
             def self.emit_quiet(asm, memory, at, word, table, table_at, effects)
               asm.label("rt_music_quiet")
+              asm.call("rt_music_untrack_all") if memory.reserved?(SOUNDING_VOLUMES)
               asm.mov(:si, word.call(SONG))
               asm.mov(:dx, table.call(:si, SongTable::VOICES))
               asm.xor(:cx, :cx)
@@ -314,6 +336,8 @@ module VBlank
             def self.emit_song_frame(asm, memory, at, word, table, table_at, effects)
               m = SongTable
               asm.label("rt_music_song_frame")
+              # A new music volume reaches the notes sounding before anything else this frame, held or not.
+              asm.call("rt_music_relevel") if memory.reserved?(SOUNDING_VOLUMES)
               asm.cmp(at.call(HELD), 0)
               asm.jne("rt_music_song_done") # held: no frame moves, and no note starts
               asm.mov(at.call(PART), 0)
@@ -370,6 +394,7 @@ module VBlank
               asm.add(:ax, table_at)
               asm.mov(:si, :ax)
               asm.call("rt_music_group")
+              asm.call("rt_music_note_loudness") if memory.reserved?(SOUNDING_VOLUMES)
               asm.mov(:si, word.call(NOTE))
               asm.mov(:ax, table.call(:si, m::NOTE_TAIL))
               asm.add(:ax, table_at)
@@ -425,6 +450,151 @@ module VBlank
               asm.add(:si, SongTable::COMMAND_BYTES)
               asm.jmp("rt_music_group")
               asm.label("rt_music_group_done")
+              asm.ret
+            end
+            # The routines of the music volume. ES is the art segment, as everywhere in the player.
+            #
+            # rt_music_relevel: the music volume has moved (Reference::Player#apply_music_volume): every voice
+            # holding a note takes the new level, in the order the voices first took one, each through its part's
+            # loudness group. A note of no volume is held but gives nothing to write. Changes EAX, EBX, ECX, EDX
+            # and ESI.
+            #
+            # rt_music_note_loudness: DI = the part's entry, the note being played (NOTE): its volume as written is
+            # held for a new level to reach, unless it fades by itself, which a new level only reaches at the next
+            # note (IR::Tunes.changes_by_itself?), and its loudness at the level is written and logged.
+            #
+            # rt_music_loudness: DX = the part's entry, ECX = a volume as written: the part's loudness group for
+            # that volume at the level. Changes EAX, EBX and ESI.
+            #
+            # rt_music_track: DI = the part's entry, ECX = the volume as written, now held on the part's channel.
+            # rt_music_untrack: EAX = a channel whose note is held no longer, as a sound effect takes its voice.
+            # rt_music_untrack_all: no voice holds a note, as a song is silenced (Reference::Player#silence_song).
+            def self.emit_level(asm, memory, at, table, table_at)
+              m = SongTable
+              full = IR::Tunes::FULL_LEVEL
+              level = at.call(IR::Tunes::LEVEL)
+              seen = at.call(LEVEL_SEEN)
+              indexed = ->(name, extra = 0) { X86.mem(:bx, memory[name] + extra, size: 32) }
+              asm.label("rt_music_relevel")
+              asm.mov(:eax, level)
+              asm.xor(:eax, full)
+              asm.cmp(:eax, seen)
+              asm.jne("rt_music_relevel_moved")
+              asm.ret
+              asm.label("rt_music_relevel_moved")
+              asm.mov(seen, :eax)
+              asm.mov(at.call(SOUNDING_WALK), 0)
+              asm.label("rt_music_relevel_next")
+              asm.mov(:eax, at.call(SOUNDING_WALK))
+              asm.cmp(:eax, at.call(SOUNDING_END))
+              asm.jae("rt_music_relevel_done")
+              asm.inc(at.call(SOUNDING_WALK))
+              asm.shl(:eax, 2)
+              asm.mov(:bx, :ax)
+              asm.mov(:eax, indexed.call(SOUNDING_ORDER))
+              asm.shl(:eax, 2)
+              asm.mov(:bx, :ax)
+              asm.mov(:ecx, indexed.call(SOUNDING_VOLUMES))
+              asm.dec(:ecx)
+              asm.je("rt_music_relevel_next") # a note of no volume
+              asm.mov(:edx, indexed.call(SOUNDING_ENTRIES))
+              asm.call("rt_music_loudness")
+              asm.jmp("rt_music_relevel_next")
+              asm.label("rt_music_relevel_done")
+              asm.ret
+
+              asm.label("rt_music_loudness")
+              asm.mov(:eax, seen)
+              asm.xor(:eax, full)
+              asm.imul(:eax, :ecx)
+              asm.shr(:eax, IR::Tunes::LEVEL_SHIFT)
+              asm.add(:ax, :ax)
+              asm.mov(:si, :dx)
+              asm.mov(:bx, table.call(:si, m::LOUDNESS_GROUPS))
+              asm.add(:bx, table_at)
+              asm.add(:bx, :ax)
+              asm.mov(:ax, table.call(:bx, 0))
+              asm.add(:ax, table_at)
+              asm.mov(:si, :ax)
+              asm.call("rt_music_group")
+              asm.ret
+
+              asm.label("rt_music_note_loudness")
+              asm.mov(:bx, X86.mem(nil, memory[NOTE], size: 16))
+              asm.movzx(:ecx, table.call(:bx, m::NOTE_VOLUME))
+              asm.movzx(:edx, :di)
+              asm.test(:ecx, m::RINGS_ALONE)
+              asm.jne("rt_music_note_rings")
+              asm.and(:ecx, m::PLAIN_VOLUME)
+              asm.call("rt_music_track")
+              asm.jmp("rt_music_note_loud")
+              asm.label("rt_music_note_rings")
+              asm.and(:ecx, m::PLAIN_VOLUME)
+              asm.movzx(:eax, table.call(:di, m::CHANNEL))
+              asm.call("rt_music_untrack")
+              asm.label("rt_music_note_loud")
+              asm.call("rt_music_loudness")
+              asm.ret
+
+              asm.label("rt_music_track")
+              asm.movzx(:esi, table.call(:di, m::CHANNEL))
+              asm.mov(:ebx, :esi)
+              asm.shl(:ebx, 2)
+              asm.cmp(indexed.call(SOUNDING_VOLUMES), 0)
+              asm.jne("rt_music_track_known")
+              asm.mov(:eax, at.call(SOUNDING_END))
+              asm.shl(:eax, 2)
+              asm.push(:ebx)
+              asm.mov(:bx, :ax)
+              asm.mov(indexed.call(SOUNDING_ORDER), :esi)
+              asm.pop(:ebx)
+              asm.inc(at.call(SOUNDING_END))
+              asm.label("rt_music_track_known")
+              asm.mov(:eax, :ecx)
+              asm.inc(:eax)
+              asm.mov(indexed.call(SOUNDING_VOLUMES), :eax)
+              asm.mov(indexed.call(SOUNDING_ENTRIES), :edx)
+              asm.ret
+
+              asm.label("rt_music_untrack")
+              asm.push(:ebx)
+              asm.push(:ecx)
+              asm.push(:edx)
+              asm.push(:esi)
+              asm.mov(:ebx, :eax)
+              asm.shl(:ebx, 2)
+              asm.cmp(indexed.call(SOUNDING_VOLUMES), 0)
+              asm.je("rt_music_untrack_done")
+              asm.mov(indexed.call(SOUNDING_VOLUMES), 0)
+              asm.xor(:ecx, :ecx)
+              asm.label("rt_music_untrack_find")
+              asm.mov(:esi, :ecx)
+              asm.shl(:esi, 2)
+              asm.cmp(X86.mem(:si, memory[SOUNDING_ORDER], size: 32), :eax)
+              asm.je("rt_music_untrack_shift")
+              asm.inc(:ecx)
+              asm.jmp("rt_music_untrack_find")
+              asm.label("rt_music_untrack_shift")
+              asm.inc(:ecx)
+              asm.cmp(:ecx, at.call(SOUNDING_END))
+              asm.jae("rt_music_untrack_shifted")
+              asm.mov(:esi, :ecx)
+              asm.shl(:esi, 2)
+              asm.mov(:edx, X86.mem(:si, memory[SOUNDING_ORDER], size: 32))
+              asm.mov(X86.mem(:si, memory[SOUNDING_ORDER] - 4, size: 32), :edx)
+              asm.jmp("rt_music_untrack_shift")
+              asm.label("rt_music_untrack_shifted")
+              asm.dec(at.call(SOUNDING_END))
+              asm.label("rt_music_untrack_done")
+              asm.pop(:esi)
+              asm.pop(:edx)
+              asm.pop(:ecx)
+              asm.pop(:ebx)
+              asm.ret
+
+              asm.label("rt_music_untrack_all")
+              SOUNDING_CHANNELS.times { |channel| asm.mov(at.call(SOUNDING_VOLUMES, channel * 4), 0) }
+              asm.mov(at.call(SOUNDING_END), 0)
               asm.ret
             end
           end

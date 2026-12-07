@@ -121,7 +121,7 @@ module VBlank
               memory.reserve(GROUP_LAST, (effects + 1) * 4)
             end
 
-            def self.emit(asm, memory, table_at:, timer: nil)
+            def self.emit(asm, memory, table_at:, timer: nil, level: false)
               at = ->(name, disp = 0) { X86.mem(nil, memory[name] + disp, size: 32) }
               word = ->(name) { X86.mem(nil, memory[name], size: 16) }
               table = ->(base, disp) { X86.mem(base, disp, seg: :es, size: 16) }
@@ -130,7 +130,7 @@ module VBlank
               emit_select(asm, memory, at, word, table, table_at)
               emit_passes(asm, memory, at, word, table, state, table_at, timer)
               emit_clock(asm, at, timer) if timer
-              emit_frame(asm, memory, at, word, table, state, table_at)
+              emit_frame(asm, memory, at, word, table, state, table_at, level)
               emit_finish(asm, memory, at, word, table, state, table_at)
               emit_claim(asm, memory, at)
               emit_effect_holds(asm, memory, table, table_at)
@@ -509,7 +509,7 @@ module VBlank
             # rt_sfx_frame: one frame of the effect selected (Reference::Player#play_effect_frame). Cut off, it
             # stops first; asked for, it starts from its first note; at its end, it lets go of its voices;
             # sounding, each part plays its note whose frame has come, on the voice its rank lets it take.
-            def self.emit_frame(asm, memory, at, word, table, state, table_at)
+            def self.emit_frame(asm, memory, at, word, table, state, table_at, level = false)
               m = SongTable
               asm.label("rt_sfx_frame")
               asm.mov(:si, word.call(STATE))
@@ -601,6 +601,12 @@ module VBlank
               asm.call("rt_sfx_claim")
               asm.test(:eax, :eax)
               asm.je("rt_sfx_frame_next")
+              if level
+                # The song's note on this voice is gone, so a new music volume no longer reaches it
+                # (Reference::Player#play_effect_frame).
+                asm.mov(:eax, at.call(CLAIM_CHANNEL))
+                asm.call("rt_music_untrack")
+              end
               asm.mov(:bx, word.call(NOTE))
               asm.mov(:ax, table.call(:bx, m::NOTE_HEAD))
               asm.add(:ax, table_at)
