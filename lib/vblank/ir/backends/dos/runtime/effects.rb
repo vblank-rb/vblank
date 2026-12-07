@@ -23,9 +23,9 @@ module VBlank
           # ### What a frame costs
           #
           # A frame with no effect asked for or sounding skips the effects altogether: a few instructions.
-          # Otherwise it walks every effect in rank order, twice (above the song and below it, each effect
-          # in the pass its rank falls in), and each effect costs the instructions of rt_sfx_select and a
-          # few compares, whatever it is doing. TestDOSSoundEffects pins what that comes to with 64 effects.
+          # Otherwise it walks every effect in rank order once for each side of the song, and each effect costs
+          # the instructions of rt_sfx_select and a few compares, whatever it is doing. With a timer each side is
+          # walked twice (what was asked for, then the tick), and each further tick of the frame is one more walk. TestDOSSoundEffects pins what that comes to with 64 effects.
           module Effects
             # Who holds each voice, by channel (a word from channel 0's): the holder's rank's place, nought for
             # nobody. HOLDER_ORDER is the channels in the order each was first held, as the interpreter's Hash
