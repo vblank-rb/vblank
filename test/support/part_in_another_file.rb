@@ -8,4 +8,9 @@ class PartInAnotherFile
   def step = @n += 1
 
   def with_one(given) = given + @n
+
+  # Reads a library the game may not use, so a refusal of it is in this file, a call away from the game's line.
+  def reads_the_environment = ENV.fetch("HOME", "").size + @n
+
+  def reads_it_through_another_method = reads_the_environment
 end

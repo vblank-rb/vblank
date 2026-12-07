@@ -349,8 +349,10 @@ module VBlank
         walk.called_from(node, @found.file)
         # An object kept by value goes to the method with its fields read now, and its answer comes
         # back to be taken here (Order#carried).
-        answer = @builder.in_call_at(node.location.start_offset) do
+        answer = @builder.in_call_at(node.location.start_offset, place(node)) do
           yield walk, arguments.map { |given| carried(given) }, keywords.transform_values { |given| carried(given) }
+        rescue Refused => e
+          raise e.reached_from(place(node))
         end
         answer.is_a?(Kinds::Made) || answer.is_a?(PooledArray) ? taken(answer) : answer
       end

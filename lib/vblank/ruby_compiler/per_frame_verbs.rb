@@ -317,6 +317,7 @@ module VBlank
         @ruby_compiler_scenes_known = false
         @ruby_compiler_places_below = {}
         @ruby_compiler_calls = [].freeze
+        @ruby_compiler_call_places = [].freeze
         @ruby_compiler_present = {}.compare_by_identity
         @ruby_compiler_asking_open = false
         @ruby_compiler_verb_error = nil
@@ -564,6 +565,7 @@ module VBlank
         inside = @ruby_compiler_kept_errors.drop(mark.kept_errors)
         undo_to(mark)
         inside.each { |kept| keep_walk_error(kept) }
+        name_calls_of(e)
         keep_walk_error(e)
         true
       end
@@ -577,8 +579,16 @@ module VBlank
         @ruby_compiler_kept_errors << error
       end
 
+      # The calls the walk is in that +error+ has not named yet, the innermost first, put in its words. Those it passed
+      # on its way out of a call were named as it left (Walk#in_called_walk).
+      def name_calls_of(error)
+        return unless error.is_a?(Refused)
+
+        @ruby_compiler_call_places.reverse.drop(error.calls_named).each { |called_at| error.reached_from(called_at) if called_at }
+      end
+
       def kept_error_key(error) = error.message[Refused::PLACE] || error.message
-      private :keep_walk_error, :kept_error_key
+      private :keep_walk_error, :kept_error_key, :name_calls_of
 
       # Runs the block, a walk whose refusal must reach the code around it whole: a `once` made as the game plays adds
       # its advice to it (Once#with_once_advice), a trial walk answers by it (ReadingVerbs::Setup#played_input?), and a
@@ -673,12 +683,16 @@ module VBlank
       def forget_present_since(mark) = @ruby_compiler_present = mark.present.dup
 
       # Runs the block, the walk of a method called at +place+ (an offset in its file).
-      def in_call_at(place)
+      # +called_at+ is the call's file and line ("game.rb:42"), kept for the words of a refusal inside (#keeping_walk_error).
+      def in_call_at(place, called_at = nil)
         outside = @ruby_compiler_calls
+        outside_places = @ruby_compiler_call_places
         @ruby_compiler_calls = [*outside, place].freeze
+        @ruby_compiler_call_places = [*outside_places, called_at].freeze
         yield
       ensure
         @ruby_compiler_calls = outside
+        @ruby_compiler_call_places = outside_places
       end
 
       # What a variable the walk makes for +name+ at +place+ is known by from one build of the game to

@@ -10,6 +10,23 @@ module VBlank
     # A constant outside the subset is the one exception: it keeps the words today's front end
     # gives it, with its `allow:` way out (Constants).
     class Refused < BuildError
+      # Say where this refusal was reached from: +place+ ("game.rb:42") is the line of a call, the innermost call first.
+      # The words then end with the lines that called the method it is in, so a person can find the line of the game that
+      # made the call, not only the line of the method that is refused.
+      def reached_from(place)
+        (@reached_from ||= []) << place
+        self
+      end
+
+      # How many calls #reached_from has named.
+      def calls_named = @reached_from&.length || 0
+
+      def message
+        return super if @reached_from.nil?
+
+        "#{super}\nCalled from #{@reached_from.join(', from ')}."
+      end
+
       # The error for +what+ (a phrase, with code in backticks) at +place+ ("game.rb:42").
       def self.at(place, what, why:, fix:) = new("#{place}: #{what} cannot run on the console.\n#{why}\n#{fix}")
 
