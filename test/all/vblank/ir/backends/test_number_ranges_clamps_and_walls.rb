@@ -111,7 +111,7 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
   end
 
   private def clamping_game
-    VBlank.game("CLAMPED AFTER A STEP", consoles: %i[gba gbc snes genesis ps1]) do
+    VBlank.game("CLAMPED AFTER A STEP", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       up = 0
       down = 0
@@ -138,7 +138,7 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
   end
 
   private def walled_game
-    VBlank.game("TURNED AT WALLS", consoles: %i[gba gbc snes genesis ps1]) do
+    VBlank.game("TURNED AT WALLS", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       pos = 100
       speed = 3
@@ -154,7 +154,7 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
   end
 
   private def flipped_game
-    VBlank.game("FLIPPED AT WALLS", consoles: %i[gba gbc snes genesis ps1]) do
+    VBlank.game("FLIPPED AT WALLS", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       pos = 100
       speed = var :speed, 3
@@ -167,7 +167,7 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
 
   private def unwalled_games
     {
-      one_wall: VBlank.game("ONE WALL", consoles: %i[gba gbc snes genesis ps1]) do
+      one_wall: VBlank.game("ONE WALL", consoles: %i[gba gbc snes genesis ps1 dos]) do
         screen :bitmap
         pos = 100
         speed = 3
@@ -176,7 +176,7 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
           speed = -speed if pos > 230
         end
       end,
-      speed_set_in_loop: VBlank.game("SPEED SET IN THE LOOP", consoles: %i[gba gbc snes genesis ps1]) do
+      speed_set_in_loop: VBlank.game("SPEED SET IN THE LOOP", consoles: %i[gba gbc snes genesis ps1 dos]) do
         screen :bitmap
         pos = 100
         speed = 3
@@ -188,7 +188,7 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
           speed = -speed if pos > 230 || pos < 10
         end
       end,
-      second_step: VBlank.game("A SECOND STEP", consoles: %i[gba gbc snes genesis ps1]) do
+      second_step: VBlank.game("A SECOND STEP", consoles: %i[gba gbc snes genesis ps1 dos]) do
         screen :bitmap
         pos = 100
         speed = 3
@@ -198,7 +198,7 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
           pos += 1
         end
       end,
-      set_worked_out: VBlank.game("A PLACE SET WORKED OUT", consoles: %i[gba gbc snes genesis ps1]) do
+      set_worked_out: VBlank.game("A PLACE SET WORKED OUT", consoles: %i[gba gbc snes genesis ps1 dos]) do
         screen :bitmap
         pos = 100
         speed = 3
@@ -210,7 +210,7 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
           speed = -speed if pos > 230 || pos < 10
         end
       end,
-      shared_speed: VBlank.game("ONE SPEED FOR TWO PLACES", consoles: %i[gba gbc snes genesis ps1]) do
+      shared_speed: VBlank.game("ONE SPEED FOR TWO PLACES", consoles: %i[gba gbc snes genesis ps1 dos]) do
         screen :bitmap
         pos = 100
         other_pos = 100
@@ -222,7 +222,7 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
           speed = -speed if other_pos > 230 || other_pos < 10
         end
       end,
-      speed_flipped_elsewhere: VBlank.game("SPEED FLIPPED ELSEWHERE", consoles: %i[gba gbc snes genesis ps1]) do
+      speed_flipped_elsewhere: VBlank.game("SPEED FLIPPED ELSEWHERE", consoles: %i[gba gbc snes genesis ps1 dos]) do
         screen :bitmap
         pos = 100
         speed = var :speed, 3
@@ -234,7 +234,7 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
           speed.flip! if count == 2
         end
       end,
-      both_ways: VBlank.game("STEPPED BOTH WAYS", consoles: %i[gba gbc snes genesis ps1]) do
+      both_ways: VBlank.game("STEPPED BOTH WAYS", consoles: %i[gba gbc snes genesis ps1 dos]) do
         screen :bitmap
         pos = 228
         speed = 4
@@ -245,7 +245,7 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
           speed = -speed if pos > 230 || pos < 10
         end
       end,
-      speed_set_after_a_call: VBlank.game("SPEED SET AFTER A CALL", consoles: %i[gba gbc snes genesis ps1]) do
+      speed_set_after_a_call: VBlank.game("SPEED SET AFTER A CALL", consoles: %i[gba gbc snes genesis ps1 dos]) do
         screen :bitmap
         pos = 100
         speed = 2
@@ -257,7 +257,7 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
         speed = 100
         game_loop { call :move }
       end,
-      speed_made_positive: VBlank.game("SPEED MADE POSITIVE", consoles: %i[gba gbc snes genesis ps1]) do
+      speed_made_positive: VBlank.game("SPEED MADE POSITIVE", consoles: %i[gba gbc snes genesis ps1 dos]) do
         screen :bitmap
         pos = 100
         speed = 4
@@ -267,7 +267,7 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
           speed.abs! if pos > 230
         end
       end,
-      speed_set_late: VBlank.game("SPEED SET LATE", consoles: %i[gba gbc snes genesis ps1]) do
+      speed_set_late: VBlank.game("SPEED SET LATE", consoles: %i[gba gbc snes genesis ps1 dos]) do
         screen :bitmap
         pos = 100
         speed = 3

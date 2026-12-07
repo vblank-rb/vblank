@@ -117,7 +117,7 @@ class TestNumberRangesUnderTests < Minitest::Test
   end
 
   private def resetting_game
-    VBlank.game("RESET UNDER A TEST", consoles: %i[gba gbc snes genesis ps1]) do
+    VBlank.game("RESET UNDER A TEST", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       counted = 0
       counted_by_three = 0
@@ -166,7 +166,7 @@ class TestNumberRangesUnderTests < Minitest::Test
   end
 
   private def stepping_game
-    VBlank.game("STEPS UNDER A TEST", consoles: %i[gba gbc snes genesis ps1]) do
+    VBlank.game("STEPS UNDER A TEST", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       steps = 0
       counted_down = 0
@@ -178,7 +178,7 @@ class TestNumberRangesUnderTests < Minitest::Test
   end
 
   private def turning_game
-    VBlank.game("TURNED IN FROM BOTH SIDES", consoles: %i[gba gbc snes genesis ps1]) do
+    VBlank.game("TURNED IN FROM BOTH SIDES", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       drift = 0
       place = 0
@@ -199,7 +199,7 @@ class TestNumberRangesUnderTests < Minitest::Test
   end
 
   private def interrupted_game
-    VBlank.game("STEP AFTER A WRITE", consoles: %i[gba gbc snes genesis ps1]) do
+    VBlank.game("STEP AFTER A WRITE", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       interrupted = 0
       game_loop do
@@ -213,7 +213,7 @@ class TestNumberRangesUnderTests < Minitest::Test
   end
 
   private def other_test_game
-    VBlank.game("TEST OF ANOTHER NUMBER", consoles: %i[gba gbc snes genesis ps1]) do
+    VBlank.game("TEST OF ANOTHER NUMBER", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       limit = 0
       followed = 0
@@ -225,7 +225,7 @@ class TestNumberRangesUnderTests < Minitest::Test
   end
 
   private def looping_game
-    VBlank.game("STEP IN A LOOP", consoles: %i[gba gbc snes genesis ps1]) do
+    VBlank.game("STEP IN A LOOP", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       looped = 0
       game_loop do
