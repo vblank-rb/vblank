@@ -16,6 +16,16 @@
 #include <stdlib.h>
 #include <math.h>
 #include <fcntl.h>
+#ifdef _WIN32
+#include <mgba/core/directories.h>
+#include <mgba-util/vfs.h>
+#endif
+
+/* The flag that stops a program this one starts from sharing an open file. Only Windows has it. */
+/* Must be added to every file the extension opens (see "Files a child program must not share"). */
+#ifndef O_NOINHERIT
+#define O_NOINHERIT 0
+#endif
 
 /*
  * ruby-gba-emulator — a headless libmgba binding for dev/test verification.
@@ -220,6 +230,8 @@ struct mgba_core {
         uint32_t address;
         uint32_t was;
         uint32_t now;
+        uint64_t cycle;    /* the console's clock as it landed (Core#global_time) */
+        uint32_t frame;    /* the frame it landed in (the core's frame counter) */
     } changes[CHANGES_MAX];
     /* Every arrival at a recorded instruction, with what the processor held there — see
      * Core#record_arrivals. Game Boy only. */
@@ -459,6 +471,92 @@ get_mgba_core(VALUE self)
 }
 
 /* --------------------------------------------------------- */
+/* Files a child program must not share                      */
+/*                                                           */
+/* On Windows a new process gets a copy of each file handle  */
+/* its parent opened without O_NOINHERIT, and a file cannot  */
+/* be removed while any process holds it. So a program Ruby  */
+/* started while a core was open kept the cartridge and its  */
+/* save locked until it ended, long after Core#destroy.      */
+/* mGBA's helpers that find a core, load a cartridge and     */
+/* load its save take no flags, so on Windows their steps    */
+/* are done here with the flag added. Elsewhere mGBA's own   */
+/* helpers are called.                                       */
+/* --------------------------------------------------------- */
+
+#ifdef _WIN32
+static bool
+is_any_cartridge(struct VFile *vf)
+{
+    return mCoreIsCompatible(vf) != mPLATFORM_NONE;
+}
+
+/* The file at +path+, open to read and not shared with child programs, if +accepts+ takes it
+ * for a cartridge as it stands. Otherwise NULL, with nothing left open, and the file is left
+ * to mGBA's own helpers. */
+static struct VFile *
+open_plain_cartridge(const char *path, bool (*accepts)(struct VFile *))
+{
+    struct VFile *vf = VFileOpen(path, O_RDONLY | O_NOINHERIT);
+    if (vf && !accepts(vf)) {
+        vf->close(vf);
+        return NULL;
+    }
+    return vf;
+}
+#endif
+
+/* mCoreFind: a core for the console the cartridge at +path+ is for, or NULL. */
+static struct mCore *
+find_core(const char *path)
+{
+#ifdef _WIN32
+    struct VFile *vf = open_plain_cartridge(path, is_any_cartridge);
+    if (vf) {
+        struct mCore *core = mCoreFindVF(vf);
+        vf->close(vf);
+        return core;
+    }
+#endif
+    return mCoreFind(path);
+}
+
+/* mCoreLoadFile: load the cartridge, and remember its folder and name, which the save file
+ * takes. */
+static bool
+load_cartridge(struct mCore *core, const char *path)
+{
+#ifdef _WIN32
+    struct VFile *vf = open_plain_cartridge(path, core->isROM);
+    if (vf) {
+        char folder[PATH_MAX];
+        separatePath(path, folder, core->dirs.baseName, NULL);
+        mDirectorySetAttachBase(&core->dirs, VDirOpen(folder));
+        if (!core->loadROM(core, vf)) {
+            vf->close(vf);
+            return false;
+        }
+        return true; /* the core owns vf now */
+    }
+#endif
+    return mCoreLoadFile(core, path);
+}
+
+/* mCoreAutoloadSave: open the .sav named for the cartridge, making it if there is none. The
+ * player number mGBA can add to the name comes from settings this extension never loads. */
+static void
+autoload_save(struct mCore *core)
+{
+#ifdef _WIN32
+    if (!core->dirs.save) return;
+    core->loadSave(core, mDirectorySetOpenSuffix(&core->dirs, core->dirs.save, ".sav",
+                                                 O_CREAT | O_RDWR | O_NOINHERIT));
+#else
+    mCoreAutoloadSave(core);
+#endif
+}
+
+/* --------------------------------------------------------- */
 /* Core#initialize(rom_path, save_dir=nil)                   */
 /* --------------------------------------------------------- */
 
@@ -475,7 +573,7 @@ mgba_core_initialize(int argc, VALUE *argv, VALUE self)
     const char *path = StringValueCStr(rom_path);
 
     /* 1. Detect platform from ROM */
-    struct mCore *core = mCoreFind(path);
+    struct mCore *core = find_core(path);
     if (!core) {
         rb_raise(rb_eArgError, "mCoreFind failed — unsupported ROM: %s", path);
     }
@@ -520,8 +618,8 @@ mgba_core_initialize(int argc, VALUE *argv, VALUE self)
     /* 5. Set audio buffer size */
     core->setAudioBufferSize(core, 2048);
 
-    /* 6. Load ROM (convenience function handles VFile internally) */
-    if (!mCoreLoadFile(core, path)) {
+    /* 6. Load ROM */
+    if (!load_cartridge(core, path)) {
         free(mc->video_buffer);
         mc->video_buffer = NULL;
         free(mc->prev_frame);
@@ -541,7 +639,7 @@ mgba_core_initialize(int argc, VALUE *argv, VALUE self)
     /* 7b. Load BIOS if provided (must be before reset) */
     if (!NIL_P(bios_path)) {
         Check_Type(bios_path, T_STRING);
-        struct VFile *bvf = VFileOpen(StringValueCStr(bios_path), O_RDONLY);
+        struct VFile *bvf = VFileOpen(StringValueCStr(bios_path), O_RDONLY | O_NOINHERIT);
         if (bvf) {
             if (!core->loadBIOS(core, bvf, 0)) {
                 bvf->close(bvf);
@@ -606,7 +704,7 @@ mgba_core_initialize(int argc, VALUE *argv, VALUE self)
 
     /* 9. Autoload save file (.sav alongside ROM, or in save_dir).
      * Creates the .sav if it doesn't exist yet. */
-    mCoreAutoloadSave(core);
+    autoload_save(core);
 
     /* 10. Set blip_buf output rate to 44100 Hz (must be after reset) */
     {
@@ -1374,7 +1472,7 @@ mgba_core_save_state_to_file(VALUE self, VALUE rb_path)
     Check_Type(rb_path, T_STRING);
     const char *path = StringValueCStr(rb_path);
 
-    struct VFile *vf = VFileOpen(path, O_CREAT | O_TRUNC | O_RDWR);
+    struct VFile *vf = VFileOpen(path, O_CREAT | O_TRUNC | O_RDWR | O_NOINHERIT);
     if (!vf) {
         rb_raise(rb_eRuntimeError, "Cannot open state file for writing: %s", path);
     }
@@ -1398,7 +1496,7 @@ mgba_core_load_state_from_file(VALUE self, VALUE rb_path)
     Check_Type(rb_path, T_STRING);
     const char *path = StringValueCStr(rb_path);
 
-    struct VFile *vf = VFileOpen(path, O_RDONLY);
+    struct VFile *vf = VFileOpen(path, O_RDONLY | O_NOINHERIT);
     if (!vf) {
         return Qfalse;
     }
@@ -1439,7 +1537,7 @@ mgba_core_state_file_identity(VALUE self, VALUE rb_path)
     Check_Type(rb_path, T_STRING);
     const char *path = StringValueCStr(rb_path);
 
-    struct VFile *vf = VFileOpen(path, O_RDONLY);
+    struct VFile *vf = VFileOpen(path, O_RDONLY | O_NOINHERIT);
     if (!vf) {
         return Qnil;
     }
@@ -2378,6 +2476,16 @@ record_arrival(struct mgba_core *mc)
     }
 }
 
+/* The console's clock, in its processor's cycles since power-on, whichever console it is: the
+ * Advance's and the Game Boy's boards each keep an mTiming of their own. */
+static uint64_t
+core_global_time(struct mgba_core *mc)
+{
+    if (mc->core->platform(mc->core) == mPLATFORM_GBA)
+        return mTimingGlobalTime(&((struct GBA *)mc->core->board)->timing);
+    return mTimingGlobalTime(&((struct GB *)mc->core->board)->timing);
+}
+
 static void
 watch_entered(struct mDebugger *debugger, enum mDebuggerEntryReason reason,
               struct mDebuggerEntryInfo *info)
@@ -2393,6 +2501,8 @@ watch_entered(struct mDebugger *debugger, enum mDebuggerEntryReason reason,
             slot->address = info->address;
             slot->was     = info->type.wp.oldValue;
             slot->now     = info->type.wp.newValue;
+            slot->cycle   = core_global_time(mc);
+            slot->frame   = mc->core->frameCounter(mc->core);
             mc->change_count++;
         } else {
             mc->change_dropped++;
@@ -2542,19 +2652,23 @@ mgba_core_arrivals_missed(VALUE self)
     return INT2NUM(get_mgba_core(self)->arrival_record_dropped);
 }
 
-/* Core#watch(address) — report every change to the word at this address. */
+/* Core#watch(address, every_write = false) — report every change to the word at this address,
+ * or with +every_write+ every write to it, one that leaves the value as it was included. */
 static VALUE
-mgba_core_watch(VALUE self, VALUE rb_address)
+mgba_core_watch(int argc, VALUE *argv, VALUE self)
 {
     struct mgba_core *mc = get_mgba_core(self);
     struct mWatchpoint wp;
+    VALUE rb_address, rb_every_write;
 
+    rb_scan_args(argc, argv, "11", &rb_address, &rb_every_write);
     attach_debugger(mc);
 
     memset(&wp, 0, sizeof(wp));
     wp.address   = (uint32_t)NUM2ULONG(rb_address);
     wp.segment   = -1;
-    wp.type      = WATCHPOINT_WRITE_CHANGE; /* a write that leaves a different value */
+    /* a write that leaves a different value, or any write */
+    wp.type      = RTEST(rb_every_write) ? WATCHPOINT_WRITE : WATCHPOINT_WRITE_CHANGE;
     wp.condition = NULL;
 
     s_watching_core = mc;
@@ -2588,6 +2702,8 @@ mgba_core_take_changes(VALUE self)
         rb_hash_aset(entry, ID2SYM(rb_intern("address")), ULONG2NUM(mc->changes[i].address));
         rb_hash_aset(entry, ID2SYM(rb_intern("was")),     ULONG2NUM(mc->changes[i].was));
         rb_hash_aset(entry, ID2SYM(rb_intern("now")),     ULONG2NUM(mc->changes[i].now));
+        rb_hash_aset(entry, ID2SYM(rb_intern("cycle")),   ULL2NUM(mc->changes[i].cycle));
+        rb_hash_aset(entry, ID2SYM(rb_intern("frame")),   ULONG2NUM(mc->changes[i].frame));
         rb_ary_push(out, entry);
     }
     mc->change_count = 0;
@@ -3322,6 +3438,14 @@ mgba_core_global_cycles(VALUE self)
         rb_raise(rb_eRuntimeError, "global_cycles is GBA-only");
     struct GBA *gba = (struct GBA *)mc->core->board;
     return ULL2NUM(gba->timing.globalCycles);
+}
+
+/* Core#global_time — the console's clock, in its processor's cycles since power-on, on any
+ * console: what a watched change's cycle counts in (Core#take_changes). */
+static VALUE
+mgba_core_global_time(VALUE self)
+{
+    return ULL2NUM(core_global_time(get_mgba_core(self)));
 }
 
 /* Core#frame_cycles — cycles in one video frame (constant for the platform). */
@@ -5191,7 +5315,7 @@ mgba_core_load_bios(VALUE self, VALUE rb_path)
     Check_Type(rb_path, T_STRING);
     const char *path = StringValueCStr(rb_path);
 
-    struct VFile *vf = VFileOpen(path, O_RDONLY);
+    struct VFile *vf = VFileOpen(path, O_RDONLY | O_NOINHERIT);
     if (!vf) {
         return Qfalse;
     }
@@ -5283,7 +5407,7 @@ Init_ruby_gba_emulator_ext(void)
     rb_define_method(cCore, "take_display_writes",  mgba_core_take_display_writes, 0);
     rb_define_method(cCore, "display_writes_missed", mgba_core_display_writes_missed, 0);
     rb_define_method(cCore, "enable_audio_channel", mgba_core_enable_audio_channel, 2);
-    rb_define_method(cCore, "watch",       mgba_core_watch, 1);
+    rb_define_method(cCore, "watch",       mgba_core_watch, -1);
     rb_define_method(cCore, "watch_arrivals", mgba_core_watch_arrivals, 1);
     rb_define_method(cCore, "arrivals",    mgba_core_arrivals, 0);
     rb_define_method(cCore, "record_arrivals", mgba_core_record_arrivals, 1);
@@ -5334,6 +5458,7 @@ Init_ruby_gba_emulator_ext(void)
     rb_define_method(cCore, "step",          mgba_core_step, 0);
     rb_define_method(cCore, "global_cycles", mgba_core_global_cycles, 0);
     rb_define_method(cCore, "frame_cycles",  mgba_core_frame_cycles, 0);
+    rb_define_method(cCore, "global_time",   mgba_core_global_time, 0);
     rb_define_method(cCore, "cpu_cycles",    mgba_core_cpu_cycles, 0);
     rb_define_method(cCore, "cpu_halted?",   mgba_core_cpu_halted_p, 0);
     rb_define_method(cCore, "measure_frame_busy_cycles", mgba_core_measure_frame_busy_cycles, 0);

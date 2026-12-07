@@ -59,8 +59,14 @@ module VBlank
     module Processes
       PROCESSES_SETTING = "TEST_PROCESSES"
       CHILD_SETTING = "TEST_PROCESS_CHILD"
+      # Whether this process is a child, fixed as this file loads: the setting is taken out of a child's environment below,
+      # so a run it starts is not taken for one.
+      CHILD_PROCESS = ENV[CHILD_SETTING] == "1"
       RECORDS_FD = 3 # A child's results, and its asks for work, to the parent
       WORK_FD = 4    # The parent's answers: the next test, or the pipe closed when there are none
+      # Windows passes a child no descriptor past 2, so there the two pipes are the child's stdout
+      # and stdin, which it moves aside before it loads a test (take_standard_streams).
+      WINDOWS = Gem.win_platform?
 
       # The command this process was started with, taken while ARGV still holds the test files:
       # rake's loader takes them out of ARGV as it loads them. The load paths are the project's
@@ -183,7 +189,7 @@ module VBlank
           work_r, work_w = IO.pipe
           output_r, output_w = IO.pipe
           pid = Process.spawn({ CHILD_SETTING => "1" }, *Processes.child_command,
-                              RECORDS_FD => records_w, WORK_FD => work_r, out: output_w, err: output_w)
+                              **channels(records_w, work_r, output_w))
           [records_w, work_r, output_w].each(&:close)
           work_w.sync = true
           @children << Child.new(pid: pid, records: records_r, work: work_w, output: output_r, buffer: +"",
@@ -198,6 +204,12 @@ module VBlank
 
             pipe == child.output ? read_output(child) : read_records(child)
           end
+        end
+
+        def channels(records, work, output)
+          return { in: work, out: records, err: output } if WINDOWS
+
+          { RECORDS_FD => records, WORK_FD => work, out: output, err: output }
         end
 
         # What a child prints is kept, and shown only when it died: a test that prints something
@@ -309,7 +321,7 @@ module VBlank
         end
 
         def stop(child)
-          Process.kill(:TERM, child.pid)
+          Process.kill(WINDOWS ? :KILL : :TERM, child.pid)
           Process.wait(child.pid)
         rescue Errno::ESRCH, Errno::ECHILD
           nil
@@ -349,9 +361,8 @@ module VBlank
       end
 
       def play_handed_tests
-        records = IO.new(RECORDS_FD, "w")
+        records, work = WINDOWS ? @standard_streams : [IO.new(RECORDS_FD, "w"), IO.new(WORK_FD, "r")]
         records.sync = true
-        work = IO.new(WORK_FD, "r")
         [records, work].each { |pipe| pipe.close_on_exec = true }
         classes = Minitest::Runnable.runnables.to_h { |klass| [klass.name, klass] }
         loop do
@@ -361,6 +372,14 @@ module VBlank
           result = classes.fetch(class_name).new(name).run
           records.puts "R#{[packed(result)].pack('m0')} #{[result.to_s].pack('m0')}"
         end
+      end
+
+      # A Windows child's channels to the parent, kept for itself. What a test prints then goes
+      # where its errors go, and a program it starts reads nothing.
+      def take_standard_streams
+        @standard_streams = [$stdout.dup, $stdin.dup]
+        $stdout.reopen($stderr)
+        $stdin.reopen(File::NULL)
       end
 
       # Minitest makes a result to be sent, and makes the error in it safe to send; a failure
@@ -404,6 +423,7 @@ if VBlank::Testing::Processes.child?
   # The mark is this process's alone: a test it plays may start a run of its own, and that run
   # is a parent like any other, with no channel to the parent on the other side of this one.
   ENV.delete(VBlank::Testing::Processes::CHILD_SETTING)
+  VBlank::Testing::Processes.take_standard_streams if VBlank::Testing::Processes::WINDOWS
   Minitest.singleton_class.prepend(VBlank::Testing::Processes::PlayHandedTests)
 else
   Minitest.singleton_class.prepend(VBlank::Testing::Processes::PlayInChildren)

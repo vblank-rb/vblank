@@ -97,6 +97,17 @@ module VBlank
         self.current = new(standing: true).tap { |session| session.take(builder) }
       end
 
+      # Ends the builder made by hand that is the thread's current game, if one is, so the next
+      # code on the thread starts with no game. A build opened with #building stays current. A
+      # test suite asks this before each test (test_helper.rb), since a test that made a builder
+      # by hand and stopped inside its game code would otherwise leave it current for the next.
+      def self.end_standing
+        return unless current&.standing?
+
+        current.end!
+        self.current = nil
+      end
+
       def initialize(standing:, plain_ruby: false, part_of: nil)
         @standing = standing
         @plain_ruby = plain_ruby

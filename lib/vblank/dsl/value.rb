@@ -261,6 +261,10 @@ module VBlank
         !@name.nil?
       end
 
+      # Plain words, for a message: Ruby's own would print the whole build this number belongs to,
+      # which on a large game takes minutes.
+      def inspect = handle? ? "the number :#{@name}" : "a number the game works out" # :nodoc:
+
       # A hidden variable holding this number as it is now, whatever changes it later.
       def hidden_copy(why = :copy) # :nodoc:
         return hidden_copy_with_truth(why) if truth
@@ -1015,6 +1019,7 @@ module VBlank
       # * `range` - the two walls, written with two dots so the high end is in it. Either end
       #   may be a number the game works out.
       def bounce!(velocity, range, &on_turn)
+        RubyCompiler.refuse_game_block!(@builder, :bounce!, on_turn)
         refuse_bounce_velocity!(velocity)
         refuse_bounce_range!(range)
 

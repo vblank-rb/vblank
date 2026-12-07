@@ -3,6 +3,7 @@
 require_relative "vblank/version"
 require_relative "vblank/root"
 require_relative "vblank/logger"
+require_relative "vblank/ruby_before_4_1" # RUBY_BEFORE_4_1, the one switch for every Ruby 4.0 workaround
 
 module VBlank
   # A build that stopped, whichever console or format it was for and whatever stopped it: the
@@ -39,6 +40,8 @@ end
 #   effects needs builder, because an effect pack adds verbs to it.
 #   dsl, builder and effects need cartridge first, because each loads files of game code through
 #     VBlank.require_game_file, which cartridge defines.
+#   ruby_compiler needs builder and dsl, because it compiles per-frame code into a builder's verbs,
+#     called with the handles the DSL hands a game.
 #   playthroughs needs console and graphics, because a comparison takes the size of the screen
 #     and the colour it marks a difference in while its classes are being defined.
 #
@@ -53,12 +56,16 @@ require_relative "vblank/ir"            # The op-tree a program becomes, and the
 require_relative "vblank/dsl"           # The handles a game holds: Value, Sprite, List, Pool
 require_relative "vblank/builder"       # The verbs that hand those handles back
 require_relative "vblank/effects"       # The effect-pack registry, and the packs that ship by default
+require_relative "vblank/ruby_compiler" # The compiler from plain Ruby to the IR, which a game opts in to
 require_relative "vblank/diagnostics"   # Reading a built or running cartridge back
 require_relative "vblank/playthroughs"  # Playing a cartridge with nobody at the controls
 require_relative "vblank/network"       # Machines playing one match together
 require_relative "vblank/bots"          # Players with no window and no person
 require_relative "vblank/original"      # The player's own copy of a retail game a port is made from
 require_relative "vblank/pager"         # A long report shown a screen at a time
+
+# Must run after the last require above and before any Ractor starts: see RUBY_BEFORE_4_1's file.
+VBlank.share_frozen_constants_before_4_1
 
 module VBlank
   # A saved profile that cannot be read, or that no longer matches the game it decides for.
@@ -148,8 +155,9 @@ module VBlank
                  fast_code: nil, out: $stdout, err: $stderr, progress: Messages::Progress.silent,
                  profile: false, settings: {}, save_memory: nil, stack_room: nil, console: nil, variant: nil,
                  sprite_piece_size: {}, cartridge: true, for_computer: false, players: nil, consoles: nil,
-                 pack_at_start: false, features: {}, features_built: nil, starts: {}, on_read: nil, &block)
-    block = DSL::PlainRuby.game_block(block) if block
+                 pack_at_start: false, features: {}, features_built: nil, starts: {}, on_read: nil,
+                 plain_ruby: :rewritten, division: nil, rooms: nil, evaluated: nil, &block)
+    block = game_block(block, plain_ruby: plain_ruby, division: division, rooms: rooms) if block
     # The settings that say how the game is built travel as one value from here on (see
     # {Cartridge::Options}), checked now so a setting that cannot be right stops the build first.
     options = Cartridge::Options.new(frame_sync: frame_sync, fast_cartridge: fast_cartridge,
@@ -182,12 +190,16 @@ module VBlank
                             progress: progress, settings: settings, **options.to_h, &block)
     end
 
-    progress.step("Reading game")
-    # A computer's build that makes no cartridge gives the game the screen size it asks for. One
-    # that makes a cartridge (a desktop program playing the console's start-up reads the start of
-    # one) is laid out on the console's screen, since the cartridge is the console's.
-    evaluated = Cartridge::EvaluatedGame.new(block, options: options, progress: progress, settings: settings,
-                                                    screen_as_asked: for_computer && !cartridge)
+    # An +evaluated+ game handed in is one an earlier build of this game read, with the same options:
+    # reading it again would give the same tree (see #build_measured).
+    unless evaluated
+      progress.step("Reading game")
+      # A computer's build that makes no cartridge gives the game the screen size it asks for. One
+      # that makes a cartridge (a desktop program playing the console's start-up reads the start of
+      # one) is laid out on the console's screen, since the cartridge is the console's.
+      evaluated = Cartridge::EvaluatedGame.new(block, options: options, progress: progress, settings: settings,
+                                                      screen_as_asked: for_computer && !cartridge)
+    end
     on_read&.call(evaluated)
     program = evaluated.program
 
@@ -219,19 +231,7 @@ module VBlank
     if evaluated.debug_halted?
       IR::ProgramChecks.refuse_malformed!(program, progress: progress)
     else
-      facts = IR::Guardrails::BuildFacts.new(variables_with_no_var_line: evaluated.variables_with_no_var_line,
-                                             hidden_variable_notes: evaluated.hidden_variable_notes,
-                                             collections_from_arrays: evaluated.collections_from_arrays)
-      told_checks = IR::Guardrails.default_checks.map { |check| check.respond_to?(:told_of) ? check.told_of(facts) : check }
-      checks = told_checks + evaluated.game_pack_checks +
-               [IR::Guardrails::Checks::OrphanedCondition.new(evaluated.unused_conditions),
-                IR::Guardrails::Checks::OrphanedExpression.new(evaluated.expressions),
-                IR::Guardrails::Checks::DroppedFrameSync.new(evaluated.dropped_syncs),
-                IR::Guardrails::Checks::HandedNameWritten.new(evaluated.handed_name_writes),
-                IR::Guardrails::Checks::PressKeptFromSettingUp.new(evaluated.kept_buttons),
-                IR::Guardrails::Checks::LayerHoldsNothing.new(evaluated.sprites),
-                IR::Guardrails::Checks::StackNotHonored.new(evaluated.sprites)]
-      findings = IR::ProgramChecks.findings_for!(program, checks: checks, progress: progress)
+      findings = IR::ProgramChecks.findings_for!(program, checks: evaluated.checks, progress: progress)
       if findings.errors.any?
         stopped_by_checks = true
         raise StoppedByChecks, Messages::BuildStopped.fix_findings_line(findings.errors.size)
@@ -284,6 +284,36 @@ module VBlank
     output&.close
   end
 
+  # How plain Ruby game code is read: by the source rewrite, today's front end and the default, or
+  # by the compiler from plain Ruby to the IR, which a game opts in to.
+  PLAIN_RUBY_FRONT_ENDS = %i[rewritten compiled].freeze
+
+  # What a game runs for its +block+, read as +plain_ruby+ says (`:rewritten` or `:compiled`), with
+  # the constants it may use named in +allow+, and its whole numbers divided as +division+ says
+  # (RubyCompiler::Settings; the compiler's alone, since the rewrite rounds toward zero), and the
+  # +rooms+ its classes' objects live in (the compiler's alone too). A block the compiler made already is left as it is. VBlank.game and VBlank.build both choose here, so the two
+  # front ends sit behind one seam.
+  def self.game_block(block, plain_ruby:, allow: [], division: nil, rooms: nil)
+    unless PLAIN_RUBY_FRONT_ENDS.include?(plain_ruby)
+      raise ArgumentError, "plain_ruby: is #{plain_ruby.inspect}. It must be :rewritten, the default, or " \
+                           ":compiled, for the plain Ruby compiler."
+    end
+    return block if block.is_a?(RubyCompiler::GameBlock)
+    if plain_ruby == :rewritten
+      unless division.nil?
+        raise ArgumentError, "division: is for a game built with plain_ruby: :compiled. Today's front end rounds " \
+                             "toward zero. To fix this, add plain_ruby: :compiled, or take division: out."
+      end
+      unless rooms.nil?
+        raise ArgumentError, "rooms: is for a game built with plain_ruby: :compiled. To fix this, add " \
+                             "plain_ruby: :compiled, or take rooms: out."
+      end
+      return DSL::PlainRuby.game_block(block, allow: allow)
+    end
+
+    RubyCompiler.game_block(block, RubyCompiler::Settings.new(allow: allow, division: division || :floor, rooms: rooms || {}))
+  end
+
   def self.refuse_unnamed_console!(title)
     raise ArgumentError, "#{title} names no console to build for. Add `console:` to VBlank.build. Use " \
                          "`console: :gba` for the Game Boy Advance, or `console: :gbc` for the Game Boy Color."
@@ -296,8 +326,9 @@ module VBlank
   # The one decision a build cannot measure its way to on its own is which routines to keep in
   # the console's quick memory, where code runs about two and a third times faster. The choice
   # is an input to the lowering, so it has to be made before the game it would run exists. So
-  # the game is built once, with the choice made from the shape of the program; that cartridge
-  # is run and measured; and then it is built again, this time knowing.
+  # the game is built once, with every routine left in the cartridge, since all that cartridge is
+  # for is to be run and measured; and then it is built again, this time knowing, and the game is
+  # read once for both.
   #
   # Nobody has to play it. A game keeps which screen it is on in a variable and the build knows
   # where that variable lives, so each scene is entered by writing it — see
@@ -308,7 +339,8 @@ module VBlank
   # nobody gets, and they can differ from the real ones in exactly the way that matters: a
   # warning is priced with what the build decided, so the throwaway one can say a frame goes
   # over budget where the measured cartridge comfortably fits. Printing both would be printing
-  # a warning that is not true of the game.
+  # a warning that is not true of the game. For the same reason the scenes' own warnings (a slow
+  # scene, a full collection) come from playing the real cartridge once more, not the first one.
   #
   # But a build that stops has to say why. A guardrail error stops the first build, and its
   # explanation is the whole point of stopping — so what was held back is let out on the way
@@ -327,14 +359,22 @@ module VBlank
     built = ->(**how) { build(title, code: code, maker: maker, **{ out: out, err: err, **options }.merge(how), &block) }
     return built.call(profile: false, progress: progress) unless Diagnostics::Emulator.available?
 
-    first = build_once_to_measure(built, err, progress)
+    read = nil
+    first = build_once_to_measure(built, err, progress, on_read: ->(evaluated) { read = evaluated })
     survey = play_each_scene(first, progress)
     found = StringIO.new
-    warn_of_slow_scenes(survey, found)
-    warn_of_collections_that_fill(survey, found)
-    warn_of_late_hand_overs(survey, found)
     begin
-      built.call(profile: Diagnostics::RoutineProfile.from_survey(survey, game: title), progress: progress)
+      # The game is read once: the second build lowers the tree the first one read, since reading
+      # a big game takes minutes and gives the same tree both times.
+      rom = built.call(profile: Diagnostics::RoutineProfile.from_survey(survey, game: title), progress: progress,
+                       evaluated: read)
+      # What the playing found is said of the cartridge the author gets, played again: the first
+      # one keeps every routine in the cartridge, so its frames are slower than the real ones.
+      played = Diagnostics::Profiler.survey_scenes(rom, progress: Messages::Progress.silent)
+      warn_of_slow_scenes(played, found)
+      warn_of_collections_that_fill(played, found)
+      warn_of_late_hand_overs(played, found)
+      rom
     ensure
       err.write(found.string)
     end
@@ -348,9 +388,13 @@ module VBlank
   # detail, since two lists of the same phases read as a build that ran twice by mistake. What it
   # finds and what it would print is about a cartridge nobody gets, so both are held back — and
   # let out if it stops, since then its explanation is the whole point.
-  def self.build_once_to_measure(built, err, progress)
+  def self.build_once_to_measure(built, err, progress, on_read:)
     held = StringIO.new
-    first = built.call(profile: false, out: StringIO.new, err: held,
+    # Built to be played and nothing more: what it measures is instructions, which are the same
+    # wherever a routine is kept, so it does not choose what goes in the quick memory (see
+    # IR::Backends::GBA::Placement::SURVEY).
+    first = built.call(profile: false, out: StringIO.new, err: held, on_read: on_read,
+                       fast_code: IR::Backends::GBA::Placement::SURVEY,
                        progress: progress.as_one_line("Building once to measure"))
     progress.show_detail(nil) # finished: its line says how long it took and nothing about its last phase
     first

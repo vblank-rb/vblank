@@ -296,7 +296,12 @@ module VBlank
         when :order_key
           # The thing is handed over, and a key the same for every thing of the pool never reads it.
           Value.node_for(@order_key.call(Instance.new(self, Value.handed_to_block(@builder, at.call))))
-        else Build.list_get(field_list(part), at.call)
+        else
+          # A place kept with a fraction is drawn in the pixel it falls in, its floor: a shift right drops the
+          # fraction bits rounding down, so -0.5 is drawn at -1, where Ruby's `to_i` would give 0.
+          read = Build.list_get(field_list(part), at.call)
+          bits = field_bits(part)
+          bits ? Build.shift_right(read, bits) : read
         end
       end
 
@@ -630,6 +635,7 @@ module VBlank
         end
 
         record(release_when_idle)
+        @pushed_in_walk = true if @walks_building.to_i.positive?
         recycle_oldest? ? spawn_recycling(values) : spawn_dropping(values, during_walk: during_walk)
         self
       end
@@ -653,6 +659,8 @@ module VBlank
       # * `newest_first:` - true to walk from the newest thing to the oldest, for a game where
       #   the last thing added has to act first. A thing spawned during that walk is also first
       #   visited by the next one.
+      # * `reach_pushed:` - true for the walk of an Array in game code, which reaches a thing added
+      #   during it, as Ruby's own does. Only a walk whose body adds a thing pays for it (see #step_past_pushed).
       #--
       # The walk follows the chain from its first thing. It looks one step ahead before running
       # the block, and nothing the block does can change that step: a removal during a walk
@@ -661,13 +669,17 @@ module VBlank
       # each thing's link back to the one added before it, and stops at the thing that was first
       # when it began.
       #++
-      def each(newest_first: false, &block)
+      def each(newest_first: false, reach_pushed: false, &block)
+        RubyCompiler.refuse_game_block!(@builder, :each, block)
         refuse_unknown_walk_order!(newest_first)
         pool = self
         active = List.new(@builder, active_list)
         at, ahead, last = walk_vars
         start, finish, links = newest_first ? [tail_var, head_var, prev_list] : [head_var, tail_var, next_list]
         record(Build.add(walking_var, Build.int(1)))
+        @walks_building = @walks_building.to_i + 1
+        was_pushed = @pushed_in_walk
+        @pushed_in_walk = false
         preserving_current_slot do
           record(Build.set(ahead, Build.var_ref(start)))
           record(Build.set(last, Build.var_ref(finish)))
@@ -684,21 +696,37 @@ module VBlank
               record_current_slot(slot)
               yield(Instance.new(pool, slot))
             end
+            step_past_pushed(at, ahead, last) if reach_pushed && !newest_first && @pushed_in_walk
           end
-          mark_walk(@builder.last_recorded_statement, at, ahead, last, links)
+          mark_walk(@builder.last_recorded_statement, at, ahead, last, links, reach_pushed && !newest_first && @pushed_in_walk ? ADDED_STEPS : 0)
         end
+        @walks_building -= 1
+        @pushed_in_walk = was_pushed || @pushed_in_walk
         record(Build.sub(walking_var, Build.int(1)))
         record(release_when_idle)
         self
       end
 
+      # After the body of a walk that adds things: the last thing the walk goes to is the newest now, and a walk that was
+      # on the newest goes on to the thing the body added, if it did. A thing the body removed keeps its place in the
+      # chain until the walk ends (see #retired_list), so its link still leads on.
+      ADDED_STEPS = 2 # :nodoc:
+
+      def step_past_pushed(at, ahead, last)
+        record(Build.set(last, Build.var_ref(tail_var)))
+        gone_on = Build.if_(Build.binop(:==, Build.var_ref(ahead), Build.int(NONE)),
+                            Build.set(ahead, Build.list_get(next_list, Build.var_ref(at))))
+        record(gone_on)
+      end
+      private :step_past_pushed
+
       # The repeat a walk made, marked as one (IR::WalkShape): the thing it is on, the one it goes to
       # next, the last it visits, and the links it steps along, by the first two of its statements.
-      def mark_walk(repeat_node, at, ahead, last, links)
+      def mark_walk(repeat_node, at, ahead, last, links, added_steps)
         return unless repeat_node&.kind == :repeat
 
         repeat_node.pool_walk = Ractor.make_shareable(IR::WalkShape.new(pool: @name, at: at, ahead: ahead, last: last, links: links,
-                                                            step_statements: 2))
+                                                            step_statements: 2, added_steps: added_steps))
       end
       private :mark_walk
 
@@ -732,6 +760,7 @@ module VBlank
       # Builder#verify_instance_routines!.
       #++
       def func(name, &block)
+        RubyCompiler.refuse_game_block!(@builder, :func, block)
         raise ArgumentError, "`pool :#{@name}` needs a block to make a routine out of." unless block
 
         @builder.declare_instance_routine(self, name, &block)

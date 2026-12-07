@@ -73,6 +73,10 @@ module VBlank
       # volume on a held note from the part's own settings, refused where the game sets that volume.
       NOTE_VOICES = "A note on the noise voice can have its own `metallic:`, and a note on the wave voice can " \
                     "have its own `wave:`. The note sets them when it starts."
+      # What a Score's `note_fade_out:` does on a console that mixes its recordings and moves a note's
+      # level once a frame (Audio::Score#parts_without_release).
+      NOTE_FADE_MIXED = "A recorded note of a Score with `note_fade_out:` falls to silence over the frame after it " \
+                        "ends, the nearest the mixer can come to a shorter fade."
       NOTE_VOICES_NOT_UNDER_VOLUME = "#{NOTE_VOICES} If the game sets its music volume, such a note is refused: " \
                                      "this build does not make it yet."
 
@@ -120,15 +124,25 @@ module VBlank
       # refused first, in its own answer's words, and the lines of the verb underneath are then
       # passed over: they would say the same thing again in words about something the author did
       # not write.
+      #
+      # The step that tells the console a layer's amounts again before each frame (`:see_through`) is
+      # passed over for a layer whose amounts are numbers. The framework puts one in for every
+      # see-through layer of a game with more than one, since the screens take turns (Builder's
+      # finalize_layer_blend), but numbers never change: each console sets a screen's own mix as the
+      # screen comes up, so such a step asks nothing of it that the layer itself does not.
       def refusals(nodes, console)
         nodes = nodes.to_a
+        fixed = nodes.select { |node| node.kind == :layers }.flat_map(&:see_through)
+                     .select { |layer| IR::SeeThrough.fixed?(layer) }.map(&:name)
+        nodes = nodes.reject { |node| node.kind == :see_through && fixed.include?(node.layer) }
         written = nodes.select { |node| node.kind == :program }.flat_map do |program|
           Questions.verb_questions(program).reject { |question| answer(question.verb).works? }
                    .map { |question| [question.verb, Refusal.new(program, refusal_words(question, console))] }
         end
         stood_in_for = written.filter_map { |verb, _| Questions.made_of(verb) }
+        bars = {}.compare_by_identity
         written.map(&:last) + nodes.filter_map do |node|
-          question = Questions.question_for(node, console) or next
+          question = Questions.question_for(node, console, bars) or next
           verdict = answer(question.verb)
           next if question.can.nil? ? verdict.works? : question.can
           next if stood_in_for.include?(question.verb)

@@ -226,6 +226,7 @@ module VBlank
           @tile_poses = {}         # picture name -> the TilePose drawn from a set's tiles
           @sprite_tile_loads = 0   # loads of sprite tiles this pass has made
           @tile_colors = {}        # name -> its pixels as colors, decoded once (nil = see-through)
+          @first_color_phase = nil  # which pixels of a tile that keeps its first colour are painted now (#with_first_color_phase)
           @backing = {}            # name -> { width:, height:, pixels: } (saved patch under a moving object)
           @objects = {}            # name -> :object node (a composited moving picture)
           @recolor_maps = {}       # [a picture, a list it is drawn with] -> an Assets::Recolor
@@ -254,6 +255,9 @@ module VBlank
           @color_lists = {}        # a list of colours that can hold other colours -> its declaration
           @picture_groups = {}     # sprite pictures in groups -> the declaration (see #refuse_pictures_not_up!)
           @groups_up = {}          # ...and the group each of its slots holds, PictureGroups::NONE for none
+          @table_groups = {}       # tables in groups -> the declaration (see #refuse_table_not_loaded!)
+          @table_set_of = {}       # ...each grouped table -> the set of groups it is in
+          @table_group_loaded = {} # ...and the group each set has loaded, nil for none
           @held_colors = {}        # ...and which of its other sets it holds now
           @obj_layer = []          # sprites to composite over a scrolling scene, in draw order (later = in front)
           @fade_placed = nil       # [layer, toward, amount] while a fade sits under a layer rather than over everything
@@ -676,7 +680,12 @@ module VBlank
         # written, since it is its timer's from power-on (see Nodes::OnTimer.of).
         def collect_definitions(node)
           @timer_handlers = Nodes::OnTimer.of(node)
-          @player.effect_clock_step = IR::Tunes.effect_clock_step(node, @console)
+          @player.effect_clock_step = @effect_clock_step = IR::Tunes.effect_clock_step(node, @console)
+          @player.effect_tempo_step = IR::Tunes.effect_tempo_step(node)
+          @player.set_effect_tempo_counting(at_song_start: IR::Tunes.effect_count_at_song_start(node),
+                                            tune_steps: IR::Tunes.tune_tempo_steps_by_name(node))
+          @player.set_driver_habits(starts_on_tick: IR::Tunes.effects_start_on_tick?(node),
+                                    silent_stops_ticks: IR::Tunes.silent_music_stops_ticks?(node))
           node.walk do |n|
             case n.kind
             when :func
@@ -728,6 +737,10 @@ module VBlank
             when :picture_groups
               @picture_groups[n.name] = n
               @groups_up[n.name] = Array.new(n.slots, Nodes::PictureGroups::NONE)
+            when :table_groups
+              @table_groups[n.name] = n
+              @table_group_loaded[n.name] = nil
+              n.tables.each { |table| @table_set_of[table] = n.name }
             when :object
               # Register the object, so present_objects can find its picture and the
               # variables holding where it is and whether it's shown.
@@ -832,10 +845,10 @@ module VBlank
         STATEMENT_KINDS = (%i[
           program set add sub copy negate abs negate_abs clamp save_init save_store save_write save_erase
           save_load_list save_store_list if loop inside repeat break_repeat next_repeat every after list_new list_push list_drop list_set list_fill list_copy list_pack
-          list_sort blit blit_pose save_region restore_region call call_one_of case halt stop_full wait_vblank
+          list_sort blit blit_pose save_region restore_region call call_one_of case halt stop_full stop wait_vblank
           hide_sprites rumble screen clear_screen pixel fill_rect draw_rect_at draw_column_at
           draw_place fill_face draw_text draw_digit background scroll_background place_bar box_background
-          affine_background background_colors color_list_holds show_picture_group scroll_rows shade_outside
+          affine_background background_colors color_list_holds show_picture_group load_table_group scroll_rows shade_outside
           show_light_now camera fade tint pixelate see_through present_objects set_tile set_tile_block show_held_tiles
           show_map copy_tiles copy_owed_tiles load_sprite_tiles enable_sound beep noise wave stop_wave
           play_song play_from_list play_sound_effect stop_music hold_music play_sample stop_sample
@@ -886,6 +899,7 @@ module VBlank
           when :case then exec_case(node)
           when :halt then exec_halt(node)
           when :stop_full then exec_stop_full(node)
+          when :stop then exec_stop(node)
           when :wait_vblank then exec_wait_vblank(node)
           when :hide_sprites then exec_hide_sprites(node)
           when :rumble then exec_rumble(node)
@@ -907,6 +921,7 @@ module VBlank
           when :background_colors then exec_background_colors(node)
           when :color_list_holds then exec_color_list_holds(node)
           when :show_picture_group then exec_show_picture_group(node)
+          when :load_table_group then exec_load_table_group(node)
           when :scroll_rows then exec_scroll_rows(node)
           when :shade_outside then exec_shade_outside(node)
           when :show_light_now then exec_show_light_now(node)
@@ -1145,6 +1160,9 @@ module VBlank
           raise ProgramError, words
         end
 
+        # The game stops with the message the build kept (Nodes::Stop).
+        def exec_stop(node) = raise(ProgramError, node.message)
+
         def exec_wait_vblank(node)
           advance_frame
           @sprite_tile_loads = 0 # the gap copied this pass's loads (see #exec_load_sprite_tiles)
@@ -1330,6 +1348,8 @@ module VBlank
         def exec_play_song(node)
           # Names the tune; the player takes it up at the next frame (see Player#advance), or
           # here when the game set `this_frame: true`.
+          return @player.request_song_at_row(node.name, row_share(node.sent_after_rows)) if node.sent_after_rows
+
           @player.request_song(node.name)
           start_song_here if node.this_frame
         end
@@ -1337,6 +1357,8 @@ module VBlank
         def exec_play_from_list(node)
           # The number is worked out here and handed over: which song a game picks can be an
           # expression, and evaluating one is the interpreter's business, not the player's.
+          return @player.request_song_at_row_in_list(node.name, eval_value(node.which), row_share(node.sent_after_rows)) if node.sent_after_rows
+
           named = @player.request_song_at(node.name, eval_value(node.which))
           start_song_here if named && node.this_frame
         end
@@ -1344,8 +1366,13 @@ module VBlank
         def start_song_here = @player.start_song_here(level: @vars.fetch(IR::Tunes::LEVEL, nil))
 
         def exec_play_sound_effect(node)
+          return @player.request_effect_at_row(node.name, eval_value(node.which), row_share(node.sent_after_rows)) if node.sent_after_rows
+
           @player.request_effect(node.name, eval_value(node.which), this_frame: node.this_frame)
         end
+
+        # How far into the frame a request at +rows+ is, in the driver's wakes (IR::Tunes.row_share).
+        def row_share(rows) = IR::Tunes.row_share(rows, @effect_clock_step || 0, @console)
 
         def exec_stop_music(node)
           @player.stop
@@ -1467,7 +1494,7 @@ module VBlank
           # A running timer overflows hz times a second, so it gains hz FRAME_RATE-ths of an
           # overflow this frame (see #accrue_timer) — the whole ones are what timer_ticks reads
           # back, and each whole overflow crossed this frame runs its on_tick handler once.
-          @timers.each { |name, t| accrue_timer(name, t) if t[:running] }
+          accrue_every_timer
           # The mix, the tune and every sounding note's shape all move on once for every frame
           # that really passed, not once for the pass: the console does all of it from the
           # screen's own interrupts, which keep real time. So a recording a game plays ends after
@@ -1619,6 +1646,20 @@ module VBlank
           handler = @timer_handlers[name] or return
           (whole_overflows(timer) - before).times do
             handler.children.each { |child| exec(child) }
+          end
+        end
+
+        # Moves every running timer on, in the order each was first started. A tick handler can start a
+        # timer: one started for the first time joins the end of the walk and moves on this frame, as a
+        # timer the game's own code starts does, since this runs after that code. A Hash keeps a key's
+        # place when it is set again, so a timer started again keeps its place. The computer builds'
+        # runtime walks its timers the same way (rg_runtime.c, walk_timers).
+        def accrue_every_timer
+          place = 0
+          while place < @timers.size
+            name, timer = @timers.to_a[place]
+            accrue_timer(name, timer) if timer[:running]
+            place += 1
           end
         end
 
@@ -1999,7 +2040,7 @@ module VBlank
         # and places and kept, so a picture painted again has them worked out again from what it
         # holds now — or it shows the colours its old pixels would have taken.
         def forget_colors_worked_out_from(names)
-          @tile_colors.delete_if { |(name, _), _| names.include?(name) }
+          @tile_colors.delete_if { |(name, _, _), _| names.include?(name) }
           @recolor_maps.delete_if { |(name, _), _| names.include?(name) }
         end
 
@@ -2437,7 +2478,7 @@ module VBlank
           pivot_y = turn.pivot_y
           pa, pb, pc, pd = Affine.matrix(turn.angle, turn.size)
 
-          scenery_rows.times do |py|
+          rows_shown_of(bg).times do |py|
             dy = py - (py % tall) - pivot_y
             @screen.width.times do |px|
               dx = px - pivot_x
@@ -2482,18 +2523,40 @@ module VBlank
         # (see #background_swap); the tile takes the one for the list it was drawn from.
         def tile_colors(name, swaps = nil)
           swapped = swaps && swaps[@bitmaps.fetch(name).list_drawn_from]
-          @tile_colors[[name, swapped]] ||= begin
+          @tile_colors[[name, swapped, @first_color_phase]] ||= begin
             bmp = @bitmaps.fetch(name)
             recolor = swapped && tile_recolor(name, bmp, swapped)
             Array.new(bmp.width * bmp.height) do |i|
               # Read off the pixel as drawn, never after a swap of colours: a swap moves what
               # a place shows and leaves the place, and so what shows through, alone.
-              next if bmp.tile_see_through_at?(i)
+              next if bmp.tile_see_through_at?(i) || in_other_first_color_phase?(bmp, i)
 
               color = bmp.color_at(i)
               recolor.nil? ? color : recolor.color_for(i, color)
             end
           end
+        end
+
+        # A tile that keeps its first colour (Assets::Image#first_color_solid) is painted in two goes
+        # while the view is rebuilt: the pixels at place 0 first, under every sprite, and the others
+        # in the background's own place in the stack. On a Game Boy Color a sprite behind the
+        # background shows through exactly the pixels whose colour number is 0 (Pan Docs, "OAM
+        # Attributes" and "BG Map Attributes": BG colour 0 is always behind OBJ), and a sprite in front
+        # covers them all, so place 0 is a floor under every sprite. +phase+ is :first_color_only or
+        # :without_first_color while the block runs, and nil, every pixel, outside it.
+        def with_first_color_phase(phase)
+          @first_color_phase = phase
+          yield
+        ensure
+          @first_color_phase = nil
+        end
+
+        # Is pixel +i+ of +bmp+ painted in the other phase of #with_first_color_phase than the one now?
+        def in_other_first_color_phase?(bmp, i)
+          return false unless bmp.first_color_solid && @first_color_phase
+
+          at_place_zero = bmp.place_at(i).zero?
+          @first_color_phase == :first_color_only ? !at_place_zero : at_place_zero
         end
 
         # The same map from a picture's own colours to another list's that an object uses
@@ -2661,6 +2724,7 @@ module VBlank
             set_blend_for(bar.name, kept)
             paint_status_bar(bar)
           end
+          paint_first_colors_under_sprites(kept)
           levels = @picture.depths
           (0...levels.count).each do |level|
             # Scenery first, then the objects that share this level — an object is drawn
@@ -2670,7 +2734,7 @@ module VBlank
               next if bg.bar? || levels.of_scenery(bg) != level
 
               set_blend_for(bg.name, kept)
-              paint_scenery(bg)
+              paint_scenery_in_its_phase(bg)
             end
             @obj_layer.each do |obj|
               next unless obj[:level] == level
@@ -2688,6 +2752,29 @@ module VBlank
           @screen.set_paint_see_through(nil)
         end
 
+        # The pixels at place 0 of each background that keeps its first colour, painted before any level
+        # so every sprite is over them (#with_first_color_phase).
+        #
+        # Relies on such a background being the lowest scenery, with nothing of another background under
+        # it: true on the Color, which shows one background. A console that stacked a second one under it
+        # would have this paint it over that one's pixels, so it must be given a place of its own first.
+        def paint_first_colors_under_sprites(kept)
+          showing_scenery.each do |bg|
+            next if bg.bar? || !bg.first_color_solid
+
+            set_blend_for(bg.name, kept)
+            with_first_color_phase(:first_color_only) { paint_scenery(bg) }
+          end
+        end
+
+        # +bg+ at its place in the stack: all of it, or for one that keeps its first colour the pixels
+        # that are not at place 0, which are painted under the sprites already.
+        def paint_scenery_in_its_phase(bg)
+          return paint_scenery(bg) unless bg.first_color_solid
+
+          with_first_color_phase(:without_first_color) { paint_scenery(bg) }
+        end
+
         # Cells in front of the sprites (Nodes::Background#in_front): once every level is painted,
         # each background's cells whose tiles are in front are painted again, back to front, so
         # their drawn pixels are over every sprite and over the other cells of every background,
@@ -2703,7 +2790,7 @@ module VBlank
               set_blend_for(bg.name, kept)
               @tiles_painted_only = bg.in_front.to_set
               begin
-                paint_scenery(bg)
+                paint_scenery_in_its_phase(bg)
               ensure
                 @tiles_painted_only = nil
               end
@@ -3479,6 +3566,38 @@ module VBlank
           request_repaint if @bg_nodes.any? { |bg| bg.lists_followed.include?(node.name) }
           place = @color_lists.fetch(node.name).backdrop_place
           show_backdrop(colors_held_by(node.name).fetch(place) & 0x7FFF) if place
+        end
+
+        # A set of table groups has the group numbered +which+ loaded from now on, or none where the
+        # number names no group. Nothing is read here: which is loaded is only asked about as a
+        # table is read (#refuse_table_not_loaded!).
+        def exec_load_table_group(node)
+          which = eval_value(node.which)
+          @table_group_loaded[node.name] = @table_groups.fetch(node.name).names_group?(which) ? which : nil
+        end
+
+        # A table in a group can be read only while its group is loaded. This backend has every table
+        # in reach whatever is loaded, so it would read the numbers the game meant, and a console that
+        # holds one group at a time in one place would read another group's numbers there. Stopped
+        # here, in plain words, it is a failed test on every build rather than wrong numbers on one.
+        def refuse_table_not_loaded!(table)
+          set = @table_set_of[table] or return
+          groups = @table_groups.fetch(set)
+          loaded = @table_group_loaded.fetch(set)
+          return if loaded && groups.groups[loaded].include?(table)
+
+          holding = groups.groups_holding(table)
+          raise ProgramError, "The game read the table :#{table}, and its group is not loaded. :#{table} is in " \
+                              "#{group_words(holding)} of :#{set}, and #{loaded ? "group #{loaded}" : 'no group'} " \
+                              "is loaded. To fix this, load a group that holds it before the game reads it, like " \
+                              "`#{set}.load #{holding.first}`."
+        end
+
+        # "group 1", "groups 0 and 2".
+        def group_words(numbers)
+          return "group #{numbers.first}" if numbers.one?
+
+          "groups #{numbers[0...-1].join(', ')} and #{numbers.last}"
         end
 
         # One slot of a set of picture groups holds the group numbered +which+ from now on.
@@ -4331,6 +4450,7 @@ module VBlank
         # copied on the console do.
         def exec_list_copy(node)
           values = @tables.fetch(node.table).values
+          refuse_table_not_loaded!(node.table) unless @table_set_of.empty?
           start = eval_value(node.at).clamp(0, values.length - node.count)
           list_for(node.name).replace(values[start, node.count])
         end
@@ -4376,6 +4496,7 @@ module VBlank
           table = @tables.fetch(node.name) do
             raise ProgramError, "reference to undefined table #{node.name.inspect}"
           end
+          refuse_table_not_loaded!(node.name) unless @table_set_of.empty?
           values = table.values
           Int32.wrap(values[safe_table_index(eval_value(node.index), values.length)])
         end

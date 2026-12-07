@@ -47,6 +47,58 @@ class TestQuestions < Minitest::Test
     end
   end
 
+  # A cell in front covers every sprite on the Color, so a sprite told `in_front: true` has nothing to go
+  # over, and is told why.
+  def test_a_sprite_in_front_on_the_color_is_refused_saying_why
+    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    b.instance_eval do
+      screen :tiled
+      image(:dot, "#" => :red) { Minitest::Test::SOLID_TILE }
+      sprite :dot, at: [0, 0], in_front: true
+      game_loop { nil }
+    end
+    b.finalize_program
+    program = b.program
+
+    words = VBlank::Console::ColorAnswers.refusals(program.walk, VBlank::Console.described(:gbc)).map(&:words).join(" ")
+
+    assert_match(/in_front: true/, words)
+    assert_match(/over every sprite/, words)
+  end
+
+  # Which background a cell written now is in, a bar or not, is looked up once for all the program's
+  # cells, not once a cell: a game with twice the cells walks about twice the nodes, not four times.
+  def test_the_nodes_walked_grow_with_the_cells_written_now_not_with_their_square
+    few = nodes_walked_by_refusals(cells_written_now(8))
+    many = nodes_walked_by_refusals(cells_written_now(16))
+
+    assert_operator many, :<=, few * 2.5, "the refusals walked #{few} nodes for 8 cells and #{many} for 16"
+  end
+
+  # The nodes the Super Nintendo's refusals of +program+ visit: each a call of Node#walk_tree_afresh.
+  private def nodes_walked_by_refusals(program)
+    walked = 0
+    trace = TracePoint.new(:call) { |point| walked += 1 if point.method_id == :walk_tree_afresh }
+    trace.enable(target_thread: Thread.current) do
+      VBlank::Console::SNESAnswers.refusals(program.walk, VBlank::Console.described(:snes))
+    end
+    walked
+  end
+
+  # A background :room with +count+ cells written now.
+  private def cells_written_now(count)
+    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
+    b.instance_eval do
+      screen :tiled
+      image(:wall, "#" => :red) { Minitest::Test::SOLID_TILE }
+      tiles :set, "#" => :wall, "g" => :wall
+      room = background :room, tiles: :set, map: ["#" * 16, "#" * 16]
+      game_loop { count.times { |at| room.set_tile at, 1, "g", now: true } }
+    end
+    b.finalize_program
+    b.program
+  end
+
   # A background :room and a status bar, each with a cell written now.
   private def program_for(console)
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: console))

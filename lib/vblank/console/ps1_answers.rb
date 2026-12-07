@@ -42,7 +42,9 @@ module VBlank
                             "second is all of the layer added to all of what is behind it: `shows: 100, " \
                             "shows_behind: 100`. The third is a quarter of the layer added to all of what is " \
                             "behind it: `shows: 25, shows_behind: 100`. A layer can also be solid (`transparency: " \
-                            "0`) or not seen at all (`transparency: 100`). The build refuses other amounts."
+                            "0`) or not seen at all (`transparency: 100`). The build refuses other amounts. " \
+                            "`subtract: true` is refused too. The graphics chip can take a layer away from what " \
+                            "is behind it, but it cannot take what is behind away from the layer."
 
       ANSWERS = Ractor.make_shareable({
         # --- building, the screen and settings ---
@@ -68,6 +70,7 @@ module VBlank
         debug_halt: works("the game stops there, as `halt` does; the program is not cut short."),
         game_loop: works,
         once_a_frame: works,
+        hold_frame: works,
         frames_since_power_on: works,
         each_pass: works,
         every: works,
@@ -167,7 +170,8 @@ module VBlank
         # --- backgrounds and layers ---
         tiles: works("the build does not make tiles that the game paints from a list (`changed`) yet. It refuses " \
                      "them and says so."),
-        background: works("a background is a picture kept in video RAM, drawn by the graphics chip at its scroll. " \
+        background: works("`first_color_solid: true` is refused: this build does not make it yet. " \
+                          "a background is a picture kept in video RAM, drawn by the graphics chip at its scroll. " \
                           "Each pixel is a number into a list of the background's colours, 4 bits a pixel for 15 " \
                           "colours or fewer and 8 for 255 or fewer, so `draw_with` and a fade change one list. " \
                           "A background of more colours takes 16 bits a pixel, and its colours cannot change. " \
@@ -207,8 +211,14 @@ module VBlank
         func: works("`fast:` means nothing on a PlayStation, which runs all of its code alike."),
         call: works,
         scene: works("see `func` for `fast:`."),
+        in_scene: works,
         uses: works("a pack's verbs are verbs of the game's own, and each one has its answer here."),
         data_pack: works("the program holds what each slot holds, as if the game had written it."),
+        table_groups: works("the build makes a disc with each group on it: an image of its sectors (.bin) and the " \
+                            "cue sheet an emulator opens (.cue). Each set of groups has a room in memory as big as " \
+                            "its biggest group. `load` reads the group from the disc into the room at the drive's " \
+                            "double speed, about 300K a second. The game waits until the group is in, and the music " \
+                            "plays on. If the group is in the room already, `load` reads nothing."),
         shell_screen: works("the program holds nothing of it. Only a build as a shell shows a first screen."),
         dump_func: refused("it lists the ARM a routine was made into, and a PlayStation has no ARM processor to list it for."),
         entry: refused("`entry` is raw ARM for the Advance's processor, which a PlayStation does not have."),
@@ -259,8 +269,10 @@ module VBlank
         music_volume: works,
         fade_music_in: works,
         fade_music_out: works,
+        sound_driver: works("`effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's " \
+                            "`sent_after_rows:` are refused: this build does not make them yet."),
         songs: works("see `song`. #{Answers::GLIDES_CARRY_ON} #{Answers::NOTE_VOICES_NOT_UNDER_VOLUME}"),
-        sound_effects: works("see `song`."),
+        sound_effects: works("see `song`. #{Answers::NOTE_FADE_MIXED}"),
         sample: works("the sound chip plays recordings itself, each on a voice of its own with its own loudness and " \
                       "shape, 16 at once."),
         instrument: works("see `sample`.")
@@ -273,21 +285,13 @@ module VBlank
       UNMADE_VERBS = %i[fade].freeze
 
       # Answers#refusals, less the lines whose verb is one of UNMADE_VERBS, and with each see-through layer
-      # whose amounts the graphics chip cannot mix (#see_through_refusals).
-      #
-      # The step that tells the console a layer's amounts again before each frame (`:see_through`) is
-      # passed over for a layer whose amounts are numbers, which the framework puts in for every
-      # see-through layer of a game with more than one: each background is drawn by its own layer's way
-      # whichever screen is up (Backends::PS1::Lowering::Picture#plane_mix_word), so there is nothing to
-      # tell again.
+      # whose amounts the graphics chip cannot mix (#see_through_refusals). Each background is drawn by its
+      # own layer's way whichever screen is up (Backends::PS1::Lowering::Picture#plane_mix_word).
       def self.refusals(nodes, console)
         nodes = nodes.to_a
-        layers = see_through_layers(nodes)
-        fixed = layers.select { |layer| IR::SeeThrough.fixed?(layer) }.map(&:name)
         super.reject do |refusal|
-          UNMADE_VERBS.include?(Questions.question_for(refusal.node, console)&.verb) ||
-            (refusal.node.kind == :see_through && fixed.include?(refusal.node.layer))
-        end + see_through_refusals(layers)
+          UNMADE_VERBS.include?(Questions.question_for(refusal.node, console)&.verb)
+        end + see_through_refusals(see_through_layers(nodes))
       end
 
       # Every see-through layer the layers' declaration in +nodes+ names.
@@ -296,8 +300,12 @@ module VBlank
       # A see-through layer at an amount the chip does not mix, one Refusal each of +layers+. Console::Questions
       # lets a layer through on a console that mixes by halves and leaves the amounts to the console, since
       # which it mixes is the console's own.
+      #
+      # A layer that subtracts is not one of them: Console::Questions refuses it, since the chip
+      # subtracts the other way round (PS1Hardware::SEMI_TRANSPARENCY_MODES, psx-spx: mode 2 is
+      # what is behind less the layer).
       def self.see_through_refusals(layers)
-        layers.filter_map do |layer|
+        layers.reject(&:subtract).filter_map do |layer|
           unless IR::SeeThrough.fixed?(layer)
             next Answers::Refusal.new(layer, "This game works out how see-through layer :#{layer.name} is as the " \
                                              "game runs. A PlayStation cannot mix a layer by every amount. " \

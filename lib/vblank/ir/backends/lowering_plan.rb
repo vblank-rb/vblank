@@ -133,11 +133,16 @@ module VBlank
           @scenes = program.walk.select { |node| node.kind == :case }.flat_map { |node| node.clauses.map(&:last) }
                            .uniq.each_with_index.to_h
           @stop_full_numbers = Nodes::StopFull.numbers(program)
+          @stop_numbers = Nodes::Stop.numbers(program)
         end
 
         # The number a cartridge's fault keeps for the stop_full +node+ that stopped it, which its
         # reader turns back into the words (CartridgeFaults::STOP_FULL, Nodes::StopFull.words).
         def stop_full_number(node) = @stop_full_numbers.fetch(Nodes::StopFull.key(node))
+
+        # The number a cartridge's fault keeps for the stop +node+ that stopped it, which its reader
+        # turns back into the message (CartridgeFaults::STOPPED, Nodes::Stop.words).
+        def stop_number(node) = @stop_numbers.fetch(node.message)
 
         # A routine of the game's, as the author names it: a scene as one.
         def routine_said(name) = @scenes.key?(name) ? "scene #{name.inspect}" : name.to_s
@@ -288,7 +293,7 @@ module VBlank
         # walk a chain that holds only live things and test nothing.
         def walk_body(repeat)
           walk = repeat.pool_walk
-          body = repeat.children.drop(walk.step_statements)
+          body = repeat.children.drop(walk.step_statements).take(repeat.children.length - walk.step_statements - walk.added_steps)
           return body unless body.length == 1 && live_test?(body.first, walk) && !dead_on_chain?(walk.pool)
 
           body.first.children
@@ -314,6 +319,28 @@ module VBlank
         def chain_changed_during_walks?(pool)
           written_during_walks?(pool, DSL::Pool.next_list(pool)) || written_during_walks?(pool, DSL::Pool.prev_list(pool))
         end
+
+        # Whether a routine that statements +body+ call, or any it calls in turn, reads the variable +name+.
+        def routine_reads_variable?(body, name)
+          queue = Reach.routines_named(body.flat_map { |child| child.walk.to_a })
+          seen = []
+          until queue.empty?
+            routine = queue.shift
+            next if seen.include?(routine) || !@funcs.key?(routine)
+
+            seen << routine
+            nodes = @funcs.fetch(routine).walk.to_a
+            return true if nodes.any? { |node| node.kind == :var_ref && node.name == name }
+
+            queue.concat(Reach.routines_named(nodes))
+          end
+          false
+        end
+
+        # Whether the walk +walk+ (IR::WalkShape) stops at the thing that was last when it began, where a lowering steps
+        # it its own way: the chain can change during walks of its pool, and the walk is not one that reaches what the
+        # body adds, which goes on to the chain's end.
+        def walk_stops_at_last?(walk) = !walk.reaches_added? && chain_changed_during_walks?(walk.pool)
 
         # Whether a statement that can run while a walk of +pool+ runs writes the list +list+.
         def written_during_walks?(pool, list)

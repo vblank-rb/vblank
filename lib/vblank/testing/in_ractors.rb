@@ -143,7 +143,12 @@ module VBlank
       # again around it, since a test may write one of those as well (#rebuildable? says which can
       # be built again unchanged). One inside any other object is frozen as it was, so a fixture a
       # test writes to a file is a String, or held in one of those.
+      #
+      # Interning has no other reason, so it is only done before Ruby 4.1 (RUBY_BEFORE_4_1): the
+      # bug is https://bugs.ruby-lang.org/issues/22382, fixed by 0093a0268f, which makes a write
+      # leave a frozen String that is not embedded as it is. From 4.1 a fixture is only made shareable.
       def self.shareable(value)
+        return (Ractor.shareable?(value) ? value : Ractor.make_shareable(value)) unless VBlank::RUBY_BEFORE_4_1
         return value if Ractor.shareable?(value) && !holds_string_to_intern?(value)
 
         Ractor.make_shareable(with_strings_interned(value))
@@ -253,7 +258,7 @@ module VBlank
         value = holder.const_get(name, false)
         return if value.is_a?(Module) || value.is_a?(IO)
 
-        if holds_string_to_intern?(value)
+        if VBlank::RUBY_BEFORE_4_1 && holds_string_to_intern?(value)
           reset_constant(holder, name, shareable(value))
         else
           Ractor.make_shareable(value)

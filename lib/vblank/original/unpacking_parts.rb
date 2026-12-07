@@ -17,6 +17,12 @@ module VBlank
 
       def record_read(name) = @read << name
       def record_write(name) = @written << name
+
+      # Forgets every read and write recorded, for a build made again from the start.
+      def clear
+        @read.clear
+        @written.clear
+      end
     end
 
     # An unpacking's program names a game variable that its own build did not make
@@ -39,6 +45,13 @@ module VBlank
 
       # The part +part+'s block made the variables +names+ as it ran.
       def record_made_by(part, names) = names.each { |name| @parts_by_variable[name] ||= part }
+
+      # Forgets what every build recorded, for a build made again from the start.
+      def clear
+        @variables.clear
+        @unique_names.clear
+        @parts_by_variable.clear
+      end
 
       def record_build(variables:, unique_names:)
         @variables.merge(variables)
@@ -65,6 +78,20 @@ module VBlank
         part = (parts.first if parts.length == 1 && @whole)
         maker = @whole&.part_that_made(name)
         raise OutsideVariableError, outside_variable_message(name, part, maker == part ? nil : maker)
+      end
+
+      # Refuses +names+, the variables part +part+'s program names, where another part made one. In an unpacking on
+      # the plain Ruby compiler, a local or a field of setup that two parts use is a variable of the part that used it
+      # first, and the other part made alone would start it from setup's value, not the first part's: the program
+      # is the same both ways, so PartPrograms cannot tell. The building blocks' own names, and the copies a step
+      # makes and reads back before it ends, carry nothing from one part to the next.
+      def refuse_names_of_other_parts!(part, names)
+        name = names.find do |each|
+          made_by = @parts_by_variable[each]
+          made_by && made_by != part && !each.match?(UnpackingParts::BUILDING_BLOCK_NAME) &&
+            !each.start_with?(IR::Build::KEPT_VARIABLE_PREFIX)
+        end
+        raise OutsideVariableError, outside_variable_message(name, part, @parts_by_variable.fetch(name)) if name
       end
 
       private
@@ -116,6 +143,19 @@ module VBlank
         @functions = {}
       end
 
+      # The variables the part +part+ names in +program+, once it is finished: in the statements it added, and in the
+      # routines it declared.
+      def names_of(part, program)
+        functions = program.children.select { |node| node.kind == :func && @functions.fetch(part).include?(node.attrs[:name]) }
+        [*@statements.fetch(part), *functions].flat_map { |node| IR::Reach.variables(node) }.uniq
+      end
+
+      # Forgets what every part put in, for a build made again from the start.
+      def clear
+        @statements.clear
+        @functions.clear
+      end
+
       # The part +part+'s block added +statements+ (IR nodes, in order) to the program's top and
       # declared the routines named +functions+.
       def record_part(part, statements:, functions:)
@@ -126,7 +166,10 @@ module VBlank
       # The text of what the part +part+ put in +program+, once the program is finished, with
       # +unique_names+ those the build made unique.
       def text_of(part, program, unique_names)
-        own = @statements.fetch(part).reject { |node| building_block_node?(node) }
+        kept = program.children.to_set(&:object_id)
+        # A statement the program no longer holds is none of the part's: finishing the program leaves out a copy
+        # nothing needed (Builder#drop_unneeded_field_copies), after the part's statements were recorded.
+        own = @statements.fetch(part).select { |node| kept.include?(node.object_id) && !building_block_node?(node) }
         own += program.children.select do |node|
           node.kind == :func && @functions.fetch(part).include?(node.attrs[:name]) && !building_block_node?(node)
         end

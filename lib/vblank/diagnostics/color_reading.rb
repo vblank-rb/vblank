@@ -70,6 +70,11 @@ module VBlank
       # Boy emulators write too. What the game saved is the memory before them, in whole banks.
       SAVE_FILE = Verifier::SaveFileLayout.new(whole: Console::GBCHardware::SRAM_BANK_SIZE, clock_bytes: 48)
 
+      # Frames between the one whose buttons a pass acts on and the one that shows it, as
+      # AdvanceReading::BUTTONS_TO_PICTURE_FRAMES says. One: the runtime reads the buttons in the
+      # screen's interrupt at the end of a frame, and the pass that follows is shown a frame on.
+      BUTTONS_TO_PICTURE_FRAMES = 1
+
       include CountedPasses
       include RuntimeLists
 

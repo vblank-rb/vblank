@@ -905,7 +905,7 @@ module VBlank
           # off: the background layers, and in a game that holds them, the sprites unless it is in
           # a border (#held_layer_bits). Uses ACC, TMP
           # and ADDR.
-          def emit_layers_off_for_sending(saved)
+          def emit_layers_off_for_sending(saved, bits: held_layer_bits)
             unless holds_layers?
               @emitter.emit_number(TMP, REG_DISPCNT)
               @emitter.emit(ASM.load_halfword(ACC, TMP))
@@ -914,7 +914,7 @@ module VBlank
               return @emitter.emit(ASM.store_halfword(ACC, TMP))
             end
 
-            emit_wait_for_gap_if_drawing
+            emit_wait_for_gap_if_drawing(bits)
             # The hold is read before it is cleared, and the display after: an interrupt between
             # any two of them leaves the held bits in ACC or on the display, never lost.
             @primitives.load_var(ACC, LAYERS_HELD)
@@ -924,7 +924,7 @@ module VBlank
             @emitter.emit(ASM.load_halfword(ADDR, TMP))
             @emitter.emit(ASM.orr_reg(ACC, ACC, ADDR))
             @primitives.store_var(ACC, saved)
-            @emitter.emit(ASM.bic_imm(ACC, ACC, held_layer_bits))
+            @emitter.emit(ASM.bic_imm(ACC, ACC, bits))
             @emitter.emit(ASM.store_halfword(ACC, TMP))
           end
 
@@ -942,14 +942,14 @@ module VBlank
           # below the line is the backdrop either way, so there is nothing left to tear, and
           # waiting would only spend the rest of the picture and make the pass miss the next gap.
           # Uses ACC and TMP.
-          def emit_wait_for_gap_if_drawing
+          def emit_wait_for_gap_if_drawing(bits = held_layer_bits)
             drawing = @emitter.gensym
             gap = @emitter.gensym
             @emitter.emit_number(TMP, REG_DISPCNT)
             @emitter.emit(ASM.load_halfword(ACC, TMP))
             @emitter.emit(ASM.tst_imm(ACC, FORCED_BLANK))
             @emitter.emit_branch(:bcond, gap, cond: :ne)    # switched off already: nothing is drawn
-            @emitter.emit(ASM.tst_imm(ACC, held_layer_bits))
+            @emitter.emit(ASM.tst_imm(ACC, bits))
             @emitter.emit_branch(:bcond, gap, cond: :eq)    # its layers are off already: nothing to tear
             @emitter.emit_number(TMP, REG_VCOUNT)
             @emitter.place_label(drawing)
@@ -965,13 +965,16 @@ module VBlank
           # (#emit_branch_unless_in_pass_gap). With +held+ they are held wherever the sending ended,
           # for a scene whose sending can run past the gap (Drawing::SENDING_ROOM_CYCLES).
           # Uses TMP and ADDR.
-          def emit_layers_back_on_or_held(reg, held: false)
+          def emit_layers_back_on_or_held(reg, held: false, bits: held_layer_bits)
             emit_without_switched_off_layers(reg) # ...save the ones the game hid
             unless holds_layers?
               @emitter.emit_number(TMP, REG_DISPCNT)
               return @emitter.emit(ASM.store_halfword(reg, TMP))
             end
 
+            # Where the colours are sent in the gap from a copy (PaletteShadow), the layers come on once that has
+            # been done, which is never before the sending has ended.
+            held ||= @primitives.palette_shadow&.active?
             @primitives.with_interrupts_held_off do
               write = @emitter.gensym
               unless held
@@ -982,9 +985,9 @@ module VBlank
                 @emitter.emit_branch(:b, write)
                 @emitter.place_label(held_label)
               end
-              @emitter.emit(ASM.and_imm(TMP, reg, held_layer_bits))
+              @emitter.emit(ASM.and_imm(TMP, reg, bits))
               @primitives.store_var(TMP, LAYERS_HELD)
-              @emitter.emit(ASM.bic_imm(reg, reg, held_layer_bits))
+              @emitter.emit(ASM.bic_imm(reg, reg, bits))
               @emitter.place_label(write)
               @emitter.emit_number(TMP, REG_DISPCNT)
               @emitter.emit(ASM.store_halfword(reg, TMP))

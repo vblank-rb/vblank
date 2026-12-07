@@ -1,0 +1,301 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # Leaving a method or a block part way, on a test the game makes, mixed into Walk: `return`
+    # under such a test in a game object's method, and `next` under one in a block of per-frame
+    # code, which ends the block's pass as Ruby's `next` does.
+    #
+    # Under a known test the walk just stops walking the path: the lines after it never run, so
+    # nothing is recorded for them. Under a played test the game decides, so the way out is a flag
+    # of the method's or block's own, false where it starts and set where the game leaves. Every
+    # line the walk meets after a line that may have set it runs only while it is false (#walk_lines),
+    # and a method's answer is a variable each way out writes: the value `return` gives, or the
+    # method's last line where it ran to the end.
+    #
+    # A way out inside a loop the game runs sets the flag and breaks out of that loop, and each
+    # loop around it breaks too, where its body's line holding the inner loop left the flag set
+    # (#break_on_exit_flag). A known loop around the way out is walked as the game's, since a
+    # round after the one that left must not run.
+    #
+    # A way out inside an expression (`@n += (v > 2 ? (return 4) : 5)`, `if v > 2 && (return 4)`) leaves
+    # before the rest of its line. Such a line, where no loop the game runs is around it, is put in a loop
+    # of one round, which the way out breaks out of (#leaving_line), so nothing of it runs after. Inside a
+    # loop, the break out of that does the same, and a loop inside an expression is followed by a break out
+    # of what is around it (#leaving_loop). Which lines these are is read from the tree.
+    module Exits
+      # The way out of one walk of a method or block: where it starts (a statement mark, for the
+      # flag's start), and, once a played test may leave, the flag and the answer kept.
+      class Exit
+        attr_reader :start, :kind
+        attr_accessor :flag, :answer, :taken
+
+        # +kind+ is :method or :block.
+        def initialize(start, kind)
+          @start = start
+          @kind = kind
+          @flag = nil
+          @answer = nil
+          @taken = 0
+        end
+      end
+
+      private
+
+      # Runs the block as the walk of a method (+kind+ :method) or block (:block) that a played
+      # test may leave. Gives the block's answer, or the answer every way out wrote.
+      def leaving_on_played_tests(kind)
+        @exit = Exit.new(@builder.statement_mark, kind)
+        @places_in_expressions = expression_places(body_lines(@found.node))
+        answer =
+          begin
+            yield
+          rescue Stopped
+            # Every path ended here. One that left goes on after the method.
+            raise unless @exit.flag && kind == :method
+
+            ENDED
+          end
+        return answer unless @exit.flag && kind == :method
+        return nil unless @answer_wanted
+
+        @exit.answer.read
+      end
+
+      # What a method gives where every path through it left or stopped.
+      ENDED = Object.new.freeze
+
+      # Leaves the method or block at +node+ under a played test: the flag set, +answer+ kept for
+      # a method, and the path ends (Stopped). Under a known test the path just ends, but where another
+      # path has left already.
+      def leave!(node, word, answer = nil)
+        raise Stopped unless @played_depth.positive? || @exit.taken.positive?
+
+        refuse_leaving_verb_block!(node, word)
+        known = @loops.find { |frame| !frame.played && @played_depth > frame.depth }
+        raise Loops::PlayedJump, known if known
+
+        exit = @exit
+        exit.flag ||= @builder.record_at(exit.start) { Kinds::Variable.made(@builder, :left, false, place(node)) }
+        keep_exit_answer(node, answer) if exit.kind == :method && @answer_wanted
+        exit.flag.write(true, place(node))
+        # The innermost loop the game runs is left: a known loop inside it writes no loop of its own.
+        @builder.record_loop_jump(:break) if in_loop_to_leave?
+        exit.taken += 1
+        raise Stopped
+      end
+
+      # A verb's block (`every`, `after`) is run by the game on its own, and no break leaves it.
+      def refuse_leaving_verb_block!(node, word)
+        return unless @loops.any? { |frame| frame.played == :verb }
+
+        refuse_not_built!(node, "`#{word}` inside a verb's block, under a test the game makes,")
+      end
+
+      # Is the walk in a loop the game runs, or in a line that leaves part way (#leaving_line), which
+      # leaving breaks out of?
+      def in_loop_to_leave? = @leaving_lines.positive? || @loops.any? { |frame| frame.played == true }
+
+      # Where the loop or the line the walk is in may have left the method or block: it breaks where the
+      # flag is set, so nothing after runs.
+      def break_on_exit_flag
+        @exit.flag.read.open_branch
+        begin
+          @builder.record_loop_jump(:break)
+        ensure
+          @builder.close_branch
+        end
+      end
+
+      def keep_exit_answer(node, answer)
+        return if answer.equal?(Loops::ENDS_BY_LEAVING)
+
+        return @exit.answer.write(answer, place(node)) if @exit.answer
+
+        @exit.answer = Kinds::Variable.made(@builder, :answer, answer, place(node))
+      end
+
+      # The lines of +node+ walked in turn, the last for its value where +wanted+. A line after one
+      # that may have left runs only while the flag says the game has not (#guarded_lines).
+      def walk_lines(node, wanted)
+        lines = node.body
+        return expression_lines(lines, wanted) if @places_in_expressions&.key?(node)
+
+        lines.each_with_index do |line, at|
+          last = at == lines.size - 1
+          taken = @exit&.taken
+          given = @builder.at_source(place(line).to_s) { leaving_line(line) { last && wanted ? value(line) : line_statement(line) } }
+          left = @exit && @exit.taken != taken
+          break_on_exit_flag if left && @loops.last&.played == true
+          return guarded_lines(node, lines.drop(at + 1), wanted) if left && !last
+          return guarded_answer(node, line, given) if left && wanted
+          return given if last
+        end
+      end
+
+      # +line+, a statement of a game block or method, walked. What stops its walk is kept, and the lines after are
+      # walked (PerFrameVerbs#keeping_walk_error), but where a loop walked round by round may wait for what the line
+      # does, or inside a walk whose refusal must reach the code around it whole (PerFrameVerbs#walking_whole). A call
+      # too deep goes on to the walk around: kept here, a method that calls itself twice would be walked again at
+      # every depth.
+      def line_statement(line)
+        return statement(line) if @exit.nil? || !@loops.all?(&:played) || !@builder.lines_left_out?
+
+        left_out = @builder.keeping_walk_error(passing: Refused::TooDeep) { statement(line) }
+        note_locals_left_out(line) if left_out
+      end
+
+      # +line+ was left out: what reads a local it would have set first is left out too.
+      def note_locals_left_out(line)
+        local_writes(line).each do |depth, name|
+          (@locals_left_out[pass_scope(depth)] ||= []) << name if pass_local?(depth) && !pass_scope(depth).key?(name)
+        end
+      end
+
+      def refuse_local_left_out!(node, scope, name)
+        return unless @locals_left_out.fetch(scope, []).include?(name)
+
+        raise Refused::LeftOut.not_built_yet(place(node), "`#{name}`, which a line that cannot run sets,")
+      end
+
+      # +lines+ inside an expression, walked in turn: the loop or line around them is broken out of where
+      # the game leaves, so each needs no guard.
+      def expression_lines(lines, wanted)
+        lines[0...-1].each { |line| statement(line) }
+        wanted ? value(lines.last) : statement(lines.last)
+      end
+
+      # Runs the block, the walk of +line+. One that can leave from inside an expression, with more of the
+      # line to run after, is put in a loop of one round, which leaving breaks out of: the rest of the
+      # line does not run. In a loop the game runs, leaving breaks out of that.
+      def leaving_line(line)
+        return yield if @exit.nil? || @loops.any? { |frame| frame.played == true } || !leaves_in_expression?(line)
+
+        answer = nil
+        @builder.repeat(1) do
+          @leaving_lines += 1
+          answer = yield
+        ensure
+          @leaving_lines -= 1
+        end
+        answer
+      end
+
+      # A loop of the game's inside an expression, at +node+, walked by the block: where it may have left
+      # the method or block, what is around it is broken out of too.
+      def leaving_loop(node)
+        taken = @exit&.taken
+        answer = yield
+        break_on_exit_flag if @exit && @exit.taken != taken && @places_in_expressions.key?(node) && in_loop_to_leave?
+        # No path goes on to the rest of the line from a loop that ends only by leaving.
+        raise Stopped if answer.equal?(Loops::ENDS_BY_LEAVING) && @places_in_expressions.key?(node)
+
+        answer
+      end
+
+      # +lines+, the rest of +node+, walked where the game has not left: in a branch on the flag, its
+      # locals made variables first, a local made in it unset after. Gives what the last line gives where
+      # +wanted+, kept where the game has not left.
+      def guarded_lines(node, lines, wanted)
+        promote_written!(lines.first, *lines)
+        scope = @scopes.last
+        before = scope.keys
+        unset = unset_locals
+        kept = nil
+        (!@exit.flag.read).open_branch
+        made = recorded_side(scope, before) do
+          given = walk_lines(Lines.of(lines, node), wanted)
+          next unless wanted
+          next keep_exit_answer(lines.last, given) if method_body?(node)
+
+          kept = Kinds::Variable.made(@builder, :answer, given, place(lines.last)) unless given.equal?(Loops::ENDS_BY_LEAVING)
+        end
+        unset_again(unset)
+        merge_made(scope, made, [])
+        kept ? kept.read : Loops::ENDS_BY_LEAVING
+      end
+
+      # The last lines, +body+, of +from+, a StatementsNode, walked as it is.
+      Lines = Data.define(:body, :from) do
+        def self.of(lines, node) = new(body: lines, from: node.is_a?(Lines) ? node.from : node)
+      end
+
+      # Is +node+ the lines of the method this walk is of, or the last of them?
+      def method_body?(node) = @exit.kind == :method && (node.is_a?(Lines) ? node.from : node).equal?(body_lines(@found.node))
+
+      # The last line of +node+ may have left: what it gives, or where it is the method's, kept as the
+      # method's answer where the game did not leave, so nothing is left to keep.
+      def guarded_answer(node, line, given)
+        return given unless method_body?(node)
+
+        (!@exit.flag.read).open_branch
+        begin
+          keep_exit_answer(line, given)
+        ensure
+          @builder.close_branch
+        end
+        Loops::ENDS_BY_LEAVING
+      end
+
+      # --- where a line leaves from ---
+
+      # The places inside expressions under +node+: lines in parentheses, and loops, with more of a line to
+      # run after them. None where nothing under it leaves.
+      def expression_places(node, found = {}.compare_by_identity, inside: false)
+        return found if node.nil?
+
+        found[node] = true if inside && (node.is_a?(Prism::StatementsNode) || loop_node?(node))
+        each_place(node, inside) { |child, child_inside, _in_loop, test| expression_places(child, found, inside: child_inside || test) }
+        found
+      end
+
+      # Can +node+, a line, leave the method or block from inside an expression: by `return`, or by a
+      # `next` of the block's own?
+      def leaves_in_expression?(node, inside: false, in_loop: false)
+        return true if inside && (node.is_a?(Prism::ReturnNode) || (node.is_a?(Prism::NextNode) && !in_loop && (@next_answers || @exit.kind == :block)))
+        return false if node.is_a?(Prism::DefNode) || node.is_a?(Prism::LambdaNode)
+
+        each_place(node, inside) do |child, child_inside, loops, _test|
+          return true if leaves_in_expression?(child, inside: child_inside, in_loop: in_loop || loops)
+        end
+        false
+      end
+
+      def loop_node?(node)
+        [Prism::WhileNode, Prism::UntilNode, Prism::ForNode].any? { |kind| node.is_a?(kind) } ||
+          (node.is_a?(Prism::CallNode) && node.block.is_a?(Prism::BlockNode))
+      end
+
+      # Each node under +node+, which is inside an expression where +inside+, as the block's arguments: the
+      # node, whether it is inside one, whether it is in a loop of its own, and whether it is a loop's test.
+      # A side of a test, and the last of some lines, is where the test and the lines are; so is the body of
+      # a loop, whose leaving breaks it.
+      def each_place(node, inside)
+        same, loops, tests = places_under(node)
+        node.compact_child_nodes.each do |child|
+          held = ->(list) { list.any? { |each_node| each_node.equal?(child) } }
+          yield child, inside || !held.call(same), held.call(loops), held.call(tests)
+        end
+      end
+
+      # The nodes under +node+ that are where it is, those in a loop it is, and its test where it is a
+      # loop.
+      def places_under(node)
+        case node
+        when Prism::StatementsNode then [node.body, [], []]
+        when Prism::IfNode then [[node.statements, node.subsequent], [], []]
+        when Prism::UnlessNode then [[node.statements, node.else_clause], [], []]
+        when Prism::CaseNode then [[*node.conditions, node.else_clause], [], []]
+        when Prism::WhenNode, Prism::ElseNode then [[node.statements], [], []]
+        when Prism::ParenthesesNode then [[node.body], [], []]
+        when Prism::AndNode, Prism::OrNode then [[node.right], [], []]
+        when Prism::WhileNode, Prism::UntilNode then [[node.predicate, node.statements], [node.predicate, node.statements], [node.predicate]]
+        when Prism::ForNode then [[node.statements], [node.statements], []]
+        when Prism::CallNode then node.block.is_a?(Prism::BlockNode) ? [[node.block], [node.block], []] : [[], [], []]
+        when Prism::BlockNode then [[node.body], [node.body], []]
+        else [[], [], []]
+        end
+      end
+    end
+  end
+end

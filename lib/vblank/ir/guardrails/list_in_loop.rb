@@ -53,6 +53,8 @@ module VBlank
             program.each do |node|
               next unless node.kind == :list_new
 
+              next if node.empties
+
               container = node.parent
               next unless per_frame_container?(container, per_frame)
 

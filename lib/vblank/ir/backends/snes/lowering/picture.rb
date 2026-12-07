@@ -376,6 +376,7 @@ module VBlank
 
               painted = @tile_runs.filter_map(&:picture)
               reserve_shared_sprite_art(mixed, painted)
+              reserve_list_places_palettes(mixed, painted)
               @sprite_pictures.each_with_index do |name, number|
                 run = @tile_runs.index { |tile_run| tile_run.picture == name }
                 if painted.include?(name)
@@ -383,7 +384,7 @@ module VBlank
                 else
                   @art.sprite_picture(name, @cache.image(picture_named(name)), mixed: mixed.include?(name), number: number,
                                                                                   held: picture_palette_in_places(name, mixed.include?(name)),
-                                                                                  scene: colors_scene_of_picture(name),
+                                                                                  scenes: colors_scenes_of_picture(name),
                                                                                   tile_scene: tiles_scene_of_picture(name))
                 end
               end
@@ -397,24 +398,145 @@ module VBlank
             # of it placed before any scene takes its copies (Art#sprite_palettes), as the backgrounds'
             # colours are (#make_shared_background_colors). Lists the game changes first, which want
             # a set each, and pictures painted from a list, which keep their tiles for good.
+            #
+            # A copy drawn with a list only some scenes keep a set for (#colors_scenes_of_list) is
+            # placed last, since its set is taken in those scenes' copies. After it, each copy and then
+            # each picture that only some scenes show (#colors_scenes_of_picture), whose colours take
+            # a set in those scenes' copies alone (Art#sprite_palette_copies): the copies first, since
+            # in a game of one set of pictures each wants a set to itself where a picture can share.
+            # They go before any scene's own, so a set alike in all their scenes is still free.
+            #
+            # Must place everything else every screen keeps first: a scene's copy is taken the first
+            # time it is asked for (Art#sprite_palettes).
             def reserve_shared_sprite_art(mixed, painted)
               return unless @sprite_colors || @sprite_tiles
 
+              lists_of_some_scenes = []
+              copies_of_some_scenes = []
               each_recolored_picture do |pose, list, swapped|
                 next if scene_of_recolored(pose, list)
 
-                image = @cache.image(picture_named(pose))
-                held = palette_of_worn_list(pose, list, swapped, mixed.include?(pose))
-                image = Assets::RecoloredImage.new(image: image, recolor: Assets::Recolor.of(image, swapped)) unless held
-                @art.reserve_shared_sprite_picture(image, mixed: mixed.include?(pose), held: held)
+                # A list the game changes holds its set where it is drawn, whoever shows the copy. One
+                # that can show its pose's tiles (#recolored_copy) places the pose's colours first, which
+                # takes the copies of the pose's scenes, so it waits for what every screen keeps.
+                if changing_list?(list) && (several_scenes?(colors_scenes_of_list(list)) || worn_tried?)
+                  lists_of_some_scenes << [pose, list, swapped]
+                elsif !changing_list?(list) && colors_scenes_of_recolored(pose, list)
+                  copies_of_some_scenes << [pose, list, swapped]
+                else
+                  reserve_shared_recolored_picture(pose, list, swapped, mixed)
+                end
               end
               @tile_runs.each_with_index { |run, number| make_run_art(number) if @sprite_pictures.include?(run.picture) }
+              pictures_of_some_scenes = []
               @sprite_pictures.each do |name|
                 next if painted.include?(name) || scene_of_picture(name)
 
-                @art.reserve_shared_sprite_picture(@cache.image(picture_named(name)), mixed: mixed.include?(name),
-                                                                                         held: picture_palette_in_places(name, mixed.include?(name)))
+                if colors_scenes_of_picture(name)
+                  pictures_of_some_scenes << name
+                else
+                  reserve_shared_plain_picture(name, mixed)
+                end
               end
+              lists_of_some_scenes.each { |pose, list, swapped| reserve_shared_recolored_picture(pose, list, swapped, mixed) }
+              copies_of_some_scenes.each { |pose, list, swapped| reserve_shared_recolored_picture(pose, list, swapped, mixed) }
+              pictures_of_some_scenes.each { |name| reserve_shared_plain_picture(name, mixed) }
+            end
+
+            # The sets laid out as their lists' places that poses drawn with other lists take
+            # (#picture_palette_in_places), before any picture is made: a picture made first would
+            # start a set of its own colours, where it can find them in the pose's.
+            def reserve_list_places_palettes(mixed, painted)
+              return unless worn_tried?
+
+              @sprite_pictures.each { |name| picture_palette_in_places(name, mixed.include?(name)) unless painted.include?(name) }
+            end
+
+            def reserve_shared_plain_picture(name, mixed)
+              @art.reserve_shared_sprite_picture(@cache.image(picture_named(name)), mixed: mixed.include?(name),
+                                                                                       held: picture_palette_in_places(name, mixed.include?(name)),
+                                                                                       scenes: colors_scenes_of_picture(name))
+            end
+
+            def reserve_shared_recolored_picture(pose, list, swapped, mixed)
+              with_recolored_copy(pose, list, swapped, mixed.include?(pose)) do |copy|
+                @art.reserve_shared_sprite_picture(copy.image, mixed: mixed.include?(pose), held: copy.held, scenes: copy.scenes,
+                                                               worn: copy.worn)
+              end
+            end
+
+            # The block given the copy of +pose+ drawn with +list+ (#recolored_copy), and given it again
+            # made pixel by pixel where it is its pose's tiles and its scenes have no set left for its
+            # colours (Art#worn_picture, #sharing_or_nil).
+            def with_recolored_copy(pose, list, swapped, mixed)
+              copy = recolored_copy(pose, list, swapped, mixed)
+              return yield(copy) unless copy.worn
+
+              sharing_or_nil { yield(copy) } || yield(plain_recolored_copy(pose, list, swapped, mixed))
+            end
+
+            # How the copy of +pose+ drawn with +list+ (colours +swapped+) is made (#recolored_copy): from
+            # +image+, with +held+ the set of a list kept in its places (#palette_of_worn_list), +scenes+
+            # those whose colours +image+ is placed in (Art#sprite_picture), and +worn+ an Art::Worn for a
+            # copy drawn from the pose's own tiles.
+            RecoloredCopy = Data.define(:image, :held, :scenes, :worn)
+
+            # The copy of +pose+ drawn with +list+. In a game of +shared_pose_tiles+ (and not of
+            # +one_sprite_tile_set+), a pose that keeps its places is drawn in its list's places
+            # (#picture_palette_in_places), so its copy is the same tiles in a set of the list's colours
+            # in their places, whatever colours repeat, as the interpreter recolours it by place. A pose
+            # of colours alone is its own picture in a set of the copy's colours, where each
+            # colour the pose draws comes to one colour of the list in every set of colours it can hold
+            # (Art#worn_for), placed as the pose places its own. Otherwise kept in places where the list
+            # is (#palette_of_worn_list), or a copy made pixel by pixel (Assets::RecoloredImage), with
+            # tiles of its own wherever its colours land in other places of its set.
+            def recolored_copy(pose, list, swapped, mixed)
+              image = @cache.image(picture_named(pose))
+              copy_scenes = colors_scenes_of_recolored(pose, list)
+              if worn_tried? && worn_by_place?(image) && picture_palette_in_places(pose, mixed)
+                held = if changing_list?(list) then recolored_list_palette(list, mixed)
+                       else sharing_or_nil { palette_in_places(places_shown(image, swapped), mixed, copy_scenes) }
+                       end
+                return held ? RecoloredCopy.new(image: image, held: held, scenes: copy_scenes, worn: nil) : plain_recolored_copy(pose, list, swapped, mixed)
+              end
+
+              worn = worn_of(pose, image, list, swapped) if worn_tried?
+              return RecoloredCopy.new(image: image, held: nil, scenes: colors_scenes_of_picture(pose), worn: worn) if worn
+
+              plain_recolored_copy(pose, list, swapped, mixed)
+            end
+
+            # The copy of +pose+ drawn with +list+ as it is made without +shared_pose_tiles+.
+            def plain_recolored_copy(pose, list, swapped, mixed)
+              image = @cache.image(picture_named(pose))
+              copy_scenes = colors_scenes_of_recolored(pose, list)
+              held = palette_of_worn_list(pose, list, swapped, mixed)
+              return RecoloredCopy.new(image: image, held: held, scenes: copy_scenes, worn: nil) if held
+
+              recolor = Assets::Recolor.of(image, swapped)
+              RecoloredCopy.new(image: Assets::RecoloredImage.new(image: image, recolor: recolor), held: nil, scenes: copy_scenes, worn: nil)
+            end
+
+            # The colours a copy of +image+ in the list +swapped+ shows at each place, place 0 first: the
+            # list's, and the picture's own past the list's end, as Assets::Recolor#color_at_place gives.
+            def places_shown(image, swapped)
+              recolor = Assets::Recolor.of(image, swapped)
+              [swapped.first, *(1...[swapped.length, image.colors.length].max).map { |place| recolor.color_at_place(place, image.colors[place]) }]
+            end
+
+            # Whether a copy is tried as its pose's own tiles (#recolored_copy).
+            def worn_tried? = @shared_pose_tiles && !@one_sprite_tile_set
+
+            # The Art::Worn of +image+, the picture +pose+, drawn with +list+ (colours +swapped+), or nil where it
+            # cannot show the pose's tiles. A list the game changes is worn in each set it can hold,
+            # kept in the scenes that draw with it, as its own set is (#recolored_list_palette), since a
+            # change of it writes that set's number whichever of them is up.
+            def worn_of(pose, image, list, swapped)
+              return @art.worn_for(image, [Assets::Recolor.of(image, swapped)], colors_scenes_of_recolored(pose, list)) unless changing_list?(list)
+
+              named = color_list_named(list)
+              recolors = [named.colors, *named.recolors].map { |colors| Assets::Recolor.of(image, colors) }
+              @art.worn_for(image, recolors, colors_scenes_of_list(list), list: list)
             end
 
             # The one scene whose sprites alone show the picture +name+ (LoweringPlan#scene_showing_picture);
@@ -426,27 +548,82 @@ module VBlank
               @plan.scene_showing_picture(name)
             end
 
-            def colors_scene_of_picture(name) = @sprite_colors ? scene_of_picture(name) : nil
             def tiles_scene_of_picture(name) = @sprite_tiles ? scene_of_picture(name) : nil
 
-            # The same for the copy of the picture +pose+ drawn with +list+.
-            def scene_of_recolored(pose, list)
-              one_scene_of(@objects.values.select { |obj| obj.poses.include?(pose) && obj.recolors.include?(list) })
+            # The scenes whose sprites alone show the picture +name+, in a game of +sprite_colors+, in
+            # the order the game numbers them, so that its colours hold a set in those scenes alone
+            # (Art#sprite_palette_copies); nil where every screen keeps it, and in any other game.
+            def colors_scenes_of_picture(name)
+              return nil unless @sprite_colors && @tile_runs.none? { |run| run.picture == name }
+
+              scenes_of(@objects.values.select { |obj| obj.poses.include?(name) })
             end
 
-            def colors_scene_of_recolored(pose, list) = @sprite_colors ? scene_of_recolored(pose, list) : nil
+            # The scenes whose sprites can show the picture +name+ in its own colours, as
+            # #colors_scenes_of_picture gives them: a sprite drawn with another list from before it can
+            # show (IR::Nodes::Object#drawn_with_from_start) never does, so a screen of only such
+            # sprites keeps no set for the picture's own colours, and that set is free for the
+            # screen's other pictures. None where no sprite can: the picture's pieces then name a set
+            # that holds other colours, which is right only because nothing ever shows them. Nil for
+            # every screen, as there.
+            def own_colors_scenes_of_picture(name)
+              own = @objects.values.select { |obj| obj.poses.include?(name) && !obj.drawn_with_from_start }
+              return colors_scenes_of_picture(name) if @tile_runs.any? { |run| run.picture == name }
+              return [] if own.empty?
+
+              colors_scenes_of_picture(name) && scenes_of(own)
+            end
+
+            # The same for the copy of the picture +pose+ drawn with +list+.
+            def scene_of_recolored(pose, list) = one_scene_of(objects_wearing(pose, list))
+
+            def colors_scenes_of_recolored(pose, list) = @sprite_colors ? scenes_of(objects_wearing(pose, list)) : nil
             def tiles_scene_of_recolored(pose, list) = @sprite_tiles ? scene_of_recolored(pose, list) : nil
+
+            def objects_wearing(pose, list) = @objects.values.select { |obj| obj.poses.include?(pose) && obj.recolors.include?(list) }
+
+            # The scenes of +objects+, in the order the game numbers them; nil where one of them is
+            # every screen's, or there are none.
+            def scenes_of(objects)
+              scenes = objects.map(&:scene).uniq
+              return nil if scenes.empty? || scenes.include?(nil)
+
+              scenes.sort_by { |scene| @scenes.fetch(scene) }
+            end
 
             # Whether some picture is shown only by the sprites of one scene, so that bringing each
             # scene's tiles in as it takes over can leave room (SNES#build).
             public def sprites_of_one_scene? = @sprite_pictures.any? { |name| scene_of_picture(name) }
 
-            # The same for a list of colours the game changes.
-            def colors_scene_of_list(list)
+            # The scenes whose sprites alone draw with +list+, a list of colours the game changes, so
+            # that its set is kept in those scenes' colours alone: its one scene in a game of
+            # +sprite_colors+, or several where that is :lists (Art#held_scene_sprite_palette). Nil
+            # where a sprite every screen shows draws with it, and in any other game.
+            def colors_scenes_of_list(list)
               return nil unless @sprite_colors
 
-              one_scene_of(@objects.values.select { |obj| obj.recolors.include?(list) })
+              scenes = scenes_drawing_with(list)
+              scenes if scenes && (scenes.one? || @sprite_colors == :lists)
             end
+
+            # The scenes of the sprites drawn with +list+, in the order the game numbers them; nil
+            # where one of them is every screen's.
+            def scenes_drawing_with(list) = scenes_of(@objects.values.select { |obj| obj.recolors.include?(list) })
+
+            # Whether a list of sprite colours the game changes is drawn with by the sprites of
+            # several scenes and none every screen shows, so that a build keeping its set in those
+            # scenes alone can leave room (SNES#build).
+            def sprite_lists_of_some_scenes?
+              changing_sprite_lists.any? { |list| several_scenes?(scenes_drawing_with(list)) }
+            end
+
+            def changing_sprite_lists = @objects.values.flat_map(&:recolors).uniq.select { |list| changing_list?(list) }
+
+            # Whether a sprite's +list+ is a list of colours the game changes (`recolor`).
+            def changing_list?(list) = list.is_a?(Symbol) && !color_list_named(list).recolors.empty?
+
+            # Whether +scenes+ (a list's, or nil) is more than one scene.
+            def several_scenes?(scenes) = !scenes.nil? && scenes.length > 1
 
             def one_scene_of(objects)
               scenes = objects.map(&:scene).uniq
@@ -457,18 +634,17 @@ module VBlank
             # into a copy of each of its pictures (Assets::Recolor, the rule the interpreter draws
             # by), with tiles and a palette of its own — two places of a picture's list may share a
             # colour and still swap to two, so no one palette could stand in for another. A game of
-            # +one_sprite_tile_set+ keeps those places instead (#palette_in_places). They are
+            # +one_sprite_tile_set+ keeps those places instead (#palette_in_places), and a game of
+            # +shared_pose_tiles+ draws a copy from its picture's own tiles where it can (#recolored_copy). They are
             # made after every plain picture, whose numbers stay SpriteNames'; #sprite_picture_names
             # names each copy as the picture it copies. A list's colours never change as the game
             # runs: a list told to hold others (`holds`) is not made yet.
             def make_recolored_art(mixed)
               each_recolored_picture do |pose, list, swapped|
-                image = @cache.image(picture_named(pose))
-                held = palette_of_worn_list(pose, list, swapped, mixed.include?(pose))
-                image = Assets::RecoloredImage.new(image: image, recolor: Assets::Recolor.of(image, swapped)) unless held
-                @art.sprite_picture([pose, swapped], image, mixed: mixed.include?(pose), held: held,
-                                                            scene: colors_scene_of_recolored(pose, list),
-                                                            tile_scene: tiles_scene_of_recolored(pose, list))
+                with_recolored_copy(pose, list, swapped, mixed.include?(pose)) do |copy|
+                  @art.sprite_picture([pose, swapped], copy.image, mixed: mixed.include?(pose), held: copy.held, scenes: copy.scenes,
+                                                                   worn: copy.worn, tile_scene: tiles_scene_of_recolored(pose, list))
+                end
               end
             end
 
@@ -492,16 +668,22 @@ module VBlank
             # (`recolor`), or any list in a game of +one_sprite_tile_set+. Nil for a copy with a
             # palette worked out from its own colours.
             def palette_of_worn_list(pose, list, swapped, mixed)
-              return recolored_list_palette(list, mixed) if list.is_a?(Symbol) && !color_list_named(list).recolors.empty?
+              return recolored_list_palette(list, mixed) if changing_list?(list)
 
-              palette_in_places(swapped, mixed, colors_scene_of_recolored(pose, list)) if @one_sprite_tile_set
+              palette_in_places(swapped, mixed, colors_scenes_of_recolored(pose, list)) if @one_sprite_tile_set
             end
 
             # A sprite drawn with a list the game changes is one picture whatever the list holds.
             def recolored_list_palette(list, mixed)
+              key = [:sprites, list]
+              colors = palette_colors(color_list_named(list).colors)
+              scenes = colors_scenes_of_list(list)
               held_palette_or_refuse do
-                @art.held_sprite_palette([:sprites, list], palette_colors(color_list_named(list).colors), mixed: mixed,
-                                                                                                          scene: colors_scene_of_list(list))
+                if several_scenes?(scenes)
+                  @art.held_scene_sprite_palette(key, colors, scenes, mixed: mixed)
+                else
+                  @art.held_sprite_palette(key, colors, mixed: mixed, scene: scenes&.first)
+                end
               end
             end
 
@@ -511,56 +693,101 @@ module VBlank
             # picture and every list it is drawn with each take a set whose colours stay in their own
             # places, and every copy comes to the same tiles. A set is then a whole list, and shared
             # only with a list of the same colours, which is why it is not how every game is built.
-            def palette_in_places(list, mixed, scene)
+            # Where +scenes+ alone show it, the set is taken in theirs (Art#held_scene_sprite_palette).
+            def palette_in_places(list, mixed, scenes)
               colors = palette_colors(list)
-              @art.held_sprite_palette([:places, colors, mixed, scene], colors, mixed: mixed, scene: scene)
+              key = [:places, colors, mixed, scenes]
+              return @art.held_scene_sprite_palette(key, colors, scenes, mixed: mixed) if several_scenes?(scenes)
+
+              @art.held_sprite_palette(key, colors, mixed: mixed, scene: scenes&.first)
             end
 
             def palette_colors(list) = list.drop(1).map { |color| color & 0x7FFF }
 
             # The palette the picture +name+ takes in such a game, or nil for a picture no sprite draws
             # with another list, which is made as ever.
+            #
+            # In a game of +shared_pose_tiles+, a picture that keeps its places takes a set laid out as its
+            # list, which other pictures can still draw from (Art#list_places_palette), so its copies are
+            # its own tiles (#recolored_copy).
             def picture_palette_in_places(name, mixed)
-              return nil unless @one_sprite_tile_set && @objects.each_value.any? { |obj| !obj.recolors.empty? && obj.poses.include?(name) }
+              return nil unless @objects.each_value.any? { |obj| !obj.recolors.empty? && obj.poses.include?(name) }
 
-              palette_in_places(@cache.image(picture_named(name)).colors, mixed, colors_scene_of_picture(name))
+              image = @cache.image(picture_named(name))
+              return palette_in_places(image.colors, mixed, colors_scenes_of_picture(name)) if @one_sprite_tile_set
+              return nil unless worn_tried? && worn_by_place?(image)
+
+              (@list_places_of ||= {}).fetch(name) do
+                @list_places_of[name] = sharing_or_nil do
+                  @art.list_places_palette(palette_colors(image.colors), own_colors_scenes_of_picture(name), mixed: mixed)
+                end
+              end
             end
+
+            # The block's set, or nil where its scenes have no set left for it, so that the picture or
+            # copy asking is made the way it is without +shared_pose_tiles+: a set for each list a pose is
+            # worn in saves its tiles, but a screen with more lists than sets keeps them for the copies
+            # it can. Sprite colours kept for the whole game are refused as ever, so the build tries each
+            # screen's own first (SNES#settings_after).
+            def sharing_or_nil
+              yield
+            rescue Art::TooManySpriteColors
+              raise
+            rescue Art::TooMuch
+              nil
+            end
+
+            # Whether +image+'s copies in other lists are drawn by place, as the interpreter draws a picture
+            # that keeps its places (Assets::Recolor#color_at_place).
+            def worn_by_place?(image) = !image.places.nil?
 
             # Whether a sprite wears another list, so that its pictures can share tiles (SNES#build).
             public def sprites_draw_with_lists? = @objects.each_value.any? { |obj| !obj.recolors.empty? }
 
-            # Reference#exec_color_list_holds: the sets the list can hold, written over its palette. A
-            # list nothing is drawn with has no palette, and nothing to show.
+            # Reference#exec_color_list_holds: the sets the list can hold, written over its palette and
+            # over each set showing a copy of a pose in it (Art#worn_list_palettes). A list nothing is
+            # drawn with has no palette, and nothing to show.
             #
-            # A list one scene keeps to itself has a palette only while that scene is up, and another
-            # scene's colours in it otherwise: the number is kept, and set again as the scene arrives
-            # (#emit_scene_colors), so it writes only with its scene up.
+            # A list some scenes keep to themselves has a palette only while one of those scenes is
+            # up, and another scene's colours in it otherwise: the number is kept, and set again as
+            # one of them arrives (#emit_scene_colors), so it writes only with one of them up.
             def emit_color_list_holds(node)
               emit_backdrop_follows(node)
-              return unless @art.held_palette_of([:sprites, node.name])
+              return unless @art.held_palette_of([:sprites, node.name]) || @art.worn_list_palettes(node.name).any?
 
               choice = @sprite_color_choices[node.name]
               return emit_sprite_list_write(node.name, node.which) unless choice
 
               statement(Build.set(choice, node.which))
               other = fresh("not_scene")
-              jump_unless(Build.binop(:==, Build.var_ref(@scene), Build.int(@scenes.fetch(colors_scene_of_list(node.name)))), other)
+              jump_unless(scene_up_test(colors_scenes_of_list(node.name)), other)
               emit_sprite_list_write(node.name, Build.var_ref(choice))
               @asm.label(other)
             end
 
+            # A test that one of +scenes+ is up.
+            def scene_up_test(scenes)
+              scenes.map { |scene| Build.binop(:==, Build.var_ref(@scene), Build.int(@scenes.fetch(scene))) }
+                    .reduce { |either, test| Build.binop(:or, either, test) }
+            end
+
+            # The write of set +which+ of the list +name+: into its own palette, where a copy is drawn from
+            # it place for place, and into each palette showing a pose's tiles in it, in that pose's places.
             def emit_sprite_list_write(name, which)
               palette = @art.held_palette_of([:sprites, name])
               list = color_list_named(name)
-              sets = [list.colors, *list.recolors].map { |colors| [[@art.sprite_palette_at(palette), colors.drop(1)]] }
+              worn = @art.worn_list_palettes(name)
+              sets = [list.colors, *list.recolors].each_with_index.map do |colors, set|
+                own = palette ? [[@art.sprite_palette_at(palette), colors.drop(1)]] : []
+                own + worn.map { |shown, worn_sets| [@art.sprite_palette_at(shown), worn_sets.fetch(set)] }
+              end
               runtime_call("rt_colors_hold", [LongAddress.new(held_colors_label([:sprites, name]) { sets }), which])
             end
 
-            # Each list of sprite colours a scene keeps to itself: the number it was told last, by its
+            # Each list of sprite colours some scenes keep to themselves: the number it was told last, by its
             # name, from power-on the one naming none, as the interpreter keeps it (Reference @held_colors).
             def keep_sprite_color_choices
-              lists = @sprite_colors ? @objects.values.flat_map(&:recolors).grep(Symbol).uniq : []
-              held = lists.select { |list| !color_list_named(list).recolors.empty? && colors_scene_of_list(list) }
+              held = @sprite_colors ? changing_sprite_lists.select { |list| colors_scenes_of_list(list) } : []
               @sprite_color_choices = held.to_h { |list| [list, keep_local(:"sprite_colors_of_#{list}", start: Build::NO_RECOLOR)] }
             end
 
@@ -592,7 +819,7 @@ module VBlank
             # lists (Art#reserve_bar_palettes), so each set writes those whole (Art#bar_held_set).
             def third_layer_colors_label(bg)
               held_colors_label([:third_layer, bg.object_id]) do
-                [nil, *bg.recolors.each_index].map { |step| @art.bar_held_set(step && bg.list_swaps(step)) }
+                [nil, *bg.recolors.each_index].map { |step| @art.bar_held_set(step && bg.list_swaps(step), colors_scene_of(bg)) }
               end
             end
 
@@ -714,7 +941,7 @@ module VBlank
                 emit_background_colors_on(Build.var_ref(choice), bg) if choice
               end
               @sprite_color_choices.each do |list, choice|
-                emit_sprite_list_write(list, Build.var_ref(choice)) if colors_scene_of_list(list) == scene
+                emit_sprite_list_write(list, Build.var_ref(choice)) if colors_scenes_of_list(list).include?(scene)
               end
             end
 
@@ -771,12 +998,16 @@ module VBlank
             end
 
             # A list of sprite colours that changes keeps a palette, and the console has eight on a
-            # screen. Too many for the whole game is not yet the end of it (SNES#build).
+            # screen. Too many for the whole game is not yet the end of it (SNES#build), and nor is
+            # too many for a scene where some are lists other scenes draw with too: built again, each
+            # of those is kept by its own scenes alone (+sprite_colors+ of :lists).
             def held_palette_or_refuse
               yield
             rescue Art::TooManySpriteColors
               raise
-            rescue Art::TooMuch
+            rescue Art::TooMuch => e
+              raise Art::TooManySceneSpriteLists, e.message if @sprite_colors == true && sprite_lists_of_some_scenes?
+
               refuse_unmade!("more lists of colours changing as the game runs than a Super Nintendo has palettes")
             end
 
@@ -1264,8 +1495,13 @@ module VBlank
                         refuse_unmade!("a status bar beside a sprite behind a background")
                       end
                       # A background held above a row there is behind every sprite too, and the
-                      # interpreter draws it over one the stack puts behind it.
-                      refuse_unmade!("a sprite behind a background held above a row beside two other backgrounds") if front.include?(THIRD_LAYER)
+                      # interpreter draws it over one the stack puts behind it. One that keeps the
+                      # sprites out above its row (`alone: :without_sprites`) never shows beside a
+                      # sprite: above the row the line table shows it alone, and below it, it is not drawn.
+                      sprite_under_held = scenery.any? do |bg|
+                        on_third_layer?(bg) && !bg.hides_sprites && screenful.depths.of_scenery(bg) > level
+                      end
+                      refuse_unmade!("a sprite behind a background held above a row beside two other backgrounds") if sprite_under_held
                       found[name] = priority
                     end
                   end
@@ -1527,7 +1763,11 @@ module VBlank
               # (Art#bar_held_set), so two declarations walking theirs would write over each other's.
               walking = backgrounds_declared.select { |bg| bg.held_to_rows? && !Array(bg.recolors).empty? }
               refuse_unmade!("two backgrounds on the third layer drawn with other colours (`draw_with`)") if walking.length > 1
-              backgrounds_declared.select(&:held_to_rows?).each do |held|
+              on_third = backgrounds_declared.select(&:held_to_rows?)
+              # In a game of screen colours, each scene keeps its own third layer's lists, where no
+              # background on the layer is every screen's (Art#keep_bar_lists_by_scene!).
+              @art.keep_bar_lists_by_scene!(on_third.map(&:scene).uniq) if @screen_colors && on_third.all?(&:scene)
+              on_third.each do |held|
                 @layers[held] = THIRD_LAYER
                 refuse_unmade_third_layer!(held)
                 held.every_map.each_index { |which| grid_of(held, which) }
@@ -1551,7 +1791,10 @@ module VBlank
               refuse_unmade!("#{words} showing tiles painted from a list") if @tile_runs.any? { |run| held.tiles.intersect?(Array(run.tiles)) }
               return unless held.above_row
 
-              refuse_unmade!("#{words} beside a see-through layer") unless SeeThrough.layers(@program).empty?
+              # The colour math would mix the held background with the sub screen above its row, where
+              # the interpreter mixes it with nothing.
+              refuse_unmade!("#{words} in a see-through layer") if SeeThrough.layer(@program, held.layer)
+              refuse_unmade!("#{words} beside a see-through layer of sprites") if mixed_sprites_above_row?(held)
               # One the game shows alone (`alone: true`) is drawn alone above its row by the
               # interpreter too, so where it is in the stack and what its see-through pixels show
               # are the same on both.
@@ -1559,6 +1802,18 @@ module VBlank
 
               refuse_unmade!("#{words} behind another background") if held_behind_scenery?(held)
               refuse_held_see_through!(held)
+            end
+
+            # Whether sprites in a see-through layer can show above +held+'s row. The line table shows
+            # the third layer alone there, with the sprites unless the game keeps them out
+            # (`alone: :without_sprites`), so a see-through layer of other backgrounds is never on the
+            # main screen above the row and the colour math has nothing to mix there: the bar shows as
+            # drawn, as the interpreter draws it. A see-through sprite would be mixed with the sub
+            # screen, the layers behind it below the row, where the interpreter mixes it with the bar.
+            def mixed_sprites_above_row?(held)
+              return false if held.hides_sprites
+
+              SeeThrough.layers(@program).any? { |layer| !Picture.see_through_parts(@program, layer, @cache.stacking).sprites.empty? }
             end
 
             # Whether a screen showing +held+ draws another background in front of it: one after it in
@@ -1582,15 +1837,17 @@ module VBlank
             # too), so showing all three above the row would put the arena over the bar. The
             # interpreter draws the backgrounds behind it there too, where it is see-through. So a held
             # background that can be see-through on its rows is refused: a tile with a see-through
-            # pixel, or a cell left empty that can come into view. Without a scroll of its own the cells
-            # in view are the ones its corner shows; with one, every cell of its grid. One the game
-            # shows alone (`alone: true`) is not asked: the interpreter shows the backdrop there too.
+            # pixel that a cell in view shows, or a cell left empty that can come into view. Black in
+            # tile art is see-through on every console, so a bar that draws black is refused as any
+            # see-through tile is. Without a scroll of its own the cells in view are the ones its
+            # corner shows; with one, every cell of its grid. One the game shows alone (`alone: true`)
+            # is not asked: the interpreter shows the backdrop there too.
             def refuse_held_see_through!(held)
               subject = "The background :#{held.name} is held above a row beside two other backgrounds"
               why = "On a Super Nintendo, that background goes on a layer that shows alone above its row. " \
                     "The backgrounds behind it cannot show through it there."
               alone = "Or, to show the backdrop there, give :#{held.name} `alone: true`."
-              tile = held.tiles.find { |name| (0...64).any? { |at| @cache.image(picture_named(name)).tile_see_through_at?(at) } }
+              tile = held_tiles_in_view(held).find { |name| (0...64).any? { |at| @cache.image(picture_named(name)).tile_see_through_at?(at) } }
               if tile
                 raise Art::HeldArtSeeThrough, "#{subject}, and its tile :#{tile} has see-through pixels. #{why} " \
                                               "To fix this, draw the tile :#{tile} with no see-through pixels. #{alone}"
@@ -1605,15 +1862,29 @@ module VBlank
             # Whether a cell of +held+'s maps that can come into view above its row is empty. (A
             # `set_tile` never empties one: it names a tile the background has, and a picked tile
             # that stands for none changes nothing, Reference#exec_set_tile.)
-            def held_cells_empty?(held)
+            def held_cells_empty?(held) = held_cells_in_view(held).any? { |tile| tile.nil? || tile.negative? }
+
+            # The tiles +held+'s cells in view show: all of its set when a `set_tile` can put any of them
+            # in view or when map indexes count within one of several sets.
+            def held_tiles_in_view(held)
+              changed = @program.walk.any? { |node| node.kind == :set_tile && node.name == held.name }
+              return held.tiles if changed || held.several_sets?
+
+              held_cells_in_view(held).select { |tile| tile && !tile.negative? }.uniq.map { |tile| held.tiles.fetch(tile) }
+            end
+
+            # Every cell value (a tile index, nil or negative) of every map of +held+ that can come into
+            # view above its row. Without a scroll of its own they are the cells its corner shows; with
+            # one, every cell of its grid.
+            def held_cells_in_view(held)
               scrolled = @program.walk.any? { |node| node.kind == :scroll_background && node.name == held.name }
-              held.every_map.any? do |map|
+              held.every_map.flat_map do |map|
                 columns, rows = TileMap.grid(map)
                 unless scrolled
                   rows = [rows, (held.above_row + held.tile_h - 1) / held.tile_h].min
                   columns = [columns, (Console::SUPER_NINTENDO.screen_width + held.tile_w - 1) / held.tile_w].min
                 end
-                (0...rows).any? { |row| (0...columns).any? { |column| (tile = Array(map[row])[column]).nil? || tile.negative? } }
+                (0...rows).flat_map { |row| (0...columns).map { |column| Array(map[row])[column] } }
               end
             end
 
@@ -1690,7 +1961,8 @@ module VBlank
               name = bg.tiles.fetch(tile)
               if on_third_layer?(bg)
                 owner = Art::ThirdLayerOwner.new(name: bg.name, held_above: !bg.above_row.nil?)
-                return @art.bar_cell(@cache.image(picture_named(name)), owner: owner, tile: name, walks: !Array(bg.recolors).empty?)
+                return @art.bar_cell(@cache.image(picture_named(name)), owner: owner, tile: name, walks: !Array(bg.recolors).empty?,
+                                                                        scene: colors_scene_of(bg))
               end
 
               @run_cells.fetch(name) do
@@ -2019,26 +2291,48 @@ module VBlank
             # the console adds its fixed colour instead and does not halve, so a background that
             # covers every pixel must be behind the layer.
             #
-            # A layer a scene owns, or one over a background a scene puts up, is on that scene alone:
-            # the scenes showing it share one sub screen, since that is told once at power-on, and
-            # each scene taking over tells the math what it has to mix, which for any other scene is
-            # nothing (#emit_see_through_for_scene).
+            # A layer a scene owns, or one over a background a scene puts up, is on that scene alone,
+            # and a game can have one on each of its screens, in scenes never up together. The
+            # colour math is told at power-on what the first of them mixes, and each scene taking
+            # over tells it again what that scene has to mix (which layers, and which are behind
+            # them on the sub screen), or nothing at all on a scene with no see-through layer
+            # (#emit_see_through_for_scene).
             def refuse_unmade_see_through!
-              layers = SeeThrough.layers(@program)
-              return if layers.empty?
+              @see_through_sprites = []
+              @see_through_maths = SeeThrough.layers(@program).filter_map { |layer| see_through_math_for(layer) }
+              refuse_shared_see_through_screen!
+              first = @see_through_maths.first
+              @see_through_layers = first && [first.mixed, first.under]
+            end
 
-              layer = layers.first
+            # One see-through layer as the colour math shows it: +mixed+, what CGADSUB is told (the
+            # layers mixed, and whether to halve and to subtract), +under+, what TS is told (the
+            # layers behind it on the sub screen), and +scenes+, the numbers of the scenes it is up
+            # on, or nil for a layer every screen shows alike.
+            SeeThroughMath = Data.define(:layer, :mixed, :under, :scenes) do
+              # CGADSUB in the low byte and TS above it, as rt_see_through_math is handed them.
+              def registers_word = mixed | (under << 8)
+
+              def sprites? = mixed.anybits?(SPRITES_BIT)
+            end
+
+            # The colour math +layer+ needs, or nil for a layer with nothing in it.
+            def see_through_math_for(layer)
               refuse_unmade_moving_see_through!(layer)
               parts = Picture.see_through_parts(@program, layer, @cache.stacking)
               seen_through = parts.seen_through
               sprites = parts.sprites
-              @see_through_sprites = sprites.map(&:name)
+              @see_through_sprites = see_through_sprites + sprites.map(&:name)
               return if seen_through.empty? && sprites.empty?
               refuse_unmade!("a see-through layer of both backgrounds and sprites") unless seen_through.empty? || sprites.empty?
 
-              behind = see_through_behind_in_its_scenes(parts)
-              # Adding, an empty sub screen adds the fixed colour, nothing: the layer whole, as the
-              # interpreter shows it over the black backdrop. Only halving needs something behind.
+              behind, scenes = see_through_behind_in_its_scenes(parts)
+              # The third layer shows only above its row, where no see-through layer is on the main
+              # screen (#mixed_sprites_above_row?), so it is never what is behind one.
+              behind = behind.reject { |bg| on_third_layer?(bg) }
+              # Adding or subtracting whole, an empty sub screen adds or takes away the fixed colour,
+              # nothing: the layer whole, as the interpreter shows it over the black backdrop. Only
+              # halving needs something behind.
               adds = added_to_what_is_behind?(layer)
               raise LoweringError, see_through_uncovered_message(layer) unless adds || behind.any? { |bg| covers_screen?(bg) }
 
@@ -2052,7 +2346,25 @@ module VBlank
                                # mixed pixel anywhere it is drawn, so has no say.
                                [bits.call(seen_through), bits.call(behind) | SPRITES_BIT]
                              end
-              @see_through_layers = [adds ? mixed : mixed | Runtime::Picture::MATH_HALVES, under]
+              mixed |= Runtime::Picture::MATH_HALVES unless adds
+              mixed |= Runtime::Picture::MATH_SUBTRACTS if layer.subtract
+              SeeThroughMath.new(layer: layer, mixed: mixed, under: under, scenes: scenes)
+            end
+
+            # The console has one colour math, so a screen shows one see-through layer, and a game
+            # with several needs each on scenes of its own. The build's check of that
+            # (Guardrails::Checks::SeeThroughPerScreen) asks only a console that blends, so this is
+            # the one that holds the Super Nintendo to it, a game with no scenes included.
+            def refuse_shared_see_through_screen!
+              return if @see_through_maths.length < 2
+
+              scenes = @see_through_maths.map(&:scenes)
+              return if scenes.none?(&:empty?) && scenes.flatten.uniq.length == scenes.flatten.length
+
+              names = @see_through_maths.map { |math| ":#{math.layer.name}" }.join(" and ")
+              raise LoweringError, "Layers #{names} are see-through on one screen. A Super Nintendo has one colour " \
+                                   "math, so it can show one see-through layer on a screen. To fix this, put each " \
+                                   "see-through layer in a scene of its own."
             end
 
             SeeThroughParts = Data.define(:seen_through, :sprites, :behind)
@@ -2078,21 +2390,29 @@ module VBlank
                                   behind: scenery.select { |bg| bg.layer.nil? || picture.stack.index(bg.layer) < at })
             end
 
-            # Whether +program+'s see-through layer is on some scenes only, or over a background only
-            # some scenes put up, so the colour math changes as scenes take over.
+            # Whether +program+'s colour math changes as scenes take over: a see-through layer on some
+            # scenes only, or over a background only some scenes put up, or one on each of several
+            # screens.
             def self.see_through_in_scene?(program, picture = Stacking.picture(program))
-              layer = SeeThrough.layers(program).first
-              return false unless layer
+              layers = SeeThrough.layers(program)
+              layers.length > 1 || layers.any? { |layer| parts_in_scene?(see_through_parts(program, layer, picture)) }
+            end
 
-              parts = see_through_parts(program, layer, picture)
+            # Whether a see-through layer made of +parts+ is on some scenes only, or over a background
+            # only some scenes put up.
+            def self.parts_in_scene?(parts)
               own = parts.seen_through + parts.sprites
               !own.empty? && (own + parts.behind).any?(&:scene)
             end
 
-            # The backgrounds behind the see-through layer on the scenes that show it, one lot, and
-            # which those scenes are (@see_through_scenes, nil for a layer every screen shows alike).
+            # The backgrounds behind a see-through layer made of +parts+ on the scenes that show it,
+            # one lot, and the numbers of those scenes: nil for a layer every screen shows alike, in a
+            # game whose colour math never changes.
             def see_through_behind_in_its_scenes(parts)
-              return parts.behind unless Picture.see_through_in_scene?(@program, @cache.stacking)
+              return [parts.behind, nil] unless Picture.see_through_in_scene?(@program, @cache.stacking)
+              # Several layers in a game with no scenes are on its one screen together, up on no scene
+              # of their own (#refuse_shared_see_through_screen!).
+              return [parts.behind, []] if @scenes.empty?
 
               own = parts.seen_through + parts.sprites
               names = own.filter_map(&:scene).uniq
@@ -2101,29 +2421,34 @@ module VBlank
               unless lots.map { |lot| lot.map { |bg| layer_of(bg) }.sort }.uniq.one?
                 refuse_unmade!("a see-through layer over backgrounds on different layers in different scenes")
               end
-              @see_through_scenes = showing.map { |scene| @scenes.fetch(scene) }
-              lots.first
+              [lots.first, showing.map { |scene| @scenes.fetch(scene) }]
             end
+
+            # Whether the colour math changes as scenes take over (#see_through_behind_in_its_scenes).
+            def see_through_by_scene? = see_through_maths.any?(&:scenes)
+
+            def see_through_maths = @see_through_maths || []
 
             # A scene taking over: the colour math told what this scene has to mix, its layer's
-            # amount as the game left it, or nothing at all on a scene that does not show the layer.
+            # amount as the game left it, or nothing at all on a scene with no see-through layer.
             def emit_see_through_for_scene(scene)
-              return unless @see_through_scenes
+              return unless see_through_by_scene?
 
-              shows = @see_through_scenes.include?(@scenes.fetch(scene))
-              runtime_call("rt_see_through_math", [shows ? see_through_math_now : Build.int(0)])
+              number = @scenes.fetch(scene)
+              math = see_through_maths.find { |candidate| candidate.scenes.include?(number) }
+              runtime_call("rt_see_through_math", [math ? see_through_math_now(math) : Build.int(0)])
             end
 
-            # What the colour math is to be told for the amount the layer stands at now.
-            def see_through_math_now
-              on = Build.binop(:!=, SeeThrough.layers(@program).first.behind.copy, Build.int(0))
-              Build.binop(:*, on, Build.int(@see_through_layers.first))
+            # What the colour math is to be told for the amount +math+'s layer stands at now.
+            def see_through_math_now(math)
+              on = Build.binop(:!=, math.layer.behind.copy, Build.int(0))
+              Build.binop(:*, on, Build.int(math.registers_word))
             end
 
             # Whether +layer+ shows the whole of itself over the whole of what is behind it, which the
-            # console's colour math does with no halving. What is behind may be a number the game
-            # works out, for a layer it turns solid: that is the one amount it can change, and it is
-            # 100 or 0 (#emit_see_through_amount).
+            # console's colour math does with no halving, adding what is behind or taking it away. What
+            # is behind may be a number the game works out, for a layer it turns solid: that is the one
+            # amount it can change, and it is 100 or 0 (#emit_see_through_amount).
             def added_to_what_is_behind?(layer)
               return false if layer.split || layer.shows.kind != :int
 
@@ -2137,8 +2462,9 @@ module VBlank
               program.walk.any? { |node| node.kind == :place_bar && node.covers }
             end
 
-            # Whether +program+ turns a see-through layer solid as it runs, which the runtime then keeps
-            # what the colour math is told in (Runtime::Picture's rt_see_through_math).
+            # Whether +program+ turns a see-through layer solid as it runs, or changes its colour math
+            # as scenes take over, which the runtime then keeps what the colour math is told in
+            # (Runtime::Picture's rt_see_through_math).
             def self.see_through_turns_solid?(program, picture = Stacking.picture(program))
               SeeThrough.layers(program).any? { |layer| !layer.split && layer.behind.kind != :int } ||
                 see_through_in_scene?(program, picture)
@@ -2146,20 +2472,23 @@ module VBlank
 
             # Reference#exec_see_through: the colour math on while what is behind shows, and off, the
             # layer solid, at nought. An amount between shows as 100 does: the console adds or it does
-            # not. It is told in the next blank, with the frame's sprites.
+            # not. It is told in the next blank, with the frame's sprites. A layer whose amounts are
+            # numbers is told nothing here: the framework puts the step in for every see-through layer
+            # of a game with several, and each scene taking over has told the math already.
             def emit_see_through_amount(node)
-              return unless @see_through_layers
-              return emit_see_through_amount_while_up unless @see_through_scenes.nil?
+              math = see_through_maths.find { |candidate| candidate.layer.name == node.layer }
+              return if math.nil? || SeeThrough.fixed?(math.layer)
+              return emit_see_through_amount_while_up(math) if math.scenes
 
-              runtime_call("rt_see_through_math", [see_through_math_now])
+              runtime_call("rt_see_through_math", [see_through_math_now(math)])
             end
 
             # ...and on a layer some scenes show, only while one of them is up: the next to take
             # over tells the math again.
-            def emit_see_through_amount_while_up
+            def emit_see_through_amount_while_up(math)
               past = fresh("see_through_away")
               up = fresh("see_through_up")
-              @see_through_scenes.each do |number|
+              math.scenes.each do |number|
                 other = fresh("see_through_not_scene")
                 jump_unless(Build.binop(:==, Build.var_ref(@scene), Build.int(number)), other)
                 @asm.brl(up)
@@ -2167,37 +2496,38 @@ module VBlank
               end
               @asm.brl(past)
               @asm.label(up)
-              runtime_call("rt_see_through_math", [see_through_math_now])
+              runtime_call("rt_see_through_math", [see_through_math_now(math)])
               @asm.label(past)
             end
 
             # The sprites' bit of the colour math's registers (TS, CGADSUB).
             SPRITES_BIT = 0x10
 
-            # The names of the sprites in the see-through layer, drawn from the palettes the
-            # colour math reaches (Art#split_sprite_palettes!).
+            # The names of the sprites in a see-through layer, drawn from the palettes the colour
+            # math reaches (Art#split_sprite_palettes!).
             def see_through_sprites = @see_through_sprites || []
 
-            # The scenes the see-through layer is not on, whose colour math is off while they are up
-            # (#emit_see_through_for_scene); none for a layer every screen shows.
+            # The scenes no see-through layer of sprites is on, whose colour math reaches no sprite
+            # while they are up (#emit_see_through_for_scene); none for a game whose colour math
+            # never changes.
             def scenes_without_see_through
-              return [] unless @see_through_scenes
+              return [] unless see_through_by_scene?
 
-              @scenes.keys.reject { |scene| @see_through_scenes.include?(@scenes.fetch(scene)) }
+              mixing = see_through_maths.select(&:sprites?).flat_map(&:scenes)
+              @scenes.keys.reject { |scene| mixing.include?(@scenes.fetch(scene)) }
             end
 
+            # Half of the layer and half of what is behind, which the colour math makes by halving the
+            # sum or the difference.
             HALF = [SeeThrough::STEPS / 2, SeeThrough::STEPS / 2].freeze
 
-            # The amounts of the game's see-through layer, asked before the kinds a Super Nintendo
+            # The amounts of the game's see-through layers, asked before the kinds a Super Nintendo
             # cannot do (Lowering#refuse_what_snes_lacks!), so the framework's step that tells the
             # console an amount again (`:see_through`, put in for an amount worked out as the game
-            # runs, or for more than one see-through layer) is refused in words about the amount.
+            # runs) is refused in words about the amount. A game can have one on each of its
+            # screens (#refuse_unmade_see_through!).
             def refuse_see_through_amounts!
-              layers = SeeThrough.layers(@program)
-              return if layers.empty?
-
-              refuse_unmade!("more than one see-through layer") if layers.length > 1
-              refuse_see_through_amount!(layers.first)
+              SeeThrough.layers(@program).each { |layer| refuse_see_through_amount!(layer) }
             end
 
             def refuse_see_through_amount!(layer)
@@ -2205,12 +2535,14 @@ module VBlank
 
               worked_out = [layer.shows, layer.behind].any? { |amount| amount.kind != :int }
               raise LoweringError, SEE_THROUGH_WORKED_OUT if worked_out
-              return if SeeThrough.weights(layer, layer.shows.value, layer.behind.value) == HALF
+              return if SeeThrough.weights(layer, layer.shows.value, layer.behind.value).map(&:abs) == HALF
 
               said = layer.split ? "`transparency: #{layer.behind.value}`" : "`shows: #{layer.shows.value}, shows_behind: #{layer.behind.value}`"
+              said += ", `subtract: true`" if layer.subtract
               raise LoweringError, "Layer :#{layer.name} is see-through by #{said}. A Super Nintendo can show a layer " \
                                    "half see-through only: `transparency:` from 50 to 56, or `shows: 50, shows_behind: " \
                                    "50`. It can also add a layer to what is behind it: `shows: 100, shows_behind: 100`. " \
+                                   "With `subtract: true`, it takes what is behind away by the same amounts. " \
                                    "To fix this, use one of those amounts for the Super Nintendo, for example " \
                                    "`transparency: console.mixes_by_half ? 50 : 40`."
             end
@@ -2509,10 +2841,13 @@ module VBlank
               if objects.any?(&:layer_pick)
                 emit_layer_changing_sprites(node, objects)
               else
-                Stacking.items_in_draw_order(node).each do |item|
-                  next emit_ordered_run(item) if item.is_a?(Build::DrawOrder)
-
-                  emit_sprite_placing(object_named(item), item)
+                items = Stacking.items_in_draw_order(node).map { |item| item.is_a?(Build::DrawOrder) ? item : object_named(item) }
+                ShownWhen.scene_runs(items) { |obj| ShownWhen.of(obj.active.copy) { |part| folded(part) } }.each do |item|
+                  case item
+                  when Build::DrawOrder then emit_ordered_run(item)
+                  when SceneRun then emit_scene_run(item)
+                  else emit_sprite_placing(item)
+                  end
                 end
               end
               @asm.label(done)
@@ -2520,13 +2855,31 @@ module VBlank
 
             def object_named(name) = @objects.fetch(name) { raise LoweringError, "present of undeclared object #{name.inspect}" }
 
+            # Sprites one scene owns, placed one after another (ShownWhen.scene_runs): the tests they
+            # share, "is this scene up", asked once for all of them, so a scene that is not up costs
+            # the frame one test however many sprites it owns. Each sprite then asks only its own.
+            def emit_scene_run(run)
+              past = fresh("scene_sprites_off")
+              run.tests.each { |test| jump_unless(test, past) }
+              run.members.each { |obj, shown| emit_sprite_placing(obj, shown: shown) }
+              @asm.label(past)
+            end
+
             # One sprite placed, if it is showing, as deep as the name +at+ — its own, or one of the other
             # layers it can be put in (Stacking.choice_name) — has it among the backgrounds.
             # +shown_known+ for one its draw order's sort already found showing on this pass
             # (ShownSort#found_showing_by_sort), which is not asked again.
-            def emit_sprite_placing(obj, at = obj.name, shown_known: false)
+            #
+            # +shown+, a ShownWhen, for one whose scene's test its run has asked already (#emit_scene_run):
+            # its own tests are asked, and not the product.
+            def emit_sprite_placing(obj, at = obj.name, shown_known: false, shown: nil)
               skip = fresh("sprite_off")
-              jump_unless(Build.binop(:==, obj.active, Build.int(1)), skip) unless shown_known
+              if shown
+                jump_unless(Build.binop(:==, shown.flag, Build.int(1)), skip) if shown.flag
+                shown.tests.each { |test| jump_unless(test, skip) }
+              elsif !shown_known
+                jump_unless(Build.binop(:==, obj.active, Build.int(1)), skip)
+              end
               behind = sprite_depths.empty? ? [] : [Build.int((3 - sprite_depths.fetch(at, 3)) << SPRITE_PRIORITY_SHIFT)]
               emit_sprite_place(obj, obj.name, behind)
               @asm.label(skip)

@@ -110,7 +110,7 @@ module VBlank
                  tile_h: :int, layer: :name, scene: :name, affine: :flag, recolors: :list, palettes: :list,
                  palette_names: :list, sets: :list, set_starts: :list, map_sets: :list, bar_top: :int,
                  above_row: :int, alone: :flag, hides_sprites: :flag, boxed: :name, follows: :name, follows_each: :list, from_file: :file_backgrounds,
-                 in_front: :list
+                 in_front: :list, first_color_solid: :flag
 
         # +in_front+, on a background some of whose cells are drawn in front of the sprites (a
         # background from the data pack told `cells_in_front: true`), lists the numbers of its
@@ -121,6 +121,12 @@ module VBlank
         # with it. Read from the start file (+from_file+), the cells' own tiles are known only as
         # it is read, and the reader adds those in front. Absent on every other background, which
         # draws all its cells behind the sprites; present and empty on one that asked and has none.
+        #
+        # +first_color_solid+ is true on a background from the data pack told `first_color_solid: true`:
+        # each bank's first colour is its own colour 0, shown wherever a tile's place 0 is, as a Game
+        # Boy Color's background palette does, so its tiles' pictures carry the same flag
+        # (Nodes::Bitmap). A console whose colour 0 is see-through refuses it
+        # (Console::Questions). Absent on every other background.
 
         # How alone it is shown above its row, as the number a runtime keeps it by: with the other
         # backgrounds, alone with the sprites (+alone+), or alone without them (+hides_sprites+).
@@ -632,7 +638,7 @@ module VBlank
         operands name: :name, width: :int, height: :int, pixels: :text, transparent: :int,
                  colors: :list, places: :text, colors_name: :name, pieces: :list, piece_groups: :list,
                  shading: :name, shading_places: :text, from_file: :file_picture, places_from_pack: :flag,
-                 bank_places: :int
+                 bank_places: :int, first_color_solid: :flag
 
         # +bank_places+ is, for a pose of the pieces of several banks of colours (Builder::PackPoses,
         # `banks:`), how many places one bank's list is: +colors+ is each bank's list after the
@@ -644,6 +650,10 @@ module VBlank
 
         # +places_from_pack+ is true for a picture whose places are a data pack slot's tiles, kept as the
         # original keeps them (Assets::Image#places_from_pack).
+        #
+        # +first_color_solid+ is true for a picture whose place 0 is a colour like any other, its list's
+        # first, where a console draws place 0 see-through (Assets::Image#first_color_solid). Absent on
+        # every other picture.
         #
         # +from_file+ is where in the file the program is handed as it starts (StartFile) this
         # picture's colours and places are (a StartFile::Picture), or the frame of the original's
@@ -860,6 +870,37 @@ module VBlank
         kind :show_picture_group
         category :draw
         operands name: :name, slot: :int, which: :value
+      end
+
+      # Tables in groups, one group of which is loaded at a time — a level's data, where a game's data
+      # is more than the console holds at once. +groups+ is each group's table names, by its number
+      # (nil for a number naming none). A table in no group is there the whole time. A table may be
+      # in more than one group of a set, and in one set only. A target that keeps every table in
+      # reach whatever is loaded needs none of this to read them.
+      class TableGroups
+        include Node
+        kind :table_groups
+        declaration!
+        category :data
+        operands name: :name, groups: :list
+
+        # The numbers of the groups holding +table+.
+        def groups_holding(table) = groups.each_index.select { |number| groups[number]&.include?(table) }
+
+        # Does +number+ name a group?
+        def names_group?(number) = number.between?(0, groups.length - 1) && !groups[number].nil?
+
+        # Every table some group holds.
+        def tables = groups.compact.flatten.uniq
+      end
+
+      # Group +which+ of the TableGroups +name+ is loaded from now on, in place of the one that was,
+      # a number worked out as the program runs; a number naming no group leaves none loaded.
+      class LoadTableGroup
+        include Node
+        kind :load_table_group
+        category :data
+        operands name: :name, which: :value
       end
 
       class Copy
@@ -1176,6 +1217,28 @@ module VBlank
         end
       end
 
+      # The game stops here with +message+: an error raised as a line of the game runs, Ruby's own
+      # or the game's `raise`, which ends the game on the pass that line runs. The build keeps the
+      # text, and a cartridge keeps only the number #numbers gives it, which its reader turns back
+      # into the text (#words), so the words read back are the words written on every lowering.
+      class Stop
+        include Node
+        kind :stop
+        category :control
+        # +checked+ where it is a check of a number the game works out (a place in an Array), which most
+        # lines of the kind never fail: a build does not warn of each.
+        operands message: :text, checked: :flag
+
+        # The number each message a stop in +program+ gives is known by, in the order the program
+        # first gives them: what a cartridge keeps for its reader to find the words by.
+        def self.numbers(program)
+          program.walk.select { |node| node.kind == :stop }.map(&:message).uniq.each_with_index.to_h
+        end
+
+        # The message numbered +number+ in +program+.
+        def self.words(program, number) = numbers(program).key(number) || "the game stopped (#{number})"
+      end
+
       # How many players are connected now, at least 1: a player counts from the first time one of
       # their buttons is down (IR::Buttons.masks). A console that reads one controller answers 1.
       class PlayersConnected
@@ -1253,12 +1316,16 @@ module VBlank
       # them — fog that thickens, water that gets murkier the deeper you swim. A number
       # settled while authoring is written once and never again; one the program works out
       # is read again every frame (see SeeThrough).
+      #
+      # +subtract+ marks a layer that takes what is behind it away from itself instead of adding
+      # it: each channel is +shows+ of the layer less +behind+ of what is behind, and stops at
+      # nothing, which is how a light the game draws darkens what it does not cover.
       class SeeThroughLayer
         include Node
         kind :see_through_layer
         declaration!
         category :data
-        operands name: :name, shows: :value, behind: :value, split: :flag
+        operands name: :name, shows: :value, behind: :value, split: :flag, subtract: :flag
       end
 
       # How see-through +layer+ is, RIGHT NOW.
@@ -1309,7 +1376,10 @@ module VBlank
         #
         # +full_of+, when given, is what the list holds from power-on and each time this runs:
         # +capacity+ items, every one that number. Absent, it starts empty.
-        operands name: :name, capacity: :int, declared: :int, width: :option, fast: :flag, full_of: :int
+        #
+        # +empties+ where the statement takes every item out of a list made elsewhere, as a game's line
+        # asked (`trail.clear`), rather than declaring one.
+        operands name: :name, capacity: :int, declared: :int, width: :option, fast: :flag, full_of: :int, empties: :flag
       end
 
       class ListPush
@@ -1491,13 +1561,18 @@ module VBlank
         # thing after every thing not marked, so it is also in front of every other sprite, which
         # is how that console tells which sprite's pixel to show before it asks the priority.
         # Absent otherwise.
+        #
+        # +drawn_with_from_start+ means it never shows in its own colours: +recolor+ starts at one of
+        # its +recolors+ from power-on, and it is never told its own colours or a list picked by a
+        # number. A target that keeps sets of colours by scene keeps none for a picture's own colours
+        # where every thing showing the picture is drawn so. Absent otherwise.
         operands name: :name, declared: :name,
                  poses: :list, pose: :value, x: :value,
                  y: :value, active: :value, angle: :value,
                  scale: :value, layer: :name, scene: :name,
                  recolor: :value, recolors: :list,
                  layers: :list, layer_pick: :name, over_picture: :flag, follows: :name, follows_each: :list,
-                 follows_unchanging: :list, in_front: :flag
+                 follows_unchanging: :list, in_front: :flag, drawn_with_from_start: :flag
 
         # The ColorList a pose drawn from the list named +colors_name+ follows (see +follows_each+),
         # or nil for a pose that is shown as it was drawn.
@@ -1558,7 +1633,7 @@ module VBlank
         include Node
         kind :play_song
         category :sound
-        operands name: :name, this_frame: :flag
+        operands name: :name, this_frame: :flag, sent_after_rows: :quantity
       end
 
       class PresentObjects
@@ -2140,6 +2215,14 @@ module VBlank
       # +keeps_voices+ means a sound effect holds each voice it has taken until it ends, through a
       # rest or a note at volume 0. +timer_rate+ means a sound effect counts its ticks on a
       # timer of that rate, and its events and +total_frames+ are in those ticks (IR::Tunes.effect_clock_step).
+      # +interrupt_rate+ is the interrupt that timer's tempo is counted on, where it has one (IR::Tunes.effect_tempo_step).
+      # +cuts_own_notes+ means each recorded note of a part takes the voice of the part's note before it
+      # (Reference::Mixer#start_music_note). +note_fade_out+ is how long, in seconds, a recorded note
+      # takes to fall to silence at its end (Audio::Score#parts_without_release). +tick_count_at_song_start+ is
+      # where a song's start sets its interrupt's tempo count, +on_tune_tempo+ counts it at the tempo of the song
+      # playing, and +tick_rate+ is a song's ticks a second, that tempo (IR::Tunes.tune_tempo_step).
+      # +starts_on_tick+ keys an effect only on a tick, and +silent_music_stops_ticks+ stands the count still
+      # while the music is at volume 0 (Audio::SoundDriver).
       class Song
         include Node
         kind :song
@@ -2147,7 +2230,9 @@ module VBlank
         category :sound
         operands name: :name, voices: :score, total_frames: :int, loop_frame: :int, priority: :int,
                  group: :name, low_notes_intended: :flag, plays_once: :flag, keeps_voices: :flag,
-                 length_from_file: :file_song_length, timer_rate: :rate
+                 length_from_file: :file_song_length, timer_rate: :rate, interrupt_rate: :rate,
+                 cuts_own_notes: :flag, note_fade_out: :rate, tick_count_at_song_start: :rate,
+                 on_tune_tempo: :flag, tick_rate: :rate, starts_on_tick: :flag, silent_music_stops_ticks: :flag
 
         # +length_from_file+ is where the song's length and the tick it comes round to are in the
         # file the program is handed as it starts (a StartFile::SongLength), or absent for a song
@@ -2169,12 +2254,14 @@ module VBlank
       # Effect number +which+ of a SoundEffectList starts from its first note, counting from 0 — a
       # number that may be worked out as the program runs. Asked for while it is still sounding,
       # it starts again; a number naming no effect in the list plays nothing. With +this_frame+
-      # it is on its first frame where this is reached, rather than from the next frame on.
+      # it is on its first frame where this is reached, rather than from the next frame on. With
+      # +sent_after_rows+ it is sent that many screen rows after the vertical blank starts, in the pass that
+      # asks, and the driver picks it up on its next wake (Reference::Player#request_effect_at_row).
       class PlaySoundEffect
         include Node
         kind :play_sound_effect
         category :sound
-        operands name: :name, which: :value, this_frame: :flag
+        operands name: :name, which: :value, this_frame: :flag, sent_after_rows: :quantity
       end
 
       # A named list of songs, in order — the game's music, picked by number (see
@@ -2195,7 +2282,7 @@ module VBlank
         include Node
         kind :play_from_list
         category :sound
-        operands name: :name, which: :value, this_frame: :flag
+        operands name: :name, which: :value, this_frame: :flag, sent_after_rows: :quantity
       end
 
       class StopMusic

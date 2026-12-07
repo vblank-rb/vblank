@@ -87,19 +87,20 @@ class TestFrameFromCartridgeGuardrail < Minitest::Test
     [rom, err.string]
   end
 
-  # The loop is left in the cartridge, and nearly all of a frame's work runs from the quick
-  # memory anyway, because it is in a routine that was kept. Nothing is slow, and there is no
-  # code to move out of the loop that would change a frame, so nothing is said.
-  def test_a_loop_left_out_is_not_called_slow_when_its_own_code_is_a_sliver_of_the_frame
-    rom, warnings = measured_game(inline: false)
-    placement = rom.built.placement
+# The loop is left in the cartridge, and nearly all of a frame's work runs from the quick
+# memory anyway, because it is in a routine that was kept. It still runs from the cartridge,
+# which is what the warning tells, with how little of the frame's work the loop's own code is.
+def test_a_loop_left_out_is_told_so_even_when_its_own_code_is_a_sliver_of_the_frame
+  rom, warnings = measured_game(inline: false)
+  placement = rom.built.placement
 
-    assert_equal :measurement, placement.chosen_from
-    assert_includes placement.passed_over.map(&:name), :__frame, "the premise: the loop was wanted and did not fit"
-    assert_includes placement.funcs, :sums, "the premise: the frame's work is kept in the quick memory"
-    refute_match(/did not fit/, warnings)
-    refute_match(/whole frame/, warnings)
-  end
+  assert_equal :measurement, placement.chosen_from
+  assert_includes placement.passed_over.map(&:name), :__frame, "the premise: the loop was wanted and did not fit"
+  assert_includes placement.funcs, :sums, "the premise: the frame's work is kept in the quick memory"
+  assert_match(/did not fit/, warnings)
+  assert_match(/code is (under 1|about \d+)% of the work of a frame/, warnings)
+  refute_match(/whole frame/, warnings)
+end
 
   # ...and where the loop's own code is the frame's work, the measured build still says so, and
   # says what it measured rather than "the whole frame".
@@ -124,7 +125,7 @@ class TestFrameFromCartridgeGuardrail < Minitest::Test
                  warnings)
   end
 
-  # Where the line is: a tenth of a frame's work. What the check finds for a loop left out of
+  # What the check finds for a loop left out of
   # a 2K gap, given the per cent of the busiest scene's work its own code was measured to do —
   # or nil for a build that measured nothing.
   private def findings_for(percent, scene: nil)
@@ -138,10 +139,11 @@ class TestFrameFromCartridgeGuardrail < Minitest::Test
     VBlank::IR::Guardrails::Checks::FrameFromCartridge.new(report).detect(program)
   end
 
-  def test_a_loop_doing_under_a_tenth_of_a_frames_work_is_not_warned_about
-    assert_empty findings_for(1.0)
-    assert_empty findings_for(9.9, scene: :playing)
-  end
+def test_a_loop_doing_a_little_of_a_frames_work_is_warned_about_with_its_share
+  assert_match(/That code is about 1% of the work/, findings_for(1.0).first.message)
+  assert_match(/That code is about 10% of the work/, findings_for(9.9).first.message)
+  assert_match(/That code is under 1% of the work/, findings_for(0.4).first.message)
+end
 
   # At a tenth it is, with its share — and with both ways out, since in a measured build the
   # room may have gone to costlier routines rather than the loop being too big for any.

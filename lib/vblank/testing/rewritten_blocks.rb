@@ -24,10 +24,16 @@ module VBlank
 
       # A test's block kept in a constant is shareable (InRactors), and cannot be rewritten.
       private def refuse_shareable_test_block!(block)
+        return if RubyCompiler.compiling?(self)
+
         DSL::PlainRuby.refuse_shareable_block_with_game_code!(block) if block && !library_block?(block)
       end
 
-      private def test_block?(block) = block && DSL::PlainRuby.rewritable?(block) && !library_block?(block)
+      # A game built on the plain Ruby compiler runs its setup as Ruby and compiles the rest from its
+      # tree, so nothing of it is rewritten.
+      private def test_block?(block)
+        block && !RubyCompiler.compiling?(self) && DSL::PlainRuby.rewritable?(block) && !library_block?(block)
+      end
 
       private def library_block?(block)
         block.source_location&.first.to_s.start_with?(DSL::PlainRuby::BlockChecks.library_folder)

@@ -65,11 +65,50 @@ module VBlank
     # timer of its sound chip's, not in frames, so a tick that is not a whole number of frames falls
     # part way through one, and the frames between its notes are not all alike. `on_timer: true` on
     # an effect's Score plays it that way: its ticks are a timer's, at the rate its tempo and
-    # +ticks_per_beat+ set, running from power-on. The effect starts on the timer's first tick after
-    # it is asked for, and each note sounds on the frame its tick falls in; a timer faster than the
-    # frames gives a frame several ticks (IR::Tunes, "Several ticks in one frame"). The timer runs
-    # at one rate, and a game's effects are all on it or none is
+    # +ticks_per_beat+ set, running from power-on. The effect starts at once on the frame after it is
+    # asked for, as a sound driver strikes an effect's first note the moment it is told, and each
+    # later note sounds on the frame its tick of the timer falls in, counted from there; a timer
+    # faster than the frames gives a frame several ticks (IR::Tunes, "Several ticks in one frame").
+    # The timer runs at one rate, and a game's effects are all on it or none is
     # (Builder#sound_effects), since a cartridge's engine has the one timer.
+    #
+    # A part's next recorded note on the voice of the one before. A recorded note with a shape
+    # normally falls away on its own voice while the part's next note takes another, so the two
+    # overlap and no wave stops dead. A cartridge's own sound driver keys each note of a part on the
+    # same voice, which cuts the note before it short. `cuts_own_notes: true` on an effect's Score does
+    # the same: each recorded note of a part takes the voice of the part's note before it, sounding or
+    # falling away, so its notes never overlap (Reference::Mixer#start_music_note). A game's effects
+    # all cut their notes or none does (Builder#sound_effects); a song's Score refuses it.
+    #
+    # A note's end as a quick fade. A cartridge's sound driver often ends a note by switching its
+    # voice to a short fall of a set length, a few milliseconds, rather than letting it go into the
+    # voice's own release. `note_fade_out: 0.004` on a Score says each of its notes falls to silence
+    # that many seconds after it ends, at most a frame: the players move a note's level once a frame,
+    # so every one but a console that falls inside the frame takes the frame after the note's end,
+    # with no release of its own (#parts_without_release); a shape the recording was declared with keeps its
+    # release, so give the shape on the part or the note. A Super Nintendo note shaped by the chip's own
+    # bytes falls at the chip's nearest linear rate.
+    #
+    # The tempo count on a driver's interrupt. A driver's tempo count, which a tick falls out of as it comes
+    # round (`interrupts_per_second:`), runs from power-on and no effect moves it, so which interrupt each
+    # tick lands on depends on where it stands. Many a driver sets it again when a song starts:
+    # `tick_count_at_song_start:` is the share of a tick it is set to, from 0 up to 1 (a byte of $FF is
+    # 255/256r), and it is counted at that same share each interrupt until it next comes round, the tempo
+    # such a driver sets beside it, so a song's first tick comes at once. From that tick on it counts at
+    # the tempo again. Many a driver also runs its effects off the music's own tempo count:
+    # `on_tune_tempo: true` counts them at the tempo of the song playing (its ticks a second over the
+    # interrupt's, Audio::Score's tempo and +ticks_per_beat+ for a song), and not at all while none plays.
+    # A port reads both from the driver it is made from (IR::Tunes.effect_count_at_song_start).
+    #
+    # The interrupt a sound driver counts its tempo on. Many a cartridge's sound driver runs on an
+    # interrupt of its own, a fixed number of times a second, and adds its tempo up on each one: a tick
+    # falls on the interrupt where the sum comes round, so every note it strikes lands on that
+    # interrupt's grid. `interrupts_per_second:` beside `on_timer: true` says how often the original's
+    # comes, a number a port reads from its driver (a timer's rate, or its divider worked out): the
+    # effect's ticks then fall only on that grid, its first note on the first interrupt of the frame it
+    # starts on, and its next note on a tick at a later interrupt, never the one it started on. It is
+    # above the tick rate, since the tempo is counted on it, and every effect of a game names the same
+    # one or none (IR::Tunes.effect_tempo_step).
     #
     # A song whose length is in the player's data pack. A port reading its original's songs as the
     # game starts gives `length:` and `loop_from:` as numbers of the pack (`pack[:song].number(0)`,
@@ -79,7 +118,8 @@ module VBlank
     # `loop_from:` of the pack with every bit set is no loop (IR::StartFile.no_loop?): the song
     # plays once, as with `plays_once: true`.
     Score = Data.define(:parts, :tempo, :ticks_per_beat, :length, :loop_from, :plays_once, :priority, :group,
-                        :low_notes_intended, :keeps_voices, :longest, :on_timer)
+                        :low_notes_intended, :keeps_voices, :longest, :on_timer, :interrupts_per_second,
+                        :cuts_own_notes, :note_fade_out, :tick_count_at_song_start, :on_tune_tempo)
 
     class Score
       # Frames a second, the rate the music is played at — the same round figure a song block's
@@ -96,14 +136,28 @@ module VBlank
       # round, and +length+ is where it ends.
       def initialize(parts:, tempo: 120, ticks_per_beat: 24, length: nil, loop_from: nil, plays_once: false,
                      priority: 0, group: nil, low_notes_intended: false, keeps_voices: false, longest: nil,
-                     on_timer: false)
+                     on_timer: false, interrupts_per_second: nil, cuts_own_notes: false,
+                     note_fade_out: nil, tick_count_at_song_start: nil, on_tune_tempo: false)
         super
       end
 
-      # The tempo a Score's ticks are turned into frames by when the game is built: its own, or for one
-      # `on_timer:`, one tick a frame (FRAME_RATE ticks a second), since its ticks are counted on the
-      # timer as it plays (IR::Tunes.effect_clock_step).
-      def frame_timing = on_timer ? with(tempo: FRAME_RATE * 60, ticks_per_beat: 1) : self
+      # The tempo a Score's ticks are turned into frames by when the game is built, laid out +frame_rate+
+      # frames a second: its own at FRAME_RATE, or for one `on_timer:`, one tick a frame (FRAME_RATE ticks
+      # a second), since its ticks are counted on the timer as it plays (IR::Tunes.effect_clock_step). A
+      # song on a sound driver's own interrupt is laid out at the frames a second of the driver's clock
+      # holds (IR::Tunes.driver_song_frame_rate): its tempo is moved by as much, and Timing, which counts
+      # FRAME_RATE frames a second, puts each tick on the frame that clock gives.
+      def frame_timing(frame_rate = FRAME_RATE)
+        return with(tempo: FRAME_RATE * 60, ticks_per_beat: 1) if on_timer
+        return self if frame_rate == FRAME_RATE
+
+        scale = Rational(FRAME_RATE) / frame_rate
+        with(tempo: tempo.is_a?(Array) ? tempo.map { |at, bpm| [at, bpm * scale] } : tempo * scale)
+      end
+
+      # How many times a second the Score ticks at its tempo, or nil for one whose tempo changes: what a song
+      # counts a driver's effects at, `on_tune_tempo:` (IR::Tunes.tune_tempo_step).
+      def tick_rate = (Rational(tempo) * ticks_per_beat / 60 unless tempo.is_a?(Array))
 
       # How many times a second the timer of a Score `on_timer:` ticks, or nil for one that is not.
       def timer_rate
@@ -112,20 +166,47 @@ module VBlank
         Rational(tempo.is_a?(Array) ? tempo.first.last : tempo) * ticks_per_beat / 60
       end
 
+      # The parts, with +note_fade_out+, with no release in the shape each note or part gives, since the
+      # note falls away within a frame of its end. A shape a recording was declared with keeps its
+      # release. A chip's own bytes (SNESEnvelope) are already played elsewhere with none, and fade on
+      # their console as the setting says (IR::Backends::SNES::Runtime::Recordings, "fading out").
+      def parts_without_release
+        return parts unless note_fade_out
+
+        parts.map do |part|
+          part.with(envelope: Score.without_release(part.envelope, "a part"),
+                    notes: part.notes.map { |note| note.with(envelope: Score.without_release(note.envelope, "a note")) })
+        end
+      end
+
+      # +envelope+ as written, with a release of nought; nil and a chip's own bytes as they are.
+      def self.without_release(envelope, where)
+        return envelope if envelope.nil? || envelope.is_a?(SNESEnvelope)
+
+        Envelope.of(envelope, where).with(release: 0)
+      end
+
       # The score as the plain data every backend replays: each part's events as [frame,
       # frequency in Hz, instrument, volume] — a frequency of 0 a rest, and a nil instrument or
       # volume meaning the part's own — the song's length in frames, its priority and group, and
-      # the frame it loops from when it has an introduction.
-      def to_song
+      # the frame it loops from when it has an introduction. Its frames are laid out +frame_rate+ a
+      # second (#frame_timing).
+      def to_song(frame_rate: FRAME_RATE)
         Checks.score!(self)
-        frames = Timing.new(frame_timing)
+        frames = Timing.new(frame_timing(frame_rate))
         ticks = length || last_tick
         total = [frames.at(ticks), 1].max
-        song = { voices: parts.each_with_index.map { |part, n| part.to_voice(frames, total, "Part #{n} of a Score") },
+        song = { voices: parts_without_release.each_with_index.map { |part, n| part.to_voice(frames, total, "Part #{n} of a Score") },
                  total_frames: total,
                  priority: priority, group: group, low_notes_intended: low_notes_intended,
                  plays_once: plays_once, keeps_voices: keeps_voices }
         song[:timer_rate] = timer_rate if on_timer
+        song[:interrupt_rate] = Rational(interrupts_per_second) if interrupts_per_second
+        song[:cuts_own_notes] = true if cuts_own_notes
+        song[:note_fade_out] = Rational(note_fade_out) if note_fade_out
+        song[:tick_count_at_song_start] = Rational(tick_count_at_song_start) if tick_count_at_song_start
+        song[:on_tune_tempo] = true if on_tune_tempo
+        song[:tick_rate] = tick_rate if tick_rate
         return song unless loop_from
 
         Checks.loop_from!(loop_from, ticks) { frames.at(loop_from) < total }
@@ -135,8 +216,8 @@ module VBlank
       # Whether the song can come round to +tick+: one before its end, counted in ticks and in the
       # frames they fall on, as #to_song asks of `loop_from:`. Builder::PackScores asks it of a loop
       # point read from the pack, which it holds rather than refuses.
-      def comes_round_to?(tick)
-        frames = Timing.new(frame_timing)
+      def comes_round_to?(tick, frame_rate: FRAME_RATE)
+        frames = Timing.new(frame_timing(frame_rate))
         ticks = length || last_tick
         tick < ticks && frames.at(tick) < [frames.at(ticks), 1].max
       end
@@ -375,6 +456,10 @@ module VBlank
           end
           plays_once!(score)
           on_timer!(score)
+          interrupts!(score)
+          true_or_false!(:cuts_own_notes, score.cuts_own_notes)
+          note_fade_out!(score)
+          tick_counts!(score)
           score.parts.each_with_index { |part, number| part!(part, number) }
         end
 
@@ -385,6 +470,53 @@ module VBlank
 
           raise ArgumentError, "A Score has `on_timer: true` and a tempo that changes. A timer ticks at one " \
                                "rate. Give `tempo:` one number, or remove `on_timer:`."
+        end
+
+        # The tick count's settings are a share of a tick, from nought up to one, on a timer.
+        def tick_counts!(score)
+          true_or_false!(:on_tune_tempo, score.on_tune_tempo)
+          share = score.tick_count_at_song_start
+          { tick_count_at_song_start: share, on_tune_tempo: score.on_tune_tempo || nil }.each do |name, given|
+            next if given.nil? || score.interrupts_per_second
+
+            raise ArgumentError, "A Score has `#{name}:` and not `interrupts_per_second:`. It is the tempo count on a " \
+                                 "driver's interrupt. Add `interrupts_per_second:`, or remove `#{name}:`."
+          end
+          return if share.nil? || (share.is_a?(Numeric) && share >= 0 && share < 1)
+
+          raise ArgumentError, "A Score has `tick_count_at_song_start: #{share.inspect}`. It is how far the count is to " \
+                               "its next tick, a share of a tick from 0 up to 1 (255/256r is a count of $FF out of $100)."
+        end
+
+        # A note's fade at its end lasts at most a frame: the players move a note's level once a frame.
+        def note_fade_out!(score)
+          fade = score.note_fade_out
+          return if fade.nil? || (fade.is_a?(Numeric) && fade.positive? && fade <= Rational(1, FRAME_RATE))
+
+          raise ArgumentError, "A Score has `note_fade_out: #{fade.inspect}`. It is how long a note takes to fall " \
+                               "to silence at its end, in seconds, more than 0 and at most a frame (1/#{FRAME_RATE}). " \
+                               "For a longer fall, give the notes an `envelope:` with a `release:`."
+        end
+
+        # A driver counts its tempo on its interrupt, so the interrupt is on a timer and comes more often than
+        # the ticks. One that ticks on every interrupt is the timer with no interrupt named.
+        def interrupts!(score)
+          rate = score.interrupts_per_second
+          return if rate.nil?
+
+          unless score.on_timer
+            raise ArgumentError, "A Score has `interrupts_per_second:` and not `on_timer: true`. The interrupt is " \
+                                 "the timer's. Add `on_timer: true`, or remove `interrupts_per_second:`."
+          end
+          unless rate.is_a?(Numeric) && rate.positive?
+            raise ArgumentError, "A Score has `interrupts_per_second: #{rate.inspect}`. It must be a number above nought."
+          end
+          return if Rational(rate) > score.timer_rate
+
+          raise ArgumentError, "A Score ticks #{IR::Tunes.timer_rate_words(score.timer_rate)} on an interrupt that comes " \
+                               "#{IR::Tunes.timer_rate_words(Rational(rate))}. The tempo is counted on the interrupt, so it " \
+                               "cannot tick as often. Give `interrupts_per_second:` a rate above the tick rate, or " \
+                               "remove it for a timer that ticks on every interrupt."
         end
 
         # A song either comes round or ends, so one that plays once has no place to come round to.

@@ -42,7 +42,8 @@ class TestSNESEffectStrikesInFrame < Minitest::Test
   # +song+ a tune of three parts, a note on each every sixteenth, plays beside them. The effect plays
   # on the first pass +played_on+ frames from power-on or later: counted in frames, not passes, since
   # the build with the tune sends a longer sound program and starts its passes later, and its notes
-  # are compared with those of the build without at the same moments.
+  # are compared with those of the build without at the same moments. With +filled+ the game keeps
+  # that many more variables, each set once before the loop. Without +on_timer+ the effect counts frames.
   private def game(**) = VBlank.build("STRIKES", console: :snes, out: nil, err: nil, &game_code(**))
 
   # ...as a program, for a checked run.
@@ -54,11 +55,11 @@ class TestSNESEffectStrikesInFrame < Minitest::Test
   end
 
   private def game_code(rate:, apart:, lasting:, notes: 5, keys: [:E5], work: 0, song: false, played_on: PLAYED_ON,
-                          slow_once_on: nil)
+                          slow_once_on: nil, filled: 0, on_timer: true, interrupts: nil)
     slow_once_turns = slow_work if slow_once_on
     struck = (0...notes).map { |n| Note.new(at: n * apart, key: keys[n % keys.size], length: lasting) }
-    effect = Score.new(tempo: rate, ticks_per_beat: 60, length: notes * apart, plays_once: true, on_timer: true,
-                       parts: [Part.new(notes: struck)])
+    effect = Score.new(tempo: rate, ticks_per_beat: 60, length: notes * apart, plays_once: true, on_timer: on_timer,
+                       interrupts_per_second: interrupts, parts: [Part.new(notes: struck)])
     proc do
       enable_sound
       if song
@@ -69,6 +70,7 @@ class TestSNESEffectStrikesInFrame < Minitest::Test
         end
         play_song :tune
       end
+      Array.new(filled) { |n| var(:"filled_#{n}", 0) }.each_with_index { |kept, n| kept.store!(n) }
       sfx = sound_effects :sfx, { chime: effect }
       pass = var :pass, 0
       started = var :started, 0
@@ -124,13 +126,71 @@ class TestSNESEffectStrikesInFrame < Minitest::Test
     expected = apart * sound.pairs_a_second / rate
 
     assert_equal notes, sound.onsets.size, "every note heard on its own: #{sound.onsets.inspect}"
-    sound.onsets.each_cons(2) do |was, now|
+    # The first note is struck as the effect starts, at the frame's start (Reference::Player#advance);
+    # the notes after it are struck on their ticks.
+    sound.onsets.drop(1).each_cons(2) do |was, now|
       assert_in_delta expected, now - was, NEAR, "notes #{apart} ticks apart at #{rate} a second: #{sound.onsets.inspect}"
+    end
+  end
+
+  # A driver's own interrupt (`interrupts_per_second:`): 8000 / 0x60, a timer's divider worked out, is
+  # 83 and a third a second, 384 of the sound unit's samples apart. A tempo of 51 ticks a second is
+  # counted on it, so notes two ticks apart are three or four interrupts apart, and each key-on falls
+  # on the interrupts' grid.
+  INTERRUPTS = Rational(8000, 0x60)
+  INTERRUPT_SAMPLES = 384
+  KEY_ON = 0x4C
+  GRID_NEAR = 24 # samples, under a millisecond: the frame's mark is sent a little after the frame begins
+
+  def test_notes_on_a_drivers_interrupt_are_struck_on_its_grid
+    rom = game(rate: 51, apart: 2, lasting: 1, notes: 8, interrupts: INTERRUPTS)
+    key_ons = VBlank::Playthroughs::Probe.open(rom) do |probe|
+      probe.watch_sound
+      Array.new(FRAMES) { probe.step.sound_writes }.flatten.select do |write|
+        write.chip == :dsp && write.address == KEY_ON && write.value.positive?
+      end
+    end
+    gaps = key_ons.map(&:sample).each_cons(2).map { |was, now| now - was }
+
+    assert_equal 7, gaps.size, "a key-on for every note"
+    gaps.each do |gap|
+      interrupts = (gap / INTERRUPT_SAMPLES).round
+
+      assert_includes [3, 4], interrupts, "notes two ticks apart: #{gaps.map(&:to_f).inspect}"
+      assert_in_delta interrupts * INTERRUPT_SAMPLES, gap, GRID_NEAR, "on the interrupts' grid: #{gaps.map(&:to_f).inspect}"
     end
   end
 
   def test_notes_a_frame_and_a_fifth_of_ticks_apart_are_struck_as_far_apart_as_their_ticks
     assert_struck_apart(rate: 50, apart: 3, lasting: 1)
+  end
+
+  # A game whose variables fill the first 8K of work RAM keeps the runtime's tables past it
+  # (Memory#reserve_table), where each read of the line ahead is a byte longer (Memory#indexed). Its
+  # effects still build, and strike as far apart as their ticks.
+  FILLING = 2100
+
+  def test_a_game_that_fills_the_first_8k_strikes_its_notes_as_far_apart_as_their_ticks
+    assert_struck_apart(rate: 50, apart: 3, lasting: 1, filled: FILLING)
+  end
+
+  def test_a_game_that_fills_the_first_8k_plays_its_effect_as_the_interpreter_does
+    VBlank::IR::Backends::SNES::CheckedRun.new.run(game_program(rate: 50, apart: 3, lasting: 1, filled: FILLING), frames: PLAYED_ON + 30)
+  end
+
+  # A sound driver strikes an effect's first note the moment it is told, whatever its timer is doing:
+  # so the effect is first heard on the frame it is taken up, the frame the same effect counted in
+  # frames is first heard on. Asked for on six frames running, each holding the timer's tick at a
+  # different place, or none.
+  FIRST_HEARD_FROM = (10..15)
+  def test_the_first_note_is_heard_on_the_frame_the_effect_is_taken_up
+    FIRST_HEARD_FROM.each do |played_on|
+      timed = heard(game(rate: 50, apart: 3, lasting: 1, played_on: played_on))
+      framed = heard(game(rate: 50, apart: 3, lasting: 1, played_on: played_on, on_timer: false))
+      frame_of = ->(sound) { sound.onsets.first * FRAMES / sound.left.size }
+
+      assert_equal frame_of.call(framed), frame_of.call(timed), "asked for from frame #{played_on}"
+    end
   end
 
   # Four ticks a frame: each note falls on whichever of its frame's ticks it does.

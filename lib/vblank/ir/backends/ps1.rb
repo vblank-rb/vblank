@@ -24,6 +24,7 @@ require_relative "ps1/music" # the song table, before the player that reads it
 require_relative "ps1/runtime"
 require_relative "ps1/spu_tables" # the sound chip's numbers and loops a computer's build made as the PlayStation plays
 require_relative "ps1/texture_memory"
+require_relative "ps1/table_rooms" # where tables in groups go, on the disc and in RAM
 require_relative "ps1/painted_art"
 require_relative "ps1/painted_numbers" # a painted screen drawn in colour numbers, for a game that fades it
 require_relative "ps1/plane_colors" # the colour table each background is drawn through
@@ -119,6 +120,9 @@ module VBlank
           follows_level = songs && Music.follows_level?(program)
           effects = songs ? IR::Tunes.effects(program).uniq.size : 0
           clock_step = (IR::Tunes.effect_clock_step(program, program.described_console) if effects.positive?)
+          tempo_step = (IR::Tunes.effect_tempo_step(program) if clock_step)
+          count_at_song_start = (IR::Tunes.effect_count_at_song_start(program) if tempo_step)
+          tune_tempo_steps = (IR::Tunes.tune_tempo_steps(program) if tempo_step)
           samples = sound && Lowering::Sound.samples?(program)
           by_number = Lowering::Paint.by_number?(program)
           over_picture = Lowering::Picture.over_picture?(program)
@@ -126,6 +130,7 @@ module VBlank
           counted = IR::Frames.counts_from_power_on?(program)
           Runtime.reserve(memory, faces: program.walk.any? { |node| node.kind == :fill_face }, sound: sound, counted: counted,
                                   songs: songs, follows_level: follows_level, effects: effects, effect_clock_step: clock_step,
+                                  effect_tempo_step: tempo_step, effect_tempo_now: !tempo_step.nil? && IR::Tunes.effect_tempo_varies?(program),
                                   holds_music: Lowering::Sound.holds_music?(program),
                                   notes: { wobbles: Music.wobbles?(program), steps_shapes: Music.steps_shapes?(program),
                                            swells: Music.swells_under_level?(program), slides: Music.slides?(program) },
@@ -136,15 +141,19 @@ module VBlank
                                   pads: Runtime::Pads.pads_read(program))
           Runtime::Frame.reserve_last_pass(memory) if cache.plan.keeps_last_pass_number?
           Runtime::Tiles.reserve_plane_mixes(memory) if Lowering::Picture.mixes_see_through?(program)
-          lowering = Lowering.new(program, memory: memory, cache: cache)
+          rooms = TableRooms.new(program, cache.plan)
+          rooms.place(memory)
+          lowering = Lowering.new(program, memory: memory, cache: cache, rooms: rooms)
           game = lowering.sections
           runtime = Runtime.sections(memory, main: Lowering::MAIN, frame_begins: lowering.frame_begins,
                                              faces: lowering.fills_faces?, sound: sound, songs: songs, effects: effects,
-                                             effect_clock_step: clock_step,
+                                             effect_clock_step: clock_step, effect_tempo_step: tempo_step,
+                                             effect_count_at_song_start: count_at_song_start, tune_tempo_steps: tune_tempo_steps,
+                                             effects_cut_notes: IR::Tunes.effects_cut_notes?(program),
                                              music_level_at: (lowering.variables[IR::Tunes::LEVEL] if follows_level), samples: samples,
                                              tiled: lowering.tiled_screen, colors: colors,
                                              collides: lowering.collides?, by_number: by_number, over_picture: over_picture,
-                                             count_at: (lowering.variables.fetch(IR::Frames::COUNT) if counted))
+                                             count_at: (lowering.variables.fetch(IR::Frames::COUNT) if counted), disc: rooms.any?)
           # Everything has its place by now, so the program goes where the places end (Memory#program_at).
           late = Runtime.late_sections(memory, faces: lowering.fills_faces?)
           linked = Linker.new(runtime + game + late, origin: memory.program_at, room: memory.program_room, kept: memory.used).link
@@ -155,7 +164,7 @@ module VBlank
                              sound_voicing: (lowering.sound_voicing if lowering.sound?), recording_names: lowering.recording_names,
                              slot_places: lowering.slot_places)
           Cartridge::PS1EXE.new(linked.image, title: title, entry: linked.address_of("rt_boot"), load_at: memory.program_at,
-                                              built: built)
+                                              built: built, disc_data: (rooms.disc_data if rooms.any?))
         end
 
         private

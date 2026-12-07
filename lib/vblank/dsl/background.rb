@@ -178,6 +178,9 @@ module VBlank
       #++
       def set_tile(col, row, tile, now: nil)
         refuse_on_bitmap_screen!("set_tile", instead: "Draw over the spot with `blit`")
+        return emit_both_now_sides(now) { |flag| set_tile(col, row, tile, now: flag) } if PlainRuby::Steps.game_test?(now)
+
+        refuse_now_not_flag!("set_tile", now)
         return set_cell(col, row, tile, now: now ? true : false) if (@pack_cells || @area_pack_cells) && !@tile_index.key?(tile)
         return set_tile_in_area_showing(col, row, tile, now) if @walks_areas && @area_tiles && !@area_pack_cells
         return set_tile_picked_by(col, row, tile, now) if tile.is_a?(Value)
@@ -354,8 +357,9 @@ module VBlank
                 "background :#{@name} was not told any cells that set_cell can write. To fix this, draw it from the " \
                 "data pack and name the cells in `set_cells:`, or use set_tile with a key of its tileset."
         end
-        raise ArgumentError, "set_cell was given `now: #{now.inspect}`. It must be true or false." unless [true, false].include?(now)
+        return emit_both_now_sides(now) { |flag| set_cell(col, row, word, now: flag) } if PlainRuby::Steps.game_test?(now)
 
+        refuse_now_not_flag!("set_cell", now)
         @pack_cells.write(self, col, row, word, now: now || nil)
         self
       end
@@ -364,7 +368,9 @@ module VBlank
       # area the game has asked to show tells it, one test of the map showing for each area told the
       # cell. A number written in the game that no area was told is refused, as on one area.
       def set_cell_by_area(col, row, word, now) # :nodoc:
-        raise ArgumentError, "set_cell was given `now: #{now.inspect}`. It must be true or false." unless [true, false].include?(now)
+        return emit_both_now_sides(now) { |flag| set_cell_by_area(col, row, word, flag) } if PlainRuby::Steps.game_test?(now)
+
+        refuse_now_not_flag!("set_cell", now)
 
         told = @area_pack_cells.each_with_index.select do |cells, _|
           cells && (!word.is_a?(Integer) || cells.writes?(word))
@@ -383,6 +389,29 @@ module VBlank
           test.close_side(nil)
         end
         self
+      end
+
+      # A cell's `now:` that the game works out as it plays (a press, a flag it keeps) is a test made
+      # there: the block writes the cell once on each side of it, now where the test holds and in the
+      # gap between frames where it does not, as an `if` written around the two writes would.
+      private def emit_both_now_sides(now) # :nodoc:
+        test = PlainRuby::Steps::GameTest.new(PlainRuby::Steps.as_condition(now))
+        test.open_yes_side
+        yield true
+        test.close_side(nil)
+        test.open_no_side
+        yield false
+        test.close_side(nil)
+        self
+      end
+
+      # Refuses a `now:` that is not true or false, without printing it: a game's own object can hold
+      # the whole build, and printing that takes minutes.
+      def refuse_now_not_flag!(verb, now) # :nodoc:
+        return if [true, false, nil].include?(now)
+
+        raise ArgumentError, "#{verb} was given `now:` that is not true or false. It must be true or false, or a test " \
+                             "such as `pressed(:a)`."
       end
 
       # The walls follow the cell. A mover is stopped by the walls the tileset's `solid:` tiles

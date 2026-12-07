@@ -20,6 +20,7 @@ require_relative "builder/picture_fonts"
 require_relative "builder/images"
 VBlank.require_game_file "builder/color_lists"
 require_relative "builder/picture_groups"
+require_relative "builder/table_groups"
 VBlank.require_game_file "builder/sprites"
 require_relative "builder/sprite_import"
 require_relative "builder/input"
@@ -30,6 +31,7 @@ VBlank.require_game_file "builder/spotlights"  # The circle a spotlight lights, 
 require_relative "builder/variables"
 VBlank.require_game_file "builder/control_flow"
 require_relative "builder/scenes"
+require_relative "builder/scene_parts"         # in_scene: a scene's parts, made in setup
 VBlank.require_game_file "builder/collision"
 require_relative "builder/tiled"
 require_relative "builder/tile_runs"
@@ -96,6 +98,7 @@ module VBlank
     include Images     # image, blit, rgb, rgb8, color
     include ColorLists # recolor (a list of sprite colours that holds other colours as the game runs)
     include PictureGroups # picture_groups (a scene's sprite pictures by room, only some of them up at a time)
+    include TableGroups # table_groups (a level's tables, one group of them loaded at a time)
     include Sprites    # sprite (software + hardware, facing/frames/clip animation, hitboxes)
     include SpriteImport # sprite art adapters (sheets, Aseprite) feeding the sprite builder
     include Input      # held, pressed, players_connected, rumble
@@ -103,8 +106,9 @@ module VBlank
     include Drawing    # screen, pixel, fill_rect, clear_screen, draw_rect_at
     include Places     # place, viewer, draw_place (a first-person view of a place made of flat faces)
     include Variables  # set/var, add, sub, negate/flip, copy, abs, negate_abs, clamp, variables
-    include ControlFlow # game_loop, wait_vblank, repeat, every, after, halt, debug_halt
+    include ControlFlow # game_loop, wait_vblank, hold_frame, repeat, every, after, halt, debug_halt
     include Scenes     # func, call, scene, dump_func
+    include SceneParts # in_scene (a scene's parts, made in setup)
     include Collision  # box (overlaps? lives on the shape — Box/Sprite via Bounds)
     include Tiled      # tiles, background (tiled-graphics surface; hardware lowering to follow)
     include TileRuns   # tiles from: a list — tiles the game paints as it runs
@@ -147,6 +151,10 @@ module VBlank
     # A line outside game code that keeps a button's answer in +local+ for game code to read.
     KeptButton = Data.define(:local, :source)
 
+    # Short, for a message or a debugger: Ruby's own prints every part of the build, which on a
+    # large game takes minutes, and any object that holds the builder prints it too.
+    def inspect = "#<VBlank::Builder>" # :nodoc:
+
     # @param options [Cartridge::Options] how the game is built; the Builder reads its frame
     #   pacing and the save memory it named
     # @param progress [VBlank::Messages::Progress] what a build says it is doing (see {#progress})
@@ -170,6 +178,7 @@ module VBlank
       @has_paced_loop = false  # set once a game_loop is pacing the program
       @dropped_syncs = 0       # `wait_vblank` calls the game loop already covers
       @variables = Set.new     # every variable's name, in the order the game first named it
+      @free_name_numbers = {}  # name → the number #free_variable_name last found free for it
       @fraction_vars = {}      # name → fraction bits, for variables that hold a fraction (see Fraction)
       @fraction_lists = {}     # ...and the same for lists, from what `holds:` showed
       @name_vars = {}          # name → the NameSet, for variables that hold one of a set of names
@@ -211,7 +220,9 @@ module VBlank
       @kept_buttons = []
       @variables_with_no_var_line = []
       @unsaved_variables = Set.new # named `game_variables ..., saved: false` (Builder::SaveData)
-      @instance_variable_uses = DSL::PlainRuby::InstanceVariables::Uses.new
+      @set_each_pass = Set.new # a local of per-frame code, on the plain Ruby compiler (Builder::SaveData)
+      @game_variable_marks = DSL::GameVariables::BlockMarks.new
+      @instance_variable_uses = DSL::PlainRuby::InstanceVariables::Uses.new(@game_variable_marks)
       @boolean_variables = {}   # the variables started with `true` or `false`
       @timer_seq = 0           # counts every/after timers, to name each one's hidden counter var
       @rng_seq = 0             # counts anonymous random draws, to name each one's hidden var
@@ -227,6 +238,7 @@ module VBlank
       @changing_color_lists = {} # `colors` name → what the build keeps about a list told to hold other colours (see ColorLists)
       @backdrop_list = nil     # the list the game's backdrop follows, or nil (see ColorLists#followed_backdrop_list)
       @picture_groups = {}     # `picture_groups` name → its declaration (see PictureGroups)
+      @table_groups = {}       # `table_groups` name → its declaration (see TableGroups)
       @sprite_recolors = []    # every sprite's and pool's other colours, to find who draws with a changing list
       @lists_in_use = []       # each set of lists `colors_in_use` named, in the order the game counts them
       @lists_backgrounds_draw_with = {} # `colors` name → the backgrounds drawn with it, which follow it if it changes
@@ -472,6 +484,7 @@ module VBlank
       example = full_of if holds.nil? && full_of.is_a?(Numeric)
       bits = list_fraction_bits(name, example)
       refuse_unsigned_half_fractions!(name, bits)
+      refuse_narrow_fractions!(name, width) if bits
       # A build started in a chosen state makes it empty and then holds the items given (Game#starting_with).
       chosen = chosen_list_pushes(name, capacity, bits) if chosen_start?(name)
       full_of = nil if chosen
@@ -596,11 +609,26 @@ module VBlank
       end
       from, count = from.nil? ? [0, list.length] : [from, count]
       refuse_fill_outside_list!(what, declared_list_node(list.name), from, count)
-      record(Build.list_fill(list.name, from: DSL::Value.node_for(from), count: DSL::Value.node_for(count),
-                                        value: value_node))
+      fill = Build.list_fill(list.name, from: DSL::Value.node_for(from), count: DSL::Value.node_for(count),
+                                        value: value_node)
+      record(guard_fill_with_count(fill))
       ensure_var(from)
       ensure_var(count)
     end
+
+    # The interpreter works out a fill's count first and does nothing more when it is not above
+    # nought (Reference#exec_list_fill), while each lowering works out the value first, so a value
+    # that can stop the game, a list read out of range, would stop it on a console and not in the
+    # interpreter. A fill whose value can do something and whose count is not a written number above
+    # nought is recorded inside a test of its count. Returns +fill+ or the `if` around it.
+    def guard_fill_with_count(fill)
+      plain = ->(node) { !node.is_a?(IR::Node) || %i[int var_ref].include?(node.kind) }
+      known = fill.count.is_a?(IR::Node) && fill.count.kind == :int && fill.count.value.positive?
+      return fill if known || plain.call(fill.value)
+
+      Build.if_(Build.binop(:>, fill.count.copy, Build.int(0)), fill)
+    end
+    private :guard_fill_with_count
 
     # A list the game shifts cannot be filled. Dropping the front item makes the list a ring
     # that wraps round its own memory, so a run of its items is not a run of memory to set in
@@ -723,6 +751,7 @@ module VBlank
       resolve_hash_dispatches! # a Hash given to `call` is a scene dispatch or a call by number
       convert_scene_name_dispatches # `call mode` over scene names is a scene dispatch over them
       @scene_gates = scan_scene_gates # which state value each scene is shown for (from the scene dispatch)
+      fill_in_scene_gates! # ...which what `in_scene` declared is held to
 
       # The program's default display mode — whatever the top-level `screen` left set.
       # Each scene starts from this, so one scene's `screen` (a tiled game) can't leak
@@ -772,6 +801,7 @@ module VBlank
       finalize_backdrop_list # before the lists: a list only the backdrop shows is not one nobody draws with
       finalize_changing_color_lists
       finalize_picture_groups
+      finalize_table_groups
       finalize_background_affine
       finalize_layer_blend
       finalize_light_switch
@@ -789,6 +819,8 @@ module VBlank
       initialize_rng_stream
       register_save_init
       emit_boot_inits
+      drop_unread_pass_locals # after the boot sets join the program, and after the copies a local fed
+      share_pass_local_slots # last of the passes that leave a copy out: what is left is what shares
       declare_save_memory
       resolve_save_data_peeks
       swap_save_stores_for_change_flags
@@ -800,6 +832,7 @@ module VBlank
       refuse_local_player_outside_views!
       finalize_start_file_colors # last: a walk named in a routine built above makes colours too
       finalize_pack_frames
+      refuse_unfilled_scene_gates!
     end
 
     # A routine the framework writes whose body depends on every line of the game, built only
@@ -836,11 +869,14 @@ module VBlank
           @screen_size_read = nil
           @scene_screen_line_written = false
           @scene_laid_out = @scene_routines&.[](name) # the scene this body is, by its name, or nil
+          setup = begin_body_with_scene_setup(name, default_screen_mode)
           push_container(Build.func(name, fast: @func_fast[name], loads_first: @scene_loads_first[name],
                                           on_chip: @func_on_chip[name],
                                           measure_holding: @scene_measure_holding[name])) do
+            add_scene_setup_to_body(setup) if setup
             with_part_owners_of_routine(name) { run_block(&block) }
           end
+          refuse_other_screen_in_body!(setup) if setup
           @scene_screens[name] = @screen_mode if @building_scene
           (@scenes_without_screen_line ||= []) << @scene_laid_out if @scene_laid_out && !@scene_screen_line_written
         ensure
@@ -1272,7 +1308,7 @@ module VBlank
       @program.walk { |node| node.named_operands.each { |_field, held| named.merge(Array(held).flatten.grep(Symbol)) } }
       (made - named.to_a).each do |name|
         @hidden_variable_notes.reject! { |note| note.name == name }
-        @variables.delete(name)
+        forget_variable_name(name)
         @unique_names.delete(name)
         @fraction_vars.delete(name)
       end
@@ -1281,12 +1317,27 @@ module VBlank
     # Records what the block records at +mark+, an earlier place, rather than where the builder
     # records now: just after the statement +mark+ names, in its container, however much was
     # recorded there since. Returns what the block returns.
+    #
+    # Must not lend a variable to a copy made inside the block (RubyCompiler::PerFrameVerbs#local_copy_for): the copy
+    # is set at the earlier place and read after the calls recorded since, and one of those calls may have used a variable
+    # it would be lent.
     def record_at(mark) # :nodoc:
       now = statement_mark
-      answer = yield
+      @ruby_compiler_copies_set_earlier = @ruby_compiler_copies_set_earlier.to_i + 1
+      begin
+        answer = yield
+      ensure
+        @ruby_compiler_copies_set_earlier -= 1
+      end
       made = take_statements_since(now)
       children = mark.container.children
       start = mark.last ? children.index { |statement| statement.equal?(mark.last) } : -1
+      # The statement the mark names may have moved into a routine made of a call's code
+      # (RubyCompiler::PerFrameVerbs#hoist_into_routine): the place is then after it, in the routine.
+      if start.nil? && mark.last&.parent
+        children = mark.last.parent.children
+        start = children.index { |statement| statement.equal?(mark.last) }
+      end
       raise IR::InvariantError, "statements were put back at a place that is no longer recorded" unless start
 
       children.insert(start + 1, *made)
@@ -1356,10 +1407,15 @@ module VBlank
     # through one of its steps and run again by the handler, it would write over that step's own
     # variable too.
     def step_variable(why)
-      owner = @container_stack.reverse_each.find { |node| UNCALLED_BODY_KINDS.include?(node.kind) } ||
-              @container_stack[1] || @container_stack.first
-      name = ((@step_variables[owner] ||= {})[why] ||= hidden_variable(why).name)
+      name = ((@step_variables[recording_owner] ||= {})[why] ||= hidden_variable(why).name)
       value_handle_for(name)
+    end
+
+    # The body being recorded that a variable shared among its steps belongs to: the handler or bend
+    # inside, else the routine, else the outermost body (see #step_variable).
+    def recording_owner
+      @container_stack.reverse_each.find { |node| UNCALLED_BODY_KINDS.include?(node.kind) } ||
+        @container_stack[1] || @container_stack.first
     end
 
     # The bodies that run where the game wrote no call: a timer's handler and a bend's steps.
@@ -1394,11 +1450,34 @@ module VBlank
       value
     end
 
-    # +name+, or the first of name_2, name_3... that no variable has.
+    # +statements+ (recorded in the open container) are also what +test+, a loop's test worked out before the loop,
+    # needs run before each time it is asked, besides what #register_statements_for_value noted for it: #repeat moves
+    # them into the loop, with what they need in turn. The plain Ruby compiler notes the copy it keeps of a read made
+    # before another read's check (RubyCompiler::Walk#loop_test).
+    def note_test_statements(test, statements)
+      node = test.node if test.is_a?(DSL::Condition) || test.is_a?(DSL::Value)
+      return if node.nil? || statements.empty?
+
+      @value_statements[node] = [*@value_statements.fetch(node, []), *statements].uniq(&:object_id)
+    end
+
+    # +name+, or the first of name_2, name_3... that no variable has. A big game takes thousands of
+    # names under one, so the search starts at the number it last found for +name+: every number
+    # below it is taken, until a variable is forgotten (#forget_variable_name).
     def free_variable_name(name)
       return name unless @variables.include?(name)
 
-      (2..).lazy.map { |number| :"#{name}_#{number}" }.find { |each_name| !@variables.include?(each_name) }
+      number = @free_name_numbers.fetch(name, 2)
+      number += 1 while @variables.include?(:"#{name}_#{number}")
+      @free_name_numbers[name] = number
+      :"#{name}_#{number}"
+    end
+
+    # Takes +name+ out of the variables, which frees it and those below the numbers
+    # #free_variable_name kept.
+    def forget_variable_name(name)
+      @free_name_numbers.clear
+      @variables.delete(name)
     end
 
     # #free_variable_name, for a variable about to be made under it: the name is one of
@@ -1491,6 +1570,78 @@ module VBlank
       hidden_variable(:field, like: like).tap { |copy| (@field_copies ||= []) << copy.name }
     end
 
+    # A hidden variable that keeps the number a method of the game's was given, on the plain Ruby
+    # compiler (RubyCompiler::Methods#parameter), noted as a field copy is: left out where the
+    # method reads it before the number it copied can change.
+    def parameter_copy_variable(like:)
+      hidden_variable(:parameter, like: like).tap { |copy| (@field_copies ||= []) << copy.name }
+    end
+
+    # A hidden variable that keeps the number a local of game code was given, on the plain Ruby
+    # compiler (RubyCompiler::Kinds::Variable.made), noted as a parameter's copy is: left out where it
+    # is written once and read before the number it copied can change.
+    def local_copy_variable(like:)
+      hidden_variable(:copy, like: like).tap { |copy| (@field_copies ||= []) << copy.name }
+    end
+
+    # A variable a local of game code, or another place a walk of game code makes, is kept in, on the
+    # plain Ruby compiler (RubyCompiler::Kinds::Variable.made): noted so that #drop_unread_pass_locals
+    # can leave it out where nothing reads it. Nothing outside the pass names one.
+    def note_pass_local(name) = (@pass_locals ||= []) << name
+
+    # The pass local +name+ stays even where nothing reads it: a changing word (`store!`) was asked of it, and
+    # RubyCompiler::VarCopies reads the finished program's sets of it to refuse a change Ruby would make elsewhere.
+    def keep_pass_local(name) = (@kept_pass_locals ||= Set.new) << name
+
+    # The noted pass locals, kept to what a local of game code needs (IR::UnneededCopies), each its sets
+    # with it:
+    #
+    # - its start before the game starts goes, since the walk writes a pass local where it makes it, so
+    #   nothing reads the start;
+    # - a number it is given that a later line gives another before anything reads it goes;
+    # - one given a number once and read only before that number can change is left out, its reads
+    #   working the number out, as a local by hand is;
+    # - one that nothing reads is left out: a local set on a side of a test is a variable for the lines
+    #   after the side, which may never read it.
+    def drop_unread_pass_locals
+      return if @pass_locals.nil?
+
+      candidates = @kept_pass_locals ? @pass_locals.reject { |name| @kept_pass_locals.include?(name) } : @pass_locals
+      drop_pass_local_starts(candidates)
+      IR::UnneededCopies.drop_overwritten!(@program, candidates)
+      outside = IR::UnneededCopies.names_outside_main_flow(@program)
+      IR::UnneededCopies.drop_each!(@program, candidates, outside).each { |name| forget_dropped_variable(name) }
+      IR::UnneededCopies.drop_unread!(@program, candidates).each { |name| forget_dropped_variable(name) }
+    end
+
+    # Whether copies of routines may share a variable with another routine's (IR::SharedSlots). A program built in
+    # parts (a data pack's unpacking) turns it off: a part must be the same text built alone as built with the others,
+    # which another part's routines would change.
+    attr_writer :share_slots_across_routines
+
+    def share_slots_across_routines = @share_slots_across_routines != false
+
+    # The copies the plain Ruby compiler kept that are never alive together, given one variable between them
+    # (IR::SharedSlots), the variables given up forgotten.
+    def share_pass_local_slots
+      kept = [*@pass_locals, *@field_copies].uniq.select { |name| @variables.include?(name) && name.start_with?(Build::KEPT_VARIABLE_PREFIX) }
+      kept -= @kept_pass_locals.to_a if @kept_pass_locals
+      return if kept.empty?
+
+      outside = IR::UnneededCopies.names_outside_main_flow(@program)
+      IR::SharedSlots.share!(@program, kept, outside, across_routines: share_slots_across_routines) { |name| @fraction_vars[name] }.each { |name| forget_dropped_variable(name) }
+    end
+
+    # The sets before the game starts of +names+, pass locals, taken out of the program.
+    def drop_pass_local_starts(names)
+      wanted = names.to_set
+      starts = @boot_inits.select { |node| node.kind == :set && wanted.include?(node.var) }
+      return if starts.empty?
+
+      @program.children.delete_if { |child| starts.any? { |start| start.equal?(child) } }
+      @boot_inits.reject! { |node| starts.any? { |start| start.equal?(node) } }
+    end
+
     # Each field copy whose number cannot change before its reads is left out, its reads given the
     # working-out it copied (IR::UnneededCopies). Run once every line of game code is recorded, so
     # every timer's handler and bend is known.
@@ -1498,7 +1649,20 @@ module VBlank
       return if @field_copies.nil?
 
       outside = IR::UnneededCopies.names_outside_main_flow(@program)
-      @field_copies.each { |name| forget_hidden_variable(name) if IR::UnneededCopies.drop!(@program, name, outside) }
+      IR::UnneededCopies.drop_each!(@program, @field_copies, outside).each { |name| forget_dropped_variable(name) }
+    end
+
+    # The hidden variable +name+ keeps an item of a walk of an Array, on the plain Ruby compiler
+    # (RubyCompiler::Walk#as_local), noted as a field copy is. An item's read costs more than a variable's, so it
+    # is left out only where the block reads it once at most.
+    def note_item_copy(name) = (@item_copies ||= []) << name
+
+    def drop_unneeded_item_copies(&list_kept_to)
+      return if @item_copies.nil?
+
+      outside = IR::UnneededCopies.names_outside_main_flow(@program)
+      dropped = IR::UnneededCopies.drop_each!(@program, @item_copies, outside, worked_out_once: true, &list_kept_to)
+      dropped.each { |name| forget_dropped_variable(name) }
     end
 
     # A hidden variable an instance variable keeps of its own, holding the number of the variable
@@ -1513,16 +1677,20 @@ module VBlank
     def drop_unwritten_handed_copies
       return if @handed_copies.nil?
 
-      IR::UnneededCopies.drop_unwritten!(@program, @handed_copies).each do |name|
-        forget_hidden_variable(name)
-        @unique_names.delete(name)
-        @fraction_vars.delete(name)
-      end
+      IR::UnneededCopies.drop_unwritten!(@program, @handed_copies).each { |name| forget_dropped_variable(name) }
+    end
+
+    # A variable a pass left out of the program, forgotten everywhere the builder keeps it: its name, its note
+    # where it is hidden, and its place among the unique names and the fractions, which the program is handed.
+    def forget_dropped_variable(name)
+      forget_hidden_variable(name) || forget_variable_name(name)
+      @unique_names.delete(name)
+      @fraction_vars.delete(name)
     end
 
     # A hidden variable nothing came to need, which then takes no memory and is not reported.
     def forget_hidden_variable(name)
-      @variables.delete(name) if @hidden_variable_notes.reject! { |note| note.name == name }
+      forget_variable_name(name) if @hidden_variable_notes.reject! { |note| note.name == name }
     end
 
     # A hidden variable for a loop to count in, declared and named: a `repeat`'s, the one a step
@@ -1538,7 +1706,7 @@ module VBlank
 
     # A loop counter whose loop was dropped, which then takes no memory: the rounds after the first
     # of a counted Ruby loop the build made a loop (PlainRuby::Counts::KnownRounds).
-    def forget_loop_counter(name) = @variables.delete(name)
+    def forget_loop_counter(name) = forget_variable_name(name)
 
     # One counted Ruby loop of game code whose count was known while building, and what the build
     # made of it (PlainRuby::Counts::KnownRounds): +rounds+ times round, +written_size+ the IR nodes
@@ -1610,14 +1778,40 @@ module VBlank
     # The class name of the part made every pass whose `||=` is making a part now, if one is.
     attr_reader :keeper_made_every_pass # :nodoc:
 
-    # Runs the block, a line of game code that keeps the part it makes (`@part ||= Part.new`), so
-    # that part and the parts its `initialize` makes are made one time (#made_every_pass?).
-    def keeping_part # :nodoc:
+    # Runs the block, the right side of a line of game code that keeps what it gives with `||=`
+    # (`@part ||= Part.new`, `@loads ||= Loads.fill(queue)`), so the parts it makes, and the parts
+    # their `initialize` makes, are made one time (#made_every_pass?). Ruby runs the right side
+    # once, so its straight-line code is set-up as a kept part's `initialize` is
+    # (#recording_kept_part_start?), and a change it makes to a plain Ruby Array or a plain
+    # number of any object happens once. Each such change is noted on +changes+, since a right
+    # side that gives nil or false runs again on the next pass and its changes are then made
+    # every pass (DSL::PlainRuby::InstanceVariables.keeping_part refuses them).
+    def keeping_part(changes = []) # :nodoc:
       @keeping_parts = (@keeping_parts || 0) + 1
+      (@kept_right_sides ||= []).push(KeptRightSide.new(depth: @container_stack.length,
+                                                        part_starts: (@part_starts || []).length, changes: changes))
       yield
     ensure
+      @kept_right_sides.pop
       @keeping_parts -= 1
     end
+
+    # A right side of `||=` being run (#keeping_part): where its code records, how many parts were
+    # being made around it, and the changes to plain Ruby values it made.
+    KeptRightSide = Data.define(:depth, :part_starts, :changes)
+
+    # The changes to plain Ruby values the right side of `||=` being run now has made, which a
+    # change let through as set-up (#recording_kept_part_start?) is added to, in the `initialize`
+    # of a part it makes too: a right side that gives nil or false makes that part again on the
+    # next pass. Nil where no right side is being run.
+    def kept_right_side_changes = @kept_right_sides&.last&.changes # :nodoc:
+
+    # The right side of `||=` being run now, where no part started inside it is being made.
+    def innermost_kept_right_side
+      side = @kept_right_sides&.last
+      side if side && (@part_starts || []).length == side.part_starts
+    end
+    private :innermost_kept_right_side
 
     def keeping_parts? = (@keeping_parts || 0).positive?
     private :keeping_parts?
@@ -1728,11 +1922,17 @@ module VBlank
 
     # Is the builder recording the straight-line code of the `initialize` of a part game code keeps
     # (`@part ||= Part.new`, #keeping_part), or of a part that `initialize` makes? Ruby runs that
-    # code once, so a change it makes to another object's plain Ruby Array happens once, while the
-    # game is built, as in Ruby. Not under a test there: Ruby would run both sides of it while
-    # building, where the game runs one. DSL::PlainRuby::InstanceVariables.refuse_unkept_change!
+    # code once, so a change it makes to another object's plain Ruby Array or plain number happens
+    # once, while the game is built, as in Ruby. Not under a test there: Ruby would run both sides
+    # of it while building, where the game runs one. DSL::PlainRuby::InstanceVariables.kept_run?
     # asks.
+    #
+    # So is the straight-line code of a right side of `||=` being run (#keeping_part), however
+    # many calls down: Ruby runs it once too.
     def recording_kept_part_start? # :nodoc:
+      side = innermost_kept_right_side
+      return @container_stack.length == side.depth if side
+
       start = @part_starts&.last
       !start.nil? && start.kept && @container_stack.length == start.depth
     end
@@ -1755,6 +1955,10 @@ module VBlank
     # The instance variables the game names as game variables, and what game code did to the
     # others (DSL::PlainRuby::InstanceVariables::Uses).
     attr_reader :instance_variable_uses
+
+    # What the game block's own `game_variables` lines name and mark: the names they give and the marks
+    # `saved: false` sets (DSL::GameVariables::BlockMarks), read by both front ends.
+    attr_reader :game_variable_marks
 
     private
 
@@ -1873,6 +2077,7 @@ module VBlank
     end
 
     def open_container(node, shown_while)
+      refuse_game_test_in_scene_setup!(node)
       @container_stack.push(node)
       @shown_while.push(shown_while)
     end
@@ -1958,6 +2163,9 @@ module VBlank
     # as a name, which is what something deciding what has to be in memory at once needs.
     def declaring_scene = @building_scene
 
+    # A scene's body that no dispatch picks, whose lines never run.
+    def body_of_unpicked_scene? = !@scene_laid_out.nil? && @current_scene_gate.nil?
+
     def gated_by_scene(active_node)
       return active_node unless @current_scene_gate
 
@@ -1979,7 +2187,9 @@ module VBlank
     # several scenes is written for while any of them is. A nil among them is a declaration
     # outside every scene, which is there in all of them.
     def while_any_scene_up(gates, node)
-      return node if gates.include?(nil)
+      # A background declared only in scenes never picked has no gates, and is written as one
+      # outside every scene is.
+      return node if gates.empty? || gates.include?(nil)
 
       Build.if_(gates.map { |gate| scene_up(gate) }.reduce { |either, other| Build.binop(:or, either, other) }, node)
     end
@@ -2554,13 +2764,25 @@ module VBlank
     # The file and line of the nearest caller that isn't framework code, or nil. A normal Ruby
     # block is run through `eval` (see DSL::PlainRuby), and such a frame has no absolute path,
     # only the file name it was given.
+    #
+    # The stack is read a few frames at a time: the author's code is nearest the framework's own, and a backtrace of every
+    # frame is costly where the build is deep in the walk of a game.
     def author_frame
-      caller_locations.each do |loc|
-        path = loc.absolute_path || author_eval_path(loc)
-        return [path, loc.lineno] if path && !path.start_with?(SOURCE_ROOT)
+      from = 1
+      size = AUTHOR_FRAMES_FIRST
+      while (frames = caller_locations(from, size)) && !frames.empty?
+        frames.each do |loc|
+          path = loc.absolute_path || author_eval_path(loc)
+          return [path, loc.lineno] if path && !path.start_with?(SOURCE_ROOT)
+        end
+        from += size
+        size *= 2
       end
       nil
     end
+
+    # How many frames #author_frame looks at first, and then twice as many each time.
+    AUTHOR_FRAMES_FIRST = 12
 
     def author_eval_path(loc) = File.exist?(loc.path) ? File.expand_path(loc.path) : nil
 
@@ -2655,6 +2877,7 @@ module VBlank
     # (unless it already carries one), so a later guardrail finding can point the
     # author straight at the line.
     def attach(node)
+      refuse_statement_in_scene_setup!(node)
       node.source ||= caller_source_location
       @container_stack.last.add_child(node)
       node
@@ -2663,6 +2886,8 @@ module VBlank
     # The user's call site that led here — "hero.rb:42", the nearest caller that
     # isn't framework code — for diagnostics. nil if the whole stack is internal.
     def caller_source_location
+      return @walked_source if @walked_source
+
       path, line = author_frame
       path && "#{File.basename(path)}:#{line}"
     end
@@ -2677,6 +2902,7 @@ module VBlank
     # and with a container left open it would record whatever plain Ruby later runs on that thread
     # as game code.
     def push_container(node)
+      refuse_game_test_in_scene_setup!(node)
       record(node)
       depth = @container_stack.length
       shown_depth = @shown_while.length

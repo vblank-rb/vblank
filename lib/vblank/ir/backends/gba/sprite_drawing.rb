@@ -43,7 +43,7 @@ module VBlank
             @picture_group_copying = nil
           end
 
-          attr_writer :layout, :picture_group_copying, :scene_entry
+          attr_writer :layout, :picture_group_copying, :scene_entry, :background_drawing
 
           def placed_fade = @layout.screen.placed_fade
 
@@ -905,9 +905,48 @@ module VBlank
             @emitter.emit_branch(:bcond, same, cond: :ne)
             @emitter.place_label(changed)
             @primitives.store_var(ACC, SCENE_PICK_SENT_FOR)
-            @lowering.statement(Build.call(SCENE_COLORS_ROUTINE))
+            emit_scene_colors_routine_call
             @emitter.place_label(same)
           end
+
+          # Call the routine that sends the table, with the sprites held off while it runs where the
+          # game holds layers for sendings.
+          #
+          # ### Why the sprites are held
+          #
+          # The gap this runs in may already be spent when it starts: the frame's sort and sprites come
+          # before it, and the game's own pass may have ended late in it. A send that runs past the gap
+          # changes the colours part way down the picture, the rows above in the old colours and the
+          # rows below in the new. Only the sprites read these colours, so only the sprites go off, not
+          # the backgrounds as for a scene's scenery (BackgroundDrawing::LAYERS_HELD). A send that ends
+          # inside the gap switches them straight back on, so nothing shows; one that runs on holds
+          # them off to the start of the next gap.
+          #
+          # In a border nothing is held. The sprite layer cannot go off, since the border is sprites, and
+          # the game's own sprites start eight rows down, below where a send reaches: a border takes at
+          # most eight lists of three colours (ScreenLayout#refuse_sprite_colors_over_border!), a send
+          # of at most a few rows. A test holds it to that.
+          #
+          # ### Why it waits for the gap first
+          #
+          # Where the send starts part way down a picture, the sprites go off at the next gap's start,
+          # not at once (BackgroundDrawing#emit_wait_for_gap_if_drawing). The picture being drawn then
+          # shows its sprites whole in the old colours, as the interpreter does, and the send has the
+          # whole gap to itself. Switched off at once, the sprites would vanish from that line down,
+          # and a send that then runs on would blank the picture after as well. The cost is that the
+          # pass waits out the rest of that picture.
+          def emit_scene_colors_routine_call
+            holds = @background_drawing.holds_layers? && !@layout.border
+            return @lowering.statement(Build.call(SCENE_COLORS_ROUTINE)) unless holds
+
+            @background_drawing.emit_layers_off_for_sending(SCENE_COLORS_DISPLAY, bits: OBJ_ENABLE)
+            @lowering.statement(Build.call(SCENE_COLORS_ROUTINE))
+            @primitives.load_var(ACC, SCENE_COLORS_DISPLAY)
+            @background_drawing.emit_layers_back_on_or_held(ACC, bits: OBJ_ENABLE)
+          end
+
+          # Where the display's settings are kept while a scene's sprite colours are sent.
+          SCENE_COLORS_DISPLAY = :__scene_colors_display
 
           # The body of that routine: the table of the scene +picked+'s variable picks now, through
           # the tint in force (PaletteTint#emit_send_scene_obj_palette), and the note that the
@@ -1628,7 +1667,7 @@ module VBlank
               @emitter.emit(ASM.add_reg(ACC, ACC, 3))
               @primitives.store_var(ACC, lending.source_var(k))
               @emitter.emit_number(11, lending.banks[k] << OBJ_BANK_SHIFT)
-              @emitter.emit_number(3, lending.group_at(k))
+              @emitter.emit_number(3, @primitives.palette_written_at(lending.group_at(k)))
               @emitter.emit_branch(:b, copy)
             end
             @emitter.place_label(copy)

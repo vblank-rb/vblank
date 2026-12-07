@@ -1,0 +1,247 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # The changes of an Array that per-frame code keeps that take items out of the middle or put them in another order,
+    # mixed into Walk: `delete_at`, `delete_if` and `reject!`, `sort!` and `sort_by!`. They work on an Array of numbers
+    # setup made (ArrayRoom) and on one of a game's objects (ObjectArrayRoom) alike: either is a list of numbers, and an
+    # object taken out is let go of, as one dropped with `pop` is.
+    #
+    # ### Ruby's order
+    #
+    # `delete_if` asks its block of each item from the front, and keeps an item by moving it down to the next free
+    # place; the Array's size changes once every item has been asked, as in Ruby's `rb_ary_delete_if`. So a block that
+    # reads the Array sees what Ruby's sees. A block that changes an Array is refused, as in the walks that answer one
+    # value (ArrayWalks).
+    #
+    # `sort_by!` asks its block once for each item, from the front, as Ruby does, and keeps each key in a list beside the
+    # items while they are put in order. `sort!` given a block asks it of two items at a time, as often as the sort
+    # needs, which is not the order Ruby asks in, so a block given to it that changes the game is refused.
+    #
+    # ### Items that are level
+    #
+    # Ruby does not say where items that are level go: its sort is not stable. These sorts are insertion sorts, which
+    # keep level items in the order they were in, one of the orders Ruby may give. An insertion sort does the fewest
+    # moves of the simple sorts on the few dozen items a game keeps, needs no room of its own, and does almost nothing
+    # for an Array already nearly in order, which is what one sorted every pass usually is (DSL::List#sort! sorts so too).
+    module ArrayReorders
+      # The changes of an Array given a block.
+      WITH_BLOCK = %i[delete_if reject! sort! sort_by!].freeze
+
+      private
+
+      # Is +name+ on +receiver+, given a block, one of these?
+      def reorder_with_block?(receiver, name) = WITH_BLOCK.include?(name) && (receiver.instance_of?(Array) || receiver.is_a?(ArrayRoom))
+
+      # Is +room+ an Array these work on: setup's, of numbers or of objects?
+      def reorderable?(room) = room.instance_of?(ArrayRoom) || room.is_a?(ObjectArrayRoom)
+
+      def refuse_reorder!(node, room, name)
+        return if reorderable?(room)
+
+        refuse_not_built!(node, "`#{name}` on an Array made as the game plays, or on a place that holds one of several Arrays,")
+      end
+
+      # `delete_at` at +node+ of +room+, at the place +given+: the item it gives, where the line uses it.
+      def delete_array_item(node, room, given)
+        refuse_reorder!(node, room, :delete_at)
+        return nil if room.empty_for_good?
+
+        refuse_not_built!(node, "`delete_at` on an Array that may hold nil") if room.or_nil?
+        inside, at = place_in_array(node, room, given)
+        at = stepped_place(at)
+        if unused?(node)
+          inside.open_branch
+          remove_item(room, at)
+          @builder.close_branch
+          return nil
+        end
+
+        stop_where(!inside) { "#{place(node)}: The Array `#{room.written}` has no item at this place, so `delete_at` gives nil in Ruby. #{NIL_ANSWER_FIX}" }
+        taken_out = @builder.hidden_variable(:taken, like: room.kind == :fraction ? 0.0 : nil)
+        taken_out.store!(room.read_number(at))
+        remove_item(room, at)
+        room.is_a?(ObjectArrayRoom) ? Kinds::Made.in_room(room.object_room, taken_out) : taken_out
+      end
+
+      NIL_ANSWER_FIX = "The game cannot keep that nil yet. To fix this, compare the place with `size` before this line."
+
+      # The item of +room+ at +at+, a place it has an item at, taken out: those after it move down one.
+      def remove_item(room, at)
+        room.let_go_at(at) if room.is_a?(ObjectArrayRoom)
+        after = @builder.hidden_variable(:copy)
+        after.store!(at)
+        @builder.repeat(room.size - at - 1) do
+          room.move_item(after, after + 1)
+          after.increase!(1)
+        end
+        room.drop_last
+      end
+
+      # +name+ (WITH_BLOCK) at +node+ of +receiver+, given +block+.
+      def reorder_with_block(node, receiver, name, block)
+        refuse_change_in_walk!(node) if @walks_open&.any?
+        room = changed_array(node, receiver, name)
+        return drawn_walk(node, room, name, block) if room.is_a?(DrawnArray)
+        refuse_reorder!(node, room, name)
+        refuse_reorder_block!(node, block, name)
+        room.object_room if room.is_a?(ObjectArrayRoom)
+        refuse_not_built!(node, "The answer of `reject!`") if name == :reject! && !unused?(node)
+        return room if room.empty_for_good?
+
+        refuse_not_built!(node, "`#{name}` on an Array that may hold nil") if room.or_nil?
+        case name
+        when :delete_if, :reject! then delete_where(node, room, block)
+        when :sort_by! then sort_by_keys(node, room, block)
+        else sort_by_comparison(node, room, block)
+        end
+        room
+      end
+
+      # A block that leaves the walk part way, or a block of `sort!` that changes the game, is refused. One of `delete_if`
+      # or `sort_by!` may change the game but not an Array, since Ruby asks it of each item in turn as these do.
+      def refuse_reorder_block!(node, block, name)
+        refuse_not_built!(node, "A block given to `#{name}` that takes no item") if parameter_names(block, taking_apart: true).empty?
+        refused = ArrayWalks.refusal(node) or return
+        return if refused.changes && name != :sort!
+
+        refuse_walk_block!(refused)
+      end
+
+      # `delete_if` of +room+'s items with +block+: each item the block answers true for taken out, in place.
+      def delete_where(node, room, block)
+        kept = @builder.hidden_variable(:copy)
+        kept.store!(0)
+        asking(node, block, room) do |at, item|
+          deleted = truth(block_answer(node, block, [item]))
+          delete_or_keep(room, deleted, at, kept)
+        end
+        room.truncate(kept)
+      end
+
+      # The item at +at+ taken out where +deleted+ holds, and moved down to +kept+ where it does not.
+      def delete_or_keep(room, deleted, at, kept)
+        keep = lambda do
+          room.move_item(kept, at)
+          kept.increase!(1)
+        end
+        return keep.call unless deleted
+        return room.is_a?(ObjectArrayRoom) && room.let_go_at(at) unless deleted.is_a?(DSL::Condition)
+
+        branch = deleted.open_branch
+        room.let_go_at(at) if room.is_a?(ObjectArrayRoom)
+        @builder.close_branch
+        deleted.open_other_branch(branch)
+        keep.call
+        @builder.close_branch
+      end
+
+      # Runs the block for each item of +room+, from the front, in a loop the game runs, as many rounds as it had items
+      # before: handed the item's place and the item. No line in it may change an Array (ArrayCalls#refuse_change_in_walk!).
+      def asking(node, block, room)
+        promote_written!(node, block)
+        (@walks_open ||= []).push(node.name)
+        count = @builder.hidden_variable(:copy)
+        count.store!(room.size)
+        @builder.repeat(count) do |at|
+          in_played_loop { yield at, room.read(at) }
+        end
+      ensure
+        @walks_open.pop
+      end
+
+      # What +block+ gives when handed +values+, walked here: its last line's value.
+      def block_answer(node, block, values)
+        answer = nil
+        in_scope(block_locals(block, values)) { answer = block.body ? value(block.body) : nil }
+        settled(answer, node)
+      end
+
+      # `sort_by!` of +room+'s items with +block+: each item's key worked out once, from the front, into a list beside the
+      # items, then both put in order of the keys.
+      def sort_by_keys(node, room, block)
+        keys = nil
+        asking(node, block, room) do |at, item|
+          key = block_answer(node, block, [item])
+          refuse_key!(node, key, :sort_by!)
+          keys ||= sort_keys(node, room, key)
+          keys[at] = key
+        end
+        return unless keys
+
+        insertion_sort(room, keys) { |at, held_key| keys[at] > held_key }
+      end
+
+      # The list the keys of a `sort_by!` of +room+ are kept in while it sorts, as many as its room, of +key+'s kind.
+      def sort_keys(node, room, key)
+        name = @builder.compiled_array_name(:sort_keys, [], place(node), words: "the keys `sort_by!` sorts `#{room.written}` by")
+        @builder.record_at_boot { @builder.declare_list(name, capacity: room.capacity, holds: Kinds.of(key) == :fraction ? 0.0 : nil, full_of: 0) }
+      end
+
+      def refuse_key!(node, key, name)
+        return if %i[number fraction].include?(Kinds.of(key)) && !or_nil?(key)
+
+        refuse_not_built!(node, "A block given to `#{name}` that gives #{Kinds::Variable.class_words(key)}, not a number,")
+      end
+
+      # `sort!` of +room+'s items, by +block+ where it is given, which is asked of two items and gives below 0 where the
+      # first goes before the second; by the numbers themselves where it is not.
+      def sort_by_comparison(node, room, block)
+        if block.nil?
+          refuse_not_built!(node, "`sort!` with no block, on an Array of #{room.object_room.kind_words}") if room.is_a?(ObjectArrayRoom)
+          return room.sort_numbers!
+        end
+
+        promote_written!(node, block)
+        (@walks_open ||= []).push(node.name)
+        begin
+          insertion_sort(room) do |at, held|
+            order = nil
+            in_played_loop do
+              order = block_answer(node, block, [room.read(at), held_item(room, held)])
+              refuse_key!(node, order, :sort!)
+            end
+            refuse_not_built!(node, "A block given to `sort!` whose answer the build knows") unless played?(order)
+            order > 0 # rubocop:disable Style/NumericPredicate -- the game's test
+          end
+        ensure
+          @walks_open.pop
+        end
+      end
+
+      # What +room+ holds as +held+, the number of an item kept aside.
+      def held_item(room, held) = room.is_a?(ObjectArrayRoom) ? Kinds::Made.in_room(room.object_room, held) : held
+
+      # +room+'s items put in order, keeping level items in theirs, with +keys+ beside them where given. The block is asked
+      # whether the item at a place goes after the one held aside, given the place and the held item's number (or key),
+      # and gives a test the game makes.
+      def insertion_sort(room, keys = nil)
+        rounds = @builder.hidden_variable(:copy)
+        rounds.store!(room.size - 1)
+        held = @builder.hidden_variable(:copy, like: room.kind == :fraction ? 0.0 : nil)
+        held_key = keys && @builder.hidden_variable(:copy, like: keys.fraction_bits ? 0.0 : nil)
+        at = @builder.hidden_variable(:copy)
+        placed = @builder.hidden_variable(:copy)
+        @builder.repeat(rounds) do |round|
+          held.store!(room.read_number(round + 1))
+          held_key&.store!(keys[round + 1])
+          at.store!(round)
+          placed.store!(0)
+          @builder.repeat(round + 1, stop_when: placed == 1) do
+            goes_after = yield(at, held_key || held)
+            branch = goes_after.open_branch
+            room.move_item(at + 1, at)
+            keys[at + 1] = keys[at] if keys
+            at.decrease!(1)
+            @builder.close_branch
+            goes_after.open_other_branch(branch)
+            placed.store!(1)
+            @builder.close_branch
+          end
+          room.put_number(at + 1, held)
+          keys[at + 1] = held_key if keys
+        end
+      end
+    end
+  end
+end

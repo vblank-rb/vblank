@@ -54,6 +54,11 @@ module VBlank
       # Write the cartridge's bytes to +path+.
       def write(path) = File.binwrite(path, @buffer)
 
+      # A file is written as the one file it is, and that file is the one an emulator opens, for a
+      # console whose built games can be more than one (Console::Kit#played_path, #files_written).
+      def played_path(path) = path
+      def files_written(path) = [path]
+
       private
 
       # A file whose header is no cartridge's is something else, given where a cartridge goes.

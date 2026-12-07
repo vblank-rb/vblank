@@ -44,12 +44,12 @@ module VBlank
           STATEMENT_KINDS = (%i[
             program set add sub copy negate abs negate_abs clamp if loop repeat break_repeat next_repeat every after call
             call_one_of
-            case halt stop_full wait_vblank timer_start timer_stop on_timer set_clock list_new list_push list_drop
+            case halt stop_full stop wait_vblank timer_start timer_stop on_timer set_clock list_new list_push list_drop
             list_set list_fill list_copy list_sort list_pack screen clear_screen fill_rect draw_rect_at
             pixel draw_text draw_digit inside camera blit blit_pose draw_column_at draw_place fill_face
             save_region restore_region background affine_background scroll_background place_bar box_background
             scroll_rows shade_outside show_light_now set_tile set_tile_block show_map show_held_tiles background_colors
-            color_list_holds show_picture_group copy_tiles copy_owed_tiles load_sprite_tiles present_objects
+            color_list_holds show_picture_group load_table_group copy_tiles copy_owed_tiles load_sprite_tiles present_objects
             hide_sprites rumble fade tint pixelate see_through beep enable_sound play_song stop_music
             hold_music play_from_list play_sound_effect play_sample stop_sample wave stop_wave noise save_init
             save_store save_write save_erase save_load_list save_store_list
@@ -78,6 +78,7 @@ module VBlank
             when :case then lower_case(node)
             when :halt then lower_halt(node)
             when :stop_full then lower_stop_full(node)
+            when :stop then lower_stop(node)
             when :wait_vblank then lower_wait_vblank(node)
             when :timer_start then lower_timer_start(node)
             when :timer_stop then lower_timer_stop(node)
@@ -123,6 +124,8 @@ module VBlank
             when :color_list_holds then lower_color_list_holds(node)
             # every picture is in reach whatever is up: nothing to do
             when :show_picture_group then lower_nothing(node)
+            # every table is in reach the whole time
+            when :load_table_group then lower_nothing(node)
             when :copy_tiles then lower_copy_tiles(node)
             when :copy_owed_tiles then lower_copy_owed_tiles(node)
             when :load_sprite_tiles then lower_load_sprite_tiles(node)
@@ -811,6 +814,9 @@ module VBlank
                        Statements::Int.new(node.in_walk ? 1 : 0))]
           end
 
+          # Reference#exec_stop: the runtime faults in the words the build kept.
+          def lower_stop(node) = [eval_call("rg_stop", Statements::Text.new(node.message))]
+
           # Reference#exec_rumble. A desktop or a web page shakes no gamepad yet, but the runtime
           # keeps the motor as the console runs it, on a console whose cartridge carries one.
           def lower_rumble(node) = [eval_call("rg_rumble", value(node.frames), value(node.pattern))]
@@ -971,7 +977,16 @@ module VBlank
           def value_of_neg(node) = call("rg_neg", value(node.operand))
           def value_of_bit_not(node) = call("rg_not", value(node.operand))
           def value_of_absolute(node) = call("rg_abs", value(node.operand))
-          def value_of_clamped(node) = call("rg_clamp", value(node.operand), value(node.min), value(node.max))
+          # An end that is the farthest a whole number reaches is not tested (ClampEnds).
+          def value_of_clamped(node)
+            floor = ClampEnds.floor_tested?(node.min)
+            ceiling = ClampEnds.ceiling_tested?(node.max)
+            return call("rg_clamp", value(node.operand), value(node.min), value(node.max)) if floor && ceiling
+            return call("rg_at_least", value(node.operand), value(node.min)) if floor
+            return call("rg_at_most", value(node.operand), value(node.max)) if ceiling
+
+            value(node.operand)
+          end
           def value_of_mul_fix(node) = call("rg_mul_fix", value(node.lhs), value(node.rhs), fraction_bits(node))
           def value_of_div_fix(node) = call("rg_div_fix", value(node.lhs), value(node.rhs), fraction_bits(node))
 

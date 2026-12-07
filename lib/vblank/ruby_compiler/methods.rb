@@ -1,0 +1,532 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # The methods of the game's own objects, mixed into Walk: a call per-frame code makes on a
+    # part, a Struct or a Data that setup made, and the instance variables and fields it reads and
+    # writes.
+    #
+    # Which method a call reaches is Ruby's own answer: the receiver's real class is asked for it.
+    # A method written with `def` is walked from its tree (Source.method_tree), with `self` the real
+    # receiver, in a scope of its own. `attr_reader`, `attr_writer` and `attr_accessor` methods and
+    # a Struct's or Data's members have no tree to walk, and are reads and writes of the field
+    # they name. A field per-frame code writes is a place the game plays (Places#write_field),
+    # keyed by the path setup's locals reach its object by, and any other reads as setup left it.
+    module Methods
+      # How deep calls of the game's own methods may go while one is walked. A method that calls
+      # itself would be walked for ever, since the walk has no stack the game runs.
+      MOST_CALLS_DEEP = 64
+
+      # The kinds of value whose methods are Ruby's core, never a game's.
+      CORE = [Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Array, Hash, Range, Module, Proc].freeze
+
+      # The answer where a call is no method of a game object.
+      NOT_A_PART = Object.new.freeze
+
+      public
+
+      # Walks the method this walk was made for, given +arguments+, and gives its answer, or nil where it
+      # is not +wanted+: nothing reads it, so the method's last line and what `return` gives are walked
+      # for what they do.
+      def call_method(arguments, node, wanted:, keywords: {})
+        @own_block = nil if @own_block.equal?(OwnBlocks::NO_METHOD)
+        walk_body_for_answer(node, wanted, returns: true) { method_locals(@found.node.parameters, arguments, node, keywords) }
+      end
+
+      private
+
+      # Walks the method or Proc this walk was made for, whose locals the block gives, and gives its answer,
+      # or nil where it is not +wanted+. Its `return` gives the answer where +returns+.
+      def walk_body_for_answer(node, wanted, returns:)
+        definition = @found.node
+        body, ensured = body_and_ensure(definition)
+        @answer_wanted = wanted
+        @answer_lines = wanted ? nil : answer_lines(body)
+        @self = taken(@self) if @self.is_a?(Kinds::Made)
+        # An object being made is the same object in every walk its `initialize` reaches: its
+        # fields come in read, and are taken by this walk, and go back read.
+        made_fields_taken!(@self) if @self.is_a?(Kinds::Made) && @self.building?
+        locals = yield
+        @answered = Object.new
+        @returns = returns
+        answer = leaving_on_played_tests(:method) do
+          in_scope(locals) { ensuring(ensured, node) { catch(@answered) { body && answer_line(body) } } }
+        end
+        read_made_fields!(@self, node) if @self.is_a?(Kinds::Made) && @self.building?
+        carried(answer)
+      end
+
+      # The lines of +definition+'s body, and its `ensure` clause or nil. A method's `ensure` is built where every
+      # line of it sets a variable to a value written out or to what another variable holds: such a line cannot
+      # stop the game, so it runs after the body however the body leaves, as in Ruby, and an `ensure` that stops
+      # after the body stopped, whose error Ruby would give in place of the body's, cannot be met. A `rescue` or
+      # an `else` beside it is not built.
+      def body_and_ensure(definition)
+        body = definition.body
+        return [body, nil] unless ensured_body?(definition)
+
+        refuse_not_built!(body, "`rescue` in a method") if body.rescue_clause || body.else_clause
+        lines = body.ensure_clause.statements&.body || []
+        refuse_not_built!(body.ensure_clause, "An `ensure` that does more than set a variable to a value written out,") unless lines.all? { |line| plain_setting?(line) }
+
+        [body.statements, body.ensure_clause]
+      end
+
+      # Is +definition+'s body lines with a `rescue` or `ensure` after them?
+      def ensured_body?(definition) = definition.is_a?(Prism::DefNode) && definition.body.is_a?(Prism::BeginNode)
+
+      # The lines of +definition+'s body, before any `ensure`: what gives its answer.
+      def body_lines(definition) = ensured_body?(definition) ? definition.body.statements : definition.body
+
+      # The values a line of an `ensure` may set a variable to.
+      SETTING_VALUES = [Prism::IntegerNode, Prism::FloatNode, Prism::TrueNode, Prism::FalseNode, Prism::NilNode, Prism::SymbolNode,
+                        Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode].freeze
+
+      # Is +line+ a local or an instance variable set to one of SETTING_VALUES?
+      def plain_setting?(line)
+        [Prism::LocalVariableWriteNode, Prism::InstanceVariableWriteNode].any? { |kind| line.is_a?(kind) } &&
+          SETTING_VALUES.any? { |kind| line.value.is_a?(kind) }
+      end
+
+      # The block's answer, the body of a method, with +clause+, its `ensure` or nil, walked after it however the
+      # body leaves: at its end, by `return`, where every path through it left or stopped, or by a `return` or `break`
+      # out of a block it ran, which throws past it (OwnBlocks#leave_own_block!). Ruby's own `ensure` walks it, so it is
+      # walked on every way out; on a refusal too, which stops the build, and where its lines, which only set
+      # variables, cannot raise another. The answer is taken before the `ensure` runs, as Ruby works it out before.
+      def ensuring(clause, node)
+        return yield unless clause
+
+        answer =
+          begin
+            taken(yield)
+          ensure
+            clause.statements && statement(clause.statements)
+          end
+        settled(answer, node)
+      end
+
+      # What +node+, a line that gives the method's answer, gives: nil where nothing reads the answer.
+      def answer_line(node) = @answer_wanted ? value(node) : statement(node)
+
+      # The lines under +node+, a method's body, that give its answer: its last, each side's last where
+      # that is a test, and what each `return` gives.
+      def answer_lines(node, found = {}.compare_by_identity, last: true)
+        return found if node.nil?
+
+        found[node] = true if last
+        node.arguments&.arguments&.each { |given| found[given] = true } if node.is_a?(Prism::ReturnNode) || (@next_answers && node.is_a?(Prism::NextNode))
+        sides = last ? answer_sides(node) : []
+        node.compact_child_nodes.each { |child| answer_lines(child, found, last: sides.any? { |side| side.equal?(child) }) }
+        found
+      end
+
+      # What gives the answer of +node+, one that gives a method's: its last line, or its sides.
+      def answer_sides(node)
+        case node
+        when Prism::StatementsNode then [node.body.last]
+        when Prism::IfNode then [node.statements, node.subsequent]
+        when Prism::UnlessNode then [node.statements, node.else_clause]
+        when Prism::CaseNode then [*node.conditions, node.else_clause]
+        when Prism::WhenNode, Prism::ElseNode then [node.statements]
+        when Prism::ParenthesesNode then [node.body]
+        when Prism::AndNode, Prism::OrNode then [node.right]
+        else []
+        end
+      end
+
+      # The methods whose answer the walk asks for itself where the line does not use it: a Struct's
+      # `==` asks each member's own.
+      ASKED_BY_WALK = %i[== eql?].freeze
+
+      # Is the answer of +method+, called at +node+, read by anything? An assignment's is not: Ruby gives
+      # what was assigned, whatever the writer gives.
+      def answer_wanted?(node, method)
+        return false if method.name == :initialize || assigning?(node, method)
+
+        !(node.is_a?(Prism::CallNode) && unused?(node)) || ASKED_BY_WALK.include?(method.name) || node.name != method.name
+      end
+
+      # Is +method+ the writer of the assignment at +node+ (`part.level = 3`, `part[0] += 1`)?
+      def assigning?(node, method) = assigns_by?(node, method.name)
+
+      # Is the line at +node+ an assignment whose writer is named +name+?
+      def assigns_by?(node, name)
+        case node
+        when Prism::CallNode then node.attribute_write? && node.name == name
+        when Prism::CallTargetNode then node.name == name
+        when Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode then node.write_name == name
+        when Prism::IndexOperatorWriteNode then name == :[]=
+        else false
+        end
+      end
+
+      # What the assignment at +node+ gives, +method+ being its writer on +receiver+: the last of
+      # +arguments+, as it was given.
+      def assign_by_method(node, receiver, method, arguments)
+        given = taken(arguments.last)
+        walk_method(node, receiver, method, arguments)
+        settled(given, node)
+      end
+
+      # A call of +name+ on +receiver+, a game object or a Proc, or NOT_A_PART.
+      def part_call(node, receiver, name, arguments, keywords)
+        return walk_proc(node, receiver, arguments, keywords) if proc_call?(receiver, name)
+        return block_parameter_call(node, receiver, name, arguments, keywords) if receiver.is_a?(OwnBlocks::OwnBlock)
+        return NOT_A_PART if receiver.equal?(@builder) || played?(receiver)
+        return NOT_A_PART if CORE.any? { |kind| receiver.is_a?(kind) } && !module_function?(receiver, name)
+
+        method = method_of(receiver, name) or return NOT_A_PART
+        return hidden_method_stop(node, receiver, method) if hidden_from?(node, receiver, method)
+        return comparable_call(node, receiver, method.name, arguments) if method.owner.equal?(Comparable)
+        return member_call(node, receiver, method, arguments) if member?(receiver, method)
+        return attribute_call(node, receiver, method, arguments) if attribute?(method)
+        return NOT_A_PART unless game_source?(method)
+
+        return assign_by_method(node, receiver, method, arguments) if assigning?(node, method)
+
+        walk_method(node, receiver, method, arguments, keywords)
+      end
+
+      # Is +name+ on +receiver+, a module or a class, a method of its own that the game wrote?
+      def module_function?(receiver, name)
+        return false unless receiver.is_a?(Module) && (method = method_of(receiver, name))
+
+        game_source?(method) && !method.source_location.first.start_with?(Source::RUBY_LIBRARY)
+      end
+
+      # The method +name+ that +receiver+ answers with, or nil. The compiler asks Ruby which method
+      # a call reaches, as Ruby itself does when the call runs. Kernel's own `method` is asked,
+      # which a game object cannot have changed, and which finds a method without making the
+      # object a singleton class, as `singleton_class` would: the walk never changes a setup object.
+      # A made object (Kinds::Made) is no real object, and answers with its class's method.
+      def method_of(receiver, name)
+        return receiver.kind.instance_method(name) if receiver.is_a?(Kinds::Made)
+
+        Kernel.instance_method(:method).bind_call(receiver, name) # rubocop:disable VBlank/ReachAround -- the compiler finding the method a call reaches
+      rescue NameError
+        nil
+      end
+
+      # Is +method+ one Ruby refuses to call at +node+: private, called on a receiver written out
+      # other than `self`, or protected, called from outside its class? The call a Symbol stands for reaches a
+      # public method alone (HandedBlocks.symbol_call?).
+      def hidden_from?(node, receiver, method)
+        return !method.owner.public_instance_methods(false).include?(method.name) if HandedBlocks.symbol_call?(node)
+
+        written = node.respond_to?(:receiver) ? node.receiver : nil
+        return false if written.nil? || written.is_a?(Prism::SelfNode)
+        return true if method.owner.private_instance_methods(false).include?(method.name)
+
+        method.owner.protected_instance_methods(false).include?(method.name) && !self_is_a?(method.owner)
+      end
+
+      def self_is_a?(kind) = @self.is_a?(Kinds::Made) ? (@self.kind <= kind || false) : @self.is_a?(kind)
+
+      # Ruby's NoMethodError for a private or protected method called where it may not be: a stop
+      # where the line runs.
+      def hidden_method_stop(node, receiver, method)
+        hidden = method.owner.private_instance_methods(false).include?(method.name) ? "private" : "protected"
+        @builder.stop_here!("#{place(node)}: #{hidden} method '#{method.name}' called for #{receiver_words(receiver)} (NoMethodError)")
+      end
+
+      # How Ruby names +receiver+ in a NoMethodError.
+      def receiver_words(receiver)
+        case receiver
+        when Class then "class #{receiver}"
+        when Module then "module #{receiver}"
+        else "an instance of #{made_kind(receiver)}"
+        end
+      end
+
+      # The comparisons Comparable gives a part, and the test of `<=>`'s answer each one is.
+      COMPARED = { "<": :<, "<=": :<=, ">": :>, ">=": :>=, "==": :== }.freeze
+
+      # +name+ from Comparable asked of +receiver+, a part with a `<=>` of its own: that `<=>`
+      # walked, and its answer compared with 0, as Comparable does. `between?` is two of them.
+      def comparable_call(node, receiver, name, arguments)
+        order = ->(other) { apply(node, receiver, :<=>, [other], {}) }
+        if (test = COMPARED[name])
+          refuse_argument_count!(node, name, arguments, 1)
+          return true if name == :== && receiver.equal?(arguments.first)
+
+          return compared_order(node, order.call(arguments.first), test, receiver, arguments.first)
+        end
+        refuse_not_built!(node, "`#{name}` from Comparable") unless name == :between?
+
+        refuse_argument_count!(node, name, arguments, 2)
+        low, high = arguments
+        both_tests(truth(compared_order(node, order.call(low), :>=, receiver, low)),
+                   truth(compared_order(node, order.call(high), :<=, receiver, high)))
+      end
+
+      # `<=>`'s answer +found+ tested against 0 by +test+. Where `<=>` gives nil, `==` is false and
+      # any other test is Ruby's ArgumentError, a stop where the line runs.
+      def compared_order(node, found, test, receiver, other)
+        kinds = [receiver, other].map { |each| Kinds::Variable.class_written(each) }
+        message = "#{place(node)}: comparison of #{kinds.first} with #{kinds.last} failed (ArgumentError)"
+        if or_nil?(found)
+          return where_present(node, found, false) { apply(node, taken_held(found), :==, [0], {}) } if test == :==
+
+          return apply(node, or_stop(found, message), test, [0], {})
+        end
+        return apply(node, found, test, [0], {}) unless found.nil?
+        return false if test == :==
+
+        @builder.stop_here!(message)
+      end
+
+      # Is +method+ a Struct's or Data's member, which no tree holds?
+      def member?(receiver, method)
+        return false if method.source_location
+
+        kind = receiver.is_a?(Kinds::Made) ? receiver.kind : receiver.class
+        return false unless kind <= Struct || kind <= Data
+
+        kind.members.include?(member_named(method))
+      end
+
+      # Is +method+ written in a file of Ruby source the walk can read: not one of Ruby's own core
+      # methods, some of which Ruby writes in Ruby (`Kernel#frozen?` is at `<internal:kernel>`)?
+      def game_source?(method)
+        file, = method.source_location
+        !file.nil? && !file.start_with?("<internal:")
+      end
+
+      # Is +method+ made by `attr_reader` and its relatives: written in a file, with no code of its own?
+      def attribute?(method) = !method.source_location.nil? && RubyVM::InstructionSequence.of(method).nil?
+
+      # The member that +method+ reads or sets, by whatever name an alias gives it.
+      def member_named(method) = method.original_name.to_s.delete_suffix("=").to_sym
+
+      def member_call(node, receiver, method, arguments)
+        member = member_named(method)
+        return field(node, receiver, member, receiver: receiver_read?(node)) unless method.original_name.end_with?("=")
+
+        refuse_not_built!(node, "A change to a field of a frozen #{receiver.class}") if receiver.frozen?
+        write_field(node, receiver, member, arguments.first)
+      end
+
+      def attribute_call(node, receiver, method, arguments)
+        name = :"@#{method.original_name.to_s.delete_suffix('=')}"
+        method.original_name.end_with?("=") ? write_field(node, receiver, name, arguments.first) : field(node, receiver, name, receiver: receiver_read?(node))
+      end
+
+      # Walks +method+ on +receiver+ given +arguments+, in a walk of its own whose `self` is the
+      # receiver.
+      def walk_method(node, receiver, method, arguments, keywords = {})
+        building = receiver.is_a?(Kinds::Made) && receiver.building?
+        read_made_fields!(receiver, node) if building
+        mark = @builder.statement_mark
+        variables_before = @builder.variables_named
+        answer, locals = @builder.keeping_call_locals do
+          in_called_walk(node, Source.method_tree(method, called_at: place(node)), nil, carried(receiver), arguments, keywords) do |walk, given, given_keywords|
+            walk.call_method(given, node, wanted: answer_wanted?(node, method), keywords: given_keywords)
+          end
+        end
+        made_fields_taken!(receiver) if building
+        @builder.hoist_into_routine(mark, hoisted_name(receiver, method), variables_before, answer, reused: locals.map(&:last)) unless building
+        @builder.free_call_locals(locals, answer)
+        answer
+      end
+
+      # What a routine made of a call of +method+ on +receiver+ is named after: `Hud_update`.
+      def hoisted_name(receiver, method)
+        owner = receiver.is_a?(Kinds::Made) ? receiver.kind.name : receiver.class.name
+        "#{owner}_#{method.original_name}".gsub(/\W+/, "_")
+      end
+
+      # What the block gives of a new walk of +found+, code of the game's that the call at +node+ reaches, and of
+      # +arguments+ and +keywords+ as that walk is handed them, taken by this walk. +binding+ and +self_object+ are
+      # the new walk's.
+      def in_called_walk(node, found, binding, self_object, arguments, keywords = {})
+        raise Refused::TooDeep.not_built_yet(place(node), "A method that calls itself, or calls more than #{MOST_CALLS_DEEP} deep,") if @calls_deep >= MOST_CALLS_DEEP
+
+        being_made = [*arguments, *keywords.values].find { |given| given.is_a?(Kinds::Made) && given.building? }
+        refuse_not_built!(node, "#{Kinds::Variable.kind_words(being_made.kind).sub(/\Aa/, 'A')} handed to `#{node.name}` while its `initialize` runs") if being_made
+        walk = Walk.new(@builder, found, binding, @places, @settings,
+                        self_object: self_object, calls_deep: @calls_deep + 1, repeating: repeating_depth,
+                        routine: @routine, outer_live: live_locals?)
+        walk.called_from(node, @found.file)
+        # An object kept by value goes to the method with its fields read now, and its answer comes
+        # back to be taken here (Order#carried).
+        answer = @builder.in_call_at(node.location.start_offset, place(node)) do
+          yield walk, arguments.map { |given| carried(given) }, keywords.transform_values { |given| carried(given) }
+        rescue Refused => e
+          raise e.reached_from(place(node))
+        end
+        answer.is_a?(Kinds::Made) || answer.is_a?(PooledArray) ? taken(answer) : answer
+      end
+
+      # The locals a method or lambda takes as +parameters+, given +arguments+ and +keywords+: its required
+      # parameters, then its optional ones, which take their default where no argument is given, then its
+      # keywords, each in the order written, so a default reads any parameter before it, as in Ruby.
+      def method_locals(parameters, arguments, node, keywords = {})
+        refuse_keywords_to_none!(node, parameters, keywords)
+        return refuse_arity!(node, arguments) if parameters.nil? && !arguments.empty?
+        return {} if parameters.nil?
+
+        unless parameters.rest.nil? && parameters.posts.empty? && parameters.keywords.all? { |each| KEYWORD_PARAMETERS.include?(each.class) } &&
+               parameters.keyword_rest.nil? && (parameters.block.nil? || takes_block?(parameters.block)) && parameters.requireds.all?(Prism::RequiredParameterNode)
+          refuse_not_built!(parameters, "A #{@found.node.is_a?(Prism::DefNode) ? 'method' : 'lambda'} that takes `#{parameters.slice}`")
+        end
+        most = parameters.requireds.size + parameters.optionals.size
+        refuse_arity!(node, arguments) unless arguments.size.between?(parameters.requireds.size, most)
+        stop_on_keyword_mismatch!(node, parameters, keywords)
+
+        locals = parameters.requireds.each_with_index.to_h { |each, at| [each.name, parameter(each.name, arguments[at], node)] }
+        parameters.optionals.each_with_index do |optional, at|
+          given = arguments[parameters.requireds.size + at]
+          given = in_scope(locals) { value(optional.value) } if arguments.size <= parameters.requireds.size + at
+          locals[optional.name] = parameter(optional.name, given, node)
+        end
+        parameters.keywords.each do |keyword|
+          given = keywords.fetch(keyword.name) { in_scope(locals) { value(keyword.value) } }
+          locals[keyword.name] = parameter(keyword.name, given, node)
+        end
+        locals[parameters.block.name] = @own_block if parameters.block&.name
+        locals
+      end
+
+      # The keyword parameters the walk gives a method: `now:`, which must be given, and `now: false`. A
+      # keyword rest (`**rest`, `**nil`) is not among them.
+      KEYWORD_PARAMETERS = [Prism::RequiredKeywordParameterNode, Prism::OptionalKeywordParameterNode].freeze
+
+      # Ruby hands keywords given to a method that takes none to it as a Hash, its last argument, and names
+      # each keyword by any object; the walk gives a method Symbol keywords alone, to keyword parameters.
+      def refuse_keywords_to_none!(node, parameters, keywords)
+        return if keywords.empty?
+
+        refuse_not_built!(node, "Keywords given to `#{call_word(node)}`, which takes none,") if parameters.nil? || parameters.keywords.empty?
+        refuse_not_built!(node, "A keyword that is not a Symbol, given to `#{call_word(node)}`,") unless keywords.keys.all?(Symbol)
+      end
+
+      # Ruby's ArgumentError where a keyword the method needs is left out, or one it does not take is given:
+      # a stop where the line runs. Ruby asks this before it works out any default, a missing keyword first.
+      def stop_on_keyword_mismatch!(node, parameters, keywords)
+        taken = parameters.keywords.map(&:name)
+        missing = parameters.keywords.filter_map { |each| each.name if each.is_a?(Prism::RequiredKeywordParameterNode) && !keywords.key?(each.name) }
+        unknown = keywords.keys - taken
+        words, names = missing.empty? ? ["unknown", unknown] : ["missing", missing]
+        return if names.empty?
+
+        @builder.stop_here!("#{place(node)}: #{words} keyword#{'s' if names.size > 1}: #{names.map(&:inspect).join(', ')} (ArgumentError)")
+      end
+
+      # Can the walk give a method its `&block` parameter: is it of a method, and not of a lambda?
+      def takes_block?(parameter) = parameter.is_a?(Prism::BlockParameterNode) && @found.node.is_a?(Prism::DefNode)
+
+      # What the parameter +name+ holds, given +given+: a known value as it is, and a played one
+      # copied into a variable of the method's own. A parameter is a local of the method, never
+      # the caller's place: `a += a` in the method leaves the caller's `k` as it was, and so does
+      # anything the method changes while it reads `a`.
+      def parameter(name, given, node)
+        return taken(given).tap(&:escape!) if given.is_a?(Kinds::Made)
+        return taken(given) if given.is_a?(PooledArray)
+        return given unless played?(given)
+        site = @builder.variable_site(name, place(node))
+        return Kinds::Variable.made(@builder, name, given, place(node)) if !copied_parameter?(given) || @builder.or_nil?(site)
+
+        # A copy the build leaves out once it proves the method reads it before the number it was
+        # given from can change (IR::UnneededCopies). A true or false is kept as the 1 or 0 its test
+        # works out, which its reads test again, so it is left out the same way: a method called
+        # thousands of times with one would otherwise keep a variable for each call.
+        copy = @builder.parameter_copy_variable(like: given.is_a?(DSL::Value) ? given : nil)
+        Kinds::Variable.new(@builder, copy, Kinds.of(given), site: site).write(given, place(node))
+      end
+
+      # Is +given+, a played value, one a parameter keeps in a copy the build may leave out: a number or a true or false?
+      def copied_parameter?(given) = given.is_a?(DSL::Value) || given.is_a?(DSL::Condition)
+
+      def refuse_arity!(node, arguments)
+        refuse_not_built!(node, "`#{@found.node.is_a?(Prism::DefNode) ? @found.node.name : call_word(node)}` given #{arguments.size} arguments, which it does not take,")
+      end
+
+      # What the call at +node+ is written as.
+      def call_word(node) = node.is_a?(Prism::YieldNode) ? :yield : node.name
+
+      # `return` at +node+: the method's answer. Under a played test the game leaves the method
+      # there on the passes the test holds (Exits).
+      def return_from(node)
+        return leave_own_block!(node, :return) if !@returns && (@running&.walk&.returns? || (@running && @running.kind != :block))
+        refuse_not_built!(node, "`return` out of a game block") unless @returns
+
+        give_answer(node, :return)
+      end
+
+      # What the `return` at +node+ gives, or a Proc's `next`, is the answer (+word+).
+      def give_answer(node, word)
+        given = node.arguments&.arguments || []
+        refuse_not_built!(node, "`#{word}` of more than one value") if given.size > 1
+        answer = given.first && answer_line(given.first)
+        # A path that left earlier in the line gave an answer of its own, so this one's is kept beside it.
+        return leave!(node, word, answer) if @played_depth.positive? || @exit.taken.positive?
+
+        throw @answered, answer
+      end
+
+      # --- fields ---
+
+      # What +object+'s field +name+ (`:@lit`, or a member `:x`) holds: its variable where per-frame
+      # code writes it, and otherwise what setup left in it. +receiver+ where the read at +node+ is the receiver
+      # of a call nil has no answer to (Walk#receiver_read?).
+      def field(node, object, name, receiver: false)
+        object = slot_of_setup_object(object, node) if room_object?(object)
+        return made_field(node, object, name) if object.is_a?(Kinds::Made)
+
+        @places.note_field_use(object, name, place(node), routine: @routine)
+        variable = @places.read_field(object, name, place(node))
+        return variable.read if variable
+
+        @places.note_unmade_read(object, name, place(node), routine: @routine, receiver: receiver)
+        start = Places.field_start(object, name)
+        @builder.var_copies.note_used(start, [object.__id__, name], name.to_s)
+        start
+      end
+
+      def write_field(node, object, name, given)
+        object = slot_of_setup_object(object, node) if room_object?(object)
+        return write_made_field(node, object, name, given) if object.is_a?(Kinds::Made)
+
+        refuse_frozen!(node, object)
+        assigned(@places.write_field(object, name, place(node)).write(given, place(node)), given)
+      end
+
+      def refuse_frozen!(node, object)
+        refuse_not_built!(node, "A change to a field of a frozen #{object.class}") if object.frozen? && !object.equal?(@builder) && !made?(object)
+      end
+
+      def instance_variable(node) = field(node, @self, node.name, receiver: receiver_read?(node))
+
+      def write_instance_variable(node) = write_field(node, @self, node.name, value(node.value))
+
+      # `@x += 1` and its relatives: the field read, the right side, then the write, as Ruby runs
+      # them. Where nothing on the right side wrote the field, `+=` and `-=` are its variable's own
+      # changing words.
+      def change_instance_variable(node)
+        operator = node.binary_operator
+        now = taken(narrowed(field(node, @self, node.name)))
+        given = value(node.value)
+        now = settled(now, node)
+        refuse_frozen!(node, @self)
+        variable = @self.is_a?(Kinds::Made) ? made_field_variable(@self, node.name) : @places.write_field(@self, node.name, place(node))
+        if variable && %i[+ -].include?(operator) && variable.kind == :number && Kinds.of(given) == :number && now.equal?(variable.handle) && holds_value?(variable)
+          operator == :+ ? variable.increase!(given) : variable.decrease!(given)
+          return note_written(variable).read
+        end
+
+        write_field(node, @self, node.name, apply(node, now, operator, [given], {}))
+      end
+
+      # `point.x += 1` and its relatives: the receiver, the reader, the right side, the operator,
+      # then the writer, as Ruby runs them.
+      def change_by_call(node)
+        with_receiver(node, node.read_name) do |receiver|
+          now = taken(apply(node, settled(receiver, node), node.read_name, [], {}))
+          given = value(node.value)
+          sum = apply(node, settled(now, node), node.binary_operator, [given], {})
+          apply(node, settled(receiver, node), node.write_name, [sum], {})
+        end
+      end
+    end
+  end
+end

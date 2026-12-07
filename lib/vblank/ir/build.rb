@@ -334,10 +334,15 @@ module VBlank
       # starts (a StartFile::SongLength); +total_frames+ is then the most it can last.
       #
       # +timer_rate:+ means a sound effect counts its ticks on a timer of that rate: its
-      # events and +total_frames+ are then in the timer's ticks (IR::Tunes.effect_clock_step).
+      # events and +total_frames+ are then in the timer's ticks (IR::Tunes.effect_clock_step), and
+      # +interrupt_rate:+ the interrupt its tempo is counted on (IR::Tunes.effect_tempo_step).
+      #
+      # +cuts_own_notes:+ means each recorded note of a part takes the voice of the part's note before it.
       def song(name, total_frames:, voices: nil, events: nil, duty: :half, volume: 12, loop_frame: nil, priority: nil,
                group: nil, low_notes_intended: false, plays_once: false, keeps_voices: false, length_from_file: nil,
-               timer_rate: nil)
+               timer_rate: nil, interrupt_rate: nil, cuts_own_notes: false, note_fade_out: nil,
+               tick_count_at_song_start: nil, on_tune_tempo: false, tick_rate: nil, starts_on_tick: false,
+               silent_music_stops_ticks: false)
         voices ||= [Audio::Music::Part.new(events: events, duty: duty, volume: volume)]
         said = loop_frame ? { loop_frame: loop_frame } : {}
         said[:priority] = priority if priority
@@ -347,6 +352,14 @@ module VBlank
         said[:keeps_voices] = true if keeps_voices
         said[:length_from_file] = length_from_file if length_from_file
         said[:timer_rate] = timer_rate if timer_rate
+        said[:interrupt_rate] = interrupt_rate if interrupt_rate
+        said[:cuts_own_notes] = true if cuts_own_notes
+        said[:note_fade_out] = note_fade_out if note_fade_out
+        said[:tick_count_at_song_start] = tick_count_at_song_start if tick_count_at_song_start
+        said[:on_tune_tempo] = true if on_tune_tempo
+        said[:tick_rate] = tick_rate if tick_rate
+        said[:starts_on_tick] = true if starts_on_tick
+        said[:silent_music_stops_ticks] = true if silent_music_stops_ticks
         Nodes.build(:song, name: name, voices: voices, total_frames: total_frames, **said)
       end
 
@@ -356,15 +369,17 @@ module VBlank
       end
 
       # Effect number +which+ of list +name+ (counting from 0) starts from its first note.
-      def play_sound_effect(name, which:, this_frame: false)
-        Nodes.build(:play_sound_effect, name: name, which: to_value_node(which), this_frame: this_frame)
+      def play_sound_effect(name, which:, this_frame: false, sent_after_rows: nil)
+        rows = sent_after_rows ? { sent_after_rows: Rational(sent_after_rows) } : {}
+        Nodes.build(:play_sound_effect, name: name, which: to_value_node(which), this_frame: this_frame, **rows)
       end
 
       # Name the tune playing now. Every backend moves it on once per frame by itself, and
       # starts it from its beginning when the name changes; naming it again changes nothing.
       # +this_frame+ starts it where this runs rather than on the next frame.
-      def play_song(name, this_frame: false)
-        Nodes.build(:play_song, name: name, this_frame: this_frame)
+      def play_song(name, this_frame: false, sent_after_rows: nil)
+        rows = sent_after_rows ? { sent_after_rows: Rational(sent_after_rows) } : {}
+        Nodes.build(:play_song, name: name, this_frame: this_frame, **rows)
       end
 
       # No tune is playing now. Given in the same frame as naming a tune, it starts that tune
@@ -384,8 +399,9 @@ module VBlank
       end
 
       # The tune playing now is song number +which+ of list +name+ (counting from 0).
-      def play_from_list(name, which:, this_frame: false)
-        Nodes.build(:play_from_list, name: name, which: to_value_node(which), this_frame: this_frame)
+      def play_from_list(name, which:, this_frame: false, sent_after_rows: nil)
+        rows = sent_after_rows ? { sent_after_rows: Rational(sent_after_rows) } : {}
+        Nodes.build(:play_from_list, name: name, which: to_value_node(which), this_frame: this_frame, **rows)
       end
 
       # --- sampled (PCM) audio ---
@@ -596,6 +612,12 @@ module VBlank
         Nodes.build(:stop_full, name: name, capacity: capacity, in_walk: in_walk)
       end
 
+      # The game stops with +message+ (Nodes::Stop). +checked+ where it is a check of a number the game
+      # works out.
+      def stop(message, checked: false)
+        checked ? Nodes.build(:stop, message: message, checked: true) : Nodes.build(:stop, message: message)
+      end
+
       def hide_sprites
         Nodes.build(:hide_sprites)
       end
@@ -645,12 +667,15 @@ module VBlank
       # +pieces+ is a picture made of 8x8 pieces, front-most first (Assets::Image#pieces), or nil.
       # +piece_groups+ is how many of them each bigger piece was cut into (Assets::Image#piece_groups), or nil.
       # +bank_places+ is, for a pose of several banks' lists, how many places one bank is (Nodes::Bitmap), or nil.
+      # +first_color_solid+ is true for a picture whose place 0 shows its list's first colour (Nodes::Bitmap), or false.
       def bitmap(name, width:, height:, pixels:, transparent: nil, colors: nil, places: nil, colors_name: nil, pieces: nil,
-                 shading: nil, shading_places: nil, places_from_pack: false, piece_groups: nil, bank_places: nil)
+                 shading: nil, shading_places: nil, places_from_pack: false, piece_groups: nil, bank_places: nil,
+                 first_color_solid: false)
         Nodes.build(:bitmap, name: name, width: width, height: height,
                           pixels: pixels, transparent: transparent, colors: colors, places: places, colors_name: colors_name,
                           pieces: pieces, piece_groups: piece_groups, shading: shading, shading_places: shading_places,
-                          places_from_pack: places_from_pack, bank_places: bank_places)
+                          places_from_pack: places_from_pack, bank_places: bank_places,
+                          **(first_color_solid ? { first_color_solid: true } : {}))
       end
 
       # Draw a defined bitmap with its top-left at (x, y). x/y may be constants or
@@ -701,17 +726,19 @@ module VBlank
       end
 
       # Layer +name+ can be seen through: +shows+ of itself and +behind+ of what is behind
-      # it, each 0 to 100.
-      def see_through_layer(name, shows:, behind:)
-        Nodes.build(:see_through_layer, name: name, shows: to_value_node(shows), behind: to_value_node(behind), split: false)
+      # it, each 0 to 100. With +subtract+, what is behind is taken away from the layer
+      # instead of added to it.
+      def see_through_layer(name, shows:, behind:, subtract: false)
+        Nodes.build(:see_through_layer, name: name, shows: to_value_node(shows), behind: to_value_node(behind),
+                                        split: false, subtract: subtract)
       end
 
       # The one-number form: +behind+ of what is behind layer +name+ shows through it, and
       # the layer shows the rest.
-      def see_through_split(name, behind)
+      def see_through_split(name, behind, subtract: false)
         amount = to_value_node(behind)
         rest = amount.kind == :int ? int(100 - amount.value) : binop(:-, int(100), amount.copy)
-        Nodes.build(:see_through_layer, name: name, shows: rest, behind: amount, split: true)
+        Nodes.build(:see_through_layer, name: name, shows: rest, behind: amount, split: true, subtract: subtract)
       end
 
       # Set again how see-through +layer+ is, just before a frame is drawn.
@@ -820,6 +847,16 @@ module VBlank
 
       def show_picture_group(name, slot:, which:)
         Nodes.build(:show_picture_group, name: name, slot: slot, which: to_value_node(which))
+      end
+
+      # Tables in groups, one loaded at a time (Nodes::TableGroups).
+      def table_groups(name, groups:)
+        Nodes.build(:table_groups, name: name, groups: groups)
+      end
+
+      # Group +which+ of the table groups +name+ loaded from now on (Nodes::LoadTableGroup).
+      def load_table_group(name, which:)
+        Nodes.build(:load_table_group, name: name, which: to_value_node(which))
       end
 
       # The named list of colours holds the set numbered +which+ from now on, and everything
@@ -1148,7 +1185,7 @@ module VBlank
 
       # `full_of` is a whole number the list starts holding `capacity` of, rather than starting
       # empty; nil for empty.
-      def list_new(name, capacity, width: :word, fast: nil, full_of: nil)
+      def list_new(name, capacity, width: :word, fast: nil, full_of: nil, empties: false)
         unless DSL::Whole.positive?(capacity)
           raise ArgumentError,
                 "a list's capacity must be a positive whole number, got #{capacity.inspect}"
@@ -1164,6 +1201,7 @@ module VBlank
         # is arranged is the backend's business now, and it is arranged around this number.
         attrs = { name: name, capacity: capacity, width: width }
         attrs[:fast] = fast unless fast.nil?
+        attrs[:empties] = true if empties
         unless full_of.nil?
           raise ArgumentError, "a list's full_of must be a whole number, got #{full_of.inspect}" unless full_of.is_a?(Integer)
 

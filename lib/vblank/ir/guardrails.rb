@@ -323,6 +323,10 @@ require_relative "guardrails/tint_never_lifted"
 require_relative "guardrails/dropped_frame_sync"
 require_relative "guardrails/handed_name_written"
 require_relative "guardrails/press_kept_from_setting_up"
+require_relative "guardrails/once_made_as_played"
+require_relative "guardrails/array_room_guessed"
+require_relative "guardrails/object_room_guessed"
+require_relative "guardrails/outside_data_copied"
 require_relative "guardrails/vblank_sync"
 require_relative "guardrails/termination"
 require_relative "guardrails/loop_never_waits"
@@ -335,6 +339,10 @@ require_relative "guardrails/song_needs_frames"
 require_relative "guardrails/song_instrument_unknown"
 require_relative "guardrails/effect_timer_too_fast"
 require_relative "guardrails/effect_on_timer_this_frame"
+require_relative "guardrails/effect_tune_tempo_unknown"
+require_relative "guardrails/sound_driver_not_made_yet"
+require_relative "guardrails/row_without_wakes"
+require_relative "guardrails/row_past_frame"
 require_relative "guardrails/song_too_many_parts"
 require_relative "guardrails/square_note_too_low"
 require_relative "guardrails/slide_off_first_square"
@@ -371,6 +379,7 @@ require_relative "guardrails/held_fade_cannot_share"
 require_relative "guardrails/routine_never_called"
 require_relative "guardrails/console_answers"
 require_relative "guardrails/clock_never_asked"
+require_relative "guardrails/stop_from_power_on"
 require_relative "guardrails/border_not_made_yet"
 require_relative "guardrails/bigger_pixels_not_made_yet"
 require_relative "guardrails/black_shows_backdrop"
@@ -399,6 +408,10 @@ module VBlank
         Checks::SongInstrumentUnknown.new,
         Checks::EffectTimerTooFast.new,
         Checks::EffectOnTimerThisFrame.new,
+        Checks::EffectTuneTempoUnknown.new,
+        Checks::SoundDriverNotMadeYet.new,
+        Checks::RowWithoutWakes.new,
+        Checks::RowPastFrame.new,
         Checks::SongTooManyParts.new,
         Checks::SquareNoteTooLow.new,
         Checks::SlideOffFirstSquare.new,
@@ -430,6 +443,7 @@ module VBlank
         Checks::RoutineNeverCalled.new,
         Checks::ConsoleAnswers.new,
         Checks::ClockNeverAsked.new,
+        Checks::StopFromPowerOn.new,
         Checks::BorderNotMadeYet.new,
         Checks::BiggerPixelsNotMadeYet.new,
         Checks::BlackShowsBackdrop.new,

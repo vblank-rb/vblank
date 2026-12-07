@@ -25,6 +25,7 @@ require_relative "dsl/plain_ruby_known_rounds" # A counting loop on numbers know
 require_relative "dsl/plain_ruby_jumps"    # `break` and `next` in a loop the game runs
 require_relative "dsl/plain_ruby_writes"   # What a write in that block does
 require_relative "dsl/plain_ruby_item_questions" # Ruby's questions about items, such as max, in that block
+require_relative "dsl/game_variables"     # What a `game_variables` line names and marks, read by both front ends
 require_relative "dsl/plain_ruby_instance_variables" # What an instance variable in game code is
 require_relative "dsl/plain_ruby_struct_settings" # What a Struct's block says about an Array of it
 require_relative "dsl/plain_ruby_struct_methods"  # A Struct's methods, read as game code wherever written
@@ -46,6 +47,7 @@ require_relative "dsl/grid"
 VBlank.require_game_file "dsl/sprite"
 VBlank.require_game_file "dsl/recolors"    # The other colours a sprite or pool can be drawn with
 require_relative "dsl/picture_groups"      # A scene's sprite pictures in groups, some up at a time
+require_relative "dsl/table_groups"        # Tables in groups, one loaded at a time
 VBlank.require_game_file "dsl/hardware_sprite"
 require_relative "dsl/mark"                # A picture over a sprite, with no place of its own
 require_relative "dsl/place"               # A place made of flat faces, seen from a viewer
@@ -72,3 +74,10 @@ VBlank.require_game_file "dsl/canvas"      # A picture the game draws into with 
 VBlank.require_game_file "dsl/list_text"   # Words held in a list, drawn on a painted screen
 require_relative "dsl/data_pack"           # The original's data, read through the pack made from the player's copy
 require_relative "dsl/shell_screen"        # A shell's first screen, as a game makes it its own
+require_relative "dsl/scene"               # A scene written as a class, which a game subclasses
+
+module VBlank
+  # The class a game's scene class inherits from (`class Sea < VBlank::Scene`), named beside `VBlank.game`
+  # since a game writes it where it writes that.
+  Scene = DSL::Scene
+end

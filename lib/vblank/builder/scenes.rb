@@ -123,6 +123,7 @@ module VBlank
       #
       # * `name` - the routine's or scene's name, as a symbol.
       def dump_func(name)
+        refuse_verb_in_scene_setup!(:dump_func, :game)
         @dump_requests << name
       end
 
@@ -154,7 +155,10 @@ module VBlank
       #--
       # Internally the routine is prefixed with `_scene_` to avoid clashing with func names.
       #++
-      def scene(name, fast: nil, loads_first: false, measure_holding: nil, &block)
+      def scene(name, *handed, fast: nil, loads_first: false, measure_holding: nil, **handed_keywords, &block)
+        refuse_scene_class!(name)
+        refuse_handed_to_scene_block!(name, handed, handed_keywords)
+        refuse_verb_in_scene_setup!(:scene, :frames)
         refuse_scene_in_layer!
         unless [true, false].include?(loads_first)
           raise ArgumentError, "`scene :#{name}` was given `loads_first: #{loads_first.inspect}`. " \
@@ -165,6 +169,25 @@ module VBlank
         @scene_measure_holding[:"_scene_#{name}"] = measured_frames(name, measure_holding) unless measure_holding.nil?
         (@scene_routines ||= {})[:"_scene_#{name}"] = name # each scene's own size of screen is told by its routine (Drawing)
         declare_func(:"_scene_#{name}", fast: fast, &block)
+      end
+
+      # A scene written as a class (DSL::Scene) is built by the plain Ruby compiler alone, whose builder takes the
+      # `scene` line before this one (RubyCompiler::PerFrameVerbs#scene): `update` is game code walked from its tree.
+      private def refuse_scene_class!(name)
+        return unless name.is_a?(Class) && name <= DSL::Scene
+
+        raise ArgumentError, "`scene #{name}` names a scene class. Only the plain Ruby compiler builds a scene class. " \
+                             "To fix this, build the game with `plain_ruby: :compiled` on `VBlank.game`, or write " \
+                             "the scene as a `scene :name do ... end` block.#{Messages::AuthorSource.at_author_line}"
+      end
+
+      # A scene block takes its name and settings alone; the arguments after a class are its `initialize`'s.
+      private def refuse_handed_to_scene_block!(name, handed, handed_keywords)
+        return if handed.empty? && handed_keywords.empty?
+
+        given = [*handed.map(&:inspect), *handed_keywords.map { |key, value| "#{key}: #{value.inspect}" }].join(", ")
+        raise ArgumentError, "`scene #{name.inspect}` was given #{given}. A scene block takes its name, and `fast:`, " \
+                             "`loads_first:` and `measure_holding:`. To fix this, remove the rest.#{Messages::AuthorSource.at_author_line}"
       end
 
       # What +given+ to `measure_holding:` presses, as a list of frames, each the buttons down on
@@ -253,6 +276,7 @@ module VBlank
       class ScenePicker
         CASE = new(the: "The `case`")
         HASH = new(the: "The Hash given to `call`")
+        NAME = new(the: "The `call` of a name the game keeps")
       end
 
       #--
@@ -593,11 +617,55 @@ module VBlank
       # a missing target surfaces as a clear error at build time. Walking the whole
       # tree (not just statement children) reaches targets nested in else-branches.
       def verify_targets_defined!
+        refuse_scene_picked_in_routine!
         @program.walk { |node| node.callees.each { |target| check_target_defined!(target) } }
+        refuse_unpicked_scene_setups!
+      end
+
+      # What a scene shows is held to the dispatch that picks it, read before any routine's body is built (#scan_scene_gates).
+      # A `case` in a routine's body is recorded only as that body is built, so a scene it alone picks shows its sprites,
+      # backgrounds and text on every pass, whichever scene is up. Such a scene is refused; one that shows nothing of its own
+      # is picked there as before.
+      def refuse_scene_picked_in_routine!
+        @program.walk do |node|
+          next unless node.kind == :case
+
+          node.clauses.each do |_, target|
+            next if @scene_gates.key?(target) || !shows_own?(target)
+
+            routine = node.parent
+            routine = routine.parent until routine.nil? || routine.kind == :func
+            raise ArgumentError, "The scene :#{target.to_s.delete_prefix('_scene_')} is picked inside " \
+                                 "#{routine_as_written(routine&.name)}. What a scene shows, its sprites, backgrounds and " \
+                                 "text, is shown only while a line in the game loop picks it. To fix this, put the " \
+                                 "#{picking_line_words(node)} in the game loop."
+          end
+        end
+      end
+
+      # `scene :play` or `func :pick`, as the game wrote the routine +name+.
+      def routine_as_written(name)
+        scene = name.to_s.delete_prefix("_scene_")
+        scene == name.to_s ? "`func :#{name}`" : "`scene :#{scene}`"
+      end
+
+      # What picks scenes at +node+ (a case node), as the game wrote it.
+      def picking_line_words(node)
+        _, picker = (@scene_case_sources || {})[node]
+        picker.equal?(ScenePicker::CASE) ? "`case`" : "line that calls it (`call ...`)"
+      end
+
+      # Does the scene whose routine is +target+ show something of its own: what a scene's body or block declares
+      # is the scene's (SceneParts::SCENES_OWN)?
+      def shows_own?(target)
+        return true if scene_setups.key?(target)
+
+        body = @program.children.find { |node| node.kind == :func && node.name == target } or return false
+        body.walk.any? { |node| SceneParts::SCENES_OWN.include?(node.kind) }
       end
 
       def check_target_defined!(name)
-        return if @functions.key?(name)
+        return if @functions.key?(name) || @ruby_compiler_hoisted&.key?(name)
         raise ArgumentError, scene_called_by_name_message(name) if @functions.key?(:"_scene_#{name}")
 
         scene = name.to_s.delete_prefix("_scene_")

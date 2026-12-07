@@ -162,6 +162,37 @@ module VBlank
         Value.new(@builder, Build.var_ref(@y_var), name: @y_var)
       end
 
+      # Sets where the sprite starts, above `game_loop`: its x, or its y, to a plain number. In game code, `hero.x = ...`
+      # takes any number the game works out.
+      #
+      # ```ruby
+      # hero.x = 40
+      # ```
+      #--
+      # Reached only from setup on the compiler: per-frame code places a sprite itself (RubyCompiler::Walk#place_sprite),
+      # and today's front end stores through its own writes. Ruby gives the setter's argument as the assignment's
+      # answer, and a number the game works out is read where it is used, so `d.y = (d.x = d.x + 2)` would read x
+      # after the store. A plain number alone is taken (Sprite.refuse_unplain_place!).
+      #++
+      def x=(value)
+        Sprite.refuse_unplain_place!(value)
+        x.store!(value)
+      end
+
+      def y=(value) # :nodoc:
+        Sprite.refuse_unplain_place!(value)
+        y.store!(value)
+      end
+
+      # Refuses +value+ for a sprite's `x=` or `y=` unless it is a plain whole number.
+      def self.refuse_unplain_place!(value)
+        return if value.is_a?(Integer)
+
+        raise ArgumentError, "A sprite's `x` or `y` set above `game_loop` must be a plain number, like `hero.x = 40`. " \
+                             "You gave #{Messages::PlainWords.words_for_given(value)}. To fix this, use `move_to`, " \
+                             "or set `x` and `y` in the code that runs each frame."
+      end
+
       # The left edge of the sprite's collision box, in pixels from the left of the screen.
       #
       # The collision box is the rectangle round the sprite's visible pixels, or the `hitbox:`

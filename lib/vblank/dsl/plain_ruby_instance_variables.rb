@@ -30,55 +30,26 @@ module VBlank
       # VBlank's own files are rewritten without this. An instance variable of a class itself
       # (`@cache` in `def self.table`) is never followed: nothing can name it.
       module InstanceVariables
-        # The constant a class keeps the instance variables it names in, as `:@busy`.
-        NAMES_CONSTANT = :VBLANK_GAME_VARIABLES
+        # What a `game_variables` line names and marks is kept where both front ends read it (GameVariables).
+        NAMES_CONSTANT = GameVariables::NAMES_CONSTANT
+        CHOSEN_NAMES_CONSTANT = GameVariables::CHOSEN_NAMES_CONSTANT
+        UNSAVED_NAMES_CONSTANT = GameVariables::UNSAVED_NAMES_CONSTANT
 
         # What a followed instance variable can hold as Ruby and start a game variable from.
         STARTS = [Integer, Float, TrueClass, FalseClass, Symbol].freeze
 
         module_function
 
-        # The constant a class keeps the variable names it chose in, as `{ :@states => :lit_state }`.
-        CHOSEN_NAMES_CONSTANT = :VBLANK_GAME_VARIABLE_NAMES
-
         # The constant a class keeps in the named instance variables whose Array of numbers is a
         # list the game keeps (#keep_arrays_as_lists), as `:@counts`.
         LISTS_CONSTANT = :VBLANK_GAME_VARIABLE_LISTS
 
-        # The constant a class keeps the instance variables it marks `saved: false` in, as `:@busy`.
-        UNSAVED_NAMES_CONSTANT = :VBLANK_UNSAVED_GAME_VARIABLES
-
-        # `game_variables :busy, :seed`, written in a class's body, a module's, or the game block
-        # (+owner+ is whichever ran it). The rewrite turns the call into this one. A Hash among
-        # +names+, or the keywords left in +chosen+ (`game_variables states: :lit_state`), names an
-        # instance variable and gives its game variable a name of the game's own, which a profile
-        # and a test read it by.
-        #
-        # `saved: false` marks every instance variable on the line as scratch: a save record
-        # never keeps one, and `saves_keep_everything` passes it over. That is what a name starting
-        # with _ says for a `var`, without making the game write a second name for each.
-        #
-        # The mark must come before the variable's first number, since that line makes the variable
-        # (#note_made_variable): a mark after it is refused (Uses#refuse_late_unsaved_mark!).
-        def name_game_variables(owner, *names, saved: true, **chosen_by_keyword)
-          refuse_saved_not_true_or_false!(saved)
-          names += [chosen_by_keyword] unless chosen_by_keyword.empty?
-          labels, chosen = labels_and_chosen_names(names)
-          refuse_unsaved_naming_nothing! if !saved && labels.empty?
-          uses = owner.is_a?(Builder) ? owner.instance_variable_uses : Builder::Session.builder&.instance_variable_uses
-          uses&.refuse_late_unsaved_mark!(owner, labels) unless saved
-          case owner
-          when Builder then uses.name_on_builder(labels, chosen, unsaved: saved ? [] : labels)
-          when Module
-            name_in_module(owner, labels)
-            name_in_module(owner, labels, constant: UNSAVED_NAMES_CONSTANT) unless saved
-            store_chosen_names(owner, chosen) unless chosen.empty?
-            # A class reopened while a game builds: the build's cache of class names is out of date.
-            uses&.clear_class_name_cache
-          else refuse_named_outside_class!(owner)
-          end
-          nil
-        end
+        # The constants and methods GameVariables shares with the compiler, as this front end names them.
+        def name_game_variables(...) = GameVariables.name_game_variables(...)
+        def name_in_module(...) = GameVariables.name_in_module(...)
+        def names_in_module(...) = GameVariables.names_in_module(...)
+        def chosen_names_of(holder) = GameVariables.chosen_names_of(holder)
+        def refuse_chosen_name_taken!(label, name) = GameVariables.refuse_chosen_name_taken!(label, name)
 
         # Of the instance variables a `game_variables` line names, +labels+ are read or written by
         # the code around it at an index that may be worked out as the game plays
@@ -214,93 +185,6 @@ module VBlank
           nil
         end
 
-        def refuse_unsaved_naming_nothing!
-          raise Refused, "`game_variables saved: false` names no instance variable, so it marks nothing. To fix " \
-                         "this, name the variables on the same line, like `game_variables :busy, saved: false`." \
-                         "#{Messages::AuthorSource.at_author_line}"
-        end
-
-        # +names+ as instance variable labels, and the names the game chose for some of them.
-        def labels_and_chosen_names(names)
-          labels = []
-          chosen = {}
-          names.each do |name|
-            next labels << instance_variable_label(name) unless name.is_a?(Hash)
-
-            name.each do |instance_variable, variable_name|
-              label = instance_variable_label(instance_variable)
-              labels << label
-              chosen[label] = chosen_variable_name!(label, variable_name)
-            end
-          end
-          [labels, chosen]
-        end
-
-        def refuse_saved_not_true_or_false!(saved)
-          return if [true, false].include?(saved)
-
-          raise Refused, "`game_variables` takes `saved: false` or `saved: true`, and it was given " \
-                         "`saved: #{saved.inspect}`. If a save never keeps these variables, write `saved: " \
-                         "false`. To give `@saved` a name of its own, write `game_variables({ saved: " \
-                         "#{saved.inspect} })`.#{Messages::AuthorSource.at_author_line}"
-        end
-
-        # The name +label+'s game variable is given, `:lit_state` from `states: :lit_state`, refused
-        # unless it is a word a variable can be named.
-        def chosen_variable_name!(label, variable_name)
-          word = variable_name.to_s if variable_name.is_a?(Symbol) || variable_name.is_a?(String)
-          return word.to_sym if word&.match?(/\A[a-z_][a-z0-9_]*\z/)
-
-          raise Refused, "`game_variables` gives `#{label}` the variable name #{variable_name.inspect}. A variable " \
-                         "name is a word of small letters, digits and `_`. To fix this, give a name like " \
-                         "`#{label.to_s.delete_prefix('@')}: :lit_state`." \
-                         "#{Messages::AuthorSource.at_author_line}"
-        end
-
-        # The names a class chose, kept as its names are (#name_in_module).
-        def store_chosen_names(owner, chosen)
-          named = owner.const_defined?(CHOSEN_NAMES_CONSTANT, false) ? owner.const_get(CHOSEN_NAMES_CONSTANT, false) : {}
-          merged = merge_chosen_names(named, chosen)
-          return if merged == named
-
-          owner.class_eval { remove_const(CHOSEN_NAMES_CONSTANT) } if owner.const_defined?(CHOSEN_NAMES_CONSTANT, false)
-          owner.const_set(CHOSEN_NAMES_CONSTANT, Ractor.make_shareable(merged))
-        end
-
-        # +named+ with +chosen+ added. An instance variable keeps one name, and two of them never
-        # share one: each would find the other's variable taken.
-        def merge_chosen_names(named, chosen)
-          merged = named.merge(chosen) do |label, before, now|
-            refuse_two_names!(label, before, now) unless before == now
-            now
-          end
-          refuse_shared_names!(merged)
-          merged
-        end
-
-        def refuse_two_names!(label, before, now)
-          raise Refused, "`game_variables` gives `#{label}` the variable name :#{now}, and an earlier line gave it " \
-                         ":#{before}. To fix this, give it one name.#{Messages::AuthorSource.at_author_line}"
-        end
-
-        def refuse_shared_names!(chosen)
-          chosen.group_by { |_, name| name }.each do |name, pairs|
-            next if pairs.length < 2
-
-            raise Refused, "`game_variables` gives #{pairs.map { |label, _| "`#{label}`" }.join(' and ')} the same " \
-                           "variable name, :#{name}. To fix this, give each one a name of its own." \
-                           "#{Messages::AuthorSource.at_author_line}"
-          end
-        end
-
-        # The names +holder+ and the classes and modules it is made from chose. Where two chose for
-        # one instance variable, the nearest wins: a subclass can name its parent's again.
-        def chosen_names_of(holder)
-          holder.ancestors.reverse.each_with_object({}) do |each_module, chosen|
-            chosen.merge!(each_module.const_get(CHOSEN_NAMES_CONSTANT, false)) if each_module.const_defined?(CHOSEN_NAMES_CONSTANT, false)
-          end
-        end
-
         # The variable name for +owner+'s +label+: +name+, or a free one after it (`tilt_busy_2`)
         # for a second object of one class. A name the game chose is refused where something else
         # has the variable already, a `var` line or another class's choice, since a test reading it
@@ -321,38 +205,6 @@ module VBlank
           uses.note_made_for(name, owner, label)
           uses.note_part_variable(free, owner, label)
           free
-        end
-
-        def refuse_chosen_name_taken!(label, name)
-          raise Refused, "`game_variables` gives `#{label}` the variable name :#{name}, and another variable of the " \
-                         "game has that name. To fix this, give `#{label}` a name that no other variable has." \
-                         "#{Messages::AuthorSource.at_author_line}"
-        end
-
-        # `:busy` as `:@busy`.
-        def instance_variable_label(name)
-          unless name.is_a?(Symbol) || name.is_a?(String)
-            raise Refused, "`game_variables` takes the names of instance variables, like `game_variables :busy`. " \
-                           "It was given #{name.inspect}.#{Messages::AuthorSource.at_author_line}"
-          end
-
-          :"@#{name.to_s.delete_prefix('@')}"
-        end
-
-        # A class keeps its names in a constant, which every Ractor that builds a game can read. A
-        # second line, in the body or in the class reopened, adds its names, as a second
-        # `attr_reader` does; the same line run again (a file loaded twice) changes nothing.
-        # The marks `saved: false` sets are kept the same way, in a constant of their own.
-        def name_in_module(owner, labels, constant: NAMES_CONSTANT)
-          if owner.const_defined?(constant, false)
-            named = owner.const_get(constant, false)
-            labels = named | labels
-            return if labels == named
-
-            owner.class_eval { remove_const(constant) }
-          end
-
-          owner.const_set(constant, Ractor.make_shareable(labels.uniq))
         end
 
         # `game_variables` in a method, `def self.setup` above all: there it would run on whatever the
@@ -399,20 +251,6 @@ module VBlank
               made << :"#{name}="
             end
             made
-          end
-        end
-
-        def refuse_named_outside_class!(owner)
-          raise Refused, "`game_variables` names the instance variables of a class, so it goes in the class's body. " \
-                         "Here it is called on #{Writes.object_words(owner)}. To fix this, move it to the line after " \
-                         "`class`.#{Messages::AuthorSource.at_author_line}"
-        end
-
-        # The instance variables +holder+ and the classes and modules it is made from name (or, given
-        # UNSAVED_NAMES_CONSTANT, mark `saved: false`).
-        def names_in_module(holder, constant: NAMES_CONSTANT)
-          holder.ancestors.flat_map do |each_module|
-            each_module.const_defined?(constant, false) ? each_module.const_get(constant, false) : []
           end
         end
 
@@ -495,6 +333,12 @@ module VBlank
           uses = builder.instance_variable_uses
           hand_out = uses.take_array_hand_out(array)
           return array unless hand_out && Builder::Session.recording?
+          # A kept run is set-up, as the lines above the game loop are: Ruby changes the slot at a
+          # known index once. At an index the game works out, only a list can answer.
+          if kept_run? && !worked_out
+            note_kept_run_change(unkept_change_message(array, "[]=", hand_out.label)) if changed
+            return array
+          end
           return uses.note_array_read_in_game_code(array, hand_out) unless worked_out || changed
 
           uses.refuse_array_handed_before!(array, hand_out)
@@ -540,8 +384,11 @@ module VBlank
         # the write then sets to that number (`@held = @states[0]`, `@phase = start_phase`).
         def write_target(owner, current, value, label, starting: false)
           current = current_or_ruby_number(current) {}
-          uses = uses_while_recording(owner)
-          return own_variable_while_setting_up(owner, current, value, label) unless uses
+          uses = uses_while_recording(owner) || kept_run_uses_for_game_number(owner, value)
+          unless uses
+            note_kept_run_number_change(owner, label, current, value) unless starting
+            return own_variable_while_setting_up(owner, current, value, label)
+          end
 
           unless uses.followed?(owner, label, current) || game_number_given?(current, value, starting)
             refuse_names_changed!(owner, label) if !starting && uses.names_kept_as_ruby?(owner, label, current)
@@ -565,6 +412,15 @@ module VBlank
           current.nil? || STARTS.any? { |kind| current.is_a?(kind) }
         end
 
+        # The builder's record, where a kept run (#kept_run?) gives +owner+ a game number: Ruby copies
+        # the number where the line runs, which the game does with a variable of its own, set
+        # there (#game_number_given?), as in the code Ruby runs on every pass. Nil for anything else.
+        def kept_run_uses_for_game_number(owner, value)
+          return unless kept_run? && !owner.is_a?(Module) && (value.is_a?(Value) || value.is_a?(Condition))
+
+          Builder::Session.builder.instance_variable_uses
+        end
+
         def own_variable_while_setting_up(owner, current, value, label)
           builder = Builder::Session.builder
           return current unless current.nil? && (value.is_a?(Value) || value.is_a?(Condition))
@@ -577,7 +433,10 @@ module VBlank
         def change_target(owner, current, label, starting: false)
           current = current_or_ruby_number(current) {}
           uses = uses_while_recording(owner)
-          return current unless uses
+          unless uses
+            note_kept_run_number_change(owner, label, current, current) unless starting
+            return current
+          end
           return game_variable_of(owner, current, label) if uses.followed?(owner, label, current)
 
           refuse_nil_changed!(label) if current.nil?
@@ -588,21 +447,27 @@ module VBlank
 
         # A line of game code changes +owner+'s +label+, an Array or a Hash of names that stays Ruby's
         # (Uses#names_kept_as_ruby?): Ruby would change it on a pass, and the game would not see it.
-        def refuse_names_changed!(owner, label)
+        def refuse_names_changed!(owner, label) = raise(Refused, names_changed_message(owner, label))
+
+        def names_changed_message(owner, label)
           name = label.to_s.delete_prefix("@")
           where = owner.is_a?(Builder) ? "the game block" : "`#{owner.class.name || 'its class'}`"
-          raise Refused, "This line changes `#{label}` while the game plays. `#{label}` holds only names, so it " \
-                         "stays a plain Ruby value, and the game does not see the change. To fix this, add " \
-                         "`game_variables :#{name}` to #{where}.#{Messages::AuthorSource.at_author_line}"
+          "This line changes `#{label}` while the game plays. `#{label}` holds only names, so it " \
+            "stays a plain Ruby value, and the game does not see the change. To fix this, add " \
+            "`game_variables :#{name}` to #{where}.#{Messages::AuthorSource.at_author_line}"
         end
 
         # A slot of +collection+ is written by a line of game code. Refused where it holds names that game
-        # code read from an instance variable, kept as Ruby's (#refuse_names_changed!).
+        # code read from an instance variable, kept as Ruby's (#refuse_names_changed!), unless a kept
+        # run makes the change (#kept_run?), which Ruby makes once.
         def refuse_names_slot_changed!(collection)
           return unless Builder::Session.recording? && names_collection?(collection)
 
           holder = Builder::Session.builder.instance_variable_uses.instance_variable_holding(collection)
-          refuse_names_changed!(holder.owner, holder.label) if holder
+          return unless holder
+          return note_kept_run_change(names_changed_message(holder.owner, holder.label)) if kept_run?
+
+          refuse_names_changed!(holder.owner, holder.label)
         end
 
         # `@lives -= 1` in game code while `@lives` holds nil. Ruby would stop here with its own
@@ -622,7 +487,7 @@ module VBlank
           case answer.reason
           when :named_instance_variable then game_variable_of(owner, current, label)
           when :not_named
-            uses_while_recording(owner).note_change(owner, label, current, current, operator: false) if test.game?
+            uses_while_recording(owner)&.note_change(owner, label, current, current, operator: false) if test.game?
             current
           else current
           end
@@ -639,12 +504,48 @@ module VBlank
           refuse_named_object!(label, current)
         end
 
-        # The builder's record of instance variables, while it records game code.
+        # The builder's record of instance variables, while it records game code that Ruby runs on
+        # every pass (#recording_every_pass?). Nil while the game is set up, so a number read or
+        # changed there stays Ruby's.
         def uses_while_recording(owner)
           builder = Builder::Session.builder
-          return unless Builder::Session.recording? && !owner.is_a?(Module)
+          return unless recording_every_pass? && !owner.is_a?(Module)
 
           builder.instance_variable_uses
+        end
+
+        # Is the builder recording game code that Ruby runs on every pass? Not the straight-line code
+        # of a kept part's `initialize` or of a right side of `||=` (#kept_run?): Ruby runs that once,
+        # as it runs the lines above the game loop. Each line that decides whether a plain Ruby
+        # value changes as the game plays asks this, from what runs, never from how the line is
+        # written.
+        def recording_every_pass? = Builder::Session.recording? && !kept_run?
+
+        # Is the builder recording the straight-line code of a kept part's `initialize` or of a
+        # right side of `||=`, however many calls down (Builder#recording_kept_part_start?)?
+        def kept_run? = Builder::Session.recording? && Builder::Session.builder.recording_kept_part_start?
+
+        # A line of a kept run (#kept_run?) changes a plain Ruby value, once, as Ruby does. Where the
+        # right side of `||=` gives nil or false, Ruby runs it again on the next pass, so the change
+        # is made every pass: +message+ is noted on the run, and #keeping_part refuses the first.
+        def note_kept_run_change(message) = Builder::Session.builder.kept_right_side_changes&.push(message)
+
+        # A line of a kept run gives +owner+'s +label+, a plain number, a new number (#note_kept_run_change).
+        def note_kept_run_number_change(owner, label, current, value)
+          return unless kept_run? && !owner.is_a?(Module)
+          return unless (current.nil? || Uses::TRACKED.any? { |kind| current.is_a?(kind) }) &&
+                        Uses::TRACKED.any? { |kind| value.is_a?(kind) }
+
+          note_kept_run_change(kept_run_number_change_message(owner, label))
+        end
+
+        def kept_run_number_change_message(owner, label)
+          name = label.to_s.delete_prefix("@")
+          where = owner.is_a?(Builder) ? "the game block" : owner.class.name || "its class"
+          "This line changes `#{label}`, a plain Ruby number. The right side of `||=` that runs it gives nil or " \
+            "false, so Ruby runs the right side again on every pass, and `#{label}` changes as the game plays. " \
+            "The game does not see the change. To fix this, give back what the right side makes, or add " \
+            "`game_variables :#{name}` to #{where}.#{Messages::AuthorSource.at_author_line}"
         end
 
         # The builder, where a test of +owner+'s +label+, holding +current+, is a test in game code of
@@ -685,6 +586,11 @@ module VBlank
         def note_flag_side_skipped(owner, label, current, site)
           Builder::Session.builder.instance_variable_uses.note_flag_side_skipped(owner, label, current, site)
         end
+
+        # The side Ruby takes of a test on the plain flags +reads+ starts running, and later ends
+        # (Uses#open_flag_side, Uses#close_flag_side).
+        def open_flag_side(reads) = Builder::Session.builder.instance_variable_uses.open_flag_side(reads)
+        def close_flag_side = Builder::Session.builder.instance_variable_uses.close_flag_side
 
         # The game variable a named instance variable holding +current+ is: made now from a number
         # it still holds as Ruby, or the one it holds already.
@@ -727,7 +633,8 @@ module VBlank
         # where `initialize` gives it (+starting+): that part is made once, as its routine is recorded
         # (`screen = FadedScreen.new(...)` in `scene :copyright do`), and its number is the start.
         # Anywhere else in game code the line runs on every pass, as Ruby's would.
-        def first_number_set_where_reached?(starting) = Builder::Session.recording? && !starting
+        # A kept run (#kept_run?) is set-up too: Ruby runs it once, so its first number is the start.
+        def first_number_set_where_reached?(starting) = recording_every_pass? && !starting
 
         # The body of an object's `initialize` in a game file, as the rewrite runs it: a part game
         # code makes puts things into its Arrays once, as its numbers start once (Builder#making_part).
@@ -790,41 +697,95 @@ module VBlank
             "#{Messages::AuthorSource.at_author_line}"
         end
 
-        # `@counter ||= Counter.new` (Rewriter#kept_part_text): the part made in the block, and
-        # every part its `initialize` makes, is kept after its first pass (Builder#keeping_part).
+        # `@counter ||= Counter.new`, or `@field ||= Field.sprites(...)` (Rewriter#kept_part_text):
+        # Ruby runs the right side the first time the line runs and keeps what it gives, so every
+        # part made while the block runs, however many calls down, and every part their
+        # `initialize` makes, is kept after its first pass (Builder#keeping_part). The block runs
+        # only where Ruby's `||=` runs it, so what it makes is what Ruby makes.
         #
-        # +owner+ is the object whose instance variable keeps it, or nil for a local. An owner made
-        # again on every pass (Uses#made_every_pass?) is new in Ruby on every pass, and so is what
-        # its `||=` keeps: that part is made every pass too, and refused if it changes.
-        def keeping_part(owner, &)
+        # +owner+ is the object whose instance variable +label+ keeps it, or nil for a local. An
+        # owner made again on every pass (Uses#made_every_pass?) is new in Ruby on every pass, and
+        # so is what its `||=` keeps: that part is made every pass too, and refused if it changes.
+        def keeping_part(owner, label = nil, &)
           builder = Builder::Session.builder
           return yield unless builder
 
           uses = builder.instance_variable_uses
-          return uses.note_kept(builder.keeping_part(&)) unless uses.made_every_pass?(owner)
+          return builder.keeping_in_part_made_every_pass(owner.class.name || "this class", &) if uses.made_every_pass?(owner)
 
-          builder.keeping_in_part_made_every_pass(owner.class.name || "this class", &)
+          count = uses.objects_made_count
+          changes = []
+          kept = builder.keeping_part(changes, &)
+          made = uses.objects_made_since(count)
+          refuse_nothing_kept!(label, made, uses) unless kept
+          refuse_unkept_changes!(changes) unless kept
+          uses.note_kept_site_made_part(owner, label) if label && made.any? { |object| kept_part_changes?(object, uses) }
+          # A Struct handed back that the block did not make was made elsewhere, and stays as it was.
+          made.any? { |object| object.equal?(kept) } ? uses.note_kept(kept) : kept
+        end
+
+        # A part, or a Struct, whose numbers change after it is made.
+        def kept_part_changes?(object, uses) = object.is_a?(Struct) || uses.changing_part?(object)
+
+        # The right side of `||=` gave nil or false, so Ruby keeps nothing in +label+ and runs the
+        # right side again on the next pass: what it +made+ that changes is new on every pass.
+        def refuse_nothing_kept!(label, made, uses)
+          return unless Builder::Session.recording?
+
+          changing = made.find { |object| kept_part_changes?(object, uses) }
+          return unless changing
+
+          name = changing.class.name || "this class"
+          raise Refused, "This line keeps nothing in `#{label}`. The right side of `||=` gives nil or false, and it makes " \
+                         "a new `#{name}`. While `#{label}` is nil, Ruby runs the right side again on every pass, " \
+                         "so it makes a new `#{name}` every pass. To fix this, give back the part from the right " \
+                         "side, or make it above the game loop.#{Messages::AuthorSource.at_author_line}"
+        end
+
+        # The right side of `||=` gave nil or false, so Ruby runs it again on the next pass, and the
+        # +changes+ it made to plain Ruby Arrays (#refuse_unkept_change!, each its refusal's words)
+        # are made every pass: the first is refused.
+        def refuse_unkept_changes!(changes)
+          raise Refused, changes.first if Builder::Session.recording? && changes.any?
         end
 
         # Runs before every `||=` that keeps a part (Rewriter#kept_part_text), even one Ruby skips
         # since +label+ holds something already: two lines in game code that keep different
-        # things in one name are refused (Uses#refuse_kept_as_another!).
-        def note_kept_part(owner, label, made)
+        # things in one name are refused (Uses#refuse_kept_as_another!). +written_new+ is false
+        # where the line's right side is not a `.new` of its own.
+        def note_kept_part(owner, label, made, written_new: true)
           builder = Builder::Session.builder
           return unless Builder::Session.recording?
 
-          builder.instance_variable_uses.refuse_kept_as_another!(owner, label, made)
+          builder.instance_variable_uses.refuse_kept_as_another!(owner, label, made, written_new: written_new)
         end
 
         def refuse_part_made_every_pass!(owner, keeper)
           name = owner.class.name || "this class"
           raise Refused, nested_repeated_part_message(name, keeper) if keeper
 
+          guard = Builder::Session.builder.instance_variable_uses.once_guard_flag
+          raise Refused, once_guarded_part_message(name, guard) if guard
+
           raise Refused, "This line makes a new `#{name}` in code that runs every frame. Its numbers change " \
                          "as the game plays, and in Ruby each new one starts again from `initialize`. To fix " \
                          "this, make it above the game loop, or keep it in an instance variable, like " \
                          "`@part ||= #{name}.new(...)`, so it is made one time." \
                          "#{Messages::AuthorSource.at_author_line}"
+        end
+
+        # +name+ is made under a test of the plain flag +guard+, which the code the test guards has
+        # set since (Uses#once_guard_flag): `plan unless @planned`, with `@planned = true` in `plan`.
+        # Ruby runs that code once. The build records code that runs every frame as code any pass
+        # can reach, and decides the test only once, so it cannot know the part is made one time;
+        # `||=` is the form that says so.
+        def once_guarded_part_message(name, guard)
+          "This line makes a new `#{name}` in code that runs every frame. A test on `#{guard}` stops this " \
+            "code after the first pass, because this code sets `#{guard}`. Ruby runs this line one time. " \
+            "But VBlank builds code that runs every frame as if every pass can run it. To fix this, keep the " \
+            "part in an instance variable, like `@part ||= #{name}.new(...)`. If the method that makes the " \
+            "part also changes it, keep what that method gives, like `@plan ||= plan(...)`. Then remove the " \
+            "test on `#{guard}`.#{Messages::AuthorSource.at_author_line}"
         end
 
         # +name+ is kept with `||=` in a +keeper+ that is itself made again on every pass.
@@ -887,11 +848,19 @@ module VBlank
           holder = uses && (array.instance_of?(Array) || array.is_a?(KeyedArray)) && uses.instance_variable_holding(array)
           return array unless holder
 
-          raise Refused, "This line changes #{uses.kept_array_words(holder.owner, holder.label)} with `#{verb}`, " \
-                         "from outside its class. VBlank makes the game keep a part's Array only where code in its " \
-                         "class changes it. Here it is still a plain Ruby Array, so this line changes it one time, " \
-                         "while VBlank builds the game. #{kept_array_fix(holder.label, array)} Then call that method " \
-                         "here.#{Messages::AuthorSource.at_author_line}"
+          message = changed_from_outside_message(array, verb, uses, holder)
+          # Ruby runs a kept run once, as the lines above the game loop, so the change is made once.
+          return array.tap { note_kept_run_change(message) } if kept_run?
+
+          raise Refused, message
+        end
+
+        def changed_from_outside_message(array, verb, uses, holder)
+          "This line changes #{uses.kept_array_words(holder.owner, holder.label)} with `#{verb}`, " \
+            "from outside its class. VBlank makes the game keep a part's Array only where code in its " \
+            "class changes it. Here it is still a plain Ruby Array, so this line changes it one time, " \
+            "while VBlank builds the game. #{kept_array_fix(holder.label, array)} Then call that method " \
+            "here.#{Messages::AuthorSource.at_author_line}"
         end
 
         # How a class makes its instance variable +label+ an Array the game keeps, which +array+ is
@@ -916,19 +885,29 @@ module VBlank
         # So is a change made while a part game code keeps with `||=` is being made
         # (Builder#recording_kept_part_start?): Ruby runs that `initialize` once, so a block or a
         # name it hands another part (`hooks.after { ... }`, `costume.wear(names)`) goes into that
-        # part's Array once, while building, which is Ruby's own answer.
+        # part's Array once, while building, which is Ruby's own answer. The same is true of any
+        # right side of `||=` (`@loads ||= Loads.fill(queue)`, Builder#keeping_part): Ruby runs it
+        # once, unless it gives nil or false, and #keeping_part refuses the change then.
         #
         # +owner+ is the object the line runs on. One made outside this build has its own refusal
         # (#refuse_part_made_outside!): its class did show what the Array keeps, but too late.
         def refuse_unkept_change!(array, verb, label, owner)
           return array unless Builder::Session.recording? && array.instance_of?(Array)
-          return array if Builder::Session.builder.recording_kept_part_start?
+
+          if kept_run?
+            note_kept_run_change(unkept_change_message(array, verb, label))
+            return array
+          end
 
           refuse_part_made_outside!(owner, label)
-          raise Refused, "This line changes `#{label}` with `#{verb}` while the game plays, and `#{label}` is still a " \
-                         "plain Ruby Array. So it changes one time, while VBlank builds the game. The game keeps the " \
-                         "Array when the class body that makes it also adds to it. #{kept_array_fix(label, array)}" \
-                         "#{Messages::AuthorSource.at_author_line}"
+          raise Refused, unkept_change_message(array, verb, label)
+        end
+
+        def unkept_change_message(array, verb, label)
+          "This line changes `#{label}` with `#{verb}` while the game plays, and `#{label}` is still a " \
+            "plain Ruby Array. So it changes one time, while VBlank builds the game. The game keeps the " \
+            "Array when the class body that makes it also adds to it. #{kept_array_fix(label, array)}" \
+            "#{Messages::AuthorSource.at_author_line}"
         end
 
         # +value+, refused where it is a named Array (KeyedArray) that a new Array would copy:
@@ -1874,9 +1853,9 @@ module VBlank
           TRACKED = [Integer, Float, Symbol].freeze # What a plain instance variable is noted holding
           FLAGS = [true, false, nil].freeze # What a plain flag holds
 
-          def initialize
-            @named_on_builder = Set.new
-            @unsaved_on_builder = Set.new
+          # +block_marks+ is what the game block's own `game_variables` lines name and mark (GameVariables::BlockMarks).
+          def initialize(block_marks)
+            @block_marks = block_marks
             @lists_on_builder = Set.new
             @changing_on_builder = Set.new
             @changed_by_verb_on_builder = Set.new
@@ -1885,7 +1864,6 @@ module VBlank
             @array_hand_outs = {}.compare_by_identity
             @arrays_read_in_game_code = {}.compare_by_identity
             @changing_objects = {}.compare_by_identity
-            @chosen_on_builder = {}
             @names_by_class = {}
             @changing_by_class = {}
             @made_order = {}.compare_by_identity
@@ -1906,6 +1884,8 @@ module VBlank
             @flags = {}.compare_by_identity
             @flag_sides = {}
             @flag_reads = []
+            @open_flag_sides = []
+            @flag_changes = []
           end
 
           # A side of a test on +owner+'s plain flag +label+, which held +current+, ran: written at
@@ -1928,6 +1908,33 @@ module VBlank
 
           # The flag reads since +mark+, each flag once.
           def flag_reads_since(mark) = @flag_reads.drop(mark).uniq { |read| [read.owner.object_id, read.label] }
+
+          # The side Ruby took of a test made while building, on the plain flags +reads+, as it runs:
+          # where the flag changes stood when it started, and the routine recording it.
+          OpenFlagSide = Data.define(:reads, :changes_mark, :routine)
+
+          def open_flag_side(reads)
+            @open_flag_sides << OpenFlagSide.new(reads: reads, changes_mark: @flag_changes.length,
+                                                 routine: Builder::Session.builder.recorded_routine_body)
+          end
+
+          def close_flag_side = @open_flag_sides.pop
+
+          # The plain flag a side running now was taken on, which the code in that side has changed
+          # since it started (#note_flag_change), in the routine recording now: a once-guard as Ruby
+          # runs it (`plan unless @planned`, `plan` setting `@planned = true` first), or nil. Decided
+          # from what ran, not from how the line is written.
+          def once_guard_flag
+            routine = Builder::Session.builder.recorded_routine_body
+            @open_flag_sides.reverse_each do |side|
+              next unless side.routine.equal?(routine)
+
+              changed = @flag_changes.drop(side.changes_mark)
+              read = side.reads.find { |each| changed.any? { |owner, label| owner.equal?(each.owner) && label == each.label } }
+              return read.label if read
+            end
+            nil
+          end
 
           # A test made while building picked a value by +read+'s flag (`@open ? 1 : 0`): it decides
           # what the game reads, as a side recording game code does.
@@ -2000,12 +2007,6 @@ module VBlank
             @changing_by_class.clear
             @unsaved_by_class.clear
             @chosen_by_class.clear
-          end
-
-          def name_on_builder(labels, chosen = {}, unsaved: [])
-            @named_on_builder.merge(labels)
-            @unsaved_on_builder.merge(unsaved)
-            @chosen_on_builder = InstanceVariables.merge_chosen_names(@chosen_on_builder, chosen)
           end
 
           def keep_arrays_as_lists_on_builder(labels) = @lists_on_builder.merge(labels)
@@ -2111,7 +2112,7 @@ module VBlank
 
           # Did a line naming +owner+'s +label+ (in its class or an ancestor) set `saved: false`?
           def marked_unsaved?(owner, label)
-            return @unsaved_on_builder.include?(label) if owner.is_a?(Builder)
+            return @block_marks.unsaved?(label) if owner.is_a?(Builder)
 
             (@unsaved_by_class[owner.class] ||=
                InstanceVariables.names_in_module(owner.class, constant: UNSAVED_NAMES_CONSTANT)).include?(label)
@@ -2152,7 +2153,7 @@ module VBlank
           end
 
           def named?(owner, label)
-            return @named_on_builder.include?(label) if owner.is_a?(Builder)
+            return @block_marks.named?(label) if owner.is_a?(Builder)
 
             (@names_by_class[owner.class] ||= InstanceVariables.names_in_module(owner.class)).include?(label)
           end
@@ -2244,23 +2245,40 @@ module VBlank
 
           def keep_data_field_copy(holder, field, copy) = (@data_field_copies[holder] ||= {})[field] = copy
 
-          # One line of game code that keeps a part with `||=`: what it makes, as written, and where.
-          KeptSite = Data.define(:made, :at)
+          # One line of game code that keeps a part with `||=`: what its right side is, as written,
+          # where, and whether it is known to make a part that changes. A `.new` is taken to; any
+          # other right side is known to once it has run (#note_kept_site_made_part).
+          KeptSite = Data.define(:made, :at, :makes_part)
 
           # +owner+'s +label+ (a local's name where +owner+ is nil) is kept with `||=` as +made+ on
-          # the line game code is at. Ruby keeps what the line that runs first makes, which may be
-          # another line than the one the build met first, so two lines that make different things
-          # are refused.
-          def refuse_kept_as_another!(owner, label, made)
+          # the line game code is at, +written_new+ where the line writes `.new` itself. Ruby keeps
+          # what the line that runs first makes, which may be another line than the one the build
+          # met first, so two lines that make different things are refused. A right side that is
+          # not a `.new` may make nothing that changes (`@font ||= fonts.first`), and the lines are
+          # refused only once the first is known to make a part that changes.
+          def refuse_kept_as_another!(owner, label, made, written_new: true)
             sites = @kept_sites[owner] ||= {}
-            first = sites[label] ||= KeptSite.new(made: made, at: Messages::AuthorSource.at_author_line)
-            return if first.made == made
+            first = sites[label] ||= KeptSite.new(made: made, at: Messages::AuthorSource.at_author_line, makes_part: written_new)
+            return if first.made == made || !first.makes_part
 
             raise Refused, "`#{label}` keeps `#{first.made}` on one line#{first.at}, and `#{made}` on this line. " \
                            "In Ruby, `#{label}` keeps what the line that runs first makes as the game plays, and " \
                            "VBlank cannot know which line that is. To fix this, keep each one in a name of its " \
                            "own, or make `#{label}` above the game loop.#{Messages::AuthorSource.at_author_line}"
           end
+
+          # The first line keeping +owner+'s +label+ made a part that changes as its right side ran
+          # (InstanceVariables.keeping_part), so a line keeping something else there is refused.
+          def note_kept_site_made_part(owner, label)
+            first = @kept_sites[owner]&.[](label)
+            @kept_sites[owner][label] = first.with(makes_part: true) if first
+          end
+
+          # How many objects were made so far (#note_object_made): handed back to
+          # #objects_made_since, which names the ones made after.
+          def objects_made_count = @made_order.size
+
+          def objects_made_since(count) = @made_order.keys.drop(count)
 
           # The variable name for +owner+'s +label+, from +name+ (InstanceVariables.free_name_for):
           # for one followed only because its code may change it, +name+ for the first object of
@@ -2320,7 +2338,7 @@ module VBlank
 
           # The variable name +owner+'s class (or the game block) chose for +label+, or nil.
           def chosen_name(owner, label)
-            return @chosen_on_builder[label] if owner.is_a?(Builder)
+            return @block_marks.chosen_name(label) if owner.is_a?(Builder)
 
             (@chosen_by_class[owner.class] ||= InstanceVariables.chosen_names_of(owner.class))[label]
           end
@@ -2375,6 +2393,7 @@ module VBlank
           def note_flag_change(owner, label, current, value)
             flag = flag_of(owner, label)
             routine = Builder::Session.builder.recorded_routine_body
+            @flag_changes << [owner, label] unless !value == !current
             flag.start = current unless flag.started
             flag.started = true
             if !value == !flag.start
@@ -2417,7 +2436,7 @@ module VBlank
 
           # Has +marker+, the game block or a class or module, marked +label+ `saved: false` already?
           def marked_unsaved_by?(marker, label)
-            return @unsaved_on_builder.include?(label) if marker.is_a?(Builder)
+            return @block_marks.unsaved?(label) if marker.is_a?(Builder)
 
             InstanceVariables.names_in_module(marker, constant: UNSAVED_NAMES_CONSTANT).include?(label)
           end
@@ -2441,11 +2460,4 @@ module VBlank
       end
     end
   end
-end
-
-# `game_variables` in a class body is rewritten into a call to InstanceVariables in every file VBlank
-# reads as game code, so the method itself is only ever reached from a file that came in some other
-# way. Without it that file stops with a NoMethodError naming no fix; this names the fix instead.
-class Module
-  private def game_variables(*, **) = VBlank::DSL::PlainRuby::InstanceVariables.refuse_unread_file!(caller_locations(1, 1).first)
 end

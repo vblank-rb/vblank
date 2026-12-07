@@ -88,9 +88,38 @@ module VBlank
       # screen go on being drawn while it goes round.
       #++
       def wait_vblank
+        refuse_verb_in_scene_setup!(:wait_vblank, :frames)
         return @dropped_syncs += 1 if @frame_sync == :auto && @has_paced_loop && !inside_game_while?
 
         emit_frame_boundary
+      end
+
+      # Makes this pass take one more frame. The screen goes on showing the picture it shows now
+      # for that frame too.
+      #
+      # A game written again from an original uses it where the original's own pass ran late. A
+      # pass too heavy for its frame made the console show the last picture again, so the original
+      # took a frame more there. Hold a frame at the same moments, and the two keep step frame for
+      # frame. It is real time: the music, the buttons, `once_a_frame` and
+      # `frames_since_power_on` move on for the frame held.
+      #
+      # ```ruby
+      # game_loop do
+      #   hold_frame if loading_a_new_map   # the original was late on this pass
+      #   ball.move
+      # end
+      # ```
+      #
+      # Call it before the pass draws. Drawing done before it shows in the frame held.
+      #--
+      # A wait for the screen with none of the frame boundary's own work after it: the sprites, the
+      # scroll and the rest are placed at the loop's own wait, so the frame held shows them as they
+      # were. A game built with `frame_sync: :manual` writes the same thing as a second
+      # `wait_vblank`, so every backend already plays it.
+      #++
+      def hold_frame
+        refuse_verb_in_scene_setup!(:hold_frame, :frames)
+        record(Build.wait_vblank)
       end
 
       # The frame boundary: wait for the vertical blank, then put this frame's picture
@@ -321,6 +350,7 @@ module VBlank
       # tear-free screen has no deadline at all: it is writing to the page nobody is looking at.
       #++
       def once_a_frame(name = nil, &block)
+        refuse_verb_in_scene_setup!(:once_a_frame, :frames)
         raise ArgumentError, "once_a_frame needs a block: once_a_frame { ... }" unless block
 
         @each_frame_seq += 1

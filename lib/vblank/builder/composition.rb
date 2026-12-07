@@ -286,6 +286,15 @@ module VBlank
                              "for example), or give it the width :word."
       end
 
+      # A fraction is kept as a whole number of its smallest steps, sixteen bits of them below the
+      # point, so a narrow slot would keep the steps and drop the whole part.
+      def refuse_narrow_fractions!(name, width)
+        return unless %i[byte half].include?(width)
+
+        raise ArgumentError, "#{collection_words(name, opening: true)} holds fractions, and `width: :#{width}` is too small for one. " \
+                             "A fraction needs a whole word. To fix this, remove `width:`.#{Messages::AuthorSource.at_author_line}"
+      end
+
       # A spriteful pool never told to draw with other colours takes back the writes its
       # spawns made in case it was (see Pool#drop_unused_color_resets).
       def finalize_pool_colors

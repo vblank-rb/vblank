@@ -30,7 +30,7 @@ module VBlank
         DRAWING_SETTINGS = %i[facing frames rate layer].freeze
 
         # The widths `narrow` takes for a field.
-        WIDTHS = %i[byte half].freeze
+        WIDTHS = %i[byte half unsigned_half].freeze
 
         # `drawn_as` and `narrow`, the class macros of a Struct's block. They only keep settings,
         # which needs no rewrite, so they work in any file: one a game brings in with
@@ -43,6 +43,10 @@ module VBlank
           # in that layer of the stack.
           def drawn_as(image = nil, **settings)
             keep_setting(DRAWING_CONSTANT, StructSettings.drawing(self, image, settings))
+            # A Struct a game's setup makes as it builds is known to that build by its name (RubyCompiler::PerFrameVerbs#class_named).
+            building = Builder::Session.builder
+            building.note_drawn_class(self) if building.respond_to?(:note_drawn_class)
+            nil
           end
 
           # `narrow :x, :y` keeps each in a half word; `narrow x: :byte` names the width.
@@ -117,7 +121,7 @@ module VBlank
         def refuse_unknown_width!(width)
           return if WIDTHS.include?(width)
 
-          Steps.refuse_game_code!("`narrow` takes `:byte` or `:half` for a field, and it was given #{width.inspect}.")
+          Steps.refuse_game_code!("`narrow` takes `:byte`, `:half` or `:unsigned_half` for a field, and it was given #{width.inspect}.")
         end
       end
     end

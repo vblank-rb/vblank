@@ -41,11 +41,12 @@ module VBlank
           include Paint
           include Picture
           include Collision
+          include Saving
           include Sound
           include Division
           include Products
           include ControlFlow
-          include ListPacking::Loops
+          include ListPackBlocks
           include SceneryWrites
           include MeasuredOnCopies
           include TileRuns
@@ -61,10 +62,10 @@ module VBlank
           # Read by test_genesis_kind_coverage.rb.
           STATEMENT_KINDS = (%i[
             program set add sub copy negate abs negate_abs clamp call call_one_of
-            halt stop_full wait_vblank list_new list_push list_drop list_set list_fill list_copy list_sort list_pack
-            timer_start timer_stop on_timer show_light_now rumble show_held_tiles show_picture_group screen
+            halt stop_full stop wait_vblank list_new list_push list_drop list_set list_fill list_copy list_sort list_pack
+            timer_start timer_stop on_timer show_light_now rumble show_held_tiles show_picture_group load_table_group screen
           ] + ControlFlow::STATEMENT_KINDS + Paint::STATEMENT_KINDS + Picture::STATEMENT_KINDS + Sound::STATEMENT_KINDS +
-            TileRuns::STATEMENT_KINDS +
+            Saving::STATEMENT_KINDS + TileRuns::STATEMENT_KINDS +
             Nodes.of_role(:declaration)).freeze
 
           def emit_statement(node)
@@ -84,6 +85,7 @@ module VBlank
             when :call_one_of then emit_call_one_of(node)
             when :halt then emit_halt(node)
             when :stop_full then emit_stop_full(node)
+            when :stop then emit_stop(node)
             when :wait_vblank then emit_wait_vblank(node)
             when :list_new then emit_list_new(node)
             when :list_push then emit_list_push(node)
@@ -108,11 +110,14 @@ module VBlank
             # every picture is in video memory whichever group is up (the interpreter's own check
             # is all that groups are for here)
             when :show_picture_group then emit_nothing(node)
+            # the cartridge holds every table in reach the whole time
+            when :load_table_group then emit_nothing(node)
             # a tiled screen is the one the console is set up for at power-on
             when :screen then emit_nothing(node)
             when *Paint::STATEMENT_KINDS then emit_paint_statement(node)
             when *Picture::STATEMENT_KINDS then emit_picture_statement(node)
             when *Sound::STATEMENT_KINDS then emit_sound_statement(node)
+            when *Saving::STATEMENT_KINDS then emit_saving_statement(node)
             when *TileRuns::STATEMENT_KINDS then emit_tile_runs_statement(node)
             else emit_declaration_or_refuse(node)
             end
@@ -129,7 +134,7 @@ module VBlank
           VALUE_KINDS = (%i[
             int var_ref binop neg bit_not absolute clamped shift_right held pressed pulled list_get list_len
             table_get timer_ticks chance mul_fix div_fix data_byte players_connected local_player
-          ] + Collision::VALUE_KINDS).freeze
+          ] + Collision::VALUE_KINDS + Saving::VALUE_KINDS).freeze
 
           def value_of_kind(node)
             case node.kind
@@ -155,6 +160,7 @@ module VBlank
             when :players_connected then value_of_players_connected(node)
             when :local_player then value_of_local_player(node)
             when *Collision::VALUE_KINDS then value_of_collision_kind(node)
+            when *Saving::VALUE_KINDS then value_of_saving_kind(node)
             else raise LoweringError, "no writer here for #{node.kind.inspect}"
             end
           end
@@ -165,10 +171,7 @@ module VBlank
           NOT_LOWERED_YET = Ractor.make_shareable({
                                                     "the status bar" => %i[place_bar],
                                                     "sprite tiles the game loads" => %i[load_sprite_tiles],
-                                                    "layers see-through" => %i[see_through],
-                                                    "the picture" => %i[draw_column_at],
-                                                    "save memory" => %i[save_init save_store save_write save_erase
-                                                                        save_read save_sum save_load_list save_store_list]
+                                                    "layers see-through" => %i[see_through]
                                                   })
 
           # How the runtime's list copy knows each way of keeping an entry (Runtime::Lists::KEPT), by
@@ -278,17 +281,24 @@ module VBlank
           # Whether the game changes its colours as it runs: it fades, tints, or has a list of colours told
           # to hold others (a sprite's, or a background's), which is when its cartridge carries Runtime::Tint.
           def self.changing_colors?(program)
-            program.walk.any? { |node| %i[fade tint color_list_holds background_colors].include?(node.kind) }
+            program.walk.any? { |node| %i[fade tint color_list_holds background_colors].include?(node.kind) } ||
+              Picture.scene_backdrops?(program)
           end
 
           # Whether the game holds numbers with a fraction, which is when the cartridge carries the
           # routines that work them out (Runtime::Int32.emit_fractions).
           def fractions? = @program.walk.any? { |node| %i[mul_fix div_fix].include?(node.kind) }
 
+          # Whether the game copies a list's items into a list of bytes as one run, so its runtime
+          # carries the routine that moves it (Runtime::Lists#emit_pack), once #sections has placed
+          # the lists.
+          def packs_lists? = @reachable.any? { |node| node.kind == :list_pack && list_pack_block?(node) }
+
           # The game's code, as sections for the Linker: its data, every routine a run can reach, and
           # the program itself.
           def sections
-            @plan.refuse_unbuildable!(not_lowered_yet: NOT_LOWERED_YET, not_made_yet: NotMadeYet)
+            @plan.refuse_unbuildable!(not_lowered_yet: NOT_LOWERED_YET, not_made_yet: NotMadeYet, makes_poses_of_banks: true)
+            refuse_unsupported_save_memory!
             refuse_unmade_picture!
             refuse_unmade_tile_runs!
             assign_background_layers unless painted?
@@ -309,6 +319,7 @@ module VBlank
             @scene = keep_local(:scene, start: -1) unless @scenes.empty?
             keep_scene_held_sets
             keep_timer_numbers
+            keep_column_numbers
             keep_corner_notes((0...PLANES).to_a, bar: nil) # the Genesis build places no status bar yet
             keep_loop_running
             keep_order_tables
@@ -323,7 +334,7 @@ module VBlank
             bend_routine = bend_sections
             main = routines_fitting(MAIN, @program.children, routine: "the game loop")
             [data_section, video_registers_section, *table_sections, *routines, *timers, *bend_routine, *main,
-             *paint_sections, *art_sections, *tile_runs_section, *pose_rooms_sections, *collision_sections]
+             *column_sections, *paint_sections, *art_sections, *tile_runs_section, *pose_rooms_sections, *collision_sections]
           end
 
           private
@@ -997,6 +1008,16 @@ module VBlank
             @asm.jmp(@asm.abs_l("rt_fault"))
           end
 
+          # The game stops with a message (Reference#exec_stop): no list, and the message's number
+          # into FAULT for the reader to word as the interpreter does (CartridgeFaults::STOPPED).
+          def emit_stop(node)
+            @asm.move(:l, @asm.imm(0), runtime_at(Runtime::Frame::FAULT, Runtime::Frame::FAULT_LIST))
+            @asm.move(:l, @asm.imm(@plan.stop_number(node)), runtime_at(Runtime::Frame::FAULT, Runtime::Frame::FAULT_FIRST))
+            @asm.move(:l, @asm.imm(0), runtime_at(Runtime::Frame::FAULT, Runtime::Frame::FAULT_SECOND))
+            @asm.moveq(Runtime::Frame::STOPPED, @asm.d(0))
+            @asm.jmp(@asm.abs_l("rt_fault"))
+          end
+
           # The runtime ends the frame (shows it, reads the buttons, keeps time), and the frame
           # counters the program can read move on, where the interpreter moves them
           # (Reference#store_frame_counters): the frames shown by every frame the pass took, and what
@@ -1420,8 +1441,10 @@ module VBlank
             links = slot_place(walk.links)
             shifts = links.stride.bit_length - 1
             body = @plan.walk_body(node)
-            stops_at_last = @plan.chain_changed_during_walks?(walk.pool)
-            reads_at = body.flat_map { |child| child.walk.to_a }.any? { |each| reads_current_beyond_fields?(each, walk) }
+            stops_at_last = @plan.walk_stops_at_last?(walk)
+            # A routine the body calls may read the walk's slot variable, which a store each turn keeps right.
+            reads_at = @plan.routine_reads_variable?(body, walk.at) ||
+                       body.flat_map { |child| child.walk.to_a }.any? { |each| reads_current_beyond_fields?(each, walk) }
             top = fresh("walk")
             done = fresh("walk_done")
             offset = @asm.d(WALK_OFFSET)
@@ -1585,6 +1608,22 @@ module VBlank
           # there, or puts it back.
           def lists_dropped_from_front(program)
             program.walk.filter_map { |node| node.name if node.kind == :list_drop && node.from == :front }.uniq
+          end
+
+          # A list_pack's run moved by the runtime (ListPackBlocks): D0 is the list read, D1 the list written
+          # into and D2 the first slot written, a run the step's fit test has seen fits.
+          def emit_list_pack_block(node) = list_call("rt_list_pack", node, Build.int(@lists.fetch(node.into).first), node.at)
+
+          # Whether the slots of a list_pack's two lists are a copy's (ListPackBlocks): the list read
+          # kept at the width it declares and the one written into in bytes, each one run of slots
+          # from just after its header, and the one written into never taken from its front, so its
+          # slot nought is the first after its header. A list of halves read back with no sign is a
+          # list of words to the step, kept in two bytes, so the width alone sends it to the loop.
+          def list_pack_block?(node)
+            return false if @slot_places.key?(node.name) || @slot_places.key?(node.into)
+
+            @lists.fetch(node.name)[2] == ListPacking::WIDTH_BYTES.fetch(node.width) && @lists.fetch(node.into)[2] == 1 &&
+              !@lists_dropped_from_front.include?(node.into)
           end
 
           # A run of a table's entries copied into a list: the table's place and how it keeps its
@@ -2283,13 +2322,19 @@ module VBlank
             @asm.label(done)
           end
 
+          # The ends of +node+, a clamp, that are tested, each given as [end, what it is given]: an end
+          # that is the farthest a whole number reaches is not (ClampEnds).
+          def clamped_ends(node, floor, ceiling)
+            [(floor if ClampEnds.floor_tested?(node.min)), (ceiling if ClampEnds.ceiling_tested?(node.max))].compact
+          end
+
           # Reference#clamp_value: held at the floor, then at the ceiling.
           def value_of_clamped(node)
             value(node.operand)
             most = folded(node.max)
             return emit_hold_from_nought_to(most) if folded(node.min)&.zero? && most && !most.negative?
 
-            [[node.min, :ge], [node.max, :le]].each do |bound, stays|
+            clamped_ends(node, [node.min, :ge], [node.max, :le]).each do |bound, stays|
               right = operand_of(bound)
               unless right
                 @asm.move(:l, @asm.d(0), @asm.pre(M68000::SP))
@@ -2338,7 +2383,7 @@ module VBlank
           def value_of_chance(node) = value(Build.binop(:<, node.draw, Build.int(node.percent)))
 
           # The buttons held, or pressed, through the pass: a bit each, in IR::Buttons's order, and
-          # any of them for Buttons::ANY; each other player's pad's for `player: 2` to 4, and every pad
+          # any of them for Buttons::ANY; each other player's pad's for `player: 2` to 5, and every pad
           # the game reads for `player: :any` (Runtime::Frame::OTHER_CONTROLLERS).
           def value_of_held(node) = emit_button_truth([Runtime::Frame::HELD] + Runtime::Frame::OTHER_CONTROLLERS.map(&:held), node)
           def value_of_pressed(node) = emit_button_truth([Runtime::Frame::PRESSED] + Runtime::Frame::OTHER_CONTROLLERS.map(&:pressed), node)

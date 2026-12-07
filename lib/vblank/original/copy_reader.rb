@@ -205,7 +205,7 @@ module VBlank
         emit_block_call(:"unpack_#{format.format_name}", at: settings.fetch(:at), slot: into, start: start, count: 0,
                                                          format_number: @formats.index(format), file: file,
                                                          format_stores: format_stores) do
-          @internals.with_lists_declared_by(format.format_name) { format.routine(@kit) }
+          @internals.with_lists_declared_by(format.format_name) { run_format_routine(format) }
         end
       end
 
@@ -242,6 +242,15 @@ module VBlank
         from = @kit.from
         @kit.expect_size(@internals.routine_variable(:count))
         @kit.repeat(@internals.routine_variable(:count), stop_when: @kit.finished) { |i| @kit.write(@kit.byte(from + i)) }
+      end
+
+      # +format+'s routine, handed the kit: walked from its tree where the unpacking is built on the plain Ruby
+      # compiler and the routine is a port's whose file the compiler reads, else run as it is, as this file is.
+      def run_format_routine(format)
+        routine = format.singleton_class.instance_method(:routine)
+        return @builder.walk_format_routine(format, @kit) if RubyCompiler.compiling?(@builder) && RubyCompiler.walked_format_routine?(routine)
+
+        format.routine(@kit)
       end
 
       def sum_of(a, b) = a.is_a?(Integer) && b.is_a?(Integer) ? a + b : @internals.value_of(a) + b

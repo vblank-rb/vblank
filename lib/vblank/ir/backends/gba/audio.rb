@@ -407,11 +407,30 @@ module VBlank
 
           # The sound effects' timer, in a game whose effects are on one (IR::Tunes.effect_clock_step):
           # its count, 16 bits, and how many ticks the frame playing now has, which the walks of its
-          # later ticks count down (#emit_later_ticks). On a frame with no tick the walk of the
-          # effects is skipped, leaving EFFECTS_BUSY and every effect's state as they are, so what
-          # was asked for waits for the tick.
+          # later ticks count down (#emit_later_ticks). Each side of the tune is walked twice
+          # (#emit_effects_walk): what was asked for starts at once, and then every effect sounding
+          # moves on the frame's tick. EFFECTS_MOVE_ON is nought while an effect sounding is left as it
+          # is: the first walk, and the second on a frame with no tick.
           EFFECT_CLOCK = :__effect_clock
           EFFECT_TICKED = :__effect_ticked
+          EFFECTS_MOVE_ON = :__effects_move_on
+
+          # Where the effects' tempo is counted on a driver's own interrupt (IR::Tunes.effect_tempo_step),
+          # the clock above is the interrupt's and EFFECT_TICKED the frame's interrupts. EFFECT_TEMPO is the
+          # tempo's count, 16 bits; STARTED_MOVE_ON is not nought while an effect started this frame moves
+          # on with the tick playing now, one not on the frame's first interrupt; and START_LINE is the
+          # line the first walk's writes are due on, the first interrupt's (#emit_find_first_tick).
+          EFFECT_TEMPO = :__effect_tempo
+          STARTED_MOVE_ON = :__started_move_on
+          START_LINE = :__effects_start_line
+          # ...and where a song's start sets the count, or the effects count at the tune's tempo, what it adds
+          # until it next comes round after a song's start, nought for the tempo (#emit_step_effect_tempo); and
+          # the table of what it adds while each song plays, a word a song by its number, nought for none.
+          TEMPO_NOW = :__effects_tempo_now
+          TUNE_TEMPO_STEPS = :__tune_tempo_steps
+          # ...and, on the tune's tempo, the number of the tune this frame plays, worked out before the tune's
+          # switch, since here the clock moves on before it (#emit_tick_count_at_song_start).
+          TUNE_NOW = :__effects_tune_now
 
           # Who holds the console voice numbered +channel+: a rank, or 0 for nobody.
           def self.voice_rank(channel) = :"__voice_rank_#{channel}"
@@ -426,10 +445,14 @@ module VBlank
             @effect_lists = {}
             @effect_waves = false
             @effects_keep_voices = @effects.any? { |name| @songs.fetch(name).keeps_voices }
+            @effect_tempo_step = @effect_count_at_song_start = @tune_tempo_steps = nil
             return @effect_clock_step = nil unless plays_sound_effects?
 
             # Read off the program only in a game with effects: a walk of the whole program each.
             @effect_clock_step = IR::Tunes.effect_clock_step(program, program.described_console)
+            @effect_tempo_step = @effect_clock_step && IR::Tunes.effect_tempo_step(program)
+            @effect_count_at_song_start = @effect_tempo_step && IR::Tunes.effect_count_at_song_start(program)
+            @tune_tempo_steps = @effect_tempo_step && IR::Tunes.tune_tempo_steps_by_name(program)
 
             slots = @effects.each_with_index.to_h
             program.walk.each do |node|
@@ -447,6 +470,7 @@ module VBlank
                   [Mixer.ranked_owner(@effect_ranks.fetch(name), lane), [name, lane]]
                 end
               end.to_h)
+              @mixer.cuts_effect_notes! if IR::Tunes.effects_cut_notes?(program)
             end
             @effect_slot_bytes = Audio.effect_slot_bytes(@effect_lanes)
             @effect_table = @memory.alloc_roomy(@effects.size * @effect_slot_bytes)
@@ -627,6 +651,7 @@ module VBlank
             @emitter.data_blobs[MUSIC_SCORE] = score_blob if needs_sound_player?
             @emitter.data_blobs[MUSIC_WAVE_LEVELS] = wave_levels_blob if needs_sound_player? && @scales && @waves
             @effect_lists.each { |name, slots| @emitter.data_blobs[effect_slots_blob(name)] = slots.pack("v*") }
+            @emitter.data_blobs[TUNE_TEMPO_STEPS] = tune_tempo_steps_blob if @tune_tempo_steps
             @emitter.data_blobs[SOUND_EFFECT_GROUPS] = groups_blob if grouped?
           end
 
@@ -1085,8 +1110,10 @@ module VBlank
             done = @emitter.gensym
             finished = @emitter.gensym
 
+            emit_tick_count_at_song_start if effects && (@effect_count_at_song_start || @tune_tempo_steps)
             @strikes.emit_frame_begun(EFFECT_CLOCK) if effects && striking?
             emit_step_effect_clock(value, frame) if effects && @effect_clock_step
+            emit_find_first_tick if effects && @effect_tempo_step
             @primitives.load_var(value, MUSIC_WANTED)
             @primitives.load_var(playing, MUSIC_PLAYING)
             if @any_plays_once
@@ -1118,13 +1145,14 @@ module VBlank
             else
               emit_tune_start(no_tune: done)
             end
+            emit_tick_count_set unless in_interrupt # the interrupt's music frame set it before its clock moved on
 
             @emitter.place_label(play)
             if effects # ...the effects that outrank the tune
               @primitives.load_var(EFFECT_OUTRANKS, MUSIC_RANK)
               emit_point_at_busy_effects
               @emitter.emit(ASM.push(frame))
-              @emitter.emit_branch(:bl, SOUND_EFFECTS)
+              emit_effects_walk
               @emitter.emit(ASM.pop(frame))
               @emitter.emit(ASM.push(EFFECT_SLOT, EFFECT_ENTRY)) # where they stopped
             end
@@ -1133,7 +1161,7 @@ module VBlank
               @emitter.emit(ASM.pop(EFFECT_SLOT, EFFECT_ENTRY))
               @emitter.emit_load_data_address(base, MUSIC_SCORE)
               @emitter.emit(ASM.load_immediate(EFFECT_OUTRANKS, 0))
-              @emitter.emit_branch(:bl, SOUND_EFFECTS)
+              emit_effects_walk
               @emitter.emit_branch(:b, finished)
             end
             @emitter.place_label(done)
@@ -1141,7 +1169,7 @@ module VBlank
               @emitter.emit_load_data_address(base, MUSIC_SCORE)
               @emitter.emit(ASM.load_immediate(EFFECT_OUTRANKS, 0))
               emit_point_at_busy_effects
-              @emitter.emit_branch(:bl, SOUND_EFFECTS)
+              emit_effects_walk
             end
             @emitter.place_label(finished)
             emit_later_ticks if effects
@@ -1218,11 +1246,40 @@ module VBlank
             @primitives.store_var(ticks, EFFECT_TICKED)
           end
 
+          # A walk of the effects from EFFECT_SLOT, r2 the score (SOUND_EFFECTS). With the effects on a
+          # timer it is two walks of the same run, as Reference::Player#play_effects_first_pass plays
+          # them: the first starts what was asked for at once, as a sound driver strikes an effect's
+          # first note the moment it is told, and leaves every effect sounding as it is
+          # (EFFECTS_MOVE_ON nought); the second moves those on the frame's tick, where it has one.
+          # Struck inside the frame, the first walk's writes are due at once and the second's on the
+          # tick's line. The list is written in the order it was made, so the first walk below the tune,
+          # listed after the tick's walk above it, is written at that tick where the walk above listed
+          # something for it. Leaves EFFECT_SLOT and EFFECT_ENTRY where the second walk stopped.
+          def emit_effects_walk
+            return @emitter.emit_branch(:bl, SOUND_EFFECTS) unless @effect_clock_step
+
+            @emitter.emit(ASM.push(EFFECT_SLOT, EFFECT_ENTRY, EFFECT_OUTRANKS))
+            @emitter.emit(ASM.load_immediate(ACC, 0))
+            @primitives.store_var(ACC, EFFECTS_MOVE_ON)
+            @primitives.load_var(ACC, START_LINE) if striking? && @effect_tempo_step
+            @primitives.store_var(ACC, EffectStrikes::DUE_LINE) if striking?
+            @emitter.emit_branch(:bl, SOUND_EFFECTS)
+            @emitter.emit(ASM.pop(EFFECT_SLOT, EFFECT_ENTRY, EFFECT_OUTRANKS))
+            @primitives.load_var(ACC, EFFECT_TICKED)
+            @primitives.store_var(ACC, EFFECTS_MOVE_ON)
+            if striking?
+              @strikes.emit_due_line # spends r0 to r3: the score is put back in r2
+              @emitter.emit_load_data_address(TUNE_REGS.first, MUSIC_SCORE)
+            end
+            @emitter.emit_branch(:bl, SOUND_EFFECTS)
+          end
+
           # Each later tick of a frame the effects' timer ticks more than once on: a walk of every
           # effect, highest rank first, after the tune (IR::Tunes, "Several ticks in one frame").
           # Emitted only where a frame can hold more than one.
           def emit_later_ticks
             return unless @effect_clock_step && IR::Tunes.most_ticks_a_frame(@effect_clock_step) > 1
+            return emit_later_interrupts if @effect_tempo_step
 
             again = @emitter.gensym
             over = @emitter.gensym
@@ -1239,6 +1296,175 @@ module VBlank
             @emitter.emit_branch(:bl, SOUND_EFFECTS)
             @emitter.emit_branch(:b, again)
             @emitter.place_label(over)
+          end
+
+          # TUNE_TEMPO_STEPS: what the tempo count adds while each song plays (IR::Tunes.tune_tempo_steps), a
+          # word for each number the player knows a tune by, nought for none.
+          def tune_tempo_steps_blob
+            by_number = @song_numbers.invert
+            Array.new((by_number.keys.max || 0) + 1) { |number| @tune_tempo_steps.fetch(by_number[number], 0) }.pack("V*")
+          end
+
+          # A tune that starts this frame sets the effects' tick count where a driver's song start does
+          # (IR::Tunes.effect_count_at_song_start), inline, before the clock moves on, as the
+          # interpreter takes up the tune first (Reference::Player#switch_to_wanted_song): the same
+          # question the tune's switch asks below, asked early, since here the clock moves on before it.
+          # A tune starts where one is named, and it is another than the one playing or a stop came since,
+          # and it is not the one that played once and ended, still named with no stop since. Uses r0 and r1.
+          def emit_tick_count_at_song_start
+            e = @emitter
+            starts = e.gensym
+            stays = e.gensym
+            live = e.gensym
+            # On the tune's tempo, TUNE_NOW is the tune this frame plays, as the switch leaves it: nought where
+            # the one that played once stays quiet, the one named otherwise.
+            if @tune_tempo_steps
+              e.emit(ASM.load_immediate(ACC, 0))
+              @primitives.store_var(ACC, TUNE_NOW)
+            end
+            if @any_plays_once
+              @primitives.load_var(TMP, MUSIC_ENDED)
+              e.emit(ASM.cmp_imm(TMP, 0))
+              e.emit_branch(:bcond, live, cond: :eq)
+              @primitives.load_var(ACC, MUSIC_WANTED)
+              e.emit(ASM.cmp_reg(ACC, TMP))
+              e.emit_branch(:bcond, live, cond: :ne)
+              emit_branch_on_unseen_stop(live)
+              e.emit_branch(:b, stays) # the tune that ended stays quiet
+              e.place_label(live)
+            end
+            @primitives.load_var(ACC, MUSIC_WANTED)
+            @primitives.store_var(ACC, TUNE_NOW) if @tune_tempo_steps # the tune this frame plays
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, stays, cond: :eq)
+            @primitives.load_var(TMP, MUSIC_PLAYING)
+            e.emit(ASM.cmp_reg(ACC, TMP))
+            e.emit_branch(:bcond, starts, cond: :ne)
+            emit_branch_on_unseen_stop(starts)
+            e.emit_branch(:b, stays)
+            e.place_label(starts)
+            emit_tick_count_set
+            e.place_label(stays)
+          end
+
+          # ...the store itself, in a game that names where a song's start sets the count: also where a
+          # tune is started where the game asks (`this_frame:`, Reference::Player#start_song_here). Uses r0.
+          def emit_tick_count_set
+            return unless @effect_count_at_song_start
+
+            @emitter.emit(ASM.load_immediate(ACC, @effect_count_at_song_start))
+            @primitives.store_var(ACC, EFFECT_TEMPO)
+            @primitives.store_var(ACC, TEMPO_NOW) # ...and counted at it until it comes round
+          end
+
+          # With the tempo counted on a driver's own interrupt (IR::Tunes.effect_tempo_step), inline after
+          # the clock has moved on: each of the frame's interrupts (EFFECT_TICKED) in turn adds the tempo's
+          # step to its count until one comes round, the frame's first tick. EFFECT_TICKED is left the
+          # interrupts from that one on, nought for a frame with no tick. An effect started this frame
+          # moves on with that tick unless it is on the first interrupt, the one it started on
+          # (STARTED_MOVE_ON). Struck inside the frame, the first walk is due on the first interrupt's line
+          # (START_LINE, the blank's where the frame has none) and the tick's walk on its own. Uses r0 to r3.
+          def emit_find_first_tick
+            e = @emitter
+            loop = e.gensym
+            found = e.gensym
+            e.emit(ASM.load_immediate(ACC, 0))
+            @primitives.store_var(ACC, STARTED_MOVE_ON)
+            if striking?
+              @primitives.store_var(ACC, START_LINE)
+              @primitives.load_var(TMP, EFFECT_TICKED)
+              e.emit(ASM.cmp_imm(TMP, 0))
+              e.emit_branch(:bcond, found, cond: :eq) # no interrupt: due at once, and no tick
+              @primitives.load_var(ACC, EffectStrikes::DUE_LINE)
+              @primitives.store_var(ACC, START_LINE)
+            end
+            e.place_label(loop)
+            @primitives.load_var(TMP, EFFECT_TICKED)
+            e.emit(ASM.cmp_imm(TMP, 0))
+            e.emit_branch(:bcond, found, cond: :eq)
+            emit_step_effect_tempo
+            e.emit_branch(:bcond, found, cond: :ne)
+            @primitives.load_var(TMP, EFFECT_TICKED)
+            e.emit(ASM.sub_imm(TMP, TMP, 1))
+            @primitives.store_var(TMP, EFFECT_TICKED)
+            e.emit(ASM.load_immediate(ACC, 1))
+            @primitives.store_var(ACC, STARTED_MOVE_ON)
+            @strikes.emit_next_tick if striking?
+            e.emit_branch(:b, loop)
+            e.place_label(found)
+          end
+
+          # The tempo's count moved on an interrupt (EFFECT_TEMPO), inline: ACC not nought, and the flags
+          # not equal, where it came round, a tick. It adds the effects' own step, or on the tune's tempo the
+          # song playing's (TUNE_TEMPO_STEPS); and where a song's start set what it adds until it comes round
+          # (TEMPO_NOW), that, put back to nought as it does. Uses r0, r1 and r2.
+          def emit_step_effect_tempo
+            return emit_step_effect_tempo_varying if @effect_count_at_song_start || @tune_tempo_steps
+
+            @primitives.load_var(ACC, EFFECT_TEMPO)
+            @emitter.emit(ASM.load_immediate(TMP, @effect_tempo_step))
+            @emitter.emit(ASM.add_reg(ACC, ACC, TMP))
+            @emitter.emit(ASM.lsl_imm(TMP, ACC, 16))
+            @emitter.emit(ASM.lsr_imm(TMP, TMP, 16))
+            @primitives.store_var(TMP, EFFECT_TEMPO)
+            @emitter.emit(ASM.lsr_imm(ACC, ACC, 16))
+            @emitter.emit(ASM.cmp_imm(ACC, 0))
+          end
+
+          # ...that step, in a game that keeps TEMPO_NOW. TUNE_NOW indexes TUNE_TEMPO_STEPS, a word a tune.
+          def emit_step_effect_tempo_varying
+            e = @emitter
+            stepped = e.gensym
+            kept = e.gensym
+            @primitives.load_var(TMP, TEMPO_NOW)
+            e.emit(ASM.cmp_imm(TMP, 0))
+            e.emit_branch(:bcond, stepped, cond: :ne)
+            if @tune_tempo_steps
+              @primitives.load_var(ACC, TUNE_NOW)
+              e.emit_load_data_address(2, TUNE_TEMPO_STEPS)
+              e.emit(ASM.ldr_reg_lsl(TMP, 2, ACC, 2))
+            else
+              e.emit(ASM.load_immediate(TMP, @effect_tempo_step))
+            end
+            e.place_label(stepped)
+            @primitives.load_var(ACC, EFFECT_TEMPO)
+            e.emit(ASM.add_reg(ACC, ACC, TMP))
+            e.emit(ASM.lsl_imm(TMP, ACC, 16))
+            e.emit(ASM.lsr_imm(TMP, TMP, 16))
+            @primitives.store_var(TMP, EFFECT_TEMPO)
+            e.emit(ASM.lsr_imm(ACC, ACC, 16))
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, kept, cond: :eq)
+            e.emit(ASM.load_immediate(TMP, 0))
+            @primitives.store_var(TMP, TEMPO_NOW)
+            e.emit(ASM.cmp_imm(ACC, 0)) # the flags again: not equal, a tick
+            e.place_label(kept)
+          end
+
+          # ...and each interrupt after the first tick's, after the tune: the tempo moved on, and where it
+          # comes round, a walk of every effect, an effect started this frame moving on too; struck inside
+          # the frame, each on its interrupt's line.
+          def emit_later_interrupts
+            e = @emitter
+            again = e.gensym
+            over = e.gensym
+            e.emit(ASM.load_immediate(ACC, 1))
+            @primitives.store_var(ACC, STARTED_MOVE_ON)
+            e.place_label(again)
+            @primitives.load_var(ACC, EFFECT_TICKED)
+            e.emit(ASM.cmp_imm(ACC, 1))
+            e.emit_branch(:bcond, over, cond: :ls)
+            e.emit(ASM.sub_imm(ACC, ACC, 1))
+            @primitives.store_var(ACC, EFFECT_TICKED)
+            @strikes.emit_next_tick if striking?
+            emit_step_effect_tempo
+            e.emit_branch(:bcond, again, cond: :eq)
+            e.emit_load_data_address(TUNE_REGS.first, MUSIC_SCORE)
+            e.emit(ASM.load_immediate(EFFECT_OUTRANKS, 0))
+            emit_point_at_busy_effects
+            e.emit_branch(:bl, SOUND_EFFECTS)
+            e.emit_branch(:b, again)
+            e.place_label(over)
           end
 
           # The registers a frame of the player works in: the score, an entry or a row in it, the
@@ -1392,11 +1618,6 @@ module VBlank
             @primitives.load_var(ACC, EFFECTS_BUSY)
             @emitter.emit(ASM.cmp_imm(ACC, 0))
             @emitter.emit_branch(:bcond, quiet, cond: :eq)
-            if @effect_clock_step # no tick of the effects' timer this frame: as if quiet, and still busy
-              @primitives.load_var(ACC, EFFECT_TICKED)
-              @emitter.emit(ASM.cmp_imm(ACC, 0))
-              @emitter.emit_branch(:bcond, quiet, cond: :eq)
-            end
             @emitter.emit(ASM.load_immediate(ACC, 0))
             @primitives.store_var(ACC, EFFECTS_BUSY)
             @emitter.emit_branch(:b, onward)
@@ -1558,6 +1779,7 @@ module VBlank
             e.emit_branch(:b, play)
 
             e.place_label(sounding)
+            emit_effect_left_while_starting(frame, slot, onward) if @effect_clock_step
             e.emit(ASM.ldr_offset(frame, slot, EFFECT_FRAME))
             e.emit(ASM.ldr_offset(ACC, entry, EFFECT_LENGTH))
             e.emit(ASM.cmp_reg(frame, ACC))
@@ -1598,7 +1820,50 @@ module VBlank
               e.place_label(skip)
             end
             e.emit(ASM.add_imm(frame, frame, 1))
+            if @effect_clock_step # started by this walk: marked, for the tick's walks to leave
+              started = e.gensym
+              @primitives.load_var(ACC, EFFECTS_MOVE_ON)
+              e.emit(ASM.cmp_imm(ACC, 0))
+              e.emit_branch(:bcond, started, cond: :ne)
+              e.emit(ASM.orr_imm(frame, frame, STARTED_THIS_FRAME))
+              e.place_label(started)
+            end
             e.emit(ASM.str_offset(frame, slot, EFFECT_FRAME))
+          end
+
+          # A bit of EFFECT_FRAME, with the effects on a timer, on an effect started by this frame's first
+          # walk (#emit_effects_walk): the tick's walks of that frame leave it, so a tick falling in the
+          # frame it starts on, too soon after its start, never moves it on, and its first note lasts
+          # past the frame (Reference::Player#play_effects_first_pass). The next frame's first walk takes
+          # the bit off. Kept in the frame rather than the state, which the game reads as it asks.
+          STARTED_THIS_FRAME = 0x4000_0000
+
+          # Inline, for an effect sounding, with the effects on a timer: on to +onward+ in the first walk
+          # of a frame (EFFECTS_MOVE_ON nought), taking STARTED_THIS_FRAME off where it is on; on to
+          # +onward+ in a tick's walk for one that has it. +frame+ is free.
+          def emit_effect_left_while_starting(frame, slot, onward)
+            e = @emitter
+            ticking = e.gensym
+            @primitives.load_var(ACC, EFFECTS_MOVE_ON)
+            e.emit(ASM.ldr_offset(frame, slot, EFFECT_FRAME))
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, ticking, cond: :ne)
+            e.emit(ASM.bic_imm(frame, frame, STARTED_THIS_FRAME))
+            e.emit(ASM.str_offset(frame, slot, EFFECT_FRAME))
+            e.emit_branch(:b, onward)
+            e.place_label(ticking)
+            e.emit(ASM.tst_imm(frame, STARTED_THIS_FRAME))
+            return e.emit_branch(:bcond, onward, cond: :ne) unless @effect_tempo_step
+
+            # On a driver's interrupt, a tick on a later interrupt than the first moves it on.
+            moving = e.gensym
+            e.emit_branch(:bcond, moving, cond: :eq)
+            @primitives.load_var(ACC, STARTED_MOVE_ON)
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, onward, cond: :eq)
+            e.emit(ASM.bic_imm(frame, frame, STARTED_THIS_FRAME))
+            e.emit(ASM.str_offset(frame, slot, EFFECT_FRAME))
+            e.place_label(moving)
           end
 
           # Where an effect's waveform sits in its entry, after where its lanes start — and how
@@ -1770,11 +2035,14 @@ module VBlank
             # (see Raster#emit_stage_light_rows).
             @raster.emit_light_rows_at_pass_end if @raster.light_rows_routine?
             @bookkeeping&.emit_pass_ended
+            # ...the colours it worked out, copied now where the gap is on, and otherwise by the next one's interrupt.
+            @placement.emit_palette_pass_ended
             # ...unless the pass ran late and its screen asks to show its page at once.
             shown_late = @emitter.gensym
             @drawing.emit_skip_wait_for_late_page(shown_late)
             @emitter.emit(ASM.swi(SWI_VBLANK_INTR_WAIT << 16))
             @emitter.place_label(shown_late)
+            @placement.emit_palette_pass_begun
             # The gap's writes start, and the mix at the first line waits for them (see
             # Mixer::GAP_WRITES_RUNNING).
             @mixer.emit_gap_writes_started if @mix_waits_for_gap.call

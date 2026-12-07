@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "differential"
+require "ruby_answers"
 
 # Scenes, the dispatch that picks one (a plain `case`, or `call` with a Hash), and routines declared from inside another
 # routine's body, played on every run. That each of them builds into the Advance's cartridge and
@@ -200,6 +201,7 @@ module ScenesGames
 end
 
 class TestScenes < Minitest::Test
+  include RubyAnswers
   include ScenesGames
   include Differential
 
@@ -608,4 +610,66 @@ class TestScenes < Minitest::Test
 
     assert_equal [1, 1, 1], [ran[:ran_outer], ran[:ran_middle], ran[:ran_inner]]
   end
+
+  # A scene's sprite is shown while the scene is up, which only a dispatch in the game loop's own code says, since a
+  # routine's body is built after the scenes' gates are read. One inside a routine would leave the sprite on every pass.
+  def test_a_scene_with_a_sprite_picked_inside_a_routine_is_refused
+    %i[rewritten compiled].each do |front_end|
+      error = assert_raises(ArgumentError) do
+        built_program(front_end) do
+          screen :tiled
+          image(:block, "#" => :red) { "########\n" * 8 }
+          step = 0
+          state = 0
+          scene(:title) { state = 1 if step == 2 }
+          scene(:play) do
+            sprite :block, at: [40, 40]
+            state = 0 if step == 6
+          end
+          func(:pick) do
+            case state
+            when 0 then call :title
+            when 1 then call :play
+            end
+          end
+          game_loop do
+            call :pick
+            step += 1
+          end
+        end
+      end
+      assert_match(/The scene :play is picked inside `func :pick`.*To fix this, put the `case` in the game loop/, error.message, front_end)
+    end
+  end
+
+  # What a scene shows is what its body declares that is its own (Builder::SceneParts::SCENES_OWN): its own screen line too.
+  # A Hash given to `call` inside another scene's body is told to move that line.
+  def test_a_scene_with_a_screen_of_its_own_picked_by_a_hash_inside_a_scene_is_refused
+    error = assert_raises(ArgumentError) do
+      built_program(:rewritten) do
+        screen :tiled
+        image(:block, "#" => :red) { "########\n" * 8 }
+        sprite :block, at: [0, 0]
+        step = 0
+        state = var :state, 0
+        part = var :part, 0
+        scene(:inner) { screen :bitmap }
+        scene(:other) { step += 1 }
+        scene(:outer) { call({ 0 => :inner, 1 => :other }, number: part) }
+        game_loop do
+          call({ 0 => :outer }, number: state)
+          part.store!(step % 2)
+        end
+      end
+    end
+    assert_match(/The scene :inner is picked inside `scene :outer`.*To fix this, put the line that calls it \(`call \.\.\.`\) in the game loop/,
+                 error.message)
+  end
+
+  # What a scene class's `scene` line hands its `initialize` means nothing to a scene block.
+  def test_a_scene_block_given_more_than_its_name_is_refused
+    error = assert_raises(ArgumentError) { Builder.new.instance_eval { scene(:title, 5, speed: 2) { wait_vblank } } }
+    assert_match(/`scene :title` was given 5, speed: 2\. A scene block takes its name/, error.message)
+  end
+
 end

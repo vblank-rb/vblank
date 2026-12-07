@@ -388,6 +388,83 @@ class AnswerLazyKeeper
   def counter = @counter ||= AnswerCounter.new
 end
 
+# Makes counters from class methods: one at once, or one a few calls down.
+module AnswerCounters
+  def self.make = AnswerCounter.new
+  def self.make_deep = handed(make)
+  def self.handed(counter) = counter
+end
+
+# Hands out counters from methods of its own: a new one, the one it was given, or none at all
+# after making one it keeps nowhere.
+class AnswerCounterShop
+  def initialize(shared) = @shared = shared
+  def fresh = AnswerCounters.make_deep
+  def shared = @shared
+
+  def lost
+    AnswerCounters.make
+    nil
+  end
+end
+
+# Numbers queued in a plain Ruby Array, added to by whoever loads it.
+class AnswerQueue
+  def initialize = @cells = []
+
+  def add(cells)
+    @cells.concat(cells)
+    cells.size
+  end
+
+  def size = @cells.size
+end
+
+# Loads an AnswerQueue from class methods: handing back how many went in, or nil.
+module AnswerQueueing
+  def self.load_two(queue) = queue.add([3, 4])
+
+  def self.load_lost(queue)
+    queue.add([5])
+    nil
+  end
+end
+
+# Counts the screens that name a routine of their own, each named from the count so far.
+class AnswerDrains
+  def initialize = @drains = 0
+
+  def declare
+    @drains += 1
+    :"answer_drain#{@drains}"
+  end
+
+  attr_reader :drains
+end
+
+# A screen that takes its routine's name from an AnswerDrains as it is made.
+class AnswerDrainedScreen
+  def initialize(drains) = @routine = drains.declare
+  attr_reader :routine
+
+  # Makes a screen and keeps nothing, so `||=` runs this again on every pass.
+  def self.lost(drains)
+    new(drains)
+    nil
+  end
+end
+
+# A screen that counts itself in a field of an AnswerPoint as it is made, naming its routine
+# from the count.
+class AnswerPointCountedScreen
+  def initialize(point)
+    point.x += 1
+    @routine = :"answer_drain#{point.x}"
+  end
+
+  attr_reader :routine
+end
+
 # Blocks to run on each pass, kept in a plain Ruby Array.
 class AnswerHooks
   def initialize
@@ -477,6 +554,57 @@ class AnswerPlanner
   end
 
   attr_reader :steps
+end
+
+# A planner followed while the game is built: the cells it has filled, and how many, which its
+# own methods change.
+class AnswerTileBuffer
+  def initialize
+    @cells = Array.new(4, 0)
+    @filled = 0
+  end
+
+  def place(at, tile)
+    @cells[at] = tile
+    @filled += 1
+  end
+
+  attr_reader :filled
+end
+
+# A once-guard on an instance variable read directly, set first thing in the method it guards:
+# the first step plans with a buffer it makes and declares a routine, and every step calls it.
+# Ruby runs #plan once, so it makes one buffer.
+class AnswerOncePlanner
+  def initialize(build)
+    @build = build
+    @steps = 0
+  end
+
+  def step
+    plan unless @planned
+    @build.call(:answer_once_count)
+  end
+
+  def plan
+    @planned = true
+    buffer = AnswerTileBuffer.new
+    buffer.place(1, 5)
+    buffer.place(2, 7)
+    filled = buffer.filled
+    @build.func(:answer_once_count) { @steps += filled }
+    buffer
+  end
+
+  attr_reader :steps
+end
+
+# The same planner keeping what #plan gives with `||=`: Ruby runs #plan once, and keeps the buffer.
+class AnswerKeptOncePlanner < AnswerOncePlanner
+  def step
+    @plan ||= plan
+    @build.call(:answer_once_count)
+  end
 end
 
 # An object whose initialize pushes into Arrays it is handed, not its own.

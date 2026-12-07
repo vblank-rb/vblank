@@ -114,13 +114,14 @@ module VBlank
       # whole picture later, and the lines say how near that day is.
       Result = Data.define(:frames, :samples, :fps, :idle_share, :lines, :unattributed, :keys,
                            :reached, :tearing, :flicker, :tick_rates, :sound_drops, :video_copies,
-                           :late_passes, :split_hints, :list_touches, :late_hand_overs,
+                           :late_passes, :split_hints, :list_touches, :variable_touches, :late_hand_overs,
                            :pages_shown_at_once, :pages_shown_part_way, :power_on_pass, :colors_short,
                            :sprites_left_out, :gap_overruns, :routine_lines, :gaps_into_picture,
                            :gap_writes_missed, :went_wrong) do
         # +split_hints+ are the parts of routines that missed the quick memory worth making a
         # `func` of (see SplitHints), busiest first. +list_touches+ is how many times the run read
-        # or wrote each list, by its name. +late_hand_overs+ are the scenes that run late on the
+        # or wrote each list, by its name, and +variable_touches+ each variable that was touched, by its name.
+        # +late_hand_overs+ are the scenes that run late on the
         # frame the game hands over to them (see HandOvers). +pages_shown_at_once+ is how many
         # pages a tear-free screen showed as soon as they were done although they were late for
         # their break, because its `late:` asked for it (see IR::LatePages) — each a frame that was
@@ -139,7 +140,7 @@ module VBlank
         # changes the emulator had no room to keep, so a list cut short says so. +went_wrong+ is
         # the number of what stopped the game in the run (IR::Backends::CartridgeFaults, kept where
         # GBA::FaultStops keeps it), nought where nothing did, nil for a game that cannot stop so.
-        def initialize(split_hints: [], list_touches: {}, late_hand_overs: [], pages_shown_at_once: 0,
+        def initialize(split_hints: [], list_touches: {}, variable_touches: {}, late_hand_overs: [], pages_shown_at_once: 0,
                        pages_shown_part_way: 0, power_on_pass: nil, colors_short: nil, sprites_left_out: nil,
                        gap_overruns: [], routine_lines: [], gaps_into_picture: [], gap_writes_missed: 0,
                        went_wrong: nil, **rest) = super
@@ -277,6 +278,7 @@ module VBlank
           .with(split_hints: split_hints ? SplitHints.of(profile, rom) : [],
                 routine_lines: lines ? RoutineLines.of(profile, rom, lines, routines: routines) : [],
                 list_touches: touches_by_list(profile.touches, rom.built.lists),
+                variable_touches: touches_by_variable(profile.touches, rom.built.var_addresses),
                 late_hand_overs: picture ? HandOvers.late(rom, keys: held) : [],
                 pages_shown_at_once: shown_at_once,
                 pages_shown_part_way: count_at_sites(profile, late_pages.select { |site| site[:tears] }, loaded_sets),
@@ -647,6 +649,9 @@ module VBlank
       def self.scene_state(rom, scene)
         return [] unless scene
 
+        held = compiled_scene_words(rom)[scene.to_sym]
+        return held if held
+
         dispatch = Analyzer.scenes(rom.built.source_program)
         raise ArgumentError, "this game has no scenes, so there is no #{scene.inspect} to profile. " \
                              "To profile it as it boots, leave `scene:` out." unless dispatch
@@ -661,6 +666,15 @@ module VBlank
         raise ArgumentError, "this game's scenes are not held in a variable this can reach." unless address
 
         [[address, value]]
+      end
+
+      # What holds each screen of a game on the plain Ruby compiler that runs its screens with `update` (see
+      # Analyzer.compiled_scene_holds), as [[address, value]], by the screen's name.
+      def self.compiled_scene_words(rom)
+        addresses = rom.built.var_addresses
+        Analyzer.compiled_scene_holds(rom.built.source_program).transform_values do |words|
+          words.filter_map { |variable, value| [addresses[variable], value] if addresses[variable] }
+        end.reject { |_, words| words.empty? }
       end
 
       # Hold the game in one scene and measure that, without playing it there.
@@ -763,6 +777,18 @@ module VBlank
         end
       end
 
+      # How many times the run read or wrote each variable that was touched, by the variable's name, out of the
+      # console's count of every word touched. Nothing is counted for a variable placed where the count does not
+      # reach (a name with no address, or one in the cartridge).
+      def self.touches_by_variable(touches, var_addresses)
+        var_addresses.each_with_object({}) do |(name, address), counted|
+          next unless address.is_a?(Integer)
+
+          times = touches.fetch(address, 0)
+          counted[name] = times if times.positive?
+        end
+      end
+
       # Frames to run before setting the scene, so the game is past its own start-up and the
       # variable exists to be written.
       BOOT_FRAMES = 8
@@ -770,6 +796,20 @@ module VBlank
       # The most frames power-on is waited for (see #step_past_power_on): five seconds, a good deal
       # longer than reading the largest save memory takes.
       POWER_ON_LIMIT = 300
+
+      # Each screen of the game in +rom+ with the words to write to hold the game in it (+nil+ for a game of no
+      # screens, played as it is), and the address of the one variable that picks the screen where there is one: a
+      # game's `case` on a number (Analyzer.scenes), or a compiled game's screens run by `update` under tests of a
+      # variable of its own (Analyzer.compiled_scene_holds).
+      def self.scenes_to_play(rom)
+        return [compiled_scene_words(rom), true] unless Analyzer.compiled_scene_holds(rom.built.source_program).empty?
+
+        addresses = rom.built.var_addresses
+
+        dispatch = Analyzer.scenes(rom.built.source_program)
+        address = dispatch && addresses[dispatch[:selector]]
+        [address ? dispatch[:scenes].to_h { |name, value| [name, [[address, value]]] } : { nil => [] }, address]
+      end
 
       # Measure the whole game, one scene at a time, and answer what it spends its frames on.
       #
@@ -799,9 +839,7 @@ module VBlank
       # +progress+ is told which scene is being played, one of how many: playing them all takes
       # a while, and a build that says nothing meanwhile looks as if it has hung.
       def self.survey_scenes(rom, frames: FRAMES, keys: [], progress: Messages::Progress.silent)
-        dispatch = Analyzer.scenes(rom.built.source_program)
-        address = dispatch && rom.built.var_addresses[dispatch[:selector]]
-        scenes = address ? dispatch[:scenes].to_h { |name, value| [name, [[address, value]]] } : { nil => [] }
+        scenes, address = scenes_to_play(rom)
         # What a scene names to press while it is measured (`measure_holding:`); one held in
         # nobody's hands otherwise stands still, and what only a press runs measures at nothing.
         presses = address ? scene_presses(rom.built.source_program) : {}

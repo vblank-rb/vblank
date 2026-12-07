@@ -99,13 +99,15 @@ file loading it by its path under `test/` (`require "all/vblank/builder/test_tin
 by many files, in a shared helper at `test/`.
 
 The shared helpers stay at `test/` — `test_helper.rb`, `differential.rb`, `emulator_blend.rb`,
-`mixed_sound.rb`, `conformance_fixture.rb`, `int32_cases.rb` (the calculations a runtime written
+`mixed_sound.rb`, `conformance_fixture.rb`, `recording_ffmpeg.rb` (records a call and passes it to the real ffmpeg, run by path in the film's tests on Windows, never required), `int32_cases.rb` (the calculations a runtime written
 again in another language is held to), `runtime_sounds.rb` (the sound such a runtime is held
 to, sample for sample against the native one's), `midpoint_circle.rb` (the answer key for a light's
 rows), `many_rooms_game.rb` (a scene of many rooms with sprite pictures grouped by room),
 `status_bar_games.rb` (small games with a status bar, for the verb's and its handle's tests),
 `sprite_box_fields.rb` (a sea with a moving hollow box sprite and a cell of rock, built for any console, for each console's test of a comparison's `ignoring_sprites:`),
 `ractor_workers.rb` (for a test that starts Ractor workers by hand: quiet about Ractors being experimental, and a worker's error raised as it was; and `while_swapped`, a library method stood in for by a test on the main Ractor while workers may call it),
+`running_child.rb` (a program running beside a test, for the tests that a file an emulator held can
+be removed while that program runs),
 `compared_without_advance_emulator.rb` (two cartridges of a console that does not play in the Advance's emulator, compared in a child process where that emulator cannot load, for the Genesis's and the Super Nintendo's tests),
 `ps1_pass_work.rb` (a PlayStation game whose pass is a loop of work, and the turns of it, measured in the emulator as the test runs, that end every pass a given range of lines past the blank, for the profile's, the pad's and the checked run's tests of passes longer than a frame),
 `slow_pass_games.rb` (a box that steps a pixel a pass, and a build of it whose every fourth pass counts itself and moves the box a frame later, its busy loop's turns measured in the console's emulator as the test runs, built for any console, for each console's test of a comparison's `passes_compared_at: :end` and of where it starts after lead-ins that leave the two builds passes apart and what the one behind presses as it catches up),
@@ -119,7 +121,7 @@ rows), `many_rooms_game.rb` (a scene of many rooms with sprite pictures grouped 
 `pack_parity_tests.rb` (the one test of every registered game: built with its pack left out it plays as its all-in-one build on every pass, or is refused in plain words, and written out it holds none of the pack's numbers; a game that names frames is handed the file its pack's unpacking writes from the copy, held byte for byte to the all-in-one one; played by the interpreter and the game as C, JavaScript and Ruby),
 `pack_site_coverage.rb` (the lines of the builder that take a pack handle, read from its source, and which registered game reaches each, for the test that fails when a verb has no game),
 `pack_background_tests.rb` (made-up originals whose screen is a background of their own tiles, map and colours, in the Advance's, the Super Nintendo's and the Genesis's layouts, for the verb's tests and the registry; and what the same games hold written out with the pack left out, played by the interpreter and the game as C, JavaScript and Ruby),
-`pack_cells_in_front_tests.rb` (a made-up Genesis original whose map marks some cells in front of the sprites, by its own priority bit or as map cells, a sprite under them, and a cell written in front, played by each console whose build draws it, the Genesis, with the refusal each other console's build gives; the games are in the registry too),
+`pack_cells_in_front_tests.rb` (a made-up Genesis original whose map marks some cells in front of the sprites, by its own priority bit or as map cells, a sprite under them, and a cell written in front, played by each console whose build draws it, the Genesis and the Color (`PackCellsInFrontTests`; `PackSpritesInFrontTests` for the sprite told `in_front: true` over them, the Genesis alone; `PackCellsInFrontRefusedTests` and `PackSpriteInFrontRefusedTests`, the refusals each other build gives); the games are in the registry too),
 `pack_turning_background_games.rb` (a made-up original whose screen is a layer that turns, a map of one byte a cell over tiles of a byte a pixel in a table of 256 colours, a game showing it through a data pack, and the same background drawn by the game, which is its answer key),
 `pack_table_tile_background_games.rb` (a made-up Advance original whose screen is a layer of 256 colours that scrolls, more than 256 tiles under map cells or the Advance's own two-byte cells, some turned, a game showing it through a data pack, and the same background drawn by the game, which is its answer key),
 `pack_slot_view_games.rb` (a made-up original that keeps one stretch of video memory, sixteen-colour tiles then a turning layer's byte map and its tiles of 256 colours, a game reading it as one slot through views, and the same game with a slot for each part, which is its answer key; for the views' tests and the registry),
@@ -153,7 +155,7 @@ rows), `many_rooms_game.rb` (a scene of many rooms with sprite pictures grouped 
 `color_screen_tests.rb` (games laid out for the Color with a status bar and `hide_sprites`, played by each console they are for: the Advance in its border, and the Color),
 `state_image_tests.rb` (a game's whole state written at a frame and read into a fresh run, which plays on as the unbroken run did, played by the C, JavaScript and Ruby runs, each reading a state across from another),
 `runtime_feature_games.rb` (small games that do or do not use a runtime feature, for the native, JavaScript and Ruby runs' tests that a game takes in only the features it uses),
-`save_list_move_tests.rb` (a whole list moved to or from save memory as a block, held to the interpreter, played by each console whose lowering moves the block itself, the Color and the Super Nintendo, and by DOS, which moves it an item at a time),
+`save_list_move_tests.rb` (a whole list moved to or from save memory as a block, held to the interpreter, played by each console whose lowering moves the block itself, the Color, the Super Nintendo and the Genesis, and by DOS, which moves it an item at a time),
 `clock_tests.rb` (the clock's tests, played by each console that has one),
 `background_above_row_tests.rb` (a background held above a row of the screen, sliding inside its rows, beside two others, alone and alone without sprites, played by each console that holds one: the Super Nintendo and DOS),
 `sprite_layer_choice_tests.rb` (a sprite moved between layers in a room of two backgrounds, a floor and an arch, played by each console that shows two at once: the Advance and DOS),
@@ -188,6 +190,7 @@ rows), `many_rooms_game.rb` (a scene of many rooms with sprite pictures grouped 
 `draw_order_cost_games.rb` (a game of seven things in a `draw_in_order` and the same without, for each console's cost test),
 `sprite_count_cost_games.rb` (many sprites declared and four showing, and a pool of many places holding four, each against the same game of four, for each console's cost test of a sprite not showing),
 `list_read_cost_games.rb` (four full lists read at a variable, a mask or a loop's count, and the same game reading none, for each console's cost test of a list read),
+`clamp_end_cost_games.rb` (a number held to one end, its other the farthest a whole number reaches, against two ends and none, for each console's cost test of a one-end clamp),
 `loop_cost_games.rb` (a `repeat` and a counted `while`, setting a variable or reading a list at the count, 64 turns against 32, for each console's cost test of a loop's turn),
 `number_width_cost_games.rb` (tests of numbers the build proves small: how far apart two byte slots are, a variable against a number, a half slot shifted down, a table of bytes against a variable, four a pass against the same game with none, for each console's cost test of a narrow comparison),
 `narrow_variable_cost_games.rb` (a loop working three variables the build proves stay in 16 bits, 64 turns against 32, for each console's cost test of keeping them in two bytes),
@@ -199,10 +202,11 @@ rows), `many_rooms_game.rb` (a scene of many rooms with sprite pictures grouped 
 `palette_walk_tests.rb` (a fade or tint walked and repeated, played by each console that walks its colours itself),
 `see_through_scenery_tests.rb` (a background layer half see-through under a fade or a tint and in a scene of its own, played by each console that mixes it with what is behind: the Advance and the PlayStation),
 `layer_over_sprites_tests.rb` (a see-through background over sprites behind it and in front of it, played by the same two),
+`subtracting_layer_games.rb` (a dark arena and a walker under a light that takes what is behind it away, `subtract: true`, for the Super Nintendo's test and the refusal each other console gives),
 `pixelate_backgrounds_tests.rb` (the backgrounds in blocks and the sprites as drawn, `pixelate ..., sprites: false`, played by each console whose display shows it: the Advance, the Super Nintendo and DOS),
 `pixelate_above_row_tests.rb` (those, with backgrounds in blocks under one held above a row, played by each console that holds one and shows blocks: the Super Nintendo and DOS),
 `ruby_answers.rb` (plain Ruby game code run as plain Ruby and as the game, its names compared, for
-`test_plain_ruby_answers.rb`) and `ruby_answers_parts.rb` (that suite's Structs and parts, a game file),
+`test_plain_ruby_answers.rb`) and `ruby_answers_parts.rb` (that suite's Structs and parts, a game file), `scene_setup_parts.rb` (the part of `test_scene_setup.rb`'s cases as a game file, for today's front end),
 `first_pass_presses.rb` (presses counted from a game's first pass, for a game that sets up save
 records first),
 `power_on_frame_games.rb` (a screen held to a reading of `frames_since_power_on`, built with and without
@@ -212,7 +216,7 @@ power-on, for the Advance's, the Super Nintendo's, the Genesis's and the PlaySta
 `no_frames_games.rb` (a small room played for no frames, which ends before the runtime turns the screen
 on, for the Super Nintendo's, the Genesis's and the PlayStation's tests of the picture such a run reports),
 `speakers.rb` (which speaker a cartridge's voice is heard from),
-`film_start_tests.rb` (a film's cartridge side and interpreter side of a moving game, painted, tiled, and tiled with more to set up, held to the same picture from the first pass, played by each console whose cartridge shows the interpreter's pictures pass for pass: the Advance, the Color, the Super Nintendo and the PlayStation),
+`film_start_tests.rb` (a film's cartridge side and interpreter side of a moving game, painted, tiled, tiled with more to set up, and white for over a second before it moves, held to the same picture from the first pass, played by each console whose cartridge shows the interpreter's pictures pass for pass: the Advance, the Color, the Super Nintendo and the PlayStation; and its `FilmPressTests`, a press moving both sides on the same frame, by those and the Genesis),
 `heard_film.rb` (a film's sound read back by ffmpeg, each speaker's loudness a film frame at a time, and a game that starts a tone on a known pass, for the film's, the film tasks' and the film shell's tests),
 `many_tiles.rb` (backgrounds of many different tiles, for what a console does when they are too many to
 hold at once), `scene_sprite_pictures.rb` (scenes whose sprite pictures together are more than a console

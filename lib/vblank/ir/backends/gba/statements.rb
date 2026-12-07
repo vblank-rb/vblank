@@ -180,7 +180,7 @@ module VBlank
             routine ? @placement.emit_call_func(routine) : node.children.each { |stmt| @lowering.statement(stmt) }
           end
 
-          # Whether +node+ holds statements and every one is a full pool's stop, or a test choosing
+          # Whether +node+ holds statements and every one is a full pool's stop or a message's, or a test choosing
           # between stops on both its sides.
           #
           # Nothing jumps back from code written after the routine, so it must stop on every path:
@@ -192,7 +192,7 @@ module VBlank
 
             node.children.all? do |child|
               case child.kind
-              when :stop_full then true
+              when :stop_full, :stop then true
               when :if then child.else && only_stops?(child) && only_stops?(child.else)
               else false
               end
@@ -420,8 +420,11 @@ module VBlank
             plan = walk_plan
             body = plan.walk_body(node)
             shift = Math.log2(@lists.slot_place(walk.links, @lists.list_info(walk.links)).stride).to_i
-            stops_at_last = plan.chain_changed_during_walks?(walk.pool)
-            reads_at = body.flat_map { |child| child.walk.to_a }.any? { |each| reads_current_beyond_fields?(each, walk) }
+            stops_at_last = plan.walk_stops_at_last?(walk)
+            # A routine the body calls may read the walk's thing by its slot (the walk's own variable), which only a
+            # store each turn keeps right; what the routine reads is not in the body.
+            reads_at = plan.routine_reads_variable?(body, walk.at) ||
+                       body.flat_map { |child| child.walk.to_a }.any? { |each| reads_current_beyond_fields?(each, walk) }
             thing = Lists::THING
             block = LoopForm::LIMIT
             top = @emitter.gensym

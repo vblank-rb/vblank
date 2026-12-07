@@ -43,6 +43,7 @@ module RubyGenesisEmulator
     PSG_REGISTERS = 0x8007
     FM_REGISTERS = 0x8008
     PROCESSOR_TIME = 0x8009
+    SOUND_WRITES = 0x800A
 
     # How much each of the PSG's sixteen loudness steps is in the core's numbers, the last being silence,
     # and the bits of its noise setting.
@@ -63,6 +64,10 @@ module RubyGenesisEmulator
     RGB565 = 2
 
     JOYPAD = 1
+    # The core's "MD Joypad 3 Button" and "MD Joypad 6 Button": RETRO_DEVICE_MDPAD_3B and RETRO_DEVICE_MDPAD_6B,
+    # subclasses 0 and 1 of the joypad in the core's libretro/libretro.c.
+    MD_PAD_THREE_BUTTONS = 0x101
+    MD_PAD_SIX_BUTTONS = 0x201
     # The core's "MD Joypad 3 Button + Teamplayer": Sega's Team Player with a three-button pad in
     # each of its four plugs (RETRO_DEVICE_SUBCLASS of the joypad, in the core's libretro/libretro.c).
     TEAM_PLAYER = 0x601
@@ -88,8 +93,8 @@ module RubyGenesisEmulator
 
     attr_reader :frames, :width, :height
 
-    # +rom_path+ is the cartridge. +save_dir+ is where the core is told to keep files; a core made
-    # without one keeps them in a folder of its own that is gone with it. +settings+ are core settings
+    # +rom_path+ is the cartridge. +save_dir+ is where the core's save file is kept (#destroy writes it, as a
+    # frontend does for this core); a core made without one keeps no save file. +settings+ are core settings
     # by libretro's names, over SETTINGS: "genesis_plus_gx_psg_channel_0_volume" => "0" silences the
     # first square voice. The core reads them as it loads the cartridge, so they hold for its life.
     def initialize(rom_path, save_dir: nil, settings: {})
@@ -99,8 +104,10 @@ module RubyGenesisEmulator
       @audio = "".b
       @width = WIDTH
       @height = HEIGHT
+      @save_path = (File.join(save_dir, "#{File.basename(rom_path, '.*')}.srm") if save_dir)
       start_frontend(save_dir || @dir, SETTINGS.merge(settings))
       load_cartridge(rom_path)
+      read_save_file
     end
 
     # The buttons down on controller +port+ (0 for the first), by name (BUTTONS). Ports 2 to 4 are
@@ -119,6 +126,14 @@ module RubyGenesisEmulator
     # +six_buttons+ fills its plugs with six-button pads, which hand over a nibble more each.
     def plug_in_team_player(six_buttons: false)
       @frontend.set_controller_port_device(1, six_buttons ? TEAM_PLAYER_OF_SIX_BUTTON_PADS : TEAM_PLAYER)
+      self
+    end
+
+    # A pad of three buttons or of six in the port +port+ (0 for the first), in place of the one the core picks
+    # for itself, which is a six-button pad when the cartridge's header names one (Genesis Plus GX,
+    # core/input_hw/input.c). The cartridge reads a pad's X, Y, Z and Mode only from a six-button one.
+    def plug_in_pad(six_buttons:, port: 0)
+      @frontend.set_controller_port_device(port, six_buttons ? MD_PAD_SIX_BUTTONS : MD_PAD_THREE_BUTTONS)
       self
     end
 
@@ -218,6 +233,22 @@ module RubyGenesisEmulator
       bytes.unpack("L<Q<" * (bytes.bytesize / 12)).each_slice(2).to_h
     end
 
+    # Every write to the sound chips since this was last asked, oldest first: [dropped, writes], where writes is
+    # an Array of [chip, register, value], the chip :psg (its one byte, register 0) or :fm (register 0 to
+    # 0x1FF, the second part from 0x100), and dropped is how many more than a million came and were counted, not
+    # kept. The DAC's sample (0x2A) and the timers (0x24 to 0x27) are left out: the sound processor writes them
+    # every sample of a recording, and they start no note. The first ask starts the log and answers nothing.
+    def take_sound_writes
+      bytes = memory(SOUND_WRITES)
+      return [0, []] if bytes.empty?
+
+      dropped = bytes.unpack1("L<")
+      writes = bytes.byteslice(4..).unpack("CS<C" * ((bytes.bytesize - 4) / 4)).each_slice(3).map do |chip, register, value|
+        [chip.zero? ? :psg : :fm, register, value]
+      end
+      [dropped, writes]
+    end
+
     # The 68000's registers by name (REGISTER_NAMES): the data registers, the address registers,
     # the program counter and the status register.
     def registers = REGISTER_NAMES.zip(memory(M68K_REGISTERS).unpack("L<*")).to_h
@@ -232,16 +263,30 @@ module RubyGenesisEmulator
     def wram_write8(address, value) = @frontend.memory_write(SYSTEM_RAM, (address & 0xFFFF) ^ 1, [value & 0xFF].pack("C"))
     def wram_write32(address, value) = [value & 0xFFFFFFFF].pack("N").bytes.each_with_index { |byte, i| wram_write8(address + i, byte) }
 
-    # The cartridge's save memory, a byte for each odd address from $200000, as far as the last byte
-    # written that is not $FF (what the chip holds where nothing was saved): empty for a cartridge that
-    # saved nothing. The core keeps it only in memory and writes no file of it.
+    # The cartridge's save memory, a byte for each address from $200000 (a cartridge whose RAM is on the
+    # odd addresses has its save on the odd bytes), as far as the last byte that is not $FF (what the chip
+    # holds where nothing was saved): empty for a cartridge that saved nothing. The core keeps it only in
+    # memory and writes no file of it: this class does, as #destroy shuts the core, as RetroArch does for
+    # the core, and reads it back as the core starts.
     def save_ram = memory(SAVE_RAM)
+
+    # How big the save file is: the 64K of the cartridge's address space the save memory is in.
+    SAVE_FILE_BYTES = 0x10000
+
+    # The bytes of the save file as #destroy would write it now, the bytes past what the core hands over
+    # $FF as an erased chip holds them, or nil for a cartridge that holds nothing saved. A reader asks this
+    # while the core runs, since the file is written only as it shuts.
+    def save_file
+      kept = save_ram
+      kept.ljust(SAVE_FILE_BYTES, "\xFF".b) unless kept.empty?
+    end
 
     # Unloads the cartridge, shuts the core and lets go of its library.
     def destroy
       return unless @shutdown
 
       ObjectSpace.undefine_finalizer(self)
+      write_save_file
       @shutdown.call
       @shutdown = nil
     end
@@ -276,6 +321,26 @@ module RubyGenesisEmulator
     private
 
     def memory(id) = @frontend.memory(id)
+
+    # The save file, if there is one, put into the cartridge's save memory: as much of it as the core keeps.
+    def read_save_file
+      return unless @save_path && File.file?(@save_path)
+
+      room = @frontend.memory_size(SAVE_RAM)
+      return unless room.positive?
+
+      @frontend.memory_write(SAVE_RAM, 0, File.binread(@save_path).byteslice(0, room))
+    end
+
+    # The save memory the run left, written as the file #save_file gives. A cartridge that saved nothing
+    # writes none. One started from a file and written back to all $FF is handed over by the core as one
+    # with nothing saved, so its file is written all $FF, or the next start would find the save before.
+    def write_save_file
+      return unless @save_path
+
+      bytes = save_file || ("\xFF".b * SAVE_FILE_BYTES if File.file?(@save_path))
+      File.binwrite(@save_path, bytes) if bytes
+    end
 
     # Opens a copy of the core of this Core's own and starts it, keeping the picture to the format
     # PIXEL_COLORS reads.

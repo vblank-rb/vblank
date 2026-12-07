@@ -29,7 +29,7 @@ module VBlank
       Port = Data.define(:handle, :record, :repeat, :at_boot, :ensure_var, :declare_func, :run_each_pass,  # :nodoc:
                          :start_value, :list_new_node, :save_var, :saved_vars, :pool_refill, :save_memory,
                          :save_memories, :console, :fraction_bits, :loop_counter, :chosen_list_start,
-                         :emit_list_start)
+                         :emit_list_start, :kept_part_name, :read_kept_places)
 
       include SaveProgram
       include SaveRecords
@@ -180,6 +180,7 @@ module VBlank
       # routine that plays the music included.
       #++
       def save_data(name, copies: 1, when_busy: :wait, fast: nil, &block)
+        refuse_verb_in_scene_setup!(:save_data, :game)
         saves.declare(name, copies: copies, when_busy: when_busy, fast: fast, &block)
       end
 
@@ -206,6 +207,7 @@ module VBlank
       # What the framework keeps for itself (named with two underscores) is its own business.
       #++
       def saves_keep_everything(except: [])
+        refuse_verb_in_scene_setup!(:saves_keep_everything, :game)
         if @saves_keep_everything
           raise ArgumentError, "saves_keep_everything is written two times. Write it one time, " \
                                "with every name to leave out in its except:."
@@ -261,6 +263,7 @@ module VBlank
       # Why a name left out is not one the check would ever ask for.
       def except_name_reason(name)
         if scratch?(name) then "a name that starts with _ is scratch, and is never needed."
+        elsif set_each_pass?(name) then ":#{name} is a local that the game sets again on each pass. A load has nothing to put back in it."
         elsif unsaved_variable?(name) then ":#{name} is in `game_variables` with `saved: false`, so a save never keeps it."
         elsif persisted?(name) then ":#{name} is a `save_var`, which saves itself."
         elsif name == :random_numbers then "the game rolls no random numbers."
@@ -272,7 +275,7 @@ module VBlank
       def declared_state
         state = {}
         @variables.each do |name|
-          state[name] = "the variable :#{name}" unless scratch?(name) || unsaved_variable?(name) || persisted?(name)
+          state[name] = "the variable :#{name}" unless scratch?(name) || set_each_pass?(name) || unsaved_variable?(name) || persisted?(name)
         end
         @program.walk do |node|
           state[node.name] = "the list :#{node.name}" if node.kind == :list_new && !scratch?(node.name)
@@ -283,6 +286,13 @@ module VBlank
       end
 
       def scratch?(name) = name.start_with?("_")
+
+      # A variable set again on every pass before it is read: a local of per-frame code, on the plain Ruby compiler
+      # (RubyCompiler::Kinds::Variable#note_set_each_pass). A load has nothing to put back in it, so it is scratch, as
+      # a name starting with _ is.
+      public def note_set_each_pass(name) = @set_each_pass << name # :nodoc:
+
+      def set_each_pass?(name) = @set_each_pass.include?(name)
 
       # Lay the records out, now that every routine the game wrote is built (see
       # SaveRecords#lay_out_save_records), which is also when the cartridge's save memory is
@@ -358,8 +368,27 @@ module VBlank
           fraction_bits: ->(name) { @fraction_vars[name] || @fraction_lists[name] },
           chosen_list_start: ->(name) { chosen_list_start?(name) },
           emit_list_start: ->(name) { emit_list_start(name) },
+          kept_part_name: lambda do |part|
+            note_kept_part(part)
+            kept_part_name(part)
+          end,
+          read_kept_places: ->(kept) { read_kept_places(kept) }
         ))
       end
+
+      # Whether the place each plain value a save record's `keep` was handed is in
+      # (SaveRecords::KeptPlace) will be read. Here it cannot be: a number handed over is only a
+      # number. The builder of a game on the plain Ruby compiler reads the line
+      # (RubyCompiler::KeptPlaces).
+      private def read_kept_places(_kept) = false
+
+      # The name of the part a save record keeps whole (`keep part: :play`), as the game gave it. The builder of a game on
+      # the plain Ruby compiler gives a scene object's scene (RubyCompiler::PerFrameVerbs#kept_part_name).
+      private def kept_part_name(part) = part
+
+      # Notes the part a save record keeps whole. Nothing to note here; the builder of a game on the plain Ruby compiler
+      # checks it as it checks `start_over` (RubyCompiler::PerFrameVerbs#note_kept_part).
+      private def note_kept_part(_part) = nil
     end
   end
 end

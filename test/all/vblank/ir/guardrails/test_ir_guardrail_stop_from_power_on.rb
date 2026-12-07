@@ -1,0 +1,152 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# An error a game on the plain Ruby compiler raises as it plays (Checks::StopFromPowerOn): on
+# every path from power-on it stops the build, and anywhere else it is a warning.
+class TestIRGuardrailStopFromPowerOn < Minitest::Test
+  def test_an_error_on_every_path_from_power_on_stops_the_build
+    err = StringIO.new
+    assert_raises(VBlank::BuildError) do
+      VBlank.build("STOPS", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err) do
+        n = 0
+        game_loop do
+          n += 1
+          raise "never ready"
+        end
+      end
+    end
+    assert_match(/test_ir_guardrail_stop_from_power_on\.rb:\d+: never ready \(RuntimeError\)/, err.string)
+    assert_match(/every time it plays/, err.string)
+  end
+
+  def test_an_error_on_some_paths_is_a_warning
+    err = StringIO.new
+    VBlank.build("STOPS", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err) do
+      n = 0
+      game_loop do
+        n += 1
+        raise "too far" if n > 100
+      end
+    end
+    assert_match(/can stop as it plays/, err.string)
+    assert_match(/too far \(RuntimeError\)/, err.string)
+  end
+
+  # A divide under a test that says the divisor is not 0 can never stop for it, so it is not warned of.
+  def test_a_divide_under_a_test_that_the_divisor_is_not_zero_is_not_warned_of
+    err = StringIO.new
+    VBlank.build("GUARDED", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err) do
+      across = 3
+      share = 0
+      game_loop do
+        across = (across + 7) % 11
+        share = 100 / across if across != 0
+      end
+    end
+    refute_match(/divided by 0/, err.string)
+  end
+
+  def test_a_divide_after_the_divisor_changes_under_its_test_is_still_warned_of
+    err = StringIO.new
+    VBlank.build("CHANGED", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err) do
+      across = 3
+      share = 0
+      game_loop do
+        across = (across + 7) % 11
+        if across != 0
+          across = across - 4
+          share = 100 / across
+        end
+      end
+    end
+    assert_match(/divided by 0/, err.string)
+  end
+
+  def test_a_divide_under_a_test_of_something_else_is_still_warned_of
+    err = StringIO.new
+    VBlank.build("UNGUARDED", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err) do
+      across = 3
+      other = 3
+      share = 0
+      game_loop do
+        across = (across + 7) % 11
+        other = (other + 5) % 7
+        share = 100 / across if other != 0
+      end
+    end
+    assert_match(/divided by 0/, err.string)
+  end
+
+  # A halt under a test the game makes ends the path before the raise, which Ruby never reaches.
+  def test_a_halt_under_a_played_test_before_an_error_is_a_warning
+    assert_warned do
+      n = 0
+      game_loop do
+        n += 1
+        halt if n > 0
+        raise "never reached"
+      end
+    end
+  end
+
+  def test_a_call_under_a_played_test_before_an_error_is_a_warning
+    assert_warned do
+      n = 0
+      func :ending do
+        halt
+      end
+      game_loop do
+        n += 1
+        call :ending if n > 0
+        raise "never reached"
+      end
+    end
+  end
+
+  # A loop the game runs may never end, so the line after it may never run.
+  def test_an_error_after_a_loop_that_may_never_end_is_a_warning
+    assert_warned do
+      n = 0
+      game_loop do
+        n += 1
+        while n > 0
+          n += 1
+          n = 1 if n > 100
+          wait_vblank
+        end
+        raise "never reached"
+      end
+    end
+  end
+
+  # A test whose sides both finish hands on to the next line.
+  def test_an_error_after_a_test_whose_sides_finish_stops_the_build
+    err = StringIO.new
+    assert_raises(VBlank::BuildError) do
+      VBlank.build("STOPS", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err) do
+        n = 0
+        m = 0
+        game_loop do
+          n += 1
+          if n > 3
+            m = 1
+          else
+            m = 2
+          end
+          raise "never ready"
+        end
+      end
+    end
+    assert_match(/every time it plays/, err.string)
+  end
+
+  private
+
+  def assert_warned(&game)
+    err = StringIO.new
+    VBlank.build("STOPS", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err, &game)
+    assert_match(/can stop as it plays/, err.string)
+    assert_match(/never reached \(RuntimeError\)/, err.string)
+  end
+end

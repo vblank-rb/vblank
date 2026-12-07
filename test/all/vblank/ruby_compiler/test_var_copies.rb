@@ -1,0 +1,242 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "ruby_answers"
+
+# A part that changes the number it is given.
+class VarCopyPart
+  attr_accessor :x
+
+  def initialize = @x = 0
+  def set(number) = number.store!(9)
+end
+
+# What keeps a part where no local of setup reaches it.
+module VarCopyHolder
+  class << self
+    attr_accessor :part
+  end
+end
+
+# The same, of a Hash.
+module VarCopyHashHolder
+  class << self
+    attr_accessor :held
+  end
+end
+
+VarCopyStruct = Struct.new(:n)
+
+# A changing word (`store!`) asked of a place that takes the number of a `var` line's variable, which to Ruby is another
+# name for it (RubyCompiler::VarCopies). Changing the place alone would lose the change.
+class TestVarCopies < Minitest::Test
+  include RubyAnswers
+
+  # Each changes `hp` or `mp` to Ruby, through another name for it.
+  REFUSED = {
+    "a local" => proc { h = var(:hp, 5); game_loop { x = h; x.store!(7) } },
+    "an item" => proc { hs = [var(:hp, 5)]; game_loop { x = hs[0]; x.store!(7) } },
+    "a method's" => proc { h = var(:hp, 5); part = VarCopyPart.new; game_loop { part.set(h) } },
+    "a lambda's" => proc { h = var(:hp, 5); set = ->(v) { v.store!(7) }; game_loop { set.call(h) } },
+    "given after another number" => proc { h = var(:hp, 5); m = 0; game_loop { m += 1; x = 1 + m; x = h; x.store!(7) } },
+    "a local of setup" => proc { h = var(:hp, 5); x = 0; game_loop { x = h; x.store!(7) } },
+    "a copy of a copy" => proc { h = var(:hp, 5); game_loop { x = h; y = x; y.store!(7) } },
+    "one of two" => proc { h = var(:hp, 5); g = var(:mp, 5); m = 0; game_loop { m += 1; x = g; x = h if m > 2; x.store!(7) } },
+    "a test's" => proc { h = var(:hp, 5); g = var(:mp, 5); m = 0; game_loop { m += 1; x = m > 2 ? h : g; x.store!(7) } },
+    "another number on some passes" => proc { h = var(:hp, 5); m = 0; game_loop { m += 1; x = h; x = 7 if m > 2; x.store!(7) } },
+    "a field" => proc { h = var(:hp, 5); part = VarCopyPart.new; game_loop { part.x = h; part.x.store!(7) } },
+    "two routines" => proc { h = var(:hp, 5); x = 0; func(:a) { x = h }; func(:b) { x.store!(7) }; game_loop { call :b; call :a } },
+    "an Array's item" => proc { h = var(:hp, 5); xs = [1, 2]; game_loop { xs[0] = h; xs.each { |each_number| each_number.store!(7) } } },
+    "the bigger" => proc { h = var(:hp, 5); m = 0; game_loop { m += 1; x = [h, m].max; x.store!(7) } },
+    "one that may be nil" => proc { h = var(:hp, 5); m = 0; game_loop { m += 1; x = nil; x = h if m > 2; x&.store!(7) } }
+  }.freeze
+
+  REFUSED.each do |name, game|
+    define_method(:"test_#{name.tr(" '", '__')}_is_refused") do
+      refused(name, /`store!` on a place that takes the number of `[hm]p`/, on: :compiled, &game)
+    end
+  end
+
+  def test_the_variable_itself_is_changed
+    player = played_game(2, :compiled) do
+      h = var(:hp, 5)
+      others = [var(:mp, 5), var(:sp, 5)]
+      game_loop do
+        h.store!(7)
+        others.each { |each_number| each_number.store!(8) }
+        others[1].store!(9)
+      end
+    end
+
+    assert_equal [7, 8, 9], %i[hp mp sp].map { |name| player[name] }
+  end
+
+  # What a word's argument does to the variable first is Ruby's order.
+  def test_a_word_whose_argument_changes_the_variable
+    player = played_game(2, :compiled) do
+      h = var(:hp, 5)
+      bump = lambda do
+        h.store!(1)
+        9
+      end
+      game_loop { h.store!(bump.call) }
+    end
+
+    assert_equal 9, player[:hp]
+  end
+
+  # Each gives `hp` a new number through one name and uses it through another, which keeps its number in Ruby.
+  TWO_NAMES = {
+    "two locals" => proc { h = var(:hp, 5); copy = h; m = 0; game_loop { copy += 1; m = h } },
+    "the other is used first" => proc { h = var(:hp, 5); copy = h; m = 0; game_loop { m = copy; h = 9 } },
+    "both are given numbers" => proc { h = var(:hp, 5); copy = h; game_loop { copy += 1; h += 10 } },
+    "the name is used in a routine" => proc { h = var(:hp, 5); copy = h; m = 0; func(:a) { m = copy }; game_loop { h += 1; call :a } },
+    "an item at a place" => proc { h = var(:hp, 5); hs = [h]; m = 0; game_loop { h += 1; m = hs[0] } },
+    "an item fetched" => proc { h = var(:hp, 5); hs = [h]; m = 0; game_loop { h += 1; m = hs.fetch(0) } },
+    "the first item" => proc { h = var(:hp, 5); hs = [h]; m = 0; game_loop { h += 1; m = hs.first } },
+    "a walked item" => proc { h = var(:hp, 5); hs = [h]; m = 0; game_loop { h += 1; hs.each { |each_number| m = each_number } } },
+    "a field" => proc { h = var(:hp, 5); part = VarCopyPart.new; part.x = h; m = 0; game_loop { h += 1; m = part.x } },
+    "two names of an Array" => proc { h = var(:hp, 5); s = [1, h]; m = 0; game_loop { h += 1; a, b = s; m = a + b } },
+    "a block of two names" => proc { h = var(:hp, 5); s = [[h, 2]]; m = 0; game_loop { h += 1; s.each { |x, y| m = x + y } } },
+    "a splat" => proc { h = var(:hp, 5); s = [h]; m = 0; f = ->(x) { x }; game_loop { h += 1; m = f.call(*s) } },
+    "a once" => proc { h = var(:hp, 5); g = h; m = 0; game_loop { h += 1; m = once { g } } },
+    "a lambda" => proc { h = var(:hp, 5); g = h; m = 0; f = -> { g }; game_loop { h += 1; m = f.call } },
+    "a Struct" => proc { h = var(:hp, 5); s = VarCopyStruct.new(h); m = 0; game_loop { h += 1; m = s.n } },
+    "a sprite's number" => proc { screen :tiled; image(:dot, "#" => :red) { (["########"] * 8).join("\n") }; s = sprite(:dot, at: [8, 8]); a = s.x; b = s.x; game_loop { a += 1; b += 2 } },
+    "a name nothing uses" => proc { h = var(:hp, 5); given = h; game_loop { h += 1 } }
+  }.freeze
+
+  TWO_NAMES.each do |name, game|
+    define_method(:"test_one_number_by_two_names_#{name.tr(' ', '_')}_is_refused") do
+      refused(name, /, given a new number where `.*` holds the same `var` line's number/, on: :compiled, &game)
+    end
+  end
+
+  # The message names the other place by the way setup reaches it.
+  def test_the_message_names_the_other_place
+    refused("an item", /where `s\[0\]` holds the same/, on: :compiled) { h = var(:hp, 5); s = [h]; game_loop { h += 1 } }
+    refused("a field", /where `part\.@x` holds the same/, on: :compiled) { h = var(:hp, 5); part = VarCopyPart.new; part.x = h; game_loop { h += 1 } }
+  end
+
+  # A number held twice and changed by a word alone, and one held once and captured by a block.
+  def test_a_number_held_twice_and_changed_by_a_word
+    player = played_game(2, :compiled) do
+      h = var(:hp, 5)
+      n = var(:mp, 1)
+      other = n
+      read = -> { h }
+      m = 0
+      game_loop do
+        h += 1
+        n.store!(4)
+        m = n + other + read.call
+      end
+    end
+
+    assert_equal [7, 4, 15], %i[hp mp m].map { |name| player[name] }
+  end
+
+  # A place given a plain number, a sum or a loop's number is a number of its own.
+  def test_a_local_of_its_own_is_changed
+    player = played_game(2, :compiled) do
+      h = var(:hp, 5)
+      n = 2
+      m = 0
+      game_loop do
+        n += 1
+        h.clamp!(0, 9)
+        x = h + 10
+        before = x
+        x = before
+        x.clamp!(0, 12)
+        y = n
+        y.clamp!(0, 2)
+        repeat(3) do |at|
+          z = at
+          z.clamp!(0, 1)
+          m += z
+        end
+        m += (x * 100) + (y * 10)
+      end
+    end
+
+    assert_equal [5, 2444], %i[hp m].map { |name| player[name] }
+  end
+end
+
+# A number kept in a part that a module holds, which no local of setup reaches, so its use is what tells.
+class TestVarCopiesInAModule < Minitest::Test
+  include RubyAnswers
+
+  runs_on_the_main_ractor!
+
+  # The holders are the whole process's, and each build runs setup again, so one test's setup must not set them
+  # while another's game is built: on the main Ractor the tests run in threads.
+  @holding = Mutex.new
+
+  def self.holding(&) = @holding.synchronize(&)
+
+  private def refused(...) = self.class.holding { super }
+
+  def test_a_field
+    refused("a field", /given a new number where `@x` holds/, on: :compiled) do
+      h = var(:hp, 5)
+      VarCopyHolder.part = VarCopyPart.new.tap { |part| part.x = h }
+      m = 0
+      game_loop { h += 1; m = VarCopyHolder.part.x }
+    end
+  end
+
+  def test_an_item
+    refused("an item", /given a new number where `an item of an Array` holds/, on: :compiled) do
+      h = var(:hp, 5)
+      VarCopyHolder.part = VarCopyPart.new.tap { |part| part.x = [h] }
+      m = 0
+      game_loop { h += 1; m = VarCopyHolder.part.x[0] }
+    end
+  end
+
+  # Each way a Hash hands an item on.
+  def test_an_item_of_a_hash
+    words = /given a new number where `an item of (a Hash|an Array)` holds/
+    refused("held[:a]", words, on: :compiled) do
+      h = var(:hp, 5)
+      VarCopyHashHolder.held = { a: h }
+      m = 0
+      game_loop { h += 1; m = VarCopyHashHolder.held[:a] }
+    end
+    refused("held.fetch(:a)", words, on: :compiled) do
+      h = var(:hp, 5)
+      VarCopyHashHolder.held = { a: h }
+      m = 0
+      game_loop { h += 1; m = VarCopyHashHolder.held.fetch(:a) }
+    end
+    refused("held.each { |_, number| }", words, on: :compiled) do
+      h = var(:hp, 5)
+      VarCopyHashHolder.held = { a: h }
+      m = 0
+      game_loop { h += 1; VarCopyHashHolder.held.each { |_key, number| m = number } }
+    end
+    refused("held.each_value", words, on: :compiled) do
+      h = var(:hp, 5)
+      VarCopyHashHolder.held = { a: h }
+      m = 0
+      game_loop { h += 1; VarCopyHashHolder.held.each_value { |number| m = number } }
+    end
+    refused("held.values[0]", words, on: :compiled) do
+      h = var(:hp, 5)
+      VarCopyHashHolder.held = { a: h }
+      m = 0
+      game_loop { h += 1; m = VarCopyHashHolder.held.values[0] }
+    end
+  end
+
+  def test_a_walked_item
+    refused("a walked item", /given a new number where `an item of an Array` holds/, on: :compiled) do
+      h = var(:hp, 5)
+      VarCopyHolder.part = VarCopyPart.new.tap { |part| part.x = [h] }
+      m = 0
+      game_loop { h += 1; VarCopyHolder.part.x.each { |each_number| m = each_number } }
+    end
+  end
+end

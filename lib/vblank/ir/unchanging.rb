@@ -27,16 +27,32 @@ module VBlank
       # else: no button, no list, no clock, which change without a statement naming them.
       READ_ONLY_VARIABLES = %i[int var_ref binop neg bit_not absolute shift_right clamped table_get mul_fix div_fix].freeze
 
-      # The statements that change one variable, and the operand naming it.
+      # The statements that change one variable, and the operand naming it. A `repeat` changes its
+      # own index, and its lines are proven one by one as the walk reaches them.
       VARIABLE_WRITERS = Ractor.make_shareable({ set: :var, add: :var, sub: :var, negate: :var, abs: :var,
-                                                 negate_abs: :var, clamp: :var, copy: :dest })
+                                                 negate_abs: :var, clamp: :var, copy: :dest, repeat: :index })
 
-      # The statements that only draw, changing no variable, list or anything a working-out reads.
+      # The statements that only draw, changing no variable, list or anything a working-out reads. A
+      # background's cell is part of the picture: no working-out reads one.
       ONLY_DRAWING = %i[pixel fill_rect draw_rect_at blit blit_pose draw_text draw_digit clear_screen
-                        draw_column_at fill_face].freeze
+                        draw_column_at fill_face set_tile].freeze
+
+      # The statements that change one item of a list, and no variable: a list is no variable, and
+      # an item past its end stops the game.
+      LIST_ITEM_WRITES = %i[list_set].freeze
+
+      # The statements that put an item at the end of a list, changing its length and no variable. Not
+      # among the lines .leaves_variables? passes, whose callers also ask that no list's length changes.
+      LIST_GROWERS = %i[list_push].freeze
 
       # A test changes what its sides change, and nothing more.
       TESTS = %i[if else].freeze
+
+      # The statements that end the game: nothing after one reads a variable again.
+      ENDS_THE_GAME = %i[stop].freeze
+
+      # The jumps out of a loop's turn: they go to another statement and change no variable.
+      LOOP_JUMPS = %i[break_repeat next_repeat].freeze
 
       # Does +statement+, and everything it holds, leave every variable in +read+ alone? Yes only
       # with a proof: each node is a working-out, a test, a draw, or a change to a variable not in
@@ -45,19 +61,44 @@ module VBlank
       def self.left_alone_by?(statement, read) = statement.walk.all? { |node| leaves_variables?(node, read) }
 
       # The variables +node+ reads, or nil where it reads anything else.
-      def self.variables_read(node)
-        names = []
+      def self.variables_read(node) = reads(node) { false }&.variables
+
+      # What a working-out reads: the variables, and the lists, by name.
+      Reads = Data.define(:variables, :lists)
+
+      # The Reads of +node+, or nil where it reads anything but variables and the lists the block
+      # answers true for, by name, their items or their lengths: those never read past their end,
+      # which would stop the game.
+      def self.reads(node)
+        variables = []
+        lists = []
         node.walk do |each_node|
+          if %i[list_get list_len].include?(each_node.kind) && yield(each_node.name)
+            lists << each_node.name
+            next
+          end
           return nil unless READ_ONLY_VARIABLES.include?(each_node.kind)
 
-          names << each_node.name if each_node.kind == :var_ref
+          variables << each_node.name if each_node.kind == :var_ref
         end
-        names
+        Reads.new(variables: variables, lists: lists)
+      end
+
+      # Does +statement+, and everything it holds, leave what +reads+ (Reads) names alone? Yes only
+      # with a proof, as in .left_alone_by?: a list is left alone by a change to an item of another, or by an item put
+      # at the end of another.
+      def self.reads_left_alone_by?(statement, reads)
+        statement.walk.all? do |node|
+          next !reads.lists.include?(node.name) if LIST_GROWERS.include?(node.kind)
+
+          leaves_variables?(node, reads.variables) && !(LIST_ITEM_WRITES.include?(node.kind) && reads.lists.include?(node.name))
+        end
       end
 
       # Does +node+, met inside a statement, leave every variable in +read+ alone?
       def self.leaves_variables?(node, read)
-        return true if node.value? || ONLY_DRAWING.include?(node.kind) || TESTS.include?(node.kind)
+        return true if node.value? || ONLY_DRAWING.include?(node.kind) || TESTS.include?(node.kind) || ENDS_THE_GAME.include?(node.kind) ||
+                       LIST_ITEM_WRITES.include?(node.kind) || LOOP_JUMPS.include?(node.kind)
 
         operand = VARIABLE_WRITERS[node.kind]
         !operand.nil? && !read.include?(node.operand_named(operand))

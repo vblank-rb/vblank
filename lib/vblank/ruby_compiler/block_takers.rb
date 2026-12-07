@@ -1,0 +1,73 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # What each verb and handle method that takes a block does with it in a game on the compiler. A block
+    # setup hands a verb is plain Ruby until something compiles it, so one whose code the cartridge runs
+    # would be run once, while building, with no word said. So the list is closed: a verb on none of it
+    # refuses a block of the game's, and a test fails on a verb or a handle's method that is missing.
+    module BlockTakers
+      # The verbs whose block is setup: run while building, as Ruby, for what it declares or gives back. Code
+      # the block draws with, where it is written outside every game verb's block, is drawn once, at
+      # power-on, as it would be without the verb. The cartridge runs none of it again.
+      SETUP = %i[image border song font data_pack save_data place part layer inside shell_screen entry in_scene].freeze
+
+      # The verbs whose block is compiled (PerFrameVerbs): walked where the verb runs it, or, for `draw_in_order`, each time
+      # the verb asks it for a thing's number (PerFrameVerbs#game_answer_block).
+      GAME_CODE = %i[game_loop scene func once_a_frame every after repeat each_pass draw_in_order].freeze
+
+      # The verbs whose block is game code that the compiler does not build yet, or that take none.
+      NOT_BUILT = %i[pressed pulled held drawing_for_local_player].freeze
+
+      # What the library itself hands a block of its own, and no game calls.
+      LIBRARYS_OWN = %i[record_at register_statements_for_value once_for_part record_conditional record_else with_expressions_untracked
+                        record_container drop_unneeded_item_copies recording_at_boot making_part keeping_in_part_made_every_pass
+                        keeping_part record_light_shape record_row_bend with_test declare_instance_routine
+                        declare_routine_once].freeze
+
+      # The methods of handles whose block is game code the compiler builds: `bounce!`'s is built where the method is
+      # written (Loops::HANDLE_BLOCK_METHODS), and refused when handed in setup (RubyCompiler.refuse_game_block!); a
+      # bend's and a light's shape's are asked for each row's answer as the game plays (PerFrameVerbs#game_answer_block); a data pack's
+      # `fill_from_copy` keeps its block, the unpacking's routine, which is walked as the unpacking is built
+      # (PerFrameVerbs#walk_unpacking_routine).
+      HANDLES_GAME_CODE = { "Value" => %i[bounce!], "Background" => %i[scroll_each_row], "Spotlight" => %i[shape],
+                            "PackSlots" => %i[fill_from_copy] }.transform_values(&:freeze).freeze
+
+      # The methods of handles whose block is game code that the compiler does not build yet: each refuses the game's
+      # block where it is called (RubyCompiler.refuse_game_block!). A menu's row is handed its block only inside
+      # `menu`'s, which the walk runs, and refuses it there.
+      HANDLES_NOT_BUILT = {
+        "Branch" => %i[else], "List" => %i[each each_with_index sort! sort_by!],
+        "Timer" => %i[on_tick], "Pool" => %i[each func], "Items" => %i[item]
+      }.transform_values(&:freeze).freeze
+
+      # The methods of handles that run no block of a game's: they raise an error that says so, belong to the library, or
+      # are of a class only today's front end makes.
+      HANDLES_TAKING_NONE = {
+        "Value" => %i[method_missing], "List" => %i[method_missing], "TextWithNumbers" => %i[method_missing], "Condition" => %i[record_branch then],
+        "Background" => %i[with_map_showing_in], "PassJob" => %i[with_step_being_built], "Pool" => %i[explain_kinds_with],
+        "StructArray" => %i[max min method_missing each sort! sort_by! delete_if reject! count any? minmax each_with_index reverse_each]
+      }.transform_values(&:freeze).freeze
+
+      # The methods of effect packs whose block is game code the compiler builds: `redraw_on_change` hands it to `func`,
+      # and the walk runs `menu`'s where it is written (Loops::BLOCK_VERBS).
+      EFFECTS_GAME_CODE = %i[redraw_on_change menu].freeze
+
+      # The methods of effect packs whose block is game code that the compiler does not build yet.
+      EFFECTS_NOT_BUILT = %i[].freeze
+
+      # The modules whose methods are verbs: the builder and its concerns.
+      VERB_MODULES = [Builder, *Builder.constants(false).map { |name| Builder.const_get(name, false) }
+                                       .select { |each| each.instance_of?(Module) && Builder.include?(each) }].freeze
+
+      # The verbs that refuse a block of the game's: each that takes one and is on no list of those that run it right.
+      def self.refusing
+        taking = VERB_MODULES.flat_map { |each| each.public_instance_methods(false).select { |name| takes_block?(each.instance_method(name)) } }
+        # One that uses `yield` alone names no block, so those of NOT_BUILT are added.
+        (taking | NOT_BUILT) - SETUP - GAME_CODE - LIBRARYS_OWN
+      end
+
+      def self.takes_block?(method) = method.parameters.any? { |kind, _name| kind == :block }
+    end
+  end
+end

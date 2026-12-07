@@ -62,14 +62,19 @@ module VBlank
       # A cartridge whose save memory is only part of the RAM the emulator keeps, past RAM of a
       # chip's own (a Super FX board's), has it +memory_at+ bytes into the file, +whole+ bytes of
       # it, and nought for every byte before it when the file is written for a run.
-      SaveFileLayout = Data.define(:whole, :clock_bytes, :memory_at) do
-        def initialize(whole:, clock_bytes:, memory_at: 0) = super
+      #
+      # A cartridge whose save memory is on the odd bytes of its RAM (+odd_bytes+, a Genesis cartridge's) has
+      # it in every second byte of the file, and the even bytes between hold $FF, as an erased chip does.
+      SaveFileLayout = Data.define(:whole, :clock_bytes, :memory_at, :odd_bytes) do
+        def initialize(whole:, clock_bytes:, memory_at: 0, odd_bytes: false) = super
 
         # The save memory in +file+ (the bytes of the emulator's file), without the clock's bytes.
         #
         # A file no bigger than the save memory is the save memory alone, written on its own (a
         # playthrough's save written with SaveImage#write_sav), and is handed back as it is.
         def memory_in(file)
+          return file.bytes.each_slice(2).map(&:last).pack("C*") if odd_bytes
+
           return file.byteslice(memory_at, whole) if memory_at.positive? && file.bytesize > whole
           return file unless file.bytesize % whole == clock_bytes
 
@@ -86,6 +91,8 @@ module VBlank
         # The emulator's file holding +memory+ (the bytes of the save memory), for a run to start
         # from, with the +clock+'s bytes after it where a run before left some (#clock_in).
         def file_of(memory, clock = nil)
+          return memory.bytes.flat_map { |byte| [0xFF, byte] }.pack("C*") if odd_bytes
+
           ("\0".b * memory_at) + memory + (clock || "".b)
         end
       end
@@ -501,7 +508,8 @@ module VBlank
       # for a cartridge with no save chip. This is every chip there is, whatever its size;
       # {#save_image} is the same bytes as a chip the framework has a model of.
       #
-      # An emulator that writes its file only when the cartridge is taken out (bsnes) hands over
+      # An emulator that writes its file only when the cartridge is taken out (bsnes, and Genesis Plus GX
+      # through its gem) hands over
       # those bytes itself (SNESProbe#save_memory_file); libmgba keeps its file written as it goes.
       def save_bytes
         ensure_rendered!
@@ -732,7 +740,19 @@ module VBlank
 
       # One write a cartridge made to its sound chip: the register's address, and the value written, as
       # wide as the console writes it (a byte on the Color, sixteen bits on the Advance).
-      SoundWrite = Data.define(:address, :value)
+      # +chip+ is :fm or :psg on the Genesis, which has two, and nil elsewhere. On the Super Nintendo it is
+      # :dsp, the sound unit's program writing an S-DSP register (+address+ 0 to 0x7F: KON is 0x4C, KOFF
+      # 0x5C), or :port, the game writing one of the four ports to the sound unit (+address+ 0x2140 to
+      # 0x2143), which is how a game asks its sound driver for something.
+      #
+      # When it landed, where the console says (the Super Nintendo; nil elsewhere): +sample+, the sound
+      # unit's sample it landed in, from when the emulator was switched on, 32000 a second, as a Rational
+      # whose fraction is how far through that sample; and +clock+, the game processor's master clocks
+      # from then, 1364 a scanline. A port write's +sample+ is exact; a sound register write's +clock+ is
+      # as far as the game processor had got, which the sound unit runs a little ahead of.
+      SoundWrite = Data.define(:address, :value, :chip, :sample, :clock) do
+        def initialize(address:, value:, chip: nil, sample: nil, clock: nil) = super
+      end
 
       # Every write a cartridge makes to its sound chip, from now on, so a test can see each note it
       # starts. #sound_registers says what the registers hold after a step, and that cannot say when a
@@ -744,8 +764,9 @@ module VBlank
       # A write that leaves a register holding what it held is not listed: the emulator's watch sees
       # only a change. A start bit is listed even so, as it reads back as 1.
       #
-      # The Advance and the Color, which play in mGBA, list them; another console's reader cannot yet,
-      # and says so. Watching costs the emulator some speed (RubyGBAEmulator::Probe#watch).
+      # The Advance and the Color, which play in mGBA, the Genesis and the Super Nintendo list them; another
+      # console's reader cannot yet, and says so. Watching costs the emulator some speed (RubyGBAEmulator::Probe#watch). The Genesis lists
+      # every write, a value written twice included, except the DAC's samples and the timers.
       #
       # @return [Hash{Integer => Integer}]
       def watch_sound
@@ -1299,8 +1320,9 @@ module VBlank
         @cartridge_file.removing_save(save_path) if @save_dir == SAVE_DIR
         ObjectSpace.define_finalizer(self, @cartridge_file)
         @rom.write(@cartridge_file.path)
+        @cartridge_file.removing_files_written(kit.files_written(@rom, @cartridge_file.path))
         write_save_memory if @save
-        @probe = kit.open_probe(@cartridge_file.path, save_dir: @save_dir, multitap: multitap?)
+        @probe = kit.open_probe(kit.played_path(@rom, @cartridge_file.path), save_dir: @save_dir, multitap: multitap?)
         @cartridge_file.playing_in(@probe)
         read_picture_size
         @probe.clock_at(@clock, set: @clock_set) if @clock

@@ -1,0 +1,793 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # The loops of per-frame code, mixed into Walk: `while`, `until`, `for`, `loop`, and the
+    # counted walks of Integer and Range and of a known Array (`times`, `upto`, `downto`, `step`,
+    # `each`, `each_with_index`), with `break` and `next`.
+    #
+    # A loop whose test and count are known is gone round while building, as Ruby goes round it,
+    # each round compiled with its own known values. A loop whose test or count is played is a
+    # loop the game runs, compiled once, and the locals it may write are made variables before it
+    # (Branches#promote_written!). A known loop with a `break` or `next` under a played test is the
+    # game's too: the rounds walked so far are taken back (PerFrameVerbs#undo_to) and it is
+    # compiled again as a loop the game runs, from the same start.
+    module Loops
+      # The most rounds of a known count written out one after another. A count above it is a loop
+      # the game runs, with its count known.
+      MOST_ROUNDS_WRITTEN_OUT = 64
+
+      # What a `loop do` the game runs gives where no `break` leaves it and a way out of the method
+      # may: nothing, since the lines after it run only where it never ends. A method whose last
+      # line it is keeps no answer from it (Exits#keep_exit_answer).
+      ENDS_BY_LEAVING = Object.new.freeze
+
+      # The refusal of a `break` with a value out of a loop the game runs that can end on its own.
+      NO_LOOP_VALUE = "`break` with a value out of a counted walk the game runs"
+
+      # How many rounds a known loop may go while building before it is taken as one that never
+      # stops, as Ruby's would not.
+      MOST_BUILD_ROUNDS = 1_000_000
+
+      # The longest loop the game runs on a test: the biggest count the game's numbers hold.
+      MOST_PASSES = IR::Guardrails::Checks::LoopNeverWaits::MOST_PASSES
+
+      # A loop being walked: +played+ where the game runs it, and how many played branches and
+      # loops were open around it, so a jump under a played test inside a known loop is seen.
+      # +answer+ is what a `break` out of it gives (Answer).
+      Frame = Data.define(:played, :depth, :answer) do
+        def initialize(played:, depth:, answer: Answer.new)
+          super
+        end
+      end
+
+      # What a loop gives through `break`: on a known loop, whether a break left it and the value it
+      # gave; on a loop the game runs, the variable each `break` with a value writes, and whether
+      # any `break` gave none. +set_at_jump+ is nil until a `break` or `next` is met in a loop the
+      # game runs, and then the locals set at the first one, by scope ([scope, names]): the lines
+      # after a jump may not run on a round, so only those are set on every round.
+      # +refusal+ names a loop the game runs whose `break` with a value is not built yet, since
+      # the loop can also end on its own and give nil.
+      class Answer
+        attr_accessor :given, :broke, :variable, :plain, :set_at_jump
+
+        # What the loop gives where no `break` leaves it (Otherwise), where something uses what it gives.
+        attr_accessor :otherwise
+
+        # Is the loop a counted walk, which gives what it walked where it ends on its own?
+        attr_accessor :walks
+
+        # Is the loop's test being walked, where a jump is not built?
+        attr_accessor :in_test
+
+        attr_reader :refusal
+
+        def initialize(refusal: nil)
+          @refusal = refusal
+          @given = @variable = @set_at_jump = nil
+          @broke = @plain = @in_test = @walks = false
+        end
+      end
+
+      # What a walk the game runs gives where it ends on its own: what it walked, +receiver+, as it was
+      # at +mark+, ahead of the loop.
+      Otherwise = Data.define(:receiver, :mark)
+
+      # A jump under a played test, met while a known loop was gone round: that loop must be the
+      # game's. An Exception outside StandardError, so nothing between rescues it by mistake.
+      class PlayedJump < Exception # rubocop:disable Lint/InheritException -- a signal of the compiler's own
+        attr_reader :frame
+
+        def initialize(frame)
+          @frame = frame
+          super("a jump under a played test")
+        end
+      end
+
+      # The counted walks a block can be given, by the class of the receiver.
+      COUNTED = Ractor.make_shareable({ Integer => %i[times upto downto step], Range => %i[each step each_with_index],
+                  Array => %i[each each_with_index reverse_each] })
+
+      private
+
+      # --- jumps ---
+
+      # `break` or `next` at +node+.
+      def jump(node, word)
+        return give_answer(node, word) if @next_answers && word == :next && @loops.empty?
+        return leave_own_block!(node, :break) if @running && word == :break && @loops.empty?
+
+        given = jump_value(node, word)
+        frame = @loops.last
+        return break_with_value(node, frame, given) if node.arguments && word == :break && frame && frame.played != :verb
+        return leave!(node, word) if frame.nil? && word == :next && @exit.kind == :block
+        refuse_not_built!(node, "`#{word}` out of a game block") unless frame
+        refuse_not_built!(node, "`#{word}` out of a verb's block") if frame.played == :verb
+        refuse_not_built!(node, "`#{word}` in a walk of an Array drawn as sprites") if frame.played == :drawn_walk
+        if frame.played && word == :break
+          frame.answer.plain = true
+          keep_nil_left(node, frame.answer) if frame.answer.otherwise
+        end
+        leave_round!(node, frame, word) if frame.played
+        raise PlayedJump, frame if @played_depth > frame.depth
+
+        frame.answer.broke = true if word == :break
+        throw frame, word
+      end
+
+      # The value a `break` or `next` at +node+ is given, worked out where it is written: one
+      # value or none. `next`'s value is a block's answer, which no loop built here reads.
+      def jump_value(node, word)
+        return nil unless node.arguments
+
+        given = node.arguments.arguments
+        refuse_not_built!(node, "`#{word}` with more than one value") unless given.size == 1
+        value(given.first)
+      end
+
+      # A `break` with no value at +node+ leaves a walk whose value is used: nil, where the walk gives what
+      # it walked otherwise. Only a number can be kept in a place beside nil.
+      def keep_nil_left(node, answer)
+        otherwise = answer.otherwise
+        unless Kinds.of(otherwise.receiver)
+          refuse_not_built!(node, "`break` out of a walk of #{Kinds::Variable.class_words(otherwise.receiver)}, whose value is kept,")
+        end
+        keep_left(node, answer, nil)
+      end
+
+      # The walk that gives +answer+ gives +given+, where the `break` at +node+ leaves it.
+      def keep_left(node, answer, given)
+        otherwise = answer.otherwise
+        answer.variable ||= @builder.record_at(otherwise.mark) { Kinds::Variable.made(@builder, :answer, otherwise.receiver, place(node)) }
+        answer.variable.write(given, place(node))
+      end
+
+      # The Answer of a walk of +receiver+ at +node+ the game runs, about to be recorded.
+      def walk_answer(node, receiver)
+        Answer.new(refusal: NO_LOOP_VALUE).tap do |answer|
+          answer.walks = true
+          answer.otherwise = Otherwise.new(receiver: receiver, mark: @builder.statement_mark) unless unused?(node)
+        end
+      end
+
+      # `break value` out of +frame+: on a known loop the value the loop gives; on one the game runs
+      # the variable the loop's answer is read from, written here before the jump.
+      def break_with_value(node, frame, given)
+        answer = frame.answer
+        unless frame.played
+          raise PlayedJump, frame if @played_depth > frame.depth
+
+          answer.broke = true
+          answer.given = given
+          throw frame, :break
+        end
+        break_out_of_walk(node, frame, given) if answer.walks
+        refuse_not_built!(node, answer.refusal) if answer.refusal
+        if answer.variable
+          answer.variable.write(given, place(node))
+        else
+          answer.variable = Kinds::Variable.made(@builder, :answer, given, place(node))
+        end
+        leave_round!(node, frame, :break)
+      end
+
+      # `break` with +given+ out of +frame+, a walk the game runs: what the walk gives, where something uses it
+      # and it is of the kind the walk gives where it ends on its own.
+      def break_out_of_walk(node, frame, given)
+        answer = frame.answer
+        if answer.otherwise.nil?
+          unused_until_asked(given.is_a?(Kinds::State) ? given.handle : given)
+        else
+          kind = Kinds.of(answer.otherwise.receiver)
+          refuse_not_built!(node, answer.refusal) unless kind && kind == Kinds.of(given)
+          keep_left(node, answer, given)
+        end
+        leave_round!(node, frame, :break)
+      end
+
+      # Leaves a round of +frame+, a loop the game runs, by +word+ at +node+: the path ends here, so no
+      # line after the jump is walked as one that runs.
+      def leave_round!(node, frame, word)
+        refuse_not_built!(node, "`#{word}` in the test of a loop the game runs") if frame.answer.in_test
+
+        note_jump(frame)
+        @builder.record_loop_jump(word)
+        raise Stopped
+      end
+
+      # A `break` or `next` met in +frame+, a loop the game runs: the locals set now are noted at
+      # the first one (Answer#set_at_jump).
+      def note_jump(frame)
+        frame.answer.set_at_jump ||= @scopes.map do |scope|
+          [scope, scope.filter_map { |name, slot| name unless slot.value.is_a?(Branches::Unset) }]
+        end
+      end
+
+      # Is the local +name+ of +scope+ set on every round of the loop the game runs that gave
+      # +answer+, where it is set at the end of the round's walk: set before the first jump in it,
+      # or there was none?
+      def set_before_jump?(answer, scope, name)
+        return true unless answer.set_at_jump
+
+        _, names = answer.set_at_jump.find { |each_scope, _| each_scope.equal?(scope) }
+        names.include?(name)
+      end
+
+      # What a loop the game runs that broke through +answer+ gives: the variable its breaks wrote,
+      # or nil where none gave a value. Refused where some gave one and others none.
+      def played_loop_answer(node, answer)
+        return nil unless answer.variable
+
+        refuse_not_built!(node, "A loop whose `break` gives a value on one path and none on another") if answer.plain
+        answer.variable.read
+      end
+
+      # Takes +frame+ off the loops open. By identity: two loops open at once can be equal Frames,
+      # and the outer one stays open.
+      def leave_loop(frame)
+        @loops.delete_at(@loops.rindex { |each| each.equal?(frame) })
+      end
+
+      # Runs +body+ as one round of the known loop +frame+: what a jump in it does to the loop, nil
+      # for none.
+      def round_of(frame, &body) = catch(frame) { yield && nil }
+
+      # Walks a known loop, its rounds made by the block, which is handed a block to call for each
+      # round and stops when that answers :break. Gives what +finished+ makes of the loop's Answer:
+      # the value a `break` gave, or nil. Where a jump under a played test is met, the rounds are
+      # taken back and +played+ is called instead, and its answer given.
+      def known_loop(played, finished: ->(answer) { answer.given })
+        frame = Frame.new(played: false, depth: @played_depth)
+        mark = @builder.undo_mark
+        saved = @scopes.map(&:dup)
+        @loops.push(frame)
+        begin
+          yield(->(&body) { round_of(frame, &body) })
+          return finished.call(frame.answer)
+        rescue PlayedJump => e
+          raise unless e.frame.equal?(frame)
+        ensure
+          leave_loop(frame)
+        end
+        @builder.undo_to(mark)
+        @scopes.each_with_index { |scope, at| scope.replace(saved[at]) }
+        played.call
+      end
+
+      # Runs +body+ inside a loop the game runs. A round ends at a stop in it.
+      def in_played_loop(answer = Answer.new(refusal: NO_LOOP_VALUE), runs_once: false, played: true)
+        in_played_loop_frame(answer, runs_once: runs_once, played: played) do
+          yield
+        rescue Stopped
+          nil
+        end
+      end
+
+      # Runs +body+ with a loop the game runs open, as in_played_loop does, but a stop in it ends
+      # the path around the loop too: for a loop's test, which is worked out on every round, so
+      # what it reads must be taken as a round would take it. A local unset before the loop and
+      # set in it is unset after, since the game may go round no times or leave before the write,
+      # unless the loop +runs_once+ at least and the local was set before any jump in it.
+      def in_played_loop_frame(answer = Answer.new(refusal: NO_LOOP_VALUE), runs_once: false, played: true)
+        frame = Frame.new(played: played, depth: @played_depth, answer: answer)
+        unset = unset_locals
+        @loops.push(frame)
+        @played_depth += 1
+        yield
+      ensure
+        @played_depth -= 1
+        leave_loop(frame)
+        unset = unset.reject { |local| set_before_jump?(answer, local.scope, local.name) } if runs_once
+        unset_again(unset)
+      end
+
+      # --- while, until, loop ---
+
+      def while_loop(node, stops_when:)
+        refuse_not_built!(node, "`begin ... end #{stops_when ? 'until' : 'while'}`") if node.begin_modifier?
+
+        known_loop(-> { played_while(node, stops_when) }) do |round|
+          rounds = 0
+          loop do
+            undo = @builder.undo_mark
+            saved = @scopes.map(&:dup)
+            test = nil
+            # A jump in the test: `break` ends the loop, and `next` asks the test again.
+            jumped = round.call { test = test_of(node.predicate) }
+            if jumped
+              refuse_endless_build_loop!(node, rounds += 1)
+              next if jumped == :next
+
+              break
+            end
+            if test.is_a?(DSL::Condition)
+              @builder.undo_to(undo)
+              @scopes.each_with_index { |scope, at| scope.replace(saved[at]) }
+              return played_while(node, stops_when)
+            end
+            break unless stops_when ? !test : test
+
+            make_played_where_nil_ends_it!
+            refuse_endless_build_loop!(node, rounds += 1)
+            break if round_of_statements(round, node.statements) == :break
+          end
+        end
+      end
+
+      def round_of_statements(round, statements) = round.call { statements && statement(statements) }
+
+      # A `while` the game runs: its test worked out again on every round, before the body.
+      def played_while(node, stops_when)
+        promote_written!(node, node)
+        scope = @scopes.last
+        before = scope.keys
+        answer = Answer.new(refusal: "`break` with a value out of a `#{stops_when ? 'until' : 'while'}` the game runs")
+        in_played_loop_frame(answer) do
+          mark = @builder.statement_mark
+          answer.in_test = true
+          test = test_of(node.predicate)
+          answer.in_test = false
+          statements = @builder.take_statements_since(mark)
+          known = known_by(test)
+          played_stop(test, stops_when).open_repeat(MOST_PASSES, test_statements: statements)
+          begin
+            begin
+              # Asked on every round, so what it says holds at the top of each.
+              note_on_side((stops_when ? known.failed : known.held).reject { |asked| written_since?(asked) })
+              node.statements && statement(node.statements)
+            rescue Stopped
+              nil
+            end
+          ensure
+            @builder.close_repeat
+          end
+        end
+        unset_made_since(scope, before)
+        nil
+      end
+
+      # The test a loop the game runs stops on: +test+ itself for `until`, its opposite for `while`.
+      def played_stop(test, stops_when)
+        test = DSL::Condition.new(@builder, IR::Build.int(test ? 1 : 0)) unless test.is_a?(DSL::Condition)
+        stops_when ? test : !test
+      end
+
+      # The locals a loop the game runs made are Ruby's nil after it, where it never went round:
+      # all but those +kept+.
+      def unset_made_since(scope, before, kept: [])
+        (scope.keys - before - kept).each do |name|
+          scope[name] = Walk::Slot.new(value: unset_variable(scope[name].value), depth: @played_depth)
+        end
+      end
+
+      # `loop do ... end`: round after round until a `break`.
+      def loop_forever(node, block)
+        played = -> { played_forever(node, block) }
+        known_loop(played) do |round|
+          rounds = 0
+          loop do
+            make_played_where_nil_ends_it!
+            refuse_endless_build_loop!(node, rounds += 1)
+            break if round.call { in_scope(block_locals(block, [])) { block.body && statement(block.body) } } == :break
+          end
+        end
+      end
+
+      def played_forever(node, block)
+        promote_written!(node, block)
+        DSL::Condition.new(@builder, IR::Build.int(0)).open_repeat(MOST_PASSES)
+        answer = Answer.new
+        taken = @exit&.taken
+        begin
+          in_played_loop(answer, runs_once: true) { in_scope(block_locals(block, [])) { block.body && statement(block.body) } }
+        ensure
+          @builder.close_repeat
+        end
+        return ENDS_BY_LEAVING if !answer.plain && answer.variable.nil? && @exit && @exit.taken != taken
+
+        played_loop_answer(node, answer)
+      end
+
+      # The known loop being gone round is the game's in this build where the build found a read of an Array
+      # to give nil that it took as a number: that nil may be what ends the loop. The next build knows it, so
+      # this one only goes on to find the others.
+      def make_played_where_nil_ends_it!
+        raise PlayedJump, @loops.last if @builder.nil_answers_found?
+      end
+
+      # Refuses a loop gone round +rounds+ times while building, that no Ruby would leave.
+      def refuse_endless_build_loop!(node, rounds)
+        return unless rounds > MOST_BUILD_ROUNDS
+
+        raise Refused.at(place(node), "A loop that never stops", why: "This loop went round a million times while the game was built.",
+                                                                  fix: "To fix this, compare a number in its test: write `n != 0` or `n > 0`.")
+      end
+
+      # --- counted walks ---
+
+      # A call given a block: a counted walk, or `loop`.
+      def call_with_block(node)
+        return once(node) if once_call?(node)
+        return walk_with_index(node) if with_index_call?(node)
+        return walk_of_step(node) if step_walk_call?(node)
+        return loop_forever(node, node.block) if node.name == :loop && node.receiver.nil? && core_method?(@self, :loop, Kernel)
+
+        iterate(node, node.receiver ? taken(receiver_value(node, node.name)) : @self)
+      end
+
+      # The call at +node+, given a block, made on +receiver+, Taken.
+      def iterate(node, receiver)
+        block = node.block
+        receiver = scene_or_game(node, receiver, node.name) if receiver.is_a?(DSL::Scene)
+        return once(node) if node.receiver && once_on_builder?(node, receiver)
+        return verb_with_block(node, receiver, block) if block_verb?(receiver, node.name)
+
+        refuse_in_scene!(node) if receiver.equal?(@builder) && node.name == :in_scene && Calls.verb?(receiver, :in_scene)
+        if own_method(settled(receiver, node), node.name)
+          given = own_block_at(block, node.name)
+          return catch(given.broken) { own_method_with_block(node, settled(receiver, node), given) }
+        end
+
+        arguments, keywords = arguments(node)
+        receiver = receiver_or_stop(node, settled(receiver, node), node.name)
+        if %i[upto downto].include?(node.name) && Kinds.of(receiver) == :number
+          arguments = arguments.map { |given| or_stop(given, "#{place(node)}: comparison of Integer with nil failed (ArgumentError)") }
+        end
+        refuse_not_built!(node, "`#{node.name}` given a value that may be nil") if arguments.any? { |given| or_nil?(given) }
+        arguments.each { |given| @builder.nil_answers.note_number_use(given) if given.is_a?(DSL::Value) } unless %i[upto downto].include?(node.name)
+        if receiver.equal?(Array) && node.name == :new
+          return make_array_with_block(node, block, arguments, keywords)
+        end
+        receiver = room_of_made(receiver) if receiver.is_a?(Walk::PlayedArray) && made_array?(receiver)
+        return walk_written_out(node, receiver, arguments) if written_out_walk?(receiver, node.name, arguments, keywords, block: true)
+        return drawn_walk(node, receiver, node.name, block) if receiver.is_a?(DrawnArray)
+        return reorder_with_block(node, receiver, node.name, block) if arguments.empty? && keywords.empty? && reorder_with_block?(receiver, node.name)
+        if receiver.is_a?(ArrayRoom)
+          refuse_array_call!(node, node.name, receiver) unless COUNTED.fetch(Array).include?(node.name) && arguments.empty?
+          return walk_array(node, receiver, node.name, block)
+        end
+        walked = counted_walk(node, node.name, receiver, arguments)
+        refuse_not_built!(node, "A block given to `#{node.name}`") unless walked
+
+        known_or_counted(node, block, walked, receiver)
+      end
+
+      # Is +node+ `items.each.with_index(n) { ... }`: `each` given no block, then walked with its index counted from n?
+      def with_index_call?(node) = node.name == :with_index && enumerator_of?(node.receiver, :each) && node.receiver.arguments.nil?
+
+      # Is +node+ `range.step(n).each { ... }` or `from.step(to, by).each { ... }`: the walk `step` makes, walked by `each`?
+      def step_walk_call?(node) = node.name == :each && node.arguments.nil? && enumerator_of?(node.receiver, :step)
+
+      # Is +node+ a call of +name+ on something, given no block, as a walk that hands one on is written?
+      def enumerator_of?(node, name)
+        node.is_a?(Prism::CallNode) && node.name == name && node.receiver && node.block.nil? && !node.safe_navigation?
+      end
+
+      # `items.each.with_index(n) { |item, at| ... }` at +node+: `each_with_index`, its index counted from n, as Ruby's
+      # Enumerator#with_index counts. +n+ is a whole number written in the game, or none for 0.
+      def walk_with_index(node)
+        receiver = taken(receiver_value(node.receiver, :each))
+        given, keywords = arguments(node)
+        offset = given.first || 0
+        unless keywords.empty? && given.size <= 1 && offset.is_a?(Integer)
+          refuse_not_built!(node, "`with_index` given #{played?(offset) ? 'a number the game works out' : Kinds::Variable.class_words(offset)}")
+        end
+
+        # An index no name of the block reads is not counted from anything: a number worked out and left unused is refused.
+        names = parameter_names(node.block, taking_apart: true)
+        offset = 0 unless names.size > 1 && names_taken_apart(names[1]).any? { |name| named_in?(node.block.body, name) }
+        walked = receiver_or_stop(node, settled(receiver, node), :each)
+        return walk_array(node, walked, :each_with_index, node.block, index_from: offset) if walked.is_a?(ArrayRoom)
+
+        rounds = [Array, Range].any? { |kind| walked.instance_of?(kind) } && counted_walk(node, :each_with_index, walked, [])
+        refuse_not_built!(node, "`each.with_index` on #{Kinds::Variable.class_words(walked)}") unless rounds
+
+        counted_from = rounds.with(values: lambda { |at|
+          *walked_values, index = rounds.values.call(at)
+          [*walked_values, index_from(node, index, offset)]
+        })
+        known_or_counted(node, node.block, counted_from, receiver)
+      end
+
+      # The index +at+ of a walk, counted from +offset+.
+      def index_from(node, at, offset)
+        return at if offset.zero?
+
+        played?(at) ? apply(node, at, :+, [offset], {}) : at + offset
+      end
+
+      # `range.step(n).each { ... }` or `from.step(to, by).each { ... }` at +node+: the walk `step` given the block. Its answer
+      # is the walk `step` made, an object of Ruby's the game cannot keep, so only a line that never uses it is built.
+      def walk_of_step(node)
+        refuse_not_built!(node, "The answer of `each` on `step`") unless unused?(node)
+
+        inner = node.receiver
+        receiver = receiver_or_stop(inner, settled(taken(receiver_value(inner, :step)), inner), :step)
+        given, keywords = arguments(inner)
+        refuse_not_built!(inner, "`step` given a value that may be nil") if given.any? { |each_given| or_nil?(each_given) }
+        rounds = keywords.empty? && (receiver.instance_of?(Range) || receiver.is_a?(Integer)) && counted_walk(inner, :step, receiver, given)
+        refuse_not_built!(inner, "`step` on #{Kinds::Variable.class_words(receiver)}, walked by `each`,") unless rounds
+
+        known_or_counted(node, node.block, rounds, receiver)
+        nil
+      end
+
+      def refuse_in_scene!(node)
+        raise Refused.at(place(node), "`in_scene` in code that runs as the game plays", why: "`in_scene` is setup, and runs one time.",
+                                                                                          fix: "To fix this, write it above `game_loop`, outside every `scene` and `func`.")
+      end
+
+      # The verbs whose block runs where the verb is written, on some passes or some rounds: their
+      # block is walked here, inside the walk's scopes, as a played branch's side is. `inside` runs its
+      # block once, at once, drawing in an area of the screen: walked as a played side too, which asks no
+      # more of the block than Ruby's single run does, but keeps a local it sets as a variable. `layer` is
+      # not here: what its block declares is setup, and in per-frame code it is refused. `menu` runs its
+      # block once, at once, handed the rows to add to; a row's own block is refused (BlockTakers).
+      BLOCK_VERBS = %i[every after repeat inside menu].freeze
+
+      # The methods of handles whose block runs where the method is written, under the method's own
+      # tests: `bounce!` runs it at each turn.
+      HANDLE_BLOCK_METHODS = Ractor.make_shareable({ DSL::Value => %i[bounce!] })
+
+      # Is +name+ on +receiver+ a verb that takes a block of per-frame code run where it is written?
+      def block_verb?(receiver, name)
+        receiver = receiver.value if receiver.is_a?(Order::Taken)
+        return UnpackingHandles.block_method?(receiver, name) if UnpackingHandles.handle?(receiver)
+
+        listed = if receiver.equal?(@builder)
+                   BLOCK_VERBS.include?(name)
+                 else
+                   HANDLE_BLOCK_METHODS.any? { |kind, names| receiver.instance_of?(kind) && names.include?(name) }
+                 end
+        listed && Calls.verb?(receiver, name)
+      end
+
+      # A verb given a block of per-frame code: the block is walked when the verb runs it, with what
+      # the verb hands it, the locals it may write made variables first.
+      def verb_with_block(node, receiver, block)
+        promote_written!(node, block)
+        arguments, keywords = arguments(node)
+        arguments = arguments.map { |given| verb_argument(node, node.name, given) }
+        keywords = keywords.transform_values { |given| verb_argument(node, node.name, given) }
+        # A written-out Array of numbers is handed on as its numbers (Walk#verb_argument); one the game changes is refused.
+        refuse_not_built!(node, "An Array, handed to `#{node.name}`,") if [*arguments, *keywords.values].any?(ArrayRoom)
+        if [*arguments, *keywords.values].any? { |given| or_nil?(given) }
+          refuse_not_built!(node, "`#{node.name}` given a value that may be nil") unless stops_given_nil?(receiver, node.name, arguments, keywords)
+          arguments = arguments.map { |given| given_or_stop(node, given, node.name) }
+          keywords = keywords.transform_values { |given| given_or_stop(node, given, node.name) }
+        end
+        receiver = receiver_changed_by_method(node, receiver)
+        walk = self
+        inner = WalkedBlock.new do |*given|
+          walk.walk_block_played(block, given)
+        end
+        @builder.noting_verb_error { Calls.apply(receiver, node.name, arguments, keywords, &inner) }
+      end
+
+      # The handle +receiver+, Taken, whose method at +node+ changes the handle itself (`x.bounce!`). Ruby reads the
+      # receiver before the arguments, and the method changes that object: where an argument changed the handle first,
+      # the walk holds only a copy of what Ruby read, which the method would change in its place.
+      def receiver_changed_by_method(node, receiver)
+        return receiver unless receiver.is_a?(Order::Taken)
+
+        settled = settled(receiver, node)
+        refuse_not_built!(node, "`#{node.name}` on a number its own arguments change") unless settled.equal?(receiver.value)
+        settled
+      end
+
+      public
+
+      # Walks +block+ given +given+, as code the game runs on some passes or rounds alone.
+      def walk_block_played(block, given)
+        in_played_loop_or_branch { in_scope(block_locals(block, given)) { block.body && statement(block.body) } }
+      end
+
+      private
+
+      # A played region that is no loop of Ruby's: a `break` in it is refused, as Ruby's `break`
+      # out of a verb's block goes out of the verb, which the game cannot. A local unset before it
+      # and set in it is unset after, as after a played loop.
+      def in_played_loop_or_branch
+        frame = Frame.new(played: :verb, depth: @played_depth)
+        unset = unset_locals
+        @loops.push(frame)
+        @played_depth += 1
+        yield
+      rescue Stopped
+        nil
+      ensure
+        @played_depth -= 1
+        leave_loop(frame)
+        unset_again(unset)
+      end
+
+      # What a counted walk goes round: +count+ rounds, a number or a played one, and +values+,
+      # which makes a round's block values from the round's number. +item+ makes the first of them where it is an
+      # Array's item, which a block that names it nowhere never reads.
+      Rounds = Data.define(:count, :values, :item) do
+        def initialize(count:, values:, item: nil) = super
+
+        # The values of round +at+: what a block is handed, its item left nil where it is not +item_read+.
+        def values_at(at, item_read: true) = item ? [(item.call(at) if item_read), *values.call(at)] : values.call(at)
+      end
+
+      # What a counted walk of +receiver+ by +name+ goes round (Rounds), or nil where it is none.
+      def counted_walk(node, name, receiver, arguments)
+        return played_range_walk(node, receiver) if receiver.is_a?(Walk::PlayedRange) && name == :each
+        return hash_walk(node, name, receiver, arguments) if receiver.instance_of?(Hash)
+        return string_walk(node, receiver) if receiver.instance_of?(String) && name == :each_char && arguments.empty?
+        return nil if receiver.is_a?(DSL::Value) && receiver.fraction?
+
+        kind = receiver.is_a?(DSL::Value) ? Integer : COUNTED.keys.find { |each_kind| receiver.is_a?(each_kind) }
+        return nil unless kind && COUNTED[kind].include?(name)
+
+        # The last is Array's `each_with_index`.
+        case [kind.name.to_sym, name]
+        in [:Integer, :times] then Rounds.new(count: receiver, values: ->(at) { [at] })
+        in [:Integer, :upto] then span(node, receiver, arguments.first, 1)
+        in [:Integer, :downto] then span(node, receiver, arguments.first, -1)
+        in [:Integer, :step] then span(node, receiver, arguments[0], arguments[1] || 1)
+        in [:Range, :step] then range_span(node, receiver, arguments.first)
+        in [:Range, _] then range_span(node, receiver, 1, with_index: name == :each_with_index)
+        in [:Array, :each] then Rounds.new(count: receiver.size, values: ->(_at) { [] }, item: ->(at) { walked_item(node, receiver, at) })
+        in [:Array, :reverse_each]
+          last = receiver.size - 1
+          Rounds.new(count: receiver.size, values: ->(_at) { [] }, item: ->(at) { walked_item(node, receiver, (at * -1) + last) })
+        else Rounds.new(count: receiver.size, values: ->(at) { [at] }, item: ->(at) { walked_item(node, receiver, at) })
+        end
+      end
+
+      # `each_char` of +string+, a String known while building: a round for each letter, each handed the letter. The rounds
+      # are always written out, since a letter cannot be read at a place the game works out.
+      def string_walk(node, string)
+        letters = string.chars.map(&:freeze)
+        refuse_not_built!(node, "`each_char` on a String of more than #{MOST_ROUNDS_WRITTEN_OUT} letters") if letters.size > MOST_ROUNDS_WRITTEN_OUT
+
+        Rounds.new(count: letters.size, values: ->(at) { [letters.fetch(at)] })
+      end
+
+      # From +from+ to +to+ by +by+: the count Ruby's `step` goes round, and each round's value.
+      def span(node, from, to, by)
+        refuse_not_built!(node, "A step the game works out") if played?(by)
+        refuse_not_built!(node, "A step of 0") if by.zero?
+        refuse_not_built!(node, "A step of a fraction") unless by.is_a?(Integer) && !(from.is_a?(Float) || to.is_a?(Float))
+        unless played?(from) || played?(to)
+          count = by.positive? ? ((to - from).div(by) + 1) : ((from - to).div(-by) + 1)
+          # A walk from 0 by 1 is the loop's own number, which a read of an Array at it needs no check of.
+          values = from.zero? && by == 1 ? ->(at) { [at] } : ->(at) { [from + (at * by)] }
+          return Rounds.new(count: [count, 0].max, values: values)
+        end
+
+        span_played(node, from, to, by)
+      end
+
+      # A span with a played end: its start kept, as Ruby works it out once, and its count.
+      def span_played(node, from, to, by)
+        start = played?(from) ? Kinds::Variable.made(@builder, :from, from, place(node)).read : from
+        reach = by.positive? ? apply(node, to, :-, [start], {}) : apply(node, start, :-, [to], {})
+        # The compiler's own sum, so floor division whatever the game set for its `/`.
+        count = apply(node, apply(node, reach, :div, [by.abs], {}), :+, [1], {})
+        Rounds.new(count: count, values: ->(at) { [apply(node, start, :+, [apply(node, at, :*, [by], {})], {})] })
+      end
+
+      def range_span(node, range, by, with_index: false)
+        refuse_not_built!(node, "A walk of a Range with no end") if range.end.nil? || range.begin.nil?
+        # The last value an exclusive Range walks is one short of its end, whatever the step's size, on the side the
+        # walk comes from: (0...10).step(3) reaches 9, and (10...0).step(-1) reaches 1.
+        short_of_end = by.is_a?(Integer) && by.negative? ? range.end + 1 : range.end - 1
+        to = range.exclude_end? ? short_of_end : range.end
+        rounds = span(node, range.begin, to, by)
+        return rounds unless with_index
+
+        rounds.with(values: ->(at) { [*rounds.values.call(at), at] })
+      end
+
+      def played_range_walk(node, range)
+        range = settled_range(range, node)
+        to = range.exclusive ? apply(node, range.high, :-, [1], {}) : range.high
+        span(node, range.low, to, 1)
+      end
+
+      # The values a round of +rounds+ hands +block+ on round +at+: none where the block takes
+      # none, so a round's value nothing reads is never worked out.
+      def round_values(block, rounds, at)
+        names = parameter_names(block, taking_apart: true)
+        return [] if names.empty?
+        return rounds.values_at(at) unless rounds.item
+
+        # `each` hands the item alone, so more names than one are what it is taken apart into. The round's other values are
+        # worked out once: one the game works out is a number made, which nothing may leave unused.
+        values = rounds.values.call(at)
+        item_names = (values.empty? ? names : names.first(1)).flat_map { |name| names_taken_apart(name) }
+        [(rounds.item.call(at) if item_names.any? { |name| named_in?(block.body, name) }), *values]
+      end
+
+      # Is the local +name+ written or read anywhere in +node+, by whatever block?
+      def named_in?(node, name)
+        return false if node.nil?
+        return true if node.is_a?(Prism::ItLocalVariableReadNode) && name == :it
+        return true if node.class.name.start_with?("Prism::LocalVariable") && node.name == name
+
+        node.compact_child_nodes.any? { |child| named_in?(child, name) }
+      end
+
+      # Goes round +rounds+ (Rounds): written out where the count is known and small, as a loop
+      # the game runs otherwise. Gives what Ruby gives: +receiver+, or what a `break` out of a known
+      # walk gave.
+      def known_or_counted(node, block, rounds, receiver)
+        count = rounds.count
+        kept = taken(receiver)
+        played = lambda do
+          answer = walk_answer(node, receiver)
+          counted_loop(node, block, rounds, answer)
+          answer.variable ? answer.variable.read : settled(kept, node)
+        end
+        return played.call if played?(count) || count > MOST_ROUNDS_WRITTEN_OUT
+
+        known_loop(played, finished: ->(answer) { answer.broke ? answer.given : receiver }) do |round|
+          count.times do |at|
+            given = round_values(block, rounds, at)
+            break if round.call { in_scope(block_locals(block, given)) { block.body && statement(block.body) } } == :break
+          end
+        end
+      end
+
+      # Does a counted walk the game runs over +rounds+ go round at least once: is its count known
+      # and above nought?
+      def known_rounds?(rounds) = !played?(rounds.count) && rounds.count.positive?
+
+      # A loop the game runs, each round's values made from its number. The block, where there is one,
+      # is called as the loop opens.
+      def counted_loop(node, block, rounds, answer = Answer.new(refusal: NO_LOOP_VALUE))
+        promote_written!(node, block)
+        @builder.repeat(rounds.count) do |at|
+          yield if block_given?
+          below_rounds(rounds, at) do
+            in_played_loop(answer, runs_once: known_rounds?(rounds)) do
+              in_scope(block_locals(block, round_values(block, rounds, at))) { block.body && statement(block.body) }
+            end
+          end
+        end
+        nil
+      end
+
+      # Runs the block, a round of a loop the game runs numbered +at+, knowing the number is below the
+      # count where the build knows the count.
+      def below_rounds(rounds, at, &) = played?(rounds.count) ? yield : @builder.counting_below(at.name, rounds.count, &)
+
+      # `for i in collection`: a counted walk whose value goes into a local of the scope it is in.
+      # Where the game's loop goes round no times, a local it made, its index too, is Ruby's nil
+      # after it. Where it goes round, a local made after a `break` or `next` is nil after it too,
+      # since every round may jump before the write; one made before the first jump, the index
+      # among them, is set.
+      def for_loop(node)
+        target = node.index
+        refuse_not_built!(node, "`for` over more than one name") unless target.is_a?(Prism::LocalVariableTargetNode)
+        collection = value(node.collection)
+        rounds = counted_walk(node, :each, collection, [])
+        refuse_not_built!(node, "`for` over #{Kinds::Variable.class_words(collection)}") unless rounds
+
+        body = lambda do |at|
+          write_local(node, target.name, target.depth, rounds.values_at(at).first)
+          node.statements && statement(node.statements)
+        end
+        played = lambda do
+          promote_written!(node, node)
+          scope = @scopes.last
+          before = scope.keys
+          answer = walk_answer(node, collection)
+          runs_once = known_rounds?(rounds)
+          @builder.repeat(rounds.count) { |at| in_played_loop(answer, runs_once: runs_once) { body.call(at) } }
+          kept = runs_once ? (scope.keys - before).select { |name| set_before_jump?(answer, scope, name) } : []
+          unset_made_since(scope, before, kept: kept)
+          collection
+        end
+        return played.call if played?(rounds.count) || rounds.count > MOST_ROUNDS_WRITTEN_OUT
+
+        known_loop(played, finished: ->(answer) { answer.broke ? answer.given : collection }) do |round|
+          rounds.count.times { |at| break if round.call { body.call(at) } == :break }
+        end
+      end
+    end
+  end
+end

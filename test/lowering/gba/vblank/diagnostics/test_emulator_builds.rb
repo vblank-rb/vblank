@@ -16,6 +16,13 @@ class TestEmulatorBuilds < Minitest::Test
     end
   end
 
+  # A tool is asked for by its name alone, whatever ending its file has (ruby.exe on Windows).
+  # Ruby is on the PATH of any machine playing this.
+  def test_a_tool_on_the_path_is_found_by_its_name
+    assert EmulatorBuilds.on_path?("ruby")
+    refute EmulatorBuilds.on_path?("no-such-tool-of-vblank")
+  end
+
   # What `gem pristine` relies on: building again after the fix clears the old reason.
   def test_a_build_that_works_clears_an_old_reason
     Dir.mktmpdir do |folder|

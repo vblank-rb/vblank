@@ -1,12 +1,15 @@
 # frozen_string_literal: true
 
 # Coverage measurement is opt-in (COVERAGE=1 rake test) — a plain run pays nothing for it.
-# The whole suite is one process now, so there is one result and nothing to stitch together.
+# A run in several processes (Testing::Processes) has each start SimpleCov under a name of its own, and the parent's
+# report merges what they stored.
 if ENV["COVERAGE"] == "1"
   require "simplecov"
   require_relative "support/coverage"
 
   SimpleCov.start(&Coverage::FILTERS)
+  # A child process of a run stores its result and leaves the report to the parent, which merges them at its exit.
+  SimpleCov.at_exit { SimpleCov.result } if defined?(VBlank::Testing::Processes) && VBlank::Testing::Processes::CHILD_PROCESS
 end
 
 # The library's test helper, the one a game's own suite requires: minitest, the library, and
@@ -164,7 +167,18 @@ end
 # Deliberately only the two that nearly every file wants. Narrower helpers stay
 # opt-in — a file that needs `Differential` or `CostArith` includes it — so those
 # names appear only where they are used and cannot collide across the suite.
+# Each test starts with no game on its thread: a builder an earlier test made by hand (`Builder.new`)
+# stays the thread's game after that test, and a worker plays many tests on one thread, so a part
+# the next test makes would be taken for one of that game's.
+module NoStandingBuilder
+  def before_setup
+    VBlank::Builder::Session.end_standing
+    super
+  end
+end
+
 class Minitest::Test # rubocop:disable Style/ClassAndModuleChildren
+  include NoStandingBuilder
   include SharedConstants
   include EmulatorSupport
   include TreeAssertions

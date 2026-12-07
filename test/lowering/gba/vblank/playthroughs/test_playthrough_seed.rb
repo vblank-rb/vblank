@@ -47,7 +47,7 @@ class TestPlaythroughSeed < Minitest::Test
     assert_equal drawn("interpreter"), drawn("logic", game: unbuilt)
     assert_empty checking.names - building.names
     assert_empty checking.names & ["Building once to measure", "Measuring each scene", "Compiling", "Assembling cartridge"]
-    assert_equal 1, checking.names.count("Reading game"), "the game is read once, and a measured build reads it twice"
+    assert_equal 1, checking.names.count("Reading game"), "the game is read once, as a measured build reads it"
   end
 
   def test_a_game_handed_to_a_playthrough_is_checked_for_the_way_it_plays_on

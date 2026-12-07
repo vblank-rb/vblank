@@ -8,7 +8,9 @@ module VBlank
     # Nothing in a backend knows that. Once a game is written, every statement that changes such a
     # variable is followed by a second one, `x = (x << 24) >> 24`, which is the wrap in the
     # arithmetic every backend already does. So the interpreter and each lowering agree with no
-    # work of their own, and a game that names no width has nothing added.
+    # work of their own, and a game that names no width has nothing added. A statement that
+    # writes a number the width holds already (a number in range, another variable as narrow)
+    # needs no wrap and gets none (#fits?).
     #
     # A console with a reason to may keep the variable in fewer bytes (the Color's processor works a
     # byte at a time, so four bytes is four times the work). Writing to those bytes is the wrap, and
@@ -70,10 +72,28 @@ module VBlank
             next [child] unless widths.key?(name)
 
             refuse_written_number(child, name, widths.fetch(name), &refuse)
+            next [child] if fits?(child, widths.fetch(name), widths)
+
             [child, wrap(name, widths.fetch(name)).tap { |wrapped| wrapped.parent = node }]
           end
           node.children.replace(followed)
         end
+      end
+
+      # Does +node+, a statement writing a variable kept at +width+, write a number the width
+      # holds already, so its wrap would change nothing? A `set` to a number written in the
+      # program and in range (a number out of range is refused), or to another variable kept as
+      # narrow or narrower (+widths+): a state set to a name's number, or copied from another state.
+      def fits?(node, width, widths)
+        return false unless node.kind == :set
+
+        number = written_number(node.value)
+        return number.between?(lowest(width), highest(width)) if number
+
+        source = node.value
+        return false unless source.is_a?(Node) && source.kind == :var_ref && widths.key?(source.name)
+
+        BYTES.fetch(widths.fetch(source.name)) <= BYTES.fetch(width)
       end
 
       def refuse_written_number(node, name, width)

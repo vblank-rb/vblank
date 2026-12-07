@@ -29,6 +29,7 @@ and a test fails when the two differ. The Advance's answers are in
 - `debug_halt` — works: the game stops there, as `halt` does; the cartridge is not cut short.
 - `game_loop` — works: the same as on the Advance.
 - `once_a_frame` — works: the same as on the Advance.
+- `hold_frame` — works: the same as on the Advance.
 - `frames_since_power_on` — works: the same as on the Advance.
 - `each_pass` — works: the same as on the Advance.
 - `every` — works: the same as on the Advance.
@@ -86,12 +87,12 @@ and a test fails when the two differ. The Advance's answers are in
 - `pool` — works: its sprites' pieces count towards the 80.
 - `box` — works: the same as on the Advance.
 - `tiles` — works: tiles of fifteen colours each and see-through, from one of the four lists.
-- `background` — works: two backgrounds at a time, scrolled and changed as on the Advance. `above_row:` is refused: this build does not make it yet. `hide` and `show` are refused: this build does not make them yet. `show_only_inside` is refused: a Genesis cannot hide a background outside a box. Its window plane takes the place of one background in whole cells from an edge of the screen, and does not hide an ordinary background. A background is at most 64 tiles across and 64 down, as on the Advance. `rotate` and `scale` are refused: a Genesis cannot turn a background. A `scroll_each_row` block runs for all 224 rows each pass. A Genesis writes the tiles that `set_tile` changes between frames, 256 at most for one pass. If a pass changes more, each 256 are written while the pass runs, in the order the game changed them, and a frame can show part of the change. `held: true` changes nothing: up to 256 cells that a pass changes already show together. With `cells_in_front: true`, each cell that the map marks is in front of every sprite, as the console draws a cell with its priority bit set.
+- `background` — works: `first_color_solid: true` is refused: colour 0 of a Genesis background palette is see-through and shows what is behind the background, so no tile can show a colour of its own there. two backgrounds at a time, scrolled and changed as on the Advance. `above_row:` is refused: this build does not make it yet. `hide` and `show` are refused: this build does not make them yet. `show_only_inside` is refused: a Genesis cannot hide a background outside a box. Its window plane takes the place of one background in whole cells from an edge of the screen, and does not hide an ordinary background. A background is at most 64 tiles across and 64 down, as on the Advance. `rotate` and `scale` are refused: a Genesis cannot turn a background. A `scroll_each_row` block runs for all 224 rows each pass. A Genesis writes the tiles that `set_tile` changes between frames, 256 at most for one pass. If a pass changes more, each 256 are written while the pass runs, in the order the game changed them, and a frame can show part of the change. `held: true` changes nothing: up to 256 cells that a pass changes already show together. With `cells_in_front: true`, each cell that the map marks is in front of every sprite, as the console draws a cell with its priority bit set.
 - `status_bar` — works: the bar is the window, a layer the console keeps beside its two backgrounds. `set_tile` with `now: true` is refused: a Genesis writes its video memory only between frames, so a change shows on the frame after the pass.
 - `canvas` — works: the same as on the Advance.
 - `tile_pictures` — works: the same as on the Advance.
 - `sprite_tiles` — works: a Genesis can draw poses from tiles the game loads, but this build does not make it yet. A game with a pose drawn from sprite tiles is refused, and the build says so (see Not made yet).
-- `layers` — works: a layer holds a background or sprites. A layer cannot be see-through: a Genesis cannot mix one layer into another, so `transparency:`, `shows:` and `shows_behind:` are refused.
+- `layers` — works: a layer holds a background or sprites. A layer cannot be see-through: a Genesis cannot mix one layer into another, so `transparency:`, `shows:`, `shows_behind:` and `subtract: true` are refused. Its shadow and highlight make a cell or a sprite darker or brighter by one fixed step. They cannot take one layer away from another.
 - `layer` — works: see `layers`.
 - `draw_text` — works: painted on a painted screen; on a tiled one each letter is a sprite, so they count towards the 80, 20 pieces to a row.
 - `draw_number` — works: see `draw_text`.
@@ -110,18 +111,20 @@ and a test fails when the two differ. The Advance's answers are in
 - `func` — works: `fast:` means nothing on a Genesis, which runs all of its code alike.
 - `call` — works: the same as on the Advance.
 - `scene` — works: see `func` for `fast:`.
+- `in_scene` — works: the same as on the Advance.
 - `uses` — works: a pack's verbs are verbs of the game's own, and each one has its answer here.
 - `data_pack` — works: the cartridge holds what each slot holds, as if the game had written it.
+- `table_groups` — works: the cartridge holds every table in reach the whole time, so `load` reads nothing and costs nothing.
 - `shell_screen` — works: the cartridge holds nothing of it. Only a build as a shell shows a first screen.
 - `dump_func` — **refused**: it lists the ARM a routine was made into, and a Genesis has no ARM processor to list it for.
 - `entry` — **refused**: `entry` is raw ARM for the Advance's processor, which a Genesis does not have.
-- `held` — works: the buttons a Genesis pad has: `:a`, `:b`, `:c`, `:start` and the D-pad. A Genesis pad has no `:select`, `:l`, `:r`, `:x` or `:y`: use `:c` and `:start` for them. `player: 2` reads the second pad. `player: 3` and `player: 4` read the pads in a Sega Team Player in the second port. `player: :any` reads all of them. The build refuses `player: 5` or more, and `players:` more than 4, because it reads four pads. If no Team Player is connected, players 3 and 4 hold no buttons.
+- `held` — works: the buttons a Genesis pad has: `:a`, `:b`, `:c`, `:start` and the D-pad, and `:x` and `:y` on a six-button pad. On a three-button pad, `:x` and `:y` are never held. A Genesis pad has no `:select`, `:l` or `:r`: use `:c` and `:start` for them. The six-button pad's Z and Mode buttons cannot be read. `player: 2` reads the second pad. `player: 3`, `player: 4` and `player: 5` read the pads in a Sega Team Player in the second port. `player: :any` reads all of them. The build refuses `player: 6` or more, and `players:` more than 5, because it reads five pads. If no Team Player is connected, players 3, 4 and 5 hold no buttons.
 - `pressed` — works: see `held`.
 - `pulled` — works: 0 or 100. Each button of a Genesis pad is on or off, so a button reads 100 while it is held and 0 when it is not. It has no `:l2` or `:r2`, and the build refuses them as `held` does.
 - `max_players` — works: the same as on the Advance.
 - `drawing_for_local_player` — works: the player is always 1: a cartridge is played by one person.
 - `mark` — works: the mark is one more of the console's sprites, shown over the sprite it marks.
-- `players_connected` — works: 1 at the start. A player is connected from the first frame that one of their buttons is down. Then the player stays connected. Players 3 and 4 can connect only through a Sega Team Player in the second port. If no Team Player is connected, the count is 1 or 2.
+- `players_connected` — works: 1 at the start. A player is connected from the first frame that one of their buttons is down. Then the player stays connected. Players 3, 4 and 5 can connect only through a Sega Team Player in the second port. If no Team Player is connected, the count is 1 or 2.
 - `rumble` — works: nothing is felt. A Genesis cartridge has no rumble motor, so the game plays the same without it.
 - `computer_keys` — works: they are for the game built for a computer (the window, `vblank run`, the web page): the cartridge is built byte for byte as without it.
 - `computer_gamepad` — works: they are for the game built for a computer (the window, `vblank run`, the web page): the cartridge is built byte for byte as without it.
@@ -145,8 +148,9 @@ and a test fails when the two differ. The Advance's answers are in
 - `music_volume` — works: the same as on the Advance.
 - `fade_music_in` — works: the same as on the Advance.
 - `fade_music_out` — works: the same as on the Advance.
+- `sound_driver` — works: `effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's `sent_after_rows:` are refused: this build does not make them yet.
 - `songs` — works: see `song`. A recorded note with `glides: true` carries on the note sounding at a new pitch, loudness and side: it goes on from where it has got to, and the voice is not struck again. It moves to the nearest speaker, as `song` says, and its new loudness is not heard, as no recording's is. A note on the noise voice can have its own `metallic:`, and a note on the wave voice can have its own `wave:`. The note sets them when it starts. If the game sets its music volume, such a note is refused: this build does not make it yet.
-- `sound_effects` — works: see `song`.
+- `sound_effects` — works: see `song`. A recording has no shape here, so a part's next note takes its voice whether or not the effects say `cuts_own_notes: true`, and a note stops at its end whatever `note_fade_out:` says.
 - `sample` — works: a recording is played on the FM chip's sixth voice, which can play a recording of eight bits. The sound processor sounds about 13300 samples a second, and plays each recording at the rate it was recorded at. Only one recording plays at a time, and a recording cannot have a shape (`envelope:`). A recording plays at full loudness, whatever its volume: the DAC has no volume of its own. To play it more quietly, the sound processor must scale each sample, about 13300 times a second, through a table for each volume. This build does not do that yet. Its sample loop takes about 192 of the 269 cycles it has for each sample, and copies the recording ahead in the rest, so the look-up fits, and 16 tables take 4 KB of its 8 KB of memory. Until then, the music volume and a sound's volume are only in the sound log.
 - `instrument` — works: see `sample`.
 
@@ -158,17 +162,15 @@ and a game that reaches one of these steps is refused, naming the step, until it
 - the status bar: `place_bar`
 - sprite tiles the game loads: `load_sprite_tiles`
 - layers see-through: `see_through`
-- the picture: `draw_column_at`
-- save memory: `save_init`, `save_store`, `save_write`, `save_erase`, `save_read`, `save_sum`, `save_load_list`, `save_store_list`
 
 Parts of the picture are refused the same way, naming the part:
 
 - a sprite's pose drawn from sprite tiles the game loads (`sprite_tiles`)
 - a game with both a painted (bitmap) screen and a tiled one
 - a background on a painted (bitmap) screen
-- a sprite put in another layer, or behind a background
+- a sprite behind a background, or put in a layer behind one (`put_in_layer`)
 - a scene's own background in a layer behind one every screen shows
-- a scene that says a backdrop of its own (`screen ... backdrop:`)
+- a `screen ... backdrop:` of a scene's own on a painted screen, or anywhere but in a scene's own lines
 - background tiles that are not 8×8, or backgrounds of different sizes on one screen
 - a map too big to hold
 - more lists of colours than the console's four

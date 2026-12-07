@@ -66,6 +66,8 @@ class TestMadeNames < Minitest::Test
     place_part: { place: :cube, part: :draw },
     viewer_part: { viewer: :eye, part: :ahead_z },
     viewer_sines: {},
+    picked_cells: { number: 2 },
+    object_room_search: { part: :freed, room: :ball_room },
   }.freeze
 
   def test_every_kind_of_name_is_in_the_samples

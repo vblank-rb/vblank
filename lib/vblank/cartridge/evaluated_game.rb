@@ -38,6 +38,23 @@ module VBlank
       # build ends, however it ends: a part made after it finds no game being built.
       def initialize(block, options: Options.new, progress: Messages::Progress.silent, settings: {}, screen_as_asked: false)
         make = -> { Builder.new(options: options, progress: progress, settings: settings, screen_as_asked: screen_as_asked) }
+        # A game on the plain Ruby compiler is built again from the start while a build finds a
+        # place its per-frame code writes that the build did not know of (RubyCompiler.next_build),
+        # or a once the game makes as it plays (RubyCompiler.build_onces_known). A game on today's
+        # front end is built once.
+        RubyCompiler.serializing_build(block) do
+          loop do
+            @block = block
+            again = RubyCompiler.build_onces_known(block) { run_block(block, make) }
+            block = again || RubyCompiler.next_build(block, @builder) or break
+          end
+        end
+        # Nothing changes the tree after this, so every pass that reads it can read an index
+        # rather than walking it again (see IR::Node#mark_written!).
+        @program = @builder.program.mark_written!
+      end
+
+      private def run_block(block, make)
         Builder::Session.building(make) do |builder|
           @builder = builder
           # `debug_halt` throws rather than returns, because it stops the game's block where it
@@ -51,10 +68,9 @@ module VBlank
           # Finalizing the tree is also what paces it: `game_loop` runs once per frame and the
           # builder writes that wait itself, so nothing downstream has to think about it.
           @builder.finalize_program
+        ensure
+          RubyCompiler.put_back_once_fields(builder)
         end
-        # Nothing changes the tree after this, so every pass that reads it can read an index
-        # rather than walking it again (see IR::Node#mark_written!).
-        @program = @builder.program.mark_written!
       end
 
       # The op-tree the block built: what a backend lowers and what the reference
@@ -75,6 +91,27 @@ module VBlank
       # program the author already knows is half a program.
       def debug_halted? = @builder.debug_halted?
 
+      # The checks a build makes of this game, told what the run learned: the default ones, the game's packs' own, and
+      # those that ask what is not in the tree. VBlank.build runs them, and this library's own tests of game code.
+      def checks
+        facts = IR::Guardrails::BuildFacts.new(variables_with_no_var_line: variables_with_no_var_line,
+                                               hidden_variable_notes: hidden_variable_notes,
+                                               collections_from_arrays: collections_from_arrays)
+        told_checks = IR::Guardrails.default_checks.map { |check| check.respond_to?(:told_of) ? check.told_of(facts) : check }
+        told_checks + game_pack_checks +
+          [IR::Guardrails::Checks::OrphanedCondition.new(unused_conditions),
+           IR::Guardrails::Checks::OrphanedExpression.new(expressions),
+           IR::Guardrails::Checks::DroppedFrameSync.new(dropped_syncs),
+           IR::Guardrails::Checks::HandedNameWritten.new(handed_name_writes),
+           IR::Guardrails::Checks::PressKeptFromSettingUp.new(kept_buttons),
+           IR::Guardrails::Checks::OnceMadeAsPlayed.new(onces_made_as_played),
+           IR::Guardrails::Checks::ObjectRoomGuessed.new(guessed_object_rooms),
+           IR::Guardrails::Checks::ArrayRoomGuessed.new(guessed_array_rooms),
+           IR::Guardrails::Checks::OutsideDataCopied.new(copied_outside_data),
+           IR::Guardrails::Checks::LayerHoldsNothing.new(sprites),
+           IR::Guardrails::Checks::StackNotHonored.new(sprites)]
+      end
+
       # Conditions built but never used — each one almost always handed to a native Ruby
       # `if`, which is truthy for a Condition, so the body ran unconditionally and the
       # comparison was silently ignored.
@@ -88,6 +125,22 @@ module VBlank
       def dropped_syncs = @builder.dropped_syncs
 
       def handed_name_writes = @builder.handed_name_writes
+
+      # The onces of a game on the plain Ruby compiler that run as the game plays, each a
+      # RubyCompiler::Once::Note, and none for a game on today's front end.
+      def onces_made_as_played = RubyCompiler.compiling?(@builder) ? @builder.played_once_notes : []
+
+      # The rooms of objects of a game on the plain Ruby compiler whose size the game did not set
+      # (RubyCompiler::ObjectRoom), and none for a game on today's front end.
+      def guessed_object_rooms = RubyCompiler.compiling?(@builder) ? @builder.guessed_object_rooms : []
+
+      # The Arrays of a game on the plain Ruby compiler that it adds to and gave no room
+      # (RubyCompiler::ArrayRoom), and none for a game on today's front end.
+      def guessed_array_rooms = RubyCompiler.compiling?(@builder) ? @builder.guessed_array_rooms : []
+
+      # The big data a game on the plain Ruby compiler keeps outside it that each build copies
+      # (RubyCompiler::OutsideState#copied_data), and none for a game on today's front end.
+      def copied_outside_data = @block.is_a?(RubyCompiler::GameBlock) ? @block.outside.copied_data : []
 
       # The lines outside game code that keep a button for game code to read.
       def kept_buttons = @builder.kept_buttons

@@ -9,6 +9,7 @@ require_relative "runtime/tiles"
 require_relative "runtime/tint"
 require_relative "runtime/picture"
 require_relative "runtime/collide"
+require_relative "runtime/saving"
 require_relative "runtime/sound"
 require_relative "runtime/strikes"
 require_relative "runtime/music"
@@ -36,13 +37,14 @@ module VBlank
           # effects (Effects).
           # +sprites_over_picture+ for a painted screen that shows sprites over its picture (Paint).
           # +counted+ for a game that reads how many frames it has shown since power-on (Frame::SETTING_UP).
-          # +second_pad+ for a game that reads the second pad (Frame.reads_second_pad?), and +team_player+ for
-          # one that reads a Team Player there (Frame.reads_team_player?).
+          # +second_pad+ for a game that reads the second pad (Frame.reads_second_pad?), and +tap_plugs+ how
+          # many of a Team Player's plugs there it reads (Frame.tap_plugs).
           def reserve(memory, picture: :none, colors: false, sound: false, songs: false, music_follows_level: false, effects: 0,
                       holds_music: false, wobbles: false, steps_shapes: false, swells: false, slides: false, sides: false, samples: false,
                       sprites_over_picture: false, scene_tiles: false, counted: false, glides: false, recorded_sides: false,
-                      second_pad: false, team_player: false, bends: false, effect_clock_step: nil)
-            Frame.reserve(memory, counted: counted, second_pad: second_pad, team_player: team_player)
+                      second_pad: false, tap_plugs: 0, bends: false, effect_clock_step: nil, effect_tempo_step: nil,
+                      effect_tempo_now: false)
+            Frame.reserve(memory, counted: counted, second_pad: second_pad, tap_plugs: tap_plugs)
             Picture.reserve(memory, picture: picture, colors: colors, sprites: sprites_over_picture, scene_tiles: scene_tiles, bends: bends)
             Sound.reserve(memory) if sound
             Recordings.reserve(memory, glides: glides, sides: recorded_sides) if samples
@@ -50,7 +52,8 @@ module VBlank
           
             Music.reserve(memory, follows_level: music_follows_level, effects: effects, holds: holds_music, wobbles: wobbles,
                                   steps_shapes: steps_shapes, swells: swells, slides: slides, sides: sides,
-                                  effect_clock_step: effect_clock_step)
+                                  effect_clock_step: effect_clock_step, effect_tempo_step: effect_tempo_step,
+                                  tempo_now: effect_tempo_now)
             Strikes.reserve(memory) if effects.positive? && effect_clock_step
           end
 
@@ -60,7 +63,8 @@ module VBlank
           # +picture+ is how the game draws (Picture), :painted, :tiled or :none, which carries what it
           # draws with, and +columns+ how many cells across the planes of a tiled one are.
           # +colors+ for a game that fades, tints or recolours (Tint), and +backdrop+ for one whose backdrop is
-          # copied from a list it recolours (Lowering::Picture#backdrop_copied?).
+          # copied from a list it recolours (Lowering::Picture#backdrop_copied?), and +scene_backdrops+ for one
+          # whose scenes differ in their backdrop (Lowering::Picture.scene_backdrops?).
           # +camera+ for a painted screen whose game moves the window over its picture (Paint), and
           # +sprites_over_picture+ for one that shows sprites over it. +scene_tiles+ for a tiled game whose
           # scenes each bring their own tiles in as they take over (Tiles#emit_scene_tiles), and
@@ -73,7 +77,11 @@ module VBlank
           # +count_at+ is where a game that reads how many frames it has shown since power-on keeps that
           # count, which then counts setting up too (Boot#emit), and nil for any other.
           # +fractions+ for a game that holds numbers with a fraction (Int32).
-          # +collision+ for a game that asks whether two sprites' pixels touch (Collide).
+          # +collision+ for a game that asks whether two sprites' pixels touch (Collide), and +saves+ for a game
+          # that keeps save memory (Saving), which moves whole lists to or from it with +list_moves+. +six_buttons+ for a game that reads a
+          # six-button pad's X or Y (Frame.reads_six_buttons?). +packs_lists+ for a game that copies a list's
+          # items into a list of bytes as one run (Lowering#packs_lists?), whose runtime then carries
+          # rt_list_pack.
           # +registers+ is how many words of the video chip's register table the game writes
           # ("rt_vdp_registers", which the lowering makes).
           # +sound+ for a game that makes sound; +music+ the section of its songs (Genesis::Music#section),
@@ -84,8 +92,8 @@ module VBlank
           # (Recordings), and +recorded_parts+ when a song or effect has a part that plays one.
           def sections(memory, main:, registers:, frame_begins: nil, picture: :none, columns: 32, collision: false, fractions: false, camera: false,
                          colors: false, sound: false, music: nil, music_level_at: nil, effects: 0, plays: nil, recorded_parts: false,
-                         backdrop: false, sprites_over_picture: false, scene_tiles: false, scene_colors: false, runs: false,
-                         poses: false, blocks: false, bends: false, count_at: nil, effect_clock_step: nil)
+                         backdrop: false, scene_backdrops: false, sprites_over_picture: false, scene_tiles: false, scene_colors: false, runs: false,
+                         poses: false, blocks: false, bends: false, count_at: nil, effect_clock_step: nil, effect_tempo_step: nil, effect_count_at_song_start: nil, tune_tempo_steps: nil, saves: false, list_moves: false, six_buttons: false, packs_lists: false)
             entry = M68000.new("runtime entry")
             Boot.emit_vectors(entry)
             asm = M68000.new("runtime")
@@ -93,15 +101,18 @@ module VBlank
                            counting: (Frame.counting_block(memory) if count_at), second: second_pad_places(memory),
                            team_player: Frame.team_player?(memory))
             Int32.emit(asm, fractions: fractions)
-            Frame.emit(asm, memory, sound: sound, samples: !plays.nil?, count_at: count_at)
-            Lists.emit(asm, memory)
+            Frame.emit(asm, memory, sound: sound, samples: !plays.nil?, count_at: count_at, six_buttons: six_buttons)
+            Lists.emit(asm, memory, pack: packs_lists)
             Picture.emit(asm, memory, picture: picture, columns: columns, camera: camera, colors: colors, backdrop: backdrop,
+                                      scene_backdrops: scene_backdrops,
                                       sprites: sprites_over_picture, scene_tiles: scene_tiles, scene_colors: scene_colors,
                                       samples: !plays.nil?, runs: runs, poses: poses, blocks: blocks, bends: bends)
             Collide.emit(asm, memory) if collision
+            Saving.emit(asm, memory, list_moves: list_moves) if saves
             Sound.emit(asm, memory, songs: !music.nil?, samples: !plays.nil?) if sound
             Music.emit(asm, memory, level_at: music_level_at, effects: effects, recorded: recorded_parts,
-                                    effect_clock_step: effect_clock_step) if music
+                                    effect_clock_step: effect_clock_step, effect_tempo_step: effect_tempo_step,
+                                    count_at_song_start: effect_count_at_song_start, tune_tempo_steps: tune_tempo_steps) if music
             Strikes.emit(asm, memory) if Strikes.strikes?(memory)
             Recordings.emit(asm, memory) if plays
             emit_start(asm, samples: !plays.nil?, counting_at: (memory.displacement(Frame::COUNTING) if count_at))

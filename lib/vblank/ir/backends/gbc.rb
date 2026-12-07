@@ -402,6 +402,8 @@ module VBlank
                                   holds_music: lowering.holds_music?, effect_table: lowering.music.effects_in_banks?,
                                   song_entries_in_banks: lowering.music.entries_in_banks?, tune_plays_once: lowering.music.tune_plays_once?,
                                   effect_clock_step: lowering.music.effect_clock_step,
+                                  effect_tempo_step: lowering.music.effect_tempo_step,
+                                  effect_tempo_now: lowering.music.counts_tempo_now?,
                                   cells_shown_now: lowering.cells_shown_now?,
                                   bar_covers: lowering.bar_covers_sprites?, tile_loads: lowering.loads_sprite_tiles?,
                                   walks_colors: lowering.walks_colors?, grids_kept: lowering.reserves_grid_kept?)
@@ -424,6 +426,7 @@ module VBlank
                                              indexes_in_banks: view.indexes_in_banks,
                                              byte_divides: lowering.divides_by_written_bytes?,
                                              clamps_outside: lowering.clamps_outside?,
+                                             clamps_to_floor: lowering.clamps_to_floor?,
                                              far_words: lowering.reads_far_words?,
                                              walks_colors: lowering.walks_colors?)
           data = [*lowering.art.sections, *(lowering.music.any? ? lowering.music.sections : []), *clips&.sections]

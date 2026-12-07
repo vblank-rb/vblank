@@ -67,7 +67,16 @@ module VBlank
             RUNNING = 6
             FRAME = 8
             CURSORS = 10
-            STATE_BYTES = 64 # Past CURSORS and a word for each of the most parts an effect has
+            # ...and past those, where the effects play on a driver's wakes (DriverWakes): asked for
+            # with no row, as the frame found it; the wake a row asked from; the tick before whose walk
+            # it starts this frame, two bytes a tick from 2, nought for none; and whether it starts on
+            # that tick's own wake, which then does not move it on.
+            ASKED_WITHOUT_ROW = CURSORS + (2 * SNES::Music::PARTS)
+            ROW_WAKE = ASKED_WITHOUT_ROW + 2
+            STARTS_BEFORE_TICK = ROW_WAKE + 2
+            STARTS_ON_TICK_WAKE = STARTS_BEFORE_TICK + 2
+            STATE_BYTES = 64 # Room for CURSORS, a word for each of the most parts an effect has, and the four above
+            raise "an effect's state needs #{STARTS_ON_TICK_WAKE + 2} bytes, past STATE_BYTES" if STARTS_ON_TICK_WAKE + 2 > STATE_BYTES
             # The effects a frame has to look at, by number, each one up, the highest rank first, and
             # nought after the last; and beside each, in LIVE_RANKS, its rank's place, which keeps the
             # order. A word an effect. An effect asked for goes in as it is asked (rt_sfx_live_add);
@@ -394,6 +403,13 @@ module VBlank
               asm.sta(live.call)
               asm.lda(at.call(LIVE_RANK))
               asm.sta(ranks.call)
+              if memory.reserved?(DriverWakes::ROWS)
+                # Just live, it was not in the walk that found what was asked for with no row: one asked
+                # for at a row as a frame begins is not, whatever it was the last time it was live.
+                asm.ldy(at.call(STATE))
+                asm.lda(0)
+                asm.sta(asm.abs_y(memory[STATES], ASKED_WITHOUT_ROW))
+              end
               asm.label("rt_sfx_live_add_done")
               asm.rts
 
@@ -410,6 +426,10 @@ module VBlank
               asm.lda(asm.abs_y(memory[STATES], ASKED))
               asm.ora(asm.abs_y(memory[STATES], RUNNING))
               asm.ora(asm.abs_y(memory[STATES], STOPPING))
+              # On a driver's wakes, an effect given its wake is asked for no longer but has not started:
+              # it starts at a later pass of the frame, and an effect ending before then marks LIVE to be
+              # pruned. It stays live.
+              asm.ora(asm.abs_y(memory[STATES], STARTS_BEFORE_TICK)) if DriverWakes.on_wakes?(memory)
               asm.beq("rt_sfx_live_prune_past")
               asm.ldx(at.call(LIVE_AT))
               asm.lda(ranks.call)
@@ -445,7 +465,15 @@ module VBlank
               asm.bne("rt_sfx_above_live")
               asm.rts # nothing live: nothing here or in rt_sfx_below has a thing to do
               asm.label("rt_sfx_above_live")
+              # Taken up once a frame: with the effects on a timer rt_sfx_above is called again for the
+              # tick (Music#emit_effect_pass), after the effects below the tune still have theirs to start.
+              if memory.reserved?(Music::EFFECTS_STARTING)
+                asm.lda(asm.abs(memory[Music::EFFECTS_STARTING]))
+                asm.branch_long(:beq, "rt_sfx_asked_live_done")
+              end
               emit_live_walk(asm, at, memory, "rt_sfx_asked") do
+                next emit_joining_now(asm, at, memory) if DriverWakes.on_wakes?(memory)
+
                 asm.lda(asm.abs_y(memory[STATES], ASKED))
                 asm.sta(asm.abs_y(memory[STATES], ASKED_NOW))
                 asm.lda(0)
@@ -465,6 +493,21 @@ module VBlank
               asm.label("rt_sfx_below")
               emit_pass(asm, at, memory, "rt_sfx_below", above: false)
               asm.rts
+            end
+
+            # On a driver's wakes, inline for the effect selected: asked for now where it joins the frame
+            # at the tick playing (DriverWakes::STARTS_BEFORE_TICK_NOW), which DriverWakes#emit_assign_start_wakes worked out
+            # as the frame began; not, for every other.
+            def emit_joining_now(asm, at, memory)
+              asm.lda(asm.abs_y(memory[STATES], STARTS_BEFORE_TICK))
+              asm.cmp(at.call(DriverWakes::STARTS_BEFORE_TICK_NOW))
+              asm.beq(joins = "rt_sfx_joins_#{asm.here}")
+              asm.lda(0)
+              asm.bra(put = "rt_sfx_joins_put_#{asm.here}")
+              asm.label(joins)
+              asm.lda(1)
+              asm.label(put)
+              asm.sta(asm.abs_y(memory[STATES], ASKED_NOW))
             end
 
             # One pass over the live effects in rank order, playing those that outrank the tune
@@ -502,7 +545,9 @@ module VBlank
             # rt_sfx_frame: one frame of the effect selected (Reference::Player#play_effect_frame).
             # Cut off, it stops first; asked for, it starts from its first note; at its end, it lets
             # go of its voices; sounding, each part plays its note whose frame has come, on the voice
-            # its rank lets it take.
+            # its rank lets it take. With the effects on a timer, one asked for is started by a pass of
+            # its own, at once (Music::EFFECTS_STARTING), which plays nothing else, and moves on from
+            # the next frame's ticks: a tick's pass leaves one still asked for this frame (ASKED_NOW).
             def emit_frame(asm, at, memory, level_at, recorded)
               m = SNES::Music
               state = ->(field) { asm.abs_y(memory[STATES], field) }
@@ -512,6 +557,7 @@ module VBlank
               asm.jsr(asm.abs("rt_sfx_frame_played"))
               asm.stz(at.call(Sound::ASKING_AHEAD))
               asm.rts
+              timed = memory.reserved?(Music::EFFECTS_STARTING)
               asm.label("rt_sfx_frame_played")
               asm.lda(state.call(STOPPING))
               asm.beq("rt_sfx_frame_not_cut")
@@ -522,6 +568,27 @@ module VBlank
               asm.label("rt_sfx_frame_not_cut")
               asm.lda(state.call(ASKED_NOW))
               asm.beq("rt_sfx_frame_not_asked")
+              # Started on this frame: the tick's passes leave it, and the next frame's move it on. An effect
+              # on the timer is never started where the game asks (rt_sfx_play_now, `this_frame:`), which
+              # Guardrails::EffectOnTimerThisFrame refuses, so this is not reached outside a starting pass.
+              if timed
+                asm.lda(asm.abs(memory[Music::EFFECTS_STARTING]))
+                asm.bne("rt_sfx_frame_starting")
+                if DriverWakes.on_wakes?(memory) # a tick past the wake it started on moves it on
+                  # ASKED_NOW may be an earlier tick's still: a tick nothing joins at starts nothing,
+                  # so it has no pass to set the flags again (DriverWakes#emit_later_walks).
+                  asm.lda(state.call(STARTS_BEFORE_TICK))
+                  asm.cmp(at.call(DriverWakes::STARTS_BEFORE_TICK_NOW))
+                  asm.bne("rt_sfx_frame_not_asked")
+                  asm.lda(state.call(STARTS_ON_TICK_WAKE))
+                  asm.beq("rt_sfx_frame_not_asked")
+                elsif memory.reserved?(Music::STARTED_MOVE_ON) # a tick on a later interrupt moves it on
+                  asm.lda(asm.abs(memory[Music::STARTED_MOVE_ON]))
+                  asm.bne("rt_sfx_frame_not_asked")
+                end
+                asm.rts
+                asm.label("rt_sfx_frame_starting")
+              end
               asm.lda(1)
               asm.sta(state.call(RUNNING))
               asm.lda(0)
@@ -533,6 +600,12 @@ module VBlank
               asm.jsr(asm.abs("rt_sound_group"))
               asm.bra("rt_sfx_frame_sounding")
               asm.label("rt_sfx_frame_not_asked")
+              if timed # a pass that starts what was asked for plays nothing else
+                asm.lda(asm.abs(memory[Music::EFFECTS_STARTING]))
+                asm.beq("rt_sfx_frame_ticked")
+                asm.rts
+                asm.label("rt_sfx_frame_ticked")
+              end
               asm.lda(state.call(RUNNING))
               asm.beq("rt_sfx_frame_sounding")
               asm.ldx(at.call(RECORD))

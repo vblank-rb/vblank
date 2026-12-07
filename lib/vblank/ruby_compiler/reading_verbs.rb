@@ -1,0 +1,509 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # The verbs that go on reading a number setup hands them, every frame, for as long as the game runs: a number
+    # on a tiled screen's HUD, a see-through layer's amount. Setup runs as Ruby, so such a verb would be handed
+    # the number's value once and show it for ever. So in setup, each argument such a verb goes on reading is
+    # walked as game code where the call is written, with setup's locals in hand (Walk#setup_argument): a place
+    # the game changes is handed over as the game's number and followed, as today's front end follows it, and a
+    # value the game never changes folds to the same constant Ruby gave. What the walk does not build is refused
+    # naming the line.
+    #
+    # The list is of what each verb records, not of its name: a verb that keeps the value in a declaration the
+    # console reads every frame (a sprite of the HUD, a see-through layer), or in a list the build reads again
+    # every frame (a flipbook's beat). A verb that records a statement where it is written reads the number once,
+    # as the game starts, and so does Ruby: `sprite at:`, `fade`, `blit`. A test holds the list to the IR's
+    # declarations and the builder's lists.
+    module ReadingVerbs
+      # The verbs, and the arguments each goes on reading: a position, or a keyword.
+      ARGUMENTS = {
+        draw_number: [0].freeze,                            # A live number of the HUD
+        draw_text: [0, :showing].freeze,                    # Words with numbers in them, and the test picking a colour
+        layer: %i[transparency shows shows_behind].freeze,  # A see-through layer's amounts
+        mark: %i[offset].freeze,                            # Where a mark stands from its sprite
+        sprite: %i[rate].freeze                             # A flipbook's beat
+      }.freeze
+
+      # The declarations of the IR that hold a value the console reads every frame (a value operand).
+      KEPT_KINDS = %i[object see_through_layer].freeze
+
+      # The builder's lists of what it steps every frame, read when the program is finished
+      # (Builder#finalize_animation_steps).
+      FRAME_LISTS = %i[@animations @pool_animations].freeze
+
+      # Why a method of RECORDERS reads no number setup hands it again, and the test of TestReadingVerbs that shows it.
+      ReadOnce = Data.define(:why, :shown_by)
+
+      # Each method of the builder that records one of KEPT_KINDS or adds to one of FRAME_LISTS, and the verbs of
+      # ARGUMENTS a game's number reaches it through, or why none does (ReadOnce).
+      RECORDERS = Ractor.make_shareable({
+        hud_glyph_object: %i[draw_number draw_text],
+        make_layer_transparent: %i[layer],
+        mark: %i[mark],
+        register_animation: %i[sprite],
+        hardware_sprite: ReadOnce.new(why: "A sprite's place is its own variables, which `at:` sets once, as the game starts.",
+                                      shown_by: :test_a_sprites_start_reads_the_number_once),
+        clip_hardware_sprite: ReadOnce.new(why: "A sprite of clips takes its frames and holds from a file, and `at:` once.",
+                                           shown_by: :test_a_sprite_of_clips_reads_its_start_once),
+        setup_clip_animation: ReadOnce.new(why: "A sprite of clips takes its frames and holds from a file, and `at:` once.",
+                                           shown_by: :test_a_sprite_of_clips_reads_its_start_once),
+        setup_pool_art: ReadOnce.new(why: "A pool's place and pose are its own fields, and its pictures are `drawn_as`, written in its Struct.",
+                                     shown_by: :test_a_pools_pictures_are_no_verb_setup_calls),
+        register_pool_animation: ReadOnce.new(why: "A pool's beat is `drawn_as rate:`, written in its Struct, where no local of setup is.",
+                                              shown_by: :test_a_pools_pictures_are_no_verb_setup_calls)
+      })
+
+      # The verbs whose number is read again only on a tiled screen, where the HUD is sprites the console
+      # draws every frame. On a painted screen they draw once, where they are written.
+      ON_TILED_SCREENS = %i[draw_number draw_text].freeze
+
+      # The verbs that keep the tests around them, which a HUD sprite is shown while (Builder#gated_by_open_conditions).
+      KEEP_TESTS_AROUND = %i[draw_number draw_text mark].freeze
+
+      # The verbs whose block runs game code, which a walk reads; setup's tests stop there.
+      WALKED = BlockTakers::GAME_CODE
+
+      # The tests around a node: the nodes whose first part picks whether the rest runs.
+      TESTING = [Prism::IfNode, Prism::UnlessNode, Prism::CaseNode, Prism::CaseMatchNode, Prism::AndNode, Prism::OrNode,
+                 Prism::WhileNode, Prism::UntilNode, Prism::WhenNode].freeze
+
+      # Where a call of setup is: its tree, the scopes around it innermost first, the modules it is written in, and
+      # whether it is inside the block of a verb a walk reads (WALKED).
+      Site = Data.define(:call, :scopes, :nesting, :walked)
+
+      module_function
+
+      # The call of +name+ at +location+ (a Thread::Backtrace::Location) in a game's file, written in +setup+ (a
+      # Prism node, the game block) or a block inside it, or nil where the line holds none.
+      def site(location, name, setup)
+        found = calls_at(location, name).select { |each| own_call?(each.call) && in_setup?(each.scopes, setup) }
+        raise Refused.at(place_of(location), "Two calls of `#{name}` on one line", why: "The compiler cannot tell the two apart.", fix: "To fix this, write each call on a line of its own.") if found.size > 1
+
+        found.first
+      end
+
+      # Each Site of a call of +name+ on the line of +location+.
+      def calls_at(location, name)
+        found = []
+        collect_calls(program(location.path), name, location.lineno, found)
+        found
+      end
+
+      # Are +scopes+, innermost first, those of a line of +setup+ or of a block inside it, and no method?
+      def in_setup?(scopes, setup)
+        at = scopes.index { |scope| same_node?(scope, setup) }
+        !at.nil? && scopes.first(at).all? { |scope| scope.is_a?(Prism::BlockNode) || scope.is_a?(Prism::LambdaNode) }
+      end
+
+      # Is the call of +name+ at +location+, outside setup's own lines, given only values written out in each argument
+      # the verb goes on reading, so that Ruby's value is the one there is?
+      def written_out?(location, name)
+        found = calls_at(location, name)
+        !found.empty? && found.all? do |each|
+          read_arguments(name, each.call, place_of(location)).all? { |_what, node| literal?(node) }
+        end
+      end
+
+      # The node kinds of a value written out, and a constant, which the game cannot change.
+      LITERALS = [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::SymbolNode, Prism::NilNode, Prism::TrueNode,
+                  Prism::FalseNode, Prism::ArrayNode, Prism::ConstantReadNode, Prism::ConstantPathNode].freeze
+
+      def literal?(node) = LITERALS.any? { |kind| node.is_a?(kind) } && node.compact_child_nodes.all? { |child| literal?(child) }
+
+      def place_of(location) = "#{File.basename(location.path)}:#{location.lineno}"
+
+      # The tests around each call of a verb of KEEP_TESTS_AROUND in +setup+'s tree, a game block, each [call, test]:
+      # outside the blocks a walk reads.
+      def tested_calls(setup)
+        found = []
+        collect_tested(setup.body, [], found)
+        found
+      end
+
+      def collect_tested(node, tests, found)
+        if node.is_a?(Prism::CallNode) && own_call?(node)
+          tests.each { |test| found << [node, test] } if KEEP_TESTS_AROUND.include?(node.name)
+          return if WALKED.include?(node.name)
+        end
+        picking = TESTING.any? { |kind| node.is_a?(kind) } ? tests_of(node) : []
+        node.compact_child_nodes.each do |child|
+          collect_tested(child, picking.any? { |test| test.equal?(child) } ? tests : [*tests, *picking], found)
+        end
+      end
+
+      # The parts of +node+, one of TESTING, that pick whether the rest runs: a `when`'s tests, where a `case` names
+      # nothing to test.
+      def tests_of(node)
+        return node.conditions if node.is_a?(Prism::WhenNode)
+
+        [node.respond_to?(:predicate) ? node.predicate : node.left].compact
+      end
+
+      def own_call?(node) = node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
+
+      def same_node?(one, other) = one.class == other.class && one.location.start_offset == other.location.start_offset
+
+      # The game's file +path+ parsed, once per file and Ractor, and again where it changed.
+      def program(path)
+        files = (Ractor.current[:ruby_compiler_reading_files] ||= {})
+        changed = Source.changed_at(path)
+        kept = files[path]
+        return kept.last if kept&.first == changed
+
+        files[path] = [changed, Prism.parse_file(path).value]
+        files[path].last
+      end
+
+      # The Site of +target+, a node of the game's file +path+, by where it starts.
+      def site_of(path, target)
+        found = []
+        collect(program(path), [], [], false, found) { |node| same_node?(node, target) }
+        found.first
+      end
+
+      def collect_calls(node, name, line, found)
+        collect(node, [], [], false, found) { |each| each.is_a?(Prism::CallNode) && each.name == name && each.location.start_line == line }
+      end
+
+      # Each node under +node+ the block picks, as a Site. +walked+ is whether a block a walk reads is around it.
+      def collect(node, scopes, nesting, walked, found, &wanted)
+        found << Site.new(call: node, scopes: scopes.reverse, nesting: nesting.reverse, walked: walked) if wanted.call(node)
+        if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
+          nesting = [*nesting, [nesting.last, node.constant_path.slice].compact.join("::")]
+        end
+        scopes = [*scopes, node] if Source::SCOPES.any? { |kind| node.is_a?(kind) }
+        walks = node.is_a?(Prism::CallNode) && WALKED.include?(node.name) && own_call?(node)
+        node.compact_child_nodes.each do |child|
+          collect(child, scopes, nesting, walked || (walks && child.equal?(node.block)), found, &wanted)
+        end
+      end
+
+      # The nodes of +call+'s arguments that +name+ goes on reading, each [what, node]: the argument as written.
+      # One handed on by `*`, `**` or `&`, which the tree does not show, is refused at +place+.
+      def read_arguments(name, call, place)
+        written = call.arguments&.arguments || []
+        if written.any? { |node| [Prism::SplatNode, Prism::ForwardingArgumentsNode].any? { |kind| node.is_a?(kind) } }
+          raise Refused.at(place, "`#{name}` given its arguments by `*`", why: "The compiler reads each argument where it is written.", fix: "To fix this, write each argument out.")
+        end
+
+        keywords = written.last.is_a?(Prism::KeywordHashNode) ? written.last.elements : []
+        if keywords.any? { |pair| !pair.is_a?(Prism::AssocNode) || !pair.key.is_a?(Prism::SymbolNode) }
+          raise Refused.at(place, "`#{name}` given its keywords by `**`", why: "The compiler reads each argument where it is written.", fix: "To fix this, write each keyword out.")
+        end
+
+        positional = keywords.empty? ? written : written[0...-1]
+        ARGUMENTS.fetch(name).filter_map do |what|
+          node = what.is_a?(Integer) ? positional[what] : keywords.find { |pair| pair.key.unescaped.to_sym == what }&.value
+          [what, node] if node
+        end
+      end
+
+      # The locals +node+ reads at each depth, each [depth, name].
+      def locals_read(node, found = [])
+        found << [node.depth, node.name] if node.is_a?(Prism::LocalVariableReadNode)
+        node.compact_child_nodes.each { |child| locals_read(child, found) }
+        found
+      end
+
+      # The call whose block is +block+, a block of the game's file +path+: a block in setup is always handed to a call.
+      def owner_call(path, block)
+        found = []
+        collect(program(path), [], [], false, found) { |node| node.is_a?(Prism::CallNode) && !node.block.nil? && same_node?(node.block, block) }
+        found.first.call
+      end
+
+      # The node kinds a plain working-out holds besides calls and locals.
+      PLAIN_PARTS = [*LITERALS, Prism::ArgumentsNode, Prism::ParenthesesNode, Prism::StatementsNode].freeze
+
+      # Does +node+ read nothing but locals and values written out, joined by Ruby's operators on numbers?
+      def plain_working_out?(node)
+        plain = case node
+                when Prism::CallNode then CoreEffects::NUMBER_OPERATORS.include?(node.name) && node.block.nil?
+                when Prism::LocalVariableReadNode then true
+                else PLAIN_PARTS.any? { |kind| node.is_a?(kind) }
+                end
+        plain && node.compact_child_nodes.all? { |child| plain_working_out?(child) }
+      end
+
+      # Are the words +node+ gives, which the walk found the game does not change, words written out: a String, one
+      # with known values in it, a constant, or a local that each line of its scope (in +scopes+) sets to one of those,
+      # or to a test picking one of those? The block answers whether a test reads no place the game changes.
+      def words_written_out?(node, scopes, &fixed_test)
+        return true if literal?(node) || node.is_a?(Prism::InterpolatedStringNode)
+        return false unless node.is_a?(Prism::LocalVariableReadNode)
+
+        writes = written_locals(scopes.fetch(node.depth)).select { |write| write.name == node.name }
+        writes.all? { |write| write.is_a?(Prism::LocalVariableWriteNode) && written_out_words?(write.value, &fixed_test) }
+      end
+
+      # Is +node+, a value a local is set to, words written out, or a test whose every side is, and whose test the block
+      # finds fixed (`console_title = snes ? "SUPER BOUNCE" : "BOUNCE"`)?
+      def written_out_words?(node, &fixed_test)
+        return literal?(node) unless node.is_a?(Prism::IfNode)
+
+        sides = [node.statements, node.subsequent&.statements].map { |side| side&.body&.one? ? side.body.first : nil }
+        sides.all? { |side| side && written_out_words?(side, &fixed_test) } && fixed_test.call(node.predicate)
+      end
+
+      # Every node under +node+ that sets a local.
+      def written_locals(node, found = [])
+        found << node if node.class.name.start_with?("Prism::LocalVariable") && !node.is_a?(Prism::LocalVariableReadNode)
+        node.compact_child_nodes.each { |child| written_locals(child, found) }
+        found
+      end
+
+      # Is +given+, what a walk gave, a value with nothing the game works out in it?
+      def known_value?(given)
+        case given
+        when Integer, String, Symbol, true, false, nil then true
+        when Range then known_value?(given.begin) && known_value?(given.end)
+        when Array then given.all? { |item| known_value?(item) }
+        else false
+        end
+      end
+
+      # The builder of a game on the compiler, as setup calls a verb of ARGUMENTS: each argument the verb goes on
+      # reading walked as game code. Mixed into PerFrameVerbs, which hands each such verb its arguments.
+      module Setup
+        private
+
+        # +given+ and +settings+, the arguments setup handed the verb +name+ from +location+, with each one the verb
+        # goes on reading walked as game code, as [given, settings], or nil where the call is anything else's and left
+        # as it is: a walk's, VBlank's own, or a method's, which #check_method_frame asks about once the verb is done.
+        def arguments_read_again(name, given, settings, location)
+          return nil unless @ruby_compiler_in_setup && read_again?(name)
+          return nil if location.path.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
+
+          # A line of game code that a once runs while building is setup code of the once's (Once#run_as_setup).
+          return nil if ReadingVerbs.calls_at(location, name).any?(&:walked)
+
+          setup = Source.tree_of(@ruby_compiler_setup)
+          site = ReadingVerbs.site(location, name, setup.node)
+          unless site
+            @ruby_compiler_method_frame = [name, location] unless ReadingVerbs.written_out?(location, name)
+            return nil
+          end
+
+          # Setup's locals are where the paths to its parts start, as a game block's are (Places#note_root).
+          @ruby_compiler_places.note_root(@ruby_compiler_setup_binding)
+          setup_arguments(name, site, location, given.dup, settings.dup, setup.node)
+        end
+
+        # +given+ and +settings+, with each argument of +name+ at +site+ that the verb goes on reading walked as game code,
+        # +setup+ being the game block's node.
+        def setup_arguments(name, site, location, given, settings, setup)
+          place = ReadingVerbs.place_of(location)
+          setup_depth = site.scopes.index { |scope| ReadingVerbs.same_node?(scope, setup) }
+          walk = setup_walk(site, location.path, @ruby_compiler_setup_binding)
+          ReadingVerbs.read_arguments(name, site.call, place).each do |what, node|
+            if ReadingVerbs.locals_read(node).any? { |depth, _local| depth < setup_depth } || SetupWatch.asks_its_frame?(node)
+              refuse_played_block_local!(name, node, site, location.path, setup_depth, place)
+              next
+            end
+
+            walked = setup_argument(walk, node, name, place)
+            refuse_words_worked_out!(node, site.scopes, location.path, place) if name == :draw_text && what == 0 && !Kinds.played?(walked)
+            note_shown_reads(node, name, place)
+            what.is_a?(Integer) ? given[what] = walked : settings[what] = walked
+          end
+          [given, settings]
+        end
+
+        # A walk of game code at +site+ in +file+, which reads locals through +binding+.
+        def setup_walk(site, file, binding)
+          Walk.new(self, Source::Found.new(node: site.call, file: file, nesting: site.nesting.filter_map { |path| Source.module_named(path) },
+                                           scopes: site.scopes), binding, @ruby_compiler_places, @ruby_compiler_settings, self_object: binding.receiver)
+        end
+
+        # Runs the block, a verb handed the game's numbers, and gives what it gives. A build that does not know each
+        # place the game changes yet hands the verb what setup left, which it may refuse where the game's number would
+        # do: the error is kept, and the build goes on to learn more (PerFrameVerbs#keeping_walk_error).
+        def verb_given_game_numbers
+          given_back = nil
+          keeping_walk_error { noting_verb_error { given_back = yield } }
+          given_back
+        end
+
+        # Does +name+ go on reading its numbers on this screen?
+        def read_again?(name) = !ReadingVerbs::ON_TILED_SCREENS.include?(name) || Builder::Text::TILE_HARDWARE_MODES.include?(@screen_mode)
+
+        # +node+, an argument of +name+ written at +place+, walked by +walk+.
+        def setup_argument(walk, node, name, place)
+          mark = statement_mark
+          walked = walk.setup_argument(node)
+          return walked unless recorded_since?(mark)
+
+          raise Refused.at(place, "`#{name}` given a number that the game works out in steps (a test, a loop or a change)",
+                           why: "The line reads its number again on each frame, and the steps run one time, where the line is.",
+                           fix: "To fix this, work out the number in `game_loop` into a local of setup, and give that local here.")
+        end
+
+        # Refuses the words +node+ gives where they are not written out (ReadingVerbs.words_written_out?): setup may have
+        # worked them out from a number the game changes, which they then show as it was.
+        def refuse_words_worked_out!(node, scopes, file, place)
+          return if ReadingVerbs.words_written_out?(node, scopes) { |test| !played_input?(ReadingVerbs.site_of(file, test), file, test) }
+
+          raise Refused.at(place, "`draw_text` given words that setup works out",
+                           why: "The words can hold a number that the game changes, and the line shows the number as it was.",
+                           fix: "To fix this, write the words out, or keep them in a constant. Show a number with `draw_number`.")
+        end
+
+        # Refuses +node+, an argument of +name+ at +place+ (in +file+) that reads a local of a block of setup, where the
+        # block is a lambda's, or what it is handed or what the argument reads beside the local can change as the game
+        # plays. Otherwise Ruby's value is the number, one for each run of the block.
+        def refuse_played_block_local!(name, node, site, file, setup_depth, place)
+          played = SetupWatch.asks_its_frame?(node) || !ReadingVerbs.plain_working_out?(node)
+          played ||= ReadingVerbs.locals_read(node).any? do |depth, local|
+            depth >= setup_depth && @ruby_compiler_places.played?(Places.key(file, site.scopes[depth], local))
+          end
+          played ||= (0...setup_depth).any? { |at| played_block_input?(site, file, at, setup_depth) }
+          return unless played
+
+          raise Refused.at(place, "`#{name}` given a local of a block inside setup, where the number can change as the game plays,",
+                           why: "The line reads its number again on each frame, and the block hands it the number one time.",
+                           fix: "To fix this, write a line of its own for each number, outside the block.")
+        end
+
+        # Can what the block +at+ scopes out from +site+ is handed change as the game plays: a lambda's, or one handed a
+        # value the game works out?
+        def played_block_input?(site, file, at, setup_depth)
+          block = site.scopes[at]
+          call = block.is_a?(Prism::BlockNode) && ReadingVerbs.owner_call(file, block)
+          return true unless call
+
+          inputs = [call.receiver, *call.arguments&.arguments].compact
+          # The call is written in the scope around the block.
+          outer = site.with(call: call, scopes: site.scopes.drop(at + 1))
+          inputs.any? do |input|
+            next !ReadingVerbs.plain_working_out?(input) if ReadingVerbs.locals_read(input).any? { |depth, _local| depth + at + 1 < setup_depth }
+
+            played_input?(outer, file, input)
+          end
+        end
+
+        # Does the walk of +input+, written at +site+, whose locals +binding+ holds, give a value the game works out, or
+        # work it out in steps?
+        def played_input?(site, file, input, binding = @ruby_compiler_setup_binding)
+          mark = undo_mark
+          given = walking_whole { setup_walk(site, file, binding).setup_argument(input) }
+          recorded_since?(mark.statements) || !ReadingVerbs.known_value?(given)
+        rescue Refused
+          true
+        ensure
+          undo_to(mark)
+        end
+
+        # What an argument a verb of ARGUMENTS was handed read as setup left it, noted where the verb took it: each local
+        # and field of `self` it names with what it held, and every object those and the constants it names reach, as
+        # they were (Places#reach).
+        ShownReads = Data.define(:name, :place, :locals, :fields, :reached)
+
+        # Notes what +node+, an argument of +name+ at +place+, reads (ShownReads), for #refuse_changed_shown_arguments!.
+        # The walk refused a call that reaches places by a name given as a value (Walk::REFLECTION), so its tree names
+        # each place it starts from.
+        def note_shown_reads(node, name, place)
+          reads = SetupWatch.reads_of(node)
+          binding = @ruby_compiler_setup_binding
+          locals = reads.locals.filter_map { |local| [local, binding.local_variable_get(local)] if binding.local_variable_defined?(local) }
+          fields = reads.fields.map { |field| [field, Places.field_start(binding.receiver, field)] }
+          roots = [*locals, *fields].map { |named, held| [held, [named]] }
+          roots.concat(reads.looked_up.filter_map { |written| SetupWatch.looked_up_root(binding, written) })
+          @ruby_compiler_shown_arguments << ShownReads.new(name: name, place: place, locals: locals, fields: fields, reached: @ruby_compiler_places.reach(roots))
+        end
+
+        # Refuses each argument a verb of ARGUMENTS read that setup changed after: the verb took the number as it was
+        # then, and the game starts from what setup left. What it read is compared with what is there now, and nothing
+        # of the argument runs again.
+        def refuse_changed_shown_arguments!
+          binding = @ruby_compiler_setup_binding
+          @ruby_compiler_shown_arguments.each do |shown|
+            changed = shown.locals.any? { |local, held| !binding.local_variable_get(local).equal?(held) } ||
+                      shown.fields.any? { |field, held| !Places.field_start(binding.receiver, field).equal?(held) } ||
+                      !@ruby_compiler_places.changed_part(shown.reached).nil?
+            next unless changed
+
+            raise Refused.at(shown.place, "`#{shown.name}` given a number that setup changes on a later line",
+                             why: "The line shows the number as it is here, and the game starts from what setup leaves.",
+                             fix: "To fix this, give the number its first value before this line.")
+          end
+        end
+
+        # Refuses a verb of KEEP_TESTS_AROUND written under a test in setup that reads a place the game changes. Today's
+        # front end shows it while the test holds, and Ruby decides the test once, while building.
+        def refuse_tested_shows!
+          return unless Builder::Text::TILE_HARDWARE_MODES.include?(@screen_mode)
+
+          setup = Source.tree_of(@ruby_compiler_setup)
+          ReadingVerbs.tested_calls(setup.node).each do |call, test|
+            next unless played_test?(setup, test)
+
+            raise Refused.at(Source.place(setup.file, call), "`#{call.name}` under a test of a number that the game changes, above `game_loop`,",
+                             why: "Setup runs one time, so the test picks one time if the line shows.",
+                             fix: "To fix this, write the line and the test in a `scene`.")
+          end
+        end
+
+        # Does +test+, written in +setup+ (Source::Found), read a place the game changes?
+        def played_test?(setup, test)
+          site = ReadingVerbs.site_of(setup.file, test)
+          setup_depth = site.scopes.index { |scope| ReadingVerbs.same_node?(scope, setup.node) }
+          reads = ReadingVerbs.locals_read(test)
+          # A local of a block inside setup is none of the game's places, and has no binding here: the places of the others say.
+          if reads.any? { |depth, _local| depth < setup_depth }
+            return reads.any? { |depth, local| depth >= setup_depth && @ruby_compiler_places.played?(Places.key(setup.file, site.scopes[depth], local)) }
+          end
+
+          played_input?(site, setup.file, test)
+        end
+
+        # Once a verb of ARGUMENTS called from a method that setup calls is done (#arguments_read_again), asks of the
+        # method's own next line, where its locals and `self` are in hand, whether the number can change as the game
+        # plays, and refuses it where it can. A local of the method may hold what its caller handed it, so it can.
+        def check_method_frame
+          name, location = @ruby_compiler_method_frame
+          return unless name
+
+          @ruby_compiler_method_frame = nil
+          trace = nil
+          trace = TracePoint.new(:line, :return, :b_return) do |point|
+            next unless point.path == location.path
+
+            trace.disable
+            refuse_played_in_method!(name, location, point.binding)
+          end
+          trace.enable(target_thread: Thread.current)
+        end
+
+        # What Ruby hands a method as a copy: a number, a flag, nil, a Symbol or text. Which place it was read from is
+        # lost on the way, so a local of the method holding one may hold a number the game changes.
+        HANDED_AS_COPIES = [Numeric, TrueClass, FalseClass, NilClass, Symbol, String].freeze
+
+        # Does +node+ read a local that +binding+, a method's frame, holds a copy in (HANDED_AS_COPIES), or one it does
+        # not hold? A part handed over is the part itself, so what +node+ reads of it is the part's own place, which
+        # #played_input? finds.
+        def reads_handed_copy?(node, binding)
+          ReadingVerbs.locals_read(node).any? do |_depth, local|
+            !binding.local_variable_defined?(local) || HANDED_AS_COPIES.any? { |kind| binding.local_variable_get(local).is_a?(kind) }
+          end
+        end
+
+        def refuse_played_in_method!(name, location, binding)
+          place = ReadingVerbs.place_of(location)
+          sites = ReadingVerbs.calls_at(location, name)
+          raise Refused.at(place, "Two calls of `#{name}` on one line", why: "The compiler cannot tell the two apart.", fix: "To fix this, write each call on a line of its own.") unless sites.one?
+
+          @ruby_compiler_places.note_root(@ruby_compiler_setup_binding)
+          played = ReadingVerbs.read_arguments(name, sites.first.call, place).any? do |_what, node|
+            reads_handed_copy?(node, binding) || SetupWatch.asks_its_frame?(node) || played_input?(sites.first, location.path, node, binding)
+          end
+          return unless played
+
+          raise Refused.at(place, "`#{name}` given a number in a method that setup calls, where the number can change as the game plays,",
+                           why: "The compiler follows such a number only where the line is in the game block.",
+                           fix: "To fix this, write this line in the game block, above `game_loop`.")
+        end
+      end
+    end
+  end
+end

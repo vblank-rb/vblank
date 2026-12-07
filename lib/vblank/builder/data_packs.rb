@@ -102,6 +102,7 @@ module VBlank
       #   so a later build with the same copy and routine reads it back instead of running the
       #   routine again.
       def data_pack(from:, version: nil, formats: [], cache: nil, &declare)
+        refuse_verb_in_scene_setup!(:data_pack, :game)
         refuse_second_data_pack!
         refuse_missing_pack_version!(version)
         @data_pack_platform = from.platform
@@ -120,6 +121,7 @@ module VBlank
         # Every slot copied as it is must lie inside the copy, whichever way the pack is made.
         copied = copy_release_slots.reject(&:filled_by_routine?).to_h { |slot| [slot.name, slot.cut_from(bytes)] }
         routines = slots.routines
+        @unpacking_compiled = RubyCompiler.unpacking_compiled?(self, routines)
         # The whole routine, built the first time something asks for it (Original::RoutineBuild):
         # a pack the cache keeps already needs none. Its build records the names it made, the
         # slots each part used, which the split for several workers is built from
@@ -213,6 +215,7 @@ module VBlank
         slots = DSL::PackSlots.new(platform: from.platform)
         yield slots
         refuse_unfilled_slots!(slots)
+        @unpacking_compiled = RubyCompiler.unpacking_compiled?(self, slots.routines)
         refuse_places_not_matching_releases!(slots, from, nil)
         layout = Original::Pack.layout(slots.list, build_version: version)
         @program.start_file = IR::StartFile.new(called: PACK_FILE_TITLE, size: layout.size, checks: layout.checks)
@@ -623,12 +626,40 @@ module VBlank
       # frames and no bar, and its list of bytes holds that piece of each slot the part writes and
       # nothing else. A part in pieces with no SlotUses in +slot_uses+ is given one, so the caller
       # learns which slots it writes (#pieced_unpacking).
+      #
+      # A game on the compiler has its routines walked from their trees (RubyCompiler.unpacking_compiled?), on a builder
+      # of the compiler's, built again from the start until the build is settled (RubyCompiler.unpacking_built). What
+      # one build records in +slot_uses+, +built_names+ and +part_programs+ is cleared as the next starts, so they hold
+      # the settled build's.
       def unpacking_program(bytes, slots, routines, reading, release:, frames: Original::FrameRecord::Section.new(sources: []),
                             slot_uses: {}, built_names: Original::BuiltNames.new, piece: nil, part_programs: nil)
+        build = lambda do |start|
+          built_unpacking(start, bytes, slots, routines, reading, release: release, frames: frames, slot_uses: slot_uses,
+                                                                    built_names: built_names, piece: piece,
+                                                                    part_programs: part_programs)
+        end
+        unless @unpacking_compiled
+          return build.call(nil) unless RubyCompiler.compiling?(self)
+
+          return RubyCompiler.refusing_unread_game_code(game_folder, routines) { build.call(nil) }
+        end
+
+        RubyCompiler.unpacking_built(self) do |start|
+          slot_uses.each_value(&:clear)
+          built_names.clear
+          part_programs&.clear
+          build.call(start)
+        end
+      end
+
+      # The unpacking program of #unpacking_program, built once on a builder of its own, which +start+ (an
+      # RubyCompiler::UnpackingBlock, or nil) starts on the compiler.
+      def built_unpacking(start, bytes, slots, routines, reading, release:, frames:, slot_uses:, built_names:, piece:, part_programs:)
         # A shell's unpacking shows in the game's window, so it takes the screen the game was given.
         # It is a game of its own, built in a session of its own: the game's parts made in it are its.
-        made = -> { Builder.new(options: unpacking_options, screen_size: @program.screen_size) }
+        made = -> { Builder.new(options: unpacking_options, screen_size: @program.screen_size).tap { |maker| maker.share_slots_across_routines = false } }
         Session.building(made, part_of: self) do |maker|
+          maker.instance_eval(&start) if start
           copy_size = bytes ? bytes.bytesize : release.size
           copy_table = declare_copy_table_from_start_file(maker, slots, copy_size, piece_number: !piece.nil?)
           slots_size = piece ? piece.most_bytes(slots) : slots.sum(&:byte_size)
@@ -652,10 +683,14 @@ module VBlank
             end
             reader.fold_constant_steps!
           end
+          # On the compiler each part's program is recorded, so a place of setup two parts use is refused
+          # (#refuse_places_shared_by_parts!).
+          recorded = part_programs || (Original::PartPrograms.new if RubyCompiler.compiling?(maker))
           routines.each do |routine|
             slot_uses[routine.part] ||= Original::SlotUses.new if routine.pieced?
             pack.record_uses_in(slot_uses[routine.part])
             made_before = maker.variables
+            places_before = maker.compiled_places.written.dup if RubyCompiler.compiling?(maker) && routine.pieced?
             statements_before = maker.program.children.length
             functions_before = maker.declared_function_names
             if piece
@@ -665,21 +700,22 @@ module VBlank
               number = maker.var(Original::Unpacking::PIECE_PLAYED, 0)
               number.store!(chosen[0])
               building.enter(routine, number)
-              maker.instance_exec(reader, pack, release.name, number, &routine.block)
+              run_unpacking_routine(maker, routine, [reader, pack, release.name, number])
             elsif routine.pieced?
               maker.repeat(routine.pieces) do |number|
                 building.enter(routine, number)
-                maker.instance_exec(reader, pack, release.name, number, &routine.block)
+                run_unpacking_routine(maker, routine, [reader, pack, release.name, number])
               end
             else
               building.enter(routine)
-              maker.instance_exec(reader, pack, release.name, &routine.block)
+              run_unpacking_routine(maker, routine, [reader, pack, release.name])
             end
+            refuse_setup_changed_in_pieces!(routine, maker.compiled_places.written - places_before) if places_before
             # Before the part's statements and variables are recorded: a fold replaces statements and makes variables.
             reader.fold_constant_steps!
             built_names.record_made_by(routine.part, maker.variables - made_before)
-            part_programs&.record_part(routine.part, statements: maker.program.children.drop(statements_before),
-                                                     functions: maker.declared_function_names - functions_before)
+            recorded&.record_part(routine.part, statements: maker.program.children.drop(statements_before),
+                                                functions: maker.declared_function_names - functions_before)
           end
           building.enter(nil)
           pack.record_uses_in(nil)
@@ -700,12 +736,43 @@ module VBlank
           maker.finalize_program
           built_names.record_build(variables: maker.variables, unique_names: maker.unique_names)
           built_names.refuse_outside_variables!(maker.program, routines.map(&:part))
+          if RubyCompiler.compiling?(maker) && routines.size > 1
+            refuse_places_shared_by_parts!(maker.program, routines, recorded, built_names)
+          end
           maker.program.for_unpacking = true
           # Written, so a lowering's many questions of a long routine read one walk of it rather
           # than walking it again for each (IR::Node#mark_written!).
           Original::Unpacking.new(program: maker.program.mark_written!, slots: slots, copy_size: copy_size,
                                   format_words: reader.format_words, copy_bytes: bytes&.b, frames: frames, files: release.files)
+        ensure
+          RubyCompiler.put_back_once_fields(maker)
         end
+      end
+
+      # Refuses a part in pieces, +routine+, that changes +places+ of setup (RubyCompiler::Places' keys): in the whole
+      # routine the change reaches the next piece, and each piece made on its own starts from setup's value.
+      def refuse_setup_changed_in_pieces!(routine, places)
+        return if places.empty?
+
+        named = places.first.respond_to?(:name) ? "`#{places.first.name}`" : "a value"
+        raise ArgumentError, "Part :#{routine.part} of the data pack's unpacking is in pieces, and it changes #{named}, " \
+                             "which setup made. Each piece is made on its own, so a change in one piece does not reach " \
+                             "the next. To fix this, make #{named} inside the `slots.fill_from_copy` block, or keep the " \
+                             "number in a slot."
+      end
+
+      # Refuses a variable that a part of +routines+ names in +program+ and another part made (+recorded+, the parts'
+      # PartPrograms, and +built_names+, the BuiltNames of the build): each part is made alone for the pack cache.
+      def refuse_places_shared_by_parts!(program, routines, recorded, built_names)
+        routines.each { |routine| built_names.refuse_names_of_other_parts!(routine.part, recorded.names_of(routine.part, program)) }
+      end
+
+      # Runs +routine+'s block (DSL::PackSlots::Routine) on +maker+, handed +given+: walked from its tree where +maker+
+      # builds on the compiler, else run as today's front end read it.
+      def run_unpacking_routine(maker, routine, given)
+        return maker.walk_unpacking_routine(routine.block, given) if RubyCompiler.compiling?(maker)
+
+        maker.instance_exec(*given, &routine.block)
       end
 
       # A part's pieces' program, to build (#unpacking_program's +piece+): the +count+ pieces of the

@@ -46,6 +46,7 @@ module VBlank
       # * `packs` - the modules, in the order their names are checked. A verb name that a pack
       #   shares with VBlank or with another pack of the game is an error.
       def uses(*packs)
+        refuse_verb_in_scene_setup!(:uses, :game)
         packs.each do |pack|
           Effects.refuse_non_module_pack!(pack, "uses")
           next if game_packs.include?(pack)

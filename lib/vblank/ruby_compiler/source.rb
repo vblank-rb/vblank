@@ -1,0 +1,205 @@
+# frozen_string_literal: true
+
+require "prism"
+
+module VBlank
+  module RubyCompiler
+    # Where a block's tree is found: its file, parsed by Prism once per file and per Ractor (a tree
+    # is not shared between them), and the node at the line and column Ruby gives for the block.
+    #
+    # How the file was loaded decides nothing. Ruby holds where every block and method was written
+    # (`source_location`), and that is all this reads.
+    module Source
+      # A block's tree, the file it is in, the classes and modules it is written inside, innermost
+      # first, as Ruby's `Module.nesting` would answer there (where a constant it names is looked
+      # up), and the scopes of locals around it, innermost first: a local the block reads +depth+
+      # scopes out (Prism's `depth`) was declared in `scopes[depth - 1]`.
+      Found = Data.define(:node, :file, :nesting, :scopes)
+
+      # A block or lambda that starts on a line, with what is around it.
+      Opening = Data.define(:node, :nesting, :scopes)
+
+      # The nodes that open a scope of locals.
+      SCOPES = [Prism::ProgramNode, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode, Prism::ClassNode,
+                Prism::ModuleNode, Prism::SingletonClassNode].freeze
+
+      # Where Ruby's own library is, whose methods (Forwardable's, made from text) no game wrote.
+      RUBY_LIBRARY = "#{RbConfig::CONFIG.fetch('rubylibdir')}/".freeze
+
+      module_function
+
+      # The tree of +block+, a Proc written in a file.
+      def tree_of(block)
+        file, line = block.source_location
+        refuse_refinements!(file)
+        openings = openings_by_line(file).fetch(line, []).reject { |opening| opening.node.is_a?(Prism::DefNode) }
+        found = openings.one? ? openings.first : at_column(openings, block)
+        raise Refused.not_built_yet("#{File.basename(file)}:#{line}", "A block made this way") unless found
+
+        Found.new(node: found.node, file: file, nesting: found.nesting.filter_map { |path| module_named(path) },
+                  scopes: found.scopes)
+      end
+
+      # The tree of +method+, an UnboundMethod written with `def` in a file: the `def` of its name
+      # on the line Ruby gives. A file changed after it was loaded holds no such `def` there, and is
+      # refused rather than read again, since the methods Ruby holds are the old code.
+      #
+      # A method of VBlank's own or of Ruby's library is refused at +called_at+, the game's line that calls it ("game.rb:42"),
+      # where it is given: the library's line is no line the author can change.
+      def method_tree(method, called_at: nil)
+        file, line = method.source_location
+        place = "#{File.basename(file)}:#{line}"
+        if file.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
+          raise Refused.not_built_yet(called_at || place, "`#{method.name}`, a method of VBlank's own,")
+        end
+        if file.start_with?(RUBY_LIBRARY)
+          raise Refused.not_built_yet(called_at || place, "`#{method.name}`, a method made by Ruby's `#{File.basename(file, '.rb')}`,")
+        end
+
+        refuse_refinements!(file)
+        openings = openings_by_line(file).fetch(line, [])
+        found = openings.select { |opening| opening.node.is_a?(Prism::DefNode) && opening.node.name == method.original_name }
+        found = found.size > 1 ? at_column(found, method) : found.first
+        unless found
+          if openings.any? { |opening| opening.node.is_a?(Prism::BlockNode) }
+            raise Refused.not_built_yet(place, "`#{method.name}`, a method made from a block (`define_method`),")
+          end
+
+          raise Refused.at(place, "`#{method.name}`", why: "`#{File.basename(file)}` changed after it was loaded.",
+                                                     fix: "To fix this, build again.")
+        end
+
+        Found.new(node: found.node, file: file, nesting: found.nesting.filter_map { |path| module_named(path) },
+                  scopes: found.scopes)
+      end
+
+      # Where a node of a game's file is, as an error points to it: "game.rb:42". +offset+ is where the
+      # node starts in the file, which tells two on one line apart.
+      class Place < String
+        attr_reader :offset
+
+        def initialize(text, offset)
+          super(text)
+          @offset = offset
+        end
+      end
+
+      # The Place of +node+ in +file+.
+      def place(file, node) = Place.new("#{File.basename(file)}:#{node.location.start_line}", node.location.start_offset)
+
+      # Of several blocks, or methods of one name, on one line, the last one that starts by the column of +block+, since Ruby
+      # counts a `->` from its body, not its arrow.
+      def at_column(openings, block)
+        column = block_start_column(block)
+        openings.select { |opening| opening.node.location.start_column <= column }
+                .max_by { |opening| opening.node.location.start_column }
+      end
+
+      # Which column +block+, a Proc or a method, starts at. Asking Ruby from several Ractors at once crashes or hangs
+      # it, since they share the block's code, and a held file lock is the one lock Ractors share. A
+      # build asks once a block's code (#checking_files_once): its column never changes. Each Proc
+      # made by one block written once has the same code, which Ruby hands back as the same object.
+      # Asking for that object needs no lock (Procs#walk_proc asks it too); dumping it does.
+      def block_start_column(block)
+        build = Ractor.current[THIS_BUILD] or return column_asked_of_ruby(block)
+
+        code = RubyVM::InstructionSequence.of(block)
+        build.columns.fetch(code) { build.columns[code] = column_asked_of_ruby(block) }
+      end
+
+      # Which column +block+ starts at, asked of Ruby under the lock.
+      def column_asked_of_ruby(block)
+        File.open(__FILE__) do |lock|
+          lock.flock(File::LOCK_EX)
+          RubyVM::InstructionSequence.of(block).to_a[4][:code_location][1]
+        end
+      end
+
+      # What one build has asked of the file system and of Ruby, kept for the rest of it: when each
+      # file was last changed (#changed_at), by path, and the column each block or method starts at
+      # (#block_start_column), by the block's compiled code.
+      ThisBuild = Data.define(:changed, :columns)
+
+      # Where the Ractor keeps the ThisBuild of the build it runs, or nil.
+      THIS_BUILD = :vblank_ruby_compiler_this_build
+
+      # Runs the block as one build of a game: in it, whether a game's file changed is asked of the
+      # file system once (#changed_at), and where a block starts once a block, however many trees the
+      # build looks up. A build nested in it is the same build. The answers go with the build, so the
+      # next build asks again.
+      def checking_files_once
+        return yield if Ractor.current[THIS_BUILD]
+
+        Ractor.current[THIS_BUILD] = ThisBuild.new(changed: {}, columns: {})
+        begin
+          yield
+        ensure
+          Ractor.current[THIS_BUILD] = nil
+        end
+      end
+
+      # When +file+ was last changed: asked of the file system once a build (#checking_files_once),
+      # and on every call outside one.
+      def changed_at(file)
+        build = Ractor.current[THIS_BUILD] or return File.mtime(file)
+
+        build.changed.fetch(file) { build.changed[file] = File.mtime(file) }
+      end
+
+      # A file's blocks by line, parsed again when the file changed since it was last parsed (a
+      # game reloaded by `vblank run`), so a tree is never read from a stale parse.
+      def openings_by_line(file)
+        files = (Ractor.current[:ruby_compiler_parsed_files] ||= {})
+        changed = changed_at(file)
+        kept = files[file]
+        return kept.last if kept&.first == changed
+
+        program = Prism.parse_file(file).value
+        openings = collect_openings(program, [], [], Hash.new { |all, line| all[line] = [] })
+        files[file] = [changed, using_line(program), openings]
+        openings
+      end
+
+      # Refuses game code in a file that says `using`: which method a call there reaches is for Ruby to say
+      # where the call is written, and the compiler asks the object's class.
+      def refuse_refinements!(file)
+        openings_by_line(file)
+        line = Ractor.current[:ruby_compiler_parsed_files].fetch(file)[1] or return
+        raise Refused.at("#{File.basename(file)}:#{line}", "Game code in a file with `using`",
+                         why: "A refinement changes what a call does in this file alone, and the compiler does not know it.",
+                         fix: "To fix this, write the method in a class or a module of the game's, or move the game code to another file.")
+      end
+
+      # The line of a `using` under +node+, in the file itself or in a class or module, or nil.
+      def using_line(node)
+        return nil if [Prism::DefNode, Prism::BlockNode, Prism::LambdaNode].any? { |kind| node.is_a?(kind) }
+        return node.location.start_line if node.is_a?(Prism::CallNode) && node.name == :using && node.receiver.nil? && node.arguments
+
+        node.compact_child_nodes.lazy.filter_map { |child| using_line(child) }.first
+      end
+
+      # Every block and lambda under +node+, by the line it starts on. +nesting+ is the full name
+      # of each class and module around +node+, outermost first, and +scopes+ the scope nodes
+      # around it, outermost first.
+      def collect_openings(node, nesting, scopes, found)
+        if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode) || node.is_a?(Prism::DefNode)
+          found[node.location.start_line] << Opening.new(node: node, nesting: nesting.reverse, scopes: scopes.reverse)
+        end
+        if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
+          nesting = [*nesting, [nesting.last, node.constant_path.slice].compact.join("::")]
+        end
+        scopes = [*scopes, node] if SCOPES.any? { |kind| node.is_a?(kind) }
+        node.compact_child_nodes.each { |child| collect_openings(child, nesting, scopes, found) }
+        found
+      end
+
+      # The class or module named by +path+ from the top, or nil where the file names one Ruby does
+      # not hold (a `class` inside a method that never ran).
+      def module_named(path)
+        Object.const_get(path)
+      rescue NameError
+        nil
+      end
+    end
+  end
+end

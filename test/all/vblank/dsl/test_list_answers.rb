@@ -69,6 +69,21 @@ class TestListAnswers < Minitest::Test
     assert_equal [0, 0], [player[:least], player[:most]]
   end
 
+  def test_include_of_fractions_is_a_test_of_each
+    player = played(frames: 1) do
+      speeds = Array.new(capacity: 4)
+      has_half = 0
+      has_one = 0
+      game_loop do
+        speeds << 0.5
+        has_half = 1 if speeds.include?(0.5)
+        has_one = 1 if speeds.include?(1.0)
+      end
+    end
+
+    assert_equal [1, 0], [player[:has_half], player[:has_one]]
+  end
+
   def test_include_asks_whether_any_item_is_the_number
     player = played(frames: 1) do
       seen = [4, 7, 2]

@@ -40,7 +40,7 @@ module VBlank
                       "`pixelate` or `read_scanline` yet, and refuses each. It gives the game 32 fewer " \
                       "sprites, which draw the border. Without the variant, `border` does nothing."),
         wait_vblank: works, halt: works, debug_halt: works,
-        game_loop: works, once_a_frame: works, frames_since_power_on: works, each_pass: works,
+        game_loop: works, once_a_frame: works, frames_since_power_on: works, hold_frame: works, each_pass: works,
         every: works, after: works, repeat: works, timer: works,
 
         # --- drawing on a painted screen ---
@@ -73,12 +73,16 @@ module VBlank
 
         # --- backgrounds and layers ---
         tiles: works, canvas: works, tile_pictures: works, sprite_tiles: works,
-        layers: works("a see-through layer cannot hold a background and a sprite on one screen. The display " \
+        layers: works("`subtract: true` is refused: an Advance's display can add a layer to what is behind it, " \
+                      "and can make the whole picture darker or brighter. It cannot take what is behind a layer " \
+                      "away from the layer. " \
+                      "A see-through layer cannot hold a background and a sprite on one screen. The display " \
                       "mixes a see-through sprite with one thing behind it, not two. Over the layer's own " \
                       "background, the sprite cannot also show what is behind the layer. The build refuses " \
                       "such a layer."),
         layer: works("see `layers`."),
-        background: works("`cells_in_front: true` is refused: an Advance keeps one priority for a whole background, and no priority for one cell. To put a whole background in front of the sprites, use `layers`. " \
+        background: works("`first_color_solid: true` is refused: colour 0 of an Advance background palette is see-through and shows what is behind the background, so no tile can show a colour of its own there. " \
+                          "`cells_in_front: true` is refused: an Advance keeps one priority for a whole background, and no priority for one cell. To put a whole background in front of the sprites, use `layers`. " \
                           "`above_row:` is refused: this build does not make it yet. `hide` and `show` switch the " \
                           "layer of the background off and on in the display settings. They use no window, so a " \
                           "game can hide a background and have a light. `show_only_inside` uses the " \
@@ -102,9 +106,10 @@ module VBlank
         var: works, save_var: works, save_data: works, clock: works, saves_keep_everything: works,
         part: works, start_over: works,
         list: works,
-        func: works, call: works, scene: works,
+        func: works, call: works, scene: works, in_scene: works,
         uses: works("a pack's verbs are verbs of the game's own, and each one has its answer here."),
         data_pack: works("the cartridge holds what each slot holds, as if the game had written it."),
+        table_groups: works("the cartridge holds every table in reach the whole time, so `load` reads nothing and costs nothing."),
         shell_screen: works("the cartridge holds nothing of it. Only a build as a shell shows a first screen."),
         dump_func: works("it lists the ARM a routine was made into."),
         entry: works("the game can write raw ARM instructions, the machine code of the Advance's processor."),
@@ -138,8 +143,10 @@ module VBlank
         song: works("#{Answers::PAN_LEAD} #{Answers::NEAREST_SIDE} #{Answers::RECORDINGS_FROM_BOTH}"),
         play_song: works, stop_music: works, hold_music: works, release_music: works,
         music_volume: works, fade_music_in: works, fade_music_out: works,
+        sound_driver: works("`effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's " \
+                            "`sent_after_rows:` are refused: this build does not make them yet."),
         songs: works("#{Answers::GLIDES_CARRY_ON} #{Answers::NOTE_VOICES}"),
-        sound_effects: works, sample: works, instrument: works
+        sound_effects: works(Answers::NOTE_FADE_MIXED), sample: works, instrument: works
       })
 
       # Answers#refusals, and each see-through layer that holds a background and a sprite on one

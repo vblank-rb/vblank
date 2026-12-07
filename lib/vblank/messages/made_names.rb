@@ -228,6 +228,16 @@ module VBlank
         # The routine `start_over :play` calls: part :play's things back as declared.
         start_over: Kind.new(spelling: "__start_over_%{part}", parts: { part: ANY },
                              words: ->(parts) { "putting part :#{parts[:part]} back as declared, for a new game" }),
+        # What a full room of objects does on a game built by the plain Ruby compiler
+        # (RubyCompiler::RoomSearch).
+        object_room_search: Kind.new(spelling: "__object_room_%{part}_%{room}", parts: { part: "freed|loop", room: ANY },
+                                     words: lambda do |parts|
+                                       if parts[:part] == "freed"
+                                         "letting go of what freed objects held, for the full #{parts[:room]}"
+                                       else
+                                         "looking for a loop of objects that fills the #{parts[:room]}"
+                                       end
+                                     end),
       }.then { |kinds| Ractor.make_shareable(kinds) }
 
       # Each kind's spelling as the pattern a name is read back with, worked out once: a

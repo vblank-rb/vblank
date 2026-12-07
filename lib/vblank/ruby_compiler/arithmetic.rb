@@ -1,0 +1,298 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # What a core method answers on a played number where Ruby's answer is not the handle's own
+    # (DSL::Value): division, which Ruby rounds down where the handle rounds toward zero, and the
+    # questions every object answers (`nil?`).
+    #
+    # ### Division
+    #
+    # Ruby's `/` on two whole numbers rounds down, on negative numbers too: -7 / 2 is -4. The
+    # console's divide rounds toward zero and gives -3, so the compiler corrects it: the remainder
+    # Ruby's `%` gives (which takes the divisor's sign, as the IR's does) is taken off first, so the
+    # divide that follows is exact, and exact division rounds no way at all. By a power of two the
+    # answer is a shift, which rounds down already, and costs one instruction. `remainder` is
+    # Ruby's own truncating one. `VBlank.game ..., division: :toward_zero` rounds every `/` toward
+    # zero instead, and makes `%` the truncating remainder (Settings#division). `div` and `modulo`
+    # stay Ruby's floor division, as do the compiler's own sums, such as a loop's count.
+    #
+    # Ruby raises ZeroDivisionError for a whole number divided by 0. So does the game: a divisor it
+    # works out is tested first, and the game stops with Ruby's words on the pass it is 0
+    # (IR::Nodes::Stop). A fraction divided by 0 is Ruby's Infinity, which a fraction cannot hold;
+    # that stays the handle's.
+    module Arithmetic
+      # The answer where this module has none, and the handle's own method answers.
+      NONE = Object.new.freeze
+
+      module_function
+
+      # What +name+ on +receiver+ given +arguments+ answers, one or more of them played, or NONE.
+      # +place+ is where the line is ("game.rb:42"), for the words a stop gives.
+      def answer(builder, settings, receiver, name, arguments, place)
+        past = PastNumbers.answer(builder, receiver, name, arguments, place)
+        return past unless past.equal?(NONE)
+
+        if whole_with_fraction?(receiver, arguments)
+          return compared_with_fraction(receiver, name, arguments.first, place) if COMPARISONS.key?(name)
+          return Fractions.answer(builder, known_side(receiver), name, known_side(arguments.first), place) if Fractions.mixed?(receiver, name, arguments)
+
+          raise Refused.not_built_yet(place, "`#{name}` of a whole number the game works out and a fraction, which Ruby answers as a fraction,")
+        end
+
+        return Fractions.answer(builder, receiver, name, arguments.first, place) if Fractions.mixed?(receiver, name, arguments)
+        return Fractions.to_f(builder, receiver, place) if name == :to_f && arguments.empty? && number?(receiver) && !receiver.fraction?
+
+        if number?(receiver)
+          refuse_no_number!(builder, receiver, name, arguments.first, place) if arguments.one? && TAKE_NUMBER.include?(name)
+          arguments.each { |each_end| refuse_no_number!(builder, receiver, :>=, each_end, place) } if name == :between?
+        end
+
+        case name
+        when :nil? then Kinds.played?(receiver) && arguments.empty? ? false : NONE
+        when :==, :!= then arguments.size == 1 && number_and_other?(receiver, arguments.first) ? name == :!= : NONE
+        # The handle's own rounds down, one instruction, and `floor` is that.
+        when :to_i then arguments.empty? && Fractions.fraction?(receiver) ? receiver.truncate : NONE
+        when :/ then whole?(receiver, arguments) ? divide(builder, settings.division, receiver, arguments.first, place) : NONE
+        when :div then whole?(receiver, arguments) ? divide(builder, :floor, receiver, arguments.first, place) : NONE
+        when :%
+          return NONE unless whole?(receiver, arguments)
+
+          settings.division == :toward_zero ? remainder(builder, receiver, arguments.first, place) : modulo(builder, receiver, arguments.first, place)
+        when :modulo then whole?(receiver, arguments) ? modulo(builder, receiver, arguments.first, place) : NONE
+        when :remainder then whole?(receiver, arguments) ? remainder(builder, receiver, arguments.first, place) : NONE
+        when :fdiv, :divmod then raise Refused.not_built_yet(place, "`#{name}` on a number the game works out")
+        when :<=> then arguments.size == 1 ? order(receiver, arguments.first) : NONE
+        when :clamp then receiver.is_a?(DSL::Value) ? clamp(builder, receiver, arguments, place) : NONE
+        when :anybits?, :allbits?, :nobits?
+          whole?(receiver, arguments) && receiver.is_a?(DSL::Value) ? bits_test(receiver, name, arguments.first) : NONE
+        else NONE
+        end
+      end
+
+      # +side+, or the number it is where the line wrote it (DSL::Value#coerce).
+      def known_side(side)
+        return side unless side.is_a?(DSL::Value) && !side.fraction? && side.node.kind == :int
+
+        side.discard!
+        side.node.value
+      end
+
+      # The comparisons of a whole number and a fraction that are true or false, and each one with
+      # its sides traded: `1.5 > n` is `n < 1.5`.
+      COMPARISONS = { "<": :>, "<=": :>=, ">": :<, ">=": :<=, "==": :==, "!=": :!= }.freeze
+
+      # +number+, a played whole number, compared by +name+ with +other+. A known fraction is the
+      # whole number either side of it: `n < 1.5` holds just where `n < 2` does, and `n == 1.5` never
+      # holds. A fraction the game works out, or one that is no number (Infinity), is not built yet.
+      def compared_with_fraction(number, name, other, place)
+        return compared_with_fraction(other, COMPARISONS.fetch(name), number, place) if number.is_a?(Float)
+        unless number.is_a?(DSL::Value) && other.is_a?(Float) && other.finite?
+          raise Refused.not_built_yet(place, "`#{name}` between a whole number and a fraction, one of them worked out as the game plays,")
+        end
+
+        return beyond_every_number(name, other.positive?) if other > IR::Int32::MAX || other < IR::Int32::MIN
+
+        whole = other == other.floor ? other.to_i : nil
+        case name
+        when :< then number < other.ceil
+        when :<= then number <= other.floor
+        when :> then number > other.floor
+        when :>= then number >= other.ceil
+        when :== then whole ? number == whole : false
+        else whole ? number != whole : true
+        end
+      end
+
+      # A number the game keeps compared by +name+ with one past every one it can hold,
+      # +above+ them or below: the same answer whatever the number, and never a number past 32 bits
+      # handed to the game, where it would wrap.
+      def beyond_every_number(name, above)
+        case name
+        when :<, :<= then above
+        when :>, :>= then !above
+        when :==, :===, :eql?, :equal? then false
+        else true
+        end
+      end
+
+      # Does +name+ round as the game set rather than as Ruby's own does on known numbers? Only `/`
+      # and `%`: `div` and `modulo` are Ruby's floor division whatever the game set, as in Ruby.
+      def rounds_toward_zero?(settings, name) = settings.division == :toward_zero && %i[/ %].include?(name)
+
+      # `number.clamp(lo, hi)`, `clamp(lo..hi)`, or a Range of one end (`clamp(..top)`): one held
+      # number, the missing end the farthest a whole number reaches, so the lowering's test of
+      # it never holds. An exclusive Range is Ruby's ArgumentError, a stop where the line runs, and
+      # so are ends out of order (#stop_on_ends_out_of_order).
+      def clamp(builder, number, arguments, place)
+        low, high =
+          case arguments
+          in [low, high] then [low, high]
+          in [Range => range] then range_ends(builder, range.begin, range.end, range.exclude_end?, place)
+          in [Walk::PlayedRange => range] then range_ends(builder, range.low, range.high, range.exclusive, place)
+          else raise Refused.not_built_yet(place, "`clamp` given #{arguments.size} arguments")
+          end
+        other = [low, high].find { |each_end| !each_end.nil? && !each_end.is_a?(Numeric) && !number?(each_end) }
+        raise Refused.not_built_yet(place, "`clamp` given #{Kinds::Variable.class_words(other)}") if other
+        stop_on_ends_out_of_order(builder, low, high, place)
+        number.clamp(*PastNumbers.clamp_ends(number, low, high, place))
+      end
+
+      # Ruby's ArgumentError for a clamp whose low end is above its high end: a stop where the line
+      # runs, on every pass where the ends are known, and on the passes they are out of order where
+      # the game works one out.
+      def stop_on_ends_out_of_order(builder, low, high, place)
+        return if low.nil? || high.nil?
+
+        message = "#{place}: min argument must be less than or equal to max argument (ArgumentError)"
+        return builder.stop_here!(message) if low.is_a?(Numeric) && high.is_a?(Numeric) && low > high
+        return unless Kinds.played?(low) || Kinds.played?(high)
+
+        out_of_order = low.is_a?(DSL::Value) ? low > high : high < low
+        out_of_order.record_branch { builder.record_stop(message) }
+      end
+
+      # Ruby's `<=>` of two numbers, one or both played: 1, 0 or -1 as a played number. A known
+      # number on the left is the played one's answer turned round.
+      def order(one, other)
+        return nil unless [one, other].all? { |given| given.is_a?(Numeric) || given.is_a?(DSL::Value) }
+        return one.sign_against(other) if one.is_a?(DSL::Value)
+
+        -other.sign_against(one)
+      end
+
+      # The bigger (+name+ :max) or smaller (:min) of two whole numbers, one or both played: the
+      # played one held from the other to the farthest a whole number reaches, one compare.
+      def extreme(one, other, name)
+        return name == :max ? [one, other].max : [one, other].min unless Kinds.played?(one) || Kinds.played?(other)
+
+        number, bound = one.is_a?(DSL::Value) ? [one, other] : [other, one]
+        return PastNumbers.extreme(number, bound, name) if PastNumbers.past?(bound, number)
+
+        name == :max ? number.clamp(bound, IR::Int32::MAX) : number.clamp(IR::Int32::MIN, bound)
+      end
+
+      def range_ends(builder, low, high, exclusive, place)
+        builder.stop_here!("#{place}: cannot clamp with an exclusive range (ArgumentError)") if exclusive && !high.nil?
+        [low, high]
+      end
+
+      # A test of +mask+'s bits in +number+, one mask and one compare: `anybits?` any of them set,
+      # `allbits?` every one, `nobits?` none.
+      def bits_test(number, name, mask)
+        kept = number & mask
+        case name
+        when :anybits? then kept != 0 # rubocop:disable Style/NumericPredicate -- the game's test
+        when :allbits? then kept == mask
+        else kept == 0 # rubocop:disable Style/NumericPredicate -- the game's test
+        end
+      end
+
+      # Is a played whole number worked out with a fraction? Ruby's answer is a Float, which a
+      # place of whole numbers cannot hold, and the handle's own operator refuses it.
+      def whole_with_fraction?(receiver, arguments)
+        return false unless arguments.size == 1
+
+        sides = [receiver, arguments.first]
+        sides.any? { |given| given.is_a?(DSL::Value) && !given.fraction? && !given.boolean? } &&
+          sides.any? { |given| given.is_a?(Float) || (given.is_a?(DSL::Value) && given.fraction?) }
+      end
+
+      # Is one of +one+ and +other+ a number the game works out and the other a known value that is
+      # no number (true, false, nil, a Symbol, an Array)? Ruby's `==` of the two is always false.
+      def number_and_other?(one, other)
+        [[one, other], [other, one]].any? do |number, known|
+          number?(number) && (Kinds.of(known) == :flag || known.nil? || known.is_a?(Walk::PlayedRange) || NO_NUMBERS.any? { |kind| known.is_a?(kind) })
+        end
+      end
+
+      # The kinds of known value that are no number.
+      NO_NUMBERS = [Symbol, String, Array, Hash, Range, TrueClass, FalseClass].freeze
+
+      # The operators of Ruby's numbers that take a number alone.
+      TAKE_NUMBER = %i[+ - * / % ** & | ^ << >> div modulo remainder < <= > >=].freeze
+
+      # Is +given+ a number the game works out?
+      def number?(given) = given.is_a?(DSL::Value) && !given.boolean?
+
+      # A number the game works out, given what is no number: a name to the handle's own operators, and an error to
+      # Ruby's. The game stops with Ruby's words where Ruby knows them while building, and other values are refused.
+      def refuse_no_number!(builder, number, name, other, place)
+        raise Refused.not_built_yet(place, "`#{name}` of a number and true or false") if other.is_a?(DSL::Condition)
+        raise Refused.not_built_yet(place, "`#{name}` of a number and #{Kinds::Variable.class_words(other)}") if Kinds::MadeVariable.keepable?(other)
+        return unless NO_NUMBERS.any? { |kind| other.is_a?(kind) }
+
+        begin
+          Calls.apply(number.fraction? ? 0.0 : 0, name, [other], {})
+        rescue StandardError => e
+          builder.stop_here!("#{place}: #{e.message} (#{e.class})")
+        end
+      end
+
+      # Are +receiver+ and its one argument whole numbers?
+      def whole?(receiver, arguments)
+        arguments.size == 1 && [receiver, arguments.first].all? do |given|
+          given.is_a?(Integer) || (given.is_a?(DSL::Value) && !given.fraction? && !given.boolean?)
+        end
+      end
+
+      # +number+ / +divisor+, rounded as +division+ (Settings#division) says.
+      def divide(builder, division, number, divisor, place)
+        return known_toward_zero(builder, number, divisor, place) unless Kinds.played?(number) || Kinds.played?(divisor)
+
+        number = handle(number, divisor)
+        stop_on_zero(builder, divisor, place)
+        return number / divisor if division == :toward_zero
+        return number >> power_of_two(divisor) if power_of_two(divisor)
+
+        (number - (number % divisor)) / divisor
+      end
+
+      def modulo(builder, number, divisor, place)
+        number = handle(number, divisor)
+        stop_on_zero(builder, divisor, place)
+        number % divisor
+      end
+
+      # Two known whole numbers divided toward zero, worked out while building.
+      def known_toward_zero(builder, number, divisor, place)
+        builder.stop_here!("#{place}: divided by 0 (ZeroDivisionError)") if divisor.zero?
+
+        quotient = number.abs / divisor.abs
+        number.negative? == divisor.negative? ? quotient : -quotient
+      end
+
+      def remainder(builder, number, divisor, place)
+        unless Kinds.played?(number) || Kinds.played?(divisor)
+          return number.remainder(divisor) unless divisor.zero?
+
+          builder.stop_here!("#{place}: divided by 0 (ZeroDivisionError)")
+        end
+
+        number = handle(number, divisor)
+        stop_on_zero(builder, divisor, place)
+        number - ((number / divisor) * divisor)
+      end
+
+      # The played side as the one asking: a known number divided by a played one is the played
+      # one's known number divided, as Ruby's coerce has it.
+      def handle(number, divisor) = number.is_a?(DSL::Value) ? number : divisor.coerce(number).first
+
+      # How many places +divisor+, a known power of two from 2 up, shifts by, or nil.
+      def power_of_two(divisor)
+        return nil unless divisor.is_a?(Integer) && divisor > 1 && (divisor & (divisor - 1)).zero?
+
+        divisor.bit_length - 1
+      end
+
+      # The stop Ruby's ZeroDivisionError is, where +divisor+ is 0 or may be.
+      def stop_on_zero(builder, divisor, place)
+        message = "#{place}: divided by 0 (ZeroDivisionError)"
+        builder.stop_here!(message) if divisor.is_a?(Integer) && divisor.zero?
+        return unless divisor.is_a?(DSL::Value)
+
+        (divisor == 0).record_branch { builder.record_stop(message) } # rubocop:disable Style/NumericPredicate -- the game's test
+      end
+    end
+  end
+end

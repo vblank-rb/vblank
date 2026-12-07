@@ -24,6 +24,7 @@ module VBlank
       # * `name` - the timer's name, as a symbol.
       # * `per_second:` - how many times a second it ticks: a positive whole number.
       def timer(name, per_second:)
+        refuse_verb_in_scene_setup!(:timer, :game)
         raise ArgumentError, "A timer name must be a Symbol. Got #{name.inspect}. Use a name like :beat." unless name.is_a?(Symbol)
         unless DSL::Whole.positive?(per_second)
           raise ArgumentError,

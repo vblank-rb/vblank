@@ -157,8 +157,9 @@ module VBlank
           # In a game that never waits for the screen (+frames+ false) its interrupt is not armed:
           # what it drew is on the screen already, and it stops where it is. The block, where given,
           # is what the drawing puts right in the gap after that last picture.
-          def emit_stopping(frames:)
+          def emit_stopping(frames:, pass_over: nil)
             @emitter.place_label(stopping_label)
+            pass_over&.call
             if frames
               @emitter.emit(ASM.swi(GBA::SWI_VBLANK_INTR_WAIT << 16))
               yield if block_given?

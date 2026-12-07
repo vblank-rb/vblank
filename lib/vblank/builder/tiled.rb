@@ -366,6 +366,8 @@ module VBlank
       # * `set_cells:` - for a background from the data pack, the original's cell numbers that
       #   `set_cell` may write later.
       # * `cells_in_front:` - the cells that are drawn in front of sprites that are `in_front:`.
+      # * `first_color_solid:` - for a background from the data pack, `true` shows each bank's first colour
+      #   at place 0 of its tiles, as a Game Boy Color background palette does, in place of what is behind.
       #--
       # Why `held:` is a setting, and why it is off unless asked for. The display reads the map while
       # it draws, so a change shows on this frame or the next by where on the screen the display has
@@ -382,21 +384,23 @@ module VBlank
       # maps, Builder::PackBackgrounds for the data pack forms, and Background for the handle.
       #++
       def background(name, tiles:, map: nil, from: nil, walls: nil, above_row: nil, alone: false, held: false, colors: nil,
-                     across: nil, cell: nil, set_cells: nil, cells_in_front: nil)
+                     across: nil, cell: nil, set_cells: nil, cells_in_front: nil, first_color_solid: nil)
         if pack_areas?(tiles, map, colors)
           # Each area's own slots from the data pack (Builder::PackBackgrounds), walked between.
           return declare_pack_background_areas(name, tiles: tiles, map: map, colors: colors, across: across, cell: cell || 8,
-                                                     set_cells: set_cells, cells_in_front: cells_in_front, walls: walls,
+                                                     set_cells: set_cells, cells_in_front: cells_in_front,
+                                                     first_color_solid: first_color_solid, walls: walls,
                                                      above_row: above_row, alone: alone, held: held)
         end
         if tiles.is_a?(DSL::PackSlot)
           # The original's own tiles, map and colours, from the data pack (Builder::PackBackgrounds).
           return declare_pack_background(name, tiles: tiles, map: map, colors: colors, across: across, cell: cell || 8,
-                                               set_cells: set_cells, cells_in_front: cells_in_front, walls: walls,
+                                               set_cells: set_cells, cells_in_front: cells_in_front,
+                                               first_color_solid: first_color_solid, walls: walls,
                                                above_row: above_row, alone: alone, held: held)
         end
 
-        refuse_pack_background_settings!(name, colors, across, cell, set_cells, cells_in_front)
+        refuse_pack_background_settings!(name, colors, across, cell, set_cells, cells_in_front, first_color_solid)
         refuse_bad_above_row!(name, above_row)
         refuse_bad_alone!(name, alone, above_row)
         refuse_bad_held!(name, held)
@@ -445,10 +449,11 @@ module VBlank
 
       private
 
-      # colors:, across:, cell:, set_cells: and cells_in_front: describe a background whose tiles come
+      # colors:, across:, cell:, set_cells:, cells_in_front: and first_color_solid: describe a background whose tiles come
       # from the data pack.
-      def refuse_pack_background_settings!(name, colors, across, cell, set_cells, cells_in_front)
-        given = { colors: colors, across: across, cell: cell, set_cells: set_cells, cells_in_front: cells_in_front }.compact.keys
+      def refuse_pack_background_settings!(name, colors, across, cell, set_cells, cells_in_front, first_color_solid)
+        given = { colors: colors, across: across, cell: cell, set_cells: set_cells, cells_in_front: cells_in_front,
+                  first_color_solid: first_color_solid }.compact.keys
         return if given.empty?
 
         raise ArgumentError, "background :#{name} was given #{given.map { |key| "#{key}:" }.join(', ')}, which only a " \
@@ -497,7 +502,10 @@ module VBlank
       # declaration outside every scene is on screen in all of them, so beside a scene's own it
       # would be two backgrounds up together under one name. And a bend or a turn is kept once for
       # each name by every lowering, so a second scene's would be lost or would land on the first.
+      # A declaration in a scene the game never picks never runs, so it shares a name with nothing.
       def refuse_name_in_two_places!(name, declared)
+        return if body_of_unpicked_scene? || declared.scene_gates.empty?
+
         if declared.scene_gates.include?(nil) != @current_scene_gate.nil?
           raise ArgumentError,
                 "background :#{name} is declared in a scene and also outside every scene. A background " \
@@ -627,8 +635,8 @@ module VBlank
         #
         # A name declared in several scenes belongs to each of them, and is written for while
         # any of them is up. A declaration outside every scene (a nil gate) is there in all of
-        # them.
-        declared.scene_gates = (declared.scene_gates || []) | [@current_scene_gate]
+        # them. A declaration in a scene never picked adds no gate.
+        declared.scene_gates = (declared.scene_gates || []) | (body_of_unpicked_scene? ? [] : [@current_scene_gate])
 
         # The window's top-left, in pixels, tracked in two hidden variables (cleared at
         # boot since console RAM isn't zero at power-on). A background that never

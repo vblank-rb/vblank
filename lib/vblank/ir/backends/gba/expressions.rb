@@ -298,11 +298,68 @@ module VBlank
             @lowering.measure_value(cond) do
               test = cond.kind == :chance ? chance_comparison(cond) : cond
               if turned_round?(test) then emit_branch_when(test.lhs, holds: !holds, to: to)
+              elsif (compare = unsigned_compare(test)) then emit_branch_on_unsigned_compare(compare, holds, to)
+              elsif (size = power_of_two_tested(test)) then emit_branch_on_bits_past(test, size, holds, to)
               elsif comparison?(test) then emit_branch_on_comparison(test, holds, to)
               elsif skippable_join?(test) then emit_branch_on_join(test, holds, to)
               else emit_branch_on_value(test, holds, to)
               end
             end
+          end
+
+          # Both ends of a place in one compare. Read unsigned, a number below nought is bigger than any that
+          # is not, so `n >= 0 && n < size` is `n < size` unsigned, and `n < 0 || n >= size` is its opposite
+          # (GBATEK, "ARM Opcodes: Data Processing" and "ARM Condition Field"). +compare+ is the comparison
+          # to make unsigned, and the test is its answer.
+          def emit_branch_on_unsigned_compare(compare, holds, label)
+            when_true, when_false = UNSIGNED_COMPARISONS.fetch(compare.op)
+            emit_compare_setting_flags(compare)
+            @emitter.emit_branch(:bcond, label, cond: holds ? when_true : when_false)
+          end
+
+          # The comparison that, made unsigned, answers as +test+ does, where +test+ asks whether a number is in
+          # a run from nought up, or nil: `n >= 0 && n < size` and `n < 0 || n >= size`.
+          def unsigned_compare(test)
+            return nil unless join?(test) && comparison?(test.lhs) && comparison?(test.rhs) && Expressions.changes_nothing?(test)
+
+            ends = [test.lhs, test.rhs]
+            sign = ends.find { |one| sign_test?(one, join: test.op) } or return nil
+            other = ends.find { |one| !one.equal?(sign) }
+            other if far_end_test?(other, join: test.op) && sign.lhs.same_shape?(other.lhs)
+          end
+
+          # Is +test+ the near end of a run from nought: `n >= 0` of two tests that must both hold, or `n < 0`
+          # of two of which one must?
+          def sign_test?(test, join:)
+            fixed = @primitives.const_int(test.rhs)
+            join == :and ? [[:>=, 0], [:>, -1]].include?([test.op, fixed]) : [[:<, 0], [:<=, -1]].include?([test.op, fixed])
+          end
+
+          # Is +test+ the far end, against a number that is never below nought?
+          def far_end_test?(test, join:)
+            return false unless (join == :and ? %i[< <=] : %i[>= >]).include?(test.op)
+
+            fixed = @primitives.const_int(test.rhs)
+            fixed ? !fixed.negative? : test.rhs.kind == :list_len
+          end
+
+          # The same for a size that is a power of two, asked by its bits: `n & -8` is nought for 0 to 7 and for
+          # no other number.
+          def emit_branch_on_bits_past(test, size, holds, label)
+            number = emit_operand(test.lhs.lhs)
+            @lowering.measure_value(test.rhs) { @emitter.emit(ASM.cmp_imm(number, size)) }
+            @emitter.emit_branch(:bcond, label, cond: holds == (test.op == :!=) ? :hs : :lo)
+          end
+
+          # The size that +test+ asks such a question of, or nil.
+          def power_of_two_tested(test)
+            return nil unless comparison?(test) && %i[== !=].include?(test.op) && @primitives.const_int(test.rhs)&.zero?
+
+            masked = test.lhs
+            return nil unless masked.kind == :binop && masked.op == :&
+
+            size = -(@primitives.const_int(masked.rhs) || 0)
+            size if size.positive? && size.nobits?(size - 1) && size <= Int32::MAX
           end
 
           def comparison?(node) = node.kind == :binop && COMPARISONS.key?(node.op)
@@ -396,10 +453,11 @@ module VBlank
 
           # A number held inside a range: the floor if it is below it, then the ceiling if it
           # is above that — the order the `clamp` statement takes, which lowers through here.
+          # An end that is the farthest a whole number reaches is not tested (ClampEnds).
           def eval_clamped(node)
             @lowering.value(node.operand)
-            emit_clamp_acc_bound(node.min, cond: :ge) # below the floor? take the floor
-            emit_clamp_acc_bound(node.max, cond: :le) # above the ceiling? take the ceiling
+            emit_clamp_acc_bound(node.min, cond: :ge) if ClampEnds.floor_tested?(node.min)   # below the floor? take the floor
+            emit_clamp_acc_bound(node.max, cond: :le) if ClampEnds.ceiling_tested?(node.max) # above the ceiling? take the ceiling
           end
 
           # Replace r0 with +bound+ unless the comparison against it already holds.

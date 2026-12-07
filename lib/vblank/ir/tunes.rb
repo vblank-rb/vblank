@@ -415,9 +415,11 @@ module VBlank
       # their rate, running from power-on, as a cartridge's own sound engine counts them on a timer
       # of its sound chip's. Every player keeps the timer the same way, once a frame from the first,
       # as the frame's sound effects are about to play: it adds this step to a count of 16 bits, and
-      # the frame has a tick each time the count goes past the top and comes round. On a frame with
-      # no tick the sound effects do nothing at all, and what was asked for waits; on one with a
-      # tick each plays one tick, as it plays a frame in a game with no timer.
+      # the frame has a tick each time the count goes past the top and comes round. An effect asked
+      # for starts at once, on the frame the player takes the ask up, as a sound driver strikes an
+      # effect's first note the moment it is told, whether or not the frame has a tick; on a frame
+      # with a tick every effect sounding then plays one tick, as it plays a frame in a game with no
+      # timer, one that has just started included (Reference::Player#play_effects_first_pass).
       #
       # The step is the part of a tick a frame is, in 65536ths, rounded down: the console's own
       # frame (Console::Description#frame_seconds), not a round sixty a second, since the timer
@@ -455,9 +457,146 @@ module VBlank
       # A key-off and a key-on of one voice in one frame (an effect letting a voice go and a tune
       # taking it back) stay two writes in that order, never merged into one: merged, the voice is
       # never let go and the tune's note starts without its attack.
+      #
+      # ### On the driver's own interrupt
+      #
+      # An effect whose Score names `interrupts_per_second:` counts on two clocks, as a driver that adds
+      # its tempo up on an interrupt of its own does. The clock above is then the interrupt's: a frame
+      # adds this step for it, and holds an interrupt each time the count comes round. On each interrupt
+      # the tempo's count adds #effect_tempo_step, and the interrupt holds a tick where that comes round,
+      # so a tick only ever falls on an interrupt. An effect asked for starts on the frame's first
+      # interrupt (at the frame's start where the frame holds none), and moves on from a tick on a later
+      # interrupt: a tick on the interrupt it started on is not its (Reference::Player#advance). The
+      # tempo is counted on the interrupt, which comes more often than the ticks, so an interrupt holds one
+      # tick at most and the step is under a whole tick.
+      #
+      # The interrupt is read against the console's own sound clock: a driver's timer is a divider of
+      # the sound unit's clock, and where that runs off the rate its documentation names
+      # (Console::Description#sound_clock_ratio), its interrupts come that much
+      # more or less often. What a tick is worth on each, the tempo's step, is the driver's own, unmoved.
       def effect_clock_step(program, console)
+        interrupts = effect_interrupt_rate(program)
+        return (interrupts * driver_seconds_a_frame(console) * CLOCK_MODULUS).floor if interrupts
+
         rate = effect_timer_rate(program) or return nil
         (rate * console.frame_seconds * CLOCK_MODULUS).floor
+      end
+
+      # How long one of +console+'s frames lasts on the clock a sound driver's own timer keeps, in the
+      # seconds that clock's documentation names: the frame's real length, times how much faster the
+      # sound unit runs than named (Console::Description#sound_clock_ratio). On the Super Nintendo the
+      # timers divide the sound unit's clock, which runs near 32040 samples a second where its output
+      # is named for 32000 (fullsnes, "SNES APU"), so a frame holds that much more of the driver's time.
+      def driver_seconds_a_frame(console) = console.frame_seconds * console.sound_clock_ratio
+
+      # ### A song on the driver's own interrupt
+      #
+      # A cartridge's sound driver runs its songs and its effects on its one timer: each interrupt adds
+      # the song's tempo to the count, and a row of the song plays where the count comes round, just as
+      # an effect's note does (#tune_tempo_step). So where a game's driver names its interrupt, every
+      # song a Score gives keeps time on that interrupt, not only the ones the effects count their tempo
+      # at: its notes are laid out in the console's frames, as many a second of the driver's clock as
+      # that second really holds (Audio::Score#to_song). Its ticks then fall where the count's do, and
+      # the effects asked for over it keep in step with it over a long run.
+      #
+      # The frames a song is laid out in are worked out once, as the game is built, and the interrupts
+      # fall at a different place in each frame, so a note can be a frame either side of the count's
+      # tick; what the two cannot do is drift apart. A game whose driver names no interrupt keeps the
+      # round Audio::Score::FRAME_RATE, as a `song` block always does.
+      def driver_song_frame_rate(console) = 1 / driver_seconds_a_frame(console)
+
+      # What the tempo's count adds on each interrupt of the driver's own (#effect_clock_step), in 65536ths
+      # of a tick, rounded down; nil for effects with no interrupt named, whose clock is the tick's own.
+      def effect_tempo_step(program)
+        interrupts = effect_interrupt_rate(program) or return nil
+        (effect_timer_rate(program) / interrupts * CLOCK_MODULUS).floor
+      end
+
+      # Do the game's sound effects cut their own notes (Audio::Score's +cuts_own_notes+): each recorded
+      # note of a part on the voice of the part's note before it? All of them do, or none.
+      def effects_cut_notes?(program) = program.walk.any? { |node| node.kind == :song && node.cuts_own_notes }
+
+      # Where a song's start sets the tempo count on a driver's interrupt, in 65536ths of a tick, or nil for
+      # nowhere (Audio::Score's +tick_count_at_song_start+). A song starts where the player takes up a tune,
+      # before it counts that frame's ticks (Reference::Player#switch_to_wanted_song). From there the count
+      # adds that same share each interrupt until it comes round, and then the tempo again.
+      def effect_count_at_song_start(program)
+        share = program.walk.find { |node| node.kind == :song && node.timer_rate && node.tick_count_at_song_start }
+        (share.tick_count_at_song_start * CLOCK_MODULUS).floor if share
+      end
+
+      # Do the effects count their tempo at the tempo of the song playing (Audio::Score's +on_tune_tempo+)?
+      def effects_on_tune_tempo?(program) = program.walk.any? { |node| node.kind == :song && node.on_tune_tempo }
+
+      # What a driver's tempo count adds on each interrupt while +song+ plays, with the effects on its tempo
+      # (#effects_on_tune_tempo?): the song's ticks a second over the interrupt's, in 65536ths, at most a
+      # whole tick less one; nought for a song with no one tempo (Audio::Score#tick_rate).
+      def tune_tempo_step(program, song)
+        return 0 unless song.tick_rate
+
+        [(song.tick_rate / effect_interrupt_rate(program) * CLOCK_MODULUS).floor, CLOCK_MODULUS - 1].min
+      end
+
+      # ...for every song the program declares, in the order declared (#declared_songs, whose place one up
+      # is the song's number on the consoles), or nil where the effects keep a tempo of their own.
+      def tune_tempo_steps(program)
+        effects_on_tune_tempo?(program) ? declared_songs(program).map { |song| tune_tempo_step(program, song) } : nil
+      end
+
+      # ...the same by each song's name, or nil, for a lowering that numbers its tunes its own way.
+      def tune_tempo_steps_by_name(program)
+        steps = tune_tempo_steps(program) or return nil
+        declared_songs(program).map(&:name).zip(steps).to_h
+      end
+
+      # Does the effects' tempo count ever add something other than one fixed step: the share a song's start
+      # sets until the count comes round (#effect_count_at_song_start), or the tempo of the song playing
+      # (#effects_on_tune_tempo?)? Every lowering then keeps the share as it counts.
+      def effect_tempo_varies?(program) = !effect_count_at_song_start(program).nil? || effects_on_tune_tempo?(program)
+
+      # Does the driver key an effect only on a wake whose count comes round, a tick, rather than on the
+      # first wake after it is asked for (Audio::SoundDriver's +effects_start+ `:on_next_tick`)?
+      def effects_start_on_tick?(program) = program.walk.any? { |node| node.kind == :song && node.starts_on_tick }
+
+      # ...and skip its tick while the music is at volume 0 (Audio::SoundDriver's +silent_music_stops_ticks+)?
+      def silent_music_stops_ticks?(program) = program.walk.any? { |node| node.kind == :song && node.silent_music_stops_ticks }
+
+      # Does any request say the screen row it is sent at (`sent_after_rows:`)?
+      def requests_at_rows?(program) = program.walk.any? { |node| ROW_REQUESTS.include?(node.kind) && node.sent_after_rows }
+
+      ROW_REQUESTS = %i[play_sound_effect play_from_list play_song].freeze
+
+      # How far into a frame a request sent +rows+ screen rows after the vertical blank starts is, counted
+      # in the frame's wakes of the driver, in 65536ths: the frame starts where the blank does, and the
+      # wakes come +clock_step+ 65536ths a frame (#effect_clock_step). A frame's first wake is the one its
+      # count, starting at its share left from the frame before, reaches first; the request comes before
+      # the first wake whose place in the frame is past this. Rounded down, as the step is.
+      def row_share(rows, clock_step, console)
+        (Rational(rows) * console.cycles_a_line / console.cycles_a_frame * clock_step).floor
+      end
+
+      # ...for a request of +program+ at +rows+, on its console's driver wakes: what a lowering hands its
+      # runtime, worked out as the build is made.
+      def request_row_share(program, rows)
+        console = program.described_console
+        row_share(rows, effect_clock_step(program, console) || 0, console)
+      end
+
+      # The sound driver's habits as bits, for a runtime that reads them from one number of its effects
+      # table: the count at the tune's tempo, an effect started only on a tick, silent music stopping the ticks.
+      HABIT_TUNE_TEMPO = 1
+      HABIT_STARTS_ON_TICK = 2
+      HABIT_SILENT_STOPS_TICKS = 4
+
+      # ...those +program+ names.
+      def driver_habit_bits(program)
+        (effects_on_tune_tempo?(program) ? HABIT_TUNE_TEMPO : 0) | (effects_start_on_tick?(program) ? HABIT_STARTS_ON_TICK : 0) |
+          (silent_music_stops_ticks?(program) ? HABIT_SILENT_STOPS_TICKS : 0)
+      end
+
+      # How many times a second the driver's interrupt comes, for effects that name one, or nil.
+      def effect_interrupt_rate(program)
+        program.walk.find { |node| node.kind == :song && node.interrupt_rate }&.interrupt_rate
       end
 
       # A rate of the sound effects' timer as the messages about it give it: "50 times a second", or

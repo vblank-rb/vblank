@@ -1,0 +1,466 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # What per-frame code asks of a value that may be nil (Kinds::OrNil), mixed into Walk.
+    #
+    # A test of it, `nil?`, `==` and `when` are tests the game makes. Any other call is Ruby's
+    # NoMethodError where the value is nil, so it stops the game there in Ruby's words, and is
+    # asked of the value where it is not. What the walk has no answer for yet is refused.
+    #
+    # ### A value the game has tested
+    #
+    # Inside `if @target`, and after a call that would have stopped the game, @target is known not to
+    # be nil, so it is the plain value and nothing tests it again. The walk notes the value there with
+    # where the build stood (Order#taken), and the note holds as long as nothing recorded since can
+    # have written what the value reads, which Order proves from what was recorded. Code the note
+    # does not reach (after the side it was made on, or in a loop opened since) has a container of
+    # its own that says so, and tests it again.
+    module NilCalls
+      # What a test of the game's says of the values it asked, each as it was when asked
+      # (Order::Taken): those known not to be nil where it holds (+held+), and where it does not
+      # (+failed+).
+      Known = Data.define(:held, :failed)
+
+      NOTHING_KNOWN = Known.new(held: [].freeze, failed: [].freeze)
+
+      private
+
+      def or_nil?(value) = value.is_a?(Kinds::OrNil)
+
+      # +given+, or the plain value it is where it may be nil and is known not to be here.
+      def narrowed(given)
+        return narrowed_choice(given) if choice_of(given)
+
+        or_nil?(given) && known_present?(given) ? given.held(@builder) : given
+      end
+
+      def known_present?(given)
+        @builder.present_notes(self).any? { |noted| proves_present?(noted.value) && same_place?(noted.value, given) && !written_since?(noted) }
+      end
+
+      # Does +noted+, a value noted with what is known of it, say it is not nil?
+      def proves_present?(noted) = !(choice?(noted) && noted.or_nil?)
+
+      # Are +one+ and +other+ reads of one place: one variable, or a field of the object in one slot of a
+      # room, read by the same working-out?
+      def same_place?(one, other)
+        return one.handle.name == other.handle.name if one.handle.handle? && other.handle.handle?
+
+        !one.handle.handle? && !other.handle.handle? && one.handle.node.same_shape?(other.handle.node)
+      end
+
+      # +given+ (an OrNil) is not nil on the paths that go on from here.
+      def note_present(given) = @builder.note_present(self, taken(given))
+
+      # --- tests ---
+
+      # The truth of +given+, a test the game makes. One that is true is not nil.
+      def or_nil_truth(given) = tested(given.truth(@builder), held: [taken(given)])
+
+      def nil_test(given) = tested(given.nil_test(@builder), failed: [taken(given)])
+      def present_test(given) = tested(given.present_test(@builder), held: [taken(given)])
+
+      # +test+, noted with what it says.
+      def tested(test, held: [], failed: [])
+        (@tests_known ||= {}.compare_by_identity)[test] = Known.new(held: held, failed: failed) if test.is_a?(DSL::Condition)
+        test
+      end
+
+      def known_by(test) = @tests_known&.fetch(test, nil) || NOTHING_KNOWN
+
+      # `!test`, `one && other` and `one || other` of tests the game makes, with what each says.
+      def opposite(test)
+        known = known_by(test)
+        tested(!test, held: known.failed, failed: known.held)
+      end
+
+      def all_of(one, other)
+        tested(one & other, held: known_by(one).held + known_by(other).held, failed: known_of_either(known_by(one).failed, known_by(other).failed))
+      end
+
+      def any_of(one, other)
+        tested(one | other, held: known_of_either(known_by(one).held, known_by(other).held), failed: known_by(one).failed + known_by(other).failed)
+      end
+
+      # What +known+ and +others+ say of one place that is one of several objects, where one or the other holds: the
+      # members of both.
+      def known_of_either(known, others)
+        known.product(others).filter_map do |one, other|
+          next unless choice_of(one.value) && choice_of(other.value) && same_place?(one.value, other.value)
+
+          members = [*choice_of(one.value).members, *choice_of(other.value).members].uniq(&:first).sort_by(&:first)
+          or_nil = [one, other].any? { |each| !proves_present?(each.value) }
+          Order::Taken.new(choice_of(one.value).among(members, or_nil: or_nil), one.mark, one.loops)
+        end
+      end
+
+      # The values +test+, about to be branched on, says are not nil on each side, with none written
+      # since it was asked.
+      def known_where(test)
+        known = known_by(test)
+        Known.new(held: known.held.reject { |asked| written_since?(asked) }, failed: known.failed.reject { |asked| written_since?(asked) })
+      end
+
+      # On a side of a branch, just opened, where +asked+ (#known_where) are not nil.
+      def note_on_side(asked) = asked.each { |each| note_present(each.value) }
+
+      # The values noted as not nil since there were +count+ notes (PerFrameVerbs#present_notes), that still
+      # are here.
+      def present_since(count) = @builder.present_notes(self).drop(count).reject { |noted| written_since?(noted) }.map(&:value)
+
+      # Does +variable+ hold a number now, so that adding to it where it is leaves it as Ruby would: may
+      # it not be nil, or is it known not to be (the right side of `n += ...` may set it to nil)?
+      def holds_value?(variable) = !variable.or_nil? || known_present?(variable.read)
+
+      # --- calls ---
+
+      # +given+ as the plain value, where it may be nil: the game stops with +message+ where it is.
+      def or_stop(given, message)
+        return given unless or_nil?(given)
+
+        unless known_present?(given)
+          given.nil_test(@builder).record_branch { @builder.record_stop(message) }
+          note_present(given)
+        end
+        taken_held(given)
+      end
+
+      # What +given+, known not to be nil, holds, as this walk holds it.
+      def taken_held(given)
+        held = given.held(@builder)
+        made?(held) || held.is_a?(PooledArray) ? taken(held) : held
+      end
+
+      # +receiver+ for a call of +name+: Ruby's NoMethodError where it is nil.
+      def receiver_or_stop(node, receiver, name)
+        or_stop(receiver, "#{place(node)}: undefined method '#{name}' for nil (NoMethodError)")
+      end
+
+      # +name+ asked of +receiver+, which may be nil.
+      def or_nil_call(node, receiver, name, arguments, keywords)
+        return apply(node, taken_held(receiver), name, arguments, keywords) if known_present?(receiver)
+        refuse_own_nil_methods!(node, receiver)
+
+        case name
+        when :nil? then nil_test(receiver)
+        when :! then opposite(or_nil_truth(receiver))
+        when *Walk::VALUE_COMPARES then or_nil_compare(node, receiver, name, arguments)
+        when :is_a?, :kind_of?
+          refuse_not_built!(node, "`#{name}` given `#{node.arguments&.slice}`") unless arguments.one? && arguments.first.is_a?(Module)
+          or_nil_class_question(node, arguments.first, receiver)
+        when :instance_of?
+          refuse_not_built!(node, "`#{name}` given `#{node.arguments&.slice}`") unless arguments.one? && arguments.first.is_a?(Module)
+          where_present(node, receiver, NilClass.equal?(arguments.first)) { apply(node, taken_held(receiver), name, arguments, keywords) }
+        when :<=>
+          refuse_argument_count!(node, name, arguments, 1)
+          or_nil_order(node, receiver, arguments.first)
+        else
+          return apply(node, or_stop(receiver, nil_bits_message(node, name)), name, arguments, keywords) if NIL_BITS.include?(name) && %i[number fraction].include?(receiver.kind)
+          refuse_not_built!(node, "`#{name}` on a value that may be nil") if nil.respond_to?(name)
+
+          apply(node, receiver_or_stop(node, receiver, name), name, arguments, keywords)
+        end
+      end
+
+      # What nil answers with true or false, and a number with its bits: two kinds no place holds together.
+      NIL_BITS = %i[& | ^].freeze
+
+      def nil_bits_message(node, name)
+        "#{place(node)}: `#{name}` of nil is true or false in Ruby, and the game uses it as a number here. " \
+          "To fix this, test the value for nil before this line."
+      end
+
+      # The kinds of value the walk orders.
+      ORDERED_KINDS = %i[number fraction].freeze
+
+      # `<=>` of +one+ and +other+, numbers of which either may be nil: nil has an order with nil alone.
+      def or_nil_order(node, one, other)
+        refuse_not_built!(node, "`<=>` on a value that may be nil") unless [one, other].all? { |side| side.nil? || ORDERED_KINDS.include?(or_nil?(side) ? side.kind : Kinds.of(side)) }
+        if or_nil?(one)
+          return played_branch(node, present_test(one), [], wanted: true, answer_name: :order) do |holds|
+            holds ? or_nil_order(node, taken_held(one), other) : order_of_nil(node, other)
+          end
+        end
+        return other.nil? ? nil : apply(node, one, :<=>, [other], {}) unless or_nil?(other)
+
+        played_branch(node, present_test(other), [], wanted: true, answer_name: :order_of_number) do |holds|
+          apply(node, one, :<=>, [taken_held(other)], {}) if holds
+        end
+      end
+
+      def order_of_nil(node, other)
+        return (other.nil? ? 0 : nil) unless or_nil?(other)
+
+        played_branch(node, nil_test(other), [], wanted: true, answer_name: :order_of_nil) { |holds| 0 if holds }
+      end
+
+      # What the walk answers of a value that may be nil from its place alone.
+      ASKED_OF_PLACE = %i[nil? !].freeze
+
+      # A class whose objects answer `nil?` or `!` in their own way answers for themselves what the walk
+      # answers here from the place alone.
+      def refuse_own_nil_methods!(node, given)
+        given.object_kinds.each do |kind|
+          own = ASKED_OF_PLACE.find { |name| game_source?(kind.instance_method(name)) }
+          refuse_not_built!(node, "nil or #{Kinds::Variable.kind_words(kind)}, which has its own `#{own}`, in one place") if own
+        end
+      end
+
+      # The test the block gives where +given+ is not nil, and +of_nil+, true or false, where it is.
+      def where_present(node, given, of_nil, &)
+        test_where(node, present_test(given), of_nil, slot_tested: given.slots?, &)
+      end
+
+      # Does `name` compare the objects +given+ may hold member by member?
+      def compared_by_member?(given, name) = name != :equal? && given.object_kinds.any? { |kind| kind <= Struct || kind <= Data }
+
+      # `==` and its relatives asked of +receiver+, which may be nil.
+      def or_nil_compare(node, receiver, name, arguments)
+        refuse_argument_count!(node, name, arguments, 1)
+        other = arguments.first
+        differs = name == :!=
+        return differs ? present_test(receiver) : nil_test(receiver) if other.nil? && !own_compare?(receiver)
+        return two_or_nil_compare(node, receiver, name, other) if or_nil?(other)
+        return refuse_not_built!(node, "`#{name}` of a value that may be nil and an Array") if name != :equal? && (other.is_a?(ArrayRoom) || other.is_a?(Walk::PlayedArray))
+
+        # nil is equal to nothing but nil.
+        unused_until_asked(other) unless made?(other)
+        of_nil = other.nil? ? !differs : differs
+        where_present(node, receiver, of_nil) { apply(node, taken_held(receiver), name, [other], {}) }
+      end
+
+      # Does the class of the objects +given+ may hold compare them in its own way?
+      def own_compare?(given)
+        given.object_kinds.any? do |kind|
+          Walk::VALUE_COMPARES.any? { |name| !Making::RUBY_EQUALITY_OWNERS.include?(kind.instance_method(name).owner) }
+        end
+      end
+
+      # +name+, `==` or a relative, of +one+ and +other+, both of which may be nil. A kind that keeps nil
+      # as a number of its own compares the two numbers, nil or not.
+      def two_or_nil_compare(node, one, name, other)
+        return two_arrays_compare(node, one, name, other) if one.array || other.array
+
+        unless one.kind == other.kind && one.room.equal?(other.room)
+          refuse_not_built!(node, "`#{name}` of two values that may be nil, of two kinds,") unless [one, other].all? { |each| each.object_kinds.any? }
+          return compare_of_two_objects(node, one, name, other)
+        end
+        if one.absent.nil? && !own_compare?(one) && !compared_by_member?(one, name)
+          return name == :!= ? one.handle != other.handle : one.handle == other.handle
+        end
+
+        return own_compare_of_two(node, one, name, other) if own_compare?(one)
+
+        both_nil = both_tests(nil_test(one), nil_test(other))
+        same = where_present(node, one, false) do
+          where_present(node, other, false) { apply(node, taken_held(one), name == :!= ? :== : name, [taken_held(other)], {}) }
+        end
+        equal = either_test(both_nil, same)
+        return equal unless name == :!=
+
+        equal.is_a?(DSL::Condition) ? opposite(equal) : !equal
+      end
+
+      # The same where one or both are Arrays or nil: `equal?` asks whether they are one, and the others what they hold.
+      def two_arrays_compare(node, one, name, other)
+        refuse_not_built!(node, "`#{name}` of two values that may be nil, one an Array,") unless name == :equal?
+        return one.handle == other.handle if one.array && other.array && one.array.pool.equal?(other.array.pool)
+
+        both_tests(nil_test(one), nil_test(other))
+      end
+
+      # +name+ of +one+ and +other+, both of which may be nil, each an object of other classes than the other is.
+      def compare_of_two_objects(node, one, name, other)
+        return own_compare_of_two(node, one, name, other) if own_compare?(one)
+
+        equal = either_test(both_tests(nil_test(one), nil_test(other)),
+                            where_present(node, one, false) { where_present(node, other, false) { apply(node, taken_held(one), name == :!= ? :== : name, [taken_held(other)], {}) } })
+        return equal unless name == :!=
+
+        equal.is_a?(DSL::Condition) ? opposite(equal) : !equal
+      end
+
+      # +name+ of +one+ and +other+, both of which may be nil, where the objects compare in their own way:
+      # Ruby asks nil where +one+ is nil, and the object's own method otherwise, given nil or not.
+      def own_compare_of_two(node, one, name, other)
+        of_nil = both_tests(nil_test(one), name == :!= ? present_test(other) : nil_test(other))
+        either_test(of_nil, where_present(node, one, false) { apply(node, taken_held(one), name, [other], {}) })
+      end
+
+      # The operators on numbers that Ruby raises TypeError for, given nil, and those it raises
+      # ArgumentError for.
+      COERCING = %i[+ - * / % ** & | ^ div modulo].freeze
+      ORDERING = %i[< <= > >=].freeze
+
+      # +name+ on +receiver+ given what may be nil among +arguments+ and +keywords+, or NOT_ANSWERED where
+      # the call is a method of the game's, which takes it as it is.
+      def or_nil_argument_call(node, receiver, name, arguments, keywords)
+        other = arguments.first
+        one_argument = arguments.size == 1 && keywords.empty?
+        return ArrayCalls::NOT_ANSWERED if class_question?(receiver, name, arguments) || takes_nil?(receiver, name)
+        return compared_with_or_nil(node, receiver, name, other) if one_argument && Walk::VALUE_COMPARES.include?(name) && !receiver.is_a?(ArrayRoom) && !receiver.is_a?(Array)
+        return where_present(node, other, false) { apply(node, receiver, name, [taken_held(other)], {}) } if one_argument && name == :equal? && @builder.made_arrays.array?(receiver)
+        return or_nil_order(node, receiver, other) if one_argument && name == :<=> && (receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value))
+        if one_argument && (message = nil_operand_message(node, receiver, name))
+          return apply(node, receiver, name, [or_stop(other, message)], {})
+        end
+
+        return apply(node, receiver, name, arguments.map { |given| given_or_stop(node, given, name) }, keywords.transform_values { |given| given_or_stop(node, given, name) }) if stops_given_nil?(receiver, name, arguments, keywords)
+        return ArrayCalls::NOT_ANSWERED if array?(receiver) && takes_nil_item?(name, arguments)
+        if array?(receiver) && ITEM_AT_PLACE.include?(name) && or_nil?(other)
+          return apply(node, receiver, name, [or_stop(other, "#{place(node)}: no implicit conversion from nil to integer (TypeError)"), *arguments.drop(1)], {})
+        end
+        if one_argument && %i[include? member?].include?(name) && array?(receiver)
+          return receiver.is_a?(ArrayRoom) ? array_includes(node, receiver, name, other) : known_array_includes_or_nil(node, receiver, name, other)
+        end
+
+        refuse_not_built!(node, "`#{name}` given a value that may be nil")
+      end
+
+      # The calls of an Array whose first argument is a place in it.
+      ITEM_AT_PLACE = %i[[] []= at slice dig fetch].freeze
+
+      # Is `name` given +arguments+ a change that puts one item, which may be nil, in an Array, or a read that
+      # gives one where there is no item?
+      def takes_nil_item?(name, arguments)
+        return arguments.size == 1 if %i[<< push append].include?(name)
+
+        %i[[]= fetch].include?(name) && arguments.size == 2 && !or_nil?(arguments.first)
+      end
+
+      def array?(value) = value.is_a?(ArrayRoom) || value.instance_of?(Array)
+
+      # Is +name+ on +receiver+ a verb, or a method of a handle of the game's, given a number that may be nil?
+      # None takes nil for a number, so the game stops there where it is nil.
+      def stops_given_nil?(receiver, name, arguments, keywords)
+        return false if played?(receiver) || !Calls.verb?(receiver, name)
+
+        kinds = name == :call ? %i[number fraction state] : %i[number fraction]
+        [*arguments, *keywords.values].all? { |given| !or_nil?(given) || kinds.include?(given.kind) }
+      end
+
+      # +given+, handed to the verb +name+ at +node+, as the plain number: the game stops where it is nil.
+      def given_or_stop(node, given, name)
+        return given unless or_nil?(given)
+
+        or_stop(given, "#{place(node)}: `#{name}` is given nil, and it needs a #{given.kind == :state ? 'name' : 'number'}. " \
+                       "To fix this, test the value for nil before this line.")
+      end
+
+      # Is +name+ on +receiver+ a method of the game's own, one of its fields, or a `new` of its class?
+      def takes_nil?(receiver, name)
+        return true if (name == :new && game_class?(receiver)) || proc_call?(receiver, name)
+        return false if receiver.equal?(@builder) || played?(receiver) || !(made?(receiver) || Kinds::MadeVariable.keepable?(receiver))
+
+        method = method_of(receiver, name) or return false
+        game_source?(method) || attribute?(method) || member?(receiver, method) || method.owner.equal?(Comparable)
+      end
+
+      # `receiver == other` and its relatives, where +other+ may be nil and +receiver+ is not, or is nil.
+      def compared_with_or_nil(node, receiver, name, other)
+        differs = name == :!=
+        return differs ? present_test(other) : nil_test(other) if receiver.nil?
+
+        if made_or_setup?(receiver)
+          return object_matches(node, other, receiver) if name == :===
+
+          # Ruby's own `!=` asks the object's `==`, which may be the game's.
+          return !truth(apply(node, receiver, :==, [other], {})) if differs && takes_nil?(receiver, :==)
+        end
+        unused_until_asked(receiver) unless made?(receiver)
+        where_present(node, other, differs) { apply(node, receiver, name, [taken_held(other)], {}) }
+      end
+
+      # What Ruby says of +name+ on +receiver+, a number, given nil, or nil where it is no operator of one.
+      def nil_operand_message(node, receiver, name)
+        number = receiver.is_a?(Numeric) || (receiver.is_a?(DSL::Value) && !receiver.boolean?)
+        return nil unless number
+
+        kind = Kinds::Variable.class_written(receiver)
+        return "#{place(node)}: nil can't be coerced into #{kind} (TypeError)" if COERCING.include?(name)
+
+        "#{place(node)}: comparison of #{kind} with nil failed (ArgumentError)" if ORDERING.include?(name)
+      end
+
+      # Does +name+ on +receiver+ given +arguments+ hand a known nil to an operator on a number?
+      def nil_operand?(receiver, name, arguments)
+        receiver.is_a?(DSL::Value) && arguments.size == 1 && arguments.first.nil? && (COERCING.include?(name) || ORDERING.include?(name)) && !receiver.boolean?
+      end
+
+      # `when given` on +subject+, either of which may be nil: Ruby's `given === subject`, so +given+'s own
+      # method is asked, and handed nil where +subject+ is nil. nil itself matches nil alone.
+      def or_nil_when_test(condition, subject, given)
+        answer = choice_when_test(condition, subject, given)
+        return answer unless answer.equal?(ArrayCalls::NOT_ANSWERED)
+        return present_when_test(condition, subject, given) unless or_nil?(given)
+        return truth(subject.nil? ? nil_test(given) : compared_with_or_nil(condition, subject, :==, given)) unless given.object_kinds.any? || or_nil?(subject)
+        return truth(two_or_nil_compare(condition, given, :==, subject)) unless given.object_kinds.any?
+
+        of_nil = or_nil?(subject) ? both_tests(nil_test(given), nil_test(subject)) : both_tests(nil_test(given), subject.nil?)
+        either_test(of_nil, where_present(condition, given, false) { present_when_test(condition, subject, taken_held(given)) })
+      end
+
+      # The same where +given+ is not nil.
+      def present_when_test(condition, subject, given)
+        return given_matches(condition, subject, given) unless or_nil?(subject)
+        return nil_test(subject) if given.nil?
+        return object_matches(condition, subject, given) if made_or_setup?(given)
+        refuse_not_built!(condition, "A `when` of a class with its own `===` on a value that may be nil") if given.is_a?(Module) && !core_method?(given, :===, Module)
+
+        # Ruby's own answer for nil: a class matches it where nil is one of it.
+        of_nil = given.is_a?(Module) ? NilClass <= given || false : false
+        where_present(condition, subject, of_nil) { given_matches(condition, taken_held(subject), given) }
+      end
+
+      # `given === subject`, +given+ an object: its own method, or Ruby's, which asks whether the two are one
+      # and then its `==`.
+      def object_matches(node, subject, given)
+        return truth(apply(node, given, :===, [subject], {})) if game_source?(method_of(given, :===))
+
+        member_test(node, given, subject, :==)
+      end
+
+      # `kind === value`, +value+ being one that may be nil.
+      def or_nil_class_question(node, kind, value)
+        return one_of_test(value, members_of(value.choice, kind), nil_asked: NilClass <= kind || false) if value.choice
+
+        where_present(node, value, NilClass <= kind || false) { class_question(node, kind, taken_held(value)) }
+      end
+
+      # --- locals set on some paths ---
+
+      # What a local of the pass holding +held+ (Branches::Unset) gives, read at +node+: nil on the paths
+      # that did not set it. Its variable holds nil from the start of its scope, as Ruby's local does.
+      def unset_local(node, held, depth)
+        variable = held.variable
+        variable.become_or_nil!(place(node))
+        set_nil_at_start(variable, @scope_starts[-1 - depth], node)
+        variable.read
+      end
+
+      # The slot of the local +name+, read at +node+, which no line walked so far sets: one under a test
+      # known to fail, or after it in the loop the game runs. It holds nil from the start of its scope.
+      def local_no_path_set(name, depth, node)
+        variable = @builder.record_at(@scope_starts[-1 - depth]) { Kinds::Variable.made(@builder, name, nil, place(node)) }
+        pass_scope(depth)[name] = Walk::Slot.new(value: variable, depth: @played_depth)
+      end
+
+      # +variable+ set to nil at +start+ (a statement mark), once: where the walk took back the lines it
+      # was set in, it is set again.
+      #
+      # RowLiveness relies on it: a variable that holds where an Array's row starts is set before any line of its
+      # scope reads it, so the lines that name the variable are the only ones that need its row.
+      def set_nil_at_start(variable, start, node)
+        @nil_set_at ||= {}.compare_by_identity
+        set = @nil_set_at[variable]
+        return if set && start.container.children.any? { |statement| statement.equal?(set) }
+
+        @builder.record_at(start) do
+          variable.write(nil, place(node))
+          @nil_set_at[variable] = @builder.statement_mark.last
+        end
+      end
+    end
+  end
+end

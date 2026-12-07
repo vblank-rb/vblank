@@ -20,13 +20,14 @@ and a test fails when the two differ.
 - `shading` — works: the processor finds each lit pixel's colour in a table the build makes from the shading, one load a pixel. Each pixel is the colour the shading gives, exactly.
 - `recolor` — works: a background that draws with more than one list the game changes has one group of 16 background colors for each of those lists. When a list changes, the build copies its colors into that group. A background that walks between areas is refused there: this build does not make it yet.
 - `sprite` — works: a sprite with `over_picture: true` on a painted screen is the console's own sprite. The painted picture uses half of the sprites' memory, so their pictures have 16K, not 32K. A sprite whose poses are drawn from different lists of colors is refused: this build draws all the poses of one sprite from one list. Use one sprite for the poses of each list.
-- `layers` — works: a see-through layer cannot hold a background and a sprite on one screen. The display mixes a see-through sprite with one thing behind it, not two. Over the layer's own background, the sprite cannot also show what is behind the layer. The build refuses such a layer.
+- `layers` — works: `subtract: true` is refused: an Advance's display can add a layer to what is behind it, and can make the whole picture darker or brighter. It cannot take what is behind a layer away from the layer. A see-through layer cannot hold a background and a sprite on one screen. The display mixes a see-through sprite with one thing behind it, not two. Over the layer's own background, the sprite cannot also show what is behind the layer. The build refuses such a layer.
 - `layer` — works: see `layers`.
-- `background` — works: `cells_in_front: true` is refused: an Advance keeps one priority for a whole background, and no priority for one cell. To put a whole background in front of the sprites, use `layers`. `above_row:` is refused: this build does not make it yet. `hide` and `show` switch the layer of the background off and on in the display settings. They use no window, so a game can hide a background and have a light. `show_only_inside` uses the display's second window. One background at a time can be held to a box. A game that holds one cannot also have a light, a status bar, a fade held to part of the screen, or a fade under a layer, because these need the same windows. With `held: true`, the cells a pass changes with `set_tile` wait in work memory and go into video memory together in the gap between frames, so they all show on the next frame. Up to 1024 changes wait. A pass that makes more writes the waiting ones at once.
+- `background` — works: `first_color_solid: true` is refused: colour 0 of an Advance background palette is see-through and shows what is behind the background, so no tile can show a colour of its own there. `cells_in_front: true` is refused: an Advance keeps one priority for a whole background, and no priority for one cell. To put a whole background in front of the sprites, use `layers`. `above_row:` is refused: this build does not make it yet. `hide` and `show` switch the layer of the background off and on in the display settings. They use no window, so a game can hide a background and have a light. `show_only_inside` uses the display's second window. One background at a time can be held to a box. A game that holds one cannot also have a light, a status bar, a fade held to part of the screen, or a fade under a layer, because these need the same windows. With `held: true`, the cells a pass changes with `set_tile` wait in work memory and go into video memory together in the gap between frames, so they all show on the next frame. Up to 1024 changes wait. A pass that makes more writes the waiting ones at once.
 - `status_bar` — works: the bar takes one of the four background layers. A game with a bar cannot also have a light, a fade held to part of the screen, or a fade under a layer, because these need the same part of the display.
 - `font` — works: a font of the game's own pictures (`pictures:` or `strip:`) draws each character as its picture: a `blit` on a painted screen, a sprite on a tiled one.
 - `uses` — works: a pack's verbs are verbs of the game's own, and each one has its answer here.
 - `data_pack` — works: the cartridge holds what each slot holds, as if the game had written it.
+- `table_groups` — works: the cartridge holds every table in reach the whole time, so `load` reads nothing and costs nothing.
 - `shell_screen` — works: the cartridge holds nothing of it. Only a build as a shell shows a first screen.
 - `dump_func` — works: it lists the ARM a routine was made into.
 - `entry` — works: the game can write raw ARM instructions, the machine code of the Advance's processor.
@@ -41,21 +42,24 @@ and a test fails when the two differ.
 - `computer_gamepad` — works: they are for the game built for a computer (the window, `vblank run`, the web page): the cartridge is built byte for byte as without it.
 - `enable_sound` — works: `main_volume:` sets the main volume of the sound chip to the nearest of its eight steps, from an eighth to all. At 0, the sound stays off. The square, wave and noise voices can also play at a half or a quarter of each step, so a quiet main volume is nearer. Recordings play at half or at all, whichever is nearer.
 - `song` — works: a part can sit between the speakers. A square, wave or noise part between the speakers (`pan -0.7`) plays from one speaker if that side is two or more times as loud as the other side. If not, it plays from both speakers. A part that plays a recording plays from both speakers, wherever `pan` puts it: all recordings are mixed into one sound, and both speakers play it.
+- `sound_driver` — works: `effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's `sent_after_rows:` are refused: this build does not make them yet.
 - `songs` — works: A recorded note with `glides: true` carries on the note sounding at a new pitch, loudness and side: it goes on from where it has got to, and the voice is not struck again. A note on the noise voice can have its own `metallic:`, and a note on the wave voice can have its own `wave:`. The note sets them when it starts.
+- `sound_effects` — works: A recorded note of a Score with `note_fade_out:` falls to silence over the frame after it ends, the nearest the mixer can come to a shorter fade.
 
 These work as their group files say:
 
 `setting`, `feature?`, `wait_vblank`, `halt`, `debug_halt`, `game_loop`, `once_a_frame`,
-`frames_since_power_on`, `each_pass`, `every`, `after`, `repeat`, `timer`, `pixel`, `fill_rect`,
-`draw_rect_at`, `draw_column_at`, `clear_screen`, `inside`, `grid`, `camera`,
-`redraw_on_change`, `place`, `viewer`, `screen_spot`, `change_picture`, `fade`, `tint`,
-`fade_in`, `fade_out`, `flash_screen`, `fade_level`, `shake_screen`, `pixelate`, `pixelate_in`,
-`pixelate_out`, `pixelate_size`, `spotlight`, `iris_in`, `iris_out`, `iris_shut?`, `pulse`,
-`camera_follows`, `image`, `color`, `rgb`, `rgb8`, `colors`, `colors_in_use`, `colors_name_of`,
-`color_walk`, `mirror`, `upside_down`, `blit`, `draw_in_order`, `hide_sprites`,
-`picture_groups`, `pool`, `box`, `tiles`, `canvas`, `tile_pictures`, `sprite_tiles`,
-`draw_text`, `draw_number`, `text_width`, `text_height`, `menu`, `var`, `save_var`, `save_data`,
-`clock`, `saves_keep_everything`, `part`, `start_over`, `list`, `func`, `call`, `scene`,
-`max_players`, `seed`, `randomize`, `roll`, `rand`, `chance`, `random_numbers`, `define_sound`,
-`beep`, `noise`, `wave`, `stop_wave`, `play_song`, `stop_music`, `hold_music`, `release_music`,
-`music_volume`, `fade_music_in`, `fade_music_out`, `sound_effects`, `sample`, `instrument`.
+`frames_since_power_on`, `hold_frame`, `each_pass`, `every`, `after`, `repeat`, `timer`,
+`pixel`, `fill_rect`, `draw_rect_at`, `draw_column_at`, `clear_screen`, `inside`, `grid`,
+`camera`, `redraw_on_change`, `place`, `viewer`, `screen_spot`, `change_picture`, `fade`,
+`tint`, `fade_in`, `fade_out`, `flash_screen`, `fade_level`, `shake_screen`, `pixelate`,
+`pixelate_in`, `pixelate_out`, `pixelate_size`, `spotlight`, `iris_in`, `iris_out`,
+`iris_shut?`, `pulse`, `camera_follows`, `image`, `color`, `rgb`, `rgb8`, `colors`,
+`colors_in_use`, `colors_name_of`, `color_walk`, `mirror`, `upside_down`, `blit`,
+`draw_in_order`, `hide_sprites`, `picture_groups`, `pool`, `box`, `tiles`, `canvas`,
+`tile_pictures`, `sprite_tiles`, `draw_text`, `draw_number`, `text_width`, `text_height`,
+`menu`, `var`, `save_var`, `save_data`, `clock`, `saves_keep_everything`, `part`, `start_over`,
+`list`, `func`, `call`, `scene`, `in_scene`, `max_players`, `seed`, `randomize`, `roll`, `rand`,
+`chance`, `random_numbers`, `define_sound`, `beep`, `noise`, `wave`, `stop_wave`, `play_song`,
+`stop_music`, `hold_music`, `release_music`, `music_volume`, `fade_music_in`, `fade_music_out`,
+`sample`, `instrument`.

@@ -135,6 +135,27 @@ module VBlank
           def refuse_unsupported_picture!
             refuse_picture!("more than #{MAX_SEE_THROUGH} see-through layers") if @see_through.size > MAX_SEE_THROUGH
             refuse_picture!("more than #{MAX_BACKGROUNDS} backgrounds") if @stacking.scenery.length > MAX_BACKGROUNDS
+            refuse_first_color_solid_with_sprites!
+          end
+
+          # A sprite behind a background that keeps its first colour (Nodes::Background#first_color_solid)
+          # shows where the background is at place 0, as a Game Boy Color draws it (Reference#with_first_color_phase).
+          # The runtimes paint a background's tile whole, so they draw that sprite hidden: a part not made yet.
+          # The same holds for its cells marked in front, which they repaint over sprites whole.
+          def refuse_first_color_solid_with_sprites!
+            solid = @stacking.scenery.select(&:first_color_solid)
+            return if solid.empty?
+
+            if solid.any?(&:cells_in_front?)
+              raise NotMadeYet.new("This game has a background with both `first_color_solid: true` and `cells_in_front: true`. " \
+                                   "#{build_name} does not make that yet. The cartridge build for the Game Boy Color does.",
+                                   part: "a background that keeps its first colour and has cells in front")
+            end
+            return unless Stacking.scenery_over_objects?(@stacking.depths, scenery: @stacking.scenery, objects: @stacking.objects)
+
+            raise NotMadeYet.new("This game puts a sprite behind a background that shows each bank's first colour " \
+                                 "(`first_color_solid: true`). #{build_name} does not make that yet. The cartridge build for " \
+                                 "the Game Boy Color does.", part: "a sprite behind a background that keeps its first colour")
           end
 
           # Reference#place_blocks: where this program's blocks stop. A program that pixelates
@@ -750,14 +771,15 @@ module VBlank
             starts
           end
 
-          # Each see-through layer as rg_screen.h's three flags (Reference#fixed_see_through?,
-          # SeeThroughLayer#split, and the half of Reference#layer_has_anything? that asks
-          # about sprites, in any layer it can be in). Which of them a sprite is in is handed over
-          # as it is drawn (#see_through_drawn_at).
+          # Each see-through layer as rg_screen.h's four flags (Reference#fixed_see_through?,
+          # SeeThroughLayer#split, the half of Reference#layer_has_anything? that asks about
+          # sprites, in any layer it can be in, and SeeThroughLayer#subtract). Which of them a
+          # sprite is in is handed over as it is drawn (#see_through_drawn_at).
           def see_through_array
             flags = @see_through.flat_map do |layer|
               [layer.shows.kind == :int && layer.behind.kind == :int, layer.split,
-               @objects.each_value.any? { |obj| layers_drawn_at(obj).include?(layer.name) }].map { |flag| flag ? 1 : 0 }
+               @objects.each_value.any? { |obj| layers_drawn_at(obj).include?(layer.name) },
+               layer.subtract].map { |flag| flag ? 1 : 0 }
             end
             runtime_array("see_through", "int32_t", flags)
           end

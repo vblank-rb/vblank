@@ -22,6 +22,10 @@ module VBlank
         def initialize(verb:, words:, can:, reason: nil) = super
       end
 
+      # Why a console that draws a cell in front over every sprite refuses a sprite told `in_front: true`.
+      COVERED_BY_CELLS_IN_FRONT = "it draws a background cell marked in front over every sprite. " \
+                                  "To fix this, take away `in_front: true`."
+
       # A verb written in other verbs leaves no step of its own: a `pulse` is a sprite's size walked
       # every frame, an iris is the game's light closing. The steps alone would have a console
       # answer for the verb underneath, in words about a sprite that resizes or a light, which is
@@ -53,10 +57,12 @@ module VBlank
       end
 
       # A cell written on the frame being drawn: a bar's is asked under the status bar's answer, a
-      # plain background's under its own words, which say why the console cannot.
-      def cell_written_now_question(node, console)
-        bar = node.root.walk.any? { |named| named.kind == :background && named.name == node.name && named.bar? }
-        if bar
+      # plain background's under its own words, which say why the console cannot. +bars+ keeps the
+      # names of each program's bars (#bar_names) for a caller asking of many cells.
+      def cell_written_now_question(node, console, bars = nil)
+        root = node.root
+        names = bars ? (bars[root] ||= bar_names(root)) : bar_names(root)
+        if names.include?(node.name)
           return Question.new(:status_bar, "This line shows a bar's cell on the frame being drawn (`now: true`)",
                               console.changes_cells_while_drawing)
         end
@@ -67,12 +73,15 @@ module VBlank
                      "To fix this, take away `now: true`.")
       end
 
+      # The names of the status bars of the program +root+.
+      def bar_names(root) = root.walk.filter_map { |named| named.name if named.kind == :background && named.bar? }
+
       # The verb whose steps +verb+ is made of, or nil for a verb with steps of its own.
       def made_of(verb) = WRITTEN_VERBS[verb]&.made_of
 
       # The Question +node+ asks of +console+ (a Console::Description), or nil for a line that asks
-      # for nothing a console could lack.
-      def question_for(node, console)
+      # for nothing a console could lack. +bars+ is #cell_written_now_question's.
+      def question_for(node, console, bars = nil)
         case node.kind
         when :raw then Question.new(:entry, "This line hands the Advance's processor raw instructions (`entry`)", nil)
         when :shade_outside then Question.new(:spotlight, "This game has a light (`spotlight`)", nil)
@@ -87,18 +96,14 @@ module VBlank
         # written in the program is told to the console once and has no step of its own. A
         # console that mixes only by half is asked no more here: its build says which amounts
         # it can show.
-        when :layers
-          unless node.see_through.empty?
-            Question.new(:layers, "This game shows one layer through another (`transparency:`)",
-                         console.blends || console.mixes_by_half)
-          end
+        when :layers then layers_question(node, console)
         # ...and the step that tells the console again how see-through a layer is, before each
         # frame, for an amount the game works out. Only a console that blends by any amount can.
         when :see_through
           Question.new(:layers, "This game changes how much one layer shows through another as the game runs",
                        console.blends || (console.mixes_by_half && node.added == true))
         when :set_tile
-          cell_written_now_question(node, console) if node.now
+          cell_written_now_question(node, console, bars) if node.now
         when :held, :pressed, :pulled then button_question(node, console)
         when :players_connected
           Question.new(:players_connected, "This line asks how many players are connected (`players_connected`)", nil)
@@ -110,9 +115,8 @@ module VBlank
         when :background
           if node.above_row
             Question.new(:background, "This background shows only above a row (`above_row:`)", console.holds_background_above_row)
-          elsif node.cells_in_front?
-            Question.new(:background, "Background :#{node.name} draws some of its cells in front of the sprites " \
-                                      "(`cells_in_front: true`)", console.cells_in_front)
+          else
+            background_settings_question(node, console)
           end
         when :box_background
           if node.whole
@@ -146,11 +150,28 @@ module VBlank
             Question.new(:sprite, "This sprite turns or resizes (`scale`, `face_angle`, `turn`, `pulse`)",
                          console.turning_sprites)
           elsif node.in_front
-            # The same part of the console as a background's cells in front: a priority bit in each sprite.
+            # A console whose cell covers every sprite has no sprite to put over it (its +cells_in_front+ is
+            # true and its +sprites_over_cells_in_front+ false), and says why.
             Question.new(:sprite, "This sprite is drawn in front of a background's cells marked in front (`in_front: true`)",
-                         console.cells_in_front)
+                         console.sprites_over_cells_in_front, console.cells_in_front ? COVERED_BY_CELLS_IN_FRONT : nil)
           end
         end
+      end
+
+      # What a background from the data pack asks of the console by its settings: each cell in front of
+      # the sprites, and each bank's first colour at place 0. Where it asks both, the one this console
+      # cannot do is the question.
+      def background_settings_question(node, console)
+        questions = []
+        if node.cells_in_front?
+          questions << Question.new(:background, "Background :#{node.name} draws some of its cells in front of the sprites " \
+                                                 "(`cells_in_front: true`)", console.cells_in_front)
+        end
+        if node.first_color_solid
+          questions << Question.new(:background, "Background :#{node.name} shows each bank's first colour at place 0 of its " \
+                                                 "tiles (`first_color_solid: true`)", console.background_colour_zero_drawn)
+        end
+        questions.find { |question| question.can == false } || questions.first
       end
 
       # What the program's own settings ask: how many players it takes, and the main volume it names
@@ -201,6 +222,21 @@ module VBlank
         end
 
         Question.new(:held, "This line reads the #{node.button.inspect} button", has_button)
+      end
+
+      # The layers' declaration asks for a display that mixes one layer into another, and for a
+      # layer that takes what is behind it away (`subtract: true`), one that can subtract. A
+      # console that mixes none is refused for the first, which says all it needs to.
+      def layers_question(node, console)
+        return if node.see_through.empty?
+
+        mixes = console.blends || console.mixes_by_half
+        unless mixes && node.see_through.any?(&:subtract)
+          return Question.new(:layers, "This game shows one layer through another (`transparency:`)", mixes)
+        end
+
+        Question.new(:layers, "This game takes what is behind a layer away from it (`subtract: true`)",
+                     console.subtracts_behind)
       end
 
       # Whether +console+ has the button +button+ names; any button at all, every console has.

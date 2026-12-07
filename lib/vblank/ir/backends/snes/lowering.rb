@@ -50,8 +50,8 @@ module VBlank
           # test_snes_kind_coverage.rb.
           STATEMENT_KINDS = (%i[
             program set add sub copy negate abs negate_abs clamp call call_one_of
-            halt stop_full wait_vblank list_new list_push list_drop list_set list_fill list_copy list_sort list_pack
-            timer_start timer_stop on_timer show_light_now rumble show_held_tiles
+            halt stop_full stop wait_vblank list_new list_push list_drop list_set list_fill list_copy list_sort list_pack
+            timer_start timer_stop on_timer show_light_now rumble show_held_tiles load_table_group
           ] + ControlFlow::STATEMENT_KINDS + Picture::STATEMENT_KINDS + Paint::STATEMENT_KINDS + Saving::STATEMENT_KINDS +
             Sound::STATEMENT_KINDS + Nodes.of_role(:declaration)).freeze
 
@@ -73,6 +73,7 @@ module VBlank
             when :call_one_of then emit_call_one_of(node)
             when :halt then emit_halt(node)
             when :stop_full then emit_stop_full(node)
+            when :stop then emit_stop(node)
             when :wait_vblank then emit_wait_vblank(node)
             when :list_new then emit_list_new(node)
             when :list_push then emit_list_push(node)
@@ -92,6 +93,8 @@ module VBlank
             # a Super Nintendo cartridge has no rumble motor, so nothing is felt
             # (Console::Description#rumbles)
             when :rumble then emit_nothing(node)
+            # the cartridge holds every table in reach the whole time
+            when :load_table_group then emit_nothing(node)
             # video memory is written only between frames here, so a held background's changes
             # already show together
             when :show_held_tiles then emit_nothing(node)
@@ -269,8 +272,9 @@ module VBlank
           # +screen_colors+ has each scene bring its own background colours in, and +sprite_colors+ its
           # own sprite colours, +sprite_tiles+ its own sprite tiles, and +background_tiles+ its own
           # background tiles (Art). +one_sprite_tile_set+ makes one set of a sprite's pictures for
-          # all the lists of colours it wears (Picture#palette_in_places). +chip+ is a cartridge
-          # with a Super FX, which runs the routines marked for it (Chip). +cache+ is what the build
+          # all the lists of colours it wears (Picture#palette_in_places), and +shared_pose_tiles+ draws a
+          # copy in another list from its picture's own tiles where it can (Art::Worn).
+          # +chip+ is a cartridge with a Super FX, which runs the routines marked for it (Chip). +cache+ is what the build
           # works out from the program once for all its tries (BuildCache), its background pictures'
           # pixels among it (Art::TileMemo). +scene_recordings+ has each scene bring its own recordings
           # into the sound unit (Runtime::Sound, "Each scene's recordings"). +shared_held_lists+ has the
@@ -278,8 +282,10 @@ module VBlank
           # +small_sprite_scenes+ are the crowded scenes whose sprites give up squares (Art).
           def initialize(program, memory:, sprite_squares: true, screen_colors: false, sprite_colors: false, sprite_tiles: false,
                          background_tiles: false, lean_square_scenes: {}, small_sprite_scenes: [], one_sprite_tile_set: false,
-                         chip: false, scene_recordings: false, shared_held_lists: false, cache: BuildCache.for(SNES, program))
+                         chip: false, scene_recordings: false, shared_held_lists: false, shared_pose_tiles: false,
+                         cache: BuildCache.for(SNES, program))
             @program = program
+            @shared_pose_tiles = shared_pose_tiles
             @shared_held_lists = shared_held_lists
             @scene_recordings = scene_recordings
             @cache = cache
@@ -753,7 +759,7 @@ module VBlank
           # whatever the lowering keeps of its own after.
           def walk_numbers_by_weight(use)
             @reachable.select { |node| node.kind == :repeat }.filter_map(&:pool_walk).flat_map do |walk|
-              kept = [walk.ahead, (walk.last if @plan.chain_changed_during_walks?(walk.pool)), walk.at].compact
+              kept = [walk.ahead, (walk.last if @plan.walk_stops_at_last?(walk)), walk.at].compact
               kept.map { |name| DirectPageChoice.new(variable: nil, weight: use.weight(name), bytes: 4) }
             end
           end
@@ -1613,6 +1619,23 @@ module VBlank
             @asm.jml(@asm.long("rt_fault"))
           end
 
+          # The game stops with a message (Reference#exec_stop): no list, and the message's number
+          # into FAULT for the reader to word as the interpreter does (CartridgeFaults::STOPPED).
+          def emit_stop(node)
+            fault = @memory[Runtime::Frame::FAULT]
+            [[Runtime::Frame::FAULT_LIST, 0], [Runtime::Frame::FAULT_FIRST, @plan.stop_number(node)],
+             [Runtime::Frame::FAULT_SECOND, 0]].each do |at, number|
+              [[number & 0xFFFF, at], [number >> 16, at + 2]].each do |half, place|
+                next @asm.stz(@asm.abs(fault + place)) if half.zero?
+
+                @asm.lda(half)
+                @asm.sta(@asm.abs(fault + place))
+              end
+            end
+            @asm.lda(Runtime::Frame::STOPPED)
+            @asm.jml(@asm.long("rt_fault"))
+          end
+
           # The runtime ends the frame (shows it, reads the buttons, keeps time), and the frame
           # counters the program can read move on, where the interpreter moves them
           # (Reference#store_frame_counters): the frames shown by every frame the pass took, and what
@@ -2033,12 +2056,14 @@ module VBlank
             ahead = place_of(keep_local(:walk_ahead, every_turn: true))
             # Where the chain cannot change while the walk runs, the last thing's link is NONE and
             # the walk stops on it alone (LoweringPlan#chain_changed_during_walks?), keeping no last.
-            last = place_of(keep_local(:walk_last, every_turn: true)) if @plan.chain_changed_during_walks?(walk.pool)
+            last = place_of(keep_local(:walk_last, every_turn: true)) if @plan.walk_stops_at_last?(walk)
             at = place_of(walk.at)
+            # A walk that reaches what its body adds keeps where it is, to read the link after the body (WalkTurn#here).
+            here = place_of(keep_local(:walk_here, every_turn: true)) if walk.reaches_added?
             index = place_of(node.index)
             # X, INC and DEC reach only the first 64K by their short address; a walk whose numbers
             # went further is walked the tree's way, from the copies of the chain's ends it makes.
-            if [ahead, last, at, index].compact.any? { |place| place > 0xFFFF }
+            if [ahead, last, at, here, index].compact.any? { |place| place > 0xFFFF }
               walk_starts.each { |set, walked| emit_assignment(set) if walked.equal?(node) }
               return emit_control_flow_statement(node)
             end
@@ -2053,7 +2078,7 @@ module VBlank
             emit_slot_scaled(kept_place_of(starts.fetch(walk.ahead, walk.ahead)), ahead, shifts)
             emit_slot_scaled(kept_place_of(starts.fetch(walk.last, walk.last)), last, shifts) if last
             current&.partners&.each { |name, scaled| emit_slot_scaled(place_of(name), scaled, shifts) }
-            turn = WalkTurn.new(walk: walk, at: at, ahead: ahead, last: last, shifts: shifts, current: current, body: body)
+            turn = WalkTurn.new(walk: walk, at: at, ahead: ahead, last: last, here: here, shifts: shifts, current: current, body: body)
             @asm.label(top)
             @asm.ldx(at_place(ahead))
             @asm.branch_long(:bmi, done)
@@ -2074,15 +2099,25 @@ module VBlank
 
           # One turn of a walk stepped the console's way (#emit_stepped_walk): the walk, where its
           # variable, the thing ahead and the last are kept, how far a slot is shifted to its place,
-          # the ScaledCurrent or nil, and the body.
-          WalkTurn = Data.define(:walk, :at, :ahead, :last, :shifts, :current, :body)
+          # the ScaledCurrent or nil, and the body. +here+ is where the walk keeps the place X holds, for the link read after
+          # a body that may add; nil where the link is read before it.
+          WalkTurn = Data.define(:walk, :at, :ahead, :last, :here, :shifts, :current, :body)
 
           # A turn after X is set to the thing's place: the link to the next thing read, then the
           # body, with X noted as the place.
           def emit_walk_turn(turn)
             links = list_slots(turn.walk.links)
             @asm.note_x_holds([turn.at, links.stride])
-            emit_walk_link_read(links, @lists.fetch(turn.walk.links)[2], turn.ahead, turn.last, turn.shifts)
+            width = @lists.fetch(turn.walk.links)[2]
+            if turn.here
+              @asm.stx(at_place(turn.here))
+              with_scaled_current(turn.walk.at, turn.current) { turn.body.each { |child| statement(child) } }
+              @asm.ldx(at_place(turn.here))
+              @asm.note_x_holds([turn.at, links.stride])
+              return emit_walk_link_read(links, width, turn.ahead, nil, turn.shifts)
+            end
+
+            emit_walk_link_read(links, width, turn.ahead, turn.last, turn.shifts)
             with_scaled_current(turn.walk.at, turn.current) { turn.body.each { |child| statement(child) } }
           end
 
@@ -4384,7 +4419,8 @@ module VBlank
           # Reference#clamp_value: held at the floor, then at the ceiling.
           def value_of_clamped(node)
             value(node.operand)
-            [[node.min, :<], [node.max, :>]].each do |bound, op|
+            ends = [([node.min, :<] if ClampEnds.floor_tested?(node.min)), ([node.max, :>] if ClampEnds.ceiling_tested?(node.max))]
+            ends.compact.each do |bound, op|
               halves = halves_in_place(bound)
               unless halves
                 # The bound worked out with the number so far kept on the stack, then into R1.

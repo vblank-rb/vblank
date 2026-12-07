@@ -168,8 +168,9 @@ module VBlank
       end
 
       # The parts and scene in force on this line: the part `part` opened, the scene whose body
-      # is being built, and those the routine being built was written in.
-      def part_owners_here = [*@owners_written_in, @part_open, scene_being_built].compact.uniq
+      # is being built, and those the routine being built was written in. Where the plain Ruby
+      # compiler named the owners (RubyCompiler::PerFrameVerbs#with_part_owners), those alone.
+      def part_owners_here = @part_owners_named || [*@owners_written_in, @part_open, scene_being_built].compact.uniq
 
       # Keep the parts and scene in force where routine +name+ is written, for its body.
       def remember_part_owners_of_routine(name)
@@ -194,6 +195,8 @@ module VBlank
       def part_members = (@part_members ||= {})
 
       def scene_being_built
+        return @scene_setup.name if @scene_setup
+
         routine = @building_routine.to_s
         routine.delete_prefix("_scene_").to_sym if routine.start_with?("_scene_")
       end

@@ -28,6 +28,7 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 - `debug_halt` — works: the game stops there, as `halt` does; the program is not cut short.
 - `game_loop` — works: the same as on the Advance.
 - `once_a_frame` — works: the same as on the Advance.
+- `hold_frame` — works: the same as on the Advance.
 - `frames_since_power_on` — works: the same as on the Advance.
 - `each_pass` — works: the same as on the Advance.
 - `every` — works: the same as on the Advance.
@@ -85,12 +86,12 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 - `pool` — works: the same as on the Advance.
 - `box` — works: the same as on the Advance.
 - `tiles` — works: the build does not make tiles that the game paints from a list (`changed`) yet. It refuses them and says so.
-- `background` — works: a background is a picture kept in video RAM, drawn by the graphics chip at its scroll. Each pixel is a number into a list of the background's colours, 4 bits a pixel for 15 colours or fewer and 8 for 255 or fewer, so `draw_with` and a fade change one list. A background of more colours takes 16 bits a pixel, and its colours cannot change. The build does not make these yet: `cells_in_front: true`, `held: true`, `hide`, `show`, `show_only_inside`, `scroll_each_row`, and a background that turns or resizes. It refuses each of them and says so. On a painted screen, a background is painted into the picture where it is put up. The build does not make one there that moves or changes yet. A game can show a painted screen and one drawn from tiles at different times; the build does not make a fade or a tint in such a game yet. It refuses each of these and says so.
+- `background` — works: `first_color_solid: true` is refused: this build does not make it yet. a background is a picture kept in video RAM, drawn by the graphics chip at its scroll. Each pixel is a number into a list of the background's colours, 4 bits a pixel for 15 colours or fewer and 8 for 255 or fewer, so `draw_with` and a fade change one list. A background of more colours takes 16 bits a pixel, and its colours cannot change. The build does not make these yet: `cells_in_front: true`, `held: true`, `hide`, `show`, `show_only_inside`, `scroll_each_row`, and a background that turns or resizes. It refuses each of them and says so. On a painted screen, a background is painted into the picture where it is put up. The build does not make one there that moves or changes yet. A game can show a painted screen and one drawn from tiles at different times; the build does not make a fade or a tint in such a game yet. It refuses each of these and says so.
 - `status_bar` — works: the same as on the Advance.
 - `canvas` — works: this build does not make it yet. The build refuses a game that uses it and says why (see Not made yet).
 - `tile_pictures` — works: this build does not make it yet. The build refuses a game that uses it and says why (see Not made yet).
 - `sprite_tiles` — works: this build does not make it yet. The build refuses a game that uses it and says why (see Not made yet).
-- `layers` — works: a layer holds a background or sprites. A layer of backgrounds can be see-through by three amounts only. They are the amounts the graphics chip can mix. The first is half of the layer over half of what is behind it: `transparency:` from 50 to 56, or `shows: 50, shows_behind: 50`. The second is all of the layer added to all of what is behind it: `shows: 100, shows_behind: 100`. The third is a quarter of the layer added to all of what is behind it: `shows: 25, shows_behind: 100`. A layer can also be solid (`transparency: 0`) or not seen at all (`transparency: 100`). The build refuses other amounts. An amount the game works out as it runs is refused too. A see-through layer of sprites is refused: this build does not make it yet.
+- `layers` — works: a layer holds a background or sprites. A layer of backgrounds can be see-through by three amounts only. They are the amounts the graphics chip can mix. The first is half of the layer over half of what is behind it: `transparency:` from 50 to 56, or `shows: 50, shows_behind: 50`. The second is all of the layer added to all of what is behind it: `shows: 100, shows_behind: 100`. The third is a quarter of the layer added to all of what is behind it: `shows: 25, shows_behind: 100`. A layer can also be solid (`transparency: 0`) or not seen at all (`transparency: 100`). The build refuses other amounts. `subtract: true` is refused too. The graphics chip can take a layer away from what is behind it, but it cannot take what is behind away from the layer. An amount the game works out as it runs is refused too. A see-through layer of sprites is refused: this build does not make it yet.
 - `layer` — works: see `layers`.
 - `draw_text` — works: the same as on the Advance.
 - `draw_number` — works: see `draw_text`.
@@ -109,8 +110,10 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 - `func` — works: `fast:` means nothing on a PlayStation, which runs all of its code alike.
 - `call` — works: the same as on the Advance.
 - `scene` — works: see `func` for `fast:`.
+- `in_scene` — works: the same as on the Advance.
 - `uses` — works: a pack's verbs are verbs of the game's own, and each one has its answer here.
 - `data_pack` — works: the program holds what each slot holds, as if the game had written it.
+- `table_groups` — works: the build makes a disc with each group on it: an image of its sectors (.bin) and the cue sheet an emulator opens (.cue). Each set of groups has a room in memory as big as its biggest group. `load` reads the group from the disc into the room at the drive's double speed, about 300K a second. The game waits until the group is in, and the music plays on. If the group is in the room already, `load` reads nothing.
 - `shell_screen` — works: the program holds nothing of it. Only a build as a shell shows a first screen.
 - `dump_func` — **refused**: it lists the ARM a routine was made into, and a PlayStation has no ARM processor to list it for.
 - `entry` — **refused**: `entry` is raw ARM for the Advance's processor, which a PlayStation does not have.
@@ -144,8 +147,9 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 - `music_volume` — works: the same as on the Advance.
 - `fade_music_in` — works: the same as on the Advance.
 - `fade_music_out` — works: the same as on the Advance.
+- `sound_driver` — works: `effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's `sent_after_rows:` are refused: this build does not make them yet.
 - `songs` — works: see `song`. A recorded note with `glides: true` carries on the note sounding at a new pitch, loudness and side: it goes on from where it has got to, and the voice is not struck again. A note on the noise voice can have its own `metallic:`, and a note on the wave voice can have its own `wave:`. The note sets them when it starts. If the game sets its music volume, such a note is refused: this build does not make it yet.
-- `sound_effects` — works: see `song`.
+- `sound_effects` — works: see `song`. A recorded note of a Score with `note_fade_out:` falls to silence over the frame after it ends, the nearest the mixer can come to a shorter fade.
 - `sample` — works: the sound chip plays recordings itself, each on a voice of its own with its own loudness and shape, 16 at once.
 - `instrument` — works: see `sample`.
 

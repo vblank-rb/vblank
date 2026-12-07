@@ -9,6 +9,7 @@ Gem::Specification.new do |spec|
   spec.summary       = "Ruby DSL for building GBA ROMs"
   spec.description   = "A Ruby DSL that generates valid Game Boy Advance ROM files"
   spec.homepage      = "https://github.com/vblank-rb/vblank"
+  spec.metadata["documentation_uri"] = "https://vblank.app/docs/"
   # MIT, but for ruby-snes-emulator/core/bsnes-vblank-probe.patch, a change to bsnes and so under
   # bsnes's licence, and ruby-dos-emulator/core/dosbox-vblank-probe.patch, a change to DOSBox and so
   # under DOSBox's (each folder's core/LICENSE.md says more).
@@ -39,7 +40,10 @@ Gem::Specification.new do |spec|
   # `vblank run` reaches SDL3 through Fiddle. It comes with Ruby, but a game's bundle can load only
   # what a gem names.
   spec.add_dependency "fiddle"
-  spec.add_dependency "prism"
+  # The plain Ruby compiler walks Prism's trees and copies their nodes, so it is held to the series
+  # it is tested on, the one Ruby 4.0 ships. Gemfile.lock is not committed, so this range is all a
+  # fresh install goes by.
+  spec.add_dependency "prism", "~> 2.1"
   # Runs ext/vblank/Rakefile when the gem is installed.
   spec.add_dependency "rake", "~> 13.0"
   spec.add_dependency "thor", "~> 1.3"

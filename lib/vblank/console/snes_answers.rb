@@ -52,6 +52,7 @@ module VBlank
         debug_halt: works("the game stops there, as `halt` does; the cartridge is not cut short."),
         game_loop: works,
         once_a_frame: works,
+        hold_frame: works,
         frames_since_power_on: works,
         each_pass: works,
         every: works,
@@ -106,7 +107,9 @@ module VBlank
         pixelate_out: works("see `pixelate`."),
         pixelate_size: works,
         spotlight: refused("a light darkens everything outside a circle by degrees, and a Super Nintendo's " \
-                           "colour maths only adds, subtracts or halves. Use `fade` to darken the whole screen."),
+                           "colour maths only adds, subtracts or halves. Use `fade` to darken the whole screen. " \
+                           "For a light that the game draws itself, use a layer that takes what is behind it " \
+                           "away: `layer :light, shows: 100, shows_behind: 100, subtract: true`."),
         iris_in: refused("the iris is the game's light closing (see `spotlight`). Use `fade_out` and `fade_in`."),
         iris_out: refused("see `iris_in`."),
         iris_shut?: refused("see `iris_in`."),
@@ -124,9 +127,13 @@ module VBlank
                       "on a sprite. The console holds eight lists for sprites and eight " \
                       "for backgrounds on each screen. If the sprites do not fit the 512 tiles of sprite " \
                       "memory with a copy of their pictures for each list they wear with `draw_with`, the " \
-                      "build keeps one set of pictures for all those lists."),
+                      "build first uses the tiles of the picture for each copy, with a palette for each " \
+                      "list. It cannot do this for a list that shows two colours where the picture has one. " \
+                      "If the sprites still do not fit, the build keeps one set of pictures for all those lists."),
         recolor: works("a list told to hold other colours keeps a palette to itself, so a game can change " \
-                       "eight lists of backgrounds on each screen and eight of sprites. A background that draws " \
+                       "eight lists of backgrounds on each screen and eight of sprites. A list of sprites counts " \
+                       "only on the screens whose sprites draw with it, and the colours of a sprite's own " \
+                       "picture count only on the screens that show it. A background that draws " \
                        "with more than one list the game changes is not made yet: the build refuses it and says so."),
         color_walk: works,
         colors_in_use: works,
@@ -163,7 +170,8 @@ module VBlank
 
         # --- backgrounds and layers ---
         tiles: works("tiles of sixteen colours each."),
-        background: works("`cells_in_front: true` is refused: this build does not make it yet. A Super Nintendo keeps a priority bit for each cell of its map. " \
+        background: works("`first_color_solid: true` is refused: colour 0 of a Super Nintendo background palette is see-through and shows what is behind the background, so no tile can show a colour of its own there. " \
+                          "`cells_in_front: true` is refused: this build does not make it yet. A Super Nintendo keeps a priority bit for each cell of its map. " \
                           "two backgrounds at a time, and a status bar or a background held above a row beside " \
                           "them. A screen with three backgrounds and neither among them is refused before the " \
                           "build. The backgrounds are scrolled and changed as on the Advance. `above_row:` " \
@@ -178,7 +186,13 @@ module VBlank
                           "background on that layer can use `draw_with`. " \
                           "Without `alone:`, it must be in front of the other backgrounds. Its " \
                           "tiles must have no see-through pixel. Each cell of its map that can show must have " \
-                          "a tile. If not, or if a layer is see-through, the build refuses the game. `show_only_inside` " \
+                          "a tile. If not, the build refuses the game. A see-through layer can show below the row " \
+                          "of the held background. Above that row, the console shows the held background as it is " \
+                          "drawn, with no colour maths. If the held background has `alone: :without_sprites`, a " \
+                          "sprite can be behind the held background in the stack. If not, a sprite behind the held " \
+                          "background and a see-through layer of sprites are refused. The held background cannot " \
+                          "be in a see-through layer. " \
+                          "`show_only_inside` " \
                           "uses the console's windows, one for each of the two layers, and takes no processor time " \
                           "as the screen is drawn. `hide` and `show` use the same windows as a box with nothing in " \
                           "it. A background held to a box beside a see-through layer, or on the " \
@@ -214,9 +228,10 @@ module VBlank
                       "from 50 to 56, or `shows: 50, shows_behind: 50`. It can also be added to what is " \
                       "behind it: `shows: 100, shows_behind: 100`, and there `shows_behind:` can be a " \
                       "number the game changes between 100 and 0, which turns the layer solid in one " \
-                      "frame. A number between shows as 100. A Super Nintendo mixes one layer into " \
-                      "another only by half or by adding, never by the Advance's sixteen steps, so other " \
-                      "amounts are refused."),
+                      "frame. A number between shows as 100. With `subtract: true`, the layer takes what is " \
+                      "behind it away by the same amounts: half of each, or all of each. Each colour stops " \
+                      "at black. A Super Nintendo mixes one layer into another only by half, by adding or " \
+                      "by subtracting, never by the Advance's sixteen steps, so other amounts are refused."),
         layer: works("see `layers`."),
 
         # --- text ---
@@ -246,8 +261,10 @@ module VBlank
                     "and a copy from a table into one, and calls of other `on_chip` routines; any other step is refused)."),
         call: works,
         scene: works("see `func` for `fast:`."),
+        in_scene: works,
         uses: works("a pack's verbs are verbs of the game's own, and each one has its answer here."),
         data_pack: works("the cartridge holds what each slot holds, as if the game had written it."),
+        table_groups: works("the cartridge holds every table in reach the whole time, so `load` reads nothing and costs nothing."),
         shell_screen: works("the cartridge holds nothing of it. Only a build as a shell shows a first screen."),
         dump_func: refused("it lists the ARM a routine was made into, and a Super Nintendo has no ARM " \
                            "processor to list it for."),
@@ -298,13 +315,17 @@ module VBlank
         music_volume: works,
         fade_music_in: works,
         fade_music_out: works,
+        sound_driver: works("every setting, `effects_start: :on_next_tick` and `silent_music_stops_ticks: true` " \
+                            "too, and a request's `sent_after_rows:`, played by the program on the sound CPU."),
         songs: works("see `song`. #{Answers::GLIDES_CARRY_ON} #{Answers::NOTE_VOICES_NOT_UNDER_VOLUME} The songs " \
                      "stay in the cartridge, and the console reads their notes from there. They do not go into the " \
                      "sound chip's memory. A song can be longer than a bank of the cartridge: the notes go into " \
                      "as many banks as they need. Each note or rest takes 16 bytes, and a song that repeats " \
                      "keeps its notes two times. The songs of a game can have 65536 notes and rests. If they have " \
                      "more, the build stops and gives the number."),
-        sound_effects: works("see `song`."),
+        sound_effects: works("see `song`. A recorded note shaped by the chip's own bytes (`SNESEnvelope`), " \
+                             "in a Score with `note_fade_out:`, ends by falling back to a GAIN that falls in even " \
+                             "steps at the rate nearest that time, not by a key-off. #{Answers::NOTE_FADE_MIXED}"),
         sample: works("each recording plays on a voice of the sound chip. The sound chip has eight voices. Four " \
                       "always play recordings, and each of the other four does when the game never uses it for a " \
                       "beep, a wave, noise or a song's own part. If every one of those plays a recording, the next " \

@@ -190,6 +190,23 @@ namespace :test do
     t.description = "Run the tests of playthroughs, tapes and comparisons"
   end
 
+  # The plain Ruby compiler's tests, on the interpreter: every test in the folders that mirror
+  # lib/vblank/ruby_compiler. They are in the suite as well; this is for working on the compiler.
+  VBlank::Testing::TestTask.new(compiler: %i[compile_emulator clear_coverage]) do |t|
+    t.libs = %w[lib test]
+    t.test_files = FileList["test/{all,interpreter,lowering/gba}/vblank/ruby_compiler/test_*.rb"]
+    t.heading = "the plain Ruby compiler, on the interpreter"
+    t.description = "Run the plain Ruby compiler's tests, on the interpreter"
+  end
+
+  namespace :compiler do
+    # Not a test and in no run: a tool for while a piece of the compiler is built. What it finds becomes a test.
+    desc "Play programs made at random on the plain Ruby compiler (SECONDS=60, SEED=, KIND=objects)"
+    task :random do
+      ruby "tools/compiler_random.rb"
+    end
+  end
+
 end
 
 desc "Did a compiler change alter what it emits? Build every example twice (rake emitted REF=HEAD~3 ONLY=pong)"

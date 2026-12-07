@@ -95,14 +95,14 @@ module VBlank
 
           # The sprites the game placed in its last pass, as the interpreter gives them
           # (Reference#sprites): what the runtime keeps of what it placed (Runtime::Picture::DRAWN).
-          # +drawn+ is the program's SpriteNames; +read16+ reads a word of the running cartridge's
+          # +drawn+ is the program's SpriteNames; the block reads a word of the running cartridge's
           # memory, given its address. A picture copied in other colours is named as the picture
           # it copies.
-          def drawn_sprite_rows(drawn, &read16)
+          def drawn_sprite_rows(drawn)
             at = runtime.fetch(Runtime::Picture::DRAWN)
             signed = ->(value) { value >= 0x8000 ? value - 0x10000 : value }
-            Array.new(read16.call(at)) do |i|
-              whose, picture, x, y = Array.new(4) { |word| read16.call(at + 2 + (i * Runtime::Picture::DRAWN_BYTES) + (word * 2)) }
+            Array.new(yield(at)) do |i|
+              whose, picture, x, y = Array.new(4) { |word| yield(at + 2 + (i * Runtime::Picture::DRAWN_BYTES) + (word * 2)) }
               drawn.row(signed.call(whose), sprite_picture_names.fetch(picture, picture), signed.call(x), signed.call(y))
             end
           end
@@ -113,16 +113,17 @@ module VBlank
         GameRoutine = Data.define(:addresses, :routine)
 
         # The settings of one try (#build, BuildTries), each the Lowering's setting of the same name
-        # (Art says what each does), and +far_tables+ Memory's. +one_sprite_tile_set+ is false, true,
-        # or :failed for a game that tried it and did not fit, which is not tried again.
+        # (Art says what each does), +far_tables+ Memory's, and +notes_apart+ the runtime's
+        # (Runtime#reserve). +one_sprite_tile_set+ and +shared_pose_tiles+ are each false, true, or
+        # :failed for a game that tried it and did not fit, which is not tried again.
         Tried = Data.define(:sprite_squares, :screen_colors, :sprite_colors, :sprite_tiles, :background_tiles,
                             :lean_square_scenes, :small_sprite_scenes, :one_sprite_tile_set, :scene_recordings,
-                            :shared_held_lists, :far_tables) do
+                            :shared_held_lists, :far_tables, :shared_pose_tiles, :notes_apart) do
           # Everything the simple way: a game that fits so builds the bytes it always has.
           def self.first = new(sprite_squares: true, screen_colors: false, sprite_colors: false, sprite_tiles: false,
                                background_tiles: false, lean_square_scenes: {}, small_sprite_scenes: [],
                                one_sprite_tile_set: false, scene_recordings: false, shared_held_lists: false,
-                               far_tables: false)
+                               far_tables: false, shared_pose_tiles: false, notes_apart: false)
         end
 
         # A try that fit: the cartridge, the settings and lowering it was made with, what the
@@ -163,7 +164,10 @@ module VBlank
         # A game whose backgrounds need more than the console's eight sets of colours is built again
         # with each scene bringing its own in (+screen_colors+, and +sprite_colors+ for a game whose
         # sprites are what does not fit; Art), which a game that fits has no
-        # need of and is not built with: it stays the bytes it was. A game whose sprites do not fit
+        # need of and is not built with: it stays the bytes it was. A scene whose sprites still hold
+        # more lists the game changes than its eight sets, some of them lists other scenes draw with
+        # too, is built again with each such list kept by the scenes that draw with it alone
+        # (+sprite_colors+ of :lists, Art#held_scene_sprite_palette). A game whose sprites do not fit
         # the console's 512 tiles has each scene's in video memory while it is up (+sprite_tiles+),
         # before it gives up squares, and the same for 1024 background tiles (+background_tiles+).
         # A screen that still does not fit keeps a square only where it takes no more tiles than its
@@ -171,9 +175,14 @@ module VBlank
         # more (#spare_tiles_attempt), and one that does not fit even so is cut small alone
         # (+small_sprite_scenes+); each says what it gave up (Picture#crowded_scene_findings). A try
         # finds every crowded screen before it stops (Art::ScreenSpritesFull), so a game of many takes
-        # a try for each of those steps, not one for each screen. Before any of
-        # those, a game of sprites in several lists of colours is built with one set of their
-        # pictures, worn in every list (+one_sprite_tile_set+): what it costs is a whole set of
+        # a try for each of those steps, not one for each screen. Before any of those, a game of sprites
+        # drawn with lists of colours is built with each copy whose list gives each colour
+        # of its picture one colour shown in each set the list can hold, as the picture's own tiles in a set of its own
+        # (+shared_pose_tiles+, Art::Worn): a set for each such list, so it is tried only where the
+        # sprites do not fit otherwise. It goes first because it costs fewer sets than the next: the
+        # picture's own set stays open to other pictures. Then a game of sprites in several lists of
+        # colours is built with one set of their pictures, worn in every list
+        # (+one_sprite_tile_set+): what it costs is a whole set of
         # colours for each list, so it is tried only where the sprites do not fit otherwise, and
         # given up if the lists do not fit that way. A game whose backgrounds still need more than
         # eight sets with each scene's colours its own, some of them held by lists the game changes, is
@@ -187,6 +196,11 @@ module VBlank
         # A game whose runtime and variables do not fit the first 8K of work RAM, even with the
         # variables it names least past it (Lowering#place_variables), is built again with the
         # runtime's tables past it too (+far_tables+, Memory#reserve_table).
+        #
+        # A game whose songs' notes go in banks of their own reads them through a pointer on the
+        # direct page, which only laying out the songs finds out, after the variables have their
+        # places. Where the variables left no room for it, the game is built again with that room
+        # held before they are placed (+notes_apart+, Runtime::Music, "A song's notes apart").
         #
         # What every try works out from the program alone is worked out once, in +cache+
         # (BuildCache), made for this build and handed to each try.
@@ -235,7 +249,7 @@ module VBlank
           memory = Memory.new(far_tables: settings.far_tables)
           carries = cache.facts.carries(board, screen_colors: settings.screen_colors, sprite_colors: settings.sprite_colors,
                                                sprite_tiles: settings.sprite_tiles, background_tiles: settings.background_tiles)
-          Runtime.reserve(memory, carries)
+          Runtime.reserve(memory, carries, notes_apart: settings.notes_apart)
           Runtime::Frame.reserve_last_pass(memory) if cache.plan.keeps_last_pass_number?
           memory.keep_scratch_room(Runtime.scratch_bytes(carries, fractions: Lowering.fractions_named?(program)))
           lowering = try.made = Lowering.new(program, memory: memory, sprite_squares: settings.sprite_squares,
@@ -246,7 +260,8 @@ module VBlank
                                                       small_sprite_scenes: settings.small_sprite_scenes,
                                                       one_sprite_tile_set: settings.one_sprite_tile_set == true,
                                                       chip: carries.chip?, scene_recordings: settings.scene_recordings,
-                                                      shared_held_lists: settings.shared_held_lists, cache: cache)
+                                                      shared_held_lists: settings.shared_held_lists,
+                                                      shared_pose_tiles: settings.shared_pose_tiles == true, cache: cache)
           begin
             game = lowering.sections + lowering.art_sections
           rescue LoweringError => e
@@ -299,16 +314,18 @@ module VBlank
           # so many variables, so the tries end (Lowering#place_of).
           when Lowering::VariableHandedOver then settings
           when Memory::NearFull then settings.with(far_tables: true) unless settings.far_tables
+          when Runtime::Music::NotesApartUnheld then settings.with(notes_apart: true) unless settings.notes_apart
           when Runtime::Sound::TooBig
             settings.with(scene_recordings: true) unless settings.scene_recordings || !lowering.recordings_of_one_scene?
           when Art::TooManyHeldBackgroundLists then settings.with(shared_held_lists: true)
           when Art::ScreenSpritesFull
-            one_sprite_tile_set_attempt(error, settings, lowering) || crowded_scenes_settings(error, settings)
+            shared_pose_tiles_attempt(settings, lowering) || one_sprite_tile_set_attempt(error, settings, lowering) ||
+              crowded_scenes_settings(error, settings)
           when Art::TooManyBackgroundColors then settings.with(screen_colors: true)
           when Art::TooManySpriteColors then settings.with(sprite_colors: true)
+          when Art::TooManySceneSpriteLists then settings.with(sprite_colors: :lists)
           when Art::TooMuch
-            (one_sprite_tile_set_attempt(error, settings, lowering) if error.is_a?(Art::TooManySpriteTiles)) ||
-              tiles_settings(error, settings, lowering)
+            sprite_tiles_attempt(error, settings, lowering) || tiles_settings(error, settings, lowering)
           end
         end
 
@@ -336,6 +353,26 @@ module VBlank
           lean_already = error.scenes.select { |scene| lean.key?(scene) }
           settings.with(lean_square_scenes: lean.merge(fresh.to_h { |scene| [scene, 0] }),
                         small_sprite_scenes: settings.small_sprite_scenes | lean_already)
+        end
+
+        # The attempts made where the sprites' tiles did not fit (+error+): sharing a picture's tiles
+        # with its copies, then one set of pictures for every list. Nil for any other error.
+        def sprite_tiles_attempt(error, settings, lowering)
+          return nil unless error.is_a?(Art::TooManySpriteTiles)
+
+          shared_pose_tiles_attempt(settings, lowering) || one_sprite_tile_set_attempt(error, settings, lowering)
+        end
+
+        # The game tried with each copy of a picture drawn with another list showing the
+        # picture's own tiles where it can (+shared_pose_tiles+), an Attempt, or nil where no sprite draws
+        # with another list or it was tried already. If it does not fit, the build carries on from
+        # +settings+ as though it had not been tried: that try is made again, and the error it stops
+        # with leads on as before.
+        def shared_pose_tiles_attempt(settings, lowering)
+          return nil if settings.shared_pose_tiles || !lowering.sprites_draw_with_lists?
+
+          BuildTries::Attempt.new(settings: settings.with(shared_pose_tiles: true), otherwise: settings.with(shared_pose_tiles: :failed),
+                                  given_up_on: [Art::TooMuch, Lowering::NotMadeYet], except: [Art::BackgroundColorsFull])
         end
 
         # The game tried with one set of its sprites' pictures (+one_sprite_tile_set+), an Attempt, or

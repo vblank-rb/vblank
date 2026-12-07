@@ -552,9 +552,16 @@ module VBlank
     #
     # The block is written in normal Ruby (see DSL::PlainRuby). +allow+ names libraries it may use,
     # on the author's word that they are safe here.
+    #
+    # +plain_ruby+ is how that Ruby is read: `:rewritten`, today's source rewrite and the default,
+    # or `:compiled`, the compiler from plain Ruby to the IR (RubyCompiler), which runs setup as Ruby
+    # and compiles per-frame code from its tree. Left out, it is VBlank.plain_ruby_front_end. +division+, on the compiler alone, is how `/` and `%`
+    # round a whole number: `:floor`, Ruby's and the default, or `:toward_zero`. +rooms+, on the
+    # compiler alone, is how many objects of each class made as the game plays it may keep at
+    # once, `rooms: { Ball => 16 }` (RubyCompiler::ObjectRoom).
     def game(title, code: nil, maker: nil, frame_sync: :auto, fast_cartridge: nil, fast_code: nil,
              save_memory: nil, stack_room: nil, consoles: nil, menu: true, variants: {}, sprite_piece_size: {},
-             players: nil, features: {}, allow: [], &block)
+             players: nil, features: {}, allow: [], plain_ruby: VBlank.plain_ruby_front_end, division: nil, rooms: nil, &block)
       unless block
         raise ArgumentError, %(VBlank.game needs a block: VBlank.game("NAME", consoles: %i[gba]) { ... })
       end
@@ -567,9 +574,18 @@ module VBlank
       options = Cartridge::Options.new(frame_sync: frame_sync, fast_cartridge: fast_cartridge,
                                        fast_code: fast_code, save_memory: save_memory, stack_room: stack_room,
                                        sprite_piece_size: sprite_piece_size, players: players, features: features)
-      handle = Cartridge::Game.new(title, code: code, maker: maker, block: DSL::PlainRuby.game_block(block, allow: allow),
-                                          options: options, consoles: consoles, menu: menu, variants: variants)
+      block = VBlank.game_block(block, plain_ruby: plain_ruby, allow: allow, division: division, rooms: rooms)
+      handle = Cartridge::Game.new(title, code: code, maker: maker, block: block, options: options, consoles: consoles,
+                                          menu: menu, variants: variants)
       handle.register
+    end
+
+    # How a game that names no `plain_ruby:` is read: `:rewritten`, or what VBLANK_PLAIN_RUBY names, so
+    # that a game can be tried on the compiler as it stands
+    # (`VBLANK_PLAIN_RUBY=compiled vblank build game.rb`).
+    def plain_ruby_front_end
+      named = ENV.fetch("VBLANK_PLAIN_RUBY", "")
+      named.empty? ? :rewritten : named.to_sym
     end
 
     # `require_relative` for a file of a game written in normal Ruby (see DSL::PlainRuby): a part
@@ -581,9 +597,14 @@ module VBlank
     # A file of VBlank's own library has its rewritten text kept on disk (Cartridge::GameFileCache),
     # since the rewrite is most of what loading it costs. A game's file is checked as well as
     # rewritten, and that depends on the game, so it is always rewritten.
+    #
+    # Where a game is read by the compiler (#game_file_compiled?), its file is Ruby's own `require`,
+    # since the compiler reads the file as it was written.
     def require_game_file(name)
       from = caller_locations(1, 1).first.path
       path = File.expand_path("#{name}.rb", File.dirname(from))
+      return require(path) if !DSL::PlainRuby.library_file?(path) && game_file_compiled?(from)
+
       # Every file running now brought this one in: a game's writer names are those of the files
       # its own file brought in (DSL::PlainRuby::InstanceVariables.changing_attributes_loaded_by).
       loaders = caller_locations.filter_map { |at| at.absolute_path }.uniq
@@ -595,7 +616,85 @@ module VBlank
       true
     end
 
+    # Is a game's file +from+ the compiler's to read? Not where a `VBlank.game` in a file running now (+from+ itself,
+    # and each file that brought it in) names `plain_ruby: :rewritten`, whatever else names :compiled; else it is
+    # where one names `plain_ruby: :compiled`; and where none names a front end, where VBLANK_PLAIN_RUBY does. A
+    # game's file usually brings in its other files above the `VBlank.game` that names the front end, so the game
+    # cannot have said it yet when they load. Public for Module#game_variables, which asks the same of the file it is
+    # written in.
+    #
+    # Where no file running now names one, the files they bring in with `require_relative` are asked, and the files
+    # those bring in: a game's front door often brings in its parts first and the file that declares the game after
+    # them, so the game is declared in a file that has not loaded yet.
+    def game_file_compiled?(from)
+      loaders = [from, *caller_locations.filter_map(&:absolute_path)].uniq.select { |file| game_file?(file) }
+      named = loaders.flat_map { |file| game_file_reading(file).front_ends }
+      named = (files_brought_in(loaders) - loaders).flat_map { |file| game_file_reading(file).front_ends } if named.empty?
+      return false if named.include?(:rewritten)
+      return true if named.include?(:compiled)
+
+      plain_ruby_front_end == :compiled
+    end
+
     private
+
+    # What #game_file_compiled? reads of a game's file: the front ends its `game` calls name, and the files it brings
+    # in with `require_relative` of a String written out, as full paths.
+    GameFileReading = Data.define(:front_ends, :relatives)
+
+    # Where a Ractor keeps the GameFileReading of each file it has read, by path and the time the file last changed.
+    GAME_FILE_READINGS = :vblank_game_file_readings
+
+    # Is +file+ a file of a game's own, which #game_file_compiled? reads: there, and not VBlank's library?
+    def game_file?(file) = File.file?(file) && !DSL::PlainRuby.library_file?(file)
+
+    # The GameFileReading of +file+, a game's file, read once a Ractor while the file is unchanged.
+    def game_file_reading(file)
+      readings = (Ractor.current[GAME_FILE_READINGS] ||= {})
+      readings.fetch([file, File.mtime(file)]) do |key|
+        tree = Prism.parse_file(file).value
+        readings[key] = GameFileReading.new(front_ends: front_ends_named(tree),
+                                            relatives: relatives_named(tree, File.dirname(file)))
+      end
+    end
+
+    # Every game file +files+ bring in with `require_relative`, and every file those bring in, +files+ among them.
+    def files_brought_in(files)
+      found = []
+      waiting = files.dup
+      until waiting.empty?
+        file = waiting.shift
+        next if found.include?(file)
+
+        found << file
+        waiting.concat(game_file_reading(file).relatives)
+      end
+      found
+    end
+
+    # The game files the `require_relative` calls in +node+ bring in, read from +dir+: each a String written out,
+    # since a path worked out cannot be read from the source.
+    def relatives_named(node, dir)
+      found = []
+      if node.is_a?(Prism::CallNode) && node.name == :require_relative && node.receiver.nil? &&
+         node.arguments&.arguments&.size == 1 && node.arguments.arguments.first.is_a?(Prism::StringNode)
+        path = File.expand_path("#{node.arguments.arguments.first.unescaped.delete_suffix('.rb')}.rb", dir)
+        found << path if game_file?(path)
+      end
+      found + node.compact_child_nodes.flat_map { |child| relatives_named(child, dir) }
+    end
+
+    # The front ends the `game` calls in +node+ name with `plain_ruby:` (:compiled, :rewritten). A setting that is not
+    # a Symbol written out (`plain_ruby: mode`) cannot be read from the source, so it names none.
+    def front_ends_named(node)
+      found = []
+      if node.is_a?(Prism::CallNode) && node.name == :game && node.arguments
+        named = node.arguments.arguments.grep(Prism::KeywordHashNode).flat_map(&:elements).grep(Prism::AssocNode)
+        setting = named.find { |each| each.key.is_a?(Prism::SymbolNode) && each.key.unescaped == "plain_ruby" && each.value.is_a?(Prism::SymbolNode) }
+        found << setting.value.unescaped.to_sym if setting && %w[compiled rewritten].include?(setting.value.unescaped)
+      end
+      found + node.compact_child_nodes.flat_map { |child| front_ends_named(child) }
+    end
 
     def rewritten_game_file(path, loaded_from)
       cache = game_file_cache if DSL::PlainRuby.library_file?(path)

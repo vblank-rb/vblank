@@ -26,6 +26,7 @@ require_relative "genesis/runtime"
 require_relative "genesis/lowering/picture"
 require_relative "genesis/lowering/paint"
 require_relative "genesis/lowering/collision"
+require_relative "genesis/lowering/saving"
 require_relative "genesis/lowering/sound"
 require_relative "genesis/lowering/division"
 require_relative "genesis/lowering/products"
@@ -200,6 +201,9 @@ module VBlank
           follows_level = songs && Music.follows_level?(program)
           effects = songs ? IR::Tunes.effects(program).uniq.size : 0
           clock_step = (IR::Tunes.effect_clock_step(program, program.described_console) if effects.positive?)
+          tempo_step = (IR::Tunes.effect_tempo_step(program) if clock_step)
+          count_at_song_start = (IR::Tunes.effect_count_at_song_start(program) if tempo_step)
+          tune_tempo_steps = (IR::Tunes.tune_tempo_steps(program) if tempo_step)
           samples = Lowering::Sound.samples?(program)
           over = picture == :painted && IR::SpritesOverPicture.any?(program)
           counted = IR::Frames.counts_from_power_on?(program)
@@ -212,8 +216,9 @@ module VBlank
                                   sides: Music.sides_under_level?(program), samples: samples, scene_tiles: scene_tiles,
                                   glides: samples && Music.glides?(program), recorded_sides: samples && IR::Tunes.recorded_pans?(program),
                                   second_pad: Runtime::Frame.reads_second_pad?(program),
-                                  team_player: Runtime::Frame.reads_team_player?(program), bends: bends,
-                                  effect_clock_step: clock_step)
+                                  tap_plugs: Runtime::Frame.tap_plugs(program), bends: bends,
+                                  effect_clock_step: clock_step, effect_tempo_step: tempo_step,
+                                  effect_tempo_now: !tempo_step.nil? && IR::Tunes.effect_tempo_varies?(program))
           Runtime::Frame.reserve_last_pass(memory) if cache.plan.keeps_last_pass_number?
           lowering = try.made = Lowering.new(program, memory: memory, scene_tiles: scene_tiles, scene_colors: scene_colors,
                                                       streamed: try.settings.streamed,
@@ -225,15 +230,20 @@ module VBlank
                                              camera: lowering.camera?, colors: colors, sound: sound,
                                              music: (lowering.music_section if songs),
                                              music_level_at: (lowering.variables[IR::Tunes::LEVEL] if follows_level),
-                                             effects: effects, effect_clock_step: clock_step,
+                                             effects: effects, effect_clock_step: clock_step, effect_tempo_step: tempo_step,
+                                             effect_count_at_song_start: count_at_song_start, tune_tempo_steps: tune_tempo_steps,
                                              plays: (lowering.recordings_sections if samples),
                                              recorded_parts: lowering.recorded_parts?,
                                              backdrop: lowering.backdrop_copied?, sprites_over_picture: over,
+                                             scene_backdrops: Lowering::Picture.scene_backdrops?(program),
                                              scene_tiles: scene_tiles, scene_colors: scene_colors,
                                              runs: picture == :tiled && lowering.paints_tiles?,
                                              poses: lowering.streams_poses?,
                                              blocks: picture == :tiled && lowering.writes_cell_blocks?, bends: bends,
-                                             count_at: (lowering.variables.fetch(IR::Frames::COUNT) if counted))
+                                             count_at: (lowering.variables.fetch(IR::Frames::COUNT) if counted),
+                                             saves: SaveLayout.named_by?(program), list_moves: SaveListMoves.moved_in?(program),
+                                             six_buttons: Runtime::Frame.reads_six_buttons?(program),
+                                             packs_lists: lowering.packs_lists?)
           linked = Linker.new(runtime + game).link
           built = Places.new(variables: lowering.variables, lists: lowering.lists,
                              runtime: memory.places.select { |name, _| name.start_with?("rt ") },
@@ -242,7 +252,20 @@ module VBlank
                              sound_voicing: lowering.sound_voicing, recording_names: lowering.recording_names,
                              video_tiles: lowering.video_tiles, slot_places: lowering.slot_places,
                              routines: game_routines(lowering, linked))
-          Cartridge::GenesisROM.new(linked.image, title: title, vectors: vectors(linked), built: built)
+          saves = SaveLayout.named_by?(program)
+          refuse_saves_past_2mb!(linked.image) if saves
+          Cartridge::GenesisROM.new(linked.image, title: title, vectors: vectors(linked), built: built, saves: saves,
+                                         devices: (Runtime::Frame.reads_six_buttons?(program) ? "J6" : "J"))
+        end
+
+        # A Genesis cartridge keeps its save memory after the first 2 MB of its address space, so a game
+        # that saves must fit in them.
+        def refuse_saves_past_2mb!(image)
+          return unless Console::GenesisHardware::CODE_AT + image.bytesize > Console::GenesisHardware::SAVE_RAM_FIRST - 1
+
+          raise LoweringError, "This game saves, and its cartridge is bigger than 2 MB. A Genesis cartridge keeps its " \
+                               "save memory after the first 2 MB, so a game that saves must fit in 2 MB. To fix this, " \
+                               "make the game smaller."
         end
 
         def game_routines(lowering, linked)

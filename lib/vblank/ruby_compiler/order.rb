@@ -1,0 +1,163 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # Ruby's order of evaluation, mixed into Walk: a played value is what it was at the moment Ruby
+    # worked it out, however late the game reads it.
+    #
+    # A read of a played place gives the place's handle, and a handle is read where the statement
+    # that uses it runs, not where the walk met it. Ruby reads `x` in `x + (x += 1)` before the
+    # right side changes it, and an Array keeps what its items were when it was made. So a played
+    # value that waits for a later use is Taken: kept with where the build stood when Ruby worked it
+    # out (a statement mark). When it is used (#settled), the statements recorded since are read.
+    # If none of them can write what the value reads, the handle is still right and costs nothing
+    # more. If one can, the value is copied into a hidden variable at the mark, where Ruby read it,
+    # and the use reads the copy.
+    #
+    # ### How the walk knows nothing wrote it
+    #
+    # From what it recorded, never from how the line is spelled: the value's tree names the
+    # variables it reads, and the lists of rooms of objects (IR::Unchanging.reads), and each
+    # statement recorded since the mark is proven to leave them alone, or the copy is made
+    # (IR::Unchanging.reads_left_alone_by?). A call of a routine, a wait, or a value that reads
+    # anything else (a button, a list of the game's own) has no proof, so it keeps a copy. A use
+    # inside a loop the game runs, opened after the value was taken, keeps a copy too: the rounds
+    # after the first run statements the walk has not recorded yet. A copy made once is the value's
+    # from then on.
+    module Order
+      # A played value as Ruby took it, waiting for its use. +mark+ is where the build stood
+      # (Builder#statement_mark), +loops+ the loops open then (Loops::Frame).
+      class Taken
+        attr_reader :value, :mark, :loops
+        attr_accessor :copy
+
+        # The pool of Arrays that the value is where a row of starts, or nil (ArrayPool).
+        attr_accessor :pool
+
+        def initialize(value, mark, loops)
+          @value = value
+          @mark = mark
+          @loops = loops
+          @copy = nil
+        end
+      end
+
+      private
+
+      # +value+ as Ruby takes it here: Taken where it is played, and as it is otherwise.
+      def taken(value)
+        return taken_made(value) if value.is_a?(Kinds::Made) && value.value?
+        return with_slot_number_taken(value) if value.is_a?(Kinds::Made) && value.in_room?
+        return with_base_taken(value) if value.is_a?(PooledArray)
+        return value unless played?(value)
+
+        # It waits for a use, so it is no number thrown away, though the line may leave before the use.
+        unused_until_asked(value.is_a?(Kinds::State) ? value.handle : value)
+        Taken.new(value, @builder.statement_mark, @loops.dup)
+      end
+
+      # +made+, an object kept by value, held by this walk: each played field Taken as it is now,
+      # where it is not already, and read through this walk (Kinds::Made#value_of). A field Taken
+      # by this walk stays as it was taken.
+      def taken_made(made)
+        fields = made.fields.transform_values { |held| held.is_a?(Taken) ? held : taken(held) }
+        made.copied(fields).tap do |held|
+          node = @found.node
+          held.settle = ->(field) { settled(field, node) }
+        end
+      end
+
+      # +made+, an object in a room of many slots, held by this walk: the number of its slot Taken
+      # as it is now, where it is not already, and read through this walk. A place the number was
+      # read from may be given another object before the walk uses this one.
+      def with_slot_number_taken(made)
+        index = made.index.is_a?(Taken) ? made.index : taken(made.slot_number)
+        made.with_index(index).tap do |held|
+          node = @found.node
+          held.settle_index = ->(number) { settled(number, node) }
+        end
+      end
+
+      # +array+, one of a pool's, held by this walk: where its row starts Taken as it is now, as a slot's number is.
+      def with_base_taken(array)
+        return array if array.base.is_a?(Integer)
+
+        base = array.base.is_a?(Taken) && array.settle_base.nil? ? array.base : taken(array.start)
+        base.pool = array.pool if base.is_a?(Taken)
+        array.with_base(base).tap do |held|
+          node = @found.node
+          held.settle_base = ->(number) { settled(number, node) }
+        end
+      end
+
+      # +made+, an object kept by value, with every field read now: what is handed to another walk,
+      # a method's, which takes it as its own (#taken_made).
+      def carried(made)
+        return made.with_index(made.slot_number) if made.is_a?(Kinds::Made) && made.in_room?
+        return made.with_base(made.start) if made.is_a?(PooledArray)
+        return made unless made.is_a?(Kinds::Made) && made.value?
+
+        made.copied(made.fields.keys.to_h { |field| [field, carried(made.value_of(field))] })
+      end
+
+      # The value +given+ holds for a use here: a Taken's value, or its copy where something since
+      # may have written what it reads. Anything else is as it is.
+      def settled(given, node)
+        return given unless given.is_a?(Taken)
+        return given.copy if given.copy
+        return given.value unless written_since?(given)
+
+        # What is copied for one line may be several kinds, and a place that holds one of several objects is known of by its name.
+        name = choice_of(given.value) ? :taken_object : (or_nil?(given.value) && given.value.array ? :taken_array : :taken)
+        given.copy = @builder.record_at(given.mark) { copy_read(Kinds::Variable.made(@builder, name, given.value, place(node)), given.value) }
+        given.pool&.note_root(given.copy.name)
+        given.copy
+      end
+
+      # What +variable+, a copy of +value+, gives: one of several objects, where +value+ is known to be one of fewer than
+      # the variable may hold, is one of those.
+      def copy_read(variable, value)
+        choice = choice_of(value) or return variable.read
+
+        held = Kinds::Choice.new(variable.handle, choice.members, source: choice.source)
+        or_nil?(value) ? Kinds::OrNil.new(:choice, variable.handle, choice: held) : held
+      end
+
+      # May a statement recorded since +taken+ was taken have changed what it reads?
+      def written_since?(taken)
+        return true if @loops.any? { |frame| frame.played && taken.loops.none? { |each| each.equal?(frame) } }
+
+        since = @builder.recorded_after(taken.mark)
+        return true if since.nil?
+        return false if since.empty?
+
+        reads = played_nodes(taken.value).map { |node| IR::Unchanging.reads(node) { |list| @builder.compiled_list?(list) } }
+        reads.any?(&:nil?) || since.any? { |statement| reads.any? { |each_reads| !IR::Unchanging.reads_left_alone_by?(statement, each_reads) } }
+      end
+
+      # The IR trees a played value is worked out by.
+      def played_nodes(value)
+        case value
+        when Kinds::OrNil then value.nodes
+        when Kinds::State, Kinds::Choice then [value.handle.node]
+        else [value.node]
+        end
+      end
+
+      # What an assignment gives: the place it wrote, read, where +given+ is played (Ruby's answer
+      # is what the place holds now, and the written tree may read the place itself), and +given+
+      # where it is known. A place that may hold nil does not, from here, where +given+ is not nil.
+      def assigned(variable, given)
+        note_written(variable, given) unless given.nil? || or_nil?(given)
+        played?(given) ? narrowed(variable.read) : given
+      end
+
+      # +variable+ was given +given+, a value that is not nil.
+      def note_written(variable, given = nil)
+        held = variable.read_after(given)
+        note_present(held) if held
+        variable
+      end
+    end
+  end
+end

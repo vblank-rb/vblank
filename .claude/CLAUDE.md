@@ -153,6 +153,7 @@ rake test:lowering:ps1                                          # the PlayStatio
 CONSOLE=gbc rake test:all                                       # only the runs that play games as one console (any task, TEST= too)
 VARIANT=mode_x rake test:lowering:dos                           # a run's games built as a variant of its console (any task, TEST= too)
 rake test:playthroughs                                          # one module's tests: every file in test/lowering/gba/vblank/playthroughs/
+rake test:compiler                                              # the plain Ruby compiler's tests, on the interpreter
 VBLANK_SUITE_LOCK=checkout rake test                            # in a worktree: go ahead beside another checkout's run
 FAIL_FAST=1 rake test:all                                       # stop at the first failing test; no later run starts
 RESUME=1 rake test:all                                          # after a FAIL_FAST stop: the failed test alone, then what was left
@@ -281,6 +282,7 @@ happens to touch:
 | `audio/` | `VBlank::Audio` | it is the sound and music model behind the verbs (`Score`, `Envelope`, `Music`) |
 | `graphics/` | `VBlank::Graphics` | it is what a picture is made of — colours, letters, images |
 | `console/` | `VBlank::Console` | it names a console — its hardware, where its memory is, its register addresses and flags (`Hardware`), what a game can tell about it (`Description`), and which of the library's parts serve it (`Kit`), named and never run |
+| `ruby_compiler/` | `VBlank::RubyCompiler` | it compiles plain Ruby game code to the IR, for a game on `plain_ruby: :compiled`: setup run as Ruby, per-frame code walked from its Prism tree (`Walk`, `Places`, `Constants`, `NodeTable`, `Refused`); `docs/plain-ruby-compiler.md` is its design |
 | `cartridge/` | `VBlank::Cartridge` | it turns a checked program into cartridge bytes (`ROM`, `Header`, `GameCode`) |
 | `diagnostics/` | `VBlank::Diagnostics` | it reads a built or running cartridge back (`Verifier`, `Profiler`, `BuildReport`) |
 | `playthroughs/` | `VBlank::Playthroughs` | it plays a finished cartridge with nobody at the controls, or two side by side to find where they differ (`Playthrough`, `Tape`, `Comparison`, `CommandLine`) |

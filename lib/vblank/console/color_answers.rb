@@ -62,6 +62,7 @@ module VBlank
         debug_halt: works("the game stops there, as `halt` does; the cartridge is not cut short."),
         game_loop: works,
         once_a_frame: works,
+        hold_frame: works,
         frames_since_power_on: works("the number includes the frames that the console uses to set up the game."),
         each_pass: works("a step can start its own job again. A step that starts its own job through a " \
                          "routine it calls, or two jobs whose steps start each other, is refused for now: " \
@@ -162,7 +163,8 @@ module VBlank
                       "than 256 tiles, with the pictures that every scene shows, is refused. A sprite with " \
                       "`over_picture: true` is shown over a painted screen, as on the Advance. The sprites are " \
                       "then copied to the console in each blank. So less of each blank is left to copy " \
-                      "the painted screen's tiles."),
+                      "the painted screen's tiles. `in_front: true` is refused: a Game Boy Color draws a background cell " \
+                      "marked in front over every sprite."),
         draw_in_order: works,
         hide_sprites: works("on the next frame, no sprite shows. On the frame after, every sprite shows where it is."),
         picture_groups: works("the Color copies a group's pictures into its sprite memory when the group comes " \
@@ -174,7 +176,8 @@ module VBlank
 
         # --- backgrounds and layers ---
         tiles: works("tiles of four colours each."),
-        background: works("`cells_in_front: true` is refused: this build does not make it yet. A Game Boy Color keeps a priority bit for each cell of its map. " \
+        background: works("With `first_color_solid: true`, a background from the data pack shows each bank's first colour where a tile has place 0, as the console's own background palette does, in place of the backdrop. Only cells of 8×8 pixels from tiles of four colours or fewer have it, and `color_walk` keeps a list's first colour, so a fade of such a background is given lists of its own. Built as C, JavaScript or Ruby it is not made yet with a sprite behind the background or with `cells_in_front: true`. " \
+                          "With `cells_in_front: true`, each cell that the map marks is in front of every sprite, as the console draws a cell with its priority bit set. " \
                           "one background at a time, scrolled and changed as on the Advance, and bent " \
                           "row by row with `scroll_each_row`. `above_row:` is refused: this build does not " \
                           "make it yet. `hide` and `show` are refused: this build does not make them yet. " \
@@ -213,8 +216,8 @@ module VBlank
                             "build. If the game draws sprites in pieces of 8×16, each piece " \
                             "of a pose is an even tile of the set with the next tile under it."),
         layers: works("a layer holds a background or sprites; a background in front of a sprite " \
-                      "works. `transparency:` is refused: a Game Boy Color cannot show one layer " \
-                      "through another."),
+                      "works. `transparency:`, `shows:`, `shows_behind:` and `subtract: true` are refused: " \
+                      "a Game Boy Color cannot show one layer through another."),
         layer: works("see `layers`."),
 
         # --- text ---
@@ -243,8 +246,10 @@ module VBlank
         func: works("`fast:` means nothing on a Game Boy Color, which runs all of its code alike."),
         call: works,
         scene: works("see `func` for `fast:`."),
+        in_scene: works,
         uses: works("a pack's verbs are verbs of the game's own, and each one has its answer here."),
         data_pack: works("the cartridge holds what each slot holds, as if the game had written it."),
+        table_groups: works("the cartridge holds every table in reach the whole time, so `load` reads nothing and costs nothing."),
         shell_screen: works("the cartridge holds nothing of it. Only a build as a shell shows a first screen."),
         dump_func: works("it lists the SM83 code a routine was made into, with the game's variables and " \
                          "the runtime's routines by name."),
@@ -288,9 +293,13 @@ module VBlank
         music_volume: works,
         fade_music_in: works,
         fade_music_out: works,
+        sound_driver: works("`effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's " \
+                            "`sent_after_rows:` are refused: this build does not make them yet."),
         songs: works("a part played on a recording is refused, as `song` says, so a recorded note with " \
                      "`glides: true` is refused too. #{Answers::NOTE_VOICES}"),
-        sound_effects: works("see `song` for recordings. A game can have as many effects as the " \
+        sound_effects: works("see `song` for recordings, so `cuts_own_notes: true` and `note_fade_out:` change nothing. " \
+                             "A game can have " \
+                             "as many effects as the " \
                              "cartridge's banks hold. If the effects do not fit in the part of the " \
                              "cartridge always in view, the build keeps them in the banks."),
         sample: works("it plays one recording at a time, on the wave voice. Each sample " \

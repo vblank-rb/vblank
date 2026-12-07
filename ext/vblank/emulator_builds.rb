@@ -22,6 +22,9 @@ require "tmpdir"
 module EmulatorBuilds
   ROOT = File.expand_path("../..", __dir__)
 
+  # On Windows a tool is a file with an ending (gcc.exe). Read once as the file loads.
+  ON_WINDOWS = Gem.win_platform?
+
   class Failed < StandardError; end
 
   module_function
@@ -101,7 +104,9 @@ module EmulatorBuilds
   end
 
   def on_path?(tool)
-    ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).any? { |dir| File.executable?(File.join(dir, tool)) }
+    endings = ON_WINDOWS ? ["", *ENV.fetch("PATHEXT", ".EXE").split(";").map(&:downcase)] : [""]
+    folders = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR)
+    folders.product(endings).any? { |dir, ending| File.executable?(File.join(dir, tool + ending)) }
   end
 
   def run(folder, *command)

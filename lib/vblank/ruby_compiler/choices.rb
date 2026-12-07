@@ -1,0 +1,486 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # The places that hold one of several objects, of several classes or that no room holds, and the one
+    # number each object is kept as there (Kinds::Choice).
+    #
+    # ### One numbering for the whole game
+    #
+    # A part setup made has one number, and a room has one for each of its slots, one after another, so
+    # any place can be given what any other holds. nil is below nought, the number of none. A number
+    # before each room is no object's, which is what nil's slot in a room (Kinds::OrNil::NIL_SLOT) comes to.
+    # So which class an object is of is a comparison with a range's end, and which object it is a comparison
+    # of two numbers.
+    #
+    # ### Which places, and what each may hold
+    #
+    # A build notes each object given to each place (#note_given) and which place's object went into which
+    # (#note_flow), and both are read when it ends (#decide!), whatever order the lines were walked in. A
+    # place given objects of two classes is a choice, and so is one given several of one class that no
+    # room holds. Objects of one class that a room can hold are slots of it, as they are in a place
+    # that never holds another class. The game is built again knowing the choices and what each may hold
+    # (Places::ChoicePlace, Places::ChoiceMember), since code walked before took the place otherwise.
+    class Choices
+      # A part setup made, which any name may reach, and its number.
+      Part = Data.define(:object, :first) do
+        def kind = object.class
+        def room = nil
+        def object_at(_handle) = object
+        def one_number? = true
+      end
+
+      # A room, the number of whose first slot is +first+.
+      Slots = Data.define(:room, :first) do
+        def kind = room.kind
+        def object = nil
+        def object_at(handle) = Kinds::Made.in_room(room, slot_at(handle))
+        def one_number? = false
+
+        # The number of the slot that +handle+, one of the room's numbers, is of. An object named and asked nothing is
+        # no number thrown away.
+        def slot_at(handle) = first.zero? ? handle : (handle - first).tap(&:discard!)
+      end
+
+      # nil, beside others where a test asks of all a place may hold.
+      None = Data.define(:first) do
+        def kind = NilClass
+        def room = nil
+        def one_number? = true
+      end
+
+
+      NONE = None.new(first: Kinds::OrNil::NIL_SLOT)
+
+      # What a place is given, as it is known from one build of the game to the next: a room's object or one kept by
+      # value, by the name of its class, or a part, by how it is reached (Places#part_key).
+      InRoom = Data.define(:kind_name)
+      ByValue = Data.define(:kind_name)
+      APart = Data.define(:key)
+
+      def initialize(builder, places)
+        @builder = builder
+        @places = places
+        @given = Hash.new { |hash, site| hash[site] = [] }
+        @flows = Hash.new { |hash, site| hash[site] = [] }
+        @undecided = []
+        @rooms_wanted = []
+        @unmade = []
+        @found_choices = []
+        @first_asked = {}
+        @found_before = nil
+        @parts = {}.compare_by_identity
+        @slots = {}.compare_by_identity
+        @next = 0
+      end
+
+      # Is the place at +site+ a choice in this build?
+      def choice?(site) = !site.nil? && @places.choice?(site)
+
+      # The place at +site+, no choice in the builds before, is kept as one in this build.
+      def note_undecided(site) = @undecided << site
+
+      # The place at +site+ is a choice from the next build on, whatever it is found to hold: this build took it for
+      # something else and left a write of it out, or took it as nil before it met what it is given.
+      def note_choice_found(site) = @found_choices << site
+
+      # A place is read from here on as one that holds one of several objects, in a build that took it for something else
+      # (Kinds::Variable#stand_in!). What the build finds after, beside which places are written and what each is given, may
+      # be of lines that no build that knows the place walks so: it is left to the next to find (#found).
+      def note_stand_in = @found_before ||= @places.written.dup
+
+      # Of what this build found (Places#written), what the next is to know.
+      def found = @found_before ? @found_before | @places.written.select { |key| Places::STANDING_FACTS.any? { |kind| key.is_a?(kind) } } : @places.written
+
+      def stood_in? = !@found_before.nil?
+
+      # The place at +site+ needs the objects of +kind+ in a room, unless it is found to be a choice: it keeps a copy of
+      # a part whose fields the game changes by another name, or is given a part beside an object kept by value.
+      def note_room_wanted(site, kind) = @rooms_wanted << [site, kind]
+
+      # Is a place one that this build found to be a choice, where it may hold a part of the class +kind+, and none other
+      # of its objects?
+      def new_choice_of_part?(kind, known)
+        @found.any? do |site, held|
+          !known.include?(Places::ChoicePlace.new(site: site)) && parts_among(held).any? { |object| object.instance_of?(kind) } &&
+            held.none? { |each| !each.is_a?(APart) && each.kind_name == kind.name }
+        end
+      end
+
+      # The member +object+, a part setup made, is.
+      def part(object)
+        @parts[object] ||= Part.new(object: object, first: @next).tap { @next += 1 }
+      end
+
+      # The member the objects of +room+ are.
+      def slots(room)
+        @slots[room] ||= begin
+          first = @next.zero? ? 0 : @next + 1
+          @next = first + room.capacity
+          Slots.new(room: room, first: first)
+        end
+      end
+
+      # The members the place at +site+ may hold, as far as the builds before and this one have seen, by number.
+      def members_at(site)
+        members = held_at(site).filter_map { |known| member(known) }.uniq(&:first).sort_by(&:first)
+        @first_asked[site] ||= members
+        members
+      end
+
+      # +value+ is given to the place at +site+, at +place+.
+      def note_given(site, value, place)
+        case value
+        when Kinds::OrNil
+          held = value.choice || value.room || value.made
+          note_given(site, held, place) if held
+          note_flow(site, value.source) if value.source
+        when Kinds::Choice
+          value.source ? note_flow(site, value.source) : value.members.each { |each| add(site, each.room ? InRoom.new(kind_name: each.kind.name) : known_part(each.object, place)) }
+        when ObjectRoom then add(site, InRoom.new(kind_name: value.kind.name))
+        when Kinds::Made
+          note_flow(site, value.source) if value.source
+          # One of a class with no name is in no room, and so is in no choice.
+          return if value.kind.name.nil?
+
+          add(site, value.in_room? ? InRoom.new(kind_name: value.kind.name) : ByValue.new(kind_name: value.kind.name))
+        when nil then nil
+        else
+          add(site, @builder.room_class?(value.class) ? InRoom.new(kind_name: value.class.name) : known_part(value, place))
+        end
+      end
+
+      # What the place at +from+ holds goes into the one at +site+.
+      def note_flow(site, from)
+        @flows[site] << from unless site == from || @flows[site].include?(from)
+      end
+
+      # What this build found of every place, for the next: those that are choices, with what each may hold.
+      def decide!
+        @found = {}
+        @unmade.each { |known| (made = @places.part_at(known.key)) && @places.note_held_before_made(made) }
+        [*@given.keys, *@flows.keys].uniq.each do |site|
+          held = held_at(site)
+          note_choice(site, held) if choice?(site) || choice_needed?(site, held)
+        end
+      end
+
+      # The classes whose objects are in a room because a place holds several, noted for the next build. Asked once a
+      # build found nothing else: what a build took as a part may be a place the game changes, which keeps its object by
+      # value and needs no room.
+      def decide_rooms!
+        @undecided.each { |site| needs_room(held_at(site)) unless choice?(site) || @found.key?(site) }
+        @rooms_wanted.each { |site, kind| note_room_class(kind.name) unless (choice?(site) || @found.key?(site)) && @found.fetch(site, []).none?(ByValue) }
+      end
+
+      # A build that settles has left out nothing: each write it would have left out, each place it would have taken as
+      # nil, and all that each place may hold, is known of from the start by then.
+      def refuse_writes_left_out!
+        left_out = [*@found_choices.reject { |site| choice?(site) }, *@rooms_wanted, *@first_asked.reject { |site, members| members.size == members_at(site).size }.keys]
+        raise IR::InvariantError, "a build settled that did not know of #{left_out.first.inspect}" if left_out.any?
+      end
+
+      # --- tests of which member a number is ---
+
+      # Is the number +handle+ holds, one of +members+ (by number), one of +asked+? True or false where every
+      # one is or none, and otherwise a test.
+      def among(handle, members, asked)
+        chosen = members.map { |each| asked.any? { |other| other.first == each.first } }
+        return chosen.first if chosen.uniq.size <= 1
+
+        runs = chosen.each_index.chunk_while { |one, other| chosen[one] == chosen[other] }.select { |run| chosen[run.first] }
+        node = runs.map { |run| run_node(handle, members, run) }.reduce { |one, other| IR::Build.binop(:or, one, other) }
+        DSL::Condition.new(@builder, node)
+      end
+
+      # Runs the block for each room among +members+, handed the room and the number of a slot of it, where the
+      # number +handle+ is one of its slots'.
+      def each_room_slot(handle, members, may_be_nil: false)
+        all = may_be_nil ? [NONE, *members] : members
+        members.select(&:room).each do |each|
+          test = among(handle, all, [each])
+          test.open_branch if test.is_a?(DSL::Condition)
+          begin
+            yield each.room, each.slot_at(handle)
+          ensure
+            @builder.close_branch if test.is_a?(DSL::Condition)
+          end
+        end
+      end
+
+      # The number a place that holds one of several keeps for +value+.
+      def kept_number_of(value)
+        number = number_of(value)
+        value.is_a?(Kinds::OrNil) && value.room ? number_or_none(value, number) : number
+      end
+
+      # +value+, whose number is +number+, is held by one more place that lasts past the pass.
+      def hold!(value, number)
+        case value
+        when Kinds::Made then value.room.hold!(slots(value.room).first.zero? ? number : value.slot_number)
+        when Kinds::Choice then each_room_slot(number, value.members) { |room, slot| room.hold!(slot) }
+        when Kinds::OrNil
+          members = value.choice ? value.choice.members : [slots(value.room)]
+          each_room_slot(number, members, may_be_nil: true) { |room, slot| room.hold!(slot) }
+        end
+      end
+
+      # +number+, that of +value+, an object of a room or nil, as a place that holds one of several keeps it.
+      def number_or_none(value, number)
+        return number unless number.is_a?(DSL::Value) && !slots(value.room).first.zero?
+
+        kept = @builder.object_step_variable(:number_or_none)
+        kept.store!(number)
+        DSL::Condition.new(@builder, IR::Build.binop(:<, value.handle.node, IR::Build.int(0))).record_branch { kept.store!(Kinds::OrNil::NIL_SLOT) }
+        kept
+      end
+
+      # The number of the object +value+: nil for what is no object.
+      def number_of(value)
+        case value
+        when nil then Kinds::OrNil::NIL_SLOT
+        when Kinds::Choice then value.handle
+        when Kinds::OrNil then value.choice ? value.handle : in_room_number(value.room, value.handle)
+        when Kinds::Made then in_room_number(value.room, value.slot_number)
+        else part(value).first
+        end
+      end
+
+      private
+
+      def in_room_number(room, slot)
+        first = slots(room).first
+        first.zero? ? slot : (slot + first).tap { |number| number.discard! if number.is_a?(DSL::Value) }
+      end
+
+      # A run of +members+ in a row, as a test of the number +handle+ holds, at least one of them not in it.
+      def run_node(handle, members, run)
+        low, high = members.values_at(run.first, run.last)
+        return compare(:==, handle, low.first) if run.one? && low.one_number?
+
+        above = run.first.zero? ? nil : compare(:>=, handle, low.first)
+        below = high.equal?(members.last) ? nil : compare(:<, handle, members[run.last + 1].first)
+        above && below ? IR::Build.binop(:and, above, below) : above || below
+      end
+
+      def compare(operator, handle, number) = IR::Build.binop(operator, handle.node, IR::Build.int(number))
+
+      def add(site, known)
+        @given[site] << known unless @given[site].include?(known)
+      end
+
+      def known_part(object, place)
+        key = @places.part_key(object)
+        unless key
+          raise Refused.at(place, "#{Kinds::Variable.class_words(object).sub(/\Aa/, 'A')} in a place that holds one of several objects",
+                           why: "No local or instance variable of setup reaches this object, so the build cannot name it.",
+                           fix: "To fix this, keep the object in an instance variable or a local of its own above the game loop.")
+        end
+        APart.new(key: key)
+      end
+
+      # The member +known+ is in this build, or nil where the build has no such object yet: a part that a line makes once
+      # while building, walked later (#decide!).
+      def member(known)
+        case known
+        when APart
+          object = @places.part_at(known.key) or return note_unmade(known)
+          @builder.room_class?(object.class) ? slots(room_of_part(object)) : part(object)
+        when InRoom
+          room = @builder.object_room_named(known.kind_name)
+          room && slots(room)
+        end
+      end
+
+      def note_unmade(known)
+        @unmade << known unless @unmade.include?(known)
+        nil
+      end
+
+      def room_of_part(object) = @builder.object_room_holding(object, "the #{object.class} object that setup made")
+
+      # All the place at +site+ may hold, through any number of places.
+      def held_at(site, seen = {})
+        return [] if seen.key?(site)
+
+        seen[site] = true
+        [*@places.choice_members(site), *@given.fetch(site, []), *@flows.fetch(site, []).flat_map { |from| held_at(from, seen) }].uniq
+      end
+
+      def choice_needed?(site, held)
+        kinds = held.filter_map { |known| kind_of(known) }.uniq
+        return true if kinds.size > 1
+        # Parts of one class are in its room where one can hold them (#decide_rooms!).
+        return true if @found_choices.include?(site) && parts_among(held).empty?
+
+        @undecided.include?(site) && parts_among(held).any? { |object| @places.in_no_room?(object) }
+      end
+
+      # The class of +known+, or nil for a part that a build stopped part way has not made.
+      def kind_of(known) = known.is_a?(APart) ? @places.part_at(known.key)&.class : Object.const_get(known.kind_name)
+
+      def parts_among(held) = held.grep(APart).filter_map { |known| @places.part_at(known.key) }
+
+      def note_choice(site, held)
+        @places.note_choice(site)
+        @found[site] = held
+        held.each do |known|
+          if known.is_a?(ByValue)
+            note_room_class(known.kind_name)
+            known = InRoom.new(kind_name: known.kind_name)
+          end
+          @places.note_choice_member(site, known)
+        end
+      end
+
+      def needs_room(held) = parts_among(held).each { |object| note_room_class(object.class.name) }
+
+      def note_room_class(name)
+        @places.note_room_class(name) unless @builder.room_class?(Object.const_get(name))
+      end
+    end
+
+    module Kinds
+      # One of several objects, of which the game works out which: a place that holds one, read. +handle+ is the
+      # number of the object (Choices), and +members+ those it may be, by number. +source+ is the place it
+      # was read from (Choices#note_flow), nil where less is known of it than of the place. It is never nil (OrNil), but
+      # where a note of it says +or_nil+.
+      class Choice
+        attr_reader :handle, :members, :source
+
+        def initialize(handle, members, source: nil, or_nil: false)
+          @handle = handle
+          @members = members
+          @source = source
+          @or_nil = or_nil
+        end
+
+        def or_nil? = @or_nil
+
+        # The same number, one of +members+ alone.
+        def among(members, or_nil: false) = Choice.new(@handle, members, or_nil: or_nil)
+
+        def rooms? = @members.any?(&:room)
+
+        # How a message names what it may be: "a Menu or a Play".
+        def words = @members.map { |each| Variable.kind_words(each.kind) }.uniq.join(" or ")
+      end
+
+      # A place that holds one of several objects, or nil where it may: the number of the object (Choices). A place
+      # that lasts past the pass (+counted+) is a holder of a room's object, as an ObjectReference is.
+      class ChoiceVariable < Variable
+        def self.made(builder, name, value, place, site)
+          new(builder, name, site, counted: false).write(value, place)
+        end
+
+        # A place setup left holding +start+, a part or nil.
+        def self.started(builder, name, start, place, site)
+          room = start && builder.object_room_holding(start, place)
+          builder.choices.note_given(site, start, place)
+          number = room ? builder.choices.number_of(Made.in_room(room, room.counted_start_slot(start, place))) : builder.choices.number_of(start)
+          new(builder, name, site, counted: true, start: number).tap { |made| made.become_or_nil!(place) if start.nil? }
+        end
+
+        def initialize(builder, name, site, counted:, start: OrNil::NIL_SLOT)
+          name = builder.compiled_places.name_beside_setup(name) unless counted
+          super(builder, builder.var(builder.reserve_free_variable_name(name), start), :choice, site: site, or_nil: builder.or_nil?(site))
+          @counted = counted
+          builder.choices.note_undecided(site) unless builder.choices.choice?(site)
+        end
+
+        # nil where no line met so far gives the place an object.
+        def read
+          members = @builder.choices.members_at(@site)
+          return nil if members.empty?
+
+          choice = Choice.new(@handle, members, source: @site)
+          or_nil? ? OrNil.new(:choice, @handle, choice: choice) : choice
+        end
+
+        # What is known of the place once +given+ is written into it.
+        def read_after(given)
+          held = held_by(given)
+          held && Choice.new(@handle, held)
+        end
+
+        def write(value, place)
+          become_or_nil!(place) if value.nil? || value.is_a?(OrNil)
+          return want_room(value, place) if by_value?(value)
+
+          value = ChoiceVariable.accepted(@builder, @site, value, place)
+          @builder.choices.note_given(@site, value, place)
+          number = number_written(value)
+          count_write(value, number) if @counted
+          @handle.store!(number)
+          self
+        end
+
+        def increase!(_amount) = raise(IR::InvariantError, "an object has no number to increase")
+        def decrease!(_amount) = raise(IR::InvariantError, "an object has no number to decrease")
+
+        # +value+, given to the place at +site+, or its slot where it is an object setup made whose class has a room. Refused
+        # where it is no object, or one that no number is given.
+        def self.accepted(builder, site, value, place)
+          return value if Kinds.read_only_handle?(value)
+          if MadeVariable.keepable?(value)
+            room = builder.object_room_holding(value, place) or return value
+            return Made.in_room(room, room.held_start_slot(value, place))
+          end
+          return value if value.nil? || value.is_a?(Choice) || (value.is_a?(OrNil) && (value.choice || value.room)) || (value.is_a?(Made) && value.in_room?)
+
+          value = value.made if value.is_a?(OrNil) && value.made
+          if value.is_a?(Made)
+            MadeVariable.refuse_placed!(value, place, builder) if value.placed?
+            MadeVariable.refuse_building!(value, place) if value.building?
+            MadeVariable.move_to_room!(value.kind, builder, place)
+          end
+          given = KIND_WORDS.fetch(value.is_a?(OrNil) ? value.kind : Kinds.of(value)) { Variable.class_words(value) }
+          held = builder.choices.members_at(site).map { |each| Variable.kind_words(each.kind) }.uniq.join(" or ")
+          raise Refused.not_built_yet(place, "A place that holds #{held}, then is given #{given} (another kind),")
+        end
+
+        private
+
+        # Is +value+ an object kept by value, or one or nil?
+        def by_value?(value)
+          made = value.is_a?(OrNil) ? value.made : value
+          made.is_a?(Made) && made.value? && !made.kind.name.nil? && !@builder.room_class?(made.kind)
+        end
+
+        # +value+, an object kept by value, needs a room to have a number. The build that gives it one starts again, so
+        # nothing is written here.
+        def want_room(value, place)
+          @builder.choices.note_given(@site, value, place)
+          @builder.choices.note_room_wanted(@site, (value.is_a?(OrNil) ? value.made : value).kind)
+          self
+        end
+
+        # The number written for +value+, kept first where it is worked out and read more than once.
+        def number_written(value)
+          number = @builder.choices.kept_number_of(value)
+          return number unless @counted && number.is_a?(DSL::Value) && !number.handle?
+
+          @builder.object_step_variable(:number).tap { |kept| kept.store!(number) }
+        end
+
+        # The members of +value+, given to the place, or nil where it may be nil.
+        def held_by(value)
+          case value
+          when Choice then value.members
+          when Made then value.in_room? ? [@builder.choices.slots(value.room)] : nil
+          when nil, OrNil then nil
+          else @builder.room_class?(value.class) ? nil : [@builder.choices.part(value)]
+          end
+        end
+
+        # The rooms' counts as +value+, whose number is +number+, takes the place of what the place holds: the new one is
+        # held first, since they may be one object.
+        def count_write(value, number)
+          choices = @builder.choices
+          choices.hold!(value, number)
+          choices.each_room_slot(@handle, choices.members_at(@site), may_be_nil: or_nil?) { |room, slot| room.let_go!(slot) }
+        end
+      end
+    end
+  end
+end

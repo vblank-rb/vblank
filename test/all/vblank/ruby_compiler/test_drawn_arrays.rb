@@ -1,0 +1,814 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "ruby_answers"
+
+# A drop drawn as a sprite at its x and y, falling by a method of its own.
+DrawnDrop = Struct.new(:x, :y, :speed) do
+  drawn_as :drop
+
+  def fall = self.y += speed
+end
+
+# A spark drawn as a sprite that flickers between two pictures.
+DrawnSpark = Struct.new(:x, :y, :life) do
+  drawn_as frames: %i[spark_a spark_b], rate: 2
+end
+
+# A walker that faces the way it goes, in a layer of its own; facing left is facing right mirrored.
+DrawnWalker = Struct.new(:x, :y, :step) do
+  drawn_as facing: { right: :walker, up: :walker_up }, layer: :walkers
+end
+
+# A rider whose place is kept in 256ths of a pixel, in two bytes read with no sign, as a console's games keep one.
+DrawnRider = Struct.new(:x, :y, :place) do
+  drawn_as :drop
+  narrow place: :unsigned_half, x: :half
+end
+
+# A floater that sinks by a fraction of a pixel a pass.
+DrawnFloater = Struct.new(:x, :y, :sink) do
+  drawn_as :drop
+end
+
+# A faller and a riser, drawn as two pictures: the answer key for the same Structs a game makes while setting up.
+DrawnFaller = Struct.new(:x, :y, :speed) { drawn_as :drop }
+DrawnRiser = Struct.new(:x, :y, :speed) { drawn_as :spark_a }
+# A drop drawn in the walkers' layer.
+DrawnLayeredDrop = Struct.new(:x, :y, :speed) { drawn_as :drop, layer: :walkers }
+
+# A scene that puts a post and its drops in one draw order, and adds the drops in its update.
+class DrawnOrderScene < VBlank::Scene
+  def initialize
+    @post = sprite(:post, at: [60, 100])
+    @drops = Array.new(capacity: 2)
+    draw_in_order(@post, @drops) { |thing| thing.y }
+  end
+
+  def update
+    @drops << DrawnFaller.new(58, 90, 1) if @drops.empty?
+    @drops.each { |drop| drop.y += drop.speed }
+    @drops.delete_if { |drop| drop.y > 110 }
+  end
+end
+
+# The same scene, whose drops only a routine adds: the routine is built after the scene's setup.
+class DrawnOrderRoutineScene < VBlank::Scene
+  def initialize
+    @post = sprite(:post, at: [60, 100])
+    @drops = Array.new(capacity: 2)
+    draw_in_order(@post, @drops) { |thing| thing.y }
+    func(:add_drop) do
+      @drops << DrawnFaller.new(58, 90, 1) if @drops.empty?
+      @drops.each { |drop| drop.y += drop.speed }
+      @drops.delete_if { |drop| drop.y > 110 }
+    end
+  end
+
+  def update = call(:add_drop)
+end
+
+# A part keeping drops drawn as sprites, which hands each to the block its caller gives.
+class DrawnDropKeeper
+  attr_reader :drops
+
+  def initialize = @drops = Array.new(capacity: 2)
+  def add(x) = @drops << DrawnDrop.new(x, 10, 1)
+
+  def each_drop
+    @drops.each { |drop| yield drop if drop.speed > 0 }
+  end
+end
+
+# The Arrays of Structs drawn as sprites on the plain Ruby compiler (RubyCompiler::DrawnArray): each a pool, whose
+# things show at their x and y. What the screen shows on every frame is held to the old front end, which keeps such an
+# Array as a pool too (DSL::StructArray).
+class TestDrawnArrays < Minitest::Test
+  include RubyAnswers
+
+  def test_things_added_moved_and_taken_out
+    same_on_both_front_ends(12) do
+      drops = Array.new(capacity: 4)
+      n = 0
+      game_loop do
+        n += 1
+        drops.shift if drops.size == 4
+        drops << DrawnDrop.new(n * 9, 0, (n % 3) + 1)
+        drops.each(&:fall)
+        drops.delete_if { |drop| drop.y > 20 }
+      end
+    end
+  end
+
+  def test_walks_with_a_place_and_that_answer_one_value
+    same_on_both_front_ends(10) do
+      drops = Array.new(capacity: 6)
+      n = 0
+      game_loop do
+        n += 1
+        drops << DrawnDrop.new(n * 7, n, 1) if drops.size < 5
+        drops.each_with_index { |drop, at| drop.x += at }
+        drops.each { |drop| drop.y += 30 if drop.y == 3 } if drops.any? { |drop| drop.y > 2 }
+        drops.clear if drops.count { |drop| drop.y > 40 } > 1
+        drops.reject! { |drop| drop.x > 100 }
+      end
+    end
+  end
+
+  def test_things_that_animate
+    same_on_both_front_ends(8) do
+      sparks = Array.new(capacity: 3)
+      n = 0
+      game_loop do
+        n += 1
+        sparks << DrawnSpark.new(n * 20, 40, 3) if sparks.empty?
+        sparks.each { |spark| spark.life -= 1 }
+        sparks.delete_if { |spark| spark.life.zero? }
+      end
+    end
+  end
+
+  # A thing's own verbs, which its Struct does not have: facing, its box against a sprite's, the screen's edges.
+  def test_things_face_and_ask_their_boxes
+    same_on_both_front_ends(14) do |post|
+      walkers = Array.new(capacity: 3)
+      n = 0
+      game_loop do
+        n += 1
+        walkers << DrawnWalker.new(150 + (n * 10), 130, -8) if walkers.size < 3
+        walkers.each do |walker|
+          walker.x += walker.step
+          if walker.step.negative?
+            walker.face :left
+          else
+            walker.face :right
+          end
+          walker.face :up if walker.overlaps?(post)
+          walker.step = 8 if walker.x < 40
+        end
+        walkers.delete_if(&:off_screen?)
+      end
+    end
+  end
+
+  # Setup puts the Array in a draw order with a sprite before the game adds any thing to it.
+  def test_things_put_in_a_draw_order_with_a_sprite
+    same_on_both_front_ends(12) do |post|
+      walkers = Array.new(capacity: 4)
+      draw_in_order(post, walkers) { |thing| thing.y }
+      n = 0
+      game_loop do
+        n += 1
+        walkers << DrawnWalker.new(59 + (n % 3), 120 + n, 1) if walkers.size < 4
+        walkers.each { |walker| walker.y += walker.step }
+        walkers.delete_if { |walker| walker.y > 150 }
+      end
+    end
+  end
+
+  # Sprites declared later are drawn in front, and the Array's things stand where setup made the Array: behind the
+  # cover made after it.
+  def test_things_drawn_where_setup_made_the_array
+    same_on_both_front_ends(6) do
+      drops = Array.new(capacity: 2)
+      cover = sprite(:spark_b, at: [64, 100])
+      n = 0
+      game_loop do
+        n += 1
+        drops << DrawnDrop.new(56 + n, 96, 1) if drops.empty?
+        drops.each { |drop| drop.x += drop.speed }
+        cover.x += 1
+      end
+    end
+  end
+
+  # An Array setup makes inside a layer's block stands in that layer, behind the cover made after it there, as a
+  # Struct drawn in that layer does. The old front end reads no Array made in a layer's block.
+  def test_things_drawn_in_the_layer_setup_made_the_array_in
+    game = lambda do |kind, made|
+      drops = made.call
+      cover = layer(:walkers) { sprite(:spark_b, at: [64, 100]) }
+      n = 0
+      game_loop do
+        n += 1
+        drops << kind.new(56 + n, 96, 1) if drops.empty?
+        drops.each { |drop| drop.x += drop.speed }
+        cover.x += 1
+      end
+    end
+    in_block = compiled_screens(6) { instance_exec(DrawnDrop, proc { layer(:walkers) { Array.new(capacity: 2) } }, &game) }
+    in_struct = compiled_screens(6) { instance_exec(DrawnLayeredDrop, proc { Array.new(capacity: 2) }, &game) }
+    assert_equal in_struct, in_block
+  end
+
+  # Every thing of the Array is put in the layer the game picks, as a pool's things are (Pool#put_in_layer): behind
+  # the scenery while the number picks the back layer, then in front of it.
+  def test_things_put_in_the_layer_the_game_picks
+    program = built_program(:compiled) do
+      screen :tiled
+      layers :back, :scenery, :front
+      image(:drop, "#" => :white) { Minitest::Test::SOLID_TILE }
+      image(:wall, "#" => :red) { Minitest::Test::SOLID_TILE }
+      tiles :walls, "#" => :wall
+      layer(:scenery) { background :wall_bg, tiles: :walls, map: Array.new(20) { "#" * 30 } }
+      drops = layer(:back) { Array.new(capacity: 2) }
+      up = 0
+      n = 0
+      game_loop do
+        n += 1
+        drops << DrawnDrop.new(60, 100, 0) if drops.empty?
+        up = 1 if n >= 4
+        if up == 0
+          drops.put_in_layer :back
+        else
+          drops.put_in_layer %i[back front], showing: up
+        end
+      end
+    end
+    seen = []
+    player = game_player
+    player.each_vblank { seen << player.screen.pixel(62, 102) }
+    player.run(program, frames: 8)
+    white, red = %i[white red].map { |name| VBlank::Graphics::Color.resolve(name) }
+    assert_equal [red, white], [seen[2], seen[7]]
+  end
+
+  # An Array made to be drawn that nothing adds to has no thing to move: put in a layer, walked from either end and
+  # emptied, it shows what the same game without those lines shows.
+  def test_an_array_nothing_adds_to_put_in_a_layer
+    game = lambda do |asked|
+      drops = Array.new(capacity: 2)
+      n = 0
+      game_loop do
+        n += 1
+        if asked
+          drops.put_in_layer :walkers
+          drops.reverse_each { |drop| drop.y += 1 }
+        end
+        drops.each { |drop| drop.y += 1 }
+        drops.clear if n == 3
+      end
+    end
+    assert_equal compiled_screens(4) { instance_exec(false, &game) }, compiled_screens(4) { instance_exec(true, &game) }
+  end
+
+  # A method of the game's own hands each thing to the block it is given, as a walk of the Array hands it.
+  def test_things_handed_to_a_block_by_a_method_of_the_game_s_own
+    game = lambda do |by_yield|
+      keeper = DrawnDropKeeper.new
+      game_loop do
+        keeper.add(40) if keeper.drops.empty?
+        if by_yield
+          keeper.each_drop { |drop| drop.y += drop.speed }
+        else
+          keeper.drops.each { |drop| drop.y += drop.speed if drop.speed > 0 }
+        end
+      end
+    end
+    yielded = compiled_screens(5) { instance_exec(true, &game) }
+    refute_equal yielded[1], yielded.last, "the drop moves"
+    assert_equal compiled_screens(5) { instance_exec(false, &game) }, yielded
+  end
+
+  # A walk from the newest thing to the oldest: the first that finds a place free takes it, so the order shows.
+  def test_a_walk_from_the_newest
+    same_on_both_front_ends(10) do
+      drops = Array.new(capacity: 4)
+      n = 0
+      game_loop do
+        n += 1
+        drops << DrawnDrop.new(n * 20, 10, 1) if drops.size < 4
+        taken = 0
+        drops.reverse_each do |drop|
+          if taken == 0 && drop.y < 40
+            drop.y += 9
+            taken = 1
+          end
+        end
+      end
+    end
+  end
+
+  # Setup puts the Array in a draw order, and only a routine adds to it: a routine is built after the game loop.
+  def test_things_put_in_a_draw_order_and_added_by_a_routine
+    same_on_both_front_ends(12) do |post|
+      walkers = Array.new(capacity: 4)
+      draw_in_order(post, walkers) { |thing| thing.y }
+      n = 0
+      func(:walk) do
+        n += 1
+        walkers << DrawnWalker.new(59 + (n % 3), 120 + n, 1) if walkers.size < 4
+        walkers.each { |walker| walker.y += walker.step }
+        walkers.delete_if { |walker| walker.y > 150 }
+      end
+      game_loop { call :walk }
+    end
+  end
+
+  # A scene's draw order of a sprite it made and an Array it made, which only a routine adds to: the Array's things are
+  # the scene's, as the sprite is, and show as they do where the scene's update adds them.
+  def test_things_of_a_scene_class_put_in_a_draw_order_and_added_by_a_routine
+    added_by_update = scene_screens { play = scene(DrawnOrderScene); game_loop { play.update } }
+    added_by_routine = scene_screens { play = scene(DrawnOrderRoutineScene); game_loop { play.update } }
+
+    assert_operator added_by_update.uniq.size, :>, 1, "the picture never changes"
+    assert_equal added_by_update, added_by_routine
+  end
+
+  # The same in a scene whose setup is an `in_scene` block.
+  def test_things_of_an_in_scene_block_put_in_a_draw_order_and_added_by_a_routine
+    by_routine = scene_screens do
+      drops = nil
+      in_scene(:play) do
+        post = sprite(:post, at: [60, 100])
+        drops = Array.new(capacity: 2)
+        draw_in_order(post, drops) { |thing| thing.y }
+      end
+      func(:add_drop) do
+        drops << DrawnFaller.new(58, 90, 1) if drops.empty?
+        drops.each { |drop| drop.y += drop.speed }
+        drops.delete_if { |drop| drop.y > 110 }
+      end
+      scene(:play) { call :add_drop }
+      state = 0
+      game_loop do
+        state = 0
+        case state
+        when 0 then call :play
+        end
+      end
+    end
+    by_scene = scene_screens do
+      drops = nil
+      in_scene(:play) do
+        post = sprite(:post, at: [60, 100])
+        drops = Array.new(capacity: 2)
+        draw_in_order(post, drops) { |thing| thing.y }
+      end
+      scene(:play) do
+        drops << DrawnFaller.new(58, 90, 1) if drops.empty?
+        drops.each { |drop| drop.y += drop.speed }
+        drops.delete_if { |drop| drop.y > 110 }
+      end
+      state = 0
+      game_loop do
+        state = 0
+        case state
+        when 0 then call :play
+        end
+      end
+    end
+
+    assert_operator by_scene.uniq.size, :>, 1, "the picture never changes"
+    assert_equal by_scene, by_routine
+  end
+
+  # The questions every Array answers, and a block whose answer the build knows.
+  def test_questions_and_known_answers
+    same_on_both_front_ends(6) do
+      drops = Array.new(capacity: 3)
+      n = 0
+      game_loop do
+        n += 1
+        drops << DrawnDrop.new(n * 30, 10, 1) if drops.size < 3 && !drops.nil?
+        drops.each(&:fall)
+        drops.delete_if { false }
+        drops.clear if n == 5 && drops.size == 3
+      end
+    end
+  end
+
+  # A routine that adds to the Array, called after its walk, as Super Bomberman makes its enemies; and one that does
+  # not touch the Array, called inside the walk.
+  def test_routines_that_add_after_the_walk
+    same_on_both_front_ends(10) do
+      drops = Array.new(capacity: 4)
+      n = 0
+      func(:make) { drops << DrawnDrop.new(n * 20, 0, 2) if drops.size < 4 }
+      func(:count) { n += 1 }
+      game_loop do
+        drops.each do |drop|
+          drop.fall
+          call :count
+        end
+        call :make
+        drops.delete_if { |drop| drop.y > 30 }
+      end
+    end
+  end
+
+  # A field kept in two bytes with no sign holds up to 65535: 50000 is no negative number there.
+  def test_a_field_narrowed_to_an_unsigned_half
+    same_on_both_front_ends(8) do
+      riders = Array.new(capacity: 2)
+      game_loop do
+        riders << DrawnRider.new(0, 60, 50_000) if riders.empty?
+        riders.each do |rider|
+          rider.place = (rider.place + 512) & 0xFFFF
+          rider.x = rider.place >> 8
+        end
+      end
+    end
+  end
+
+  def test_a_field_that_holds_a_fraction
+    same_on_both_front_ends(10) do
+      floaters = Array.new(capacity: 3)
+      n = 0
+      game_loop do
+        n += 1
+        floaters << DrawnFloater.new(n * 30, 0.0, 1.5) if floaters.size < 3
+        floaters.each { |floater| floater.y += floater.sink }
+      end
+    end
+  end
+
+  # A place kept with a fraction is drawn at its whole number of pixels, on both front ends.
+  def test_a_thing_whose_place_holds_a_fraction_is_drawn_at_its_whole_part
+    %i[rewritten compiled].each do |front_end|
+      program = built_program(front_end) do
+        TestDrawnArrays.drawn_screen(self)
+        floaters = Array.new(capacity: 1)
+        game_loop do
+          floaters << DrawnFloater.new(40, 10.0, 1.5) if floaters.empty?
+          floaters.each { |floater| floater.y += floater.sink }
+        end
+      end
+      screen = game_player.run(program, frames: 6).screen
+      white = VBlank::Graphics::Color.resolve(:white)
+      rows = (0...160).select { |y| screen.pixel(44, y) == white }
+      refute_empty rows, "#{front_end}: the floater is not on the screen"
+      assert_includes 10..20, rows.first, "#{front_end}: the floater's top"
+    end
+  end
+
+  # A place below nought with a fraction is drawn in the pixel it falls in: -0.5 is in the pixel at -1, so an 8-row
+  # picture shows its rows down to 6, not 7.
+  def test_a_thing_at_a_fraction_below_nought_is_drawn_in_the_pixel_it_falls_in
+    %i[rewritten compiled].each do |front_end|
+      program = built_program(front_end) do
+        TestDrawnArrays.drawn_screen(self)
+        floaters = Array.new(capacity: 1)
+        game_loop do
+          floaters << DrawnFloater.new(40, -0.5, 0.0) if floaters.empty?
+          floaters.each { |floater| floater.y += floater.sink }
+        end
+      end
+      screen = game_player.run(program, frames: 4).screen
+      white = VBlank::Graphics::Color.resolve(:white)
+      rows = (0...160).select { |y| screen.pixel(44, y) == white }
+      assert_equal (0..6).to_a, rows, "#{front_end}: the rows the floater shows"
+    end
+  end
+
+  # Super Bomberman's order: sprites set apart by a Hash keyed by the sprite, every other thing by a field.
+  def test_a_draw_order_whose_block_looks_sprites_up_in_a_hash
+    same_on_both_front_ends(12) do |post|
+      walkers = Array.new(capacity: 4)
+      tops = { post => 3 }.compare_by_identity
+      draw_in_order(post, walkers) do |thing|
+        if tops.key?(thing)
+          thing.y - tops.fetch(thing)
+        else
+          thing.y
+        end
+      end
+      n = 0
+      game_loop do
+        n += 1
+        walkers << DrawnWalker.new(59 + (n % 3), 120 + n, 1) if walkers.size < 4
+        walkers.each { |walker| walker.y += walker.step }
+        walkers.delete_if { |walker| walker.y > 150 }
+      end
+    end
+  end
+
+  # A Struct setup makes while it builds, named by the game with Ruby's `set_temporary_name` rather than a constant, as a
+  # game whose pictures come from data makes one for each Array: each is found again in the build that follows.
+  # The old front end makes no pool of such a Struct, so the answer key is the same game with each Struct a constant.
+  def test_structs_setup_makes_and_names_each_drawn_by_an_array
+    made = lambda do |name, picture|
+      Struct.new(:x, :y, :speed) { drawn_as picture }.tap { |kind| kind.set_temporary_name("Drawn(#{name})") }
+    end
+    game = lambda do |drops, sparks|
+      falling = Array.new(capacity: 3)
+      rising = Array.new(capacity: 3)
+      n = 0
+      game_loop do
+        n += 1
+        falling << drops.new(n * 20, 0, 2) if falling.size < 3
+        rising << sparks.new(n * 20, 100, -3) if rising.size < 3
+        falling.each { |drop| drop.y += drop.speed }
+        rising.each { |spark| spark.y += spark.speed }
+      end
+    end
+    named = compiled_screens(10) { instance_exec(made.call(:drops, :drop), made.call(:sparks, :spark_a), &game) }
+    constants = compiled_screens(10) { instance_exec(DrawnFaller, DrawnRiser, &game) }
+    assert_operator named.uniq.size, :>, 1, "the picture never changes"
+    assert_equal constants, named
+  end
+
+  REFUSED = {
+    # Ruby's field then holds an Integer, whose `/` rounds; the pool's keeps a fraction.
+    "a whole number given to a field of fractions" => [/A field `sink` of a DrawnFloater drawn as a sprite that holds fractions, then is given whole numbers/,
+                                                       proc { |_post| floaters = Array.new(capacity: 2); game_loop { floaters << DrawnFloater.new(1, 2.0, 0.5) if floaters.empty?; floaters.each { |floater| floater.sink = 2 } } }],
+    "a thing kept past the pass" => [/A DrawnDrop of an Array drawn as sprites, kept in a place that lasts past the pass/,
+                                     proc { |_post| drops = Array.new(capacity: 2); @kept = nil; game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each { |drop| @kept = drop } } }],
+    "another method" => [/`max` on the Array `drops` of things drawn as sprites/,
+                         proc { |_post| drops = Array.new(capacity: 2); a = 0; game_loop { drops << DrawnDrop.new(1, 2, 1); a = drops.max.x } }],
+    "another walk" => [/`each_slice` on the Array `drops` of things drawn as sprites/,
+                       proc { |_post| drops = Array.new(capacity: 2); game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each_slice(2) { |pair| pair.size } } }],
+    # Ruby's walk goes by place and asks the size each round: it walks a thing added during it, and passes over the one
+    # after a thing shifted out. The pool walks the things it had when it began.
+    "a clear inside its own walk" => [/`clear` on the Array `drops` of things drawn as sprites, inside a walk of it/,
+                                      proc { |_post| drops = Array.new(capacity: 4); game_loop { drops << DrawnDrop.new(1, 2, 1) if drops.empty?; drops.each { |drop| drops.clear; drops << DrawnDrop.new(drop.x + 1, 2, 1) } } }],
+    "a break in a walk" => [/`break` in a walk of an Array drawn as sprites/,
+                            proc { |_post| drops = Array.new(capacity: 4); game_loop { drops << DrawnDrop.new(1, 2, 1) if drops.empty?; drops.each { |drop| break if drop.x > 0 } } }],
+    "a next in a walk" => [/`next` in a walk of an Array drawn as sprites/,
+                           proc { |_post| drops = Array.new(capacity: 4); game_loop { drops << DrawnDrop.new(1, 2, 1) if drops.empty?; drops.each { |drop| next if drop.x > 0 } } }],
+    "a shift inside its own walk" => [/`shift` on the Array `drops` of things drawn as sprites, inside a walk of it/,
+                                      proc { |_post| drops = Array.new(capacity: 4); game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each { |drop| drops.shift if drop.x > 0 } } }],
+    "a delete_if inside its own walk" => [/`delete_if` on the Array `drops` of things drawn as sprites, inside a walk of it/,
+                                          proc { |_post| drops = Array.new(capacity: 4); game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each { |_drop| drops.delete_if { |each| each.y > 3 } } } }],
+    "a routine that adds, called inside the walk" => [/`call :grow`, inside a walk of the Array `drops` of things drawn as sprites, of a routine that adds to it or takes from it/,
+                                                       proc { |_post| drops = Array.new(capacity: 4); func(:grow) { drops << DrawnDrop.new(1, 2, 1) if drops.size < 3 }; game_loop { call :grow if drops.empty?; drops.each { |_drop| call :grow } } }],
+    "a routine that shifts, through another, inside the walk" => [/`call :outer`, inside a walk of the Array `drops`/,
+                                                                   proc { |_post| drops = Array.new(capacity: 4); func(:inner) { drops.shift }; func(:outer) { call :inner }; game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each { |drop| call :outer if drop.x > 5 } } }],
+    "the answer of reject!" => [/The answer of `reject!`/,
+                                proc { |_post| drops = Array.new(capacity: 2); a = 0; game_loop { drops << DrawnDrop.new(1, 2, 1); a = 1 if drops.reject! { |drop| drop.y > 3 } } }]
+  }.freeze
+
+  # Ruby's walk asks the size each round, so it reaches a thing added during it; so does the cartridge's.
+  def test_a_walk_reaches_a_thing_added_during_it
+    agrees("drops << DrawnDrop.new in drops.each, while size < 4", reads: %i[m], passes: 5, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 6)
+      m = 0
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        drops.each do |drop|
+          m += drop.x
+          drops << DrawnDrop.new(drop.x + 1, 2, 1) if drops.size < 4
+        end
+      end
+    end
+  end
+
+  # The one added by the last thing of the walk is reached too, and a thing removed in the walk leaves the way on.
+  def test_a_walk_reaches_the_thing_the_last_one_added_and_its_index
+    agrees("each_with_index, the last thing adds one", reads: %i[m n], passes: 6, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 3)
+      m = 0
+      n = 0
+      game_loop do
+        n += 1
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        drops.each_with_index do |drop, at|
+          m += drop.x * 10 + at
+          drop.y += 1
+          drops << DrawnDrop.new(drop.x + 1, 2, 1) if drop.x < 3 && drops.size < 3 && drop.y > 3
+        end
+      end
+    end
+  end
+
+  # Ruby grows an Array that a walk adds to; the console's has the room it was given, and stops naming it.
+  def test_an_add_meeting_a_full_array_in_a_walk_stops_the_game
+    stops("drops << in drops.each past capacity", /drops.*(room|full)|(room|full).*drops/i, passes: 3, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 3)
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        drops.each { |drop| drops << DrawnDrop.new(drop.x + 1, 2, 1) }
+      end
+    end
+  end
+
+
+  def test_hunt_last_adds_twice
+    agrees("several adds in one step on last", reads: %i[m], passes: 2, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 8)
+      m = 0
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        drops.each do |drop|
+          m = m * 10 + drop.x
+          if drops.size < 4
+            drops << DrawnDrop.new(drop.x + 1, 2, 1)
+            drops << DrawnDrop.new(drop.x + 2, 2, 1)
+          end
+        end
+      end
+    end
+  end
+
+  def test_hunt_index
+    agrees("index", reads: %i[m], passes: 2, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 8)
+      m = 0
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        drops.each_with_index do |drop, i|
+          m = m * 10 + i
+          drops << DrawnDrop.new(drop.x + 1, 2, 1) if drops.size < 4
+        end
+      end
+    end
+  end
+
+  def test_hunt_nested_same
+    agrees("nested same, inner adds", reads: %i[m], passes: 2, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 8)
+      m = 0
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        drops.each do |a|
+          m += a.x * 100
+          drops.each do |b|
+            m += b.x
+            drops << DrawnDrop.new(b.x + 1, 2, 1) if drops.size < 3
+          end
+        end
+      end
+    end
+  end
+
+  def test_hunt_nested_other
+    agrees("other array inside, adds to outer", reads: %i[m], passes: 2, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 8)
+      sparks = Array.new(capacity: 4)
+      m = 0
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        sparks << DrawnSpark.new(1, 1, 1) if sparks.empty?
+        drops.each do |a|
+          m = m * 10 + a.x
+          sparks.each do |s|
+            drops << DrawnDrop.new(a.x + 1, 2, 1) if drops.size < 3
+          end
+        end
+      end
+    end
+  end
+
+  def test_hunt_freed_slot_order
+    agrees("freed slot order", reads: %i[m], passes: 2, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 4)
+      m = 0
+      game_loop do
+        if drops.empty?
+          drops << DrawnDrop.new(1, 2, 1)
+          drops << DrawnDrop.new(2, 2, 1)
+          drops << DrawnDrop.new(3, 2, 1)
+          drops.shift
+        end
+        drops.each do |d|
+          m = m * 10 + d.x
+          drops << DrawnDrop.new(d.x + 5, 2, 1) if d.x == 2 && drops.size < 3
+        end
+      end
+    end
+  end
+
+  def test_hunt_add_in_reverse_inside_each
+    agrees("reverse_each adds inside each", reads: %i[m], passes: 2, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 8)
+      m = 0
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        drops.each do |a|
+          m = m * 10 + a.x
+          drops.reverse_each { |b| drops << DrawnDrop.new(b.x + 1, 2, 1) if drops.size < 3 }
+        end
+      end
+    end
+  end
+
+  def test_what_else_is_refused_naming_it
+    REFUSED.each do |name, (words, game)|
+      refused(name, words, on: :compiled) do
+        post = TestDrawnArrays.drawn_screen(self)
+        instance_exec(post, &game)
+      end
+    end
+  end
+
+  def test_what_is_not_built_is_refused_naming_it
+    refused("put_in_layer given a setting it has not", /`put_in_layer` on the Array `drops` of things drawn as sprites, given other than/, on: :compiled) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 2)
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        drops.put_in_layer :walkers, now: true
+      end
+    end
+    refused("no capacity", /with no `capacity:`/, on: :compiled) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = []
+      game_loop { drops << DrawnDrop.new(1, 2, 1) }
+    end
+    refused("an Array in a draw order that nothing is added to", /An Array given to `draw_in_order` that the game never adds a thing/, on: :compiled) do
+      post = TestDrawnArrays.drawn_screen(self)
+      walkers = []
+      draw_in_order(post, walkers) { |thing| thing.y }
+      game_loop { post.x += 1 }
+    end
+    refused("an item at a place", /`\[\]` on the Array `drops` of things drawn as sprites/, on: :compiled) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 2)
+      a = 0
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        a = drops[0].x
+      end
+    end
+    refused("the answer of shift", /The answer of `shift` on the Array `drops`/, on: :compiled) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 2)
+      a = 0
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1)
+        a = drops.shift.x
+      end
+    end
+    refused("an object kept, then added", /where it is not a new DrawnDrop made on this line/, on: :compiled) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 2)
+      game_loop do
+        drop = DrawnDrop.new(1, 2, 1)
+        drops << drop
+      end
+    end
+  end
+
+  # A tiled screen with the pictures these games draw, and a sprite that never moves, so there is something to show
+  # before the first thing is added: the sprite, which it gives.
+  def self.drawn_screen(game)
+    game.instance_eval do
+      screen :tiled
+      layers :walkers
+      image(:drop, "#" => :white) { Minitest::Test::SOLID_TILE }
+      image(:spark_a, "#" => :yellow) { Minitest::Test::SOLID_TILE }
+      image(:spark_b, "#" => :red) { Minitest::Test::SOLID_TILE }
+      image(:post, "#" => :green) { Minitest::Test::SOLID_TILE }
+      image(:walker, "#" => :blue, "." => :transparent) { "##......\n" * 8 }
+      image(:walker_up, "#" => :cyan) { Minitest::Test::SOLID_TILE }
+      layer(:walkers) { sprite(:post, at: [60, 130]) }
+    end
+  end
+
+  private
+
+  # What +game+, built on the compiler, shows on each of +frames+ frames.
+  def compiled_screens(frames, &game)
+    program = built_program(:compiled) do
+      TestDrawnArrays.drawn_screen(self)
+      instance_exec(&game)
+    end
+    screens = []
+    player = game_player
+    player.each_vblank { screens << player.screen.shown.hash }
+    player.run(program, frames: frames)
+    screens
+  end
+
+  # +game+ built on both front ends shows the same picture on each of +frames+ frames.
+  def same_on_both_front_ends(frames, &game)
+    seen = %i[rewritten compiled].map do |front_end|
+      program = built_program(front_end) do
+        post = TestDrawnArrays.drawn_screen(self)
+        instance_exec(post, &game)
+      end
+      screens = []
+      player = game_player
+      player.each_vblank { screens << player.screen.shown.hash }
+      player.run(program, frames: frames)
+      screens
+    end
+    # The things move, so a picture that stays the same on every frame shows none of them.
+    assert_operator seen.first.uniq.size, :>, 1, "the picture never changes"
+    assert_equal seen.first, seen.last, "the compiler's picture differs from the old front end's"
+  end
+
+  # The picture on each of 8 frames of +game+ built on the compiler, on a tiled screen with a post and a drop to draw.
+  private def scene_screens(&game)
+    program = built_program(:compiled) do
+      screen :tiled
+      image(:drop, "#" => :white) { Minitest::Test::SOLID_TILE }
+      image(:post, "#" => :green) { Minitest::Test::SOLID_TILE }
+      instance_exec(&game)
+    end
+    screens = []
+    player = game_player
+    player.each_vblank { screens << player.screen.shown.hash }
+    player.run(program, frames: 8)
+    screens
+  end
+end

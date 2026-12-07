@@ -203,8 +203,11 @@ module VBlank
             #
             # A glide that names no volume (+keeps_loudness+) or no side (+keeps_side+) of its own keeps the
             # note's: its row holds Runtime::Recordings::KEPT there, which the glide leaves as it was.
+            #
+            # +fade_out+ (Audio::Score's +note_fade_out+) ends a note with the chip's own bytes by a fall of
+            # GAIN's (Runtime::Recordings, "fading out").
             def recorded_note_row(name, frequency, volume, envelope = nil, walks: false, chip_envelope: nil, pan: nil,
-                                  keeps_loudness: false, keeps_side: false)
+                                  keeps_loudness: false, keeps_side: false, fade_out: nil)
               declared = declared_sample(name)
               info = Assets::Sample.of(declared)
               clock = Console::SUPER_NINTENDO.sample_clock(declared.rate)
@@ -218,7 +221,7 @@ module VBlank
                 volume: keeps_loudness ? Runtime::Recordings::KEPT : (IR::Tunes.mix_loudness(volume) * DSPWrites::VOICE_VOLUME_LOUDEST / IR::Tunes::MIX_FULL.to_f).round,
                 length: info.length, back: back, advance: step * clock.samples_a_frame,
                 logged: Runtime::Recordings::NOT_LOGGED, name: @samples.keys.index(name), shape: shape_of(envelope || info.envelope),
-                walks: walks, chip_envelope: chip_envelope_number(envelope ? chip_envelope : declared.chip_envelope)
+                walks: walks, chip_envelope: chip_envelope_number(envelope ? chip_envelope : declared.chip_envelope, fade_out)
               )
               play_number(row, pan, keeps_side: keeps_side)
             end
@@ -483,10 +486,10 @@ module VBlank
 
             # The row of "recording_chip_envelopes" that holds +envelope+ (an Audio::SNESEnvelope's
             # three bytes, a recording's or a note's), the next row the first time; nought for nil.
-            def chip_envelope_number(envelope)
+            def chip_envelope_number(envelope, fade_out = nil)
               return 0 unless envelope
 
-              row = Runtime::Recordings.chip_envelope_row(envelope)
+              row = Runtime::Recordings.chip_envelope_row(envelope, fade_out)
               @chip_envelopes << row unless @chip_envelopes.include?(row)
               @chip_envelopes.index(row)
             end
@@ -551,23 +554,36 @@ module VBlank
 
             # Reference#exec_play_song: the tune named, from the next frame or from here.
             def emit_play_song(node)
+              tune = Build.int(@music.number(node.name))
+              return runtime_call("rt_music_play_at_row", [tune, row_share(node)]) if node.sent_after_rows
+
               routine = node.this_frame ? "rt_music_play_now" : "rt_music_play"
-              runtime_call(routine, [Build.int(@music.number(node.name))])
+              runtime_call(routine, [tune])
             end
+
+            # How far into the frame a request sent at a screen row (`sent_after_rows:`) is, in 65536ths
+            # of a wake of the sound driver, worked out here (IR::Tunes.request_row_share; Runtime::DriverWakes).
+            def row_share(node) = Build.int(IR::Tunes.request_row_share(@program, node.sent_after_rows))
 
             def emit_stop_music(_node) = runtime_call("rt_music_stop", [])
             def emit_hold_music(node) = runtime_call(node.held ? "rt_music_hold_tune" : "rt_music_release_tune", [])
 
             # Reference#exec_play_from_list: the song at the place the game works out, of the list.
             def emit_play_from_list(node)
+              list = [node.which, Build.int(@music.list_number(node.name))]
+              return runtime_call("rt_music_play_from_list_at_row", [*list, row_share(node)]) if node.sent_after_rows
+
               routine = node.this_frame ? "rt_music_play_from_list_now" : "rt_music_play_from_list"
-              runtime_call(routine, [node.which, Build.int(@music.list_number(node.name))])
+              runtime_call(routine, list)
             end
 
             # Reference#exec_play_sound_effect: the effect at the place the game works out, of the list.
             def emit_play_sound_effect(node)
+              list = [node.which, Build.int(@music.effect_list_number(node.name))]
+              return runtime_call("rt_sfx_play_at_row", [*list, row_share(node)]) if node.sent_after_rows
+
               routine = node.this_frame ? "rt_sfx_play_now" : "rt_sfx_play"
-              runtime_call(routine, [node.which, Build.int(@music.effect_list_number(node.name))])
+              runtime_call(routine, list)
             end
 
             # Reference#exec_wave's entry.

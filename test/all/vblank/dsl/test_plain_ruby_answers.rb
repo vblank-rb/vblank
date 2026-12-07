@@ -16,7 +16,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # --- passes ---
 
   def test_passes_count_alike
-    agrees("passes", reads: %i[n], passes: 3) do
+    agrees("passes", reads: %i[n], passes: 3, on: BOTH) do
       n = 0
       game_loop { n += 1 }
     end
@@ -26,14 +26,14 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # A block that reads its argument as `it` or `_1` is game code like any other.
   def test_a_block_reading_it_changes_a_game_number
-    agrees("[2].each { score += it }", reads: %i[score], passes: 3) do
+    agrees("[2].each { score += it }", reads: %i[score], passes: 3, on: BOTH) do
       score = 0
       game_loop { [2].each { score += it } }
     end
   end
 
   def test_a_block_reading_numbered_parameters_changes_a_game_number
-    agrees("[[2, 3]].each { score += _1 * _2 }", reads: %i[score], passes: 3) do
+    agrees("[[2, 3]].each { score += _1 * _2 }", reads: %i[score], passes: 3, on: BOTH) do
       score = 0
       game_loop { [[2, 3]].each { score += _1 * _2 } }
     end
@@ -58,7 +58,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_clamp_and_abs
-    agrees("clamp and abs", reads: %i[m n]) do
+    agrees("clamp and abs", reads: %i[m n], on: BOTH) do
       a = 3
       m = n = 0
       game_loop do
@@ -119,8 +119,21 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_include_and_count_of_a_number_that_changes
+    agrees("[1, 3].include?(a) as a changes", reads: %i[m n o], passes: 6) do
+      a = -1
+      m = n = o = 0
+      game_loop do
+        a += 1
+        m = (m * 2) + ((2..3).include?(a) ? 1 : 0) # rubocop:disable Performance/RangeInclude -- the case
+        n = (n * 2) + ([1, 3].include?(a) ? 1 : 0)
+        o = (o * 2) + [1, a, 3, 3].count(a)
+      end
+    end
+  end
+
   def test_tests_on_a_number
-    agrees("positive? and zero? as tests", reads: %i[m n o]) do
+    agrees("positive? and zero? as tests", reads: %i[m n o], on: BOTH) do
       a = 3
       m = n = o = p = 0
       game_loop do
@@ -152,7 +165,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # A known count whose rounds are large: the build makes them one loop.
   def test_a_large_known_count_made_a_loop
-    agrees("16.times, 2.upto(17), (0...16).each and for with large bodies", reads: %i[m n o p], passes: 3) do
+    agrees("16.times, 2.upto(17), (0...16).each and for with large bodies", reads: %i[m n o p], passes: 3, on: BOTH) do
       a = 1
       m = n = o = p = 0
       game_loop do
@@ -204,7 +217,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # A known count inside a known count, each large enough to be a loop.
   def test_a_known_count_inside_a_known_count
-    agrees("8.times around 16.times", reads: %i[m]) do
+    agrees("8.times around 16.times", reads: %i[m], on: BOTH) do
       a = 1
       m = 0
       game_loop do
@@ -272,7 +285,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # A flag toggled from what it holds (`@open = !@open`) is one its class may change, so it is the
   # game's wherever game code first tests it: through a method, or to pick a number.
   def test_a_flag_tested_through_a_method_before_it_is_changed
-    agrees("s += 1 if door.open?, then toggled", reads: %i[s], passes: 3) do
+    agrees("s += 1 if door.open?, then toggled", reads: %i[s], passes: 3, on: BOTH) do
       door = AnswerDoor.new
       s = 0
       game_loop do
@@ -283,7 +296,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_a_flag_tested_for_a_number_before_it_is_changed
-    agrees("@open tested for a number, then toggled", reads: %i[s], passes: 2) do
+    agrees("@open tested for a number, then toggled", reads: %i[s], passes: 2, on: BOTH) do
       door = AnswerDoor.new
       s = 0
       game_loop do
@@ -327,6 +340,30 @@ class TestPlainRubyAnswers < Minitest::Test
         planner.step
         n = planner.steps
       end
+    end
+  end
+
+  # A planner reached from a routine every pass calls, keeping what it plans with `@plan ||= plan`:
+  # Ruby runs the plan once, making one buffer and filling it, and so does the build.
+  def test_a_planner_kept_with_or_equals_from_a_routine
+    agrees("@plan ||= plan, making an AnswerTileBuffer", reads: %i[n], passes: 3) do
+      bonus = AnswerKeptOncePlanner.new(self)
+      n = 0
+      func(:answer_once_frame) { bonus.step }
+      game_loop do
+        call :answer_once_frame
+        n = bonus.steps
+      end
+    end
+  end
+
+  # Guarded by `unless @planned`, set first thing in the plan, the build takes the buffer as made
+  # every pass, and the refusal names the guard and the form to write.
+  def test_a_once_guarded_planner_making_its_buffer_is_refused_naming_or_equals
+    refused("plan unless @planned, AnswerTileBuffer.new", /test on `@planned`.*Ruby runs this line one time.*`@part \|\|= AnswerTileBuffer\.new/m) do
+      bonus = AnswerOncePlanner.new(self)
+      func(:answer_once_frame) { bonus.step }
+      game_loop { call :answer_once_frame }
     end
   end
 
@@ -868,7 +905,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # A part's Array of numbers made with room and empty, which a method of its own class fills: the
   # class shows that the Array grows, so the game keeps it, from no numbers, as it keeps a local one.
   def test_a_part_array_of_numbers_filled_by_its_own_method
-    agrees("numbers.add(3) in the loop, the Array empty above it", reads: %i[n c], passes: 3) do
+    agrees("numbers.add(3) in the loop, the Array empty above it", reads: %i[n c], passes: 3, on: BOTH) do
       numbers = AnswerNumbers.new
       n = c = 0
       game_loop do
@@ -877,7 +914,7 @@ class TestPlainRubyAnswers < Minitest::Test
         c = numbers.count
       end
     end
-    agrees("numbers.add(1) above the loop, numbers.add(3) in it", reads: %i[n c], passes: 5) do
+    agrees("numbers.add(1) above the loop, numbers.add(3) in it", reads: %i[n c], passes: 5, on: BOTH) do
       numbers = AnswerNumbers.new
       numbers.add(1)
       n = c = 0
@@ -1499,7 +1536,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_an_instance_variable_a_func_sets_given_a_value_above_the_game_loop
-    agrees("@level above, a func sets it, game_loop reads it", reads: %i[n], passes: 3) do
+    agrees("@level above, a func sets it, game_loop reads it", reads: %i[n], passes: 3, on: BOTH) do
       n = 0
       @level = 1
       func(:answer_raises_level) { @level += 2 }
@@ -1864,7 +1901,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_the_game_blocks_own_instance_variable
-    agrees("@score += 2 in the game block", reads: %i[s], passes: 3) do
+    agrees("@score += 2 in the game block", reads: %i[s], passes: 3, on: BOTH) do
       @score = 0
       s = 0
       game_loop do
@@ -2150,6 +2187,210 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # A method that makes the part, under `||=`: Ruby runs the right side once and keeps what it
+  # hands back, as for `.new`, however many calls down the part is made.
+  def test_a_changing_object_kept_from_a_class_method_in_a_scene
+    agrees("@counter ||= AnswerCounters.make in a scene", reads: %i[m n], passes: 3) do
+      m = n = 0
+      mode = :answer_kept_made
+      scene(:answer_kept_made) do
+        @counter ||= AnswerCounters.make
+        @deep ||= AnswerCounters.make_deep
+        m = @counter.bump
+        n = @deep.bump
+        mode = :answer_kept_made
+      end
+      game_loop { call mode }
+    end
+  end
+
+  def test_a_changing_object_kept_from_another_objects_method_in_a_scene
+    agrees("@bought ||= shop.fresh in a scene", reads: %i[m], passes: 3) do
+      shop = AnswerCounterShop.new(AnswerCounter.new)
+      m = 0
+      mode = :answer_kept_bought
+      scene(:answer_kept_bought) do
+        @bought ||= shop.fresh
+        m = @bought.bump
+        mode = :answer_kept_bought
+      end
+      game_loop { call mode }
+    end
+  end
+
+  # Handed back a counter made above the game loop, `@held` is that counter: a bump through
+  # either is a bump of the one counter.
+  def test_an_object_kept_from_a_method_handing_back_one_made_above
+    agrees("@held ||= shop.shared in a scene", reads: %i[m n], passes: 3) do
+      shared = AnswerCounter.new
+      shop = AnswerCounterShop.new(shared)
+      m = n = 0
+      mode = :answer_kept_shared
+      scene(:answer_kept_shared) do
+        @held ||= shop.shared
+        @held.bump
+        shared.bump
+        m = shared.n
+        n = @held.n
+        mode = :answer_kept_shared
+      end
+      game_loop { call mode }
+    end
+  end
+
+  def test_a_changing_object_a_method_makes_in_a_scene_is_refused
+    refused("c = AnswerCounters.make in a scene", /above the game loop/) do
+      m = 0
+      scene(:answer_made_unkept) do
+        c = AnswerCounters.make
+        m = c.bump
+      end
+      mode = :answer_made_unkept
+      game_loop { call mode }
+    end
+  end
+
+  # Handed back nil, `||=` keeps nothing, so Ruby runs the right side again on the next pass,
+  # making a new counter each time.
+  def test_an_object_made_under_or_equals_handing_back_nil_is_refused
+    refused("@lost ||= shop.lost in a scene", /`@lost`.*nil.*every pass/m) do
+      shop = AnswerCounterShop.new(AnswerCounter.new)
+      scene(:answer_kept_nothing) { @lost ||= shop.lost }
+      mode = :answer_kept_nothing
+      game_loop { call mode }
+    end
+  end
+
+  # Two lines keeping different parts in one name: which runs first decides what Ruby keeps.
+  def test_two_methods_kept_in_one_name_are_refused
+    refused("@either ||= AnswerCounters.make or shop.fresh", /`@either` keeps/) do
+      shop = AnswerCounterShop.new(AnswerCounter.new)
+      m = 0
+      scene(:answer_kept_twice) do
+        if pressed(:a)
+          @either ||= AnswerCounters.make
+        else
+          @either ||= shop.fresh
+        end
+        m = @either.bump
+      end
+      mode = :answer_kept_twice
+      game_loop { call mode }
+    end
+  end
+
+  # Ruby runs the right side of `||=` once, so a method there that adds to another part's plain
+  # Array adds to it once, while building, as a kept part's `initialize` would.
+  def test_a_method_kept_with_or_equals_adds_to_another_objects_array_once
+    agrees("@loaded ||= AnswerQueueing.load_two(queue) in a scene", reads: %i[m n], passes: 3) do
+      queue = AnswerQueue.new
+      m = n = 0
+      mode = :answer_kept_loads
+      scene(:answer_kept_loads) do
+        @loaded ||= AnswerQueueing.load_two(queue)
+        m = queue.size
+        n = @loaded
+        mode = :answer_kept_loads
+      end
+      game_loop { call mode }
+    end
+  end
+
+  # Not kept, the same method adds to the Array again on every pass in Ruby.
+  def test_a_method_adding_to_another_objects_array_on_every_pass_is_refused
+    refused("AnswerQueueing.load_two(queue) in a scene", /still a plain Ruby Array/) do
+      queue = AnswerQueue.new
+      m = 0
+      scene(:answer_unkept_loads) { m = AnswerQueueing.load_two(queue) }
+      mode = :answer_unkept_loads
+      game_loop { call mode }
+    end
+  end
+
+  # Handed back nil, `||=` keeps nothing, and Ruby runs the right side again on the next pass.
+  def test_a_method_under_or_equals_handing_back_nil_after_adding_to_an_array_is_refused
+    refused("@lost_loads ||= AnswerQueueing.load_lost(queue) in a scene", /still a plain Ruby Array/) do
+      queue = AnswerQueue.new
+      scene(:answer_lost_loads) { @lost_loads ||= AnswerQueueing.load_lost(queue) }
+      mode = :answer_lost_loads
+      game_loop { call mode }
+    end
+  end
+
+  # A part made above the game loop counts, in a number, the screens kept with `||=` in a scene.
+  # Ruby makes each screen once, so the count goes up once, while building, as it would above
+  # the loop: it names a routine, and reads as the number it reached.
+  def test_a_number_another_part_changes_while_a_kept_part_is_made_stays_ruby_s
+    agrees("@screen ||= AnswerDrainedScreen.new(drains) in a scene", reads: %i[m n], passes: 3) do
+      drains = AnswerDrains.new
+      m = n = 0
+      func(:answer_drain1) { m += 1 }
+      mode = :answer_kept_drain
+      scene(:answer_kept_drain) do
+        @screen ||= AnswerDrainedScreen.new(drains)
+        call @screen.routine
+        n = drains.drains
+        mode = :answer_kept_drain
+      end
+      game_loop { call mode }
+    end
+  end
+
+  # The same count kept by the right side of `||=` from a class method, any calls down.
+  def test_a_number_another_part_changes_in_a_kept_right_side_stays_ruby_s
+    agrees("@routine ||= drains.declare in a scene", reads: %i[m n], passes: 3) do
+      drains = AnswerDrains.new
+      m = n = 0
+      func(:answer_drain1) { m += 2 }
+      mode = :answer_kept_declare
+      scene(:answer_kept_declare) do
+        @routine ||= drains.declare
+        call @routine
+        n = drains.drains
+        mode = :answer_kept_declare
+      end
+      game_loop { call mode }
+    end
+  end
+
+  # The same count kept in a Struct's field made above the game loop.
+  def test_a_field_changed_while_a_kept_part_is_made_stays_ruby_s
+    agrees("@screen ||= AnswerPointCountedScreen.new(point) in a scene", reads: %i[m n], passes: 3) do
+      point = AnswerPoint.new(0, 0, 0)
+      m = n = 0
+      func(:answer_drain1) { m += 3 }
+      mode = :answer_kept_point_drain
+      scene(:answer_kept_point_drain) do
+        @screen ||= AnswerPointCountedScreen.new(point)
+        call @screen.routine
+        n = point.x
+        mode = :answer_kept_point_drain
+      end
+      game_loop { call mode }
+    end
+  end
+
+  # Not kept, the count goes up on every pass in Ruby, so it is a game number, and a routine's
+  # name cannot be made from it.
+  def test_a_number_another_part_changes_on_every_pass_names_no_routine
+    refused("AnswerDrainedScreen.new(drains) in a scene", /changes as the game plays/) do
+      drains = AnswerDrains.new
+      scene(:answer_unkept_drain) { AnswerDrainedScreen.new(drains) }
+      mode = :answer_unkept_drain
+      game_loop { call mode }
+    end
+  end
+
+  # Handed back nil, `||=` keeps nothing, and Ruby makes a screen again on the next pass.
+  def test_a_number_changed_in_a_right_side_handing_back_nil_names_no_routine
+    refused("@lost_screen ||= AnswerDrainedScreen.lost(drains) in a scene", /gives nil or false.*`@drains` changes/) do
+      drains = AnswerDrains.new
+      scene(:answer_lost_drain) { @lost_screen ||= AnswerDrainedScreen.lost(drains) }
+      mode = :answer_lost_drain
+      game_loop { call mode }
+    end
+  end
+
   def test_an_object_that_never_changes_made_in_the_game_loop
     agrees("AnswerSpot.new(8).left in game_loop", reads: %i[m], passes: 2) do
       m = 0
@@ -2331,7 +2572,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_a_fraction_floored_in_its_class
-    agrees("@x.floor after @x += 0.5", reads: %i[w], passes: 3) do
+    agrees("@x.floor after @x += 0.5", reads: %i[w], passes: 3, on: BOTH) do
       fraction = AnswerFraction.new
       w = 0
       game_loop do
@@ -2361,7 +2602,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_an_object_of_a_class_with_no_name
-    agrees("Class.new(AnswerTicker)", reads: %i[a], passes: 3) do
+    agrees("Class.new(AnswerTicker)", reads: %i[a], passes: 3, on: BOTH) do
       ticker = Class.new(AnswerTicker).new
       a = 0
       game_loop do
@@ -2398,7 +2639,9 @@ class TestPlainRubyAnswers < Minitest::Test
   # A part made outside the game's block, as one kept in a constant of a game file is, and the game
   # built twice, as a build for two consoles does: each build plays it from where Ruby left it.
   def test_a_part_made_outside_the_game_built_twice
-    ticker = AnswerTicker.new
+    # Made with no game, as above the game block: a builder an earlier test made by hand on this
+    # worker's thread may still be current, and would take the part for one of its game's.
+    ticker = made_with_no_game { AnswerTicker.new }
     game = proc do
       a = 0
       game_loop do
@@ -2537,7 +2780,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_succ_and_pred
-    agrees("succ and pred", reads: %i[m n], passes: 3) do
+    agrees("succ and pred", reads: %i[m n], passes: 3, on: BOTH) do
       a = -2
       m = n = 0
       game_loop do
@@ -2549,7 +2792,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_fraction_to_whole
-    agrees("to_i on a fraction", reads: %i[m]) do
+    agrees("to_i on a fraction", reads: %i[m], on: BOTH) do
       f = 1.5
       m = 0
       game_loop do
@@ -2559,6 +2802,7 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # The rewrite rounds toward zero; the compiler rounds as Ruby does.
   def test_floor_division_of_a_negative_number
     known_gap("-7 / 2", gap: "Dividing a negative game number rounds toward zero, where Ruby rounds down",
                         reads: %i[m n]) do
@@ -2572,10 +2816,22 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_floor_division_of_a_negative_number_on_the_compiler
+    agrees("-7 / 2", reads: %i[m n], on: COMPILER) do
+      a = -7
+      m = n = 0
+      game_loop do
+        a += 0 if pressed(:a)
+        m = a / 2
+        n = a % 2
+      end
+    end
+  end
+
   def test_rounding_a_fraction
     # From 1.5 down by 0.75 a pass: 0.75, 0.0, -0.75, -1.5, -2.25, -3.0, so each sum takes in
     # halves, negatives and whole numbers, and round meets -1.5 (away from zero, -2).
-    agrees("floor, ceil, round and truncate on a fraction", reads: %i[m n o p], passes: 6) do
+    agrees("floor, ceil, round and truncate on a fraction", reads: %i[m n o p], passes: 6, on: BOTH) do
       f = 1.5
       m = n = o = p = 0
       game_loop do
@@ -2589,7 +2845,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_rounding_a_whole_number
-    agrees("floor, ceil, round, truncate on a whole number", reads: %i[m], passes: 2) do
+    agrees("floor, ceil, round, truncate on a whole number", reads: %i[m], passes: 2, on: BOTH) do
       a = -3
       m = 0
       game_loop do
@@ -2637,7 +2893,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # --- loops with break and next ---
 
   def test_while_with_a_test_that_changes_a_number
-    agrees("while (calls += 1) < lim with break", reads: %i[calls i]) do
+    agrees("while (calls += 1) < lim with break", reads: %i[calls i], on: BOTH) do
       calls = 0
       i = 0
       lim = 100
@@ -2654,7 +2910,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_break_on_one_side_of_an_if
-    agrees("break in if, else counts", reads: %i[y z i]) do
+    agrees("break in if, else counts", reads: %i[y z i], on: BOTH) do
       n = 10
       i = y = z = 0
       game_loop do
@@ -2673,7 +2929,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_next_in_an_elsif_chain
-    agrees("next in elsif", reads: %i[a b c]) do
+    agrees("next in elsif", reads: %i[a b c], on: BOTH) do
       n = 6
       i = a = b = c = 0
       game_loop do
@@ -2694,7 +2950,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_break_in_a_case
-    agrees("break in case", reads: %i[i s]) do
+    agrees("break in case", reads: %i[i s], on: BOTH) do
       n = 10
       i = s = 0
       game_loop do
@@ -2711,7 +2967,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_next_and_break_in_nested_loops
-    agrees("outer next, inner break", reads: %i[outer inner tail]) do
+    agrees("outer next, inner break", reads: %i[outer inner tail], on: BOTH) do
       n = 4
       o = outer = inner = tail = 0
       game_loop do
@@ -2737,7 +2993,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_loop_do_with_break
-    agrees("loop do with break", reads: %i[x pre]) do
+    agrees("loop do with break", reads: %i[x pre], on: BOTH) do
       g = 5
       x = pre = 0
       game_loop do
@@ -2752,7 +3008,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_next_in_a_ruby_loop_inside_a_game_loop
-    agrees("each over a Ruby Array with next, in a while with break", reads: %i[t i]) do
+    agrees("each over a Ruby Array with next, in a while with break", reads: %i[t i], on: BOTH) do
       n = 5
       i = t = 0
       game_loop do
@@ -2771,7 +3027,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_times_over_a_game_number_with_next_and_break
-    agrees("n.times with next and break", reads: %i[total last]) do
+    agrees("n.times with next and break", reads: %i[total last], on: BOTH) do
       n = 10
       total = last = 0
       game_loop do
@@ -2789,7 +3045,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_until_with_next_and_break
-    agrees("until with next and break", reads: %i[i s]) do
+    agrees("until with next and break", reads: %i[i s], on: BOTH) do
       n = 10
       i = s = 0
       game_loop do
@@ -2806,7 +3062,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_loop_do_switching_late
-    agrees("loop do whose test turns game late", reads: %i[last hits]) do
+    agrees("loop do whose test turns game late", reads: %i[last hits], on: BOTH) do
       g = 10
       last = hits = 0
       game_loop do
@@ -2847,7 +3103,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_loop_do_inside_a_while
-    agrees("loop do inside a while, entered again", reads: %i[tot]) do
+    agrees("loop do inside a while, entered again", reads: %i[tot], on: BOTH) do
       n = 3
       o = tot = 0
       game_loop do

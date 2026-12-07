@@ -1,0 +1,1450 @@
+# frozen_string_literal: true
+
+require "set"
+
+module VBlank
+  module RubyCompiler
+    # The places per-frame code writes, which live on the console as the game plays. Anything else
+    # setup made stays Ruby, and per-frame code reads it as it is.
+    #
+    # A place is played because per-frame code writes it, never because of how a line is spelled
+    # or what it is called. The places are the locals of setup and the fields of the objects setup
+    # made (an object's instance variables, a Struct's members), each field keyed by the path setup's
+    # locals reach its object by (FieldKey). A local is keyed by the scope
+    # that declares it (the `VBlank.game` block, a block or lambda of setup) and its name, so a block
+    # parameter that shadows a local of the same name is another place, and its game variable is
+    # named as the local is, starting from the value setup left in it.
+    #
+    # ### Found by building again
+    #
+    # A block walked before another block's write of a local was seen read that local as known. So
+    # each build notes every place per-frame code wrote (#written), and when a build wrote a place
+    # it did not know was played from the start, the game is built again from the start knowing it
+    # (RubyCompiler.next_build). The set only grows and the places are finite, so it settles.
+    #
+    # ### What is refused for now
+    #
+    # One scope run more than once in setup (a lambda called twice, a loop's block) makes one
+    # local for each run, and Ruby keeps each apart. Telling them apart from one build to the next
+    # needs the path from setup that the design names each place by, so a place reached through a
+    # second run of its scope is refused as not built yet rather than merged with the first.
+    class Places
+      # A local of setup that per-frame code writes: the file, where the scope that declares it
+      # starts in that file, and the local's name. The same from one build of the game to the next.
+      Key = Data.define(:file, :scope_start, :name)
+
+      # A field of an object setup made, an instance variable (`:@lit`) or a Struct's member
+      # (`:x`), keyed by the path setup's locals reach the object by: the same from one build of
+      # the game to the next, though each build makes its objects again.
+      FieldKey = Data.define(:path, :name)
+
+      # An Array setup made whose items per-frame code changes, by its path as a field's object is;
+      # one whose size it changes too; and the kind of number the game was found to give an Array that
+      # setup left empty (ArrayRoom).
+      ArrayKey = Data.define(:path)
+      ArraySizeKey = Data.define(:path)
+      ArrayKindKey = Data.define(:path, :kind)
+
+      # An Array of objects of the class named +kind_name+, known by +path+, given a room of +capacity+ items: the class's
+      # room holds that many more where the game does not set its size (PerFrameVerbs#object_room_for).
+      ObjectsHeldKey = Data.define(:kind_name, :path, :capacity)
+
+      # A field, +field+, of the Struct named +kind_name+ drawn as sprites, that the game was found to give a fraction: its
+      # pool keeps it as one (DrawnArray).
+      DrawnFractionKey = Data.define(:kind_name, :field)
+
+      # The fields of the Struct named +kind_name+ that the builds before found hold fractions (DrawnFractionKey).
+      def drawn_fractions(kind_name) = known_of(DrawnFractionKey).select { |key| key.kind_name == kind_name }.map(&:field)
+
+      # The items the Arrays of objects of the class named +kind_name+ have room for, as far as the builds before found.
+      def objects_held(kind_name) = known_of(ObjectsHeldKey).select { |key| key.kind_name == kind_name }.sum(&:capacity)
+
+      # An Array that per-frame code makes at the line known by +site+, and that needs a room (MadeArrays). Its size and
+      # its kind are known by the site as a path.
+      MadeArrayKey = Data.define(:site)
+
+      # A place that holds one of several Arrays, +counted+ where it lasts past the pass, and an Array it may hold
+      # (ArrayPools). An Array made in per-frame code that takes a row of its pool each time it is made, the size an Array of a
+      # pool starts with, and the sizes of the pool of +members+, the newest of +generation+s.
+      ArrayPlace = Data.define(:site, :counted)
+      ArrayMember = Data.define(:site, :member)
+      ArrayOutlives = Data.define(:member)
+      ArrayStart = Data.define(:member, :size)
+      ArrayPoolSize = Data.define(:members, :capacity, :static_rows, :taken_rows, :generation)
+
+      # A place the game gives nil, beside values of one kind: +site+ is what it is known by from one
+      # build of the game to the next (Kinds::Variable), a Key or a FieldKey and the fields of an
+      # object kept by value there, or a variable the walk makes (#variable_site).
+      OrNilPlace = Data.define(:site)
+
+      # A place that holds nil first, and the kind of value the game was found to give it: a kind
+      # (Kinds.of), or the name of an object's class.
+      HeldKind = Data.define(:site, :kind)
+
+      # A read of an Array that gives nil where Ruby does, in place of stopping the game (NilAnswers).
+      NilAnswerSite = Data.define(:site)
+
+      # A place that holds one of several objects, and one it may hold (Choices).
+      ChoicePlace = Data.define(:site)
+      ChoiceMember = Data.define(:site, :member)
+
+      # The class named +kind_name+ lives in a room of many slots, since a place holds several parts of it.
+      RoomClass = Data.define(:kind_name)
+
+      # The findings of a build that stand whatever it took a place for (Choices#found): those of choices, and which places
+      # the game writes.
+      STANDING_FACTS = [ChoicePlace, ChoiceMember, RoomClass, Key, FieldKey].freeze
+
+      # The fields the objects of the class named +kind_name+ have, in the room an earlier build made
+      # for them: each [name, its kind], the class of what it holds where that is an object. For a
+      # place that starts nil and holds one, read before a line of this build makes any.
+      RoomFields = Data.define(:kind_name, :fields)
+
+      # A field of an object setup made whose `||=` is a test of it and a write as the game plays
+      # (#share_make_once).
+      SharedMakeOnceKey = Data.define(:path, :name)
+
+      # A field of an object setup made that a make-once sets while building, which a once may read before
+      # (#note_once_reach).
+      WatchedFieldKey = Data.define(:path, :name)
+
+      # A `func` or `scene` that is walked after the others (#note_used_before_made).
+      LateRoutineKey = Data.define(:routine)
+
+      # Kinds of value whose parts #parts lists by their own rule, which is not a field of the object each.
+      KINDS_WITH_LISTED_PARTS = [Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Module, Proc, Method, Struct, Data, Array, Hash].freeze
+
+      # +known+ is the Keys known to be played from the start of this build.
+      def initialize(builder, known)
+        @builder = builder
+        @known = known
+        @variables = {}
+        @bindings = {}
+        @written = Set.new
+        @roots = []
+        @root_names = {}.compare_by_identity
+        @block_self_objects_cache = nil
+        @block_selves = []
+        @made = []
+        @paths = {}.compare_by_identity
+        @walking = 0
+        @unreached = {}.compare_by_identity
+        @once_fields = []
+        @field_uses = {}
+        @setup_make_onces = {}
+        @routine_reads = []
+        @unplaceable = []
+        @routine_calls = {}.compare_by_identity
+        @once_reached = {}.compare_by_identity
+        @unreached_reads = []
+        @owned_fields = {}
+        @reached = {}
+        @value_starts = {}.compare_by_identity
+        @constant_parts = {}.compare_by_identity
+        @setup_paths = {}.compare_by_identity
+        @array_rooms = {}.compare_by_identity
+        @array_keys = known.grep(ArrayKey)
+        @chosen_owners = {}
+        @chosen_made = Set.new
+        # What the builder holds before the game's setup runs is VBlank's own.
+        @builders_own = builder.instance_variables
+      end
+
+      # +name+, for a variable that is no setup local's, or a name like it where one of a game block's is
+      # named that: a place of setup keeps the name the game gave it, whichever the walk meets first.
+      def name_beside_setup(name) = @roots.any? { |root| @root_names.fetch(root).include?(name) } ? :"#{name}_here" : name
+
+      # Each room this build made for an Array (ArrayRoom).
+      def array_rooms = @array_rooms.values
+
+      # The room this build made for +array+, or nil, asked of nothing else.
+      def room_held(array) = @array_rooms[array]
+
+      # The room of +array+, an Array setup made, where per-frame code changes it as far as this build
+      # has seen, or nil.
+      def array_room(array, place)
+        return @array_rooms[array] if @array_rooms.key?(array)
+
+        # Asked of every Array the walk meets, so from the few paths known to be played rather than by
+        # a search for the Array's own.
+        key = array_key_of(array)
+        key && make_array_room(array, @paths[array] ||= key.path, place)
+      end
+
+      # The first known ArrayKey whose path leads to +array+, or nil. While a walk runs, the objects the known paths
+      # lead to are listed once and found by identity, since the walk asks it of every Array it
+      # meets; between walks setup runs and each ask follows the paths.
+      def array_key_of(array)
+        return @array_keys.find { |key| object_at(key.path).equal?(array) } unless walking?
+
+        @array_key_index ||= @array_keys.each_with_object({}.compare_by_identity) do |key, index|
+          object = object_at(key.path)
+          index[object] ||= key if object
+        end
+        @array_key_index[array]
+      end
+      private :array_key_of
+
+      # Forgets what a walk learnt of where objects are, since a root, a part or a local changed.
+      def forget_unreached
+        @unreached.clear
+        @array_key_index = nil
+      end
+      private :forget_unreached
+
+      # The room of +array+, which the line at +place+ changes; +sized+ where it changes the size.
+      def changed_array_room(array, place, sized:)
+        path = path_of(array)
+        raise Refused.not_built_yet(place, "#{@builder.made_arrays.unreached_words(array)}, and changed,") unless path
+
+        room = @array_rooms[array] || make_array_room(array, path, place)
+        @written << ArrayKey.new(path: path)
+        @written << ArraySizeKey.new(path: path) if sized
+        room.note_sized! if sized
+        room
+      end
+
+      # The game was found to give +room+'s Array, which setup left empty, an item of the room's kind.
+      def note_array_kind(room) = @written << ArrayKindKey.new(path: room.known_by || path_of(room.array), kind: room.kind)
+
+      # The kind of item the game was found to give the Array known by +path+, or nil.
+      def array_kind_learnt(path)
+        kinds = @known.grep(ArrayKindKey).select { |key| key.path == path }.map(&:kind)
+        kinds.one? ? kinds.first : nil
+      end
+
+      # Did the builds before find +key+?
+      def known?(key) = @known.include?(key)
+
+      def note_found(key) = @written << key
+
+      # What the builds before found of the kind +kind+, a class of key.
+      def known_of(kind) = (@known_of ||= {})[kind] ||= @known.grep(kind)
+
+      # A field of a part setup made that a make-once `||=` set while building, and what it held,
+      # which #put_back_once_fields puts back when the build ends: the build never changes a part
+      # setup made, and a part made outside the game block is the same object in the next build.
+      def note_once_field(object, name, was) = @once_fields << [object, name, was]
+
+      def put_back_once_fields
+        @once_fields.each { |object, name, was| Places.set_field(object, name, was) }
+        @once_fields.clear
+      end
+
+      # A make-once of a field that ran while building: the field's object and what it +made+, the line (its
+      # +source+ as written and its +place+), the +marks+ of where it was reached (Builder#statement_mark), and
+      # what its right side was worked out from (Once::AnswerKey).
+      SetupMakeOnce = Data.define(:object, :made, :source, :place, :marks, :answer_key)
+
+      # A read or a write of +object+'s field +name+ by per-frame code at +place+. Beside a make-once of it
+      # made as the game plays (Once#played_make_once), or ahead of one that runs while building, the field
+      # is shared (#share_make_once). +routine+ is the `func` or `scene` it is in.
+      def note_field_use(object, name, place, routine: nil)
+        key = [object.__id__, name]
+        share_make_once(object, name, place) if @owned_fields.key?(key) && !shared_make_once?(object, name)
+
+        @field_uses[key] ||= FieldUse.new(place: place, routine: routine)
+      end
+
+      # The first use of a field the build met.
+      FieldUse = Data.define(:place, :routine)
+
+      # +object+'s field +name+ set by a make-once at +place+ made as the game plays. It is noted as
+      # written, so the next build knows it played from the start: a once that can reach it is
+      # made as the game plays, since Ruby reads nil there before the make-once runs and its
+      # answer after, which only the game knows. False where the field is shared instead.
+      def note_make_once_field(object, name, place)
+        key = [object.__id__, name]
+        if @field_uses.key?(key) || ![nil, place.offset].include?(@owned_fields[key])
+          share_make_once(object, name, place)
+          return false
+        end
+
+        @owned_fields[key] = place.offset
+        @written << field_key(object, name, place)
+        true
+      end
+
+      # +made+ (SetupMakeOnce), a make-once of field +name+, ran as setup code: on the paths from +mark+, where the
+      # build stands, the field holds its answer. Ruby has nil there until then, so a line or a once walked
+      # before it that reads the field is wrong.
+      def note_setup_make_once(name, made, mark)
+        key = [made.object.__id__, name]
+        @setup_make_onces[key] = made
+        note_used_before_made(made.object, name, @field_uses[key]) if @field_uses.key?(key)
+        watch_field(made.object, name, made.place) if @once_reached.key?(made.object)
+        note_made_here(made.object, name, mark)
+      end
+
+      # A field a make-once sets was used, by +use+, before the walk met that. A routine that did is walked after
+      # the others from the next build on, since the order routines are written in is not the one they run in.
+      def note_used_before_made(object, name, use)
+        late = use.routine && LateRoutineKey.new(routine: use.routine)
+        return @written << late if late && !@known.include?(late)
+
+        share_make_once(object, name, use.place, UNMADE_READ)
+      end
+      private :note_used_before_made
+
+      # Is +routine+ walked after the others in this build?
+      def late_routine?(routine) = @known.include?(LateRoutineKey.new(routine: routine))
+
+      # A make-once of +object+'s field +name+ at +place+ is reached, its right side worked out from
+      # +answer_key+, where one ran while building before. Ruby keeps the answer of whichever runs first:
+      # the one before where it is on this path, and otherwise either, which must be the same.
+      def note_setup_make_once_again(object, name, place, mark, answer_key)
+        made = @setup_make_onces[[object.__id__, name]] or return
+        share_make_once(object, name, place, TWO_MAKERS) unless made_on_path?(made) || same_answer_here?(made.answer_key, answer_key)
+
+        note_made_here(object, name, mark)
+      end
+
+      # Does setup code worked out from +made+ give here what it does from +given+ (Once::AnswerKey)? Not where
+      # Ruby may have nil here in a field that it read.
+      def same_answer_here?(made, given)
+        Once.same_answer?(made, given) && made.reads.none? { |object, name| unmade_here?(object, name) }
+      end
+
+      # +object+'s field +name+ is read at +place+ by per-frame code, where a make-once that ran while building
+      # may have set it. On a path that none of them is on, Ruby may have nil there, so it is shared. In a
+      # `func`, +routine+, the paths are those of the calls of it, which are known once all is recorded
+      # (#share_unproven_reads).
+      #
+      # ### A read that only asks the part something
+      #
+      # Where the read is the +receiver+ of a call of a method nil has not got (`@field.step`), Ruby stops the
+      # game there if it is nil, so in every game that goes on it is the part. A place that may hold nil stops
+      # it too, and it is one where it can be and holds no nil. Where it cannot (#placeable?), or a field of
+      # the part holds nil, the part is the part made while building, and no game that Ruby plays can
+      # tell: a room for it would cost its slots and the search of them, and nothing needs one.
+      def note_unmade_read(object, name, place, routine: nil, receiver: false)
+        return unless unmade_here?(object, name)
+        return if receiver && !placeable?(object, name, with_nil: false)
+        return share_make_once(object, name, place, UNMADE_READ) unless routine
+
+        @routine_reads << RoutineRead.new(object: object, name: name, place: place, routine: routine)
+      end
+
+      # A read in a `func` of a field that a make-once outside it sets.
+      RoutineRead = Data.define(:object, :name, :place, :routine)
+
+      # A `call` per-frame code makes in +routine+ (nil outside one), and the fields, as keys of
+      # @setup_make_onces, that a make-once on its path sets.
+      RoutineCall = Data.define(:routine, :made)
+
+      # +call+, the statement of a `call` in +routine+, was recorded here.
+      def note_call(call, routine)
+        made = @setup_make_onces.select { |_, each| made_on_path?(each) }.keys
+        @routine_calls[call] = RoutineCall.new(routine: routine, made: made)
+      end
+
+      # Each field read in a `func` that +program+ may call on a path no make-once of it is on, shared.
+      def share_unproven_reads(program)
+        return if @routine_reads.empty?
+
+        calls = program.walk.select { |node| IR::Reach.routines_named([node]).any? }
+        functions = program.walk.filter_map { |node| node.name if node.kind == :func }.to_set
+        @routine_reads.each do |read|
+          key = [read.object.__id__, read.name]
+          share_make_once(read.object, read.name, read.place, UNMADE_READ) unless made_at_calls?(read.routine, key, calls, functions)
+        end
+      end
+
+      # Does a make-once that ran while building set +object+'s field +name+?
+      def setup_made?(object, name) = @setup_make_onces.key?([object.__id__, name])
+
+      # May Ruby still have nil in +object+'s field +name+ here, where a make-once that ran while building set it?
+      def unmade_here?(object, name)
+        made = @setup_make_onces[[object.__id__, name]]
+        !made.nil? && !made_on_path?(made)
+      end
+
+      # A once or a make-once that runs while building can reach the objects of +snapshot+ (#reach), and with
+      # one a field that a make-once sets, met before or later. Whether it reads the field, the next build
+      # watches for (SetupWatch).
+      def note_once_reach(snapshot, place)
+        snapshot.each_key { |object| @once_reached[object] = true }
+        @setup_make_onces.each { |(_, name), made| watch_field(made.object, name, place) if snapshot.key?(made.object) }
+      end
+
+      # The fields the onces of this build are watched for, each [object, name].
+      def watched_fields
+        @watched_fields ||= @known.grep(WatchedFieldKey)
+        @watched_fields.filter_map { |key| (object = object_at(key.path)) && [object, key.name] }
+      end
+
+      # Is `||=` of +object+'s field +name+ a test of it and a write in this build?
+      def shared_make_once?(object, name)
+        path = path_of(object) or return false
+        key = SharedMakeOnceKey.new(path: path, name: name)
+        @known.include?(key) || @written.include?(key)
+      end
+
+      # Each `||=` of +object+'s field +name+, met at +place+, is a test of it and a write from the next
+      # build on: this one goes on, to find the others. Where the field holds what no place that may hold nil
+      # can, that is refused, for +reason+ (UNMADE_READ or TWO_MAKERS).
+      def share_make_once(object, name, place, reason = nil)
+        return @unplaceable << unplaceable_message(object, name, place, reason) if reason && setup_made?(object, name) && !placeable?(object, name)
+
+        key = field_key(object, name, place)
+        @written << key << SharedMakeOnceKey.new(path: key.path, name: key.name)
+      end
+
+      # +made+, a part that a line makes once while building, may be in a place that holds one of several objects where the
+      # line has not been walked yet: on the passes after it ran, the place holds it there. The field its make-once sets
+      # holds nil until then, from the next build on, and the part is one the game makes.
+      def note_held_before_made(made)
+        (object, name), record = @setup_make_onces.filter_map { |(_, field), each| [[each.object, field], each] if Places.same?(each.made, made) }.first
+        return share_make_once(object, name, record.place) if record && placeable?(object, name)
+
+        line = record ? "The line `#{record.source}`" : "A `once`"
+        @unplaceable << "#{record ? "#{record.place}: " : ''}#{line} makes #{Kinds::Variable.class_words(made)}, and a place that holds one of several " \
+                        "objects can hold it before the line in a pass. The build does not have the object there. To fix this, make the part above the game loop."
+      end
+
+      # Why a field a make-once set while building must be one that may hold nil: a line that reads it, or a
+      # second one that sets it.
+      UNMADE_READ = :unmade_read
+      TWO_MAKERS = :two_makers
+
+      # Refuses the first field #share_make_once found that no place can hold. Asked once the build is settled,
+      # since a place found later may be what the line reads.
+      def refuse_unplaceable!
+        raise Refused, @unplaceable.first if @unplaceable.any?
+      end
+
+      # May the place at +site+ hold nil, as far as the build has seen?
+      def or_nil?(site) = (key = OrNilPlace.new(site: site)) && (@known.include?(key) || @written.include?(key))
+
+      def note_or_nil(site) = @written << OrNilPlace.new(site: site)
+
+      # Does the read known by +site+ give nil in this build?
+      def nil_answer_site?(site) = @known.include?(NilAnswerSite.new(site: site))
+
+      # The reads known by +sites+ give nil from the next build on. Gives whether any did not in this one.
+      def note_nil_answer_sites(sites)
+        fresh = sites.map { |site| NilAnswerSite.new(site: site) }.reject { |key| @known.include?(key) }
+        @written.merge(fresh)
+        fresh.any?
+      end
+
+      # The kind the place at +site+, which holds nil first, was found to be given, or nil.
+      def held_kind(site, place)
+        kinds = [*@known, *@written].grep(HeldKind).select { |key| key.site == site }.map { |key| held_kind_now(key.kind) }
+        kinds = kinds.uniq { |kind| kind.is_a?(Kinds::MadeKind) ? kind.kind_name : kind }
+        raise Refused.not_built_yet(place, "A place that holds nil, then values of two kinds,") if kinds.size > 1
+
+        kinds.first
+      end
+
+      # +kind+, as a place was found to be given it: the class of an object kept by value then, whose objects are in a
+      # room in this build.
+      def held_kind_now(kind)
+        kind.is_a?(Kinds::MadeKind) && @builder.room_class?(kind.kind) ? kind.kind_name : kind
+      end
+      private :held_kind_now
+
+      def note_held_kind(site, kind) = @written << HeldKind.new(site: site, kind: kind)
+
+      # Does a place that holds nil first, or one of several objects, hold one of a class, as far as the build has seen?
+      def nil_or_object?(known)
+        found = [*known, *@written]
+        return true if found.grep(HeldKind).any? { |key| key.kind.is_a?(String) || key.kind.is_a?(Kinds::MadeKind) } || found.any?(ChoicePlace)
+
+        # An Array setup left empty that the game adds objects to (ObjectArrayRoom) may be read before the line that makes one.
+        found.grep(ArrayKindKey).any? { |key| key.kind.is_a?(String) }
+      end
+
+      # Does the place at +site+ hold one of several objects, as far as the builds before found?
+      def choice?(site) = @known.include?(ChoicePlace.new(site: site))
+
+      # What it may hold (Choices::InRoom, Choices::APart), as far as they found.
+      def choice_members(site) = (@choice_members ||= @known.grep(ChoiceMember).group_by(&:site)).fetch(site, []).map(&:member)
+
+      def note_choice(site) = @written << ChoicePlace.new(site: site)
+      def note_choice_member(site, member) = @written << ChoiceMember.new(site: site, member: member)
+      def note_room_class(kind_name) = @written << RoomClass.new(kind_name: kind_name)
+
+      # What +object+, a part setup made, is known by from one build of the game to the next, and the object known by +key+:
+      # the path setup's locals reach it by, or the name of the constant that holds it.
+      def part_key(object)
+        made_once = @setup_make_onces.each_value.any? { |record| Places.same?(record.made, object) }
+        (made_once && setup_path(object)) || path_of(object) || @constant_parts[object]
+      end
+
+      def part_at(key) = key.first == :constant ? Object.const_get(key.last) : object_at(key)
+
+      # +object+ is read from the constant +name+ of +owner+.
+      def note_constant_part(object, owner, name)
+        @constant_parts[object] ||= [:constant, owner.equal?(Object) ? name.to_s : "#{owner.name}::#{name}"].freeze
+      end
+
+      # Can no room hold +object+, a part setup made?
+      def in_no_room?(object) = !unplaceable_words(object).nil?
+
+      # Can no place keep +object+ by value (Kinds::MadeVariable): does it hold what no variable does?
+      def in_no_place_by_value?(object, within = [])
+        return false if within.any? { |each| Places.same?(each, object) }
+
+        Kinds::MadeVariable.fields_of(object).each_value.any? do |held|
+          next false if held.nil?
+          next in_no_place_by_value?(held, [*within, object]) if Kinds::MadeVariable.keepable?(held)
+
+          held.is_a?(DSL::Value) || Kinds.of(held).nil?
+        end
+      end
+
+      # The fields of the room an earlier build made for the class named +kind_name+, or nil.
+      def room_fields(kind_name) = @known.grep(RoomFields).reverse.find { |key| key.kind_name == kind_name }&.fields
+
+      # A binding of a game block, whose locals are where the paths to setup's objects start.
+      def note_root(binding)
+        note_root_names(binding) unless @roots.any? { |root| root.equal?(binding) }
+        note_block_self(binding.receiver)
+      end
+
+      # The names of +binding+'s locals, which no later line of setup adds to or takes from.
+      def note_root_names(binding)
+        @roots << binding
+        @root_names[binding] = binding.local_variables.to_set
+        @objects_by_local_name && add_objects_by_local_name(@objects_by_local_name, binding)
+        forget_unreached
+      end
+
+      # Runs the block, a walk of game code. No line of setup runs while it does, so setup's locals hold what they held
+      # when it began (a once that runs as setup code says so, #locals_changed!), and what the walk learns of where
+      # setup's objects are can be kept until it ends.
+      def while_walking
+        @walking += 1
+        yield
+      ensure
+        @walking -= 1
+        locals_changed! if @walking.zero?
+      end
+
+      def walking? = @walking.positive?
+
+      # Setup's locals may hold other objects than #objects_by_local_name last listed: a once is about to run, or has
+      # run, as setup code that sets locals.
+      def locals_changed!
+        @objects_by_local_name = nil
+        forget_unreached
+      end
+
+      # A part that is the `self` of a game block, a method of its own having declared it: a path to its fields
+      # starts there where nothing else leads to it.
+      def note_block_self(part)
+        return unless game_part?(part) && @block_selves.none? { |each| Places.same?(each, part) }
+
+        @block_selves << part
+        forget_unreached
+        @block_self_objects_cache = nil
+        @block_selves_by_step = nil
+      end
+
+      # An object a part of per-frame code made once (Once), where paths to its fields start too:
+      # +path+ names the line that made it, the same from one build to the next.
+      def note_made(object, path)
+        @made << [object, path]
+        forget_unreached
+      end
+
+      # Is the local or field +key+ played in this build, as far as the build has seen?
+      def played?(key) = @known.include?(key) || @variables.key?(key)
+
+      # Each played field of an object setup made, as [object, name]: what a once may not reach.
+      def played_fields
+        keys = [*@known, *@variables.keys].grep(FieldKey).uniq
+        keys.filter_map do |key|
+          object = object_at(key.path)
+          [object, key.name] unless object.nil? || object.frozen?
+        end
+      end
+
+      # BasicObject's `equal?`, which a game's class cannot answer another way, found once.
+      IDENTITY_TEST = Ractor.make_shareable(BasicObject.instance_method(:equal?)) # rubocop:disable VBlank/ReachAround -- which object it is, whatever the game's class says
+
+      # Ruby's own question whether +one+ and +other+ are one object, which a game's class may answer its own way.
+      def self.same?(one, other) = IDENTITY_TEST.bind_call(one, other) # rubocop:disable VBlank/ReachAround -- which object it is, whatever the game's class says
+
+      # +object+'s field +name+ set to +value+, as Ruby sets it: a make-once's answer, and what a
+      # once changed put back.
+      def self.set_field(object, name, value)
+        return object[name] = value if object.is_a?(Struct) && !name.start_with?("@")
+
+        object.instance_variable_set(name, value) # rubocop:disable VBlank/ReachAround -- the compiler setting and putting back setup's parts
+      end
+
+      # Does +object+ have its field +name+ at all? An instance variable never set is none, and a
+      # field a once set for the first time is taken out again rather than left as nil (Places.remove_field).
+      def self.field_set?(object, name)
+        return true if (object.is_a?(Struct) || object.is_a?(Data)) && !name.start_with?("@")
+
+        object.instance_variable_defined?(name) # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
+      end
+
+      # +object+'s instance variable +name+ taken away again, as it was before a once set it.
+      def self.remove_field(object, name)
+        object.remove_instance_variable(name) # rubocop:disable VBlank/ReachAround -- the compiler putting back setup's parts
+      end
+
+      # The variable a read of +object+'s field +name+ reads, or nil where it is not played.
+      # A field of an object no local of setup reaches cannot be played, since no write of it can
+      # be kept (#field_key), so it reads as setup left it. Nor can a field of a frozen object, which
+      # no write changes (Methods#refuse_frozen!), so no search looks for one through all setup made.
+      def read_field(object, name, place)
+        return nil if object.frozen? && !Places.same?(object, @builder)
+
+        unless path_of(object)
+          @unreached_reads << UnreachedRead.new(object: object, name: name, place: place)
+          return nil
+        end
+
+        key = field_key(object, name, place)
+        return nil unless @known.include?(key) || @variables.key?(key)
+
+        field_variable(key, object, name, place)
+      end
+
+      # A read of +object+'s field +name+ at +place+, where no local of setup that the walk had met reached the object.
+      UnreachedRead = Data.define(:object, :name, :place)
+
+      # Refuses a read of a field as setup left it that a block met after it changes, by a local that only that block has.
+      def refuse_changed_unreached!
+        return if @unreached_reads.empty?
+
+        changed = played_fields.to_h { |object, name| [[object.__id__, name], true] }
+        read = @unreached_reads.find { |each| changed.key?([each.object.__id__, each.name]) } or return
+        raise Refused.not_built_yet(read.place, "A field of a part that only a block below this line reaches")
+      end
+
+      # The variable a write of +object+'s field +name+ goes into.
+      def write_field(object, name, place)
+        needs_no_copy!(object, place, @value_starts.fetch(object)) if @value_starts.key?(object)
+        key = field_key(object, name, place)
+        # A field the game sets may hold a part that no local reached until now.
+        forget_unreached
+        note_field_use(object, name, place)
+        @written << key
+        field_variable(key, object, name, place)
+      end
+
+      # What +object+'s field +name+ holds as setup left it.
+      def self.field_start(object, name)
+        return object[name] if object.is_a?(Struct) && !name.start_with?("@")
+        return members_of(object).fetch(name) if object.is_a?(Data) && !name.start_with?("@")
+
+        # The compiler reads the field Ruby holds, as the walk reads every setup object.
+        object.instance_variable_get(name) # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
+      end
+
+      # A Data's members and what each holds, by Data's own `to_h`, which the Data's class cannot
+      # have changed.
+      def self.members_of(data) = Data.instance_method(:to_h).bind_call(data) # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
+
+      # How a message names the place +path+ leads to: `trail`, `@xs`, `keeper.@items`, `rows[0]`.
+      def written_place(path)
+        path.reduce("") do |written, step|
+          name = step.is_a?(Array) ? step.first : step
+          if step == :self then written
+          elsif written.empty? then name.to_s
+          elsif name.is_a?(Integer) then "#{written}[#{name}]"
+          else "#{written}.#{name}"
+          end
+        end
+      end
+
+      # The Keys per-frame code wrote in this build.
+      attr_reader :written
+
+      # The Key of the local +name+ that a block in +file+ reaches in +scope+.
+      def self.key(file, scope, name) = Key.new(file: file, scope_start: scope.location.start_offset, name: name)
+
+      # The game variable a read of the local +key+ reads, through +binding+ (a binding of the block
+      # reading it), or nil where the local is not played, and reads as Ruby has it.
+      def read(key, binding, place)
+        return nil unless @known.include?(key) || @variables.key?(key)
+
+        variable(key, binding, place)
+      end
+
+      # The game variable of the place +target+ (KeptPlaces::Target) that a save record keeps: written by a load, so
+      # noted as one the game writes, which the next build reads as the game's from its first line.
+      def kept_variable(target)
+        return write_field(target.object, target.name, target.place) if target.object
+
+        write(target.key, target.binding, target.place)
+      end
+
+      # The game variable a write of the local +key+ goes into.
+      def write(key, binding, place)
+        @written << key
+        @builder.var_copies.note_assigned(binding.local_variable_get(key.name), key, key.name.to_s, place)
+        variable(key, binding, place)
+      end
+
+      private
+
+      def make_array_room(array, path, place)
+        pool = @builder.array_pools.pool_of(ArrayPools::Setup.new(path: path))
+        return @array_rooms[array] = pool.setup_row(array, path, place) if pool
+
+        drawn = drawn_kind_of(array, path)
+        return @array_rooms[array] = drawn_array(array, drawn, path, place) if drawn
+
+        kind = object_kind_of(array, path, place)
+        capacity = @builder.compiled_array_settings(array).capacity
+        note_found(ObjectsHeldKey.new(kind_name: kind.name, path: path, capacity: capacity)) if kind && capacity
+        room = kind ? ObjectArrayRoom : ArrayRoom
+        given = kind ? { object_kind: kind } : {}
+        learnt = kind ? nil : array_kind_learnt(path)
+        @array_rooms[array] = room.new(@builder, array, **given, label: place_label(path), written: written_place(path),
+                                                                 settings: @builder.compiled_array_settings(array), learnt: learnt,
+                                                                 site: [:array_item, path].freeze, sized: @known.include?(ArraySizeKey.new(path: path)),
+                                                                 place: place, part_owners: array_part_owners(array, path, place))
+      end
+
+      # The Struct `drawn_as` a picture whose objects +array+ holds, setup's or those the game was found to add, or nil.
+      def drawn_kind_of(array, path)
+        learnt = array_kind_learnt(path)
+        kind = learnt.is_a?(String) ? @builder.class_named(learnt) : array.find { |item| Kinds::MadeVariable.keepable?(item) }&.class
+        kind && !DSL::PlainRuby::StructSettings.drawing_of(kind).empty? ? kind : nil
+      end
+
+      # +array+, of +kind+'s things drawn as sprites, as the pool it is kept as (DrawnArray). It starts empty and is
+      # given a room, as the old front end's Array of Structs is.
+      def drawn_array(array, kind, path, place)
+        capacity = @builder.compiled_array_settings(array).capacity
+        written = written_place(path)
+        unless capacity && array.empty?
+          raise Refused.at(place, "The Array `#{written}` of #{kind.name} things drawn as sprites, #{capacity ? 'which setup puts things in' : 'with no `capacity:`'},",
+                           why: "The console keeps a fixed number of sprites for it, set aside before the game starts, and fills them as the game plays.",
+                           fix: "To fix this, make it with `Array.new(capacity: 16)`, and add each thing with `<<` in the game's code.")
+        end
+
+        # A pool's name has no two underscores together, which a path from a part of a class inside a module has
+        # (`Shop__Counter_1_items`, #block_self_objects), so the name the build frees is of the label without them.
+        label = place_label(path).to_s.squeeze("_").delete_suffix("_").to_sym
+        DrawnArray.new(@builder, array, kind, capacity: capacity, name: @builder.compiled_array_name(label, array, place),
+                                              written: written, place: place)
+      end
+
+      # The class of the objects +array+ holds, setup's or those the game was found to add (ObjectArrayRoom), or nil
+      # for an Array of numbers. Its objects must be slots of its room, so a class not in one is put in one, and the
+      # game built again (Making::NeedsRoom).
+      def object_kind_of(array, path, place)
+        learnt = array_kind_learnt(path)
+        kind = learnt.is_a?(String) ? @builder.class_named(learnt) : array.find { |item| Kinds::MadeVariable.keepable?(item) }&.class
+        return nil unless kind
+        raise Refused.not_built_yet(place, "An Array of objects of a class with no name, kept on the console,") if kind.name.nil?
+        ObjectArrayRoom.refuse_drawn!(kind, place)
+        raise Making::NeedsRoom.new(kind, @builder) unless @builder.room_class?(kind)
+
+        kind
+      end
+
+      # The parts the field +name+ of +object+ (+key+, a FieldKey) belongs to: those of the line of setup that made the
+      # object, where that is told (SetupParts#made_owners); otherwise none, noted at +place+. A field of a scene object
+      # (DSL::Scene) itself is its scene's, and the parts' open at its `scene` line, however the scene is reached:
+      # `start_over scene` puts it back as the scene's `initialize` left it. A field of an object the scene holds is
+      # not: another scene or the game may hold it too.
+      def field_part_owners(key, object, name, place)
+        owners = @builder.scene_object_owners[object] and return owners
+
+        holder = key.path.first
+        if key.path.size == 1 && holder.is_a?(Symbol) && only_holder?(holder, object) && game_block_local?(holder)
+          return @builder.setup_made_part_owners(holder, place)
+        end
+
+        @builder.note_unplaced_part(place, SetupParts::Unknown.new(words: "where setup makes a field the game changes (`#{name}`)",
+                                                                   fix: "To fix this, keep the object in one local of the game block."))
+        []
+      end
+
+      # Is +name+ a local of the game block itself, which every game block that has a local of that name reaches (a block
+      # written inside it reads its locals), with no local of its own by that name?
+      def game_block_local?(name)
+        setup = @builder.setup_binding
+        return false unless setup.local_variable_defined?(name)
+
+        @roots.select { |root| root.local_variable_defined?(name) }.all? { |root| same_local?(root, setup, name) }
+      end
+
+      # Is +name+ the one local of the game blocks that holds +object+?
+      def only_holder?(name, object)
+        holders = []
+        objects_by_local_name.each { |each_name, held| holders << each_name if held.any? { |each_object| Places.same?(each_object, object) } }
+        holders == [name]
+      end
+
+      # The parts the Array +array+, reached by +path+, belongs to: those of the one local of a game block that holds it
+      # (SetupParts). Where it is held by more than that local, or reached through an object, none, noted at +place+.
+      def array_part_owners(array, path, place)
+        if path.size == 1 && path.first.is_a?(Symbol) && only_holder?(path.first, array)
+          return @builder.setup_part_owners(@builder.game_block_key(path.first), place) if game_block_local?(path.first)
+        end
+        @builder.note_unplaced_part(place, SetupParts::Unknown.new(words: "where an Array the game changes is not held by one local of the game block",
+                                                                   fix: "To fix this, keep the Array in one local of the game block."))
+        []
+      end
+
+      # The name on the console of the place +steps+ (a path, and a field's name) lead to.
+      def place_label(steps) = steps.flatten.join("_").delete("@").to_sym
+
+      def field_key(object, name, place)
+        path = path_of(object)
+        raise Refused.not_built_yet(place, "A field of a part that no local of setup holds") unless path
+
+        FieldKey.new(path: path, name: name)
+      end
+
+      # A field holding a `var` line's handle is a place of its own, which Ruby changes without
+      # changing the `var` line's local, and starting it from that variable is not built yet.
+      def field_variable(key, object, name, place)
+        label = chosen_name(object, name) || place_label([*key.path, name])
+        start = Places.field_start(object, name)
+        if start.is_a?(DSL::Value) && start.handle? && !@variables.key?(key)
+          raise Refused.not_built_yet(place, "A field that holds a `var` line's number, and that the game changes,")
+        end
+
+        return @variables[key] if @variables.key?(key)
+
+        owners = field_part_owners(key, object, name, place)
+        @variables[key] = @builder.with_part_owners(owners) do
+          kept_start(Kinds::Variable.started(@builder, label, start, place, site: [key].freeze), start, place, [key].freeze)
+        end
+        @variables[key].tap { |variable| note_field_marks(variable, object, name) }
+      end
+
+      # The variable name `game_variables` gives +object+'s field +name+, or nil. The game block's line names the
+      # builder's own fields (PerFrameVerbs#game_variables).
+      def chosen_name(object, name)
+        return nil if object.is_a?(Module)
+        return @builder.game_variable_marks.given_name(name) if object.is_a?(Builder)
+
+        DSL::GameVariables.chosen_names_of(object.class)[name]
+      end
+
+      # What a refusal calls the game block when it gave a field's name.
+      GAME_BLOCK_WORDS = "the game block"
+
+      # +variable+ is made for +object+'s field +name+: a save record passes over one that `game_variables` marks
+      # `saved: false`, and one given a name that another place of the game has is refused, since a test reading that
+      # name would read the other.
+      def note_field_marks(variable, object, name)
+        handle = variable.handle
+        return if object.is_a?(Module) || handle.nil?
+
+        marks = DSL::GameVariables
+        @builder.note_unsaved_variable(handle.name) if marked_unsaved?(object, name)
+        chosen = chosen_name(object, name) or return
+        chooser = if object.is_a?(Builder)
+                    GAME_BLOCK_WORDS
+                  else
+                    object.class.ancestors.find { |each| marks.chosen_names_of(each)[name] == chosen && each.const_defined?(marks::CHOSEN_NAMES_CONSTANT, false) }
+                  end
+        owner = (@chosen_owners[chosen] ||= chooser)
+        marks.refuse_chosen_name_taken!(name, chosen) if owner != chooser || (handle.name != chosen && @chosen_made.add?(chosen))
+        @chosen_made << chosen
+      end
+
+      # Does a `game_variables` line mark +object+'s field +name+ `saved: false`?
+      def marked_unsaved?(object, name)
+        return @builder.game_variable_marks.unsaved?(name) if object.is_a?(Builder)
+
+        DSL::GameVariables.unsaved_names_of(object.class).include?(name)
+      end
+
+      public
+
+      # Refuses a name `game_variables` gives a field that a local of the game's has too: whichever the walk met first
+      # would have it.
+      def refuse_names_given_twice!
+        locals = @variables.keys.grep(Key).to_set(&:name)
+        taken = @chosen_owners.keys.find { |name| locals.include?(name) } or return
+        DSL::GameVariables.refuse_chosen_name_taken!("a field of #{@chosen_owners.fetch(taken)}", taken)
+      end
+
+      private
+
+      # +variable+, the place setup left holding +start+, noted where it keeps +start+ by value
+      # (Kinds::MadeVariable): the place holds a copy of +start+'s fields from power-on, so a change
+      # to +start+'s own fields through another name, which Ruby would show through this place
+      # too, is refused, whichever the walk meets first. So is one to an object +start+ holds that
+      # the place keeps by value inside it.
+      def kept_start(variable, start, place, site)
+        return variable unless variable.is_a?(Kinds::MadeVariable)
+
+        variable.fields.each { |name, field| kept_start(field, Places.field_start(start, name), place, [*site, name].freeze) }
+
+        path = path_of(start)
+        written = path && [*@known, *@variables.keys].grep(FieldKey).any? { |key| key.path == path }
+        needs_no_copy!(start, place, site) if written
+        @value_starts[start] = site
+        variable
+      end
+
+      # A change to the fields of +object+, an object setup made, where the place at +site+, which the game changes,
+      # keeps a copy of it, which Ruby would show through the place too: the object's class needs a
+      # room of many slots (ObjectRoom), where the place holds the object itself. Where the place is found to be one
+      # that holds one of several (Choices), it holds the part itself already, so that is decided when the build ends.
+      def needs_no_copy!(object, place, site)
+        return @builder.choices.note_room_wanted(site, object.class) if object.class.name && !@builder.room_class?(object.class)
+
+        raise Refused.not_built_yet(place, "A change to the fields of #{Kinds::Variable.kind_words(object.class)} that setup made, " \
+                                           "where a place the game changes keeps a copy of it,")
+      end
+
+      # The game's own parts the builder holds in instance variables the game block set (`@ball`),
+      # each as [name, part]: where a path starts too. The builder's own instance variables hold
+      # nothing of the game's (VBlank's own objects, and collections the walk never follows here).
+      def builder_parts
+        @builder.instance_variables.filter_map do |name|
+          # The compiler reading the parts the game block set on its builder.
+          part = @builder.instance_variable_get(name) # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
+          [name, part] if game_part?(part) || game_array?(name, part)
+        end
+      end
+
+      # Is +value+, held by the builder's instance variable +name+, an Array of the game's own?
+      def game_array?(name, value) = value.is_a?(Array) && !@builders_own.include?(name) && !name.start_with?("@ruby_compiler_")
+
+      # Is +value+ an object of the game's own: none of Ruby's core values or collections, and none
+      # of VBlank's?
+      def game_part?(value)
+        return false if [Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Module, Proc, Method, Array, Hash, Set,
+                         Range].any? { |kind| value.is_a?(kind) }
+
+        !value.class.name.to_s.start_with?("VBlank::")
+      end
+
+      # The steps from a local of a game block to +target+, nearest first, or nil.
+      def path_to(target)
+        return [:self] if Places.same?(target, @builder)
+
+        queue = root_objects
+        queue.concat(builder_parts.map { |name, part| [part, [:self, name]] })
+        queue.concat(@made.map { |object, path| [object, path] })
+        search_path(target, queue) || search_path(target, block_self_objects.dup)
+      end
+
+      # Each part that is the `self` of a game block, as [part, path]: its class's name, which no local has, and
+      # which one of them it is, in the order of their first blocks.
+      def block_self_objects
+        @block_self_objects_cache ||= begin
+          counts = Hash.new(0)
+          @block_selves.map do |part|
+            name = (part.class.name || "Part").tr(":", "_").to_sym
+            [part, [[name, counts[name] += 1]]]
+          end
+        end
+      end
+
+      # The steps from a local of a game block to +target+, as #path_to has it, by which setup reaches it: through no
+      # field that a make-once set while building, which holds what setup left in it until the line runs.
+      def setup_path(target)
+        return @setup_paths[target] if @setup_paths.key?(target)
+
+        set_here = @setup_make_onces.to_h { |(_, name), record| [[record.object.__id__, name], true] }
+        queue = root_objects
+        queue.concat(builder_parts.reject { |name, _| set_here.key?([@builder.__id__, name]) }.map { |name, part| [part, [:self, name]] })
+        passed_by = ->(object, step) { set_here.key?([object.__id__, step]) }
+        @setup_paths[target] = search_path(target, queue, &passed_by) || search_path(target, block_self_objects.dup, &passed_by)
+      end
+
+      # The steps to +target+ through the objects of +queue+, each [object, path], nearest first, or nil. The block answers
+      # which steps of an object are passed by.
+      def search_path(target, queue)
+        seen = {}.compare_by_identity
+        until queue.empty?
+          object, path = queue.shift
+          next if seen.key?(object)
+
+          seen[object] = true
+          return path if Places.same?(target, object)
+
+          parts(object).each do |step, part|
+            next if block_given? && yield(object, step)
+
+            # A number, symbol, string or nil has no parts of its own: the match is looked for here, and no path is made for
+            # one that is not it. Arrays of room tiles hold thousands of them. The target is never one of these: a path
+            # is asked for a part or an Array, and a match here would answer a longer path than the queue's order would.
+            case part
+            when Numeric, Symbol, String, NilClass, TrueClass, FalseClass
+              return [*path, step] if Places.same?(target, part)
+            else
+              queue << [part, [*path, step]]
+            end
+          end
+        end
+        nil
+      end
+
+      # What each local of a game block holds, as [object, path]. A scope run more than once in setup
+      # (a loop's block holding two `func`s) makes a local for each run, and where each holds an object
+      # of its own, those after the first are reached by the local's name and which one they are.
+      def root_objects
+        objects_by_local_name.flat_map do |name, held|
+          held.each_with_index.map { |object, at| [object, [at.zero? ? name : [name, at + 1]]] }
+        end
+      end
+
+      # Each object a local named +name+ of a game block holds, once.
+      def objects_held_by(name)
+        return objects_by_local_name.fetch(name, []) if walking?
+
+        @roots.each_with_object([]) do |root, held|
+          next unless @root_names.fetch(root).include?(name)
+
+          object = root.local_variable_get(name)
+          held << object unless held.any? { |each_object| Places.same?(each_object, object) }
+        end
+      end
+
+      # Every local name of the game blocks, in the order the blocks first show it, with each object a local of that name
+      # holds, once. One pass over each block's locals: asking each name of every block in turn is a pass per name.
+      #
+      # Kept from one question to the next while a walk runs (#while_walking): the game's code is walked
+      # from there, not run, so its locals hold what they held. A block met later adds its own (#note_root_names), and a
+      # once that runs as setup code drops what was kept (#locals_changed!).
+      def objects_by_local_name
+        return list_objects_by_local_name unless walking?
+
+        @objects_by_local_name ||= list_objects_by_local_name
+      end
+
+      def list_objects_by_local_name
+        held_by = {}
+        @roots.each { |root| add_objects_by_local_name(held_by, root) }
+        held_by
+      end
+
+      # +binding+'s locals added to +held_by+, each object once under its local's name.
+      def add_objects_by_local_name(held_by, binding)
+        @root_names.fetch(binding).each do |name|
+          object = binding.local_variable_get(name)
+          held = (held_by[name] ||= [])
+          held << object unless held.any? { |each_object| Places.same?(each_object, object) }
+        end
+      end
+
+      # The first root with a local named +name+: the roots are many and each is asked for every path followed.
+      def root_with_local(name)
+        # Roots are only added, so an index made for fewer of them is made again.
+        if @root_by_local_size != @roots.size
+          @root_by_local = @roots.each_with_object({}) do |root, index|
+            @root_names.fetch(root).each { |each_name| index[each_name] ||= root }
+          end
+          @root_by_local_size = @roots.size
+        end
+        @root_by_local[name]
+      end
+
+      # The object the first step of a path (#root_objects) names, or nil.
+      def root_object(step)
+        self_held = block_selves_by_step[step]
+        return self_held if self_held
+        # A game block's self is named by its class (#block_self_objects), which no local can be: one this build has
+        # not met yet reaches nothing so far.
+        return nil if step.is_a?(Array) && step.first.match?(/\A[A-Z]/)
+        return objects_held_by(step.first)[step.last - 1] if step.is_a?(Array)
+
+        root = root_with_local(step)
+        root&.local_variable_get(step)
+      end
+
+      # [step, part] for the part of +held+ that +step+ names, as #parts lists it, or nil. An Array's item and an object's
+      # field are looked at alone: listing every part of one to find a single part is the cost of walking a long path.
+      def part_at_step(held, step)
+        return array_item(held, step) if held.is_a?(Array) && step.is_a?(Integer)
+        return parts(held).find { |each_step, _part| each_step == step } if KINDS_WITH_LISTED_PARTS.any? { |kind| kind === held } # rubocop:disable Style/CaseEquality -- any value
+        return nil if held.class.name.to_s.start_with?("VBlank::") || !step.is_a?(Symbol)
+
+        held.instance_variables.include?(step) ? [step, Places.field_start(held, step)] : nil
+      end
+
+      # [step, item] for the item of +array+ at +step+, as #parts lists it, or nil where there is none (a negative step is none).
+      def array_item(array, step) = step >= 0 && step < array.size ? [step, array[step]] : nil
+
+      # The game blocks' selves by the step their path starts with (#block_self_objects).
+      def block_selves_by_step
+        @block_selves_by_step ||= block_self_objects.to_h { |part, path| [path.first, part] }
+      end
+
+      # The object +path+ (#path_to) reaches in this build, or nil.
+      def object_at(path)
+        return @builder if path == [:self]
+
+        made = @made.find { |_object, made_path| path[0, made_path.size] == made_path }
+        object, steps =
+          if made then [made.first, path.drop(made.last.size)]
+          elsif path.first == :self
+            found = builder_parts.find { |name, _part| name == path[1] } or return nil
+            [found.last, path.drop(2)]
+          else
+            [root_object(path.first), path.drop(1)]
+          end
+        steps.reduce(object) do |held, step|
+          found = part_at_step(held, step)
+          return nil unless found
+
+          found.last
+        end
+      end
+
+      public
+
+      # An object #reach came to: the object it was reached from (nil for a root), the step from it
+      # (a root's whole path), and a copy of what it held (#held_copy).
+      Reached = Data.define(:parent, :step, :held)
+
+      # Every object +roots+ reach (each [object, path]), with a copy of what each holds, for
+      # #changed_part, #put_back and #played_in: what a once that runs while building is held to.
+      # A String holds its text, a Module its own instance variables (class-level parts), and a
+      # Proc the locals of where it was made. A number, a Symbol, nil, true and false hold nothing
+      # and never change, so they are never kept or followed.
+      #
+      # There is no limit: the roots are what the once's own code names, so what is kept is what the
+      # once can reach, and a once that can reach much keeps much, once, while building. A part is
+      # kept as one plain copy (an Array's `dup`, a Struct's values), with no path made for it until
+      # one is asked for.
+      #
+      # ### Kept for the next once
+      #
+      # Onces that name the same roots (a scene's onces all naming its art) are given the same
+      # snapshot again where every object in it still holds what it held, which is the same graph:
+      # an object given another part fails #holds?. Checking is one pass over the copies, where
+      # making them again is several. Kept for the length of this build, whose Places these are.
+      def reach(roots)
+        key = roots.map { |object, path| [object.__id__, path] }
+        kept = @reached[key]
+        return kept if kept && changed_part(kept).nil?
+
+        @reached[key] = reach_uncached(roots)
+      end
+
+      # #reach made again, kept for none: every object +roots+ reach walked and copied now.
+      def reach_uncached(roots)
+        objects = {}.compare_by_identity
+        queue = roots.map { |object, path| [object, nil, path] }
+        until queue.empty?
+          object, parent, step = queue.shift
+          # The builder holds every field of the game block, and only code whose `self` it is names
+          # them; those fields are roots of their own where a tree names them (Once#played_reach).
+          next if objects.key?(object) || unchanging?(object) || object.equal?(@builder)
+          # The compiler asks every object it reaches what it is and holds, by Kernel's methods.
+          raise Refused.not_built_yet("setup", "An object of a class with no Kernel (a BasicObject)") unless Kernel === object # rubocop:disable Style/CaseEquality -- any object, a BasicObject too
+
+          held = held_copy(object)
+          objects[object] = Reached.new(parent, step, held)
+          each_part(object, held) { |part_step, part| queue << [part, object, part_step] unless unchanging?(part) }
+        end
+        objects
+      end
+      private :reach_uncached
+
+      # The first played place an object in +snapshot+ (#reach) holds, as words naming it
+      # ("`lamp.@lit`"), or nil: a played field of one of them, or a played local of setup that a
+      # Proc among them holds.
+      def played_in(snapshot)
+        owners = played_fields.to_h { |object, name| [object.__id__, name] }
+        local_names = [*@known, *@variables.keys].grep(Key).to_set(&:name)
+        arrays = played_arrays
+        snapshot.each do |object, reached|
+          name = owners[object.__id__]
+          return "`#{[*reached_path(snapshot, object), name].join('.')}`" if name
+          return "`#{reached_path(snapshot, object).join('.')}`" if object.is_a?(Array) && arrays.any? { |array| array.equal?(object) }
+          # An object setup made whose class lives in a room: the game keeps its fields in a slot.
+          return "`#{reached_path(snapshot, object).join('.')}`" if @builder.room_class?(object.class) && Kinds::MadeVariable.keepable?(object)
+          next unless object.is_a?(Proc)
+
+          captured = reached.held.find { |each_name, _value| local_names.include?(each_name) }
+          return "`#{captured.first}`" if captured
+        end
+        nil
+      end
+
+      # A place setup's locals reach, other than the local +key+, that holds the `var` line's number +variable+, as a
+      # message names it, or nil.
+      def other_place_holding(variable, key)
+        holds = ->(value) { value.is_a?(DSL::Value) && value.handle? && value.name == variable }
+        local = objects_by_local_name.find { |name, held| name != key.name && held.any?(&holds) }&.first
+        return local.to_s if local
+
+        reached = reach_uncached([*root_objects, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made.map { |object, path| [object, path] }])
+        reached.each do |object, found|
+          each_part(object, found.held) do |step, part|
+            return written_place([*reached_path(reached, object), step]) if holds.call(part) && !(object.is_a?(Proc) && step == key.name)
+          end
+        end
+        nil
+      end
+
+      # Does per-frame code change any Array, as far as this build has seen?
+      def arrays_change? = @array_rooms.any? || @array_keys.any?
+
+      # Does per-frame code change +array+, an Array setup made, as far as this build has seen?
+      def changed_array?(array) = @array_rooms.key?(array) || !array_key_of(array).nil?
+
+      # The Arrays setup made that per-frame code changes, as far as this build has seen.
+      def played_arrays = [*@array_rooms.keys, *@array_keys.filter_map { |key| object_at(key.path) }]
+
+      # Is +object+'s field +name+ played, as far as this build has seen? Asked without making its
+      # variable.
+      def played_field?(object, name)
+        path = path_of(object) or return false
+        key = FieldKey.new(path: path, name: name)
+        @known.include?(key) || @variables.key?(key)
+      end
+
+      # Is a local of setup named +name+ played anywhere in +file+?
+      def played_local_named?(file, name) = [*@known, *@variables.keys].grep(Key).any? { |key| key.file == file && key.name == name }
+
+      # The path of an object in +snapshot+ (#reach) that holds something else now, or nil where
+      # each holds what it held: one item more, one field given another object.
+      def changed_part(snapshot)
+        snapshot.each do |object, reached|
+          return reached_path(snapshot, object) unless holds?(object, reached.held)
+        end
+        nil
+      end
+
+      # Every object in +snapshot+ (#reach) given back what it held then: a once that ran
+      # as setup and turned out to be made as the game plays changed them, and the build that
+      # starts again starts from setup's parts as setup left them. A part made outside the game
+      # block is the same object in every build.
+      def put_back(snapshot)
+        snapshot.each do |object, reached|
+          next if object.frozen? || holds?(object, reached.held)
+
+          put_parts_back(object, reached.held)
+        end
+      end
+
+      # The path setup's locals reach +object+ by (#path_to), or nil where none reaches it.
+      def path_of(object)
+        return @paths[object] if @paths.key?(object)
+        return nil if walking? && @unreached.key?(object)
+
+        found = path_to(object)
+        found ? @paths[object] = found : @unreached[object] = true
+        found
+      end
+
+      private
+
+      # Is a make-once of the field +key+ on the path of every one of +calls+ that calls +routine+, or of every
+      # call of the `func` one is in? Those +seen+ are being asked already. A scene is called by no name a
+      # `func` has, and runs from a dispatch.
+      def made_at_calls?(routine, key, calls, functions, seen = [])
+        return true if seen.include?(routine)
+        return false unless functions.include?(routine) && !functions.include?(:"_scene_#{routine}")
+
+        calls.select { |call| IR::Reach.routines_named([call]).include?(routine) }.all? do |call|
+          noted = @routine_calls[call]
+          noted && (noted.made.include?(key) || (noted.routine && made_at_calls?(noted.routine, key, calls, functions, [*seen, routine])))
+        end
+      end
+
+      def made_on_path?(made) = made.marks.any? { |mark| @builder.recorded_after(mark) }
+
+      # Code Ruby runs on some passes, recorded where every pass runs it, has the field set on none of the
+      # paths after it.
+      def note_made_here(object, name, mark)
+        @setup_make_onces.fetch([object.__id__, name]).marks << mark unless @builder.asking_open?
+      end
+
+      def watch_field(object, name, place)
+        key = field_key(object, name, place)
+        @written << WatchedFieldKey.new(path: key.path, name: key.name)
+      end
+
+      # Can a place of the game's that may hold nil hold what the make-once of +object+'s field +name+ made?
+      # One with a nil in a field is not, unless +with_nil+.
+      def placeable?(object, name, with_nil: true)
+        made = @setup_make_onces.fetch([object.__id__, name])
+        !path_of(object).nil? && ((with_nil && !setup_path(made.made).nil?) || unplaceable_words(made.made, with_nil: with_nil).nil?)
+      end
+
+      # Why no room can hold +value+, in words that follow "because", or nil where one can. No room holds an
+      # object with a field that a collection or one of VBlank's own is in. Those in +within+ are
+      # being asked already. A field that holds nil is one a room has, where +with_nil+.
+      def unplaceable_words(value, within = [], with_nil: true)
+        return nil if Kinds.of(value) || within.any? { |each| Places.same?(each, value) }
+        return nil if within.empty? && value.instance_of?(Array) && value.all? { |item| item.nil? || ArrayRoom.kind_of_item(item) }
+        return "it is not a number, a name or a part" unless Kinds::MadeVariable.keepable?(value)
+        return "its class has no name" if value.class.name.nil?
+
+        Kinds::MadeVariable.fields_of(value).each do |field, held|
+          next if held.nil? && with_nil
+
+          return "its `#{field}` holds #{Kinds::Variable.class_words(held)}" if unplaceable_words(held, [*within, value], with_nil: with_nil)
+        end
+        nil
+      end
+
+      def unplaceable_message(object, name, place, reason)
+        made = @setup_make_onces.fetch([object.__id__, name])
+        kind = Kinds::Variable.class_words(made.made)
+        because = Kinds::MadeVariable.keepable?(made.made) ? unplaceable_words(made.made) : nil
+        because = "no local of setup holds its part" if because.nil? && path_of(object).nil?
+        cannot = "cannot hold #{kind}#{", because #{because}" if because}."
+        return two_makers_message(name, place, made, cannot) if reason == TWO_MAKERS
+
+        "#{place}: `#{name}` is read here, and the line `#{made.source}` at #{made.place} may not have run yet, so `#{name}` can be nil. " \
+          "A place that can be nil #{cannot} To fix this, make the #{part_word(made.made)} above the game loop, or write the same " \
+          "`#{name} ||= ...` here too."
+      end
+
+      def two_makers_message(name, place, made, cannot)
+        "#{place}: This line sets `#{name}`, and so does the line `#{made.source}` at #{made.place}. Ruby keeps the one that runs first, so " \
+          "`#{name}` can be either. A place that can be either #{cannot} To fix this, make the #{part_word(made.made)} above the game loop, or " \
+          "write the same right side in both lines."
+      end
+
+      def part_word(value) = value.is_a?(Array) ? "Array" : "part"
+
+      # Can +value+ never change and hold nothing: a number, a Symbol, nil, true or false?
+      def unchanging?(value)
+        case value
+        when Integer, Float, Symbol, nil, true, false then true
+        else Numeric === value # rubocop:disable Style/CaseEquality -- any value
+        end
+      end
+
+      # The steps from a root of +snapshot+ (#reach) to +object+.
+      def reached_path(snapshot, object)
+        steps = []
+        while (reached = snapshot[object])
+          break steps.unshift(*reached.step) if reached.parent.nil?
+
+          steps.unshift(reached.step)
+          object = reached.parent
+        end
+        steps
+      end
+
+      # A copy of what +object+ holds, to compare with and put back: a String's text, an Array's and
+      # a Hash's own copy, a Struct's values, and for anything else its parts as [step, part].
+      def held_copy(object)
+        case object
+        when String, Array, Hash then object.dup
+        when Struct then object.to_a
+        when Module
+          # The compiler reading the class-level parts setup made.
+          object.instance_variables.map { |name| [name, object.instance_variable_get(name)] } # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
+        when Proc
+          captured = Procs.binding_of(object) or return []
+          captured.local_variables.map { |name| [name, captured.local_variable_get(name)] }
+        else parts(object)
+        end
+      end
+
+      # Each part in +held+ (#held_copy of +object+), with the step that reaches it.
+      def each_part(object, held, &)
+        case object
+        when String then nil
+        when Array
+          # A table of whole numbers holds nothing to follow, asked in one pass of Ruby's own.
+          held.each_with_index { |part, at| yield at, part } unless held.all?(Integer)
+        when Hash
+          held.each do |key, part|
+            yield [:key, key], key
+            yield key, part
+          end
+        when Struct then held.each_with_index { |part, at| yield object.class.members[at], part }
+        else held.each(&)
+        end
+      end
+
+      # Does +object+ hold +held+ (#held_copy), each part the same object?
+      def holds?(object, held)
+        case object
+        when String then object == held
+        when Array, Struct then same_items?(object.to_a, held)
+        when Hash then object.size == held.size && object.all? { |key, part| held.key?(key) && Places.same?(held[key], part) }
+        else
+          now = held_copy(object)
+          now.size == held.size && now.zip(held).all? { |(step, part), (was_step, was)| step == was_step && Places.same?(part, was) }
+        end
+      end
+
+      # Are +now+ and +held+ the same objects, item for item? A whole number is the same object as
+      # any equal one, so a table of them is compared in one pass of Ruby's own.
+      def same_items?(now, held)
+        return false unless now.size == held.size
+        return now == held if held.all?(Integer)
+
+        now.each_index.all? { |at| Places.same?(now[at], held[at]) }
+      end
+
+      # +object+ given its parts +held+ (#held_copy) again, as Ruby would set each.
+      def put_parts_back(object, held)
+        case object
+        when String, Array, Hash then object.replace(held)
+        when Struct then object.members.each_with_index { |member, at| object[member] = held[at] }
+        when Proc then held.each { |name, part| object.binding.local_variable_set(name, part) }
+        when Data then nil
+        else
+          names = held.map(&:first)
+          # The compiler putting back what a once it ran changed, as it found it.
+          (object.instance_variables - names).each { |name| Places.remove_field(object, name) }
+          held.each { |name, part| Places.set_field(object, name, part) }
+        end
+      end
+
+      def parts(object)
+        case object
+        when Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Module, Proc, Method then []
+        when Struct then object.each_pair.to_a
+        when Data then Places.members_of(object).to_a
+        when Array then object.each_with_index.map { |item, at| [at, item] }
+        when Hash then object.to_a
+        else
+          return [] if object.class.name.to_s.start_with?("VBlank::")
+
+          object.instance_variables.map { |name| [name, Places.field_start(object, name)] }
+        end
+      end
+
+      # Asked by test_places_part_at_step.rb, which holds #part_at_step to what #parts lists.
+      public :parts, :part_at_step
+
+      private
+
+      def variable(key, binding, place)
+        refuse_second_run!(key, binding, place)
+        # A local setup gave a `var` handle is that variable, and keeps the name and settings its
+        # `var` line gave. Any other is a variable named as the local is, or `name_2` where a
+        # variable has that name already (Kinds::Variable.started).
+        start = binding.local_variable_get(key.name)
+        return @variables[key] if @variables.key?(key)
+
+        # A `var` line's handle is declared already, in the part its line is in.
+        owners = start.is_a?(DSL::Value) && start.handle? ? [] : @builder.setup_part_owners(key, place)
+        @variables[key] = @builder.with_part_owners(owners) do
+          kept_start(Kinds::Variable.started(@builder, key.name, start, place, site: [key].freeze), start, place, [key].freeze)
+        end
+      end
+
+      def refuse_second_run!(key, binding, place)
+        first = (@bindings[key] ||= binding)
+        return if first.equal?(binding) || same_local?(first, binding, key.name)
+
+        raise Refused.not_built_yet(place, "A local of a block or lambda that setup runs more than once, which the game changes,")
+      end
+
+      # Do +one+ and +other+ reach one local +name+, or a local each of its own? Ruby answers this
+      # only by a write: a mark put in through one and looked for through the other. The local holds
+      # its own value again before this returns, so setup's objects are as setup left them.
+      def same_local?(one, other, name)
+        held = one.local_variable_get(name)
+        mark = Object.new
+        one.local_variable_set(name, mark)
+        other.local_variable_get(name).equal?(mark)
+      ensure
+        one.local_variable_set(name, held)
+      end
+    end
+  end
+end

@@ -96,11 +96,15 @@ module VBlank
       # back, so none of it could be read as normal Ruby. Run as it stands, `x += 1` would do nothing.
       def refuse_block_with_no_file!(block)
         path = block.source_location&.first
-        return unless ["-", "-e"].include?(path) || path&.start_with?("(eval")
-
-        raise Refused, "This game has no file, so VBlank cannot read it. To fix this, save it in a " \
-                       "`.rb` file and run that file."
+        raise Refused, NO_FILE_MESSAGE if path && no_file?(path)
       end
+
+      # Does +path+, where Ruby says a block was written, name no file? The plain Ruby compiler asks
+      # this too (RubyCompiler.refuse_block_with_no_file!).
+      def no_file?(path) = ["-", "-e"].include?(path) || path.start_with?("(eval")
+
+      NO_FILE_MESSAGE = "This game has no file, so VBlank cannot read it. To fix this, save it in a " \
+                        "`.rb` file and run that file."
 
       # A lambda stays one, since it checks what it is given and a proc does not. `->` has its
       # arrow in its own text, and `lambda { }` does not.
@@ -1317,7 +1321,7 @@ module VBlank
         # `@x ||= var :x, 0`, the same as `@x = var :x, 0` the first time.
         def instance_variable_or_text(node)
           return kept_part_text(node, "self") if @follows_instance_variables && part_made?(node.value)
-          return instance_variable_logic_text(node, "join_either") unless LocalNames.makes_variable?(node.value)
+          return instance_variable_logic_text(node, "join_either", plain: kept_right_side_text(node)) unless LocalNames.makes_variable?(node.value)
 
           "#{node.name} ||= #{WRITES}.keep_as_own((#{value_text(node.value)}), self, :#{node.name})"
         end
@@ -1331,6 +1335,18 @@ module VBlank
         def kept_part_text(node, owner)
           "(#{INSTANCE_VARIABLES}.note_kept_part(#{owner}, :#{node.name}, #{node.value.slice.inspect}); " \
             "#{node.name} ||= #{INSTANCE_VARIABLES}.keeping_part(#{owner}) { #{rewritten_text(node.value)} })"
+        end
+
+        # `@field ||= Field.sprites(...)`, or any right side but a `.new` of its own: Ruby runs it the
+        # first time the line runs and keeps what it gives, so the parts it makes as it runs, however
+        # many calls down, are kept as a `.new` is (InstanceVariables.keeping_part). Which parts those
+        # are is known only as it runs, never from the line. A right side that jumps (`@x ||= (y or
+        # next)`) is left as written, since a block would end at its `next`.
+        def kept_right_side_text(node)
+          return copied_text(node) if !@follows_instance_variables || jump_in(node.value)
+
+          "(#{INSTANCE_VARIABLES}.note_kept_part(self, :#{node.name}, #{node.value.slice.inspect}, written_new: false); " \
+            "#{node.name} ||= #{INSTANCE_VARIABLES}.keeping_part(self, :#{node.name}) { #{rewritten_text(node.value)} })"
         end
 
         # `c ||= Counter.new` in a block of the game's, where `c` is a local of the game's own block,
@@ -1372,8 +1388,8 @@ module VBlank
         # `@x ||= value` and `@x &&= value`. On an instance variable the game names, in game code,
         # it is `@x = @x || value`, so a yes or no is set as the game plays. Anything else is Ruby's
         # own, which leaves the instance variable alone where it holds something already.
-        def instance_variable_logic_text(node, step)
-          plain = copied_text(node)
+        # +plain+ is the line as it runs where the instance variable holds no game variable.
+        def instance_variable_logic_text(node, step, plain: copied_text(node))
           return plain unless @follows_instance_variables
 
           joined = "#{STEPS}.#{step}(#{instance_variable_read_call(node.name)}) { #{rewritten_text(node.value)} }"

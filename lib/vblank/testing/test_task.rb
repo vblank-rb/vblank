@@ -175,7 +175,11 @@ module VBlank
       # suite that never applies RactorSettings, or TESTOPTS=--no-ractor, would otherwise play a
       # whole checked run in one process. The GBA run, which plays the interpreter alone, is plain
       # minitest in one process outside Ractors, as it always was.
-      def in_processes? = Lowering.run_named(lowering).checked? && !in_ractors?
+      def in_processes? = (Lowering.run_named(lowering).checked? || coverage_run?) && !in_ractors?
+
+      # Ruby's coverage counts only on the main Ractor, so a COVERAGE=1 run has no Ractors, and one process would use one
+      # core: it is spread over processes, each storing its own coverage for the parent to merge (test/test_helper.rb).
+      def coverage_run? = ENV["COVERAGE"] == "1"
 
       # Is the run played with YJIT, Ruby's compiler of hot methods to machine code? Where its
       # record shows YJIT makes it faster (Lowering::Run#yjit), and never in Ractors: with several
@@ -251,7 +255,6 @@ module VBlank
       end
 
       def refuse_native_run_without_zig!
-        require_relative "../root"
         require_relative "../ir/backends/native/zig"
         IR::Backends::Native::Zig.version
       rescue IR::Backends::Computer::Error => e

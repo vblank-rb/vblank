@@ -1,0 +1,476 @@
+# frozen_string_literal: true
+
+require "monitor"
+
+require_relative "ruby_compiler/refused"          # The one compiler error
+require_relative "ruby_compiler/node_table"       # What each kind of Prism node is in per-frame code and in setup
+require_relative "ruby_compiler/source"           # A block's tree, found from where Ruby says it was written
+require_relative "ruby_compiler/below_loop"       # The lines of setup below `game_loop`, which Ruby never runs
+require_relative "ruby_compiler/constants"        # The rule for a constant named in per-frame code
+require_relative "ruby_compiler/core_effects"     # Which core methods are pure
+require_relative "ruby_compiler/kinds"            # The kinds of value a played place holds
+require_relative "ruby_compiler/nil_places"       # What a place that may hold nil is on the console
+require_relative "ruby_compiler/choices"          # The places that hold one of several objects
+require_relative "ruby_compiler/nil_answers"      # The reads of an Array whose nil the game can tell
+require_relative "ruby_compiler/state_names"      # The Symbols each variable of a Symbol may hold
+require_relative "ruby_compiler/array_settings"   # What `Array.new` takes in setup for an Array the game keeps
+require_relative "ruby_compiler/array_room"       # What an Array per-frame code changes is on the console
+require_relative "ruby_compiler/object_array_room" # An Array of the game's objects the game keeps: slots of their room
+# Must load after array_room and kinds: an Array made in per-frame code is an ArrayRoom, and its local a Kinds::Variable.
+require_relative "ruby_compiler/made_arrays"      # The Arrays that per-frame code makes
+# Must load after array_room and nil_places: an Array of a pool is an ArrayRoom, and its place a Kinds::Variable.
+require_relative "ruby_compiler/array_pools"      # The places that hold one of several Arrays
+require_relative "ruby_compiler/row_liveness"     # Which rows of a pool hold Arrays the game can still reach
+require_relative "ruby_compiler/array_table"      # What an Array per-frame code never changes is on the console
+require_relative "ruby_compiler/places"           # The places per-frame code writes
+require_relative "ruby_compiler/arithmetic"       # Ruby's division, and what a played number answers
+# Must load before calls: its verbs are among the builder's.
+require_relative "ruby_compiler/block_takers"     # What each verb does with the block it takes
+require_relative "ruby_compiler/unpacking_handles" # What an unpacking routine may ask of the copy and the pack
+require_relative "ruby_compiler/reading_verbs"    # The verbs that go on reading a number setup hands them
+require_relative "ruby_compiler/kept_places"      # The places of the plain numbers a save record keeps
+require_relative "ruby_compiler/per_frame_verbs"  # The builder of a game built on the compiler
+require_relative "ruby_compiler/calls"            # A call per-frame code makes, run for real
+require_relative "ruby_compiler/branches"         # The tests of per-frame code
+require_relative "ruby_compiler/loops"            # The loops of per-frame code
+require_relative "ruby_compiler/setup_parts"      # Which part a local of setup belongs to
+require_relative "ruby_compiler/methods"          # The methods of the game's own objects
+require_relative "ruby_compiler/var_copies"       # The places that take a `var` line's number
+require_relative "ruby_compiler/past_numbers"     # A known number past what the number beside it can hold
+require_relative "ruby_compiler/fractions"        # A whole number and a fraction worked out together
+require_relative "ruby_compiler/procs"            # A Proc setup made, called by per-frame code
+require_relative "ruby_compiler/own_blocks"       # A block given to a method of the game's own
+require_relative "ruby_compiler/handed_blocks"    # The block a Symbol or a block handed on stands for
+require_relative "ruby_compiler/array_walks"      # The walks of an Array that answer one value, written out as `each`
+require_relative "ruby_compiler/setup_watch"      # What a once run while building is watched for
+require_relative "ruby_compiler/outside_reach"    # What a game's setup can reach outside its build, read from its code
+require_relative "ruby_compiler/outside_state"    # What the game keeps outside its build, put back before each rebuild
+require_relative "ruby_compiler/once_allow_list"  # Whether a once may run while the game builds
+require_relative "ruby_compiler/once"             # Parts made once in per-frame code
+require_relative "ruby_compiler/order"            # Ruby's order of evaluation, kept for values read later
+require_relative "ruby_compiler/exits"            # Leaving a method or block part way
+require_relative "ruby_compiler/making"           # Objects made in per-frame code
+require_relative "ruby_compiler/object_room"      # The room of many slots a class's objects live in
+require_relative "ruby_compiler/room_search"      # What a room does when every slot is held
+require_relative "ruby_compiler/array_calls"      # What per-frame code asks of an Array
+require_relative "ruby_compiler/array_records"    # A frozen Array of records read as a table for each field
+require_relative "ruby_compiler/object_array_calls" # What per-frame code asks of an Array of the game's objects
+require_relative "ruby_compiler/array_reorders"   # delete_at, delete_if, sort! and sort_by! on an Array the game keeps
+require_relative "ruby_compiler/drawn_arrays"     # An Array of Structs drawn as sprites, kept as a pool
+require_relative "ruby_compiler/known_hashes"     # What per-frame code asks of a Hash setup made
+require_relative "ruby_compiler/array_making"     # The lines of per-frame code that make an Array
+require_relative "ruby_compiler/nil_calls"        # What per-frame code asks of a value that may be nil
+require_relative "ruby_compiler/nil_operators"    # The operators that choose by nil and false: || && ||= &&= &.
+require_relative "ruby_compiler/choice_calls"     # What per-frame code asks of one of several objects
+# Must load after branches, loops, methods, procs, once, order, exits, making, array_calls, array_records, object_array_calls, array_reorders, drawn_arrays, array_making, nil_calls, nil_operators and choice_calls: the walk includes them.
+require_relative "ruby_compiler/walk"             # Per-frame code compiled from its tree
+
+module VBlank
+  # The compiler from plain Ruby to the IR, which a game opts in to with `plain_ruby: :compiled`
+  # on `VBlank.game`. Setup code runs as real Ruby, once, while the game is built; per-frame code
+  # (the blocks of the game verbs, and what they reach) is compiled from its Prism tree, with the
+  # real objects setup made in hand. A place per-frame code writes lives on the console, and
+  # anything else stays Ruby. No answer comes from how a line is spelled or how its file was
+  # loaded. docs/plain-ruby-compiler.md is the design it is built to.
+  #
+  # It sits beside today's front end, DSL::PlainRuby, behind one seam: VBlank.build asks either one
+  # for the game's block and gets back a block that records the game on a builder, so the checks
+  # and every lowering see the same kind of block either way.
+  module RubyCompiler
+    # How a game's whole numbers can divide (Settings).
+    DIVISIONS = %i[floor toward_zero].freeze
+
+    # What a game tells the compiler. +allow+ names constants per-frame code may use, on the game's
+    # word that they are safe there.
+    # +division+ is how `/` and `%` round a whole number: `:floor`, Ruby's, or `:toward_zero`, as C
+    # and today's front end round. +rooms+ is how many objects of each class the game may keep at
+    # once where the build cannot count them (ObjectRoom), by class: `rooms: { Ball => 16 }`. It is
+    # kept by the class's name, the same from one build to the next.
+    Settings = Data.define(:allow, :division, :rooms) do
+      def initialize(allow: [], division: :floor, rooms: {})
+        unless DIVISIONS.include?(division)
+          raise ArgumentError, "division: is #{division.inspect}. It must be :floor, Ruby's division and the default, " \
+                               "or :toward_zero."
+        end
+
+        super(allow: allow.map(&:to_s).freeze, division: division, rooms: Settings.room_sizes(rooms))
+      end
+
+      # +rooms+ as each class's name to its size, refused where it is not a class and a number of
+      # objects.
+      def self.room_sizes(rooms)
+        unless rooms.is_a?(Hash) && rooms.all? { |kind, size| kind.is_a?(Class) && kind.name && size.is_a?(Integer) && size.positive? }
+          raise ArgumentError, "rooms: is #{rooms.inspect}. It must name each class and how many of its objects " \
+                               "the game can keep at once, like `rooms: { Ball => 16 }`."
+        end
+
+        rooms.to_h { |kind, size| [kind.name.freeze, size] }.freeze
+      end
+    end
+
+    # The block a game built on the compiler runs on its builder: the game's own block (+setup+), run
+    # as Ruby, with its per-frame code compiled knowing the places in +known+ (Places::Key) are
+    # played from the start, the onces in +played_onces+ made as the game plays (Once::Note by
+    # Once::Site), and the making sites in +changing_sites+ (Making::Site) whose objects change
+    # after they are made. A Proc of its own kind, so nothing reads it as plain Ruby again.
+    class GameBlock < Proc
+      def self.made(setup, settings, known, played_onces = {}.freeze, changing_sites = Set.new.freeze, room_classes = Set.new.freeze, outside: nil)
+        block = new do
+          extend(PerFrameVerbs)
+          block.note_builder(self)
+          start_compiling(settings, known, played_onces, changing_sites, room_classes)
+          note_game_folder(File.dirname(File.expand_path(setup.source_location.first)))
+          block.note_outside
+          block.outside.watching_unseen { keeping_array_settings { running_setup(setup) { instance_exec(&setup) } } }
+        end
+        block.keep(setup, settings, known, played_onces, changing_sites, room_classes, outside)
+      end
+
+      attr_reader :setup, :settings, :known, :played_onces, :changing_sites, :room_classes
+
+      # What the game keeps outside its build, as its first build found it (OutsideState).
+      attr_reader :outside
+
+      # Notes what the game keeps outside its build as its first build starts, and puts it back as each later one
+      # does (OutsideState): Ruby runs setup once.
+      def note_outside
+        return @outside.put_back!(@setup) if @outside
+
+        @outside = OutsideState.new(@setup, File.dirname(File.expand_path(@setup.source_location.first)))
+      end
+
+      # The builder the game was last built on, or nil.
+      attr_reader :builder
+
+      def note_builder(builder) = @builder = builder
+
+      def keep(setup, settings, known, played_onces, changing_sites, room_classes, outside)
+        @outside = outside
+        @setup = setup
+        @settings = settings
+        @known = known
+        @played_onces = played_onces
+        @changing_sites = changing_sites
+        @room_classes = room_classes
+        self
+      end
+
+      # This game built again from the start, knowing more: +known+ places, +played_onces+,
+      # +changing_sites+ and +room_classes+ (names of classes), each this block's where not given.
+      def rebuilt_with(known: @known, played_onces: @played_onces, changing_sites: @changing_sites, room_classes: @room_classes)
+        rooms = known.grep(Places::RoomClass).to_set(&:kind_name)
+        GameBlock.made(@setup, @settings, known.freeze, played_onces, changing_sites, (room_classes | rooms).freeze, outside: @outside)
+      end
+    end
+
+    # The block that starts the builder of a game's data pack unpacking on the compiler (UnpackingBlock.made): the
+    # unpacking is a program of its own (Builder::DataPacks#unpacking_program), and its routines are per-frame code with
+    # no setup of their own. It is built again from the start where a build finds what a GameBlock's does, and is built
+    # with the game's +settings+, its constants found from the game's folder (+game_folder+).
+    class UnpackingBlock < GameBlock
+      def self.made(settings, game_folder, known = Set.new.freeze, played_onces = {}.freeze, changing_sites = Set.new.freeze,
+                    room_classes = Set.new.freeze)
+        block = new do
+          extend(PerFrameVerbs)
+          block.note_builder(self)
+          start_compiling(settings, known, played_onces, changing_sites, room_classes)
+          note_game_folder(game_folder)
+        end
+        block.keep(nil, settings, known, played_onces, changing_sites, room_classes, nil).in_folder(game_folder)
+      end
+
+      def in_folder(game_folder)
+        @game_folder = game_folder
+        self
+      end
+
+      def rebuilt_with(known: @known, played_onces: @played_onces, changing_sites: @changing_sites, room_classes: @room_classes)
+        rooms = known.grep(Places::RoomClass).to_set(&:kind_name)
+        UnpackingBlock.made(@settings, @game_folder, known.freeze, played_onces, changing_sites, (room_classes | rooms).freeze)
+      end
+    end
+
+    module_function
+
+    # What the block gives, the build of a data pack's unpacking in the game +builder+ builds, done again from the start
+    # until it is settled, as a game's build is (Cartridge::EvaluatedGame): the block is handed the UnpackingBlock to
+    # start its builder with, and builds the whole program on it.
+    def unpacking_built(builder)
+      block = UnpackingBlock.made(builder.compiler_settings, builder.game_folder)
+      loop do
+        built = nil
+        # A build of its own, which may come after the game's: its files are asked of once (Source.checking_files_once).
+        again = build_onces_known(block) { Source.checking_files_once { built = yield(block) } }
+        block = again || next_build(block, block.builder)
+        return built unless block
+      end
+    end
+
+    # Is the unpacking of +builder+'s game, whose routines are +routines+ (DSL::PackSlots::Routine), built on the
+    # compiler? It is where the game is, unless every routine is in a file today's front end read
+    # (`VBlank.require_game_file`): such a routine is built by that, so a game can move to the compiler with its
+    # unpacking left as it is. Routines read both ways are refused, since one program holds them all. VBlank's own
+    # routines are read either way.
+    def unpacking_compiled?(builder, routines)
+      return false unless compiling?(builder)
+
+      games = routines.reject { |each| library_block?(each.block) }
+      rewritten, compiled = games.partition { |each| rewritten_file?(each.block.source_location&.first) }
+      return true if rewritten.empty?
+      return false if compiled.empty?
+
+      refuse_unpacking_read_both_ways!(rewritten.first, compiled.first)
+    end
+
+    # Refuses an unpacking whose routine +rewritten+ is in a file today's front end read, and whose routine +compiled+ is
+    # not.
+    def refuse_unpacking_read_both_ways!(rewritten, compiled)
+      raise Refused, "#{routine_place(compiled)}: This routine of the data pack's unpacking is game code the compiler " \
+                     "reads, and the routine at #{routine_place(rewritten)} is in a file that `VBlank.require_game_file` " \
+                     "loaded. The unpacking is one program, so its routines must be read one way. To fix this, load " \
+                     "that file with `require_relative`."
+    end
+
+    # Runs the block, the build of an unpacking whose +routines+ today's front end read, in a game on the compiler whose
+    # files are in +folder+. Code of the game's own files that the routines run is refused, naming its line: it is not
+    # rewritten, so Ruby would run it once, as the unpacking is built, and a test in it would be decided then. A block
+    # the game hands such a routine is that code.
+    def refusing_unread_game_code(folder, routines)
+      return yield if folder.nil?
+
+      inside = "#{folder}/"
+      routine = routines.find { |each| !library_block?(each.block) }
+      trace = TracePoint.new(:call, :b_call) do |point|
+        path = point.path
+        next unless path.start_with?(inside) && game_code_path?(path)
+
+        trace.disable
+        raise Refused, unread_game_code_message("#{File.basename(path)}:#{point.lineno}", routine)
+      end
+      trace.enable { yield }
+    end
+
+    # Is +path+ a file of the game's own that the compiler reads: not VBlank's, not Ruby's or a gem's, and not one
+    # today's front end read?
+    def game_code_path?(path)
+      !path.start_with?(DSL::PlainRuby::BlockChecks.library_folder, Source::RUBY_LIBRARY) && !path.include?("/gems/") &&
+        !rewritten_file?(path)
+    end
+
+    def unread_game_code_message(place, routine)
+      "#{place}: The data pack's unpacking runs this code. The unpacking at #{routine_place(routine)} is in a file " \
+        "that `VBlank.require_game_file` loaded, so it runs this code as Ruby, one time, while the game builds. A test " \
+        "in this code is not made as the unpacking runs. To fix this, load the file of the unpacking with " \
+        "`require_relative`."
+    end
+
+    # Where +routine+'s block is written, as a refusal names it.
+    def routine_place(routine)
+      file, line = routine.block.source_location
+      "#{File.basename(file)}:#{line}"
+    end
+
+    # Runs the block, the build of +block+, a game's block, while no other thread of this Ractor builds a game on the
+    # compiler. Each build of such a game after its first puts back what the game keeps outside it (OutsideState), so a
+    # build in another thread would change it under this one, or have it put back under its own. Ractors build apart.
+    def serializing_build(block, &)
+      return yield unless block.is_a?(GameBlock)
+
+      building_alone { Source.checking_files_once(&) }
+    end
+
+    # Runs the block while no other thread of this Ractor builds a game on the compiler: a test that plays a game as
+    # Ruby, or sets what a game keeps outside it, asks for this too. A thread started while a build ran (it inherits the
+    # mark the build sets in Fiber storage) that would wait for that build is refused: the build may be waiting for it.
+    def building_alone
+      lock = Ractor.store_if_absent(:vblank_compiled_builds) { Monitor.new }
+      refuse_build_inside_build! if Fiber[:vblank_building] && lock.mon_locked? && !lock.mon_owned?
+      lock.synchronize do
+        outer = Fiber[:vblank_building]
+        Fiber[:vblank_building] = true
+        yield
+      ensure
+        Fiber[:vblank_building] = outer
+      end
+    end
+
+    # Refuses a build started on a thread that a build in this process started, while that build runs.
+    def refuse_build_inside_build!
+      raise BuildError, "A game was built on a thread that the build of another game started. A build waits for any other " \
+                        "build to end, and the first build may be waiting for this thread. To fix this, build the game " \
+                        "after setup ends, or on the same thread."
+    end
+
+    # What a game runs for +block+, its `VBlank.game` block, given its +settings+ (Settings): a block
+    # that runs +block+'s setup as Ruby on the builder it is run on, compiling its per-frame code.
+    def game_block(block, settings)
+      return block if block.is_a?(GameBlock)
+
+      refuse_block_with_no_file!(block)
+      GameBlock.made(block, settings, Set.new.freeze)
+    end
+
+    # The block to build the game with again from the start, once +block+ has been built on
+    # +builder+ and finalized, or nil where the build is settled: its per-frame code wrote no place
+    # it did not know was played from the start (Places). Nil for a game on today's front end.
+    def next_build(block, builder)
+      return nil unless block.is_a?(GameBlock) && compiling?(builder)
+
+      # Every routine is recorded by now, so every call that can come back is known.
+      builder.refuse_recursive_calls!
+      builder.refuse_drawn_moves_in_walks!
+      builder.refuse_unplaceable_parts!
+      builder.refuse_rooms_between_lines!
+      builder.refuse_funcs_called_as_scenes!
+      builder.compiled_places.share_unproven_reads(builder.program)
+      builder.nil_answers_found?
+      written = found_by(builder, block.known) | builder.room_fields_learnt(block.known)
+      if written.subset?(block.known)
+        # Which reads that are only compared give nil is asked of a walk that knows all else.
+        return block.rebuilt_with(known: block.known | builder.compiled_places.written) if builder.compared_nil_answers_found?
+
+        builder.compiled_places.refuse_changed_unreached!
+        builder.refuse_unplaced_parts!
+        builder.compiled_places.refuse_unplaceable!
+        builder.compiled_places.refuse_names_given_twice!
+        builder.choices.refuse_writes_left_out!
+        builder.array_pools.refuse_undecided!
+        builder.var_copies.refuse_lost_changes!(builder.program)
+        builder.var_copies.refuse_two_names!(builder.compiled_places)
+        return builder.refuse_changed_tables!
+      end
+
+      block.rebuilt_with(known: block.known | written)
+    end
+
+    # Builds +block+ by yielding, and gives the block to build the game with again from the start
+    # where a once was found to be made as the game plays (Once::MadeAsPlayed), a making site's
+    # objects to change after they are made (Making::ChangedAfterMade) or a class's to need a room
+    # (Making::NeedsRoom), or where the build was refused before it knew every played place, or nil where
+    # the build ran to its end. Starting again takes back whatever the build did before it was stopped: what it
+    # declared went with the build it was declared in. The places that build found played are
+    # carried on, since they are played in every build.
+    def build_onces_known(block)
+      yield
+      kept = block.is_a?(GameBlock) && block.builder.kept_error
+      raise kept if kept
+
+      nil
+    rescue StandardError => e
+      # A build that does not know each played place yet reads one as setup left it, and may refuse, or hand
+      # a verb, what no build that knows does. The last one is the one whose error stands. Any other error is
+      # setup's own, or a fault here, and stands at once, but one that finishing the game raised for the lines
+      # this build left out.
+      builder = block.is_a?(GameBlock) ? block.builder : nil
+      raise unless builder && (e.is_a?(Refused) || builder.verb_error?(e) || builder.error_for_lines_left_out?(e))
+
+      error = builder.kept_error || e
+
+      builder.nil_answers_found?
+      written = found_with_rooms(builder, block.known)
+      raise error if written.subset?(block.known)
+
+      block.rebuilt_with(known: block.known | written)
+    rescue Once::MadeAsPlayed => e
+      raise IR::InvariantError, "#{e.site.inspect} was made as the game plays already" if block.played_onces.include?(e.site)
+      again = without_finding(block, e.builder) and return again
+
+      block.rebuilt_with(known: block.known | found_with_rooms(e.builder, block.known),
+                        played_onces: block.played_onces.merge(e.site => e.note).freeze)
+    rescue Making::ChangedAfterMade => e
+      raise IR::InvariantError, "#{e.sites.inspect} change after they are made already" if e.sites.all? { |site| block.changing_sites.include?(site) }
+      again = without_finding(block, e.builder) and return again
+
+      block.rebuilt_with(known: block.known | found_with_rooms(e.builder, block.known),
+                        changing_sites: (block.changing_sites | e.sites).freeze)
+    rescue Making::NeedsRoom => e
+      name = e.kind.name
+      raise Refused, "An object of a class with no name, made as the game plays and kept past the pass, is not built yet." unless name
+      raise IR::InvariantError, "#{name} has a room of many slots already" if block.room_classes.include?(name)
+      again = without_finding(block, e.builder) and return again
+
+      known = block.known | found_with_rooms(e.builder, block.known)
+      # A part of the class was kept by value in a place the build found to be a choice, where it is the part itself.
+      return block.rebuilt_with(known: known) if e.builder.choices.new_choice_of_part?(e.kind, block.known)
+
+      block.rebuilt_with(known: known, room_classes: block.room_classes | [name])
+    end
+
+    # The block to build the game with again where the build on +builder+ stopped for a finding after it took a place for
+    # another kind (Choices#note_stand_in), and found the place: the finding may not stand, and is left to the next build.
+    def without_finding(block, builder)
+      return nil unless builder.choices.stood_in?
+
+      found = found_by(builder, block.known)
+      found.subset?(block.known) ? nil : block.rebuilt_with(known: block.known | found)
+    end
+
+    # What a build on +builder+, which knew +known+, found for the next. One that stopped part way for a finding of its
+    # own names none.
+    def found_by(builder, known = nil)
+      builder.array_pools.decide!
+      builder.choices.decide!
+      found = builder.choices.found
+      return found unless known && found.subset?(known)
+      # All that is left to find is what the build left to the next.
+      return builder.compiled_places.written unless builder.compiled_places.written.subset?(known)
+
+      builder.choices.decide_rooms!
+      builder.choices.found
+    end
+
+    # What #found_by finds and the fields of the rooms the build made (PerFrameVerbs#room_fields_learnt), for a build that
+    # stopped part way. Without them an Array of objects read before the line that makes their room is refused again by
+    # every later build, whose room is no more known than this one's.
+    def found_with_rooms(builder, known)
+      found_by(builder, known) | builder.room_fields_learnt(known)
+    end
+
+    # Puts back the fields of the parts setup made that make-once `||=` lines set while +builder+
+    # built the game (Places#note_once_field), as they were: Ruby sets them on the pass the line
+    # first runs, and the next build runs the line again.
+    def put_back_once_fields(builder)
+      builder.compiled_places&.put_back_once_fields if compiling?(builder)
+    end
+
+    # Is +builder+ building a game on the compiler? A test's game blocks are read by today's front
+    # end (Testing::RewrittenBlocks), and a game on the compiler's are not.
+    def compiling?(builder) = builder.is_a?(PerFrameVerbs)
+
+    # Refuses +block+, handed to +name+ in +builder+'s game, where it is the game's own and the game is on the compiler
+    # (BlockTakers): run as plain Ruby, what the cartridge must do would be done once, while building.
+    def refuse_game_block!(builder, name, block)
+      return if block.nil? || !compiling?(builder) || block.is_a?(WalkedBlock) || records_itself?(block)
+
+      file, line = block.source_location
+      raise Refused.not_built_yet(file ? "#{File.basename(file)}:#{line}" : Messages::AuthorSource.author_file_and_line, "A block given to `#{name}`")
+    end
+
+    # Is +block+ VBlank's own? The library records its game code by hand.
+    def library_block?(block) = block.source_location&.first.to_s.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
+
+    # Is the file at +path+ one today's front end read (`VBlank.require_game_file`)? Its code is rewritten already, so
+    # it records its game code when it runs, as VBlank's own does, and its trees on disk are not the code Ruby holds.
+    def rewritten_file?(path) = DSL::PlainRuby::InstanceVariables.game_file_loaders.key?(path)
+
+    # Does +block+ record its game code itself when it runs: VBlank's own, or written in a file today's front end read?
+    # A verb runs it as it is.
+    def records_itself?(block) = library_block?(block) || rewritten_file?(block.source_location&.first)
+
+    # Is +method+, a format's routine (Original::Packing::Format), walked from its tree in an unpacking on the compiler?
+    # Not where it records its game code itself: VBlank's own formats, and a port's in a file today's front end read.
+    def walked_format_routine?(method)
+      path = method.source_location&.first
+      !path.nil? && !path.start_with?(DSL::PlainRuby::BlockChecks.library_folder) && !rewritten_file?(path)
+    end
+
+    # A game read from standard input, given with `ruby -e` or made by `eval` has no file whose tree
+    # the compiler can read, and nor has a block made from a method or a Symbol.
+    def refuse_block_with_no_file!(block)
+      path = block.source_location&.first
+      return unless path.nil? || DSL::PlainRuby.no_file?(path)
+
+      raise Refused, DSL::PlainRuby::NO_FILE_MESSAGE
+    end
+  end
+end

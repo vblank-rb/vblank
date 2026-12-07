@@ -33,10 +33,15 @@ VBlank/ReachAround:
     # Symbol, the way Ruby applies it; and calls the `var` of whatever the game's block ran on.
     - "lib/vblank/dsl/plain_ruby_steps.rb"
     - "lib/vblank/dsl/plain_ruby_writes.rb"
+    # The plain Ruby compiler runs the verb, handle method or pure core method a game's per-frame
+    # code calls, named by the Symbol in the game's tree, the way Ruby applies it.
+    - "lib/vblank/ruby_compiler/calls.rb"
     # Saves and puts back everything a lowering holds, whatever a later change adds to it.
     - "lib/vblank/ir/backends/lowering_state.rb"
     # Its subject is game code calling `send`, which the rewriter refuses.
     - "test/all/vblank/dsl/test_plain_ruby_refusals.rb"
+    # Its subject is game code calling `send` and reading instance variables, which the compiler refuses.
+    - "test/all/vblank/ruby_compiler/test_game_block.rb"
     # Each swaps a module method for a stand-in and puts it back: nothing hands either one in yet.
     - "test/interpreter/vblank/testing/test_pictures_interpreter.rb"
     - "test/lowering/gba/vblank/diagnostics/test_full_collections_cost.rb"

@@ -107,19 +107,23 @@ module VBlank
       # * `name` - the song's name, from `song`.
       # * `this_frame:` - `true` to start it here, and play its second frame on the next frame,
       #   instead of starting on the next frame.
+      # * `sent_after_rows:` - the screen row the request is sent at, counted from the start of the
+      #   vertical blank, in the pass that asks. The sound driver picks it up on its next wake, and where
+      #   a song's start sets the effects' count, the count is set there (`sound_driver`).
       #--
       # The player runs as the screen finishes a picture, which is before the game's pass, so it
       # hears the name a frame on. With `this_frame: true` the song is taken up and its first
       # frame played right here.
       #++
-      def play_song(name, this_frame: false)
+      def play_song(name, this_frame: false, sent_after_rows: nil)
         raise ArgumentError, "Sound is off. Call enable_sound before play_song." unless @sound_enabled
         unless @songs.key?(name)
           raise ArgumentError, "The song :#{name} is not defined. Define it with `song :#{name} do ... end`."
         end
 
         refuse_unknown_this_frame!(this_frame)
-        record(Build.play_song(name, this_frame: this_frame))
+        refuse_bad_rows!(sent_after_rows, this_frame)
+        record(Build.play_song(name, this_frame: this_frame, sent_after_rows: sent_after_rows))
       end
 
       # Silences the music: no song is playing after this.
@@ -226,9 +230,10 @@ module VBlank
       # * `scores` - the tunes, as a list or a hash.
       def songs(name, scores)
         turn_sound_on
-        scores = scores_with_pack_notes(scores, "songs :#{name}")
+        scores = scores_with_pack_notes(scores, "songs :#{name}", frame_rate: song_frame_rate)
         keys, members = record_scores(name: name, scores: scores, verb: :songs, entry: "Song") do |key, score|
           refuse_song_keeping_voices!(name, key, score)
+          refuse_song_cutting_notes!(name, key, score)
           refuse_song_on_timer!(name, key, score)
           next unless score.group
 
@@ -247,6 +252,30 @@ module VBlank
                              "its voices until it ends. Remove `keeps_voices:` from this Score."
       end
 
+      private def refuse_song_cutting_notes!(name, key, score)
+        return unless score.cuts_own_notes
+
+        raise ArgumentError, "Song #{key.inspect} of :#{name} has `cuts_own_notes:`. It is for a sound effect. " \
+                             "Remove `cuts_own_notes:` from this Score."
+      end
+
+      # A game's sound effects all cut their own notes, or none does: a cartridge's sound driver keys
+      # every effect's notes one way. The first effect declared decides (+@effects_cut+).
+      private def refuse_mixed_note_cutting!(effect, score)
+        cuts = score.cuts_own_notes
+        if !defined?(@effects_cut)
+          @effects_cut = cuts
+          @effect_deciding_cuts = effect
+          return
+        end
+        return if cuts == @effects_cut
+
+        cutting, other = cuts ? [effect, @effect_deciding_cuts] : [@effect_deciding_cuts, effect]
+        raise ArgumentError, "#{cutting} has `cuts_own_notes: true`, and #{other} does not. The sound effects of a " \
+                             "game all cut their own notes, or none does. Give `cuts_own_notes: true` to every sound " \
+                             "effect, or remove it from all."
+      end
+
       private def refuse_song_on_timer!(name, key, score)
         return unless score.on_timer
 
@@ -261,13 +290,42 @@ module VBlank
       private def refuse_effect_off_timer!(effect, score)
         rate = score.timer_rate
         if !defined?(@effect_timer_rate)
+          refuse_interrupts_after_songs!(effect, score)
           @effect_timer_rate = rate
+          @effect_interrupts = score.interrupts_per_second
+          @effect_tick_counts = effect_tick_counts(score)
           @first_effect = effect
           return
         end
-        return if rate == @effect_timer_rate
+        return refuse_other_interrupt!(effect, score) if rate == @effect_timer_rate
 
         raise ArgumentError, effect_off_timer_message(effect, rate)
+      end
+
+      # ...and on one interrupt, or none: the driver's own, which counts every effect's tempo.
+      private def refuse_other_interrupt!(effect, score)
+        mine = score.interrupts_per_second
+        same = mine == @effect_interrupts || (mine && @effect_interrupts && Rational(mine) == Rational(@effect_interrupts))
+        return refuse_other_tick_count!(effect, score) if same
+
+        words = ->(rate) { rate ? "an interrupt #{IR::Tunes.timer_rate_words(Rational(rate))}" : "no interrupt" }
+        raise ArgumentError, "#{effect} has #{words.call(mine)}, and #{@first_effect} has #{words.call(@effect_interrupts)}. " \
+                             "The sound effects of a game are on one timer and its one interrupt. Give every sound " \
+                             "effect the same `interrupts_per_second:`, or none."
+      end
+
+      # ...and with its one tick count, which starts and is set again by a song's start in one way, or none.
+      private def refuse_other_tick_count!(effect, score)
+        return if effect_tick_counts(score) == @effect_tick_counts
+
+        raise ArgumentError, "#{effect} and #{@first_effect} have different `tick_count_at_song_start:` or " \
+                             "`on_tune_tempo:`. The sound effects of a game are on one timer with one count. " \
+                             "Give every sound effect the same ones, or none."
+      end
+
+      # The tick count +score+ names: where a song's start sets it, and whether it is the tune's tempo.
+      private def effect_tick_counts(score)
+        [score.tick_count_at_song_start && Rational(score.tick_count_at_song_start), score.on_tune_tempo]
       end
 
       private def effect_off_timer_message(effect, rate)
@@ -283,14 +341,35 @@ module VBlank
           "same `tempo:` and `ticks_per_beat:`."
       end
 
-      # `this_frame:` starts an effect on the frame it is asked for, and an effect on the timer starts on
-      # the timer's next tick.
+      # `this_frame:` starts an effect where it is asked for, and an effect on the timer starts as the
+      # player plays the next frame, where that frame's ticks of the timer are counted.
       private def refuse_this_frame_on_timer!(name, this_frame)
         return unless this_frame && defined?(@effect_timer_rate) && @effect_timer_rate
 
         raise ArgumentError, "Sound effect list :#{name} is played with `this_frame: true`, and its sound effects " \
-                             "have `on_timer: true`. An effect on the timer starts on the next tick of the timer. " \
+                             "have `on_timer: true`. An effect on the timer starts when the next frame's sound plays. " \
                              "Remove `this_frame:`."
+      end
+
+      # Describes how the original's sound driver keeps time, once for the whole game, before its songs
+      # and sound effects (Audio::SoundDriver says what each setting is). A port reads these from its
+      # original, and every build then plays the effects and songs on the beats the original did. Every
+      # setting left out keeps VBlank's own way.
+      #
+      # ```ruby
+      # sound_driver interrupts_per_second: 8000 / 96r, effects_tempo: :song,
+      #              tick_count_at_song_start: 255 / 256r, effects_start: :on_next_tick,
+      #              silent_music_stops_ticks: true
+      # ```
+      def sound_driver(**settings)
+        raise ArgumentError, "The game describes its sound driver twice. Describe it once." if @sound_driver
+        unless @song_lists.empty?
+          raise ArgumentError, "The game describes its sound driver after its songs or sound effects. The " \
+                               "description is for all of them. Put `sound_driver` before them."
+        end
+
+        @sound_driver = VBlank::Audio::SoundDriver.new(**settings)
+        nil
       end
 
       # Hands over sound effects as data, and returns a list to play them from.
@@ -316,6 +395,7 @@ module VBlank
                                       entry: "Sound effect") do |key, score|
           refuse_looping_sound_effect!(effect: "Sound effect #{key.inspect} of :#{name}", score: score)
           refuse_effect_off_timer!("Sound effect #{key.inspect} of :#{name}", score)
+          refuse_mixed_note_cutting!("Sound effect #{key.inspect} of :#{name}", score)
         end
         record(Build.sound_effect_list(name, members))
         VBlank::DSL::SoundEffectList.new(self, name, keys)
@@ -324,21 +404,40 @@ module VBlank
       # The hook behind SoundEffectList#play: record that effect number +which+ of the list starts
       # now — a number already checked against the list when it was written, or a Value.
       # Hook behind SoundEffectList#play, documented on `sound_effects`.
-      def play_sound_effect(name, which, this_frame: false)  # :nodoc:
+      def play_sound_effect(name, which, this_frame: false, sent_after_rows: nil)  # :nodoc:
         refuse_unknown_this_frame!(this_frame)
         refuse_this_frame_on_timer!(name, this_frame)
-        record(Build.play_sound_effect(name, which: DSL::Value.node_for(which), this_frame: this_frame))
+        refuse_bad_rows!(sent_after_rows, this_frame)
+        record(Build.play_sound_effect(name, which: DSL::Value.node_for(which), this_frame: this_frame,
+                                                   sent_after_rows: sent_after_rows))
       end
 
       # The hook behind SongList#play: record that the tune playing now is number +which+ of
       # the list — a number already checked against the list when it was written, or a Value.
       # Hook behind SongList#play, documented on `songs`; a game writes `music.play track`.
-      def play_from_list(name, which, this_frame: false)  # :nodoc:
+      def play_from_list(name, which, this_frame: false, sent_after_rows: nil)  # :nodoc:
         refuse_unknown_this_frame!(this_frame)
-        record(Build.play_from_list(name, which: DSL::Value.node_for(which), this_frame: this_frame))
+        refuse_bad_rows!(sent_after_rows, this_frame)
+        record(Build.play_from_list(name, which: DSL::Value.node_for(which), this_frame: this_frame,
+                                                sent_after_rows: sent_after_rows))
       end
 
       private
+
+      # A row is a number the build knows, from nought, and a request sent at a row is sent in the pass
+      # that asks, which `this_frame:` says another way.
+      def refuse_bad_rows!(rows, this_frame)
+        return if rows.nil?
+
+        unless rows.is_a?(Numeric) && !rows.is_a?(Complex) && rows >= 0
+          raise ArgumentError, "`sent_after_rows: #{rows.inspect}` is not a row. It is the screen row the request is " \
+                               "sent at, counted from the start of the vertical blank: a number from 0."
+        end
+        return unless this_frame
+
+        raise ArgumentError, "A request has `sent_after_rows:` and `this_frame: true`. A request sent at a row is " \
+                             "sent in the pass that asks already. Remove `this_frame:`."
+      end
 
       def refuse_unknown_this_frame!(this_frame)
         return if [true, false].include?(this_frame)
@@ -356,25 +455,79 @@ module VBlank
         end
 
         entries = score_entries(name: name, scores: scores, verb: verb)
+        frame_rate = verb == :songs ? song_frame_rate : VBlank::Audio::Score::FRAME_RATE
         members = entries.map do |key, score|
           unless score.is_a?(VBlank::Audio::Score)
             raise ArgumentError, "#{entry} #{key.inspect} of :#{name} is #{score.inspect}, which is not a " \
                                  "VBlank::Audio::Score. Give `#{verb}` a list of Scores, or a Hash of them by name."
           end
 
+          score = score_under_driver(score, effect: verb == :sound_effects, entry: "#{entry} #{key.inspect} of :#{name}")
           yield key, score if block_given?
-          record_score(member: :"#{name}.#{key}", score: score)
+          @song_before_interrupts ||= "#{entry} #{key.inspect} of :#{name}" if verb == :songs && !driver_interrupts
+          record_score(member: :"#{name}.#{key}", score: score, frame_rate: frame_rate)
         end
         @song_lists[name] = members
         [entries.map(&:first), members]
       end
 
-      def record_score(member:, score:)
+      # +frame_rate+ is the frames a second the Score's ticks are laid out in (Audio::Score#frame_timing).
+      def record_score(member:, score:, frame_rate:)
         @songs[member] = score
         # A part that reads its notes from the data pack as the game starts keeps its handle until here (PackScores).
         reads_at_start = score.parts.any? { |part| part.notes.is_a?(DSL::PackNotes) }
-        record(Build.song(member, **(reads_at_start ? song_reading_notes_at_start(score) : score.to_song)))
+        song = reads_at_start ? song_reading_notes_at_start(score, frame_rate) : score.to_song(frame_rate: frame_rate)
+        record(Build.song(member, **song, **driver_song_flags(score)))
         member
+      end
+
+      # The interrupt the game's sound driver wakes on, from `sound_driver` or the first sound effect's
+      # Score (`interrupts_per_second:`), or nil for none named yet.
+      def driver_interrupts = @sound_driver&.interrupts_per_second || (@effect_interrupts if defined?(@effect_interrupts))
+
+      # The frames a second a song's Score is laid out in: on the driver's interrupt where the game names
+      # one, since a driver runs every song on its one timer, and the round Audio::Score::FRAME_RATE
+      # elsewhere (IR::Tunes.driver_song_frame_rate).
+      def song_frame_rate
+        driver_interrupts ? IR::Tunes.driver_song_frame_rate(@console) : VBlank::Audio::Score::FRAME_RATE
+      end
+
+      # A song is laid out as it is declared, so a song declared before the sound effect that first names
+      # the driver's interrupt could not keep time on it.
+      def refuse_interrupts_after_songs!(effect, score)
+        return unless score.interrupts_per_second && defined?(@song_before_interrupts) && @song_before_interrupts
+
+        raise ArgumentError, "#{effect} has `interrupts_per_second:`, and #{@song_before_interrupts} comes before it. " \
+                             "The songs keep time on the sound driver's wakes too. Declare the sound effects before " \
+                             "the songs, or put `sound_driver interrupts_per_second:` before the songs."
+      end
+
+      # +score+ with the sound driver's settings (Audio::SoundDriver#effect_settings, #song_settings), where
+      # the game describes one. A setting about the driver's wakes is named in one place: a Score that
+      # names one too is refused, naming both.
+      def score_under_driver(score, effect:, entry:)
+        return score unless @sound_driver
+
+        if effect && @sound_driver.interrupts_per_second
+          word = %i[interrupts_per_second on_tune_tempo tick_count_at_song_start].find do |name|
+            given = { interrupts_per_second: score.interrupts_per_second, on_tune_tempo: score.on_tune_tempo || nil,
+                      tick_count_at_song_start: score.tick_count_at_song_start }[name]
+            !given.nil?
+          end
+          if word
+            raise ArgumentError, "#{entry} has `#{word}:`, and the game describes its sound driver's wakes. Say it " \
+                                 "once, in `sound_driver`. Remove `#{word}:` from this Score."
+          end
+        end
+        score.with(**(effect ? @sound_driver.effect_settings(score) : @sound_driver.song_settings(score)))
+      end
+
+      # What the sound driver does that a Score cannot say, on a sound effect's song node: it keys the
+      # effect only on a tick, and it skips its tick while the music is silent (Audio::SoundDriver).
+      def driver_song_flags(score)
+        return {} unless @sound_driver && score.timer_rate
+
+        { starts_on_tick: @sound_driver.starts_on_tick?, silent_music_stops_ticks: @sound_driver.silent_music_stops_ticks }
       end
 
       # Refuse a Score a sound effect cannot play. An effect plays every voice a song does, sharing

@@ -1,0 +1,364 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "ruby_answers"
+require "fixtures/outside_helpers"
+
+# What a game keeps outside its build, in a module's own variables.
+module OutsideCount
+  class << self
+    attr_accessor :items, :settings, :step, :held
+
+    def settings_once = self.settings ||= [1, 2]
+    def count_global = $outside_count += 1 # rubocop:disable Style/GlobalVars -- the global a method of the game's changes
+  end
+end
+
+# A module whose variable setup makes.
+module OutsideLate
+  def self.count = @count = (@count || 0) + 1
+  def self.forget = (remove_instance_variable(:@count) if instance_variable_defined?(:@count))
+end
+
+# A class whose class variables setup changes, and makes.
+class OutsideTally
+  @@count = 0 # rubocop:disable Style/ClassVars -- the class variable setup changes
+
+  def self.bump = @@count += 1 # rubocop:disable Style/ClassVars -- the class variable setup changes
+  def self.late = @@late = (class_variable_defined?(:@@late) ? @@late : 0) + 1 # rubocop:disable Style/ClassVars -- the class variable setup makes
+
+  def self.reset
+    @@count = 0 # rubocop:disable Style/ClassVars -- the class variable setup changes
+    remove_class_variable(:@@late) if class_variable_defined?(:@@late)
+  end
+end
+
+# A Struct a constant holds.
+OutsidePoint = Struct.new(:x)
+
+# A Data a constant holds, whose list setup changes.
+OutsideSpot = Data.define(:list)
+
+# A module setup changes and then freezes, so it cannot be put back.
+module OutsideSealed
+  def self.seal
+    @sealed = true
+    freeze
+  end
+end
+
+# A plain object of the game's.
+class OutsideBag
+  attr_accessor :weight
+
+  def initialize = @weight = 0
+end
+
+# The constants setup changes, made again before each test, since each test's setup changes them.
+module OutsideTables
+  MADE = { TABLE: -> { Hash.new { 0 } }, PLAIN: -> { { hits: 0 } }, POINT: -> { OutsidePoint.new(0) }, WORDS: -> { +"ab" },
+           DICE: -> { Random.new(4) }, NAMES: -> { Set[:a] }, BAG: -> { OutsideBag.new }, BOX: -> { [1] },
+           SPOT: -> { OutsideSpot.new(list: []) }, IDS: -> { {}.compare_by_identity },
+           BIG: -> { Array.new(VBlank::RubyCompiler::OutsideState::BIG_DATA) { |at| [at] } } }.freeze
+
+  # Its constants stay as made, not frozen as a test file's are: setup changes them, as a game's can.
+  def self.const_added(_name) = nil
+
+  def self.fill
+    remove_const(:LATE) if const_defined?(:LATE, false)
+    MADE.each do |name, made|
+      remove_const(name) if const_defined?(name, false)
+      const_set(name, made.call)
+    end
+  end
+end
+
+# Ruby runs setup once, and the compiler runs it again on each build that learns more. What setup changes outside the
+# game (a module's or a class's variable, a global, an object a constant holds) is put back before each build after the
+# first, so the game reads it changed once, as Ruby does; what cannot be put back is refused, naming it.
+#
+# Each game here is built more than once: its `once` in a `func` is found to be made as the game plays only by the
+# first build. And each is played as Ruby from the state the test starts from, then built from it again.
+class TestOutsideState < Minitest::Test
+  include RubyAnswers
+
+  # A module's variables, class variables, globals and constants are the whole process's, which a test in a Ractor
+  # cannot change.
+  runs_on_the_main_ractor!
+
+  # Sets what the games here keep outside them as each test starts.
+  private def reset
+    OutsideCount.items = []
+    OutsideCount.settings = nil
+    OutsideCount.held = nil
+    OutsideLate.forget
+    OutsideTally.reset
+    OutsideTables.fill
+    OutsideHelpers.reset
+    Object.module_exec { remove_const(:OUTSIDE_TOP) if const_defined?(:OUTSIDE_TOP, false) }
+    steps = 0
+    OutsideCount.step = -> { steps += 1 }
+    $outside_count = 0 # rubocop:disable Style/GlobalVars -- the global setup changes
+    $outside_late = nil # rubocop:disable Style/GlobalVars -- the global setup makes
+  end
+
+  def test_an_item_added_to_a_module_s_array_is_added_once
+    alone do
+      agrees_from_the_start("OutsideCount.items << 1, then << 2") do
+        m = n = 0
+        OutsideCount.items << 1
+        func(:f) { n = once { OutsideCount.items.size } }
+        OutsideCount.items << 2
+        game_loop do
+          call :f
+          m += 1
+        end
+      end
+    end
+  end
+
+  def test_what_setup_changes_outside_is_changed_once
+    alone do
+      {
+        "a global" => -> { $outside_count += 1 }, # rubocop:disable Style/GlobalVars -- the global setup changes
+        "a global a method sets" => -> { OutsideCount.count_global },
+        "a global set first" => -> { $outside_late = ($outside_late || 0) + 1 }, # rubocop:disable Style/GlobalVars -- the global setup makes
+        "a class variable" => -> { OutsideTally.bump },
+        "a class variable set first" => -> { OutsideTally.late },
+        "a module's variable set first" => -> { OutsideLate.count },
+        "a module's memo" => -> { (OutsideCount.settings_once << 3).size },
+        "a Hash with a default" => -> { OutsideTables::TABLE[:hits] += 1 },
+        "a Hash" => -> { OutsideTables::PLAIN[:hits] += 1 },
+        "a Struct" => -> { OutsideTables::POINT.x += 1 },
+        "a String" => -> { (OutsideTables::WORDS << "c").size },
+        "a Set" => -> { (OutsideTables::NAMES << OutsideTables::NAMES.size).size },
+        "an object's variable" => -> { OutsideTables::BAG.weight += 3 },
+        "a Data's list" => -> { (OutsideTables::SPOT.list << 1).size },
+        "a Hash by which object" => -> { (OutsideTables::IDS[+"k"] = 1) && OutsideTables::IDS.size },
+        "a local a kept block changes" => -> { OutsideCount.step.call },
+        "a class variable of a helper's" => -> { OutsideHelpers::Base.bump },
+        "a class variable through a subclass" => -> { OutsideHelpers::Sub.bump },
+        "a class variable of an included module" => -> { OutsideHelpers::User.new.hit },
+        "an object of a class with no name" => -> { OutsideHelpers::ANON.go },
+        "a constant named off a value" => -> { OutsideTables.itself::PLAIN[:hits] += 1 },
+        "a constant not set yet" => -> { defined?(OutsideNowhere) ? 1 : 0 },
+        "a constant set at the top" => lambda {
+        set = Object.const_defined?(:OUTSIDE_TOP, false) ? 1 : 0
+        Object.const_set(:OUTSIDE_TOP, 1) if set.zero?
+        set
+      },
+      "a constant set" => lambda {
+          set = OutsideTables.const_defined?(:LATE, false) ? 1 : 0
+          OutsideTables.const_set(:LATE, 1) if set.zero?
+          set
+        }
+      }.each do |name, change|
+        reset
+        agrees_from_the_start(name, &game_reading(&change))
+      end
+    end
+  end
+
+  # A game built once runs setup once, as Ruby does, and nothing is put back.
+  def test_a_game_built_once_changes_what_is_outside_once
+    alone do
+      built_program(:compiled) do
+        OutsideCount.items << 1
+        game_loop { clear_screen(:black) }
+      end
+
+      assert_equal [1], OutsideCount.items
+    end
+  end
+
+  def test_what_cannot_be_put_back_is_refused
+    alone do
+      {
+        "a Random's state" => [/`OutsideTables::DICE`, changed while the game builds/, -> { OutsideTables::DICE.rand(100) }],
+        "a constant set to another object" =>
+          [/`OutsideTables::BOX`, changed while the game builds/, -> { OutsideTables.module_exec { remove_const(:BOX) && const_set(:BOX, [2]) }.size }],
+        "an object frozen since" => [/`OutsideCount`'s `@items`, changed while the game builds/, -> { (OutsideCount.items << 1).freeze.size }],
+        "a module frozen since" => [/`OutsideSealed`'s `@sealed`, changed while the game builds/, -> { OutsideSealed.frozen? ? 1 : OutsideSealed.seal && 1 }]
+      }.each do |name, (words, change)|
+        reset
+        refused(name, words, on: :compiled, &game_reading(&change))
+      end
+    end
+  end
+
+  # An object whose state no Ruby method shows is taken as changed once setup asks something of it, as is one with no
+  # Kernel to ask.
+  def test_an_object_whose_state_is_not_shown_asked_of_is_refused
+    alone do
+      [[[1, 2].each, -> { OutsideCount.held.next }], [BasicObject.new, -> { OutsideCount.held.instance_eval { 1 } }]].each do |held, asked|
+        reset
+        OutsideCount.held = held
+        refused("held", /`OutsideCount`'s `@held`, changed while the game builds/, on: :compiled, &game_reading(&asked))
+      end
+    end
+  end
+
+  # ...and is left alone where setup asks nothing of it, or only reads it. A plain Object keeps nothing but its
+  # instance variables, so setup may ask it anything.
+  def test_an_object_whose_state_is_not_shown_left_alone_builds
+    alone do
+      agrees_from_the_start("an Enumerator kept", also: -> { OutsideCount.held = [1, 2].each }, &game_reading { 4 })
+      agrees_from_the_start("an Enumerator read", also: -> { OutsideCount.held = [1, 2].each }, &game_reading { OutsideCount.held.inspect.size })
+      agrees_from_the_start("a plain Object as a key", also: -> { OutsideCount.held = Object.new }, &game_reading { { OutsideCount.held => 1 }.size })
+      agrees_from_the_start("a plain Object asked", also: -> { OutsideCount.held = Object.new }, &game_reading { OutsideCount.held.tap { nil } && 1 })
+    end
+  end
+
+  # A local around the game's block is outside it too: in a game's file, a local of the file.
+  def test_a_local_around_the_game_s_block_is_changed_once
+    alone do
+      count = 0
+      game = proc do
+        count += 1
+        k = count
+        m = n = 0
+        func(:f) { n = once { k } }
+        game_loop do
+          call :f
+          m += 1
+        end
+      end
+      agrees_from_the_start("count += 1 around the block", also: -> { count = 0 }, &game)
+    end
+  end
+
+  # The locals around the game's block are read for what setup can run: a block of the game's, an object of the game's
+  # class, and a block or an object of no file of the game's.
+  def test_what_locals_around_the_block_hold_is_read
+    alone do
+      bag = OutsideTables::BAG
+      printer = :to_s.to_proc
+      plain = BasicObject.new
+      grow = -> { OutsideCount.items << 1 }
+      game = proc do
+        grow.call
+        k = OutsideCount.items.size + bag.weight + printer.call(1).size + (plain.equal?(plain) ? 1 : 0)
+        m = n = 0
+        func(:f) { n = once { k } }
+        game_loop do
+          call :f
+          m += 1
+        end
+      end
+      agrees_from_the_start("locals around the block", &game)
+    end
+  end
+
+  # Big data each build copies is told of, and only where setup reads it: a table per-frame code alone reads is never
+  # copied.
+  def test_big_data_setup_reads_is_told_of
+    alone do
+      read = copied_warnings do
+        k = OutsideTables::BIG.size
+        m = 0
+        game_loop { m += k }
+      end
+      unread = copied_warnings do
+        m = 0
+        game_loop { m += OutsideTables::BIG.size }
+      end
+
+      assert_equal 1, read.size
+      assert_match(/Setup reads `OutsideTables::BIG`, which holds \d+ objects and is not frozen.*To fix this, freeze it/, read.first)
+      assert_empty unread
+    end
+  end
+
+  # A game file that sets a constant in setup reaches every constant of the game's: Ruby sets it once.
+  def test_a_constant_set_in_setup_is_set_once
+    require "fixtures/outside_constant_game"
+    alone do
+      agrees_from_the_start("SET_IN_SETUP = ...", also: -> { OutsideConstantGame.forget }, &OutsideConstantGame::GAME)
+    end
+  end
+
+  def test_a_module_answering_constants_itself_is_looked_through
+    require "fixtures/outside_labels_game"
+    alone do
+      agrees_from_the_start("Labels.constants", also: -> { OutsideLabelsGame.forget }, &OutsideLabelsGame::GAME)
+    end
+  end
+
+  # Builds take turns, since each puts back what is outside: a build on a thread that setup starts and waits for would
+  # wait for ever, so it is refused in words.
+  def test_a_build_on_a_thread_setup_started_is_refused
+    test = self
+    inner = game_reading { 1 }
+    refusals = []
+    built_program(:compiled, &game_reading do
+      refusals << Thread.new do
+        test.instance_exec { built_program(:compiled, &inner) }
+        nil
+      rescue VBlank::BuildError => e
+        e.message
+      end.value
+      1
+    end)
+
+    assert_match(/built on a thread that the build of another game started.*To fix this, build the game after setup ends/, refusals.last)
+  end
+
+  # A block made from a Symbol has no locals to put back, and reading one changes nothing.
+  def test_a_block_made_from_a_symbol_is_left_alone
+    alone do
+      agrees_from_the_start("a block made from a Symbol", also: -> { OutsideCount.held = :upcase.to_proc }, &game_reading { OutsideCount.held.call("a").size })
+    end
+  end
+
+  # A game built more than once whose setup works out +change+ and reads it in a `once` in a `func`.
+  # Its builds are counted in @counted. It calls +change+ rather than running it on the builder, since a block run by a
+  # name given would let setup reach every constant (OutsideReach), and the case is about what setup names.
+  private def game_reading(&change)
+    builds = @counted = RubyAnswers::Builds.new
+    proc do
+      builds << :built
+      k = change.call # rubocop:disable Performance/RedundantBlockCall -- the game runs after this method has returned
+      m = n = 0
+      func(:f) { n = once { k } }
+      game_loop do
+        call :f
+        m += 1
+      end
+    end
+  end
+
+  # Runs the block alone, as a build on the compiler runs: the tests here change what every game keeps outside it.
+  private def alone(&)
+    VBlank::RubyCompiler.building_alone do
+      reset
+      yield
+    ensure
+      reset
+    end
+  end
+
+  # The warnings a build of +game+ gives of big data it copies.
+  private def copied_warnings(&game)
+    evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, game))
+    VBlank::IR::ProgramChecks.findings_for!(evaluated.program, checks: evaluated.checks).warnings.map(&:message).grep(/not frozen/)
+  end
+
+  # The case named +name+ answers as Ruby does after each of three passes, played as Ruby and built each from the
+  # state the test starts from (#setup), and +also+ sets.
+  # A game made by #game_reading is held to being built more than once, or nothing was put back.
+  private def agrees_from_the_start(name, also: -> {}, &game)
+    counted = @counted
+    @counted = nil
+    also.call
+    ruby = ruby_answers_by_pass(3, %i[n], &game)
+    reset
+    also.call
+    start = ruby_answers(0, %i[n], &game)
+    reset
+    also.call
+    counted&.clear
+    differences = differences_by_pass(built_program(:compiled, &game), ruby, start)
+    assert_empty differences, "#{name}: the game built does not answer as Ruby does"
+    assert_operator counted.count, :>, 1, "#{name}: the game was built once, so nothing was put back" if counted
+  end
+end

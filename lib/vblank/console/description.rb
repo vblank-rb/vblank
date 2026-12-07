@@ -14,6 +14,10 @@ module VBlank
     SNES_PLAIN_SAVE_MEMORIES = Ractor.make_shareable([[32, :battery]])
     SNES_SUPER_FX_SAVE_MEMORIES = Ractor.make_shareable([[64, :battery]])
 
+    # A Genesis cartridge's: 32K of battery-backed RAM on the odd bytes of the cartridge's address space
+    # past the first 2 MB (Genesis::Runtime::Saving).
+    GENESIS_SAVE_MEMORIES = Ractor.make_shareable([[32, :battery]])
+
     # What a console is, as far as a game can tell: how big its screen is, which buttons it has, how
     # many sprites it shows, and which of the picture's tricks it can do at all. The builder, the
     # build checks and the interpreter read these, so a game is laid out, checked and played for the
@@ -70,7 +74,9 @@ module VBlank
     # in the sixteen levels Backends::FadeSteps.dimmed gives. +mixes_by_half+ marks whether, without blending by degrees, it can still show a
     # layer half see-through — the Super Nintendo's colour math adds what is behind a layer to it
     # and halves the sum — which an amount the build rounds to an even half asks for, and nothing
-    # else. +list_colors+ is how many places a list of colours holds. +painted_pages+ is
+    # else. +subtracts_behind+ marks whether its display can take what is behind a layer away from
+    # the layer (`subtract: true`): the Super Nintendo's colour math subtracts the sub screen from
+    # the main screen. +list_colors+ is how many places a list of colours holds. +painted_pages+ is
     # how many pictures a tear-free painted screen keeps: two where one is drawn while the other
     # is shown, one where the console only ever shows a picture whole. +clock_keeps_date+ marks
     # whether the clock chip its cartridges carry holds the date and time, or only counts the days
@@ -155,6 +161,13 @@ module VBlank
     # +cells_in_front+ marks that the console's build draws a background's cells marked in front of
     # the sprites in front of them (`cells_in_front: true`), as a console whose map keeps a priority
     # bit in each cell does. Where it is false the build refuses such a background (Console::Questions).
+    # +background_colour_zero_drawn+ marks that colour 0 of a background palette is a colour like the
+    # others, as the Color's is (Pan Docs, "Palettes"), where on every other console it shows what is
+    # behind the background. Where it is false the build refuses a background from the data pack told
+    # `first_color_solid: true` (Console::Questions).
+    # +sprites_over_cells_in_front+ marks that a sprite told `in_front: true` is drawn over those cells.
+    # Where it is false the build refuses such a sprite: a console whose cell covers every sprite
+    # (the Color's) has no sprite to put over it.
     #
     # +area_clips_called_routines+ marks that a routine called from inside `inside` has its drawing held to
     # that area, as the interpreter holds it: the console's build keeps the area as numbers in memory
@@ -168,14 +181,14 @@ module VBlank
     # smallest its records fit in (IR::SaveLayout.chosen), never the EEPROM unasked. The Advance's
     # are every size a game can name (ADVANCE_SAVE_MEMORIES), which is the default.
     Description = Data.define(:name, :title, :screen_width, :screen_height, :buttons, :controllers,
-                              :holds_background_above_row, :background_box, :cells_in_front, :area_clips_called_routines,
+                              :holds_background_above_row, :background_box, :cells_in_front, :sprites_over_cells_in_front, :area_clips_called_routines,
                               :glides_recordings, :sets_main_volume, :sprites, :sprite_places,
                               :sprites_a_row, :sprite_pieces_drawn_a_line, :sprite_slivers_drawn_a_line,
                               :sprite_pixels_drawn_a_line, :sprite_piece_shape, :sprite_pieces_drawn_a_screen,
                               :sprite_table_filled_from, :turning_sprites, :sprite_sizes, :tile_planes, :backgrounds, :turning_backgrounds,
                               :backgrounds_beside_turning, :bar_is_a_background, :layer_for_held_rows, :bar_shares_display,
                               :changes_cells_while_drawing,
-                              :blends, :fades_by_brightness, :mixes_by_half, :list_colors, :color_bits, :painted_pages,
+                              :blends, :fades_by_brightness, :mixes_by_half, :subtracts_behind, :list_colors, :color_bits, :painted_pages,
                               :clock_keeps_date, :cycles_a_second, :cycles_a_frame, :samples_a_copy,
                               :sample_timer_step, :sample_timer_counts, :recordings_at_once, :mixes_recordings,
                               :recording_voice_hz, :lowest_square_hz,
@@ -185,7 +198,8 @@ module VBlank
                               :face_fill_by_row_middles, :pixel_size, :shows_bigger_pixels, :bigger_pixels_fade_areas, :bigger_pixels_pixelate, :bigger_pixels_camera,
                               :pose_lists, :sprites_in_blocks, :voices_read_sound_memory, :big_background_tiles,
                               :shown_rows, :gives_up_rows, :save_memories, :sprite_rows_settled, :pool_layouts,
-                              :screen_of_its_own, :largest_list_bytes) do
+                              :screen_of_its_own, :largest_list_bytes, :sound_unit_hz, :cycles_a_line,
+                              :background_colour_zero_drawn) do
       # +largest_list_bytes+ is the most one list can take, where the console keeps each list whole
       # in one part of its work memory and the parts differ in size: the Color's banked half, the
       # largest of its two. Nil is no limit but the memory itself (Checks::IwramBudget).
@@ -270,8 +284,9 @@ module VBlank
                      voices_read_sound_memory: false, big_background_tiles: false, shown_rows: nil,
                      gives_up_rows: false, sprite_pieces_drawn_a_screen: nil, sprite_slivers_drawn_a_line: nil,
                      sprite_pixels_drawn_a_line: nil, sprite_piece_shape: :small, sprite_table_filled_from: :front,
-                     save_memories: ADVANCE_SAVE_MEMORIES, layer_for_held_rows: false, cells_in_front: false,
-                     sprite_rows_settled: false, pool_layouts: %i[lists].freeze, screen_of_its_own: false, largest_list_bytes: nil, **rest) = super
+                     save_memories: ADVANCE_SAVE_MEMORIES, layer_for_held_rows: false, cells_in_front: false, sprites_over_cells_in_front: false,
+                     sprite_rows_settled: false, pool_layouts: %i[lists].freeze, screen_of_its_own: false, largest_list_bytes: nil, sound_unit_hz: nil,
+                     cycles_a_line: nil, background_colour_zero_drawn: false, **rest) = super
 
       # Whether one sprite can show poses drawn from different lists of colours (see +pose_lists+).
       def poses_keep_own_lists? = pose_lists != :one
@@ -344,6 +359,11 @@ module VBlank
       # Whether there is a roomier memory beside the work memory for lists and pools to move to.
       def roomier_memory? = roomier_memory_bytes.positive?
 
+      # How much faster the console's sound unit really runs than the rate its documentation names
+      # (+voice_output_hz+): +sound_unit_hz+ over that, or one where it names none. A driver's timer
+      # divides that clock, so its interrupts come this much more often (IR::Tunes.effect_clock_step).
+      def sound_clock_ratio = sound_unit_hz ? Rational(sound_unit_hz, voice_output_hz) : 1
+
       # How long one frame is, in seconds.
       def frame_seconds = Rational(cycles_a_frame, cycles_a_second)
 
@@ -391,7 +411,7 @@ module VBlank
                               # A status bar is one of those layers.
                               bar_is_a_background: true, bar_shares_display: true,
                               changes_cells_while_drawing: true,
-                              blends: true, fades_by_brightness: false, mixes_by_half: false, list_colors: 16, color_bits: 5, painted_pages: 2, clock_keeps_date: true,
+                              blends: true, fades_by_brightness: false, mixes_by_half: false, subtracts_behind: false, list_colors: 16, color_bits: 5, painted_pages: 2, clock_keeps_date: true,
                               # 228 lines of 1232 cycles: 160 drawn, and 68 the gap after.
                               cycles_a_second: 16_777_216, cycles_a_frame: 280_896,
                               # The sound copy moves four 32-bit words at a time: sixteen 8-bit samples.
@@ -442,7 +462,9 @@ module VBlank
     # each verb does on it is Console::ColorAnswers's to say.
     COLOR = Description.new(name: :gbc, title: "Game Boy Color", screen_width: 160, screen_height: 144,
                             buttons: %i[a b select start right left up down].freeze, controllers: 1,
-                            holds_background_above_row: false, background_box: nil, glides_recordings: false, sets_main_volume: true, sprites: 40, sprite_places: 40,
+                            holds_background_above_row: false, background_box: nil, cells_in_front: true, sprites_over_cells_in_front: false,
+                            background_colour_zero_drawn: true,
+                            glides_recordings: false, sets_main_volume: true, sprites: 40, sprite_places: 40,
                             # rt_paint_area keeps the area in memory (GBC::Lowering::Picture#emit_inside).
                             area_clips_called_routines: true,
                             # The first ten pieces its table holds on a line, every other left out
@@ -454,7 +476,7 @@ module VBlank
                             # A status bar is the window, a layer beside the one background.
                             bar_is_a_background: false, bar_shares_display: true,
                             changes_cells_while_drawing: true,
-                            blends: false, fades_by_brightness: false, mixes_by_half: false, list_colors: 4, color_bits: 5, painted_pages: 1, clock_keeps_date: false,
+                            blends: false, fades_by_brightness: false, mixes_by_half: false, subtracts_behind: false, list_colors: 4, color_bits: 5, painted_pages: 1, clock_keeps_date: false,
                             # 154 lines of 456 cycles: the Advance's frame exactly, on a clock a
                             # quarter as fast. Double speed doubles the cycles, not the frames.
                             cycles_a_second: 4_194_304, cycles_a_frame: 70_224,
@@ -541,13 +563,16 @@ module VBlank
                                      # Its colour maths adds, subtracts or halves, never the
                                      # Advance's sixteen steps, so a fade is walked colour by colour.
                                      changes_cells_while_drawing: false,
-                                     blends: false, fades_by_brightness: true, mixes_by_half: true, list_colors: 16, color_bits: 5,
+                                     blends: false, fades_by_brightness: true, mixes_by_half: true, subtracts_behind: true, list_colors: 16, color_bits: 5,
                                      # A painted screen is copied whole to the console before it
                                      # is shown, as the Color's is.
                                      painted_pages: 1, clock_keeps_date: false,
                                      # 262 lines of 1364 cycles of the console's master clock, less
                                      # four cycles every other frame: sixty frames a second and a little.
                                      cycles_a_second: 21_477_270, cycles_a_frame: 357_366, samples_a_copy: nil,
+                                     # ...a screen row each, the vertical blank starting at row 225
+                                     # (fullsnes, "SNES Timing H/V Counters"); a sound request's row is counted from there.
+                                     cycles_a_line: 1364,
                                      # No timer hands the sound chip samples: its eight voices each
                                      # read a recording of their own, and loop it, pitch it and
                                      # scale it themselves.
@@ -556,6 +581,11 @@ module VBlank
                                      # The sound chip's voices are mixed 32000 times a second, and
                                      # each plays a recording of its own at that rate.
                                      recording_voice_hz: 32_000, lowest_square_hz: nil, voice_output_hz: 32_000,
+                                     # ...nominally. The sound unit's ceramic resonator runs fast, its voices
+                                     # mixed nearer 32040 times a second, and its timers with them (the
+                                     # SNESdev wiki, "S-SMP"; fullsnes, "SNES APU"): bsnes runs it at
+                                     # apuFrequency = 32040 x 768.
+                                     sound_unit_hz: 32_040,
                                      # Lists and pools go in the 120K of work RAM past the first 8K,
                                      # 64K of it to one.
                                      largest_memory_bytes: 64 * 1024,
@@ -596,14 +626,16 @@ module VBlank
                                      extension: ".sfc")
 
     # The Sega Genesis: a 320×224 screen, pads of seven buttons each (the D-pad, A, B, C and Start:
-    # no Select and no shoulder buttons), 80 sprites and 20 of them on a row, two backgrounds of
+    # no Select and no shoulder buttons; a six-button pad adds X and Y, which a game can read, and Z and
+    # Mode, which it cannot), 80 sprites and 20 of them on a row, two backgrounds of
     # tiles, nothing that turns, four lists of sixteen colours, and colours of 9 bits, three to a
-    # channel. Four pads: the first port's, and three on a Team Player in the second
+    # channel. Five pads: the first port's, and four on a Team Player in the second
     # (Genesis::Runtime::Frame#emit_team_player_read). What each verb does on it is
     # Console::GenesisAnswers's to say.
     GENESIS = Description.new(name: :genesis, title: "Sega Genesis", screen_width: 320, screen_height: 224,
-                              buttons: %i[a b c start right left up down].freeze, controllers: 4,
-                              holds_background_above_row: false, background_box: nil, cells_in_front: true, glides_recordings: true,
+                              buttons: %i[a b c start right left up down x y].freeze, controllers: 5,
+                              holds_background_above_row: false, background_box: nil, cells_in_front: true,
+                              sprites_over_cells_in_front: true, save_memories: GENESIS_SAVE_MEMORIES, glides_recordings: true,
                               sets_main_volume: false, sprites: 80, sprite_places: 80,
                               # The area is kept in memory (Genesis::Lowering::Paint#emit_inside).
                               area_clips_called_routines: true,
@@ -630,7 +662,7 @@ module VBlank
                               changes_cells_while_drawing: false,
                               # Nothing mixes one layer into another by degrees, and the shadow and
                               # highlight modes halve and brighten the whole picture, not a layer.
-                              blends: false, fades_by_brightness: false, mixes_by_half: false, list_colors: 16, color_bits: 3,
+                              blends: false, fades_by_brightness: false, mixes_by_half: false, subtracts_behind: false, list_colors: 16, color_bits: 3,
                               # A painted screen is kept in work RAM and copied to the console
                               # whole before it is shown, so it holds one picture.
                               painted_pages: 1, clock_keeps_date: false,
@@ -702,7 +734,7 @@ module VBlank
                                   changes_cells_while_drawing: true,
                                   # The chip mixes by halves and sums, never by sixteen steps, so a fade is
                                   # walked colour by colour.
-                                  blends: false, fades_by_brightness: false, mixes_by_half: true, list_colors: 256,
+                                  blends: false, fades_by_brightness: false, mixes_by_half: true, subtracts_behind: false, list_colors: 256,
                                   color_bits: 5,
                                   # A tear-free painted screen is two pictures in video RAM, one drawn
                                   # while the other is shown.
@@ -780,7 +812,7 @@ module VBlank
                           changes_cells_while_drawing: true,
                           # The card's palette changes what a number looks like, and nothing mixes two
                           # layers, so a fade is walked colour by colour, which the palette makes cheap.
-                          blends: false, fades_by_brightness: false, mixes_by_half: false,
+                          blends: false, fades_by_brightness: false, mixes_by_half: false, subtracts_behind: false,
                           # 256 colours at once, from the card's palette. Each palette entry holds six bits a
                           # channel (DOSHardware::DAC_BITS), more than the five a game's colour has, so every
                           # colour a game names is shown exactly as written.

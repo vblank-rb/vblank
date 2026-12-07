@@ -67,6 +67,7 @@ require_relative "gba/background_tiles" # ...and what those pictures are, each s
 require_relative "gba/palette_banks" # sixteen colours to a picture, and the picture stored half the size
 require_relative "gba/border_sprites" # a smaller screen shown in the middle of this one, with a border round it
 require_relative "gba/palette_tint"
+require_relative "gba/palette_shadow" # a copy of the colour memory, sent in the gap, so a late walk cannot tear
 require_relative "gba/layer_blend"
 require_relative "gba/bios_compress"
 require_relative "gba/screen_layout" # where every background and sprite goes, worked out before any code
@@ -294,6 +295,9 @@ module VBlank
           :== => %i[eq ne], :!= => %i[ne eq],
         })
 
+        # The same of the two numbers read unsigned (Expressions#emit_branch_on_unsigned_compare).
+        UNSIGNED_COMPARISONS = Ractor.make_shareable({ :> => %i[hi ls], :< => %i[lo hs], :>= => %i[hs lo], :<= => %i[ls hi] })
+
         attr_reader :lowering
 
         # What each node of the program turned into, once #lower has run. See {Attribution}.
@@ -342,6 +346,11 @@ module VBlank
         # The game has written its sprite table and ends the gap's writes (SpriteDrawing, through
         # `placement: self`). Nothing for a game whose mix does not wait for them (see
         # #mix_waits_for_gap?).
+        # The colour memory's copy at a wait (see PaletteShadow).
+        def emit_palette_pass_ended = @palette_shadow.emit_pass_ended { @background_drawing.emit_held_layers_on }
+
+        def emit_palette_pass_begun = @palette_shadow.emit_pass_begun
+
         def emit_gap_writes_ended = (@mixer.emit_gap_writes_ended if mix_waits_for_gap?)
         # Where the game loop starts (see Frames#emit_reset_frame_mark), and only where the
         # screen's interrupt counts frames at all. The buttons start here too: a tap made while
@@ -417,6 +426,8 @@ module VBlank
                                roomy: EWRAM_START, roomy_ceiling: EWRAM_START + EWRAM_SIZE)
           @primitives = Primitives.new(emitter: @emit, memory: @memory)
           @primitives.claim_first_address_for_fill_scratch # before anything else names a variable
+          @palette_shadow = PaletteShadow.new(emitter: @emit, primitives: @primitives)
+          @primitives.palette_shadow = @palette_shadow
           @divide = Divide.new(emitter: @emit, memory: @memory, primitives: @primitives)
           @frames = Frames.new(emitter: @emit, primitives: @primitives)
           @bookkeeping = (PassBookkeeping.new(emitter: @emit, primitives: @primitives, memory: @memory) if checked)
@@ -520,13 +531,15 @@ module VBlank
                                                            scene_entry: @drawing.scene_entry)
           @sprite_drawing.picture_group_copying = @picture_group_copying
           @sprite_drawing.scene_entry = @drawing.scene_entry
+          @sprite_drawing.background_drawing = @background_drawing
           @statements.scene_entry = @drawing.scene_entry
           @functions.drawing = @drawing
           @drawing.picture_group_copying = @picture_group_copying
           # Every kind's writer, registered once in one place — see {Lowering}. A declaration is
           # collected during the definitions pass, earlier in #lower, and emits nothing where it is
           # written: every kind that is one (see Nodes.of_role) emits nothing here. So do a row bend and
-          # a timer handler, armed from the definitions pass, and a light's shade worked out there.
+          # a timer handler, armed from the definitions pass, and a light's shade worked out there. So
+          # does loading a group of tables: the cartridge holds every table in reach the whole time.
           @lowering.values_written_by(@expressions, Expressions::VALUE_KINDS)
           @lowering.values_written_by(@collision, Collision::VALUE_KINDS)
           @lowering.values_written_by(@lists, Lists::VALUE_KINDS)
@@ -534,7 +547,7 @@ module VBlank
           @lowering.values_written_by(@timers, Timers::VALUE_KINDS)
           @lowering.values_written_by(@clock_chip, ClockChip::VALUE_KINDS)
           @lowering.statements_written_by(Lowering::NothingEmitted,
-                                          IR::Nodes.of_role(:declaration) + %i[scroll_rows shade_outside on_timer])
+                                          IR::Nodes.of_role(:declaration) + %i[scroll_rows shade_outside on_timer load_table_group])
           @lowering.statements_written_by(@rumble, Rumble::STATEMENT_KINDS)
           @lowering.statements_written_by(self, STATEMENT_KINDS)
           @lowering.statements_written_by(@statements, Statements::STATEMENT_KINDS)
@@ -679,6 +692,11 @@ module VBlank
 
         # Room in the roomy memory for +bytes+ of a record the sprite drawing keeps, which +what+
         # names; or the friendly error, when it is full.
+        # The colour memory's copy goes in the roomy memory (see PaletteShadow).
+        def use_palette_shadow
+          @palette_shadow.use_at(alloc_sprite_record!(PaletteShadow::BYTES, "say what the colours are"))
+        end
+
         def alloc_sprite_record!(bytes, what)
           @memory.alloc_roomy(bytes) or
             raise LoweringError, "The console's roomy memory is full. So there is no room for the #{bytes} " \
@@ -703,6 +721,20 @@ module VBlank
         # The collections this pass put in the quick memory that the framework may still move,
         # with the room each holds there. Read off the throwaway measuring pass.
         def movable_quick_lists = @lists.movable_quick_lists
+
+        # The variables named inside the routines +names+ and nowhere else, read off the
+        # throwaway measuring pass. What is written before the first routine runs once, at power-on.
+        def variables_named_only_by(names)
+          spans = names.filter_map { |name| @functions.func_ranges[name] }
+          boot_end = @functions.func_ranges.values.map(&:begin).min || 0
+          @primitives.variables_named_only_in(spans, boot_end: boot_end)
+        end
+
+        # The routines the pass emitted, by name.
+        def routine_names = @functions.func_ranges.keys
+
+        # What the roomy memory has left, in bytes.
+        def roomy_free_bytes = @memory.roomy_free
 
         # The lists this pass kept beside the variables, and where. Read off the throwaway
         # measuring pass, whose layout the real build repeats.
@@ -907,15 +939,20 @@ module VBlank
         # to give addresses to before the program names any, nearest the base first (see
         # {Placement}#variables_kept_routines_want_nearer). +lists_to_roomy+ is that pass's as
         # well: collections the plan gave the quick memory's room away from (see
-        # {Placement}#choose_fast_funcs). +scene_blocks+ is too: whether the game loop's blocks
+        # {Placement}#choose_fast_funcs). +variables_to_roomy+ is too: variables nothing a frame
+        # runs names, the plan gave the quick memory's room away from (see
+        # {Placement}#cold_variables_freeing). +scene_blocks+ is too: whether the game loop's blocks
         # for one scene are made that scene's routines (see SceneQuickMemory#prepare_scene_loop_work).
         # +screen+ is the screen's layout when another pass already planned it for this program.
-        def lower(program, fast_funcs: nil, variables_first: [], lists_to_roomy: Set.new, scene_blocks: false, screen: nil)
+        def lower(program, fast_funcs: nil, variables_first: [], lists_to_roomy: Set.new, variables_to_roomy: Set.new,
+                  scene_blocks: false, screen: nil)
           Backends.refuse_start_file_on_cartridge!(program, Console::ADVANCE, LoweringError)
 
           @planned_screen = screen
           plan_top_of_quick_memory(program)
           Faces.words.each { |name| @primitives.var_addr(name) } if @top.fill_face_at
+          @variables_to_roomy = variables_to_roomy
+          @primitives.roomy_variables = variables_to_roomy
           variables_first.each { |name| @primitives.var_addr(name) }
           @lists_to_roomy = lists_to_roomy
           @scene_blocks = scene_blocks
@@ -948,6 +985,8 @@ module VBlank
           @divide.reserve_divide_routine(at: @top.divide_at) if @top.divide_at
           @divide.reserve_divide_fix_routine(at: @top.divide_fix_at) if @top.divide_fix_at
           @faces.reserve_fill_face_routine(at: @top.fill_face_at)
+          # Must come before the definitions: what they read of the program asks each scene's screen mode.
+          resolve_modes(program)
           collect_definitions(program)
           register_frame_routine(program) # the game loop's body counts as a routine once it moves
           @mixer.prepare_direct_sound(program) # embed the program's samples as ROM data
@@ -968,7 +1007,6 @@ module VBlank
           @audio.prepare_effect_strikes(timers: @timers, line_free: -> { !mixes_at_first_line? })
           @boundary_calls.prepare(program) # Which handlers wait, and what bends and ticks save
           prepare_pixel_masks(program) # solid-pixel tables for any per-pixel collision test
-          resolve_modes(program)
           # `screen :rotozoom` is tile hardware too — a different pair of layers (BG2/BG3,
           # rotate/scale rather than plain scroll) from `screen :tiled`'s four, but it
           # needs the same shared palette/character-block upload and background lowering,
@@ -1050,6 +1088,7 @@ module VBlank
           # made for the scenery and the sprites (see PaletteTint's class comment).
           @palette_tint.layout = PaletteTint::Layout.new(palette: @palette, screen: @screen, blob_codecs: @blob_codecs)
           @palette_tint.prepare_palette_tint(program, fading: @fading)
+          use_palette_shadow if @palette_tint.moves_colors_while_playing? && @uses_vblank
           if @palette_tint.recolored_banks_routine?
             @functions.define_generated_func(PaletteTint::RECOLORED_BANKS_ROUTINE) { @palette_tint.emit_recolored_banks_routine }
           end
@@ -1125,6 +1164,7 @@ module VBlank
           @bookkeeping&.emit_at_power_on unless counts_from_power_on
           @fault_stops.emit_at_power_on # nothing gone wrong yet
           @rumble.emit_at_power_on # the motor's pin an output, and the motor still, before the interrupt steps it
+          @palette_shadow.emit_boot_copy # the copy of the colour memory, before any colour is written
           emit_irq_setup if uses_irq? # arm the interrupts the program needs (VBlank and/or timers)
           emit_input_init if @uses_pressed
           @clock_chip.emit_call_at_power_on # whether the cartridge has a clock, and its first reading
@@ -1164,9 +1204,12 @@ module VBlank
           emit_divide_fix_routine # and the one for dividing numbers that hold a fraction
           # Where a checked build's game halts or goes wrong; the game's sprite rows a sending hid in a
           # border are copied in once the picture it ran into is drawn.
-          @bookkeeping&.emit_stopping(frames: @uses_vblank) { @sprite_drawing.emit_game_rows_back_at_stop(wait: false) }
+          @bookkeeping&.emit_stopping(frames: @uses_vblank, pass_over: -> { @palette_shadow.emit_pass_ended_for_stop }) do
+            @sprite_drawing.emit_game_rows_back_at_stop(wait: false)
+          end
           # Where a push onto a full list stops the game, from any memory.
           @fault_stops.emit_fault_routine do
+            @palette_shadow.emit_pass_ended_for_stop
             @rumble.emit_stop
             @sprite_drawing.emit_game_rows_back_at_stop(wait: @uses_vblank)
           end
@@ -1288,6 +1331,7 @@ module VBlank
         def emit_halt(node)
           @save.emit_chip_end_of_pass if @uses_save
           @rumble.emit_stop
+          @palette_shadow.emit_pass_ended_for_stop # the pass is over: the interrupt copies what it drew
           return @bookkeeping.emit_halt if @bookkeeping
 
           @sprite_drawing.emit_game_rows_back_at_stop(wait: @uses_vblank)
@@ -1535,7 +1579,13 @@ module VBlank
             # The layers (backgrounds and sprites) a sending that ran into the last picture held
             # off, on now that it is drawn, whatever the game is doing (see
             # BackgroundDrawing::LAYERS_HELD).
-            @background_drawing.emit_held_layers_on
+            # The colours worked out this pass, in the gap. Where there is a copy, the layers a sending held off come on
+            # only once it is across, so none shows colours that are not there yet.
+            if @palette_shadow.active?
+              @palette_shadow.emit_copy_in_interrupt { @background_drawing.emit_held_layers_on }
+            else
+              @background_drawing.emit_held_layers_on
+            end
             # The pad, for the same reason: a press is the player's, made in real time, and a
             # game that takes two frames a pass must not miss one made between them.
             @expressions.emit_collect_presses if @uses_pressed

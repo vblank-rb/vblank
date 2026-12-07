@@ -13,11 +13,17 @@ module VBlank
           # and hands the engine the word's ADDRESS — as a number, built by instructions.
           FILL_SCRATCH = :_dma_scratch
 
+          # The copy of the colour memory a write meant for it goes to instead (see PaletteShadow), where the build has one.
+          attr_accessor :palette_shadow
+
+          def palette_written_at(address) = @palette_shadow ? @palette_shadow.written_at(address) : address
+
           def initialize(emitter:, memory:)
             @emitter = emitter
             @memory = memory
             @vars = {}             # variable name -> IWRAM address
             @var_mentions = []     # [where in the code, variable name], one for each time one is named
+            @roomy_variables = Set.new
             @held_registers = {}
             @held_products = {}    # [variable name, factor] -> the register a loop steps it in
           end
@@ -55,7 +61,11 @@ module VBlank
           # of those; it is built after this, and handed in then.
           attr_writer :lists
 
-          def roomy_var?(name) = @lists&.roomy_counter?(name) || false
+          def roomy_var?(name) = @roomy_variables.include?(name) || @lists&.roomy_counter?(name) || false
+
+          # Variables the plan put in the roomy memory because nothing a frame runs names them
+          # (see Placement#cold_variables_freeing). Given before the program names any variable.
+          attr_writer :roomy_variables
 
           # Give +name+ a place in the roomy memory, before anything names it. The build's second
           # pass asks this for each variable its measuring pass put there, since it names them
@@ -66,6 +76,19 @@ module VBlank
                             raise(LoweringError, "The console's roomy memory is full. A list or pool kept there " \
                                                  "needs room for one more number of its own. To fix this, use " \
                                                  "a smaller capacity, or narrower items (`width: :byte`).")
+          end
+
+          # The variables named inside +spans+ (byte ranges of the code, each a routine) and
+          # nowhere else: not in the game loop and not in any other routine. One mention outside
+          # is enough to leave a variable out, since it is read where nothing measured says it is
+          # cold. The code before +boot_end+ runs once at power-on, so a mention there (the
+          # variable's first value) says nothing about how often it is used.
+          def variables_named_only_in(spans, boot_end:)
+            sorted = spans.sort_by(&:begin)
+            inside = ->(pos) { (span = sorted.bsearch_index { |s| s.end > pos }) && sorted[span].cover?(pos) }
+            named_inside, named_outside = @var_mentions.reject { |pos, _| pos < boot_end }
+                                                       .partition { |pos, _| inside.call(pos) }
+            named_inside.map(&:last).uniq - named_outside.map(&:last)
           end
 
           # The variables named anywhere in +span+ of the code, each once, in the order they
@@ -172,7 +195,7 @@ module VBlank
           # Store the low 16 bits of r0 to a fixed address — for a register that is a
           # halfword wide and holds a value the program worked out as it ran.
           def store_halfword_acc(address)
-            @emitter.emit_number(TMP, address)
+            @emitter.emit_number(TMP, palette_written_at(address))
             @emitter.emit(ASM.store_halfword(ACC, TMP))
           end
 
@@ -315,6 +338,7 @@ module VBlank
           # a register is written before the first of them. That is the only reordering, and
           # the engine does not care which of its two ends it hears about first.
           def emit_start_copy_engine(from:, to:, control:)
+            to = palette_written_at(to)
             refuse_copy_engine_register_clash!(from, to, control)
             refuse_copy_of_nothing!(control)
             @emitter.emit_number(TMP, REG_DMA3SAD)

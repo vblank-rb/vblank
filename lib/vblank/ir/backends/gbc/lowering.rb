@@ -48,9 +48,9 @@ module VBlank
           # test_gbc_kind_coverage.rb.
           STATEMENT_KINDS = (%i[
             program set add sub copy negate abs negate_abs clamp call call_one_of
-            halt stop_full wait_vblank list_new list_push list_drop list_set list_fill list_copy list_sort list_pack
+            halt stop_full stop wait_vblank list_new list_push list_drop list_set list_fill list_copy list_sort list_pack
             save_init save_store save_write save_erase save_load_list save_store_list timer_start timer_stop
-            on_timer show_light_now show_held_tiles
+            on_timer show_light_now show_held_tiles load_table_group
           ] + ControlFlow::STATEMENT_KINDS + Picture::STATEMENT_KINDS + Sound::STATEMENT_KINDS + Clock::STATEMENT_KINDS +
             TileRuns::STATEMENT_KINDS + SpriteTiles::STATEMENT_KINDS + Nodes.of_role(:declaration)).freeze
 
@@ -71,6 +71,7 @@ module VBlank
             when :call_one_of then emit_call_one_of(node)
             when :halt then emit_halt(node)
             when :stop_full then emit_stop_full(node)
+            when :stop then emit_stop(node)
             when :wait_vblank then emit_wait_vblank(node)
             when :list_new then emit_list_new(node)
             when :list_push then emit_list_push(node)
@@ -91,6 +92,8 @@ module VBlank
             when :on_timer then emit_nothing(node)
             # the light is not made yet (shade_outside), and a game without one works nothing out again
             when :show_light_now then emit_nothing(node)
+            # the cartridge holds every table in reach the whole time, in its banks or in view
+            when :load_table_group then emit_nothing(node)
             # a pass's cell changes already wait for the gap between frames here, so a held
             # background's need nothing more (Console::ColorAnswers, `background`)
             when :show_held_tiles then emit_nothing(node)
@@ -376,6 +379,10 @@ module VBlank
           # Whether the game holds a number between ends of up to two bytes (#value_of_clamped), so
           # its runtime carries rt_clamp16_outside. Asked once the game's routines are made.
           def clamps_outside? = @clamps_outside || false
+
+          # Whether the game holds a number at a floor alone (#held_by_routine), so its runtime
+          # carries rt_clamp32_floor. Asked once the game's routines are made.
+          def clamps_to_floor? = @clamps_to_floor || false
 
           # Whether the game reads a cell picked by a number from a banked table
           # (Picture#emit_banked_word_at_de), so its runtime carries rt_far_word. Asked once the
@@ -1176,6 +1183,19 @@ module VBlank
             @asm.jump("rt_fault")
           end
 
+          # The game stops with a message (Reference#exec_stop): no list, then the message's number,
+          # low byte first, and a nought, into FAULT for the reader to word as the interpreter does
+          # (CartridgeFaults::STOPPED).
+          def emit_stop(node)
+            @asm.load(:hl, @memory[Runtime::Frame::FAULT] + 1)
+            [0, 0, *[@plan.stop_number(node), 0].flat_map { |number| [number].pack("V").bytes }].each do |byte|
+              @asm.load(:a, byte)
+              @asm.load([:hli], :a)
+            end
+            @asm.load(:a, Runtime::Frame::STOPPED)
+            @asm.jump("rt_fault")
+          end
+
           # The runtime ends the frame (shows it, reads the buttons, keeps time), and the frame
           # counters the program can read move on, where the interpreter moves them
           # (Reference#store_frame_counters): the frames shown by every frame the pass took, and what
@@ -1925,8 +1945,10 @@ module VBlank
             links = slot_place(walk.links)
             shifts = links.stride.bit_length - 1
             body = @plan.walk_body(node)
-            stops_at_last = @plan.chain_changed_during_walks?(walk.pool)
-            reads_at = body.flat_map { |child| child.walk.to_a }.any? { |each| reads_current_beyond_fields?(each, walk) }
+            stops_at_last = @plan.walk_stops_at_last?(walk)
+            # A routine the body calls may read the walk's slot variable, which a store each turn keeps right.
+            reads_at = @plan.routine_reads_variable?(body, walk.at) ||
+                       body.flat_map { |child| child.walk.to_a }.any? { |each| reads_current_beyond_fields?(each, walk) }
             distance, ahead, last, turns = %w[distance next last turns].map { |what| @memory.reserve("the walk's #{what} in #{@routine}", 1) }
             top = fresh("walk")
             done = fresh("walk_done")
@@ -1942,13 +1964,19 @@ module VBlank
             emit_distance_from_e(shifts)
             @asm.label(top)
             @asm.load([distance], :a)
-            emit_walk_link_read(links, distance, ahead, stops_at_last ? last : nil)
+            # A walk that reaches what its body adds reads the link after the body, as the thing may be the last
+            # and the body its link's first writer (IR::WalkShape#added_steps).
+            emit_walk_link_read(links, distance, ahead, stops_at_last ? last : nil) unless walk.reaches_added?
             emit_walk_current_written(walk, distance, shifts) if reads_at
             @held_walk = [walk, distance]
             begin
               body.each { |child| statement(child) }
             ensure
               @held_walk = nil
+            end
+            if walk.reaches_added?
+              @asm.load(:a, [distance])
+              emit_walk_link_read(links, distance, ahead, nil)
             end
             @asm.load(:hl, turns)
             @asm.inc([:hl])
@@ -2924,7 +2952,7 @@ module VBlank
           # written in the program, or not from nought to two bytes, go to rt_clamp32.
           def value_of_clamped(node)
             low, high = folded(node.min), folded(node.max)
-            return sum_of_three(node.operand, node.min, node.max, "rt_clamp32") unless range_within?(low, high, 0xFFFF)
+            return held_by_routine(node) unless range_within?(low, high, 0xFFFF)
 
             held = fresh("held")
             within = fresh("within")
@@ -2939,6 +2967,23 @@ module VBlank
             @asm.call("rt_clamp16_outside")
             @clamps_outside = true
             @asm.label(within)
+          end
+
+          # A clamp held by the runtime: rt_clamp32 for two ends, and for one whose other end is the
+          # farthest a whole number reaches (ClampEnds) the part of it that tests the one end, handed that
+          # end alone: one 32-bit compare, and one end pushed.
+          def held_by_routine(node)
+            floor = ClampEnds.floor_tested?(node.min)
+            ceiling = ClampEnds.ceiling_tested?(node.max)
+            return sum_of_three(node.operand, node.min, node.max, "rt_clamp32") if floor && ceiling
+            return value(node.operand) unless floor || ceiling
+
+            push_value(floor ? node.min : node.max)
+            value(node.operand)
+            @asm.load_hl_sp(0)
+            @asm.call(floor ? "rt_clamp32_floor" : "rt_clamp32_ceiling")
+            @clamps_to_floor = true if floor
+            @asm.add_sp(4)
           end
 
           # Off to +within+ when BCDE is a byte from +low+ to +high+, both a byte; on to +held+

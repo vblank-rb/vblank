@@ -108,6 +108,12 @@ module VBlank
           # The same for the sprites' (+sprite_colors+).
           class TooManySpriteColors < TooMuch; end
 
+          # A scene's sprites hold more lists of colours the game changes than its eight sets, some of
+          # them lists that only other scenes draw with too, which is not yet the end of it: built
+          # again, such a list keeps a set only in the scenes that draw with it (+sprite_colors+ of
+          # :lists, #held_scene_sprite_palette).
+          class TooManySceneSpriteLists < TooMuch; end
+
           # The same for the sprites' tiles (+scene_tiles+).
           class TooManySpriteTiles < TooMuch; end
 
@@ -206,7 +212,11 @@ module VBlank
           # add to one of theirs, and what it brings in as it takes over is whatever differs from
           # those (#scene_colors). The sprites' eight sets go the same way (+sprite_colors+), the
           # pictures only one scene's sprites show drawn from that scene's (#sprite_palettes), so a
-          # list of one screen pushes out no list of another screen, which never share a frame.
+          # list of one screen pushes out no list of another screen, which never share a frame. A
+          # picture the sprites of several scenes show, but not every screen's, takes one set in each
+          # of their copies, the same in all (#palette_alike_for). Built with +sprite_colors+ of
+          # :lists, a list the game changes that the sprites of several scenes draw with, but not
+          # every screen's, keeps its set in those scenes alone (#held_scene_sprite_palette).
           #
           # Each screen's sprite tiles (+scene_tiles+). Video memory holds 512 sprite tiles at once, and
           # nothing says they stay the same ones. Those of what every screen keeps go in at power-on
@@ -256,6 +266,7 @@ module VBlank
             @held_lengths = {} # a background whose held lists may share => each such list's colours, how many
             @most_background_tiles = third_layer ? THIRD_LAYER_TILE_PLACES : MOST_BACKGROUND_TILES
             @bar_palettes = []
+            @scene_bar_palettes = nil # a scene -> its third layer's lists, in a game keeping them by scene
             @bar_tile_numbers = { blank_bar_tile => 0 }
             @bar_open_slots = {}.compare_by_identity
             @sprite_squares = sprite_squares
@@ -288,6 +299,8 @@ module VBlank
             @sprite_palettes_for = { false => (0...PALETTES), true => (0...PALETTES) }
             @unmixed_scenes = []
             @held_palettes = {} # whose list => its palette (#held_palette)
+            @worn_list_palettes = {} # a list the game changes => its copies' sets (#worn_list_palettes)
+            @list_places_kept = false # whether a set is laid out as a list's places (#joined_colors)
             @held = { backgrounds: [], sprites: [] }
             @scene_held = {} # a scene -> the same, for its own copy of the background palettes
             @sprite_pictures = {}
@@ -387,7 +400,7 @@ module VBlank
           # colours, or more colours than the eight lists hold, is refused naming the background and
           # the tile (+tile+). On a background drawn with other colours (+walks+) each colour is a
           # BarPlace, so the lists hold one colour for each place of a list a tile is drawn at.
-          def bar_cell(image, owner:, tile:, walks: false)
+          def bar_cell(image, owner:, tile:, walks: false, scene: nil)
             drawn = (0...64).reject { |at| image.tile_see_through_at?(at) }
             colors = drawn.map { |at| bar_color_key(image, at, walks) }.uniq
             if colors.length > BAR_OWN_COLORS
@@ -397,9 +410,10 @@ module VBlank
                                               "draw the tile :#{tile} in #{BAR_OWN_COLORS} colours or fewer."
             end
 
-            palette = bar_palette_for(colors, owner)
+            lists = bar_lists(scene)
+            palette = bar_palette_for(lists, colors, owner)
             places = Array.new(64) do |at|
-              image.tile_see_through_at?(at) ? 0 : @bar_palettes[palette].index(bar_color_key(image, at, walks)) + 1
+              image.tile_see_through_at?(at) ? 0 : lists[palette].index(bar_color_key(image, at, walks)) + 1
             end
             [bar_tile_number(TileBytes.of(places).byteslice(0, BAR_TILE_BYTES)), palette]
           end
@@ -409,11 +423,13 @@ module VBlank
           # fifteen colours. +swaps+ (Nodes::Background#list_swaps) gives each list a tile is drawn
           # from the list it is drawn with, and nil leaves every colour as drawn. A BarPlace takes the
           # colour at its place in the list its own list is drawn with, as the interpreter's swap by
-          # place does (Assets::Recolor); a colour kept by its colour stays.
-          def bar_held_set(swaps)
-            Array.new(bar_background_palettes) do |palette|
+          # place does (Assets::Recolor); a colour kept by its colour stays. +scene+ is the scene whose
+          # third layer it is, in a game keeping its lists by scene (#keep_bar_lists_by_scene!).
+          def bar_held_set(swaps, scene = nil)
+            lists = bar_lists(scene)
+            Array.new(bar_background_palettes(scene)) do |palette|
               colors = (1...PLACES).map do |at|
-                list = @bar_palettes[(palette * BAR_PALETTES_A_LIST) + (at / (BAR_OWN_COLORS + 1))]
+                list = lists[(palette * BAR_PALETTES_A_LIST) + (at / (BAR_OWN_COLORS + 1))]
                 index = at % (BAR_OWN_COLORS + 1)
                 index.zero? || list.nil? || list[index - 1].nil? ? 0 : bar_color_shown(list[index - 1], swaps)
               end
@@ -421,13 +437,44 @@ module VBlank
             end
           end
 
+          # Keeps the third layer's lists for each of +scenes+ apart, before any of its cells is made: in
+          # a game of screen colours whose third layer shows only the backgrounds of some scenes, each
+          # its own. The colour memory those lists are in is the third layer's only while a screen with
+          # it is up, so each screen holds its own layer's lists alone, and a screen that does not show
+          # the layer has those sets for its other backgrounds (#free_bar_palettes). That screen brings
+          # its layer's colours back in as it takes over (#scene_colors).
+          def keep_bar_lists_by_scene!(scenes)
+            @scene_bar_palettes = scenes.to_h { |scene| [scene, []] } if @screen_colors
+          end
+
+          # The third layer's lists +scene+ shows, or the game's where they are not kept by scene.
+          def bar_lists(scene)
+            return @bar_palettes unless @scene_bar_palettes
+
+            @scene_bar_palettes.fetch(scene) { raise LoweringError, "the scene #{scene.inspect} shows no third layer" }
+          end
+
           # The backgrounds' lists the bar's colours are in, kept from the other backgrounds: one for
-          # each four lists of the bar's. Called once the bar's cells are made and before any other
-          # background's, so those are the first lists and nothing else is in them yet.
+          # each four lists of the bar's, the most any screen needs. Called once the bar's cells are
+          # made and before any other background's, so those are the first lists and nothing else is
+          # in them yet.
           def reserve_bar_palettes
             bar_background_palettes.times do |palette|
               @background_palettes[palette] = Array.new(OWN_COLORS, BAR_LIST_HOLDER)
               @held[:backgrounds] << palette
+            end
+          end
+
+          # +scene+'s copy of the sets of colours with the lists its own third layer does not take handed
+          # back to it, in a game keeping those by scene (#keep_bar_lists_by_scene!). An area of a
+          # background every screen shows keeps them all: it is on screen beside every scene's layer.
+          def free_bar_palettes(scene, palettes)
+            return if @scene_bar_palettes.nil? || scene.is_a?(AreaKey)
+
+            kept = @scene_bar_palettes.key?(scene) ? bar_background_palettes(scene) : 0
+            (kept...bar_background_palettes).each do |palette|
+              palettes[palette] = nil
+              @scene_held[scene].delete(palette)
             end
           end
 
@@ -454,7 +501,7 @@ module VBlank
               return shared if shared
             end
 
-            held_palette(palettes, key, colors, backgrounds_in_message(scene), 0...PALETTES).tap do |palette|
+            held_palette([palettes], key, colors, backgrounds_in_message(scene), 0...PALETTES).tap do |palette|
               @held_owners[[scene, palette]] = owner
               (@held_lengths[owner] ||= []) << colors.length if owner
             end
@@ -494,7 +541,9 @@ module VBlank
 
             base = scene.is_a?(AreaKey) ? background_palettes(scene.colors_base) : @background_palettes
             @scene_held[scene] ||= (scene.is_a?(AreaKey) ? held_in(base) : @held[:backgrounds]).dup
-            @scene_palettes[scene] ||= base.map { |list| list&.dup }
+            @scene_palettes[scene] ||= base.map { |list| list&.dup }.tap do |copy|
+              free_bar_palettes(scene, copy) if base.equal?(@background_palettes)
+            end
           end
 
           # One area of a background that walks between areas (`background ..., tiles: { shrine: ..., clearing: ... }`):
@@ -509,12 +558,16 @@ module VBlank
           # What +scene+ brings in as it takes over, as [where in the colour memory, its colours] for
           # each set: those that are not as every screen left them. Never none, since the routine
           # that copies them counts down from how many (Runtime::Tint's rt_colors_hold).
+          #
+          # A screen that shows the third layer, in a game where only some do, brings the layer's
+          # colours in too (#reserve_bar_palettes): another screen may have used those lists.
           def scene_colors(scene)
             palettes = background_palettes(scene)
             changed = palettes.each_index.select { |palette| palettes[palette] && palettes[palette] != @background_palettes[palette] }
             sprites = scene_sprite_colors(scene)
-            changed = [(0...PALETTES).find { |palette| !@scene_held[scene].include?(palette) } || 0] if changed.empty? && sprites.empty?
-            changed.map { |palette| [background_palette_at(palette), palettes[palette] || []] } + sprites
+            bar = @scene_bar_palettes&.key?(scene) ? bar_held_set(nil, scene) : []
+            changed = [(0...PALETTES).find { |palette| !@scene_held[scene].include?(palette) } || 0] if changed.empty? && sprites.empty? && bar.empty?
+            bar + changed.map { |palette| [background_palette_at(palette), palettes[palette] || []] } + sprites
           end
 
           # The sets of colours +scene+'s own sprites are drawn from: in a game of +sprite_colors+ a
@@ -528,16 +581,97 @@ module VBlank
           end
 
           def held_sprite_palette(key, colors, mixed: false, scene: nil)
-            allocate_sprite_palette(mixed, scene) { |within| held_palette(sprite_palettes(scene), key, colors, "sprites", within) }
+            allocate_sprite_palette(mixed, [scene]) { |within| held_palette([sprite_palettes(scene)], key, colors, "sprites", within) }
+          end
+
+          # A list the game changes that the sprites of +scenes+ alone draw with keeps a set in those
+          # scenes' copies (#sprite_palettes) and no other's, so every other scene has that set for its
+          # own pictures. The console's colour memory is written freely during the blank (fullsnes,
+          # "CGRAM"), so a screen's sets can be loaded as the screen loads. The set has one number in
+          # all of them, since a sprite drawn with the list names it: the first that none of their
+          # copies holds yet. The lowering writes the list's colours only while one of +scenes+ is
+          # up, and again as one of them takes over.
+          #
+          # Must be called once every set every screen keeps is placed, and before any scene's own,
+          # which then go around it: the copies are taken the first time they are asked for.
+          def held_scene_sprite_palette(key, colors, scenes, mixed: false)
+            allocate_sprite_palette(mixed, scenes) do |within|
+              held_palette(scenes.map { |scene| sprite_palettes(scene) }, key, colors, "sprites", within)
+            end
+          end
+
+          # The set a sprite's own picture drawn with other lists takes, in a game of +shared_pose_tiles+,
+          # where it keeps the places of its list: +colors+, the list past place 0, from the set's first
+          # place, so each tile names a place of the list as it is drawn (#sprite_picture's +held+),
+          # and a copy in another list is the same tiles drawn from a set of that list's colours in
+          # its places. The console's sprite names its set and draws its tile's places in it (fullsnes,
+          # "OAM"), and its own games draw players of one set of tiles in a set each that way. Unlike
+          # a list the game changes, the set is not the picture's alone: other pictures find their
+          # colours in it and add theirs after it (#joined_colors). The same in each of +scenes+'
+          # copies (#sprite_palette_copies), the first set whose first places are +colors+ or that
+          # none of them uses yet.
+          def list_places_palette(colors, scenes, mixed: false)
+            copies = sprite_palette_copies(scenes)
+            allocate_sprite_palette(mixed, scenes || [nil]) do |within|
+              unheld = within.reject { |p| copies.any? { |palettes| held_in(palettes).include?(p) } }
+              found = unheld.find { |p| copies.all? { |palettes| palettes[p]&.take(colors.length) == colors } }
+              next found if found
+
+              free = unheld.find { |p| copies.all? { |palettes| palettes[p].nil? } }
+              raise too_much_error_for(copies.first), picture_colors_message("sprites") unless free
+
+              @list_places_kept = true
+              copies.each { |palettes| palettes[free] = colors.dup }
+              free
+            end
           end
 
           # The colours and tiles of +image+, a picture of what every screen keeps, placed before any
           # scene takes its copies, whichever order pictures are made in. Making the picture itself
-          # later finds both where they were put.
-          def reserve_shared_sprite_picture(image, mixed: false, held: nil)
-            sprite_picture(:reserved, image, mixed: mixed, held: held)
+          # later finds both where they were put. A picture only +scenes+ show has its colours placed
+          # in their copies alone (#sprite_palette_copies), before any picture of one scene, so a set
+          # alike in all of them is still free; its tiles are every screen's.
+          def reserve_shared_sprite_picture(image, mixed: false, held: nil, scenes: nil, worn: nil)
+            sprite_picture(:reserved, image, mixed: mixed, held: held, scenes: scenes, worn: worn)
             @sprite_pictures.delete(:reserved)
           end
+
+          # A sprite's picture drawn with another list, kept as the picture's own tiles in a set of
+          # its own. Each row of the console's sprite table names one of the eight sets its tile is
+          # drawn from (fullsnes, "OAM", the palette bits of a sprite's attributes), so a set holding
+          # the copy's colours where the picture's own set holds the picture's draws the copy from
+          # the very same tiles, and four players of one set of poses take its tiles once, as the
+          # console's own games keep them.
+          #
+          # +colors+ has, for each set of colours the list can hold, the colour the copy shows for
+          # each colour the picture draws: one for a list the game never changes, and one for each
+          # list a list the game changes can be told to hold, its own first (Runtime::Tint's
+          # rt_colors_hold). +list+ names such a list, whose changes write every set of it
+          # (#worn_list_palettes), and is nil for one that never changes. +scenes+ are the scenes the
+          # set is kept in, as #sprite_picture's.
+          Worn = Data.define(:colors, :scenes, :list)
+
+          # The Worn for +image+ drawn with each of +recolors+ (Assets::Recolor, one for each set of
+          # colours the list can hold), kept in +scenes+, or nil where a list gives two places of one
+          # colour of the picture two colours: a tile names a place in its set, and those two pixels
+          # name the same one, so the copy needs tiles of its own.
+          #
+          # A colour of the picture's list that this picture does not draw takes the colour at its
+          # place in the list worn, so every pose of a set drawn with one list comes to the same set.
+          def worn_for(image, recolors, scenes, list: nil)
+            colors = recolors.map do |recolor|
+              shown = worn_color_pairs(image, recolor).group_by(&:first).transform_values { |pairs| pairs.map(&:last).uniq }
+              return nil unless shown.each_value.all?(&:one?)
+
+              list_swaps(image, recolor).merge(shown.transform_values(&:first))
+            end
+            Worn.new(colors: colors, scenes: scenes, list: list)
+          end
+
+          # The sets that show copies drawn with the list the game changes named +list+ (Worn), each
+          # by its number, with its colours for each set the list can hold: what a change of the list
+          # writes, beside the list's own set where it has one (#held_palette_of).
+          def worn_list_palettes(list) = @worn_list_palettes.fetch(list, {})
 
           # What +scene+ brings into video memory as it takes over, as [the first tile, its tiles'
           # bytes], or nil for a scene with none of its own.
@@ -562,20 +696,29 @@ module VBlank
           def background_palette_at(palette) = ((palette * PLACES) + 1) * 2
           def sprite_palette_at(palette) = ((128 + (palette * PLACES)) + 1) * 2
 
-          def held_palette(palettes, key, colors, what, within)
+          # The set of +within+ that the list kept under +key+ takes, the same one in each of +copies+
+          # (each a game's or a scene's sets of colours), the first none of them holds yet.
+          def held_palette(copies, key, colors, what, within)
             @held_palettes.fetch(key) do
-              held = held_in(palettes)
-              free = within.find { |p| palettes[p].nil? || (palettes[p].empty? && !held.include?(p)) }
-              unless free
-                raise too_much_error_for(palettes), "The #{what} hold more lists of colours the game changes than a Super " \
-                                              "Nintendo can show. It holds #{PALETTES} sets of #{OWN_COLORS} colours. " \
-                                              "To fix this, change fewer lists."
-              end
+              free = within.find { |p| copies.all? { |palettes| held_palette_free?(palettes, p) } }
+              raise too_much_error_for(copies.first), held_lists_message(what) unless free
 
-              palettes[free] = colors.dup
-              held << free
+              copies.each do |palettes|
+                palettes[free] = colors.dup
+                held_in(palettes) << free
+              end
               @held_palettes[key] = free
             end
+          end
+
+          # Whether set +palette+ of +palettes+ holds nothing yet, and so can take a list the game changes.
+          def held_palette_free?(palettes, palette)
+            palettes[palette].nil? || (palettes[palette].empty? && !held_in(palettes).include?(palette))
+          end
+
+          def held_lists_message(what)
+            "The #{what} hold more lists of colours the game changes than a Super Nintendo can show. " \
+              "It holds #{PALETTES} sets of #{OWN_COLORS} colours. To fix this, change fewer lists."
           end
 
           # Which place of its list pixel +at+ of +image+ was drawn at.
@@ -637,9 +780,10 @@ module VBlank
           # height is not a multiple of 8 has its last pieces' extra pixels left undrawn.
           # +mixed+ draws it from a see-through sprite's palettes (#split_sprite_palettes!).
           # +held+ is the palette of a list the game changes (#held_sprite_palette), whose pictures
-          # are drawn from it place for place. +scene+ is the one scene whose sprites show it, in a game
-          # of +sprite_colors+, and nil for what every screen keeps; +tile_scene+ the same for its
-          # tiles, in a game of +scene_tiles+. +number+ is its place in the table of pictures, where
+          # are drawn from it place for place. +scenes+ are the scenes whose sprites alone show it, in a
+          # game of +sprite_colors+, and nil for what every screen keeps (#sprite_palette_copies);
+          # +tile_scene+ the one scene that shows it, for its tiles, in a game of +scene_tiles+.
+          # +number+ is its place in the table of pictures, where
           # it is not made in that order.
           #
           # A screen whose sprites do not fit (ScreenSpritesFull) fails the try, but it is one screen of
@@ -647,13 +791,18 @@ module VBlank
           # try would only find the next. So the screen is noted, its pictures from then on stand in
           # with no pieces, and the try goes on to find every screen that does not fit before it
           # stops (#refuse_crowded_scenes!).
-          def sprite_picture(name, image, mixed: false, held: nil, scene: nil, tile_scene: nil, number: @sprite_pictures.length)
+          #
+          # +worn+ (a Worn) makes +image+, a sprite's own picture, into its copy in another list: the
+          # picture's own tiles, made as ever, each piece naming the set that shows the copy's colours
+          # in the places of the picture's own (#worn_picture).
+          def sprite_picture(name, image, mixed: false, held: nil, scenes: nil, tile_scene: nil, worn: nil, number: @sprite_pictures.length)
             @sprite_pictures[name] ||= begin
               raise ScreenSpritesFull.new(@crowded_scenes[tile_scene], scenes: [tile_scene]) if @crowded_scenes.key?(tile_scene)
 
-              with_sprite_tiles_of(tile_scene) do
-                recording_lost_squares(name) { make_sprite_picture(name, image, mixed, held, scene, number) }
+              picture = with_sprite_tiles_of(tile_scene) do
+                recording_lost_squares(name) { make_sprite_picture(name, image, mixed, held, scenes, number) }
               end
+              worn ? worn_picture(picture, worn, mixed, scenes) : picture
             rescue ScreenSpritesFull => e
               @crowded_scenes[tile_scene] ||= e.message
               SpritePicture.new(name: name, number: number, width: image.width, height: image.height, pieces: [])
@@ -755,6 +904,7 @@ module VBlank
             (area ? background_palettes(area) : @background_palettes).each_with_index { |list, p| list&.each_with_index { |c, i| colors[(p * PLACES) + i + 1] = c } }
             @sprite_palettes.each_with_index { |list, p| list&.each_with_index { |c, i| colors[128 + (p * PLACES) + i + 1] = c } }
             (1...(bar_background_palettes * PLACES)).each { |at| colors[at] = 0 }
+            # A game keeping the lists by scene has none of its own here: each screen brings its own in.
             @bar_palettes.each_with_index do |list, p|
               list.each_with_index { |c, i| colors[(p * (BAR_OWN_COLORS + 1)) + i + 1] = bar_color_shown(c, nil) }
             end
@@ -796,8 +946,17 @@ module VBlank
           # How many sprite tiles a painted screen leaves.
           def painted_screen_sprite_tiles = MOST_SPRITE_TILES - Runtime::Paint::FIRST_SPRITE_TILE - Runtime::Paint::SPRITE_TILES_TAKEN.length
 
-          # How many of the backgrounds' lists the third layer's colours take: one for each four of its lists.
-          def bar_background_palettes = (@bar_palettes.length + BAR_PALETTES_A_LIST - 1) / BAR_PALETTES_A_LIST
+          # How many of the backgrounds' lists the third layer's colours take: one for each four of its
+          # lists, +scene+'s in a game keeping them by scene, and with none named there the most any
+          # screen takes.
+          def bar_background_palettes(scene = nil)
+            count = if @scene_bar_palettes && scene.nil?
+                      @scene_bar_palettes.each_value.map(&:length).max || 0
+                    else
+                      bar_lists(scene).length
+                    end
+            (count + BAR_PALETTES_A_LIST - 1) / BAR_PALETTES_A_LIST
+          end
 
           # What the third layer's lists hold for pixel +at+ of +image+: its colour, or, where the
           # background walks its colours, the BarPlace it was drawn at.
@@ -816,24 +975,25 @@ module VBlank
           end
 
           # The third layer's list holding every one of +colors+, adding them to one with room, or
-          # starting another of the eight; refused naming +owner+ (a ThirdLayerOwner) where none is left.
-          def bar_palette_for(colors, owner)
-            found = @bar_palettes.index { |list| (colors - list).empty? }
+          # starting another of the eight of +lists+; refused naming +owner+ (a ThirdLayerOwner) where none
+          # is left.
+          def bar_palette_for(lists, colors, owner)
+            found = lists.index { |list| (colors - list).empty? }
             return found if found
 
-            roomy = @bar_palettes.each_index.select { |p| (@bar_palettes[p] | colors).length <= BAR_OWN_COLORS }
-                                 .max_by { |p| (@bar_palettes[p] & colors).length }
-            return roomy.tap { @bar_palettes[roomy] |= colors } if roomy
+            roomy = lists.each_index.select { |p| (lists[p] | colors).length <= BAR_OWN_COLORS }
+                         .max_by { |p| (lists[p] & colors).length }
+            return roomy.tap { lists[roomy] |= colors } if roomy
 
-            if @bar_palettes.length >= BAR_PALETTES
+            if lists.length >= BAR_PALETTES
               raise ThirdLayerArtTooColorful, "The tiles of the #{owner.kind} :#{owner.name} use more colours than its layer holds. On a " \
                                               "Super Nintendo, #{owner.layer_words} uses tiles of four colours. " \
                                               "The layer holds #{BAR_PALETTES} lists of #{BAR_OWN_COLORS} colours, and each " \
                                               "tile uses one list. To fix this, use fewer colours in the tiles of :#{owner.name}."
             end
 
-            @bar_palettes << colors.dup
-            @bar_palettes.length - 1
+            lists << colors.dup
+            lists.length - 1
           end
 
           # A four-colour tile's number: half of one of the backgrounds' places, the second half of
@@ -1000,14 +1160,105 @@ module VBlank
             end
           end
 
-          # #sprite_picture's picture, made in the tiles in use.
-          def make_sprite_picture(name, image, mixed, held, scene, number)
-            return pieced_sprite_picture(name, image, mixed, held, scene, number) if image.pieces
-
-            palettes = sprite_palettes(scene)
-            palette = held || allocate_sprite_palette(mixed, scene) do |within|
-              palette_for(palettes, sprite_image_colors(image), "sprites", within)
+          # The sets of colours a picture of +scenes+ is drawn from (one copy's, every copy holding it
+          # alike), and the one it takes: +held+, or one found for its colours (#palette_alike_for).
+          def sprite_picture_palette(image, mixed, held, scenes)
+            copies = sprite_palette_copies(scenes)
+            palette = held || allocate_sprite_palette(mixed, scenes || [nil]) do |within|
+              palette_alike_for(copies, sprite_image_colors(image), "sprites", within)
             end
+            [copies.first, palette]
+          end
+
+          # +picture+, made of a sprite's own picture shown by +scenes+, as its copy +worn+ (a Worn): each
+          # piece naming the set that holds the copy's colours in the places of the set the picture was
+          # drawn from. That set is kept for the copy alone, since its places must not move, and a
+          # list's colours can hold one colour twice, which a set shared with other pictures would
+          # fold into one place; copies of one list in the same places share it. Two lists the game
+          # changes never do, even alike, since a change of one must leave the other as it was.
+          def worn_picture(picture, worn, mixed, scenes)
+            return picture if picture.pieces.empty?
+
+            own = sprite_palette_copies(scenes).first.fetch(picture.pieces.first.palette)
+            sets = worn.colors.map { |swaps| own.map { |color| swaps.fetch(color, color) } }
+            shown = allocate_sprite_palette(mixed, worn.scenes || [nil]) do |within|
+              held_palette(sprite_palette_copies(worn.scenes), [:worn, worn.list, sets, mixed, worn.scenes], sets.first, "sprites", within)
+            end
+            (@worn_list_palettes[worn.list] ||= {})[shown] = sets if worn.list
+            picture.with(pieces: picture.pieces.map { |piece| piece.with(palette: shown) })
+          end
+
+          # Each colour +image+ draws beside the one its copy drawn with +recolor+ shows there, a pair
+          # for each pixel drawn, or for each place a piece of a picture of pieces draws.
+          def worn_color_pairs(image, recolor)
+            unless image.pieces
+              return (0...(image.width * image.height)).select { |at| image.drawn_at?(at) }.map do |at|
+                color = image.color_at(at)
+                [color, recolor.color_for(at, color) & 0x7FFF]
+              end
+            end
+
+            image.pieces.flat_map { |_, _, own| own.bytes }.uniq.reject(&:zero?).map { |place| place_swap(image, recolor, place) }
+          end
+
+          # Each colour of +image+'s list beside the one +recolor+ shows at its first place.
+          def list_swaps(image, recolor)
+            (1...image.colors.length).reverse_each.to_h { |place| place_swap(image, recolor, place) }
+          end
+
+          # The colour at +place+ of +image+'s list beside the one its copy drawn with +recolor+ shows there.
+          def place_swap(image, recolor, place)
+            color = image.colors.fetch(place)
+            shown = recolor.color_at_place(place, color)
+            [color & 0x7FFF, shown & 0x7FFF]
+          end
+
+          # The sets of colours a sprite picture of +scenes+ takes its set in: each of those scenes'
+          # copies (#sprite_palettes), or the game's where +scenes+ is nil. The console's colour memory
+          # is written freely during the blank (fullsnes, "CGRAM"), so a screen's sets are loaded as
+          # the screen loads, and a picture only some screens show holds its set on those screens
+          # alone: every other screen has that set for its own.
+          def sprite_palette_copies(scenes) = scenes ? scenes.map { |scene| sprite_palettes(scene) } : [sprite_palettes(nil)]
+
+          # #palette_for, the same set in each of +copies+: a picture's tiles name a colour by its place
+          # in the set, so the set must hold the same colours in the same places in every copy. One
+          # copy is #palette_for itself. With more, a set kept for no list the game changes is taken:
+          # one holding the colours in the same places in every copy already, else one alike in all
+          # of them with room, sharing the most of them, else one none of them uses yet. A set only
+          # grows at its end, so the colours placed first stay where they are as one copy's own
+          # pictures join it.
+          def palette_alike_for(copies, colors, what, within)
+            return palette_for(copies.first, colors, what, within) if copies.one?
+
+            refuse_too_many_picture_colors!(colors, what)
+            first = copies.first
+            unheld = within.select { |p| copies.all? { |palettes| palettes[p] && !held_in(palettes).include?(p) } }
+            found = unheld.find do |p|
+              colors.all? do |color|
+                place = first[p].index(color)
+                place && copies.all? { |palettes| palettes[p].index(color) == place }
+              end
+            end
+            return found if found
+
+            alike = within.select do |p|
+              copies.all? { |palettes| palettes[p] == first[p] && !held_in(palettes).include?(p) }
+            end
+            used = alike.select { |p| first[p] }
+            free = used.select { |p| joined_colors(first[p], colors).length <= OWN_COLORS }.max_by { |p| (first[p] & colors).length } ||
+                   alike.find { |p| first[p].nil? }
+            raise too_much_error_for(first), picture_colors_message(what) unless free
+
+            joined = joined_colors(first[free] || [], colors)
+            copies.each { |palettes| palettes[free] = joined.dup }
+            free
+          end
+
+          # #sprite_picture's picture, made in the tiles in use.
+          def make_sprite_picture(name, image, mixed, held, scenes, number)
+            return pieced_sprite_picture(name, image, mixed, held, scenes, number) if image.pieces
+
+            palettes, palette = sprite_picture_palette(image, mixed, held, scenes)
             cut = SpritePieces.cut(image.width, image.height) do |x, y|
               i = (y * image.width) + x
               if !image.drawn_at?(i) then 0
@@ -1062,12 +1313,9 @@ module VBlank
           #
           # Its colours are read from the pieces rather than the composed pixels: all of a piece can
           # lie under another, and its tile still needs them.
-          def pieced_sprite_picture(name, image, mixed, held, scene, number)
+          def pieced_sprite_picture(name, image, mixed, held, scenes, number)
             given = (squares_here? ? image.pieces : image.small_pieces).reject { |_, _, own| own.bytes.all?(&:zero?) }
-            palettes = sprite_palettes(scene)
-            palette = held || allocate_sprite_palette(mixed, scene) do |within|
-              palette_for(palettes, sprite_image_colors(image), "sprites", within)
-            end
+            palettes, palette = sprite_picture_palette(image, mixed, held, scenes)
             # Last given first: sprites go into the table back-most first (Lowering::Picture
             # #emit_present_objects), so the piece placed last is the one in front.
             pieces = given.flat_map { |dx, dy, own| sprite_pieces_from_places(dx, dy, own, image, palette, held, palettes) }.reverse
@@ -1133,14 +1381,14 @@ module VBlank
           def square_tiles_from(first) = [first, first + 1, first + TILES_ACROSS, first + TILES_ACROSS + 1]
 
           # The sprite palette the block allocates from the sets it is handed: those a picture that is
-          # +mixed+ (or not) is drawn from, and where those are full, all eight in a scene of
-          # +unmixed_scenes+ (#split_sprite_palettes!). The four come first, so a game they hold
-          # keeps the palettes it had. Neither the block's palette_for nor held_palette changes a
-          # set before refusing, so the second try starts from what the first found.
-          def allocate_sprite_palette(mixed, scene)
+          # +mixed+ (or not) is drawn from, and where those are full, all eight where every one of
+          # +scenes+ is of +unmixed_scenes+ (#split_sprite_palettes!). The four come first, so a game
+          # they hold keeps the palettes it had. Neither the block's palette_for nor held_palette
+          # changes a set before refusing, so the second try starts from what the first found.
+          def allocate_sprite_palette(mixed, scenes)
             yield @sprite_palettes_for.fetch(mixed)
           rescue TooMuch
-            raise if mixed || !@unmixed_scenes.include?(scene)
+            raise if mixed || !scenes.all? { |scene| @unmixed_scenes.include?(scene) }
 
             yield (0...PALETTES)
           end
@@ -1149,31 +1397,47 @@ module VBlank
           # room where none does, or starting another — of the palettes +within+. +what+ names
           # whose palettes they are.
           def palette_for(palettes, colors, what, within = (0...PALETTES))
-            if colors.length > OWN_COLORS
-              raise TooMuch, "A picture of the #{what} uses #{colors.length} colours, and on a tiled screen a " \
-                             "Super Nintendo tile shows #{OWN_COLORS} and see-through. To fix this, draw it in #{OWN_COLORS} colours or fewer."
-            end
+            refuse_too_many_picture_colors!(colors, what)
 
             held = held_in(palettes)
             used = within.select { |p| palettes[p] && !held.include?(p) }
             found = used.find { |p| (colors - palettes[p]).empty? }
             return found if found
 
-            roomy = used.select { |p| (palettes[p] | colors).length <= OWN_COLORS }
+            roomy = used.select { |p| joined_colors(palettes[p], colors).length <= OWN_COLORS }
                         .max_by { |p| (palettes[p] & colors).length }
             if roomy
-              palettes[roomy] |= colors
+              palettes[roomy] = joined_colors(palettes[roomy], colors)
               return roomy
             end
             unused = within.find { |p| palettes[p].nil? }
-            unless unused
-              raise too_much_error_for(palettes), "The pictures of the #{what} use more colours than a Super Nintendo can " \
-                                            "show for them. It holds #{PALETTES} sets of #{OWN_COLORS} colours. To fix " \
-                                            "this, use fewer colours in those pictures."
-            end
+            raise too_much_error_for(palettes), picture_colors_message(what) unless unused
 
             palettes[unused] = colors.dup
             unused
+          end
+
+          # +palette+ with those of +colors+ it does not hold added at its end. A set laid out as a
+          # list's places (#list_places_palette) can hold one colour twice, and its places must not
+          # move, so in a game that has such a set the two are kept, where `|` would fold them into
+          # one. Every other game joins as it always has, and builds the same bytes.
+          def joined_colors(palette, colors)
+            return palette | colors unless @list_places_kept
+
+            palette + (colors.uniq - palette)
+          end
+
+          # Refuses a sprite or background picture of more colours than a tile shows.
+          def refuse_too_many_picture_colors!(colors, what)
+            return if colors.length <= OWN_COLORS
+
+            raise TooMuch, "A picture of the #{what} uses #{colors.length} colours, and on a tiled screen a " \
+                           "Super Nintendo tile shows #{OWN_COLORS} and see-through. To fix this, draw it in #{OWN_COLORS} colours or fewer."
+          end
+
+          def picture_colors_message(what)
+            "The pictures of the #{what} use more colours than a Super Nintendo can show for them. It holds " \
+              "#{PALETTES} sets of #{OWN_COLORS} colours. To fix this, use fewer colours in those pictures."
           end
 
           # The palette of +palettes+ whose first places are a run's +colors+ (past place 0) in their

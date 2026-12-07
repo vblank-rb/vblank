@@ -51,18 +51,30 @@ module VBlank
         # +folder+ is one folder of the game's, or several. +defined_only+ leaves alone a name not
         # defined yet, which a file of the game may name before a later one defines it.
         def self.refuse_outside_constant!(constants, nesting:, folder:, allow:, file:, defined_only: false)
-          library = library_folder
           constants.each do |name, line|
-            next if RUBY_BASICS.include?(name) || allow.include?(name.to_s)
             next if defined_only && !constant_defined_in_nesting?(name, nesting)
-            next if game_constant?(name, nesting, [*Array(folder), library])
+            next unless outside_constant?(name, nesting: nesting, folders: Array(folder), allow: allow)
 
-            raise Refused, "`#{name}` is not part of your game, so this block cannot use it. This " \
-                           "block describes what the game does as it plays. If you need `#{name}` " \
-                           "while building, use it above the block and keep the result in a " \
-                           "constant. If this library is safe here, add it with `allow:`. " \
-                           "(at #{file}:#{line})"
+            raise Refused, outside_constant_message(name, "#{file}:#{line}")
           end
+        end
+
+        # Is the constant +name+, looked up from +nesting+, neither a piece of Ruby game code may
+        # name, nor one +allow+ names, nor defined in one of +folders+ or VBlank's library? The rule
+        # the plain Ruby compiler holds per-frame code to as well (RubyCompiler::Constants).
+        def self.outside_constant?(name, nesting:, folders:, allow:)
+          return false if RUBY_BASICS.include?(name) || allow.include?(name.to_s)
+
+          !game_constant?(name, nesting, [*folders, library_folder])
+        end
+
+        # The words for the constant +name+ refused at +place+ ("game.rb:42").
+        def self.outside_constant_message(name, place)
+          "`#{name}` is not part of your game, so this block cannot use it. This " \
+            "block describes what the game does as it plays. If you need `#{name}` " \
+            "while building, use it above the block and keep the result in a " \
+            "constant. If this library is safe here, add it with `allow:`. " \
+            "(at #{place})"
         end
 
         def self.library_folder = "#{VBlank.root.join('lib')}/"

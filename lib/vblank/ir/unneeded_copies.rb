@@ -13,9 +13,21 @@ module VBlank
     #   that is not proven to leave those variables alone (Unchanging.left_alone_by?);
     # - nothing that runs outside the main flow names those variables: a timer's handler or a bend
     #   runs between any two lines of the game, and so does every routine either calls.
+    #
+    # A read may be in a routine that one line calls and nothing else names, where that line follows the `set` before
+    # anything may change those variables and the routine's own lines read before they do: the routine's lines are the
+    # lines that follow the call. The copy must not be named outside the main flow either, or the routine runs there too.
+    #
+    # The caller may know more: that a list is never read past its end, so a copy of its item reads it
+    # later and gets the same answer where no line between changes the list (#drop!'s block); and that a
+    # working-out costs more than a variable's read, so it is worth doing in the copy's place at most once.
     module UnneededCopies
       # The statements whose bodies run outside the main flow, when the console says so.
       HANDLER_KINDS = %i[on_timer scroll_rows].freeze
+
+      # The statements that change a variable before they work out all they read: a loop sets its
+      # index, then asks its stop test.
+      WRITES_BEFORE_READING = %i[repeat].freeze
 
       module_function
 
@@ -37,21 +49,129 @@ module VBlank
       end
 
       # Leave out the copy kept in the variable +name+ of +program+, if it is not needed (see the
-      # module), and answer whether it was. +outside+ is #names_outside_main_flow's answer.
-      def drop!(program, name, outside)
-        set, reads = writer_and_reads(program, name)
-        return false if set.nil? || outside.nil?
+      # module), and answer whether it was. +outside+ is #names_outside_main_flow's answer. The block
+      # answers whether a list, by name, is never read past its end; with +worked_out_once+ a copy that is
+      # read more than once as its block runs is kept.
+      def drop!(program, name, outside, worked_out_once: false, &list_kept_to)
+        drop_each!(program, [name], outside, worked_out_once: worked_out_once, &list_kept_to).any?
+      end
 
-        read = Unchanging.variables_read(set.value)
-        return false if read.nil? || read.any? { |each_name| outside.include?(each_name) }
+      # Leave out each copy in +names+ that is not needed, in turn, as #drop! does, and answer the names
+      # left out. The program is walked once for them all (Copies), not once for each: a big game makes
+      # thousands of copies.
+      def drop_each!(program, names, outside, worked_out_once: false, &list_kept_to)
+        return [] if outside.nil?
 
-        container = program.walk.find { |node| node.children.any? { |child| child.equal?(set) } }
-        slots = slots_before_change(container, set, name, read)
+        copies = Copies.new(program, names)
+        names.select { |name| drop_copy!(copies, name, outside, worked_out_once, &list_kept_to) }
+      end
+
+      def drop_copy!(copies, name, outside, worked_out_once)
+        set, reads = copies.writer_and_reads(name)
+        worked_out_once ||= set && divides?(set.value)
+        return false if set.nil? || (worked_out_once && reads > 1)
+
+        read = Unchanging.reads(set.value) { |list| block_given? && yield(list) }
+        return false if read.nil? || [*read.variables, *read.lists].any? { |each_name| outside.include?(each_name) }
+
+        container = copies.container(set)
+        slots = slots_before_change(container, set, name, read, reads, (copies unless outside.include?(name)))
         return false unless slots && slots.length == reads
+        return false if worked_out_once && slots.any? { |slot| in_loop?(slot.node, container) }
 
         slots.each { |slot| fill_slot(slot, set.value) }
         container.children.delete_if { |child| child.equal?(set) }
+        copies.note_dropped(name, set.value, slots.length)
         true
+      end
+
+      # Does working out +node+ take a division, a remainder or a fraction's division by a number the program does not
+      # write in? A divisor written in (not 0, 1 or -1) is a number a lowering can work with at build time, but one the
+      # game works out is a real division on any console, dearest for a fraction. A copy of that is worth working out
+      # in place of its reads only once: a walk that reads it on each round would divide on each round.
+      def divides?(node)
+        node.walk.any? do |inner|
+          next false unless inner.kind == :div_fix || (inner.kind == :binop && %i[/ %].include?(inner.op))
+
+          divisor = inner.rhs
+          !(divisor.kind == :int && divisor.value.abs > 1)
+        end
+      end
+
+      # What a program holds of each copy by name, from one walk: its `set`s, how many times it is
+      # read, how many other nodes name it, and the statement each `set` is a line of. Kept true as
+      # copies are left out (#note_dropped), so each answer is the one a fresh walk would give.
+      class Copies
+        def initialize(program, names)
+          @wanted = names.to_set
+          @sets = Hash.new { |sets, name| sets[name] = [] }
+          @reads = Hash.new(0)
+          @others = Hash.new(0)
+          @containers = {}.compare_by_identity
+          @mentions = Hash.new(0)
+          @routines = {}
+          program.walk do |node|
+            count(node, 1)
+            note_routine_mentions(node)
+            node.children.each { |child| @containers[child] ||= node if wanted_set?(child) }
+          end
+        end
+
+        # The one `set` of +name+ and how many times +name+ is read, or nil where anything else names it.
+        def writer_and_reads(name)
+          return nil if @others[name].positive? || !@sets[name].one?
+
+          [@sets[name].first, @reads[name]]
+        end
+
+        # The statement whose lines hold +set+: the first met in the walk.
+        def container(set) = @containers.fetch(set)
+
+        # The func +statement+ calls, where it is a `call` and nothing else in the program names that func: its one call.
+        def routine_called_once_by(statement)
+          return nil unless statement.kind == :call && @mentions[statement.target] == 1
+
+          @routines[statement.target]
+        end
+
+        # The copy +name+ is left out: its `set` is gone and its reads became +filled+ fresh copies of
+        # +working_out+, so what that reads is read +filled+ times where it was read once.
+        #--
+        # A working-out reads only variables and lists (Unchanging.reads), so it holds no `set`.
+        #++
+        def note_dropped(name, working_out, filled)
+          [@sets, @reads, @others].each { |counts| counts.delete(name) }
+          working_out.walk { |node| count(node, filled - 1) }
+        end
+
+        private
+
+        # A func is told apart from the nodes that name it, so each name counts the nodes outside the func that hold it.
+        def note_routine_mentions(node)
+          return @routines[node.name] = node if node.kind == :func
+
+          UnneededCopies.names_in(node).uniq.each { |each_name| @mentions[each_name] += 1 }
+        end
+
+        def wanted_set?(node) = node.kind == :set && @wanted.include?(node.var)
+
+        def count(node, times)
+          UnneededCopies.names_in(node).uniq.each do |name|
+            next unless @wanted.include?(name)
+
+            if node.kind == :var_ref && node.name == name then @reads[name] += times
+            elsif node.kind == :set && node.var == name then @sets[name] << node
+            else @others[name] += times
+            end
+          end
+        end
+      end
+
+      # Is +node+ in lines inside +container+ that may run more than once as it runs: those of anything but a test?
+      def in_loop?(node, container)
+        container.children.any? do |statement|
+          statement.walk.any? { |inner| !inner.leaf? && !Unchanging::TESTS.include?(inner.kind) && inner.walk.any? { |each_node| each_node.equal?(node) } }
+        end
       end
 
       # Leave out each copy in +names+ that one `set` gives another variable's number and nothing
@@ -83,6 +203,59 @@ module VBlank
         dropped.keys
       end
 
+      # Leave out each variable in +names+ that nothing reads: every node naming it is a `set` whose working-out
+      # changes nothing (Unchanging.value?), so the sets go and nothing else changes. Answers the names left out.
+      def drop_unread!(program, names)
+        wanted = names.to_set
+        sets = Hash.new { |found, name| found[name] = [] }
+        named = Set.new
+        program.walk do |node|
+          if node.kind == :set && wanted.include?(node.var) && Unchanging.value?(node.value)
+            sets[node.var] << node
+            names_in(node.value).each { |name| named << name if wanted.include?(name) }
+          else
+            names_in(node).each { |name| named << name if wanted.include?(name) }
+          end
+        end
+        unread = sets.keys.reject { |name| named.include?(name) }
+        remove_sets(program, unread.flat_map { |name| sets[name] }) unless unread.empty?
+        unread
+      end
+
+      # Leave out each `set` of a name in +names+ that a later `set` of it in the same lines gives
+      # another number before anything can read the first: the lines between are proven to leave the
+      # name alone (Unchanging.left_alone_by?, so no call, wait or loop) and none of them names it. The
+      # set left out changes nothing as it is worked out (Unchanging.value?), and the later one does not
+      # read the name. Answers how many sets were left out.
+      #
+      # A number written in the game that a later line of the pass changes is one such set: by hand the
+      # build keeps it known until it is first written, and writes nothing for it.
+      def drop_overwritten!(program, names)
+        wanted = names.to_set
+        overwritten = []
+        program.walk { |node| overwritten.concat(overwritten_in(node.children, wanted)) unless node.leaf? }
+        remove_sets(program, overwritten) unless overwritten.empty?
+        overwritten.size
+      end
+
+      # The `set`s in +lines+ that a later line overwrites (#drop_overwritten!).
+      def overwritten_in(lines, wanted)
+        lines.each_with_index.filter_map do |line, at|
+          next unless line.kind == :set && wanted.include?(line.var) && Unchanging.value?(line.value)
+
+          line if overwritten_after?(lines.drop(at + 1), line.var)
+        end
+      end
+
+      # Does a `set` of +name+ in +lines+ give it a number before any line reads it or may change it?
+      def overwritten_after?(lines, name)
+        lines.each do |line|
+          return !line.value.walk.any? { |node| read_of?(node, name) } if line.kind == :set && line.var == name
+          return false unless Unchanging.left_alone_by?(line, [name]) && line.walk.none? { |node| names_in(node).include?(name) }
+        end
+        false
+      end
+
       # Each read of a name in +sets+ becomes a read of what its `set` gave it.
       def replace_reads(program, sets)
         program.walk do |node|
@@ -106,37 +279,68 @@ module VBlank
         containers.each { |node| node.children.delete_if(&removed) }
       end
 
-      # The one `set` of +name+ and how many times +name+ is read, or nil where anything else names it.
-      def writer_and_reads(program, name)
-        sets = []
-        reads = 0
-        program.walk do |node|
-          if node.kind == :var_ref && node.name == name then reads += 1
-          elsif node.kind == :set && node.var == name then sets << node
-          elsif names_in(node).include?(name) then return nil
-          end
-        end
-        sets.one? ? [sets.first, reads] : nil
+      # Where +name+ is read in the lines after +set+ in +container+, each a Slot, or nil where it is
+      # read after a line that may change what +read+ (Unchanging::Reads) names. A line that changes one and reads
+      # +name+ too works the number out first only where it holds no lines of its own, and is no
+      # loop: a `repeat` sets its index before it asks its stop test (Reference#exec_repeat), so
+      # a stop test reads after the write. A line that changes a list works its numbers out first
+      # where it only puts one in an item. Once the +reads+ the whole program holds are found, no later
+      # line can hold one, so the lines after are not looked at.
+      def slots_before_change(container, set, name, read, reads, copies = nil)
+        after = container.children.drop_while { |child| !child.equal?(set) }.drop(1)
+        slots_in_lines(after, name, read, reads, copies)
       end
 
-      # Where +name+ is read in the lines after +set+ in +container+, each a Slot, or nil where it is
-      # read after a line that may change a variable in +read+. A line that changes one and reads
-      # +name+ too works the number out first only where it holds no lines of its own.
-      def slots_before_change(container, set, name, read)
-        after = container.children.drop_while { |child| !child.equal?(set) }.drop(1)
+      # Where +name+ is read in +lines+, run in turn, each a Slot, or nil where one is read after a line that may change
+      # what +read+ names (#slots_before_change). The walk stops once +reads+ are found, where it is given.
+      def slots_in_lines(lines, name, read, reads = nil, copies = nil)
         slots = []
         open = true
-        after.each do |statement|
-          found = slots_holding(statement, name)
-          return nil if !found.empty? && !open
+        lines.each do |statement|
+          break if reads && slots.length == reads
 
-          slots.concat(found)
-          next if Unchanging.left_alone_by?(statement, read)
-          return nil if !found.empty? && !statement.leaf?
+          routine = copies&.routine_called_once_by(statement)
+          found = routine ? slots_in_lines(routine.children, name, read, nil, copies) : slots_holding(statement, name)
+          return nil if found.nil? || (!found.empty? && !open)
+          next slots.concat(found) if routine.nil? && Unchanging.reads_left_alone_by?(statement, read)
+          if routine
+            # What the routine's lines change is not looked at past the call: the reads are all found by then.
+            slots.concat(found)
+            open = false
+            next
+          end
 
+          unless found.empty?
+            read_first = slots_read_first(statement, name, read, found, copies) or return nil
+            slots.concat(read_first)
+          end
           open = false
         end
         slots
+      end
+
+      # The reads +found+ of +name+ in +statement+, a line that may change what +read+ names, where each comes before
+      # any change: or nil. A line with no lines of its own does where it works its numbers out first. A test works its
+      # question out before either side runs, and each side's lines run in turn, so a read in the question, or in a
+      # side before the side's first line that may change them, comes first too. A loop's test is asked again after
+      # its lines run, so a loop is none of these.
+      def slots_read_first(statement, name, read, found, copies = nil)
+        return found if statement.leaf? && works_out_first?(statement, read)
+        return nil unless statement.kind == :if
+
+        sides = [statement.children, statement.else&.children || []].map { |lines| slots_in_lines(lines, name, read, nil, copies) }
+        return nil if sides.any?(&:nil?)
+
+        # A test holds lines in its question and its two sides alone, so these are every read +found+ holds.
+        [*slots_holding(statement.cond, name), *sides.flatten]
+      end
+
+      # The statements that put a number in a variable or a list, once it is worked out.
+      PUT_A_NUMBER = [*(Unchanging::VARIABLE_WRITERS.keys - WRITES_BEFORE_READING), *Unchanging::LIST_ITEM_WRITES, :list_push].freeze
+
+      # Does +statement+, which holds no lines of its own, work its numbers out before it changes what +read+ names?
+      def works_out_first?(statement, read)
+        read.lists.empty? ? !WRITES_BEFORE_READING.include?(statement.kind) : PUT_A_NUMBER.include?(statement.kind)
       end
 
       # One operand that holds a read of the copy: +node+'s operand +field+, at +index+ where the
@@ -158,8 +362,15 @@ module VBlank
 
       def read_of?(held, name) = held.is_a?(Node) && held.kind == :var_ref && held.name == name
 
-      # Put a fresh copy of +working_out+ where +slot+ read the copy.
+      # The comparisons, whose answer is 1 where they hold and 0 where they do not.
+      COMPARISONS = %i[== != < <= > >=].freeze
+
+      # Put a fresh copy of +working_out+ where +slot+ read the copy. A copy of a test asked whether it
+      # holds (`copy != 0`) is the test itself, so the read becomes the test rather than a test of it:
+      # a true or false handed on through methods is one comparison however many it passed through.
       def fill_slot(slot, working_out)
+        return become_test(slot.node, working_out) if test_of_test?(slot, working_out)
+
         if slot.index.nil?
           slot.node.set_operand(slot.field, working_out.copy)
         else
@@ -167,6 +378,20 @@ module VBlank
           held[slot.index] = working_out.copy
           slot.node.set_operand(slot.field, held)
         end
+      end
+
+      # Is +slot+ the left side of `copy != 0`, and +working_out+ a comparison?
+      def test_of_test?(slot, working_out)
+        node = slot.node
+        slot.index.nil? && slot.field == :lhs && node.kind == :binop && node.op == :!= && node.rhs.kind == :int && node.rhs.value.zero? &&
+          working_out.kind == :binop && COMPARISONS.include?(working_out.op)
+      end
+
+      # +node+, a `copy != 0`, made the comparison +test+ itself.
+      def become_test(node, test)
+        node.set_operand(:op, test.op)
+        node.set_operand(:lhs, test.lhs.copy)
+        node.set_operand(:rhs, test.rhs.copy)
       end
 
       # Every name +node+'s operands hold, a variable's among them.

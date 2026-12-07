@@ -156,9 +156,11 @@ module VBlank
           [Build.set(held.call(number), Build.var_ref(number)), Build.set(number, Build.var_ref(read.call(number)))]
         end
         restored = scene_numbers.map { |number| Build.set(number, Build.var_ref(held.call(number))) }
-        pass_end = [*put_back, *placed, *restored]
+        deeper_numbers = deeper.map(&:var).uniq
+        last_run, at_start = deeper_numbers.partition { |number| set_only_beside_dispatch?(statements, number) }
+        pass_end = [*last_run.map(&note), *put_back, *placed, *restored]
         variables = scene_numbers.flat_map { |number| [read.call(number), held.call(number)] }
-        noted_at_start = deeper.map(&:var).uniq.map(&note)
+        noted_at_start = at_start.map(&note)
         if wait_at.zero?
           first_wait = nested ? [*scene_numbers.map(&note), *pass_end, wait] : [wait]
           return ConsoleLoop.new(before: first_wait, each_time: [*noted_at_start, *noted.call(body), *pass_end, wait],
@@ -191,6 +193,25 @@ module VBlank
       # A `case` that hands the screen to a scene: one whose clauses call scenes. A game's own
       # dispatch on a number of its own is left as it is.
       def self.scene_dispatch?(node) = node.kind == :case && node.clauses.any? { |_, target| Modes.scene_func?(target) }
+
+      # Is every write of the scene number +number+ in +statements+ a `set` that a dispatch on it follows at once, in the
+      # same lines? Then nothing but a scene taking over changes the number, so at the end of a pass it names the scene
+      # that ran last, which is the one the frame shows: it is noted there, not as the pass starts. A scene written as a
+      # class is run so (RubyCompiler::PerFrameVerbs#emit_scene_object_run), however deep the line that runs it.
+      def self.set_only_beside_dispatch?(statements, number)
+        writes = 0
+        beside = 0
+        statements.each do |statement|
+          statement.walk do |node|
+            writes += 1 if Unchanging::VARIABLE_WRITERS.key?(node.kind) && node.operand_named(Unchanging::VARIABLE_WRITERS.fetch(node.kind)) == number
+            node.children.each_cons(2) do |set, after|
+              beside += 1 if set.kind == :set && set.var == number && scene_dispatch?(after) && after.var == number
+            end
+          end
+        end
+        writes.positive? && writes == beside
+      end
+
 
       # Every scene dispatch under +statement+, or +statement+ itself, short of a loop of its own.
       def self.dispatches_inside(statement)

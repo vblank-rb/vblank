@@ -1,0 +1,561 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "ruby_answers"
+
+# Games in per-frame code that each play as on today's front end, and how that is asked: shared with the consoles'
+# own files for the verbs only some consoles can do
+# (test/console/gba/vblank/ruby_compiler/test_verbs_in_game_code_on_the_advance.rb,
+# test/console/gbc/vblank/ruby_compiler/test_verbs_in_game_code_on_the_color.rb).
+module VerbsInGameCodeGames
+  include RubyAnswers
+
+  PASSES = 40
+  # A press read as the game plays, handed to `now:`, on the frames the now-flag game presses A.
+  NOW_KEYS = { 3 => [:a], 4 => [:a], 11 => [:a] }.freeze
+
+  private
+
+  # A circle closing on the screen and opening again.
+  def iris_game = proc do
+    screen :tiled, backdrop: :blue
+    t = 0
+    game_loop do
+      t += 1
+      iris_out at: [60 + t, 80], frames: 10 if t == 3
+      iris_in frames: 10 if t == 20
+    end
+  end
+
+  # The picture broken into blocks and back.
+  def pixelate_game = proc do
+    screen :tiled
+    image(:dot, "#" => :red) { "########\n" * 8 }
+    tiles :set, "#" => :dot
+    background :floor, tiles: :set, map: Array.new(20) { "# # # # # # # # # # # # # # # " }
+    t = 0
+    game_loop do
+      t += 1
+      pixelate_out frames: 8 if t == 3
+      pixelate_in frames: 8 if t == 20
+    end
+  end
+
+  # A press read as the game plays, handed to `now:`, picks each pass whether the cell is written at once or in the
+  # gap between frames, as an `if` written around the two writes would.
+  def now_flag_game = proc do
+    screen :tiled
+    image(:dark, "#" => :blue) { "########\n" * 8 }
+    image(:light, "#" => :white) { "########\n" * 8 }
+    tiles :set, "d" => :dark, "l" => :light
+    bar = status_bar :bar, tiles: :set, top: 100, map: ["dddd"]
+    step = 0
+    game_loop do
+      step += 1
+      now = pressed(:a)
+      if step % 8 < 4
+        bar.set_tile step % 4, 0, "l", now: now
+      else
+        bar.set_tile step % 4, 0, "d", now: now
+      end
+    end
+  end
+
+  # +game+ plays on the compiler as on today's front end: each pass's picture and the sounds it adds, alike, and
+  # the picture changes as it plays. +keys+ are the buttons held on a frame, by its number.
+  def plays_alike(passes: PASSES, keys: {}, &game)
+    expected = passes_seen(:rewritten, passes, keys, &game)
+    assert_operator expected.uniq.size, :>, 1, "the game must change as it plays"
+    got = passes_seen(:compiled, passes, keys, &game)
+    differs = expected.each_index.find { |at| expected[at] != got[at] }
+    assert_nil differs, "built on the compiler, the game plays otherwise from pass #{differs}"
+  end
+
+  # +game+ plays on the compiler as +expected+, another spelling of it, plays on today's front end.
+  def plays_as(expected, passes: PASSES, &game)
+    wanted = passes_seen(:rewritten, passes, {}, &expected)
+    assert_operator wanted.uniq.size, :>, 1, "the game must change as it plays"
+    got = passes_seen(:compiled, passes, {}, &game)
+    differs = wanted.each_index.find { |at| wanted[at] != got[at] }
+    assert_nil differs, "built on the compiler, the game plays otherwise from pass #{differs}"
+  end
+
+  def passes_seen(front_end, passes, keys, &game)
+    seen = []
+    heard = 0
+    player = game_player
+    player.input_each_frame { |frame| keys.fetch(frame, []) }
+    player.each_vblank do
+      seen << [player.screen.shown.hash, player.audio.drop(heard)]
+      heard = player.audio.size
+    end
+    player.run(built_program(front_end, &game), frames: passes)
+    seen
+  end
+end
+
+# VBlank's verbs, their handles' methods and the blocks they take, written in per-frame code of a game on the
+# compiler: each plays as it does on today's front end, every pass's picture and sound alike, or is refused naming
+# the line.
+class TestVerbsInGameCode < Minitest::Test
+  include VerbsInGameCodeGames
+
+  # --- a block run where the verb is written ---
+
+  def test_inside_draws_its_block_in_its_area
+    plays_alike do
+      screen :bitmap
+      x = 0
+      game_loop do
+        x = (x + 3) % 200
+        clear_screen :black
+        inside(10, 10, 40, 40) { fill_rect x, 12, 30, 30, :red }
+      end
+    end
+  end
+
+  # A local the block writes is the one outside it, read after the verb as Ruby reads it.
+  def test_inside_writes_a_local_read_after_it
+    plays_alike do
+      screen :bitmap
+      x = 0
+      w = 1
+      game_loop do
+        x = (x + 3) % 200
+        inside(0, 0, 120, 80) { w = x / 4 + 1 }
+        fill_rect 0, 100, w, 8, :green
+      end
+    end
+  end
+
+  # --- a block run as the game plays, under the verb's own tests ---
+
+  def test_a_verb_with_a_block_given_an_array_of_tests_is_refused
+    refused("every", /An Array of other than numbers, worked out by the game and handed to `every`/, on: :compiled) do
+      a = 0
+      game_loop do
+        a += 1
+        every([a > 2]) { a += 1 }
+      end
+    end
+  end
+
+  # A written-out Array is handed on as its numbers, as to a verb that takes no block, and the verb says what is wrong.
+  def test_a_verb_with_a_block_given_an_array_says_what_it_takes
+    refused("every", /every needs a positive number of frames/, on: :compiled) do
+      a = 0
+      game_loop do
+        a += 1
+        every([a]) { a += 1 }
+      end
+    end
+  end
+
+  def test_bounce_runs_its_block_at_each_turn
+    plays_alike do
+      screen :bitmap
+      x = var :x, 5
+      dx = var :dx, 3
+      turns = 0
+      game_loop do
+        x += dx
+        x.bounce!(dx, 0..30) { turns += 1 }
+        clear_screen :black
+        fill_rect x, 10, 4, 4, :white
+        fill_rect 0, 40, turns * 2, 4, :red
+      end
+    end
+  end
+
+  # Ruby reads the number before the arguments change it, and `bounce!` changes the number it read.
+  def test_bounce_on_a_number_its_arguments_change_is_refused
+    refused("bounce!", /`bounce!` on a number its own arguments change/, on: :compiled) do
+      screen :bitmap
+      x = var :x, 5
+      dx = var :dx, 3
+      game_loop do
+        x.bounce!((x += dx) && dx, 0..30) { dx += 0 }
+        fill_rect x, 10, 4, 4, :white
+      end
+    end
+  end
+
+  def test_a_block_given_to_layer_in_game_code_is_refused
+    refused("layer", /A block given to `layer` cannot run on the console yet/, on: :compiled) do
+      screen :tiled
+      layers :top
+      game_loop { layer(:top) { wait_vblank } }
+    end
+  end
+
+  # --- a block setup hands a verb, run for every row as the screen is drawn ---
+
+  # The block is game code, asked for each row of every frame: the numbers of setup's that per-frame code changes are
+  # read as they are on that pass, never as they were while building.
+  def test_scroll_each_row_reads_the_numbers_the_game_changes
+    plays_alike do
+      screen :tiled
+      image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+      tiles :stripes, "#" => :bar
+      logo = background :logo, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      split_line = 40
+      upper_x = 0
+      lower_x = 0
+      logo.scroll_each_row { |row| row >= split_line ? lower_x - upper_x : 0 }
+      game_loop do
+        upper_x += 1
+        lower_x += 3
+        split_line = (split_line + 7) % 160
+      end
+    end
+  end
+
+  # `next` under a test the game makes gives the row's answer there, and the lines below it are left on those rows, as
+  # the same block written with `if` and `else` on today's front end, which refuses `next`.
+  def test_scroll_each_row_answers_with_next
+    with_else = proc do
+      screen :tiled
+      image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+      tiles :stripes, "#" => :bar
+      logo = background :logo, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      step = 0
+      logo.scroll_each_row { |row| row > 80 ? step : row % 4 }
+      game_loop { step = (step + 1) % 8 }
+    end
+    plays_as(with_else) do
+      screen :tiled
+      image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+      tiles :stripes, "#" => :bar
+      logo = background :logo, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      step = 0
+      logo.scroll_each_row do |row|
+        next step if row > 80
+
+        row % 4
+      end
+      game_loop { step = (step + 1) % 8 }
+    end
+  end
+
+  # The row is the bend's own number, read where it is; a block that gives its name another number changes only its own.
+  def test_scroll_each_row_changes_its_own_row_name
+    plays_alike do
+      screen :tiled
+      image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+      tiles :stripes, "#" => :bar
+      logo = background :logo, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      step = 0
+      logo.scroll_each_row do |row|
+        row /= 8
+        row + step
+      end
+      game_loop { step = (step + 1) % 8 }
+    end
+  end
+
+  # A number the block adds to is added to once for each row it is asked, as the game plays.
+  def test_scroll_each_row_counts_the_rows_it_is_asked
+    plays_alike do
+      screen :tiled
+      image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+      tiles :stripes, "#" => :bar
+      logo = background :logo, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      dot = sprite :dot, at: [0, 140]
+      asked = 0
+      logo.scroll_each_row do |row|
+        asked += 1
+        row % 4
+      end
+      game_loop { dot.x = asked / 100 % 200 }
+    end
+  end
+
+  # Ruby's `break` would leave the verb, which runs for every row as the game plays.
+  def test_scroll_each_row_with_break_is_refused_naming_the_line
+    refused("scroll_each_row", /test_verbs_in_game_code\.rb:\d+: `break` out of a game block cannot run/, on: :compiled) do
+      screen :tiled
+      image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+      tiles :stripes, "#" => :bar
+      logo = background :logo, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      logo.scroll_each_row { |row| row > 9 ? break : row }
+      game_loop { wait_vblank }
+    end
+  end
+
+  # A bend is declared once, where the background is made; written in per-frame code it would be declared again on
+  # every pass.
+  def test_scroll_each_row_in_game_code_is_refused
+    refused("scroll_each_row", /A block given to `scroll_each_row` cannot run on the console yet/, on: :compiled) do
+      screen :tiled
+      image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+      tiles :stripes, "#" => :bar
+      logo = background :logo, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      game_loop { logo.scroll_each_row { |row| row } }
+    end
+  end
+
+  # --- a block setup hands a verb, asked each thing's number as the game plays ---
+
+  # The block is asked a number for each sprite before every frame is drawn: a test of which sprite it is, its place,
+  # and a number of setup's that per-frame code changes, read as it is on that pass.
+  def test_draw_in_order_reads_the_numbers_the_game_changes
+    plays_alike do
+      screen :tiled
+      image(:red, "#" => :red) { "################\n" * 16 }
+      image(:blue, "#" => :blue) { "################\n" * 16 }
+      hero = sprite :red, at: [100, 60]
+      guard = sprite :blue, at: [108, 64]
+      lift = 0
+      draw_in_order(hero, guard) { |thing| thing == hero ? thing.bottom + lift : thing.bottom }
+      game_loop { lift = (lift + 3) % 12 }
+    end
+  end
+
+  # With no block, the order is by the bottoms of the sprites, as on today's front end.
+  def test_draw_in_order_with_no_block_orders_by_the_bottoms
+    plays_alike do
+      screen :tiled
+      image(:red, "#" => :red) { "################\n" * 16 }
+      image(:blue, "#" => :blue) { "################\n" * 16 }
+      hero = sprite :red, at: [100, 60]
+      guard = sprite :blue, at: [108, 64]
+      draw_in_order hero, guard
+      t = 0
+      game_loop do
+        t += 1
+        hero.y = 60 + (t % 9)
+      end
+    end
+  end
+
+  # Numbers kept by sprite in Hashes setup made, asked of each sprite the Hash holds, and a number per-frame code
+  # changes for the one it does not: each sprite's live place.
+  def test_draw_in_order_reads_hashes_of_sprites
+    plays_alike do
+      screen :tiled
+      image(:red, "#" => :red) { "################\n" * 16 }
+      image(:blue, "#" => :blue) { "################\n" * 16 }
+      image(:green, "#" => :green) { "################\n" * 16 }
+      hero = sprite :red, at: [100, 60]
+      guard = sprite :blue, at: [108, 64]
+      bat = sprite :green, at: [104, 56]
+      walker_top = 50
+      tops = { hero => walker_top, guard => walker_top }.compare_by_identity
+      turns = { hero => 1, guard => 0 }.compare_by_identity
+      lift = 0
+      draw_in_order(hero, guard, bat) do |thing|
+        if tops.key?(thing)
+          ((thing.y - tops.fetch(thing)) << 2) + turns.fetch(thing)
+        else
+          (thing.bottom - walker_top + lift) << 2
+        end
+      end
+      t = 0
+      game_loop do
+        t += 1
+        hero.y = 60 + (t % 9)
+        lift = (t * 5) % 23
+      end
+    end
+  end
+
+  # A test the game makes picks the number. Today's front end cannot build such a test in this block, so the answer key
+  # works the order out with arithmetic alone: for `lift` from 0 to 8, `lift / 5 * 100` is 100 just where `lift > 4`.
+  def test_draw_in_order_picks_a_number_by_a_test_the_game_changes
+    by_arithmetic = proc do
+      screen :tiled
+      image(:red, "#" => :red) { "################\n" * 16 }
+      image(:blue, "#" => :blue) { "################\n" * 16 }
+      hero = sprite :red, at: [100, 60]
+      guard = sprite :blue, at: [108, 64]
+      lift = 0
+      draw_in_order(hero, guard) { |thing| thing == hero ? thing.bottom + (lift / 5 * 100) : thing.bottom }
+      game_loop { lift = (lift + 1) % 9 }
+    end
+    plays_as(by_arithmetic) do
+      screen :tiled
+      image(:red, "#" => :red) { "################\n" * 16 }
+      image(:blue, "#" => :blue) { "################\n" * 16 }
+      hero = sprite :red, at: [100, 60]
+      guard = sprite :blue, at: [108, 64]
+      lift = 0
+      draw_in_order(hero, guard) do |thing|
+        place = thing.bottom
+        thing == hero && lift > 4 ? 200 : place
+      end
+      game_loop { lift = (lift + 1) % 9 }
+    end
+  end
+
+  # The order asks its block while building too, to learn what kind of number each thing has, so a block that changed
+  # the game would change it before the game starts. A block of an order works a number out and does nothing else.
+  def test_draw_in_order_writing_a_local_of_setup_is_refused_naming_the_line
+    refused("draw_in_order", /test_verbs_in_game_code\.rb:\d+: A `draw_in_order` block that changes the game cannot run/, on: :compiled) do
+      screen :tiled
+      image(:red, "#" => :red) { "################\n" * 16 }
+      hero = sprite :red, at: [100, 60]
+      guard = sprite :red, at: [108, 64]
+      asked = 0
+      draw_in_order(hero, guard) do |thing|
+        asked += 1
+        thing.bottom
+      end
+      game_loop { hero.x = asked % 100 }
+    end
+  end
+
+  def test_draw_in_order_moving_a_sprite_is_refused_naming_the_line
+    refused("draw_in_order", /test_verbs_in_game_code\.rb:\d+: A `draw_in_order` block that changes the game cannot run/, on: :compiled) do
+      screen :tiled
+      image(:red, "#" => :red) { "################\n" * 16 }
+      hero = sprite :red, at: [100, 60]
+      guard = sprite :red, at: [108, 64]
+      lift = 0
+      draw_in_order(hero, guard) do |thing|
+        thing.x = 100 if lift > 3
+        thing.bottom
+      end
+      game_loop { lift = (lift + 1) % 9 }
+    end
+  end
+
+  # Ruby's `return` would leave the code the block was written in, long gone when the order asks.
+  def test_draw_in_order_with_return_is_refused_naming_the_line
+    refused("draw_in_order", /test_verbs_in_game_code\.rb:\d+: `return` out of a game block cannot run/, on: :compiled) do
+      screen :tiled
+      image(:red, "#" => :red) { "################\n" * 16 }
+      hero = sprite :red, at: [100, 60]
+      guard = sprite :red, at: [108, 64]
+      draw_in_order(hero, guard) { |thing| return 1 if thing == hero; thing.bottom } # rubocop:disable Style/Semicolon -- the refused line is one line
+      game_loop { wait_vblank }
+    end
+  end
+
+  # --- the effect packs' verbs ---
+
+  # A frame held on every fourth pass, in a branch of per-frame code.
+  def test_hold_frame_holds_the_picture_for_a_frame
+    plays_alike do
+      screen :bitmap
+      clear_screen :black
+      x = 0
+      game_loop do
+        hold_frame if x % 32 == 24
+        fill_rect x, 10, 4, 4, :white
+        x += 8
+      end
+    end
+  end
+
+  def test_music_fades_out_and_in
+    plays_alike do
+      enable_sound
+      song(:tune) { note :C4, :whole }
+      t = 0
+      game_loop do
+        t += 1
+        play_song :tune if t == 1
+        fade_music_out frames: 8 if t == 5
+        fade_music_in frames: 8 if t == 20
+      end
+    end
+  end
+
+  # The drawing is a routine of its own, which the game's per-frame code asks to be drawn again.
+  def test_redraw_on_change_draws_its_block_after_a_change
+    plays_alike do
+      screen :bitmap, tear_free: true
+      score = 0
+      board = redraw_on_change(:board) { fill_rect 0, 0, score * 4 + 1, 8, :white }
+      game_loop do
+        score += 1 if score < 20
+        board.changed if score % 5 == 0
+        board.draw
+      end
+    end
+  end
+
+  # The block is run where `menu` is written, handed the rows; the handle says which row is picked.
+  def test_menu_adds_its_rows_and_is_read_back
+    plays_alike(keys: { 4 => %i[down], 12 => %i[down], 20 => %i[up] }) do
+      screen :bitmap
+      labels = %w[ONE TWO THREE]
+      game_loop do
+        clear_screen :black
+        rows = menu :rows, at: [40, 20], color: :gray do |m|
+          labels.each { |label| m.item label, picked: :yellow }
+        end
+        fill_rect 0, 100, (rows.picked + 1) * 10, 4, :red
+        fill_rect 0, 110, 8, 4, :green if rows.moved
+      end
+    end
+  end
+
+  def test_a_block_given_to_a_menu_row_is_refused
+    refused("item", /A block given to `item` cannot run on the console yet/, on: :compiled) do
+      screen :bitmap
+      n = 0
+      game_loop do
+        menu(:rows, at: [40, 20]) { |m| m.item("GO") { n += 1 } }
+      end
+    end
+  end
+
+  # A font's measures are known while building, and never change.
+  def test_a_font_measured_in_game_code
+    plays_alike do
+      screen :bitmap
+      letters = VBlank::Graphics::Fonts.default
+      n = 0
+      game_loop do
+        n = (n + 1) % 9
+        clear_screen :black
+        fill_rect n * letters.cell_w, 0, letters.text_width("AB") + letters.spacing, letters.height, :white
+      end
+    end
+  end
+
+  # A handle a verb gave in setup, or nil where setup gave none, is asked `nil?` as Ruby asks it.
+  def test_a_handle_from_setup_asked_nil
+    plays_alike do
+      screen :tiled
+      image(:dark, "#" => :blue) { "########\n" * 8 }
+      image(:light, "#" => :white) { "########\n" * 8 }
+      tiles :set, "d" => :dark, "l" => :light
+      bar = status_bar :bar, tiles: :set, top: 100, map: ["dddd"]
+      letters = VBlank::Graphics::Fonts.default
+      none = nil
+      step = 0
+      game_loop do
+        step += 1
+        step += 2 unless bar.nil?
+        step += 4 unless letters.nil?
+        step += 8 if none.nil?
+        bar.set_tile((step / 15) % 4, 0, "l")
+      end
+    end
+  end
+
+  # --- a played true or false handed to a verb's setting ---
+
+  # A number is no answer to `now:`, and the refusal names it in plain words, never as a Ruby object: printing the
+  # game's own objects took minutes on a large game.
+  def test_a_played_number_handed_to_now_is_refused_in_plain_words
+    error = assert_raises(ArgumentError) do
+      built_program(:compiled) do
+        screen :tiled
+        image(:dark, "#" => :blue) { "########\n" * 8 }
+        tiles :set, "d" => :dark
+        bar = status_bar :bar, tiles: :set, top: 100, map: ["dddd"]
+        step = 0
+        game_loop do
+          step += 1
+          bar.set_tile 0, 0, "d", now: step
+        end
+      end
+    end
+    assert_match(/true or false/, error.message)
+    refute_match(/#</, error.message, "the refusal names no Ruby object")
+  end
+end

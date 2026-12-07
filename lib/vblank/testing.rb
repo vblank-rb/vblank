@@ -334,3 +334,6 @@ if ENV.delete(VBlank::Testing::Lowering::STOPS_AT_FAILURE_SETTING)
   end
   Minitest.extensions << "fail_fast"
 end
+
+# Must run after the files above, which define constants of their own, and before any Ractor starts: see RUBY_BEFORE_4_1's file.
+VBlank.share_frozen_constants_before_4_1

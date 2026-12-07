@@ -52,7 +52,19 @@ plays.
   two routines is two, as it is in two files of one game.
 - **A name first set inside a game block is set again every time the block runs**, so it starts afresh
   each pass. State that lasts is set up above the game loop. That holds for one set from a working-out
-  too: `back = made - 3`, then `back += 1` in a `repeat` below it, moves on every round.
+  too: `back = made - 3`, then `back += 1` in a `repeat` below it, moves on every round. On the plain
+  Ruby compiler such a name is scratch, as a `var` name starting with `_` is: `saves_keep_everything`
+  passes it over, and naming it in `except:` is a friendly error.
+- **On the plain Ruby compiler a save record keeps a plain number**: `files.keep hearts`,
+  `files.keep part.hearts` (an instance variable through its reader), `files.keep stats.lives` (a
+  Struct's field), in the game block, in a record's block, or in a method setup calls. `keep` is handed
+  the number Ruby holds, so the build reads the line to find which place the number is in
+  (`RubyCompiler::KeptPlaces`): a local of setup, an instance variable or a Struct's field, read by
+  name, by its reader, or by a method of one line that reads one (`def hearts = @part.hearts`). A load
+  writes the place, so the game plays it, starting from what setup left in it. `files[n].peek(part.hearts)`
+  reads the copy's number the same way. Friendly errors: a number worked out from others
+  (`keep hearts + 1`), a number handed over by `*`, two `keep` calls on one line, and a plain number
+  kept in per-frame code. Worked example: `test/all/vblank/builder/test_save_data_plain_numbers.rb`.
 - **A method's own names are set each time the method runs**, as in Ruby: `count = 0` on a method's
   first line, or at the top of a loop's body in it, sets `count` again on every call and every round,
   whether the method is called from a game loop, from an unpacking routine or twice while setting up,
@@ -133,12 +145,24 @@ instance variables.
   (`mark_changing`), has a writer game code changes by name (`Uses#changing_part?`), or its
   `initialize` makes an Array that is a list or pool (`Builder#note_made_in_part`). A part whose
   numbers never change is allowed anywhere, and so is anything VBlank's own library makes (a pool's
-  things). The fix the message names: make it above the game loop, or keep it with `||=`.
+  things). The fix the message names: make it above the game loop, or keep it with `||=`. A part
+  made under a once-guard on a plain flag that the guarded code sets (`plan unless @planned`,
+  `plan` setting `@planned = true` first) is refused naming the guard (`Uses#once_guard_flag`,
+  `once_guarded_part_message`): Ruby runs `plan` once, the build cannot tell, and the message names
+  `@part ||= Part.new(...)`, or `@plan ||= plan(...)` where `plan` also changes the part. Decided
+  from what ran (the side Ruby took is open, `BuildTest#open_side`, and the flag it read has changed
+  since), never from the line's shape.
 - **`@part ||= Part.new(...)` keeps a part made in game code** (`Rewriter#kept_part_text`,
   `InstanceVariables.keeping_part`, `Builder#keeping_part`): made the first time the line runs, in
   Ruby and in the game, and the same part after, its scene's re-entries included, which is how
   `examples/dive.rb` and `examples/shmup.rb` make their scene's parts so what they show belongs to
-  the scene. Every part its `initialize` makes is kept with it. A local of the game's own block,
+  the scene. Every part its `initialize` makes is kept with it. Any other right side on an
+  instance variable keeps every part it makes as it runs, however many calls down
+  (`@field ||= Field.sprites(art)`, `Rewriter#kept_right_side_text`): which parts those are is
+  known only by running it, as Ruby does once. A right side that gives back nil or false is run
+  again by Ruby on the next pass, so a changing part it made is refused
+  (`InstanceVariables.refuse_nothing_kept!`); and two lines keeping different right sides in one
+  name are refused once the first is known to make a changing part. A local of the game's own block,
   given nothing in another block, keeps one the same way (`c = nil` above the loop, `c ||=
   Counter.new` in it; `Rewriter#kept_local?`). A `||=` on a part that is itself made every pass
   (`Uses#made_every_pass?`) keeps nothing, since Ruby's is new on every pass with it: a changing
@@ -159,7 +183,16 @@ instance variables.
   it, where the same line run from game code on every pass is refused
   (`Builder#recording_kept_part_start?`, `InstanceVariables.refuse_unkept_change!`). Under a game
   test in that `initialize` it stays refused: Ruby would make it while building whichever way the
-  test goes.
+  test goes. Any right side of `||=` is the same, however many calls down
+  (`@loads ||= Loads.fill(queue)`, `Builder#keeping_part`): Ruby runs it once, so its changes are
+  made once. A right side that gives back nil or false runs again on the next pass in Ruby, so its
+  change is refused after it runs (`InstanceVariables.refuse_unkept_changes!`).
+  A plain number of any object (an instance variable or a Struct's field) read or changed there is
+  set-up too, as above the game loop (`InstanceVariables.recording_every_pass?`, `#kept_run?`): a
+  counter that only a kept part's `initialize` bumps (`@drains += 1` in a queue made above the
+  loop) stays Ruby's, so it can name routines (`:"drain#{@drains}"`) and reads as the number it
+  reached. Changed in game code that runs every pass too, it is a game number as before. A game
+  number given there (`@shown = @ticks`) still gets a variable of its own.
 - Setting-up code that works with a game one works with the game variable, so `@busy.times` while
   setting up is refused as any game number is: keep a number only the build uses out of game code.
 - **Each object keeps its own.** A profile and a test read the variable of `@busy` in a `Tilt` as
@@ -176,7 +209,10 @@ instance variables.
   states: :cave_light_state`. A subclass can give its parent's instance variable another name.
   Refused: two instance variables of one class given one name, one given two names in one class,
   a name another variable of the game has already, and a `var` line after the part, naming the
-  variable the part made (in either order the two would be one variable).
+  variable the part made (in either order the two would be one variable). On the plain Ruby
+  compiler, which names a part's number by the path setup reaches it by (`player_hearts`), a name
+  given in the game block bare is a chosen name too: `game_variables :hearts` names the block's
+  `@hearts` `hearts`, as `game_variables hearts: :hearts` does.
 - **`game_variables :damage, :bonus, saved: false` marks them working room a save never keeps**:
   `saves_keep_everything` passes them over, as it does a `var` whose name starts with `_`
   (`variables.md`), and a `save_data` record that keeps one is refused. Their names do not change
@@ -295,7 +331,58 @@ instance variables.
   each list is its own, where Ruby shares. Such a list holds
   its items and room for no more, holds fractions where a start is a Float, and a profile reads it
   by the name its variables would have had, `counts_by_number_part_counts`. A named Hash at a key
-  the game works out is still refused: a Hash has no list to be.
+  the game works out is still refused: a Hash has no list to be. On the plain Ruby compiler, a Hash
+  setup wrote and game code only reads is a lookup table at a key the game works out
+  (`RubyCompiler::KnownHashes`): `[]`, `fetch` and `key?` with whole-number, Symbol or true/false
+  keys, and items that are numbers, true/false, Symbols or nil. At a key known while building, one made
+  of words too (a step `[:make, 3]`), `[]` and `fetch` give whatever item is there, a Data or nil
+  among them, worked out while building. A frozen Array of records (Data, or
+  Structs frozen in setup, all of one class) that game code reads at a place it works out is a table
+  for each field (`RubyCompiler::ArrayRecords`): `STATES[s].ticks` reads the `ticks` table alone, a
+  field no line reads is no table, and the record is an object kept by value (`Kinds::Made`), so its
+  methods are walked and `==` compares members. Every field must hold numbers, true/false, Symbols or
+  nil. `equal?` on one is refused, and a place past the end stops the game even where the answer is
+  tested for nil. An Array of a game's Structs or objects (one class) that game code changes or reads
+  at a place it works out is a list of the slots of their class's room (`RubyCompiler::ObjectArrayRoom`,
+  `ObjectArrayCalls`): the class goes in a room (`Making::NeedsRoom`), every name for an object holds
+  its slot, and the Array is one of each object's holders. Where `rooms:` does not size the class's
+  room, it is `ObjectRoom::DEFAULT_SLOTS` plus twice the `capacity:` of each such Array
+  (`Places::ObjectsHeldKey`). A field of a room's object may hold one of the sprites setup made: a
+  sprite is a handle setup made once (`Kinds.read_only_handle?`), so the field is a choice of them
+  (`Choices`), and a call on it is that sprite's, a branch for each. `[]`, `[]=`, `<<`, `push`, `pop`, `shift`,
+  `clear`, `each`, `first`, `last`, `size`, `empty?` and the walks of `ArrayWalks` build; `sum`,
+  `max`, `include?` and the rest are refused. An Array whose items no line moves (no change but its
+  objects' fields) keeps no list: setup's objects take slots one after another in its order, so an
+  item's place is its slot's number and a field costs what parallel lists by hand cost
+  (`ObjectArrayTable`; a table of slot numbers where setup gave them out of order). One the game
+  changes keeps its slots' numbers in a list, read first. `delete_at`, `delete_if`, `reject!` (its answer unused), `sort!`
+  and `sort_by!` build on such an Array and on setup's Arrays of numbers (`RubyCompiler::ArrayReorders`):
+  `delete_if` moves each kept item down as Ruby's does and changes the size at the end, an object
+  taken out is let go of, and the sorts are insertion sorts that keep level items in order (Ruby's is
+  not stable, so that is one of its answers). `sort!` of numbers with no block is the list's own
+  sort (`DSL::List#sort!`). A `sort!` block that changes the game, and any of their blocks that
+  changes an Array, is refused. An Array of a Struct `drawn_as` a picture, made empty with
+  `capacity:` and changed by game code, is a pool as the old front end's `DSL::StructArray` is
+  (`RubyCompiler::DrawnArray`): a thing is a slot of it (`PoolRoom`), walked by the pool's own walk,
+  and the pool's thing verbs (`DrawnArrayCalls::THING_VERBS`) answer where the Struct has no such
+  method. `reverse_each` is the pool's walk from the newest thing (`each(newest_first: true)`). The
+  Struct may be one setup makes with no constant, named by Ruby's `set_temporary_name`: `drawn_as`
+  notes it on the build, and the build after finds it by that name (`PerFrameVerbs#class_named`),
+  where a constant's is found by `Object.const_get`. Its things take the place among the sprites, and the layer,
+  where setup made the Array (`PerFrameVerbs#note_array_made`, `#declaring_where_made`), though the pool is declared
+  when the walk first meets the Array, as the old front end's pool stands where it was declared. A thing kept past the pass, an item read at a place, a thing not new on the line that adds
+  it, and the answer of `shift` are refused; one setup put in, or one with no `capacity:`, too.
+  A field the game gives a fraction is one of fractions from the next build on
+  (`Places::DrawnFractionKey`), and a whole number given to it then is refused, as Ruby's field would
+  hold an Integer. A draw order's block may look a thing up in a Hash setup made (a sprite there is
+  itself; a pool's thing is no key of it).
+  Taking from it inside a walk of it is refused (`DrawnArrayCalls#refuse_in_own_walk!`), and so is an add inside a walk
+  that takes things out (`delete_if`), and a `call`, inside the walk, of a routine that moves it through any chain of
+  calls (`PerFrameVerbs#refuse_drawn_moves_in_walks!`). A `<<` in the body of an `each` or `each_with_index` is walked
+  in the same walk, as Ruby's is (`DSL::Pool#each`, `reach_pushed:`); `reverse_each` does not reach it, as Ruby's does not.
+  `draw_in_order` given such an Array in setup waits for the walk to make its pool, a routine's or a
+  scene's walk too
+  (`PerFrameVerbs#draw_in_order`, `#finalize_scene_sprite_handover`); the key block is handed the pool's thing.
 - **A Struct's fields are named the same way**, in the block of `Struct.new` (`Box = Struct.new(:count,
   :step) { game_variables :count }`) or in the body of a class made from one. Then `box.count += 1` in
   game code changes a game variable, `box_count` in a profile. A field game code changes through
@@ -370,9 +457,16 @@ instance variables.
 An Array that game code changes is a list the game keeps (`lists.md`), named after its local. Ruby's
 own Array verbs work on it as Ruby says: `<<`, `push`, `append`, `shift`, `pop`, `[]`, `[]=`, `+=` on
 an item, `size`, `length`, `empty?`, `first`, `last`, `each`, `each_with_index`, `sum`, `min`, `max`,
-`include?`, and `==`, `!=` and `eql?` with a Ruby Array, and `copy_from`, which is VBlank's (`lists.md`) and makes an Array a list as Ruby's
+`include?`, on the compiler `drop`, `take`, `+` and `[]` of a range of an Array the game does not change, and `==`,
+`include?`, `all?`, `any?`, `none?` and `one?` given a class of Ruby's (`step.all?(String)`), and a Hash's
+`[]`/`fetch` on setup data made of words (numbers, Strings, Symbols, Arrays and Hashes of those; all worked out
+while building), `reverse_each` (the last item first, its block leaving the size alone), and `==`, `!=` and `eql?` with a Ruby Array, and `copy_from`, which is VBlank's (`lists.md`) and makes an Array a list as Ruby's
 changing verbs do. `sum`, `min`, `max` and `include?` walk the items as the game plays and keep the
-answer in a hidden variable; `min` and `max` of an empty list are 0, as Ruby's nil reads.
+answer in a hidden variable; `min` and `max` of an empty list are 0, as Ruby's nil reads. On the
+plain Ruby compiler, `find`, `any?`, `all?`, `count`, `sum`, `min` and `max` given a block, and
+`any?`, `all?`, `count(x)` and `sum(start)` given none, walk an Array of numbers or of the game's
+objects as the `each` a person would write (`RubyCompiler::ArrayWalks`); a block given to them that
+changes the game, or leaves with `next`, `break` or `return`, is refused naming the line.
 `trail == [1, 2]` is Ruby's Array#== as a test (`List#items_equal_test`, a hidden variable too):
 the length first, then each pair, so no item past the end is read. A named Array of game variables
 (`game_variables :counts`) and an Array literal holding a game number compare the same way, with
@@ -484,7 +578,9 @@ end
   fraction (`Spark.new(x, 0.0, 1.5)`). `<<`/`push`/`append` spawn, `shift` takes out the oldest,
   `clear` all, `delete_if`/`reject!` those the block holds for; `each` (oldest first),
   `reverse_each`, `each_with_index` (the place in the walk); `size`/`length`/`count` (with a block,
-  how many it holds for), `empty?`, `any?`. A walk hands an object of the game's own Struct, so its
+  how many it holds for), `empty?`, `any?`, `put_in_layer` (every thing into the layer named, or the one `showing:`
+  picks of a list, `Pool#put_in_layer`; on an Array no line adds to, nothing). A method of the game's own can
+  `yield` a thing to its caller's block. A walk hands an object of the game's own Struct, so its
   methods run, and each field holds the pool's number for that thing: `s.y += s.vy` changes it. It
   answers `face`, `draw_with`, `move`, `can_move?`, `clamp_to_screen`, `overlaps?`, the edges and
   the screen-edge tests, and `index`. The Array answers `blocked_by` and `put_in_layer`, VBlank's
@@ -665,6 +761,7 @@ Each is a friendly error naming the line.
 | an instance variable nobody named holding a slot's game variable with no copy of its own (handed in the `initialize` of a part game code makes, or one its class calls a changing verb on), given a number or changed in game code | `game_variables :held` in the class's body: then the line copies the number |
 | an instance variable not marked, set outright by a method under a test the game makes (`r.reset if k == 2`), or worked out from a number another routine gave it, then read | `game_variables :n` in the class's body |
 | a part whose numbers or Arrays change, made in a `game_loop`, a scene or a `func` (`c = Counter.new` there) | make it above the game loop, or keep it: `@counter ||= Counter.new` |
+| the same part made under `plan unless @planned`, `plan` setting `@planned` (`once_guarded_part_message`) | keep the part with `||=`, or what `plan` gives: `@plan ||= plan(...)` |
 | `@lives -= 1` in game code while `@lives` holds nil (a routine recorded later gives it its number) | a number where it is first set, `@lives = 0` in `initialize` |
 | a line that changes an instance variable's game number after Ruby used that number while building (`Array.new(part.size)`, then `@size += 1` in game code) | keep the number Ruby uses in another instance variable |
 | `fdiv` on a game number, `**` or `pow` with a power the game works out or past 32, `floor`, `ceil`, `round` or `truncate` with a number of digits, `succ` or `pred` on a fraction, `divmod` on a fraction, or any other Integer or Float method (`Value#method_missing`) | `to_i` for the whole part of a fraction (it rounds down); a power written in the game |
@@ -702,7 +799,7 @@ Each is a friendly error naming the line.
 | `nonzero?` used as a number (`lives.nonzero? \|\| 1`, `shown = lives.nonzero?`); `finite?`, `infinite?`, `integer?` on a game number | the test in full: `lives != 0 ? lives : 1` |
 | `.then` on a test | `if` |
 | a number worked out and not kept (`hp + 1` alone, `hp.abs` alone) | `hp += 1`; `hp.abs!` |
-| a constant from outside the game, or `system`, `eval`, `require`, `send` and the like | work it out above the block into a constant; `allow:` a library that is safe |
+| a constant from outside the game, or `system`, `eval`, `require`, `send` and the like (a method of the game's own class of that name, `def spawn`, is the game's and runs) | work it out above the block into a constant; `allow:` a library that is safe |
 | `instance_variable_get`, `instance_variable_set`, `method(:name)` | call the method by its name |
 | game code in a file loaded with `require_relative` | `VBlank.require_game_file` |
 

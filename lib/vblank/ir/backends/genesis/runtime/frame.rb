@@ -82,7 +82,7 @@ module VBlank
             SECOND_PAD_HELD = "rt second pad held"
             SECOND_PAD_PRESSED = "rt second pad pressed"
             PLAYERS_PAST_FIRST = "rt players past first"
-            # The second, third and fourth players' buttons as the Team Player read last left them
+            # The second to fifth players' buttons as the Team Player read last left them
             # (#emit_team_player_read), a word each, in a game that reads one (#reads_team_player?).
             TAP_BUTTONS = "rt tap buttons"
             # 1 once the interrupt has come since the game began to wait.
@@ -119,14 +119,16 @@ module VBlank
             # +pad_pressed+).
             Controller = Data.define(:held, :seen, :pressed, :pad_held, :pad_pressed)
 
-            # The second pad's, then the third and fourth players' on a Team Player in the second port.
+            # The second pad's, then the third, fourth and fifth players' on a Team Player in the second port.
             OTHER_CONTROLLERS = Ractor.make_shareable([
                                                         Controller.new(SECOND_HELD, SECOND_SEEN, SECOND_PRESSED,
                                                                        SECOND_PAD_HELD, SECOND_PAD_PRESSED),
                                                         Controller.new("rt third held", "rt third seen", "rt third pressed",
                                                                        "rt third pad held", "rt third pad pressed"),
                                                         Controller.new("rt fourth held", "rt fourth seen", "rt fourth pressed",
-                                                                       "rt fourth pad held", "rt fourth pad pressed")
+                                                                       "rt fourth pad held", "rt fourth pad pressed"),
+                                                        Controller.new("rt fifth held", "rt fifth seen", "rt fifth pressed",
+                                                                       "rt fifth pad held", "rt fifth pad pressed")
                                                       ])
 
             # The Team Player's answer to the pad's two halves, read as a pad is (TH high, then TH
@@ -161,7 +163,7 @@ module VBlank
 
             module_function
 
-            # Whether +program+ reads the third or fourth player: a button of theirs by number, or,
+            # Whether +program+ reads the third, fourth or fifth player: a button of theirs by number, or,
             # in a game that takes more than two players (`players:`), any player's button or how
             # many are connected, which they can be part of.
             def reads_team_player?(program)
@@ -173,6 +175,26 @@ module VBlank
                   several && node.kind == :players_connected
                 end
               end
+            end
+
+            # How many of the Team Player's plugs +program+ reads, the first plug the second player's: one
+            # for each player past the first, up to its `players:` or the highest player it names by
+            # number, whichever is more. A game of three or four stops the read after its own players'
+            # plugs, as a tap allows (the next frame starts it again from the handshake), and so never
+            # pays for a fifth player it does not seat. 0 for a game that reads no tap (#reads_team_player?).
+            def tap_plugs(program)
+              return 0 unless reads_team_player?(program)
+
+              named = program.walk.filter_map do |node|
+                node.player if %i[held pressed pulled].include?(node.kind) && node.player.is_a?(Integer)
+              end
+              [program.max_players.to_i, *named].max.clamp(3, OTHER_CONTROLLERS.size + 1) - 1
+            end
+
+            # Whether +program+ reads a six-button pad's X or Y: a button of that name asked of a player. `:any`
+            # alone does not count, so a game that never names them reads the pads as before.
+            def reads_six_buttons?(program)
+              program.walk.any? { |node| %i[held pressed pulled].include?(node.kind) && %i[x y].include?(node.button) }
             end
 
             # Whether the game whose places are in +memory+ reads a Team Player (#reserve).
@@ -194,8 +216,8 @@ module VBlank
             # +counted+ for a game that reads how many frames it has shown since power-on (COUNTING,
             # SETTING_UP). Must be the first places reserved, so the interrupt's are at the start of
             # work RAM (#counting_block). +second_pad+ for a game that reads it (#reads_second_pad?), and
-            # +team_player+ for one that reads the third and fourth players (#reads_team_player?).
-            def reserve(memory, counted: false, second_pad: false, team_player: false)
+            # +tap_plugs+ how many of a Team Player's plugs it reads (#tap_plugs), 0 for none.
+            def reserve(memory, counted: false, second_pad: false, tap_plugs: 0)
               if counted
                 memory.reserve(COUNTING, 2)
                 memory.reserve(SETTING_UP, 2)
@@ -224,10 +246,10 @@ module VBlank
               [SECOND_HELD, SECOND_SEEN, SECOND_PRESSED, SECOND_PAD_HELD, SECOND_PAD_PRESSED, PLAYERS_PAST_FIRST].each do |name|
                 memory.reserve(name, 2)
               end
-              return unless team_player
+              return unless tap_plugs.positive?
 
-              OTHER_CONTROLLERS.drop(1).each { |controller| controller.to_h.each_value { |name| memory.reserve(name, 2) } }
-              memory.reserve(TAP_BUTTONS, 2 * OTHER_CONTROLLERS.size)
+              OTHER_CONTROLLERS.first(tap_plugs).drop(1).each { |controller| controller.to_h.each_value { |name| memory.reserve(name, 2) } }
+              memory.reserve(TAP_BUTTONS, 2 * tap_plugs)
             end
 
             # Whether the game whose places are in +memory+ reads the second pad (#reserve).
@@ -249,13 +271,13 @@ module VBlank
             # rt_sound_frame; +samples+ for one that plays recordings, whose interrupt reads the buttons
             # with the Z80 kept off the cartridge (Recordings#emit_z80_kept_off_for_pad).
             # +count_at+ is where a game that reads how many frames it has shown since power-on keeps that
-            # count, and nil for any other.
-            def emit(asm, memory, sound: false, samples: false, count_at: nil)
+            # count, and nil for any other. +six_buttons+ for a game that reads X or Y (#emit_pad_now).
+            def emit(asm, memory, sound: false, samples: false, count_at: nil, six_buttons: false)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               emit_interrupt(asm, at, samples, counting: !count_at.nil?, strikes: Strikes.strikes?(memory))
               emit_wait(asm, at, sound, memory.reserved?(LAST_PASS), strikes: Strikes.strikes?(memory))
               emit_show_pass(asm, at, count_at && asm.disp(5, Memory.displacement(count_at)), strikes: Strikes.strikes?(memory))
-              emit_buttons(asm, memory, at)
+              emit_buttons(asm, memory, at, six_buttons)
               emit_stopping(asm, at)
             end
 
@@ -425,13 +447,15 @@ module VBlank
             # The second pad is read the same way through the next port along ($A10005), in a game that
             # reads it (#reads_second_pad?). A port with nothing plugged in reads every line high, so no
             # button of it is down.
-            def emit_buttons(asm, memory, at)
+            def emit_buttons(asm, memory, at, six_buttons = false)
               h = Console::GenesisHardware
               second = second_pad?(memory)
               # rt_buttons_now: D0 = the first pad's buttons held now, a bit each in IR::Buttons's order;
               # rt_second_buttons_now the second's.
-              emit_pad_now(asm, "rt_buttons_now", h::PAD1_DATA)
-              emit_pad_now(asm, "rt_second_buttons_now", h::PAD2_DATA) if second
+              emit_pad_now(asm, "rt_buttons_now", h::PAD1_DATA, six_buttons: six_buttons)
+              # In a Team Player game the second port's routine reads the tap's ID, and more turns of the select
+              # line would break the tap's handshake: the tap hands X and Y over itself.
+              emit_pad_now(asm, "rt_second_buttons_now", h::PAD2_DATA, six_buttons: six_buttons && !team_player?(memory)) if second
 
               # In the interrupt, every frame: the buttons held now, and every one that went down
               # since the frame before added to those pressed during the pass.
@@ -440,7 +464,7 @@ module VBlank
               emit_pad_noted(asm, at, SEEN, PAD_PRESSED, PAD_HELD)
               if team_player?(memory)
                 asm.jsr(asm.abs_l("rt_tap_read"))
-                OTHER_CONTROLLERS.each_with_index do |controller, index|
+                other_controllers(memory).each_with_index do |controller, index|
                   asm.move(:w, at.call(TAP_BUTTONS, index * 2), asm.d(0))
                   emit_pad_noted(asm, at, controller.seen, controller.pad_pressed, controller.pad_held)
                 end
@@ -453,13 +477,14 @@ module VBlank
               emit_read_buttons(asm, memory, at)
               return unless team_player?(memory)
 
-              emit_team_player_read(asm, at)
-              emit_tap_held_from_power_on(asm, at)
+              tapped = other_controllers(memory)
+              emit_team_player_read(asm, at, tapped.size, six_buttons)
+              emit_tap_held_from_power_on(asm, at, tapped)
             end
 
             # ### The Team Player
             #
-            # Two adapters let four people play: Sega's Team Player, which plugs into one port and has
+            # Two adapters let more than two people play: Sega's Team Player, which plugs into one port and has
             # four plugs of its own, and EA's 4 Way Play, which takes both ports. The Team Player is the
             # one read here: the first port's pad stays the first player, as on a console with no
             # adapter, the adapter in the second port gives the console's pads 2 to 5, and the Super
@@ -471,22 +496,22 @@ module VBlank
             # TR high, and each toggle of TR after hands over a nibble in the low four bits once TL
             # matches it: two noughts, the kind of pad in each of its four plugs, then each plug's
             # buttons in turn, two nibbles for a pad of three buttons (right, left, down, up; then
-            # start, A, C, B) and three for one of six, 0 where a button is down. The third and fourth
-            # players are its second and third plugs; its fourth, the console's fifth pad, is not read.
+            # start, A, C, B) and three for one of six, 0 where a button is down. The third, fourth and fifth
+            # players are its second, third and fourth plugs.
             # After it, the data port goes back to $60 and the control port to the pad's own $40, so
             # the next frame reads the port as a pad again.
             #
-            # A port with no Team Player is a pad, read as one, and the third and fourth players hold
+            # A port with no Team Player is a pad, read as one, and the third to fifth players hold
             # nothing. A tap that stops answering, or answers out of turn, holds nothing at all.
             #
-            # rt_tap_read: TAP_BUTTONS holds the second, third and fourth players' buttons, a bit each in
-            # IR::Buttons's order. D0 to D3 are used.
-            def emit_team_player_read(asm, at)
+            # rt_tap_read: TAP_BUTTONS holds the buttons of the first +plugs+ plugs (#tap_plugs), the
+            # second player's first, a bit each in IR::Buttons's order. D0 to D3 are used.
+            def emit_team_player_read(asm, at, plugs, six_buttons = false)
               h = Console::GenesisHardware
               asm.label("rt_tap_read")
               asm.jsr(asm.abs_l("rt_second_buttons_now"))
               asm.move(:w, asm.d(0), at.call(TAP_BUTTONS))
-              asm.clr(:l, at.call(TAP_BUTTONS, 2))
+              emit_tap_words_cleared(asm, at, 1, plugs)
               # rt_second_buttons_now leaves the port's two halves in D1 and D2, turned over.
               asm.move(:b, asm.d(1), asm.d(3))
               asm.and(:b, asm.imm(0x0F), asm.d(3))
@@ -518,8 +543,8 @@ module VBlank
                 asm.lsl(:w, 4, asm.d(4))
                 asm.or(:w, asm.d(0), asm.d(4))
               end
-              # The first three plugs' buttons, the second, third and fourth players'.
-              asm.moveq(OTHER_CONTROLLERS.size - 1, asm.d(5))
+              # The plugs' buttons the game reads, the second player's first.
+              asm.moveq(plugs - 1, asm.d(5))
               asm.label("rt_tap_read_plug")
               asm.rol(:w, 4, asm.d(4))
               asm.move(:b, asm.d(4), asm.d(6))
@@ -538,12 +563,14 @@ module VBlank
               asm.or(:w, asm.d(0), asm.d(7))
               asm.tst(:b, asm.d(6))
               asm.branch(:eq, "rt_tap_read_three")
-              emit_tap_nibble(asm, "rt_tap_read_six") # mode, X, Y and Z, which a game cannot ask for yet
+              emit_tap_nibble(asm, "rt_tap_read_six") # mode, X, Y and Z, of which a game can ask for X and Y
+              asm.move(:b, asm.d(0), asm.d(1)) if six_buttons
               asm.label("rt_tap_read_three")
               asm.not(:b, asm.d(7))
               # D7's high byte is nought already: both nibbles came in as words of four bits.
               asm.add(:w, asm.d(7), asm.d(7))
               asm.move(:w, asm.idx(1, 0, 7, :w), asm.post(0))
+              emit_tap_x_and_y(asm) if six_buttons
               asm.dbra(asm.d(5), "rt_tap_read_plug")
               asm.bra("rt_tap_read_rest")
               asm.label("rt_tap_read_empty")
@@ -551,8 +578,7 @@ module VBlank
               asm.dbra(asm.d(5), "rt_tap_read_plug")
               asm.bra("rt_tap_read_rest")
               asm.label("rt_tap_read_lost")
-              asm.clr(:w, at.call(TAP_BUTTONS))
-              asm.clr(:l, at.call(TAP_BUTTONS, 2))
+              emit_tap_words_cleared(asm, at, 0, plugs)
               asm.label("rt_tap_read_rest")
               asm.move(:b, asm.imm(TAP_REST), asm.ind(2))
               asm.move(:b, asm.imm(h::PAD_TH), asm.abs_l(h::PAD2_CONTROL))
@@ -564,6 +590,33 @@ module VBlank
               # bit 1 where a button is down, to the buttons in IR::Buttons's order.
               asm.label("rt_tap_buttons_table")
               asm.data_words(Array.new(256) { |byte| tap_buttons(byte) })
+            end
+
+            # A six-button plug's third nibble, kept in D1 as it came (mode, X, Y and Z from the top, 0 where down):
+            # its X and Y added to the word just stored for the plug (A0 is past it). A three-button plug (D6 holds
+            # its kind, nought for three) has none.
+            def emit_tap_x_and_y(asm)
+              asm.tst(:b, asm.d(6))
+              asm.branch(:eq, "rt_tap_read_no_extra")
+              asm.not(:b, asm.d(1))
+              asm.btst(2, asm.d(1))
+              asm.branch(:eq, "rt_tap_read_no_x")
+              asm.or(:w, asm.imm(BUTTON_BITS.fetch(:x)), asm.disp(0, -2))
+              asm.label("rt_tap_read_no_x")
+              asm.btst(1, asm.d(1))
+              asm.branch(:eq, "rt_tap_read_no_extra")
+              asm.or(:w, asm.imm(BUTTON_BITS.fetch(:y)), asm.disp(0, -2))
+              asm.label("rt_tap_read_no_extra")
+            end
+
+            # TAP_BUTTONS's words from +first+ up to +plugs+ cleared, a long word where two are left.
+            def emit_tap_words_cleared(asm, at, first, plugs)
+              word = first
+              if (plugs - first).odd?
+                asm.clr(:w, at.call(TAP_BUTTONS, word * 2))
+                word += 1
+              end
+              (word...plugs).step(2) { |pair| asm.clr(:l, at.call(TAP_BUTTONS, pair * 2)) }
             end
 
             # One nibble of the Team Player, written in place, its labels named from +label+: TR set to
@@ -596,13 +649,14 @@ module VBlank
             # rt_tap_held_from_power_on: the Team Player's buttons held from power-on, read once work RAM
             # is cleared, made the first pass's, as Boot makes the first pad's; and the players past
             # the first holding any connected from the first pass (Reference#count_connected_players).
-            def emit_tap_held_from_power_on(asm, at)
+            # +controllers+ are the pads the tap's plugs give (#other_controllers).
+            def emit_tap_held_from_power_on(asm, at, controllers)
               asm.label("rt_tap_held_from_power_on")
               asm.jsr(asm.abs_l("rt_tap_read"))
-              OTHER_CONTROLLERS.each_with_index do |controller, index|
+              controllers.each_with_index do |controller, index|
                 asm.move(:w, at.call(TAP_BUTTONS, index * 2), at.call(controller.held))
               end
-              emit_players_past_first_raised(asm, at, OTHER_CONTROLLERS.map(&:held), "rt_tap_held_joined")
+              emit_players_past_first_raised(asm, at, controllers.map(&:held), "rt_tap_held_joined")
               asm.rts
             end
 
@@ -621,8 +675,14 @@ module VBlank
               end
             end
 
-            # +label+: D0 = the buttons held now on the pad whose data port is +data+. D1 and D2 are used.
-            def emit_pad_now(asm, label, data)
+            # +label+: D0 = the buttons held now on the pad whose data port is +data+. D1 to D3 are used.
+            #
+            # With +six_buttons+, the select line is turned over twice more after the two reads (a six-button pad
+            # counts its rising turns): the next low half answers 0000 where a three-button pad does not, which
+            # says it has six buttons, and the next high half hands over mode, X, Y and Z (plutiedev,
+            # "Controllers"). A pad that does not answer so has no X or Y. The port is left as the reads leave it
+            # without them, select low.
+            def emit_pad_now(asm, label, data, six_buttons: false)
               h = Console::GenesisHardware
               asm.label(label)
               asm.move(:b, asm.imm(h::PAD_TH), asm.abs_l(data))
@@ -631,6 +691,7 @@ module VBlank
               asm.move(:b, asm.imm(0), asm.abs_l(data))
               2.times { asm.nop }
               asm.move(:b, asm.abs_l(data), asm.d(2))
+              emit_pad_extra_reads(asm, h, data) if six_buttons
               asm.not(:b, asm.d(1))
               asm.not(:b, asm.d(2))
               asm.moveq(0, asm.d(0))
@@ -639,7 +700,40 @@ module VBlank
                 asm.branch_over(:eq, 4)
                 asm.or(:w, asm.imm(BUTTON_BITS.fetch(name)), asm.d(0))
               end
+              emit_pad_x_and_y(asm, label) if six_buttons
               asm.rts
+            end
+
+            # The two more turns of the select line a six-button pad is read with, into D3: the low half's byte
+            # above and the high half's below.
+            def emit_pad_extra_reads(asm, h, data)
+              asm.move(:b, asm.imm(h::PAD_TH), asm.abs_l(data))
+              2.times { asm.nop }
+              asm.move(:b, asm.imm(0), asm.abs_l(data))
+              2.times { asm.nop }
+              asm.move(:b, asm.abs_l(data), asm.d(3))
+              asm.lsl(:w, 8, asm.d(3))
+              asm.move(:b, asm.imm(h::PAD_TH), asm.abs_l(data))
+              2.times { asm.nop }
+              asm.move(:b, asm.abs_l(data), asm.d(3))
+              asm.move(:b, asm.imm(0), asm.abs_l(data))
+            end
+
+            # X and Y added to D0 from D3, where the low half's byte is on top: a six-button pad answers 0000 in
+            # the low nibble of that byte (all four high once turned over), and any other leaves them out.
+            def emit_pad_x_and_y(asm, label)
+              asm.not(:w, asm.d(3))
+              asm.move(:w, asm.d(3), asm.d(2))
+              asm.and(:w, asm.imm(0x0F00), asm.d(2))
+              asm.cmp(:w, asm.imm(0x0F00), asm.d(2))
+              asm.branch(:ne, "#{label}_no_extra")
+              asm.btst(2, asm.d(3))
+              asm.branch_over(:eq, 4)
+              asm.or(:w, asm.imm(BUTTON_BITS.fetch(:x)), asm.d(0))
+              asm.btst(1, asm.d(3))
+              asm.branch_over(:eq, 4)
+              asm.or(:w, asm.imm(BUTTON_BITS.fetch(:y)), asm.d(0))
+              asm.label("#{label}_no_extra")
             end
 
             # D0, the buttons held now on a pad, kept in +held+ and +seen+, and those that were not
@@ -665,7 +759,7 @@ module VBlank
               asm.clr(:w, at.call(PAD_PRESSED))
               asm.move(:w, at.call(PAD_HELD), at.call(HELD))
               if team_player?(memory)
-                emit_tap_buttons_for_pass(asm, at)
+                emit_tap_buttons_for_pass(asm, at, other_controllers(memory))
               elsif second_pad?(memory)
                 emit_second_pad_taken(asm, at)
               end
@@ -704,16 +798,16 @@ module VBlank
               asm.move(:w, at.call(SECOND_PAD_HELD), at.call(SECOND_HELD))
             end
 
-            # The second, third and fourth players' buttons for the pass about to start, as the first's
+            # The buttons of +controllers+, the pads the tap's plugs give, for the pass about to start, as the first's
             # are taken; and each connected from the first pass a button of theirs went down in the
             # frames the last one took (Reference#count_connected_players).
-            def emit_tap_buttons_for_pass(asm, at)
-              OTHER_CONTROLLERS.each do |controller|
+            def emit_tap_buttons_for_pass(asm, at, controllers)
+              controllers.each do |controller|
                 asm.move(:w, at.call(controller.pad_pressed), at.call(controller.pressed))
                 asm.clr(:w, at.call(controller.pad_pressed))
                 asm.move(:w, at.call(controller.pad_held), at.call(controller.held))
               end
-              emit_players_past_first_raised(asm, at, OTHER_CONTROLLERS.map(&:pressed), "rt_read_buttons_joined")
+              emit_players_past_first_raised(asm, at, controllers.map(&:pressed), "rt_read_buttons_joined")
             end
 
             # STOPPING. rt_halt stops the game where it is: what it drew since its last frame is

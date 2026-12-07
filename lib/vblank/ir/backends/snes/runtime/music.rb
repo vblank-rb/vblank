@@ -25,9 +25,20 @@ module VBlank
           # end.
           module Music
             # The sound effects' timer, in a game whose effects are on one (IR::Tunes.effect_clock_step):
-            # its count, a word from power-on, and whether the frame playing now has a tick.
+            # its count, a word from power-on, and whether the frame playing now has a tick; and while a
+            # pass over the effects starts what was asked for, at once, and plays nothing else, not nought.
             EFFECT_CLOCK = "rt sfx clock"
             EFFECT_TICKED = "rt sfx ticked"
+            EFFECTS_STARTING = "rt sfx starting"
+            # ...and where the effects' tempo is counted on a driver's own interrupt
+            # (IR::Tunes.effect_tempo_step), the clock above is the interrupt's, and these are the tempo's
+            # count, a word from power-on, and whether an effect started this frame moves on with the tick
+            # playing now: not on the frame's first interrupt, the one it started on.
+            EFFECT_TEMPO = "rt sfx tempo"
+            STARTED_MOVE_ON = "rt sfx started move on"
+            # ...and where a song's start sets the count, or the effects count at the tune's tempo, what it adds
+            # until it next comes round after a song's start, nought for the tempo (#emit_step_effect_tempo).
+            TEMPO_NOW = "rt sfx tempo now"
             NAMED = "rt music named" # The tune the game named last (SNES::Music#number), nought for none
             PLAYING = "rt music playing" # The tune playing
             STOPS = "rt music stops" # How many times the game asked stop_music
@@ -115,8 +126,11 @@ module VBlank
             # +follows_level+ for a game that sets the music volume (SNES::Music.follows_level?);
             # +effects+ how many sound effects the game has (Effects).
             def reserve(memory, follows_level: false, effects: 0, holds: false, wobbles: false, steps_shapes: false, swells: false,
-                        slides: false, sides: false, effect_clock_step: nil)
-              [EFFECT_CLOCK, EFFECT_TICKED].each { |name| memory.reserve(name, 2) } if effect_clock_step
+                        slides: false, sides: false, effect_clock_step: nil, effect_tempo_step: nil, counts_tempo_now: false,
+                        driver_habits: nil, count_at_song_start: nil)
+              [EFFECT_CLOCK, EFFECT_TICKED, EFFECTS_STARTING].each { |name| memory.reserve(name, 2) } if effect_clock_step
+              [EFFECT_TEMPO, STARTED_MOVE_ON].each { |name| memory.reserve(name, 2) } if effect_clock_step && effect_tempo_step
+              memory.reserve(TEMPO_NOW, 2) if effect_clock_step && effect_tempo_step && counts_tempo_now
               memory.reserve(TUNE_HELD, 2) if holds
               memory.reserve(LOUDNESS_LIST, 2) if sides
               memory.reserve(SLIDE_CURSOR, 2) if slides
@@ -136,6 +150,10 @@ module VBlank
                ENTRY, NOTE].each { |name| memory.reserve(name, 2) }
               memory.reserve(CURSORS, SNES::Music::PARTS * 2)
               Effects.reserve(memory, effects) if effects.positive?
+              if driver_habits # the effects on a driver's wakes (DriverWakes.on_wakes?)
+                DriverWakes.reserve(memory, driver_habits, most_wakes: IR::Tunes.most_ticks_a_frame(effect_clock_step),
+                                                           count_at_song_start: count_at_song_start)
+              end
               return unless follows_level
 
               [LEVEL_SET, LOUDNESS, LEVEL_NOW, LOUDNESS_TABLE, HELD_END, HELD_WALK, CHANNEL_FOUND].each { |name| memory.reserve(name, 2) }
@@ -150,18 +168,28 @@ module VBlank
             # +level_at+ is where a game that sets its music volume keeps it (IR::Tunes::LEVEL), or nil;
             # +effects+ how many sound effects the game has; +notes_apart+ for a game whose song
             # parts' notes are apart from the table (SongBanks).
-            def emit(asm, memory, level_at: nil, effects: 0, recorded: false, notes_apart: false, effect_clock_step: nil)
+            def emit(asm, memory, level_at: nil, effects: 0, recorded: false, notes_apart: false, effect_clock_step: nil,
+                     effect_tempo_step: nil, count_at_song_start: nil, tune_tempo_steps: nil, driver_habits: nil)
+              count_at_song_start = nil unless effects.positive? && effect_clock_step
+              effect_tempo_step = :tune if tune_tempo_steps && effect_tempo_step # the song playing's (#emit_step_effect_tempo)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
               sharing = effects.positive?
-              reserve_notes_apart(memory) if notes_apart
-              emit_game_side(asm, at)
+              refuse_notes_held_apart_in_table!(memory) unless notes_apart
+              reserve_notes_apart_unheld!(memory) if notes_apart && !notes_apart?(memory)
+              emit_game_side(asm, at, memory)
               emit_tune_hold(asm, at) if holds?(memory)
-              emit_frames(asm, at, sharing, memory, sharing && effect_clock_step)
+              if DriverWakes.on_wakes?(memory)
+                DriverWakes.emit_frame(asm, at, memory, step: effect_clock_step, tempo: effect_tempo_step, habits: driver_habits,
+                                                        level_at: level_at, count_at_song_start: count_at_song_start)
+              else
+                emit_frames(asm, at, sharing, memory, sharing && effect_clock_step, effect_tempo_step)
+              end
               emit_wobbles(asm, at, memory) if wobbles?(memory)
               emit_shapes(asm, at, memory) if steps_shapes?(memory)
               emit_swells(asm, at, memory) if swells?(memory)
               emit_slides(asm, at, memory) if slides?(memory)
-              emit_switch(asm, at, memory, level_at, sharing, recorded)
+              emit_switch(asm, at, memory, level_at, sharing, recorded, count_at_song_start)
+              emit_tune_tempo_steps(asm, tune_tempo_steps) if tune_tempo_steps && effect_clock_step && sharing
               emit_song_frame(asm, at, memory, level_at, sharing, recorded)
               emit_level(asm, at, memory, level_at, recorded) if level_at
               Effects.emit(asm, memory, level_at, recorded: recorded) if sharing
@@ -181,13 +209,51 @@ module VBlank
             # alike: an effect's notes stay in the table, and its note is copied from there
             # (rt_music_note_from_table) before the routines a tune's and an effect's notes share. A
             # game whose songs fit reads its notes in the table as it always did, and has neither place.
+            #
+            # Why the pointer's room is held. The 65816 reads through a 24-bit pointer only where the
+            # pointer itself is on the direct page, `LDA [dp],Y` (the WDC 65816 data sheet, "Direct
+            # Indirect Long Indexed"; the SNESdev wiki's 65c816 pages). That page is small, and the
+            # game's busiest variables take what the runtime leaves of it. Whether the notes go apart
+            # is known only once the songs are laid out, after the variables have their places
+            # (SongBanks.lay_out). So a build first tries without holding the room: a try whose notes
+            # went apart takes the pointer from what the variables left, and where they left too
+            # little it stops (NotesApartUnheld). The next try holds the room before the variables
+            # are placed (#reserve_notes_apart, from Runtime#reserve_music, given SNES's
+            # +notes_apart+ setting). A game whose songs fit one bank never holds it, and builds the
+            # bytes it always did.
             NOTE_COPY = "rt music note copy"
             NOTE_POINTER = "rt music note pointer"
             NOTE_POINTER_BYTES = 4 # Three of address, and the nought the 16-bit store of its bank writes
 
+            # Raised where the songs' notes went apart but the direct page has no room left for their
+            # pointer, because no room was held for it before the variables were placed. The build
+            # tries again with the room held (SNES#settings_after).
+            class NotesApartUnheld < Memory::Full; end
+
             def reserve_notes_apart(memory)
               memory.reserve(NOTE_COPY, SNES::Music::NOTE_BYTES)
               memory.reserve_scratch(NOTE_POINTER, NOTE_POINTER_BYTES)
+            end
+
+            # The notes' places, taken once the songs are laid out with their notes apart, where
+            # #reserve_notes_apart did not hold them first: raises NotesApartUnheld where the
+            # variables left the direct page too little room for the pointer.
+            def reserve_notes_apart_unheld!(memory)
+              memory.reserve(NOTE_COPY, SNES::Music::NOTE_BYTES)
+              if memory.scratch_free < NOTE_POINTER_BYTES
+                raise NotesApartUnheld, "the runtime's direct page has no room for the pointer to the songs' notes"
+              end
+
+              memory.reserve_scratch(NOTE_POINTER, NOTE_POINTER_BYTES)
+            end
+
+            # Raises where the notes' places were held (#reserve_notes_apart) but the songs were laid
+            # out with their notes in the table. The player reads a note from NOTE_COPY wherever
+            # those places are, so it would read every note from the wrong place.
+            def refuse_notes_held_apart_in_table!(memory)
+              return unless notes_apart?(memory)
+
+              raise LoweringError, "the songs' notes were held apart, but they were laid out in the table"
             end
 
             # Whether the song parts' notes are apart from the table (NOTE_COPY).
@@ -705,15 +771,21 @@ module VBlank
             # rt_music_play(tune): play it from the next frame, unless it is playing already.
             # rt_music_play_now(tune): the same, and a tune that is starting plays its first frame
             # here (Reference::Player#start_song_here). rt_music_stop(): no tune.
-            def emit_game_side(asm, at)
+            #
+            # In a game that names a song at a row, a song named or stopped another way is no longer the
+            # one named at a row (DriverWakes::SONG_AT_ROW).
+            def emit_game_side(asm, at, memory)
+              song_rows = DriverWakes.song_rows?(memory)
               asm.label("rt_music_play")
               asm.lda(asm.direct(Sound::R0))
               asm.sta(at.call(NAMED))
+              asm.stz(at.call(DriverWakes::SONG_AT_ROW)) if song_rows
               asm.rtl
 
               asm.label("rt_music_play_now")
               asm.lda(asm.direct(Sound::R0))
               asm.sta(at.call(NAMED))
+              asm.stz(at.call(DriverWakes::SONG_AT_ROW)) if song_rows
               # The tune named, caught up with here: one that starts plays its first frame.
               asm.label("rt_music_start_here")
               asm.jsr(asm.abs("rt_music_switch"))
@@ -726,6 +798,7 @@ module VBlank
 
               asm.label("rt_music_stop")
               asm.stz(at.call(NAMED))
+              asm.stz(at.call(DriverWakes::SONG_AT_ROW)) if song_rows
               asm.inc(at.call(STOPS))
               asm.rtl
 
@@ -764,6 +837,7 @@ module VBlank
               asm.tax
               asm.lda(asm.long_x("music_data", 2))
               asm.sta(at.call(NAMED))
+              asm.stz(at.call(DriverWakes::SONG_AT_ROW)) if song_rows
               asm.lda(1)
               asm.rts
               asm.label("rt_music_name_from_list_outside")
@@ -777,21 +851,33 @@ module VBlank
             # (Effects).
             #
             # In a game whose sound effects are on a timer, the timer moves on first (+clock_step+, its
-            # step), and on a frame with no tick neither pass over the effects is made.
-            def emit_frames(asm, at, sharing, memory, clock_step = nil)
+            # step), and each side of the tune is two passes over the effects (#emit_effect_pass): what
+            # was asked for starts, and then, on a frame with a tick, every effect moves on that tick.
+            def emit_frames(asm, at, sharing, memory, clock_step = nil, tempo_step = nil)
               strikes = clock_step && memory.reserved?(Strikes::FROM_SENT)
+              tempo_step = nil unless clock_step
               asm.label("rt_music_frame")
               asm.jsr(asm.abs("rt_music_switch"))
               asm.jsl(asm.long("rt_strikes_mark")) if strikes
               Strikes.emit_first_offset(asm, memory, EFFECT_CLOCK, clock_step) if strikes
+              Strikes.emit_tick_offset_kept(asm, memory) if strikes && !tempo_step
               emit_step_effect_clock(asm, at, clock_step) if clock_step
-              emit_effect_pass(asm, at, "rt_sfx_above", clock_step, strikes: strikes) if sharing
+              emit_find_first_tick(asm, at, memory, clock_step, tempo_step, strikes) if tempo_step
+              emit_effect_pass(asm, at, memory, "rt_sfx_above", clock_step, strikes: strikes) if sharing
               asm.lda(at.call(PLAYING))
               asm.beq("rt_music_frame_played")
               asm.jsr(asm.abs("rt_music_song_frame"))
               asm.label("rt_music_frame_played")
-              emit_effect_pass(asm, at, "rt_sfx_below", clock_step, strikes: strikes) if sharing
-              emit_later_ticks(asm, at, memory, clock_step, strikes) if sharing && clock_step && IR::Tunes.most_ticks_a_frame(clock_step) > 1
+              emit_effect_pass(asm, at, memory, "rt_sfx_below", clock_step, strikes: strikes) if sharing
+              if sharing && clock_step && IR::Tunes.most_ticks_a_frame(clock_step) > 1
+                tempo_step ? emit_later_interrupts(asm, at, memory, clock_step, tempo_step, strikes) : emit_later_ticks(asm, at, memory, clock_step, strikes)
+              end
+              emit_frame_end(asm, memory, strikes: strikes)
+            end
+
+            # What every frame ends with, inline: the notes that swell, slide, wobble and step their shapes
+            # moved on, the sound unit told the frame's strikes are over, and back.
+            def emit_frame_end(asm, memory, strikes:)
               asm.jsr(asm.abs("rt_music_swells")) if swells?(memory)
               asm.jsr(asm.abs("rt_music_slides")) if slides?(memory)
               asm.jsr(asm.abs("rt_music_wobbles")) if wobbles?(memory)
@@ -813,17 +899,34 @@ module VBlank
               asm.sta(at.call(EFFECT_TICKED))
             end
 
-            # A call of one of the passes over the effects, +routine+, inline: past it on a frame the
-            # effects' timer has no tick, when they are on one. With +strikes+ the pass's notes are
-            # struck inside the frame (Strikes), and UNTIL_NOW follows what it sent.
-            def emit_effect_pass(asm, at, routine, clock_step, strikes: false)
+            # A call of one of the passes over the effects, +routine+, inline. When they are on a timer it
+            # is two: one that starts what was asked for at once, as a sound driver strikes an effect's
+            # first note the moment it is told (EFFECTS_STARTING, Effects#emit_frame), and then, past it on
+            # a frame the effects' timer has no tick, one that moves every effect on the tick. With
+            # +strikes+ the pass's notes are struck inside the frame (Strikes), the starting pass's at
+            # the frame's start, and UNTIL_NOW follows what each sent. The sound unit does its list in the
+            # order it was told, so the starting pass below the tune, told after the tick's pass above it,
+            # is struck at that tick where the pass above sent something for it.
+            def emit_effect_pass(asm, at, memory, routine, clock_step, strikes: false)
               unless clock_step
                 asm.jsr(asm.abs(routine))
                 return
               end
 
+              asm.lda(1)
+              asm.sta(at.call(EFFECTS_STARTING))
+              if strikes && memory.reserved?(Strikes::START_OFFSET)
+                asm.lda(asm.abs(memory[Strikes::START_OFFSET]))
+                asm.sta(asm.abs(memory[Strikes::OFFSET]))
+              elsif strikes
+                asm.stz(asm.abs(memory[Strikes::OFFSET]))
+              end
+              asm.jsr(asm.abs(routine))
+              asm.jsl(asm.long("rt_strikes_close")) if strikes
+              asm.stz(at.call(EFFECTS_STARTING))
               asm.lda(at.call(EFFECT_TICKED))
               asm.beq("#{routine}_untimed")
+              Strikes.emit_tick_offset_taken(asm, memory) if strikes
               asm.jsr(asm.abs(routine))
               asm.jsl(asm.long("rt_strikes_close")) if strikes
               asm.label("#{routine}_untimed")
@@ -848,9 +951,111 @@ module VBlank
               asm.label("rt_sfx_later_ticks_done")
             end
 
+            # With the tempo counted on a driver's own interrupt (IR::Tunes.effect_tempo_step), inline after
+            # the clock has moved on: EFFECT_TICKED holds the frame's interrupts, and each in turn adds the
+            # tempo's step to its count until one comes round, which is the frame's first tick. EFFECT_TICKED
+            # is left the interrupts from that one on, nought for a frame with no tick; with +strikes+, the
+            # starting pass is struck on the frame's first interrupt (START_OFFSET, the frame's start where
+            # it has none) and the tick on its own (TICK_OFFSET). An effect started this frame moves on with
+            # that tick unless it is on the first interrupt, the one it started on (STARTED_MOVE_ON).
+            def emit_find_first_tick(asm, at, memory, clock_step, tempo_step, strikes)
+              asm.stz(at.call(STARTED_MOVE_ON))
+              if strikes
+                asm.lda(at.call(EFFECT_TICKED))
+                asm.bne("rt_sfx_some_interrupt")
+                asm.stz(asm.abs(memory[Strikes::OFFSET]))
+                asm.label("rt_sfx_some_interrupt")
+                asm.lda(asm.abs(memory[Strikes::OFFSET]))
+                asm.sta(asm.abs(memory[Strikes::START_OFFSET]))
+              end
+              asm.label("rt_sfx_interrupt")
+              asm.lda(at.call(EFFECT_TICKED))
+              asm.beq("rt_sfx_interrupts_found")
+              emit_step_effect_tempo(asm, at, tempo_step, memory)
+              asm.bcs("rt_sfx_interrupts_found")
+              asm.dec(at.call(EFFECT_TICKED))
+              asm.lda(1)
+              asm.sta(at.call(STARTED_MOVE_ON))
+              Strikes.emit_next_offset(asm, memory, clock_step) if strikes
+              asm.bra("rt_sfx_interrupt")
+              asm.label("rt_sfx_interrupts_found")
+              Strikes.emit_tick_offset_kept(asm, memory) if strikes
+            end
+
+            # A tune starting sets the effects' tempo count where a driver's song start does
+            # (IR::Tunes.effect_count_at_song_start), inline, and counts it at that until it next comes round
+            # (TEMPO_NOW). The frame's ticks are then counted from there.
+            def emit_tick_count_at_song_start(asm, at, count)
+              asm.lda(count)
+              asm.sta(at.call(EFFECT_TEMPO))
+              asm.sta(at.call(TEMPO_NOW))
+            end
+
+            # The tempo's count moved on an interrupt, inline, the carry set where it comes round: a tick. It
+            # adds +step+, or for :tune the step of the song playing from "tune_tempo_steps", a word a song by
+            # its number, nought for none (IR::Tunes.tune_tempo_steps); and where a song's start set what it
+            # adds until it comes round (TEMPO_NOW), that, put back to nought as it does. Uses X.
+            def emit_step_effect_tempo(asm, at, step, memory = nil)
+              unless memory&.reserved?(TEMPO_NOW)
+                asm.lda(at.call(EFFECT_TEMPO))
+                asm.clc
+                asm.adc(step)
+                asm.sta(at.call(EFFECT_TEMPO))
+                return
+              end
+
+              asm.lda(at.call(TEMPO_NOW))
+              asm.bne(stepped = "rt_sfx_tempo_stepped_#{asm.here}")
+              if step == :tune
+                asm.lda(at.call(PLAYING))
+                asm.asl
+                asm.tax
+                asm.lda(asm.long_x("tune_tempo_steps"))
+              else
+                asm.lda(step)
+              end
+              asm.label(stepped)
+              asm.clc
+              asm.adc(at.call(EFFECT_TEMPO))
+              asm.sta(at.call(EFFECT_TEMPO))
+              asm.bcc(kept = "rt_sfx_tempo_kept_#{asm.here}")
+              asm.stz(at.call(TEMPO_NOW)) # STZ leaves the carry
+              asm.label(kept)
+            end
+
+            # "tune_tempo_steps": what the effects' tempo count adds while each song plays, a word for no song
+            # and then one a song, in the order declared (IR::Tunes.tune_tempo_steps).
+            def emit_tune_tempo_steps(asm, steps)
+              asm.label("tune_tempo_steps")
+              asm.data_words(0, *steps)
+            end
+
+            # ...and each interrupt after the first tick's, inline after its pass below the tune: the tempo
+            # moved on, and where it comes round, both passes again with an effect started this frame
+            # moving on too, with +strikes+ each on its interrupt.
+            def emit_later_interrupts(asm, at, memory, clock_step, tempo_step, strikes)
+              asm.lda(1)
+              asm.sta(at.call(STARTED_MOVE_ON))
+              asm.label("rt_sfx_later_interrupt")
+              asm.lda(at.call(EFFECT_TICKED))
+              asm.branch_long(:beq, "rt_sfx_later_interrupts_done")
+              asm.dec
+              asm.sta(at.call(EFFECT_TICKED))
+              asm.branch_long(:beq, "rt_sfx_later_interrupts_done")
+              Strikes.emit_next_offset(asm, memory, clock_step) if strikes
+              emit_step_effect_tempo(asm, at, tempo_step, memory)
+              asm.bcc("rt_sfx_later_interrupt")
+              asm.jsr(asm.abs("rt_sfx_above"))
+              asm.jsl(asm.long("rt_strikes_close")) if strikes
+              asm.jsr(asm.abs("rt_sfx_below"))
+              asm.jsl(asm.long("rt_strikes_close")) if strikes
+              asm.bra("rt_sfx_later_interrupt")
+              asm.label("rt_sfx_later_interrupts_done")
+            end
+
             # rt_music_switch: caught up with the tune the game names (Reference::Player#switch_to_wanted_song).
             # A is 1 when that changed what is playing, nought when not.
-            def emit_switch(asm, at, memory, level_at, sharing, recorded)
+            def emit_switch(asm, at, memory, level_at, sharing, recorded, count_at_song_start = nil)
               asm.label("rt_music_switch")
               asm.lda(at.call(ENDED))
               asm.beq("rt_music_switch_live")
@@ -898,6 +1103,7 @@ module VBlank
               asm.sta(at.call(SONG))
               asm.stz(at.call(FRAME))
               asm.stz(at.call(AGAIN))
+              emit_tick_count_at_song_start(asm, at, count_at_song_start) if count_at_song_start
               asm.jsr(asm.abs("rt_music_from_the_top"))
               asm.label("rt_music_switch_changed")
               asm.lda(1)

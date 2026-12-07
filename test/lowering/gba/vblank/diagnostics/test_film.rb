@@ -3,6 +3,7 @@
 require "test_helper"
 require "json"
 require "open3"
+require "rbconfig"
 require "tmpdir"
 require "heard_film"
 
@@ -230,19 +231,41 @@ class TestFilm < Minitest::Test
   # +handed+.
   private def logged_tools(log, handed)
     tools = Dir.mktmpdir("film-path", scratch)
-    File.write(File.join(tools, "magick"), <<~SH)
-      #!/bin/sh
-      echo magick >> "#{log}"
-      exec "#{program_path('magick')}" "$@"
-    SH
-    File.write(File.join(tools, "ffmpeg"), <<~SH)
-      #!/bin/sh
-      echo "ffmpeg $*" >> "#{log}"
-      tee "#{handed}" | exec "#{program_path('ffmpeg')}" "$@"
-    SH
-    File.chmod(0o755, File.join(tools, "magick"))
-    File.chmod(0o755, File.join(tools, "ffmpeg"))
+    if windows?
+      recorder = VBlank.root.join("test", "recording_ffmpeg.rb")
+      batch_tool(tools, "magick", %(echo magick>> "#{log}"), %("#{program_path('magick')}" %*))
+      batch_tool(tools, "ffmpeg", %("#{RbConfig.ruby}" "#{recorder}" "#{log}" "#{handed}" "#{program_path('ffmpeg')}" %*))
+    else
+      shell_tool(tools, "magick", %(echo magick >> "#{log}"), %(exec "#{program_path('magick')}" "$@"))
+      shell_tool(tools, "ffmpeg", %(echo "ffmpeg $*" >> "#{log}"), %(tee "#{handed}" | exec "#{program_path('ffmpeg')}" "$@"))
+    end
     tools
+  end
+
+  # Windows has no `#!` scripts and no fork, so a test writes its tool wrappers another way there.
+  private def windows? = Gem.win_platform?
+
+  # A program called +name+ in +folder+: a shell script of +lines+.
+  private def shell_tool(folder, name, *lines)
+    path = File.join(folder, name)
+    File.write(path, "#!/bin/sh\n#{lines.join("\n")}\n")
+    File.chmod(0o755, path)
+  end
+
+  # A program called +name+ in +folder+ on Windows: a batch file of +lines+.
+  private def batch_tool(folder, name, *lines) = File.write(File.join(folder, "#{name}.cmd"), "@echo off\n#{lines.join("\n")}\n")
+
+  # The computer's own program +name+, put in +folder+: a link to it, or on Windows, where making
+  # a link needs a permission most people do not have, a batch file that runs it.
+  private def linked_tool(folder, name)
+    return batch_tool(folder, name, %("#{program_path(name)}" %*)) if windows?
+
+    File.symlink(program_path(name), File.join(folder, name))
+  end
+
+  # A test of sides played at once: each in a copy of this process, which Windows cannot make.
+  private def need_fork
+    skip_on_this_machine "this system cannot copy a process (fork), so a film plays its sides one after another" unless Process.respond_to?(:fork)
   end
 
   private def logged_sides(log)
@@ -258,6 +281,7 @@ class TestFilm < Minitest::Test
 
   # The two sides are played at the same time, each in a process of its own.
   def test_the_sides_play_at_the_same_time
+    need_fork
     steps = logged_film(6, File.join(scratch, "sides.log")).grep(/\Astep/)
 
     assert_equal 12, steps.size
@@ -265,7 +289,7 @@ class TestFilm < Minitest::Test
   end
 
   # A side like LoggedScreen that, before it plays its +last+ frame, waits for ffmpeg to have been
-  # handed a whole frame (the stand-in ffmpeg copies what it is handed to +handed+), and notes in
+  # handed a whole frame (the recording ffmpeg copies what it is handed to +handed+), and notes in
   # +log+ whether it was. It waits at most WAIT_SECONDS, which only a film that hands over nothing
   # until its sides have finished takes, so that film fails rather than hangs.
   class WaitsForFfmpegScreen < LoggedScreen
@@ -298,6 +322,7 @@ class TestFilm < Minitest::Test
   # Frames go to ffmpeg as soon as every side has played them, not once every side has finished:
   # each side's last frame waits until ffmpeg has the first.
   def test_frames_reach_ffmpeg_while_the_sides_play_on
+    need_fork
     log = File.join(scratch, "arrivals.log")
     handed = File.join(scratch, "handed")
     frame_bytes = (2 * 2 * 240) * ((2 * 160) + STRIP) * 3
@@ -325,6 +350,7 @@ class TestFilm < Minitest::Test
   # A side whose process has started is stopped, and its process taken away, when a later side's
   # cannot start: nothing is left playing with nobody reading it.
   def test_a_side_left_playing_when_the_next_cannot_start_is_stopped
+    need_fork
     film = SecondSideCannotStart.new(sides: logged_sides(File.join(scratch, "stopped.log")), parts: [1..200],
                                      keys: ->(_frame) {}, scale: 2, search_path: ENV.fetch("PATH"))
 
@@ -336,9 +362,8 @@ class TestFilm < Minitest::Test
   # An ffmpeg that stops before it has every frame is named, in words, not as a broken pipe.
   def test_an_ffmpeg_that_stops_early_is_named
     tools = Dir.mktmpdir("film-path", scratch)
-    File.symlink(program_path("magick"), File.join(tools, "magick"))
-    File.write(File.join(tools, "ffmpeg"), "#!/bin/sh\nexit 1\n")
-    File.chmod(0o755, File.join(tools, "ffmpeg"))
+    linked_tool(tools, "magick")
+    windows? ? batch_tool(tools, "ffmpeg", "exit /b 1") : shell_tool(tools, "ffmpeg", "exit 1")
 
     error = assert_raises(ArgumentError) do
       Film.make(File.join(scratch, "never.mp4"), sides: logged_sides(File.join(scratch, "early.log")), parts: [1..20],
@@ -379,7 +404,7 @@ class TestFilm < Minitest::Test
 
   def test_missing_ffmpeg_is_named_with_how_to_install_it_before_anything_plays
     only_imagemagick = Dir.mktmpdir("film-path", scratch)
-    File.symlink(program_path("magick"), File.join(only_imagemagick, "magick"))
+    linked_tool(only_imagemagick, "magick")
     opened = false
 
     error = assert_raises(Film::MissingTool) do
@@ -389,6 +414,7 @@ class TestFilm < Minitest::Test
     assert_match(/ffmpeg/, error.message)
     assert_match(/brew install ffmpeg/, error.message)
     assert_match(/apt install ffmpeg/, error.message)
+    assert_match(/winget install Gyan\.FFmpeg/, error.message)
     refute_match(/ImageMagick/, error.message)
     refute opened, "no cartridge was opened"
   end
@@ -401,6 +427,21 @@ class TestFilm < Minitest::Test
     assert_match(/ImageMagick and ffmpeg/, error.message)
     assert_match(/brew install imagemagick/, error.message)
     assert_match(/brew install ffmpeg/, error.message)
+    assert_match(/winget install ImageMagick\.ImageMagick/, error.message)
+  end
+
+  # Windows has a `convert.exe` of its own, which changes a disk's format: it is never ImageMagick.
+  def test_the_convert_program_of_windows_is_not_taken_for_imagemagick
+    skip_on_this_machine "only Windows has a convert program that is not ImageMagick" unless windows?
+
+    tools = Dir.mktmpdir("film-path", scratch)
+    %w[convert.exe ffmpeg.exe].each { |name| File.write(File.join(tools, name), "") }
+
+    error = assert_raises(Film::MissingTool) do
+      Film.make(File.join(scratch, "never.mp4"), sides: { "ours" => -> { flunk "opened" } }, parts: [1..2],
+                                                 search_path: tools)
+    end
+    assert_match(/A film needs ImageMagick\./, error.message)
   end
 
   # Sound. A film asked for none has no sound in it, and is the same bytes each time it is made.
@@ -581,7 +622,9 @@ class TestFilm < Minitest::Test
     raw, status = Open3.capture2("ffmpeg", "-v", "error", "-i", path, "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
                                  binmode: true)
     assert status.success?, "ffmpeg decoded #{path}"
-    raw.bytes.each_slice(shape[:width] * shape[:height] * 3).to_a
+    # A frame at a time: every byte of a long film in one Array is more than Ruby on Windows holds.
+    size = shape[:width] * shape[:height] * 3
+    (0...raw.bytesize).step(size).map { |at| raw.byteslice(at, size).bytes }
   end
 
   # The colour of the film's pixel at +x+, on the game's row GAME_Y, on every frame.
@@ -608,7 +651,8 @@ class TestFilm < Minitest::Test
   private def distance(one, other) = one.zip(other).sum { |a, b| (a - b)**2 }
 
   private def program_path(name)
-    ENV.fetch("PATH").split(File::PATH_SEPARATOR).map { |dir| File.join(dir, name) }
+    file = windows? ? "#{name}.exe" : name
+    ENV.fetch("PATH").split(File::PATH_SEPARATOR).map { |dir| File.join(dir, file) }
        .find { |path| File.executable?(path) } or flunk "this test needs #{name} on the PATH"
   end
 end

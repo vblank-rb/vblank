@@ -1,0 +1,366 @@
+# frozen_string_literal: true
+
+module VBlank
+  module RubyCompiler
+    # An Array of numbers that setup made and per-frame code changes: what it is on the console. Ruby
+    # grows an Array on the heap. A console has no heap, so the Array is a list of a fixed room, set
+    # aside before the game starts and holding what setup left in it.
+    #
+    # Every name for the Array is this one object to the walk, as it is one Array to Ruby, so a change
+    # through one name shows through all.
+    #
+    # ### The size
+    #
+    # An Array per-frame code only gives new items to keeps the size setup gave it, which the build
+    # knows: its size is a number in the code, and an item at a known place is read with no check. An
+    # Array that per-frame code adds to or takes from (#known_size) keeps its size beside its items.
+    #
+    # ### The room
+    #
+    # The most items it may hold: the `capacity:` its `Array.new` was given; what setup left in it,
+    # where nothing adds to it; otherwise DEFAULT_ROOM, which the build warns of. An item more than the
+    # room stops the game.
+    #
+    # ### The kind of its items
+    #
+    # All whole numbers or all fractions, by what setup left in it. An empty Array takes the kind of the
+    # first item the game gives it. Until a build has met that line the Array holds nothing that any
+    # line can read, so it is walked as the empty Array it is (#empty_for_good?), and the build that
+    # learns the kind is run again knowing it (Places::ArrayKindKey). An Array nothing is ever added to
+    # stays empty, which is Ruby's answer too.
+    #
+    # ### Items that may be nil
+    #
+    # An Array that setup left a nil in, or that the game gives one, holds nil beside numbers of its kind
+    # (#or_nil?): a list of bytes beside its items says which are nil, and every step that moves an item
+    # moves its byte with it. One that holds nothing but nil takes the kind of the first number it is
+    # given, as an empty one does.
+    class ArrayRoom
+      # The room of an Array that the game adds to and gives no `capacity:`. The design's number, with
+      # no source yet: what the games keep has not been measured.
+      DEFAULT_ROOM = 16
+
+      # The kinds of item an Array can hold, and how a refusal names each.
+      KINDS = { number: "whole numbers", fraction: "fractions" }.freeze
+
+      # Ruby's own Array, as setup left it.
+      attr_reader :array
+
+      # How a message names the Array: by the place that holds it, as the game writes it (`trail`,
+      # `@xs`, `rows[0]`).
+      attr_reader :written
+
+      # The kind of every item, :number or :fraction, or nil where the Array is empty and nothing met
+      # so far adds to it.
+      attr_reader :kind
+
+      # The line that first needed the Array on the console.
+      attr_reader :place
+
+      # +array+ is Ruby's own, as setup left it; +label+ its name on the console and
+      # +written+ its name in a message; +settings+ what its `Array.new` was given (ArraySettings::Given); +learnt+ the kind of item the game was found to
+      # give it, or nil; +sized+ whether per-frame code changes its size. +place+ is the line that first
+      # needed it. +part_owners+ are the parts and scenes its lists belong to (SetupParts).
+      def initialize(builder, array, label:, written:, settings:, learnt:, sized:, place:, site:, part_owners: [])
+        @builder = builder
+        @part_owners = part_owners
+        @array = array
+        @label = label
+        @written = written
+        @settings = settings
+        @sized = sized
+        @place = place
+        @added_to = false
+        @site = site
+        @array.any?(&:nil?) && builder.note_or_nil(site)
+        # Until it is given a number, an Array of nothing but nil holds numbers of which every one is nil.
+        @kind_proven = !(kind_of_items || learnt).nil?
+        @kind = kind_of_items || learnt || (:number if or_nil?)
+        @list = @absent = nil
+        # Each statement that makes the list, or makes it empty again: its room grows with what is added.
+        @made = []
+        declare if @kind
+      end
+
+      # The kind of number +item+, one setup left in an Array, is, or nil for anything else.
+      def self.kind_of_item(item)
+        case item
+        when Integer then :number
+        when Float then :fraction
+        end
+      end
+
+      # What an Array that per-frame code makes is known by from one build of the game to the next, and nil for one of setup's.
+      def known_by = nil
+
+      # May an item be nil?
+      def or_nil? = @builder.or_nil?(@site)
+
+      # A number's nil is kept beside it.
+      def nil_in_item? = false
+
+      # Does the Array hold nothing on every pass, as far as this build has seen?
+      def empty_for_good? = @kind.nil?
+
+      # Is the size one the build knows, and how many items it is?
+      def known_size = @sized && !empty_for_good? ? nil : @array.size
+
+      # What the game stops with where an item is added to a full Array, named by +words+, at +place+. +written+ is the line that makes
+      # it, where +making+: it makes more than its room.
+      def self.full_message(place, words, capacity, written: nil, making: false)
+        return "#{"#{place}: " if place}`#{written}` makes more items than its room, which is #{capacity}. To fix this, keep the count to #{capacity}, or give " \
+               "the Array more room: `Array.new(count, item, capacity: #{capacity * 2})`." if making
+
+        "#{"#{place}: " if place}The Array #{words} is full. It has room for #{capacity} items, and this line adds one more. " \
+          "To fix this, test its size before this line, or give it more room where it is made: `Array.new(capacity: #{capacity * 2})`."
+      end
+
+      # How many items the Array holds now.
+      def size = known_size || @list.length
+
+      # The most items the Array may hold.
+      def capacity
+        return @settings.capacity if @settings.capacity
+        return @array.size unless @added_to
+
+        [DEFAULT_ROOM, @array.size].max
+      end
+
+      # Was the room guessed: added to, with no `capacity:` given?
+      def guessed? = @added_to && @settings.capacity.nil?
+
+      # The bytes of memory its items take.
+      def memory_bytes = capacity * (IR::KeptWidths::BYTES.fetch(@settings.width, 4) + (@absent ? 1 : 0))
+
+      # The names of its lists on the console, none for one that holds nothing on every pass.
+      def list_names = [@list, @absent].compact.map(&:name)
+
+      # The Array's size changes as the game plays. The build that finds it is run again knowing it
+      # (Places::ArraySizeKey), so what it recorded with the size known is never played.
+      def note_sized! = @sized = true
+
+      # The item at +at+, a place in the Array now: a known one, or one the game works out.
+      def read(at)
+        return read_number(at).tap { |item| @builder.nil_answers.note_array_read(item, @array) } unless or_nil?
+
+        absent = @absent[at].tap(&:discard!)
+        Kinds::OrNil.new(@kind, read_number(at).tap(&:discard!), absent: absent)
+      end
+
+      # The number of the item at +at+, whatever says it is nil.
+      def read_number(at) = @list[at]
+
+      # A test of whether the item at +at+ is nil.
+      def nil_at(at) = absent_at(at) != 0
+
+      # What says whether the item at +at+ is nil: 1 where it is.
+      def absent_at(at) = @absent[at]
+
+      # Is the kind of its items known, from setup or from a number the game gave it?
+      def kind_proven? = @kind_proven
+
+      # Is every item of +kind+, or nil, as far as this build has seen?
+      def holds?(kind) = @kind.nil? || !@kind_proven ? KINDS.key?(kind) : kind == @kind
+
+      # +value+, which is no nil, is given to the Array: where it held nothing but nil, its kind is what
+      # it holds. Gives whether the build took it as another kind until here.
+      def learn_kind(kind)
+        taken_as_other = !@kind.nil? && @kind != kind
+        @kind_proven = true
+        @kind = kind
+        taken_as_other
+      end
+
+      # The Array is given nil, or what may be.
+      def note_or_nil!
+        @builder.note_or_nil(@site)
+        @kind ||= :number
+        declare if @list.nil?
+        declare_absent if @absent.nil?
+      end
+
+      # +value+, of the Array's kind or nil, put in the item at +at+. What says it is nil goes first, since the
+      # place may be worked out from the items.
+      def write(at, value)
+        @absent[at] = absent_number(value) if @absent
+        @list[at] = number_of(value) unless value.nil?
+      end
+
+      # +value+ added at the end, of the kind the Array holds, or is found to hold here, or nil.
+      def push(value, _place = nil)
+        declare if @list.nil?
+        @added_to = true
+        @made.each { |made| made.set_operand(:capacity, capacity) }
+        absent = @absent && stepped(absent_number(value))
+        @list.push(value.nil? ? 0 : number_of(value))
+        @absent&.push(absent)
+      end
+
+      # The item at +from+ (:front or :back) dropped; the Array holds one.
+      def drop(from) = [@list, @absent].compact.each { |list| from == :front ? list.shift : list.pop }
+
+      # Every item dropped.
+      def clear
+        clear_list(@list, @settings.width)
+        clear_list(@absent, :byte) if @absent
+      end
+
+      # The nils taken out, the items after each moved up.
+      def compact
+        kept = @builder.hidden_variable(:copy)
+        kept.store!(0)
+        @builder.repeat(size) do |at|
+          (!nil_at(at)).open_branch
+          @list[kept] = @list[at]
+          @absent[kept] = 0
+          kept.increase!(1)
+          @builder.close_branch
+        end
+        dropped = @builder.hidden_variable(:copy)
+        dropped.store!(size - kept)
+        @builder.repeat(dropped) { drop(:back) }
+      end
+
+      # A test of whether any item is nil.
+      def any_nil? = @absent.include?(1)
+
+      # A test of whether any item is a number, where items may be nil.
+      def any_number? = @absent.include?(0)
+
+      # A test of whether any item is +value+, a number of the Array's kind, where items may be nil.
+      def any_equal(value)
+        found = @builder.hidden_variable(:copy)
+        found.store!(0)
+        wanted = stepped(value)
+        @builder.repeat(size, stop_when: found == 1) do |at|
+          (!nil_at(at)).open_branch
+          (@list[at] == wanted).open_branch
+          found.store!(1)
+          @builder.close_branch
+          @builder.close_branch
+        end
+        found == 1
+      end
+
+      # The items added up.
+      def sum = @list.sum
+
+      # The biggest item (+name+ :max) or the smallest (:min); the Array holds one.
+      def extreme(name) = name == :max ? @list.max : @list.min
+
+      # A test of whether any item is +value+, of the Array's kind.
+      def include?(value) = or_nil? ? any_equal(value) : @list.include?(value)
+
+      # --- moving items, for ArrayReorders: no item is let go of or held here ---
+
+      # The item at +from+ put at +to+ as well, what says it is nil with it.
+      def move_item(to, from)
+        @absent[to] = @absent[from] if @absent
+        @list[to] = @list[from]
+      end
+
+      # +number+, the number of an item, put at +at+.
+      def put_number(at, number) = @list[at] = number
+
+      # The items put in order, the smallest first: the list's own insertion sort (DSL::List#sort!).
+      def sort_numbers! = @list.sort!
+
+      # The last item dropped.
+      def drop_last = [@list, @absent].compact.each(&:pop)
+
+      # The items from +count+ on dropped.
+      def truncate(count)
+        dropped = @builder.hidden_variable(:copy)
+        dropped.store!(size - count)
+        @builder.repeat(dropped) { drop_last }
+      end
+
+      private
+
+      # What the list beside the items holds for +value+: 1 for nil.
+      def absent_number(value) = value.is_a?(Kinds::OrNil) ? value.absent : (value.nil? ? 1 : 0)
+
+      def number_of(value) = value.is_a?(Kinds::OrNil) ? value.handle : value
+
+      # +number+, read more than once or after a step that may change what it is worked out from.
+      def stepped(number)
+        return number unless number.is_a?(DSL::Value) && !number.handle?
+
+        @builder.hidden_variable(:copy, like: number).tap { |kept| kept.store!(number) }
+      end
+
+      def clear_list(list, width)
+        emptied = IR::Build.list_new(list.name, [capacity, 1].max, width: width, fast: @settings.fast, empties: true)
+        @made << emptied
+        @builder.record_statement(emptied)
+      end
+
+      # The kind setup's items are, nil where there is none. Refused where they are two kinds, or no
+      # numbers.
+      def kind_of_items
+        @array.each { |item| Fractions.refuse_unkept_place!(item, @place) }
+        kinds = @array.compact.map { |item| ArrayRoom.kind_of_item(item) }.uniq
+        refuse!("An Array that holds #{Kinds::Variable.class_words(@array.compact.find { |item| ArrayRoom.kind_of_item(item).nil? })}, and that the game changes,") if kinds.include?(nil)
+        refuse!("An Array that holds whole numbers and fractions, and that the game changes,") if kinds.size > 1
+        kinds.first
+      end
+
+      def refuse_start_past_capacity!
+        return if @array.size <= capacity
+
+        raise Refused.at(@place, "An Array that setup put #{@array.size} items in, past its `capacity: #{capacity}`,",
+                         why: "The console sets aside room for #{capacity} items.",
+                         fix: "To fix this, give `Array.new` a capacity of #{@array.size} or more.")
+      end
+
+      # A fraction is kept in sixteen bits below the point, so a narrow item would drop its whole part.
+      def refuse_narrow_fractions!
+        return if @kind == :number || @settings.width == :word
+
+        raise Refused.at(@place, "An Array of fractions with `width: :#{@settings.width}`",
+                         why: "A fraction fills a whole word.", fix: "To fix this, remove `width:` from its `Array.new`.")
+      end
+
+      def refuse!(what) = raise(Refused.not_built_yet(@place, what))
+
+      # The list set aside, holding what setup left in the Array before the game starts.
+      def declare
+        refuse_start_past_capacity!
+        refuse_narrow_fractions!
+        name = @builder.compiled_array_name(@label, @array, @place)
+        items = start_numbers
+        filled = items.size == capacity && !@sized && items.uniq.one? ? items.first : nil
+        @list = declare_with_items(name, items, filled, width: @settings.width, holds: @kind == :fraction ? 0.0 : nil)
+        declare_absent if or_nil?
+      end
+
+      # The list +name+, made at power-on holding +items+: full of +filled+ where that is one item filling the room,
+      # pushed in turn otherwise. The list belongs to the parts setup made the Array in, and `start_over` of one
+      # makes it again with the same pushes (PerFrameVerbs#note_list_start_pushes).
+      def declare_with_items(name, items, filled, width:, holds: nil)
+        @builder.with_part_owners(@part_owners) do
+          @builder.record_at_boot do
+            list = @builder.declare_list(name, capacity: [capacity, 1].max, width: width, fast: @settings.fast, holds: holds, full_of: filled)
+            @made << @builder.statement_mark.last
+            pushed = @builder.statement_mark
+            items.each { |item| list.push(item) } unless filled
+            @builder.note_list_start_pushes(list.name, @builder.recorded_after(pushed).dup)
+            list
+          end
+        end
+      end
+
+      # The numbers the list starts with: setup's items, nil a number of no meaning.
+      def start_numbers = @array.map { |item| item.nil? ? zero : item }
+
+      # The list beside the items that says which are nil.
+      def declare_absent
+        items = @array.map { |item| item.nil? ? 1 : 0 }
+        filled = items.size == capacity && !@sized && items.uniq.one? ? items.first : nil
+        @absent = declare_with_items(:"#{@list.name}_is_nil", items, filled, width: :byte)
+      end
+
+      def zero = @kind == :fraction ? 0.0 : 0
+    end
+  end
+end

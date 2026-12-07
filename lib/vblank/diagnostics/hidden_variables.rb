@@ -20,6 +20,8 @@ module VBlank
                       "it to change, or keep the number in a plain local where you only read it."],
         field: ["keeps the number a Struct's field was given, as Ruby does.",
                 "Unneeded if the field is read before the numbers it was given from change."],
+        parameter: ["keeps the number a method of the game's was given, as Ruby does.",
+                    "Unneeded if the method reads it before the number it was given from changes."],
         picked: ["keeps the number the test picked.", nil],
         cell_number: ["keeps the cell number set_cell works out. Every such line of the routine uses this one.", nil],
         cell_block:["keeps a place or a size of this block of cells. It is worked out one time for all the block.",
@@ -45,6 +47,8 @@ module VBlank
         kept: ["keeps which thing this name holds after the walk that handed it over.", nil],
         part_started: ["keeps whether this part, made on every pass, has put its first things in, so they go in once.",
                        "Unneeded if the part is made above the game loop."],
+        scene_up: ["keeps which scene shows its parts: the one that ran its `update` last.", nil],
+        scene_ran: ["keeps which scene ran its `update` in this pass, so that a second one stops the game.", nil],
         truth: ["keeps a second hidden variable for nil, or for false beside a number.",
                 "Unneeded if it starts with false, or a number such as -1."]
       })

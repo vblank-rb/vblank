@@ -26,10 +26,12 @@ module VBlank
             def arg(memory, i, n) = memory.args + (4 * (n - 1 - i))
 
             # +clamps_outside+ for a game that holds a number between two ends of up to two bytes
-            # (Lowering#clamps_outside?), which then carries rt_clamp16_outside. +far_words+ for a game
+            # (Lowering#clamps_outside?), which then carries rt_clamp16_outside. +clamps_to_floor+ for a
+            # game that holds one at a floor alone (Lowering#clamps_to_floor?), which then carries
+            # rt_clamp32_floor. +far_words+ for a game
             # that reads a picked cell from a banked table (Lowering#reads_far_words?), which then
             # carries rt_far_word.
-            def emit(asm, memory, clamps_outside: false, far_words: false)
+            def emit(asm, memory, clamps_outside: false, clamps_to_floor: false, far_words: false)
               # Copy B bytes from (HL) into the arguments' place in quick memory: a number, four
               # bytes, to a turn of the loop.
               asm.label("rt_take_args")
@@ -107,6 +109,7 @@ module VBlank
 
               emit_table_readers(asm)
               emit_clamp(asm)
+              emit_clamp_to_floor(asm) if clamps_to_floor
               emit_clamp_outside(asm) if clamps_outside
             end
 
@@ -243,6 +246,19 @@ module VBlank
               asm.cp_a(2)
               asm.ret(:nz)
               asm.jump("rt_read_int32") # above the ceiling: the ceiling
+            end
+
+            # BCDE held at a floor alone (HL), for a clamp whose ceiling is the farthest a whole
+            # number reaches (Lowering#held_by_routine). One with a ceiling alone, at HL, starts at
+            # rt_clamp32_ceiling, so only this part costs a game that names it.
+            def emit_clamp_to_floor(asm)
+              asm.label("rt_clamp32_floor")
+              asm.push(:hl)
+              asm.call("rt_cmp32")
+              asm.pop(:hl)
+              asm.cp_a(1)
+              asm.ret(:nz)
+              asm.jump("rt_read_int32") # below the floor: the floor
             end
 
             # BCDE, already found outside the floor (HL) and the ceiling (HL+4), both from nought to

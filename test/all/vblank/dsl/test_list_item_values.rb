@@ -138,4 +138,13 @@ class TestListItemValues < Minitest::Test
     end
     assert_includes error.message, "else"
   end
+
+  # A fraction keeps sixteen bits below the point, so a narrow slot would lose its whole part.
+  def test_a_narrow_list_of_fractions_is_refused_at_the_line
+    %i[byte half].each do |width|
+      assert_refused("`list :speeds` holds fractions", "`width: :#{width}` is too small", "remove `width:`") do
+        list :speeds, capacity: 4, holds: 0.0, width: width
+      end
+    end
+  end
 end

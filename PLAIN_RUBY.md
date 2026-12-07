@@ -147,7 +147,7 @@ Limits: see [Refused › Parts and instance variables](#parts-and-instance-varia
 
 ## Parts made in game code
 
-A `game_loop`, a scene and a `func` run every frame, so a line there that makes a part makes a new one on every pass. Keep the part with `||=`: it is made the first time the line runs, and the same part is used after, in Ruby and in the game. A local works too: `counter = nil` above the game loop, then `counter ||= Counter.new` in it.
+A `game_loop`, a scene and a `func` run every frame, so a line there that makes a part makes a new one on every pass. Keep the part with `||=`: it is made the first time the line runs, and the same part is used after, in Ruby and in the game. The right side can be any method that makes the part, however many calls down (`@field ||= Field.sprites(art)`), since Ruby runs it once and keeps what it gives back. What the right side adds to a plain Ruby Array is added once too, as Ruby does, and so is a change it makes to a number of any object (`@drains += 1` in a part made above the game loop). If no other game code changes that number, it stays a Ruby number, as it does above the game loop, so it can name a routine (`:"drain#{@drains}"`). If it gives back `nil`, Ruby runs it again on the next pass, so a part it makes that changes is refused, and so is a change it makes to a plain Ruby Array or a number. A local works too: `counter = nil` above the game loop, then `counter ||= Counter.new` in it.
 
 ```ruby
 # A ship kept with ||=: made the first time the line runs, and the same ship after
@@ -160,6 +160,42 @@ game_loop do
   draw_rect_at ship.x, ship.y, 4, 4, :white
 end
 ```
+
+A scene's parts can also be made above the game loop, with `in_scene`. Its block is run at once, as the lines around it are, and what it declares (sprites, backgrounds, text) is on screen only while that scene is. The part is given the numbers that the game starts with.
+
+```ruby
+# A ship made above the game loop, which is on screen while the scene :play is
+class ShownShip
+  def initialize(build) = @sprite = build.sprite(:ship, at: [120, 80])
+  def step = @sprite.move(1, 0)
+end
+
+screen :tiled
+image(:ship, "#" => :white) { "########\n" * 8 }
+mode = :play
+ship = in_scene(:play) { ShownShip.new(self) }
+scene(:play) { ship.step }
+game_loop { call mode }
+```
+
+On the plain Ruby compiler a scene can be a class. Its `initialize` is run once, while the game is built, and what it declares belongs to that scene. Its `update` is game code. The game keeps the scene as an object and calls `update` on it: the scene that ran in a pass is the one on screen. Inside both methods the scene answers the game's verbs (`sprite`, `pressed`), so a part made with `Thing.new(self)` works as it does in a scene block.
+
+```ruby
+class Sea < VBlank::Scene
+  def initialize
+    @ship = ShownShip.new(self)
+  end
+
+  def update = @ship.step
+end
+
+screen :tiled
+image(:ship, "#" => :white) { "########\n" * 8 }
+sea = scene Sea
+game_loop { sea.update }
+```
+
+A scene block's settings go on the `scene` line, after what `initialize` is handed: `scene Sea, fast: false, loads_first: true`. They are the scene's, and `initialize` is not given them.
 
 Limits: see [Refused › Parts and instance variables](#parts-and-instance-variables), [Builds, but surprises you](#builds-but-surprises-you) and [What costs more](#what-costs-more).
 
@@ -301,6 +337,8 @@ end
 
 - `<<`, `push` and `append` put a thing in. `shift` takes out the oldest, `clear` takes out all, and `delete_if` and `reject!` take out those the block's test holds for.
 - `each` walks them oldest first, `reverse_each` newest first, and `each_with_index` gives the place in the walk too. `size`, `length`, `count`, `empty?` and `any?` count them.
+- A method of your own can hand each thing to the block it is given: `def each_drop = @drops.each { |drop| yield drop }`.
+- `put_in_layer` puts every thing in another layer: `sparks.put_in_layer %i[back front], showing: up`. On an Array that no line adds to, it moves nothing.
 - `a == b` when every field is equal, and `a.equal?(b)` when they are the same thing. A thing kept in a name after its walk (`pick = s if s.x == 10`) is still that thing.
 - A field holds fractions where a line puts one in. A member can have any name Ruby allows, and a member named as what a thing answers, such as `left` or `move`, means the member.
 - A part keeps one the same way: `@enemies = Array.new(capacity: 8)` in `initialize`, and `@enemies << Enemy.new(...)` in a method of the same class. `Array.new` takes `fast:` too.
@@ -338,6 +376,18 @@ end
 ```
 
 Limits: see [Refused › Parts and instance variables](#parts-and-instance-variables).
+
+## The plain Ruby compiler
+
+A new way to read plain Ruby is being built. It is not ready for a whole game yet. To try it, write `plain_ruby: :compiled` where the game is named: `VBlank.game "COUNTER", consoles: %i[gba], plain_ruby: :compiled do`. The code above the game verbs then runs as Ruby, and the blocks of `game_loop`, `scene` and the other game verbs are compiled. So far it builds numbers, yes or no values and Symbols that the game changes, tests and `case`, loops and counted walks with `break` and `next`, the methods of your own classes and Structs, with defaults and keywords (`show(cells, now: true)`), an `ensure` that sets variables back (`ensure @now = false`), and `return` and `break` out of a block given to them where no test the game makes is around the line, a Symbol or a block handed on to `each`, `each_key` and `times` (`parts.each(&:hide)`), `each_char` of a String written in the code, `each.with_index(1)`, `reverse_each` on an Array (the last item first; its block must not change how many items it holds), `drop`, `take`, `+` and `[]` of a range on an Array made above the game verbs that the game does not change, and `==`, `include?`, `all?`, `any?`, `none?` and `one?` given a class of Ruby's (`step.all?(String)`), and a Hash's `[]` and `fetch` on data made of numbers, Strings, Symbols and Arrays and Hashes of those (worked out while building), `(0...n).step(4).each`, `find`, `any?`, `all?`, `count`, `sum`, `min` and `max` on an Array of numbers or of your own objects, with a block or without one where Ruby allows (`glyph = GLYPHS.find { |each| each.name == name }`; a block given to them that changes the game is refused), a block's names that take an Array apart (`rows.each_with_index { |(x, y), at| ... }`), a proc or lambda made on a line of its own in the code that runs each pass and called on that pass (`step = proc { |by| x += by }`), and verbs. The effect verbs (`iris_out`, `pixelate_out`, `fade_music_in` and the rest) run there too, and so do the blocks of `inside`, `menu` and a number's `bounce!`. A block given to a menu row's `item`, or to `layer`, is refused there. A light's `shape` block is built as a bend's is, asked each row as the screen is drawn. The block of `redraw_on_change` is built as a `func` is. The routine of a data pack (`slots.fill_from_copy`) is game code too, and so is a format of your own, from a file that you load with `require_relative`. A routine in a file that `VBlank.require_game_file` loaded is built as this page tells. In the code above the game verbs, a sprite's `x` and `y` can be set with `=` to a plain number (`hero.x = 40`). A save record keeps a plain number there: `files.keep hearts`, `files.keep part.hearts` or `files.keep stats.lives`, also in a record's block or in a method that this code calls. The build reads the line to find which name, instance variable or field holds the number, and a load puts the number back there. `files[n].peek(part.hearts)` reads it from a copy. A number worked out from others (`hearts + 1`), or given by `*`, cannot be kept. A name first set in the code that runs each pass is set again on each pass, so `saves_keep_everything` does not ask for it. In the game block, `game_variables :hearts` names the number in `@hearts` `hearts`, as `game_variables hearts: :hearts` does. A name first set to a number under a test the game makes is that number on that side of the test, so a verb that wants a number written in the code takes it there (`left = 64` then `draw_number n, left, 20, :white`). A Hash that the code above the game verbs writes, and that game code only reads, works as a lookup table there, also at a key the game works out: `costs[kind]`, `costs.fetch(kind, 0)` and `costs.key?(kind)`, where the keys are whole numbers, Symbols, `true` or `false`, and the values are numbers, `true` or `false`, Symbols or `nil`. At a key written out or worked out above the game verbs, such as a step `[:make, 3]` of data in words, `[]` and `fetch` give any value the Hash holds, a `Data` object too. Game code cannot change a Hash. A frozen Array of `Data` objects of one class, or of Structs frozen above the game verbs, works as a table too, also at a place the game works out: `STATES[state].ticks` reads one table for each field that a line reads. Each field must hold numbers, `true` or `false`, Symbols or `nil`. A place past the end stops the game, also where the code tests the answer for `nil`. An Array of your own Structs or objects, of one class, can be read at a place the game works out (`foes[i].x += 1`), walked with `each`, and changed with `<<`, `push`, `pop`, `shift`, `clear`, `delete_at`, `delete_if`, `reject!`, `sort!` with a block, `sort_by!` and `foes[i] = Foe.new(...)`. An Array of numbers that the code above the game verbs made can use `delete_at`, `delete_if`, `reject!`, `sort!` and `sort_by!` too. Ruby does not say where two items that are level go in a sort: here they keep the order that they had. A block given to `sort!` must not change the game. An Array made with `Array.new(capacity: 8)` of a Struct `drawn_as` a picture shows each thing as a sprite, as this page tells: add things with `<<`, take out the oldest with `shift`, and use `clear`, `each`, `reverse_each` (the newest thing first), `each_with_index`, `delete_if`, `reject!`, `size`, `empty?` and `put_in_layer`, and the thing's verbs (`face`, `draw_with`, `overlaps?`, `off_screen?`). The Struct can be one that a method makes as the game is built, if Ruby's `set_temporary_name` gives it a name: `Struct.new(:x, :y) { drawn_as picture }.tap { |kind| kind.set_temporary_name("Thing(enemies)") }`. Give each such Struct its own name. Its things are drawn where the code above the game verbs made the Array: in front of the sprites made before that line, behind those made after it, and in the layer whose block made it. A field holds whole numbers or fractions, not both: give it `0.0` where it will hold a fraction. The code above the game verbs can give such an Array to `draw_in_order`. Inside a walk of such an Array, the code cannot add to it or take from it, also through a `func` that the walk calls. A thing must be new on the line that adds it, and it cannot be kept in a variable past the pass or read at a place (`drops[0]`). Each name for an object is that one object, as in Ruby. The objects of that class are kept in a room of a fixed size: twice the `capacity:` of each `Array.new` that holds them, plus 8, or the size that `rooms: { Foe => 20 }` on `VBlank.game` gives. If the room is full, the game stops and tells you. A field of such an object can hold a sprite that the code above the game verbs made. It also builds a new object of your own Struct, Data or class made as the game plays (`pos = pos + vel`, `point.dup`, `reading.with(level: 2)`), if only `initialize` sets its fields. On it, `/` rounds down as Ruby does, `-7 / 2` is -4, and a number divided by 0 stops the game with Ruby's words. To round toward zero as this page tells, also write `division: :toward_zero`. Other Ruby in those blocks stops the build with a message that says "cannot run on the console yet". Then remove the setting, or write `plain_ruby: :rewritten`, the default, to build the game as this page tells. `eval`, `system`, files and libraries in those blocks are refused there too, with a message that says why. A method of your own class with one of those names (`def spawn`) is yours, and runs as Ruby calls it. A constant that holds a number or a Symbol can be read there from any file. Ruby never comes back from `game_loop`, so it never runs a line below it. On the compiler, only a `func` or a `scene` with a Symbol for its name and plain values for its settings can be below `game_loop`. Any other line there stops the build, and so does code after `game_loop` on its own line. The compiler can run the code above the game verbs more than once while it builds the game. Before each run after the first, it puts back what that code can change outside the game: the constants and globals that it names, the variables of the game's modules and classes that it names, what these hold, and the locals of the file around `VBlank.game`. So a value that a module keeps (`@facts ||= ...`) is worked out again on each run, as Ruby works it out once. If the build cannot put something back (the state of a `Random`, a constant set to another object, or an object frozen since), it stops and names it. The build copies what that code can change on each run, but not a frozen object. If that code reads big data that is not frozen, the build tells you. Freeze big data that the game keeps in a constant or a module: `JSON.parse(text, freeze: true)`, or `.freeze` on a table.
+
+A number that a verb goes on showing follows the game as it changes, also where the code above the game verbs gives it. These verbs are `draw_number` and `draw_text` on a tiled screen, `layer` with `transparency:`, `shows:` or `shows_behind:`, and `mark` with `offset:`. The compiler builds that number as game code where it is written, so `score = 0`, then `draw_number score, 8, 8, :white` above `game_loop`, shows the score as it changes. A number that the game never changes stays as it is. A number that a block or a method of setup hands such a verb follows nothing, so it must be one that the game never changes. The build stops with a message that names the line, and says how to write it, in these cases:
+
+- A test above `game_loop` of a number that the game changes picks if such a line shows (`draw_text "GO", 8, 8, :white if blink == 1`).
+- The code above the game verbs changes the number on a later line.
+- A block or a method of setup hands the verb a number that the game changes.
+- The game works the number out in steps, such as a test (`flag == 0 ? low : high`).
+- `draw_text` is given words that setup works out (`label = "S #{score}"`), not words written out or kept in a constant.
 
 ## Refused
 
@@ -2812,6 +2862,66 @@ end
 </details>
 
 <details>
+<summary>Don't: <code>plan unless @planned</code> to make a part one time. Do: <code>@plan ||= plan</code></summary>
+
+In Ruby, `plan unless @planned` runs `plan` one time when `plan` sets `@planned`. VBlank builds code that runs every frame as if every pass can run it, so a part that `plan` makes there is made on every pass. Keep it with `||=` instead. If `plan` only makes the part, keep the part (`@buffer ||= Buffer.new`). If `plan` also changes the part, keep what `plan` gives, and give back something that is not `nil` or `false`.
+
+Refused:
+
+```ruby
+class Buffer
+  attr_reader :filled
+
+  def initialize
+    @filled = 0
+  end
+
+  def place = @filled += 1
+end
+
+class Bonus
+  def initialize(build) = @build = build
+
+  def step
+    plan unless @planned
+    @build.call :bonus_count
+  end
+
+  def plan
+    @planned = true
+    buffer = Buffer.new
+    buffer.place
+    filled = buffer.filled
+    @build.func(:bonus_count) { @build.draw_rect_at filled, 0, 2, 2, :white }
+    buffer
+  end
+end
+screen :bitmap
+bonus = Bonus.new(self)
+func(:bonus_frame) { bonus.step }
+game_loop { call :bonus_frame }
+```
+
+VBlank says:
+
+```
+This line makes a new `Buffer` in code that runs every frame. A test on `@planned` stops this code after the first pass, because this code sets `@planned`. Ruby runs this line one time. But VBlank builds code that runs every frame as if every pass can run it. To fix this, keep the part in an instance variable, like `@part ||= Buffer.new(...)`. If the method that makes the part also changes it, keep what that method gives, like `@plan ||= plan(...)`. Then remove the test on `@planned`.
+```
+
+Write instead:
+
+```ruby
+class Bonus
+  def step
+    @plan ||= plan
+    @build.call :bonus_count
+  end
+end
+```
+
+</details>
+
+<details>
 <summary>Don't: keep two different things in one name with <code>||=</code>. Do: a name each</summary>
 
 Ruby keeps what the line that runs first makes, and VBlank cannot know which line that is.
@@ -3417,7 +3527,7 @@ end
 <details>
 <summary>Don't: <code>&lt;&lt;</code> in a walk where a called routine took a place. Do: add after (rare)</summary>
 
-A thing taken out inside a walk gives its place back only when the walk ends. So a `<<` in a walk that needs a place that a routine the walk called took out stops the game, with a message. A `<<` in a walk of an Array with room joins it at once, and only the walk that it is in does not visit it.
+A thing taken out inside a walk gives its place back only when the walk ends. So a `<<` in a walk that needs a place that a routine the walk called took out stops the game, with a message. A `<<` in an `each` of an Array with room joins it at once, and the same walk visits it, as Ruby's does.
 
 ```ruby
 Spark = Struct.new(:x, :y)
@@ -3632,7 +3742,7 @@ Two settings of `Array.new` can be left out, and change only what the list costs
 - `width: :byte` or `width: :half` keeps each item in less memory. A number too big for the slot keeps its low bits (see [Builds, but surprises you](#builds-but-surprises-you)).
 - `fast: true` or `fast: false` puts the list in the quick memory or in the roomy one. It changes only how long a read takes.
 
-In the block of a Struct, `narrow :x, :y` keeps each of those fields in half a word, and `narrow kind: :byte` keeps one in a byte, for a big Array of Structs.
+In the block of a Struct, `narrow :x, :y` keeps each of those fields in half a word, and `narrow kind: :byte` keeps one in a byte, for a big Array of Structs. `narrow place_x: :unsigned_half` keeps a number from 0 to 65535 in half a word.
 
 ```ruby
 screen :bitmap

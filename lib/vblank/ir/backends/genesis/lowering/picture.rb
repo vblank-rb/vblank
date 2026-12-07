@@ -97,14 +97,23 @@ module VBlank
               refuse_unmade_sprites!
             end
 
-            # A `screen` other than the game's own that sets a backdrop the game's does not: a scene's
-            # own. Colour 0 is the console's one backdrop, set once for the game, so one that changes
-            # as a scene comes up is not made yet.
+            # A `screen` other than the game's own that says a backdrop the game's does not, somewhere
+            # it cannot come up by: on a painted screen, or anywhere but one of a scene's own lines.
             def refuse_backdrops_of_its_own!
-              game_backdrop = @cache.handover.game_backdrop
-              return unless @program.walk.any? { |node| node.kind == :screen && node.backdrop && node.backdrop != game_backdrop }
+              handover = @cache.handover
+              game_backdrop = handover.game_backdrop
+              said = @program.walk.select { |node| node.kind == :screen && node.backdrop && node.backdrop != game_backdrop }
+              return if said.empty? || (!painted? && said.all? { |node| handover.scene_screen?(node) })
 
-              refuse_unmade!("a scene that says a backdrop of its own (`screen ... backdrop:`)")
+              refuse_unmade!("a `screen ... backdrop:` of a scene's own on a painted screen, or anywhere but in a scene's own lines")
+            end
+
+            # Whether a scene of +program+ says a backdrop the game's does not, which colour 0 is changed
+            # to as it takes over (Runtime::Tint's rt_scene_backdrop).
+            def self.scene_backdrops?(program, handover = IR::SceneHandover.of(program))
+              return false if Lowering::Paint.painted?(program)
+
+              handover.scene_screens.any? { |_, screen| screen.backdrop && screen.backdrop != handover.game_backdrop }
             end
 
             # Reference#exec_fade and #exec_tint, which on a console that cannot blend walk the colours
@@ -132,10 +141,10 @@ module VBlank
               @plane_size = sizes.first
             end
 
+            # A sprite put in another layer (`put_in_layer`) in front of every background is at the depth it
+            # was at (only scenery opens a depth, IR::Stacking), so it is placed where it always was. One
+            # behind a background is not made yet, since that needs the console's priority bits.
             def refuse_unmade_sprites!
-              @objects.each_value do |obj|
-                refuse_unmade!("a sprite put in another layer") if obj.layers && !obj.layers.empty?
-              end
               return if @objects.empty? || @backgrounds.empty?
 
               IR::Stacking.screenfuls(@program).each do |screenful|
@@ -143,6 +152,12 @@ module VBlank
                 screenful.objects.each do |obj|
                   level = screenful.depths[obj.name]
                   refuse_unmade!("a sprite behind a background") if scenery.any? { |bg| screenful.depths.of_scenery(bg) > level }
+                  IR::Stacking.layer_choices(obj).each do |choice|
+                    chosen = screenful.depths.of[choice.name]
+                    next unless chosen && scenery.any? { |bg| screenful.depths.of_scenery(bg) > chosen }
+
+                    refuse_unmade!("a sprite put in a layer behind a background (`put_in_layer`)")
+                  end
                 end
               end
             end
@@ -267,7 +282,9 @@ module VBlank
               image = @cache.image(picture_named(name))
               @art.with_colors_of(colors_scene_of_picture(name)) do
                 remapped_showing(name).each { |obj| reserve_remapped_colors(obj) }
-                if (list = followed_list_of(name))
+                if image.banked?
+                  @art.cut_banked_picture(name, image, taker: "the picture :#{name}")
+                elsif (list = followed_list_of(name))
                   @art.cut_sprite_picture(name, image, palette: @art.reserve_held_palette([:sprites, list], own_colors(image)))
                 elsif recolored?(name) || follows_unchanging_list?(name)
                   @art.cut_sprite_picture(name, image, palette: @art.ordered_palette(own_colors(image)))
@@ -370,7 +387,7 @@ module VBlank
             # belongs to a scene of, with those scenes. A scene that draws nothing with such a list needs nothing
             # of its palette, so built with :lists every other scene has that palette for its own pictures
             # (Art#reserve_scene_held_palette). A list anything every screen shows draws with is kept for every
-            # scene, as before. A sprite belongs to a scene when every pose it shows does.
+            # scene, as before. A sprite belongs to the scene it is declared in.
             def scene_held_lists
               @scene_held_lists ||= begin
                 found = {}
@@ -382,7 +399,7 @@ module VBlank
                   drawn.call([:sprites, list], own_colors(@cache.image(picture_named(name))), scene_owning_picture(name)) if list
                 end
                 @objects.each_value do |obj|
-                  changing_lists_of(obj).each { |entry, colors| drawn.call([:sprites, entry], colors, object_scene(obj, owned: true)) }
+                  changing_lists_of(obj).each { |entry, colors| drawn.call([:sprites, entry], colors, declared_scene_of(obj)) }
                 end
                 @backgrounds.each do |bg|
                   bg.tiles.uniq.each do |tile|
@@ -406,13 +423,14 @@ module VBlank
               end
             end
 
-            # The scene every pose of +obj+ belongs to, or nil where they do not all belong to one. +owned+ asks
-            # it of the scenes the poses belong to, whatever the build; without it, of the scenes whose colours
-            # the poses are cut in (#colors_scene_of_picture).
-            def object_scene(obj, owned: false)
-              scenes = obj.poses.map { |name| owned ? scene_owning_picture(name) : colors_scene_of_picture(name) }.uniq
+            # The scene every pose of +obj+ has its colours cut in, or nil where they are not all in one.
+            def object_scene(obj)
+              scenes = obj.poses.map { |name| colors_scene_of_picture(name) }.uniq
               scenes.first if scenes.length == 1
             end
+
+            # The scene +obj+ is declared in, which alone shows it, or nil for a sprite every screen shows.
+            def declared_scene_of(obj) = (obj.scene if @scenes.key?(obj.scene))
 
             # Whether +obj+ can be drawn with a list of +scene_held+, whose palettes are allotted after those
             # every screen keeps: so its table of palettes is made then too, in its scene's copy.
@@ -1426,6 +1444,7 @@ module VBlank
               emit_scene_tiles(scene)
               emit_scene_colors(scene)
               emit_scene_held_lists(scene)
+              emit_scene_backdrop(scene)
               return if @scene_layers.zero?
 
               arrival = @handover.arrival(scene)
@@ -1464,6 +1483,16 @@ module VBlank
               return unless @scene_colors
 
               runtime_call("rt_scene_colors", [LabelAddress.new(scene_colors_label(scene))])
+            end
+
+            # A scene taking over, in a game whose scenes differ in their backdrop: colour 0 changed to its
+            # own, or the game's where it says none. It goes out with the scene's colours, through whatever
+            # fade is in force (Runtime::Tint's rt_scene_backdrop).
+            def emit_scene_backdrop(scene)
+              @scene_backdrops = Picture.scene_backdrops?(@program, @handover) if @scene_backdrops.nil?
+              return unless @scene_backdrops && (backdrop = @handover.arrival(scene).backdrop)
+
+              runtime_call("rt_scene_backdrop", [Build.int(backdrop & 0x7FFF)])
             end
 
             def scene_colors_label(scene) = "art scene colors #{scene}"
@@ -1529,16 +1558,29 @@ module VBlank
               store_number(hidden, 0)
               @asm.bra(done)
               @asm.label(placing)
-              IR::Stacking.items_in_draw_order(node).each do |item|
-                next emit_ordered_run(item) if item.is_a?(Build::DrawOrder)
-
-                emit_sprite_placing(object_named(item))
+              items = IR::Stacking.items_in_draw_order(node).map { |item| item.is_a?(Build::DrawOrder) ? item : object_named(item) }
+              ShownWhen.scene_runs(items) { |obj| shown_when(obj.active) }.each do |item|
+                case item
+                when Build::DrawOrder then emit_ordered_run(item)
+                when SceneRun then emit_scene_run(item)
+                else emit_sprite_placing(item)
+                end
               end
               call_routine("rt_sprites_end")
               @asm.label(done)
             end
 
             def object_named(name) = @objects.fetch(name) { raise LoweringError, "present of undeclared object #{name.inspect}" }
+
+            # Sprites one scene owns, placed one after another (ShownWhen.scene_runs): the tests they
+            # share, "is this scene up", asked once for all of them, so a scene that is not up costs
+            # the frame one test however many sprites it owns. Each sprite then asks only its own.
+            def emit_scene_run(run)
+              past = fresh("scene_sprites_off")
+              run.tests.each { |test| jump_unless(test, past) }
+              run.members.each { |obj, shown| emit_sprite_placing(obj, shown: shown) }
+              @asm.label(past)
+            end
 
             # One sprite placed, if it is showing: its numbers into the registers the runtime reads
             # them from (Runtime::Tiles#emit_sprites) and a call. +returns+ for a placing that is
@@ -1553,12 +1595,13 @@ module VBlank
             # (#emit_sprite_numbers_worked_out).
             #
             # +shown_known+ for a sprite already found showing on this pass (#emit_ordered_run): it is
-            # placed without being asked.
-            def emit_sprite_placing(obj, returns: false, shown_known: false)
+            # placed without being asked. +shown+, a ShownWhen, for one whose scene's test its run has
+            # asked already (#emit_scene_run): only its own tests are asked.
+            def emit_sprite_placing(obj, returns: false, shown_known: false, shown: nil)
               skip = fresh("sprite_off")
               numbers = [obj.pose, obj.x, obj.y]
               numbers << obj.recolor unless obj.recolors.empty?
-              shown = shown_known ? ShownWhen.new(tests: [], flag: nil) : shown_when(obj.active)
+              shown ||= shown_known ? ShownWhen.new(tests: [], flag: nil) : shown_when(obj.active)
               if shown && numbers.all? { |number| value_keeps_counters?(number) }
                 emit_jump_unless_shown(shown, skip, near: shown.tests.empty? && numbers.all? { |number| operand_of(number) })
                 emit_sprite_numbers_in_place(numbers)
