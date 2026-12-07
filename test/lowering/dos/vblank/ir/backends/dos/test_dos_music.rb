@@ -67,6 +67,16 @@ class TestDOSMusic < Minitest::Test
     assert_equal rates.uniq, rates
   end
 
+  def test_a_wave_part_note_too_quiet_for_the_wave_voice_is_silent
+    assert_equal [ChipWrites::Write.new(0xB3, 0)], ChipWrites.for_entry([:voice, 3, :tune, 261.63, 1, nil, nil, nil, nil, nil])
+  end
+
+  def test_a_wave_part_note_is_as_loud_as_its_nearest_step
+    level = ChipWrites.for_entry([:voice, 3, :tune, 261.63, 5, nil, nil, nil, nil, nil]).find { |write| write.register == 0x4B }
+
+    assert_equal OPL2.level_for(4), level.value # 5 of 15 is the wave voice's quarter step
+  end
+
   def test_a_rest_lets_the_voice_go
     assert_equal [ChipWrites::Write.new(0xB2, 0)], ChipWrites.for_entry([:voice, 2, :tune, 0, 0, nil, nil, nil, nil, nil])
   end

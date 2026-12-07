@@ -148,7 +148,9 @@ module VBlank
           # them up, slides or wobbles them is refused before it gets here (Music).
           def song_note(channel, _song, frequency, volume, fade: nil)
             voice = CHANNEL_VOICES.fetch(channel)
-            return [Write.new(KEY_REGISTER + voice, 0)] unless sounds?(channel, frequency, volume)
+            return [Write.new(KEY_REGISTER + voice, 0)] unless sounds?(channel, frequency, volume, fade)
+
+            volume = loudness_of_wave_voice(volume) if channel == WAVE_CHANNEL
 
             fnum, block = VBlank::Audio::OPL2.pitch_for(frequency)
             up = (block << 2) | (fnum >> 8)
@@ -177,8 +179,20 @@ module VBlank
 
           def decay_rate(fade) = fade ? DECAY_RATES.fetch(fade.step) : 0
 
-          # Whether a song's note makes a sound (Reference::Player#sounds?).
-          def sounds?(_channel, frequency, volume, _fade = nil) = frequency.positive? && volume.positive?
+          # The song channel of the wave part, which has four loudness steps and not a range (Audio::Sound.wave_level).
+          WAVE_CHANNEL = 3
+
+          # Whether a song's note makes a sound, as every backend answers it (IR::Tunes.note_sounds?).
+          def sounds?(channel, frequency, volume, fade = nil)
+            VBlank::IR::Tunes.note_sounds?(channel == WAVE_CHANNEL ? :wave : :square, frequency, volume, fade)
+          end
+
+          # A wave part's volume as the nearest of its loudness steps, in the 0 to 15 range of the others, so the
+          # chip is as loud as the interpreter says that part is.
+          def loudness_of_wave_voice(volume)
+            quarters = VBlank::Audio::Sound.wave_level_quarters(VBlank::Audio::Sound.wave_level(volume))
+            (quarters * 15 / 4.0).round
+          end
 
           # Every one of the song voices in +voices+ (a bit each) let go.
           def song_stop(voices)
