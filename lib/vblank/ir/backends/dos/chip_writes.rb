@@ -25,9 +25,12 @@ module VBlank
           Write = Data.define(:register, :value)
 
           # Channel 0's operators: the registers of one operator are spaced through the chip, and the
-          # channel's two are three cells apart (Audio::OPL2Track::CELLS).
+          # channel's two are three cells apart (Audio::OPL2Track::CELLS). MODULATOR and CARRIER are channel
+          # 0's; #cell gives another channel's.
           MODULATOR = 0x00
           CARRIER = 0x03
+          # The cell of each channel's modulator: channels come in threes, a row of eight cells apart.
+          MODULATOR_CELLS = [0, 1, 2, 8, 9, 10, 16, 17, 18].freeze
           WAVE_SELECT = 0x01 # register 1's bit 5 lets the waveform registers work
           WAVE_SELECT_ON = 0x20
           CHARACTER = 0x20
@@ -43,6 +46,27 @@ module VBlank
 
           BEEP_CHANNEL = 0
 
+          # The chip channel each of the interpreter's song channels plays on: the two square parts and the
+          # wave part, after the beep's. The noise part has none, as an FM voice cannot make noise.
+          CHANNEL_VOICES = { 1 => 1, 2 => 2, 3 => 3 }.freeze
+
+          # The song parts the game has, for the writes that depend on them: +parts+, each song's parts
+          # by [the song's name, its channel] (a sound effect's among them), and +effects+, the names of
+          # the songs that are sound effects.
+          Voicing = Data.define(:parts, :effects) do
+            def initialize(parts: {}, effects: []) = super
+
+            # The chip channels +song+'s parts play on, a bit each.
+            def song_voices(song)
+              parts.keys.sum { |name, channel| name == song ? 1 << CHANNEL_VOICES.fetch(channel) : 0 }
+            end
+
+            # The chip channels any song part plays on, to be set up as the sound is switched on.
+            def channels = parts.keys.map { |_, channel| CHANNEL_VOICES.fetch(channel) }.uniq.sort
+          end
+
+          NO_VOICING = Voicing.new
+
           # What the carrier is set to: a held tone (bit 5), at the pitch's own frequency (multiple 1).
           HELD_TONE = 0x21
           MODULATOR_CHARACTER = 0x01
@@ -54,27 +78,46 @@ module VBlank
 
           # The writes one sound-log entry means: the whole chip set up for [:enabled], a beep struck for
           # [:beep, effect] (an Audio::Sound::Effect).
-          def for_entry(entry)
+          def for_entry(entry, voicing = NO_VOICING)
             case entry.first
-            when :enabled then enable
+            when :enabled then enable(voicing.channels)
             when :beep then beep(entry.last)
+            when :note, :sound_effect, :duty, :wave, :stop_wave then [] # a song's note is its [:voice ...] entry's to write
+            when :voice then song_note(*entry[1, 4], fade: entry[FADE_OF_VOICE_ENTRY])
+            when :stop_music then song_stop(voicing.song_voices(entry.fetch(1)))
             else raise ArgumentError, "the DOS build does not play #{entry.first.inspect} yet"
             end
           end
 
+          # Where a [:voice ...] entry holds its fade (IR::Tunes.voice_entry).
+          FADE_OF_VOICE_ENTRY = 5
+
+          # The cell of operator +which+ (MODULATOR or CARRIER, channel 0's) on +channel+.
+          def cell(channel, which) = which + MODULATOR_CELLS.fetch(channel)
+
           # Every voice's key let go, the waveform registers switched on, and the beep voice's operators set as
-          # the comment atop this module says.
-          def enable
+          # the comment atop this module says, then the same for each of the song +channels+ (chip channels).
+          def enable(channels = [])
             writes = [Write.new(WAVE_SELECT, WAVE_SELECT_ON)]
             writes += Array.new(VOICES) { |voice| Write.new(KEY_REGISTER + voice, 0) }
-            writes + [Write.new(CHARACTER + MODULATOR, MODULATOR_CHARACTER), Write.new(CHARACTER + CARRIER, HELD_TONE),
-                      Write.new(LEVEL + MODULATOR, SILENT_LEVEL), Write.new(LEVEL + CARRIER, SILENT_LEVEL),
-                      Write.new(ATTACK_DECAY + MODULATOR, FASTEST_ATTACK_NO_DECAY),
-                      Write.new(ATTACK_DECAY + CARRIER, FASTEST_ATTACK_NO_DECAY),
-                      Write.new(SUSTAIN_RELEASE + MODULATOR, FULL_SUSTAIN_FASTEST_RELEASE),
-                      Write.new(SUSTAIN_RELEASE + CARRIER, FULL_SUSTAIN_FASTEST_RELEASE),
-                      Write.new(WAVEFORM + MODULATOR, 0), Write.new(WAVEFORM + CARRIER, 0),
-                      Write.new(CONNECTION + BEEP_CHANNEL, 0)]
+            writes += voice_setup(BEEP_CHANNEL)
+            channels.each { |channel| writes += voice_setup(channel) }
+            writes
+          end
+
+          # One channel's operators set to a plain held sine: the modulator turned right down, and both with
+          # the fastest attack and release.
+          def voice_setup(channel)
+            modulator = cell(channel, MODULATOR)
+            carrier = cell(channel, CARRIER)
+            [Write.new(CHARACTER + modulator, MODULATOR_CHARACTER), Write.new(CHARACTER + carrier, HELD_TONE),
+             Write.new(LEVEL + modulator, SILENT_LEVEL), Write.new(LEVEL + carrier, SILENT_LEVEL),
+             Write.new(ATTACK_DECAY + modulator, FASTEST_ATTACK_NO_DECAY),
+             Write.new(ATTACK_DECAY + carrier, FASTEST_ATTACK_NO_DECAY),
+             Write.new(SUSTAIN_RELEASE + modulator, FULL_SUSTAIN_FASTEST_RELEASE),
+             Write.new(SUSTAIN_RELEASE + carrier, FULL_SUSTAIN_FASTEST_RELEASE),
+             Write.new(WAVEFORM + modulator, 0), Write.new(WAVEFORM + carrier, 0),
+             Write.new(CONNECTION + channel, 0)]
           end
 
           # The byte of the key register that holds the beep's pitch with the key up: the block, and the
@@ -96,6 +139,58 @@ module VBlank
                       Write.new(PITCH_LOW + BEEP_CHANNEL, fnum & 0xFF),
                       Write.new(KEY_REGISTER + BEEP_CHANNEL, up | KEY_ON)]
           end
+
+          # A song's note on song +channel+, or the voice let go for a rest. A note is a key let go (so a note
+          # still sounding starts again), the level, the pitch, the fade's decay rate and the key down. The
+          # chip fades a note itself, by its own decay rate, where a beep is faded by the program a step at a
+          # time: a song's notes are many and short, and the chip's envelope does the same job with no work
+          # each frame. +fade+ is an Audio::NoteFade the note named. A song that fades its notes by swelling
+          # them up, slides or wobbles them is refused before it gets here (Music).
+          def song_note(channel, _song, frequency, volume, fade: nil)
+            voice = CHANNEL_VOICES.fetch(channel)
+            return [Write.new(KEY_REGISTER + voice, 0)] unless sounds?(channel, frequency, volume)
+
+            fnum, block = VBlank::Audio::OPL2.pitch_for(frequency)
+            up = (block << 2) | (fnum >> 8)
+            [Write.new(KEY_REGISTER + voice, up),
+             Write.new(LEVEL + cell(voice, CARRIER), VBlank::Audio::OPL2.level_for(volume)),
+             Write.new(PITCH_LOW + voice, fnum & 0xFF),
+             Write.new(ATTACK_DECAY + cell(voice, CARRIER), FASTEST_ATTACK | decay_rate(fade)),
+             Write.new(KEY_REGISTER + voice, up | KEY_ON)]
+          end
+
+          FASTEST_ATTACK = 0xF0
+
+          # The carrier's decay rate (the low half of its attack and decay register) for a note's fade:
+          # nought holds the note, and a higher rate dies away sooner (YM3812 manual, the envelope generator).
+          # The rates are the ones that take the loudness down about as fast as the fade's steps do: one 64th
+          # of a second a step is the fastest, five the slowest.
+          DECAY_RATES = { 0 => 0x0, 1 => 0xC, 2 => 0xB, 3 => 0xA, 4 => 0x9, 5 => 0x8 }.freeze
+
+          def decay_rate(fade) = fade ? DECAY_RATES.fetch(fade.step) : 0
+
+          # Whether a song's note makes a sound (Reference::Player#sounds?).
+          def sounds?(_channel, frequency, volume, _fade = nil) = frequency.positive? && volume.positive?
+
+          # Every one of the song voices in +voices+ (a bit each) let go.
+          def song_stop(voices)
+            Array.new(VOICES) { |voice| voice }.select { |voice| voices.anybits?(1 << voice) }.map { |voice| Write.new(KEY_REGISTER + voice, 0) }
+          end
+
+          # Each of +entries+ with the writes it means, as a song's notes are walked in the table (SongTable).
+          # A note's writes depend on nothing before it, so each is its own.
+          def each_entry_writes(entries, voicing = NO_VOICING, song: nil)
+            return enum_for(:each_entry_writes, entries, voicing, song: song) unless block_given?
+
+            entries.each { |entry| yield entry, for_entry(entry, voicing) }
+          end
+
+          # A song's note from one speaker: the AdLib is one speaker, so it is the same note.
+          def heard_from_one_side(writes, _side) = writes
+
+          # What a note's pitch is in the units its slides count in: never asked, since sliding notes are
+          # refused (Music).
+          def slide_count(_frequency) = raise(ArgumentError, "the DOS build does not slide a note yet")
 
           # How the beep's loudness falls: how many 64ths of a second each step takes (nought for none).
           def fade_step(effect) = VBlank::Audio::Sound::FADE_STEP_SIXTY_FOURTHS.fetch(effect.decay)
