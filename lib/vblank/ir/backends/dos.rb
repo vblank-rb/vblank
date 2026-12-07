@@ -215,8 +215,9 @@ module VBlank
         def self.refuse_too_much_art!(bytes)
           return if bytes <= MOST_ART_BYTES
 
-          raise LoweringError, "This game's pictures are #{bytes} bytes, and a DOS program keeps them in one segment of " \
-                               "#{MOST_ART_BYTES}. To fix this, use fewer or smaller pictures."
+          raise Lowering::NotMadeYet.new("This game's pictures and tables are #{bytes} bytes. The DOS build keeps them in one segment of " \
+                                         "#{MOST_ART_BYTES} and does not make more yet. To fix this, use fewer or smaller pictures and tables.",
+                                         part: "pictures and tables past one segment of #{MOST_ART_BYTES / 1024}K")
         end
 
         private
@@ -224,8 +225,9 @@ module VBlank
         def refuse_too_much_code!(bytes)
           return if bytes <= MOST_CODE_BYTES
 
-          raise LoweringError, "This game's code is #{bytes} bytes, and a DOS program keeps its code in one segment of " \
-                               "#{MOST_CODE_BYTES}. To fix this, make the game smaller."
+          raise Lowering::NotMadeYet.new("This game's code is #{bytes} bytes. The DOS build keeps its code in one segment of " \
+                                         "#{MOST_CODE_BYTES} and does not make more yet. To fix this, make the game smaller.",
+                                         part: "code past one segment of #{MOST_CODE_BYTES / 1024}K")
         end
       end
     end
