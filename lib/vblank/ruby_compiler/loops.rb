@@ -447,9 +447,19 @@ module VBlank
           return walk_array(node, receiver, node.name, block)
         end
         walked = counted_walk(node, node.name, receiver, arguments)
+        refuse_block_on_hash!(node) if walked.nil? && receiver.instance_of?(Hash)
         refuse_not_built!(node, "A block given to `#{node.name}`") unless walked
 
         known_or_counted(node, block, walked, receiver)
+      end
+
+      # A block given to a Hash's method that is not a walk (`transform_keys`, `map`): the game keeps the Hash as it needs
+      # it, in a constant above the game verbs, which is plain Ruby, and walks that.
+      def refuse_block_on_hash!(node)
+        raise Refused.at(place(node), "A block given to `#{node.name}` of a Hash",
+                         why: "Game code walks a Hash with `each` and reads it with `[]` and `fetch`. It does not build a new Hash from a block.",
+                         fix: "To fix this, write the Hash the way the code needs it in a constant above the game verbs, " \
+                              "or walk it with `each`.")
       end
 
       # Is +node+ `items.each.with_index(n) { ... }`: `each` given no block, then walked with its index counted from n?

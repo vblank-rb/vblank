@@ -36,6 +36,16 @@ module Doubling
   end
 end
 
+# A port's facts, read from a method of a game module: the same on every build.
+module PortFacts
+  FOLDER = Dir.mktmpdir("port_facts")
+  File.write(File.join(FOLDER, "art.yml"), "# How many pieces each frame links.\nlinked_pieces: [0, 0, 513, 0, 0, 1029]\n# Pieces by name.\nby_name:\n  first: 1\n")
+  FACTS = VBlank::Original::Facts.new(FOLDER)
+
+  def self.linked_pieces = FACTS.of(:art, :linked_pieces)
+  def self.renumbered = FACTS.of(:art, :by_name).transform_keys { |name| name.to_s }
+end
+
 # A data pack's unpacking routine (`slots.fill_from_copy`) in a game on the compiler: walked from its tree as a
 # program of its own, so a test on a byte of the copy is a test the routine makes as it runs. The answer key is the
 # routine on today's front end, byte for byte, and Ruby's own answer worked out from the made-up copy.
@@ -315,6 +325,67 @@ class TestUnpackingRoutines < Minitest::Test
 
       assert_operator read.size, :>, read.uniq.size, "the walk reads one file's trees several times"
       assert_operator asked.size, :<=, read.uniq.size, "once for each file the walk reads"
+    end
+  end
+
+  # `each_index` of a constant Array walks the places 0 to size - 1, as `length.times` does.
+  def test_each_index_walks_the_places_of_an_array
+    Dir.mktmpdir do |folder|
+      from = original(folder)
+      packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1") do |slots|
+          slots.numbers :out, count: 6, width: :byte, signed: false
+          slots.fill_from_copy do |_copy, given|
+            [7, 9, 11].each_index { |at| given[:out][at] = at + 4 }
+          end
+        end
+        out = table :out, pack[:out]
+        total = 0
+        game_loop { total = out[0] + out[1] + out[2] }
+      end
+
+      assert_equal 15, player[:total]
+      assert_equal packs.fetch(:rewritten), packs.fetch(:compiled)
+    end
+  end
+
+  # A method of a game's module that reads the port's Facts, called by the routine, runs as Ruby while building: what it
+  # answers is the same on every build.
+  def test_a_module_method_that_reads_the_ports_facts_is_run_while_building
+    Dir.mktmpdir do |folder|
+      from = original(folder)
+      _packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1") do |slots|
+          slots.numbers :out, count: 8, width: :byte, signed: false
+          slots.fill_from_copy do |_copy, given|
+            PortFacts.linked_pieces.each_with_index do |linked, frame|
+              given[:out][frame] = linked >> 8
+              given[:out][frame + 1] = linked & 0xFF
+            end
+          end
+        end
+        out = table :out, pack[:out]
+        total = 0
+        game_loop { total = out[2] * 1000 + out[3] * 100 + out[5] * 10 + out[6] }
+      end
+
+      # Each frame writes a byte pair, so frame 3's pair (0, 0) covers the second byte of frame 2's and frame 4's covers frame 5's first.
+      assert_equal((2 * 1000) + (0 * 100) + (4 * 10) + 5, player[:total])
+    end
+  end
+
+  # A block that builds a new Hash from the facts is not built: the refusal says to keep the Hash in a constant.
+  def test_a_block_that_builds_a_hash_from_the_facts_is_refused_with_what_to_write
+    Dir.mktmpdir do |folder|
+      from = original(folder)
+      refused("transform_keys of the facts", /`transform_keys` of a Hash.*constant above the game verbs/m, on: :compiled) do
+        pack = data_pack(from: from, version: "1") do |slots|
+          slots.numbers :out, count: 8, width: :byte, signed: false
+          slots.fill_from_copy { |_copy, given| PortFacts.renumbered.each { |_name, linked| given[:out][0] = linked } }
+        end
+        out = table :out, pack[:out]
+        game_loop { out[0] }
+      end
     end
   end
 

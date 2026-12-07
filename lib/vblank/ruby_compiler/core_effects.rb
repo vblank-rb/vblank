@@ -65,6 +65,10 @@ module VBlank
       RANGE_ENDS = %i[begin end min max first last include? member? cover? === == != eql? exclude_end?].freeze
       RANGE_COUNTS = %i[size count sum].freeze
 
+      # The reads of a port's Facts (VBlank::Original::Facts): what the files held when it was made, frozen all the way down,
+      # so a read answers the same on every build. It is named where it is used, since the original's files load after this one.
+      FACTS_READS = %i[of measured files written_by_hand?].freeze
+
       module_function
 
       # Is +name+ asked of +receiver+, given +arguments+, a pure core method? `!` is, of every class here: a game's
@@ -81,6 +85,7 @@ module VBlank
         return pure_of_range?(receiver, name) if receiver.instance_of?(Range)
         return HASH_READS.include?(name) && words?(receiver) && arguments.all? { |given| words?(given) } if receiver.instance_of?(Hash)
         return true if name == :nil? && library_value?(receiver)
+        return FACTS_READS.include?(name) if receiver.instance_of?(Original::Facts)
 
         kept = PURE[receiver.class] || LIBRARY_READERS[receiver.class] or return false
 
