@@ -24,6 +24,16 @@ module VBlank
         # (+reset+, a value node) or what +constraints+ leave of the sum.
         ResetPair = Data.define(:constraints, :reset)
 
+        # A step held to a range by the statement that follows it: `a += d` then `a = a.clamp(0, 9)`.
+        # The variable is the sum for an instant, and at rest it is what the sum clamps to. +min+ and
+        # +max+ are value nodes that do not read the variable.
+        ClampPair = Data.define(:min, :max)
+
+        # A place stepped by a speed and turned round at walls: `pos += speed`, then
+        # `speed = -speed if pos > 230 || pos < 10`. +flip+ is the statement that turns the speed.
+        # +upper+ is a number past which the test always passes, +lower+ one below which it does.
+        WallPair = Data.define(:speed, :flip, :upper, :lower)
+
         # Each comparison as [side for the variable on its left, the slack that side takes from the
         # number compared with, the comparison written the other way round, the comparison when it
         # fails].
@@ -40,6 +50,7 @@ module VBlank
           @untouched = untouched
           @constraints = {}.compare_by_identity
           @pairs = {}.compare_by_identity
+          @walls = {}.compare_by_identity
           program.walk do |node|
             visit_test(node, {}) if node.kind == :if
             node.children.each_with_index { |step, at| note_reset_pair(node.children, at) if %i[add sub].include?(step.kind) }
@@ -53,6 +64,12 @@ module VBlank
         # The ResetPair a +step+ (an `add` or `sub` node) is the first half of, or nil.
         def reset_pair_of(step) = @pairs[step]
 
+        # The WallPair a +step+ (an `add` or `sub` node) is the first half of, or nil.
+        def wall_pair_of(step) = @walls[step]
+
+        # Every [step, WallPair] whose step changes variable +name+.
+        def walls_of(name) = @walls.select { |step, _pair| step.var == name }.to_a
+
         private
 
         # The statements after +statements+[+at+] up to the next test, none naming its variable: if
@@ -60,14 +77,70 @@ module VBlank
         # pair, and so is it only if the test's failing leaves a bound on the variable.
         def note_reset_pair(statements, at)
           step = statements[at]
+          between = []
           statements.drop(at + 1).each do |later|
             if later.kind == :if
-              pair = reset_pair(later, step.var)
-              @pairs[step] = pair if pair
+              note_test_after(step, later, between)
+              return
+            end
+            clamp = clamp_back(later, step.var)
+            if clamp
+              @pairs[step] = clamp
               return
             end
             return unless unseen?(later, step.var)
+
+            between << later
           end
+        end
+
+        # What the test that follows +step+ makes of it: the first half of a ResetPair or a WallPair.
+        def note_test_after(step, test, between)
+          pair = reset_pair(test, step.var)
+          return @pairs[step] = pair if pair
+
+          wall = wall_pair(step, test, between)
+          @walls[step] = wall if wall
+        end
+
+        # The ClampPair when +statement+ holds variable +name+ to a range, in what it reads (the
+        # variable) and nothing else.
+        def clamp_back(statement, name)
+          if statement.kind == :set && statement.var == name
+            value = statement.value
+            return unless value.is_a?(Node) && value.kind == :clamped && value.operand.is_a?(Node)
+            return unless value.operand.kind == :var_ref && value.operand.name == name
+
+            ends = [value.min, value.max]
+          elsif statement.kind == :clamp && statement.var == name
+            ends = [statement.min, statement.max]
+          else
+            return
+          end
+          ClampPair.new(min: ends.first, max: ends.last) if ends.all? { |bound| unseen?(bound, name) }
+        end
+
+        # The WallPair when +test+ is only the turning of the speed +step+ moves by, and a place past
+        # the walls always passes it. Statements +between+ the two leave the place and the speed alone.
+        def wall_pair(step, test, between)
+          speed = step.operand
+          return unless speed.is_a?(Node) && speed.kind == :var_ref && speed.name != step.var
+          return unless between.all? { |statement| unseen?(statement, speed.name) }
+
+          flip, *more = test.children
+          return unless more.empty? && test.else.nil? && turns_speed?(flip, speed.name)
+
+          limits = facts_when(test.cond, false).fetch(step.var, []).select { |limit| limit.bound.is_a?(Node) && limit.bound.kind == :int }
+          upper = limits.select { |limit| limit.side == :upper }.map { |limit| limit.bound.value + limit.slack }.min
+          lower = limits.select { |limit| limit.side == :lower }.map { |limit| limit.bound.value + limit.slack }.max
+          WallPair.new(speed: speed.name, flip: flip, upper: upper, lower: lower) if upper && lower
+        end
+
+        def turns_speed?(statement, speed_name)
+          return false unless statement&.kind == :set && statement.var == speed_name
+
+          value = statement.value
+          value.is_a?(Node) && value.kind == :neg && value.operand.is_a?(Node) && value.operand.kind == :var_ref && value.operand.name == speed_name
         end
 
         # Whether +statement+ neither writes nor reads variable +name+. A step a test brings back is
