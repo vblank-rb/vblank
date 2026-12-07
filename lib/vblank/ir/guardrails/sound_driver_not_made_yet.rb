@@ -14,6 +14,9 @@ module VBlank
         # `sound_driver`, and `sent_after_rows:` on a request. The interpreter plays them
         # all; a build that does not is refused here, rather than playing the effects on other beats than
         # the interpreter does.
+        #--
+        # The settings are those of Audio::SoundDriver.
+        #++
         class SoundDriverNotMadeYet
           NAME = :sound_driver_not_made_yet
           PLAIN_NAME = "a sound driver's habit that the console's build does not make yet"

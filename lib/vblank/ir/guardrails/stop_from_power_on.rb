@@ -5,16 +5,16 @@ module VBlank
     module Guardrails
       module Checks
         # An error the game raises as it plays: a `raise`, or one Ruby raises itself (a divide by
-        # 0, a method nil lacks), which stops the game with Ruby's words where the line runs
-        #. Only the plain Ruby compiler records one. Where every path from
+        # 0, a method nil lacks), which stops the game with Ruby's words
+        # where the line runs. Only the plain Ruby compiler records one. Where every path from
         # power-on reaches it, the game can never play, so the build stops:
         #
         # > The game stops every time it plays, on its first pass: game.rb:7: never ready
-        # > `(RuntimeError)`. To fix this, change the line that the message names.
+        # > (<error class>). To fix this, change the line that the message names.
         #
         # Anywhere else it is a warning, since the line may never run:
         #
-        # > The game can stop as it plays: game.rb:7: too far `(RuntimeError)`. Ruby raises this
+        # > The game can stop as it plays: game.rb:7: too far (<error class>). Ruby raises this
         # > error when the line runs. Make sure that the line cannot run, or the game stops there.
         #
         # A stop under a test of a number being 0, inside a test of the same number not being 0 that nothing has
@@ -24,6 +24,7 @@ module VBlank
         # at most lines of its kind and fails at few, so it is not said.
         #
         #--
+        # The game's stop is IR::Nodes::Stop, and a check of a number the game works out is its +checked+ kind.
         # Every path from power-on: the program's own statements, and those of the game loop
         # written there, in order. A statement is passed only where it is proven to hand on to
         # the next line: a set, a draw, a sound, a declaration, a wait, and a test whose sides are
