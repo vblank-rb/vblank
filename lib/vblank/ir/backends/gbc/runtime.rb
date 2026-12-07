@@ -110,12 +110,14 @@ module VBlank
           # +clamps_outside+ means it holds a number between ends of up to two bytes
           # (Lowering#clamps_outside?), +clamps_to_floor+ that it holds one at a floor alone
           # (Lowering#clamps_to_floor?). +far_words+ means it reads a picked cell from a banked table
-          # (Lowering#reads_far_words?). +walks_colors+ is as for #reserve.
+          # (Lowering#reads_far_words?). +walks_colors+ is as for #reserve. +sprite_roles+ is how many
+          # bytes of a sprite's on, scene and pose it reads (GBC::NarrowVariables::Roles), whole when none.
           def sections(memory, main:, art:, music_level: nil, songs: false, music: nil, frame_begins: nil, runs: [],
                        drawn_palettes: nil, big_maps: nil, together: false, bar_rows: nil, bar_maps: false, clips: nil,
                        count_at: nil, banked_colors: false, fills: false, queues: false, half_queues: false,
                        sprites_over_picture: false, indexes_in_banks: false, byte_divides: false, saves: false, save_list_moves: false, list_packs: false,
-                       clamps_outside: false, clamps_to_floor: false, far_words: false, walks_colors: false)
+                       clamps_outside: false, clamps_to_floor: false, far_words: false, walks_colors: false,
+                       sprite_roles: nil)
             # A game whose songs are kept in banks notes every bank the runtime puts in view, for the
             # music player to put back (SM83#select_rom_bank, Music::BANK_NOTED); one that plays a
             # recording writes down every bank put in view, for the timer to put back (Runtime::Clips).
@@ -152,7 +154,7 @@ module VBlank
             Saving.emit(asm, memory) if saves
             Clips.emit(asm, memory, counts: clips.timer_counts, entry_bytes: clips.entry_bytes, lines: clips.rows_bent?) if shown
             Rumble.emit(asm, memory) if Rumble.any?(memory)
-            KeptSprites.emit(asm, memory, lends: art.lends?, tall_pieces: art.tall_pieces?) if KeptSprites.any?(memory)
+            KeptSprites.emit(asm, memory, lends: art.lends?, tall_pieces: art.tall_pieces?, roles: sprite_roles) if KeptSprites.any?(memory)
             SpriteTileLoads.emit(asm, memory) if SpriteTileLoads.any?(memory)
             emit_start(asm)
             emit_main(asm, main)

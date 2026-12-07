@@ -74,8 +74,8 @@
       "data": 0
     },
     "everywhere@gbc": {
-      "code": 8247,
-      "data": 3392
+      "code": 8197,
+      "data": 3344
     },
     "everywhere@genesis": {
       "code": 4952,
@@ -174,8 +174,8 @@
       "data": 0
     },
     "level@gbc": {
-      "code": 8174,
-      "data": 8000
+      "code": 8149,
+      "data": 7984
     },
     "level@genesis": {
       "code": 4470,
@@ -198,8 +198,8 @@
       "data": 0
     },
     "maze@gbc": {
-      "code": 8108,
-      "data": 6384
+      "code": 8058,
+      "data": 6352
     },
     "maze@genesis": {
       "code": 4042,
@@ -218,8 +218,8 @@
       "data": 0
     },
     "pacman@gbc": {
-      "code": 8370,
-      "data": 14144
+      "code": 8320,
+      "data": 13872
     },
     "pacman@ps1": {
       "code": 17040,
@@ -274,7 +274,7 @@
       "data": 0
     },
     "pong_gbc@gbc": {
-      "code": 14246,
+      "code": 14209,
       "data": 25920
     },
     "raycaster": {
@@ -294,8 +294,8 @@
       "data": 0
     },
     "scoreboard@gbc": {
-      "code": 7963,
-      "data": 7520
+      "code": 7913,
+      "data": 7488
     },
     "scoreboard@snes": {
       "code": 5695,
@@ -322,8 +322,8 @@
       "data": 0
     },
     "sheet@gbc": {
-      "code": 8174,
-      "data": 8000
+      "code": 8149,
+      "data": 7984
     },
     "sheet@snes": {
       "code": 8257,
@@ -394,8 +394,8 @@
       "data": 0
     },
     "tower@gbc": {
-      "code": 8607,
-      "data": 15968
+      "code": 8557,
+      "data": 15920
     },
     "tower@genesis": {
       "code": 6468,
@@ -418,8 +418,8 @@
       "data": 0
     },
     "wanderers@gbc": {
-      "code": 7981,
-      "data": 5584
+      "code": 7931,
+      "data": 5488
     },
     "wanderers@genesis": {
       "code": 6732,
