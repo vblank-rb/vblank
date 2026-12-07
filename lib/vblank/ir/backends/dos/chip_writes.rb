@@ -257,12 +257,80 @@ module VBlank
              Write.new(KEY_REGISTER + voice, (block << 2) | (fnum >> 8) | key_on_bit(main_volume))]
           end
 
+          # These writes as a song table asks for them (SongTable's song_writes), for a game that switches its sound on
+          # with +main_volume+: every write that sounds a note keeps that main volume. A module of its own, since the
+          # table reads CHANNEL_VOICES from it and calls each of its writes by name.
+          def under(main_volume)
+            writes = self
+            Module.new do
+              const_set(:CHANNEL_VOICES, CHANNEL_VOICES)
+              define_singleton_method(:sounds?) { |channel, frequency, volume, fade = nil| writes.sounds?(channel, frequency, volume, fade) }
+              define_singleton_method(:loudness_at) { |channel, volume, *| writes.loudness_at(channel, volume, main_volume) }
+              define_singleton_method(:wobble) { |channel, frequency, steps| writes.wobble(channel, frequency, steps, main_volume) }
+              define_singleton_method(:slide_count) { |frequency| writes.slide_count(frequency) }
+              define_singleton_method(:slide_step) { |channel, count, was, shape, from: nil| writes.slide_step(channel, count, was, shape, from: from, main_volume: main_volume) }
+              define_singleton_method(:slide_stop) { |channel| writes.slide_stop(channel) }
+              define_singleton_method(:heard_from_one_side) { |lines, side| writes.heard_from_one_side(lines, side) }
+              define_singleton_method(:shape) { |channel, frequency, shape| writes.shape(channel, frequency, shape) }
+              define_singleton_method(:each_entry_writes) do |entries, voicing = NO_VOICING, song: nil, &block|
+                writes.each_entry_writes(entries, voicing, song: song, &block)
+              end
+            end
+          end
+
+          # A square note stepping its shape: the AdLib's voice has no width of pulse to step, so there is nothing to
+          # write; the log says the shape stepped, which the interpreter's own steps hold it to.
+          def shape(_channel, _frequency, _shape) = []
+
           # A song's note from one speaker: the AdLib is one speaker, so it is the same note.
           def heard_from_one_side(writes, _side) = writes
 
-          # What a note's pitch is in the units its slides count in: never asked, since sliding notes are
-          # refused (Music).
-          def slide_count(_frequency) = raise(ArgumentError, "the DOS build does not slide a note yet")
+          # The pitch count the Advance's first square voice keeps a +frequency+ Hz note as, which a slide (Audio::PitchSlide)
+          # counts its steps in.
+          def slide_count(frequency) = VBlank::Audio::PitchSlide::COUNT_TOP - (SQUARE_CLOCK / frequency).round
+
+          SQUARE_CLOCK = 131_072.0
+
+          # A note sliding: the voice on +channel+ taken to the pitch of +count+ (Audio::PitchSlide), its key still down
+          # (under +main_volume+, which keeps it up for a main volume of nothing), as a wobble moves it.
+          def slide_step(channel, count, _was, _shape, from: nil, main_volume: nil)
+            _ = from
+            fnum, block = VBlank::Audio::OPL2.pitch_for(SQUARE_CLOCK / (VBlank::Audio::PitchSlide::COUNT_TOP - count))
+            voice = CHANNEL_VOICES.fetch(channel)
+            [Write.new(PITCH_LOW + voice, fnum & 0xFF),
+             Write.new(KEY_REGISTER + voice, (block << 2) | (fnum >> 8) | key_on_bit(main_volume))]
+          end
+
+          # A slide run off the top of the pitches: the voice silent at once.
+          def slide_stop(channel) = [Write.new(KEY_REGISTER + CHANNEL_VOICES.fetch(channel), 0)]
+
+          # The writes of a slide's steps after the [:voice ...] +entry+ that struck it, in the order the player makes them,
+          # as many as a note that lasts MOST_SLIDE_FRAMES frames would: what the table's record holds
+          # (SongTable#slide_record), worked out again here from the entry alone.
+          MOST_SLIDE_FRAMES = 600
+
+          def slide_writes(entry, main_volume = nil)
+            _, channel, _, frequency, volume, fade, slide = entry
+            return [] unless channel == SLIDING_CHANNEL && VBlank::Audio::PitchSlide.moves?(slide) && sounds?(channel, frequency, volume, fade)
+
+            ticks = ->(frame) { (frame * VBlank::IR::Tunes::COUNTED_A_FRAME) >> 7 }
+            count = slide_count(frequency)
+            counts = slide.counts_from(count, ticks.call(MOST_SLIDE_FRAMES) / slide.every)
+            return slide_stop(channel) if counts.first.nil?
+
+            writes = []
+            (1...MOST_SLIDE_FRAMES).each do |frame|
+              taken = counts.shift(ticks.call(frame) / slide.every - ticks.call(frame - 1) / slide.every)
+              next if taken.empty?
+              return writes + slide_stop(channel) if taken.include?(nil)
+
+              writes += slide_step(channel, taken.last, count, nil, main_volume: main_volume)
+            end
+            writes
+          end
+
+          # The first square voice, the one that slides.
+          SLIDING_CHANNEL = 1
 
           # How the beep's loudness falls: how many 64ths of a second each step takes (nought for none).
           def fade_step(effect) = VBlank::Audio::Sound::FADE_STEP_SIXTY_FOURTHS.fetch(effect.decay)
@@ -282,7 +350,7 @@ module VBlank
           # never fades is as wrong as one that fades wrongly. The frame each step is made in is read from the
           # log by a test of the fade.
           def difference(entries, writes, frames_played: nil, voicing: NO_VOICING)
-            %i[beep song].each do |stream|
+            STREAMS.each do |stream|
               mine = writes.select { |_, register, _| stream_of(register) == stream }
               found = stream_difference(stream, entries, mine, frames_played, voicing)
               return found if found
@@ -296,13 +364,21 @@ module VBlank
           # order, and neither waits for the other.
           def stream_of(register)
             if register.between?(PITCH_LOW, CONNECTION + VOICES - 1)
-              (register & 0x0F).zero? ? :beep : :song
+              stream_of_voice(register & 0x0F)
             elsif register >= CHARACTER && [CHARACTER, LEVEL, ATTACK_DECAY, SUSTAIN_RELEASE, WAVEFORM].include?(register & 0xE0)
-              [MODULATOR, CARRIER].include?(register & 0x1F) ? :beep : :song
+              cell = register & 0x1F
+              voice = MODULATOR_CELLS.index { |modulator| [modulator, modulator + CARRIER].include?(cell) }
+              voice ? stream_of_voice(voice) : :song
             else
               :song
             end
           end
+
+          # Each voice's writes are their own stream, since a slide or a wobble moves one voice a frame at a time
+          # beside the others' notes, and the beep is the first voice's.
+          def stream_of_voice(voice) = voice.zero? ? :beep : :"voice#{voice}"
+
+          STREAMS = [:beep, :song, *(1...VOICES).map { |voice| :"voice#{voice}" }].freeze
 
           # +difference+ for the writes of one stream, as it is held to the entries' writes of that stream.
           def stream_difference(stream, entries, writes, frames_played, voicing)
@@ -311,12 +387,16 @@ module VBlank
             taken = 0
             effect_voices = 0
             frequencies = {} # the pitch each channel's note was struck at, which a wobble moves from
+            sliding = [] # the steps still to come of the slide the last note on this voice struck
             entries.each_with_index do |entry, number|
               effect_voices = held_by_effects(effect_voices, entry, voicing) if entry.first == :voice
               frequencies[entry[1]] = entry[3] if entry.first == :voice
               expected = for_entry(entry, voicing, effect_voices: effect_voices, frequency: frequencies[entry[1]]).select { |write| stream_of(write.register) == stream }
               next if expected.empty?
 
+              slid = slide_steps_before(sliding, actual, at, expected)
+              at += slid
+              sliding = sliding.drop(slid)
               got = actual[at, expected.size]
               # A fade that had only the key to let go is that write or the next strike's, which starts with it.
               if got != expected && taken.positive? && actual[at - 1, expected.size] == expected
@@ -329,9 +409,11 @@ module VBlank
               at += expected.size
               taken = fade_taken(entry, actual, at, voicing.main_volume)
               at += taken
+              sliding = slide_writes(entry, voicing.main_volume) unless entry.first == :loudness
               lost = unfinished_fade(entry, taken, struck_in, at < writes.size ? writes[at].first : frames_played, voicing.main_volume)
               return "entry #{number + 1} of the sound log (#{entry.first}): #{lost}" if lost
             end
+            at += slide_steps_before(sliding, actual, at, [])
             "the AdLib was written #{actual.size - at} more times than the sound log says: #{describe(actual.drop(at))}" if at != actual.size
           end
 
@@ -349,6 +431,18 @@ module VBlank
 
             whole = fade_writes(entry.last, main_volume).size
             "the beep's fade made #{taken} of its #{whole} writes in the #{until_frame - struck_in} frames it had" if taken < whole
+          end
+
+          # How many of the writes from +at+ are the next steps of a slide (+sliding+, the steps still to come), as far as it
+          # got: not those where the next entry's own writes (+expected+) begin, which come first.
+          def slide_steps_before(sliding, actual, at, expected)
+            taken = 0
+            while taken < sliding.size && actual[at + taken] == sliding[taken]
+              break if !expected.empty? && actual[at + taken, expected.size] == expected
+
+              taken += 1
+            end
+            taken
           end
 
           # How many of the writes from +at+ are the fade of +entry+, as far as the fade got.

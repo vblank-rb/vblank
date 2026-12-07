@@ -27,7 +27,7 @@ module VBlank
             def self.changes_of(program)
               return Runtime::Music::NO_CHANGES unless songs?(program)
 
-              Runtime::Music::Changes.new(wobbles: DOS::Music.wobbles?(program))
+              Runtime::Music::Changes.new(wobbles: DOS::Music.wobbles?(program), slides: DOS::Music.slides?(program))
             end
 
             # How many sound effects the program declares, or 0 for a program with no songs.

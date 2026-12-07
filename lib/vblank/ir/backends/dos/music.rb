@@ -14,7 +14,7 @@ module VBlank
         # does not cut the song's second square part.
         #
         # What this build refuses, naming the song, is what it does not make yet (PART): a noise part, a part
-        # that plays a recording (the Sound Blaster will play both), and a note that slides, steps its
+        # that plays a recording (the Sound Blaster will play both), and a note that steps its
         # shape, swells or glides.
         #
         # A note from one speaker plays from the card's one speaker (ChipWrites.heard_from_one_side), and a note's
@@ -35,19 +35,27 @@ module VBlank
           # The part of the build a game with a song it does not make yet waits for, for a test run to count
           # skips by.
           PART = "songs with a noise part or a recording part, sound effects that keep their voices through " \
-                 "rests, sound effects on a timer that follows the music, starts an effect on a tick, stops with silent music or has its count set by a song's start, songs and sound effects sent after rows, and notes that slide, step their shape, swell or glide"
+                 "rests, sound effects on a timer that follows the music, starts an effect on a tick, stops with silent music or has its count set by a song's start, songs and sound effects sent after rows, and notes that step their shape, swell or glide"
 
           RECORDED_PARTS = 0
           PARTS = CONSOLE_PARTS
 
           LoweringError = DOS::LoweringError
 
+          # The table of words, with the writes of every note under the main volume the voicing names.
+          def words(voicing, **, &)
+            @song_writes = ChipWrites.under(voicing.main_volume)
+            super
+          end
+
           # The table as the bytes the program keeps, a word each, low byte first.
           def section(words) = words.pack("v*")
 
           private
 
-          def song_writes = ChipWrites
+          # The table's writes, under the main volume the game switched its sound on with, once the table is made
+          # (#words gives it).
+          def song_writes = @song_writes || ChipWrites
           def sound_command(write) = [COMMAND_OPL_WRITE, write.register, write.value]
           def music_assembler = raise(ArgumentError, "the DOS table is kept as bytes (#section)")
           def not_made_yet_error = Lowering::NotMadeYet
@@ -84,8 +92,7 @@ module VBlank
 
           # What the note +event+ of +part+ asks that the AdLib is not asked for here, or nil.
           def note_refusal(part, event)
-            return "a note that slides its pitch" if Audio::PitchSlide.moves?(IR::Tunes.said_slide(part, event))
-            return "a note that steps its shape" if IR::Tunes.said_duty(part, event)&.steps?
+                        return "a note that steps its shape" if IR::Tunes.said_duty(part, event)&.steps?
             return "a note that swells in loudness" if IR::Tunes.said_fade(part, event)&.swells_by_itself?
             return "a note that glides into the next" if IR::Tunes.glides?(event)
 
