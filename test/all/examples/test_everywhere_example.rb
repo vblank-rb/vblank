@@ -41,7 +41,7 @@ class TestEverywhereExample < Minitest::Test
   def test_the_ball_bounces_back_from_the_walls_of_this_screen
     seen = []
     player = game_player
-    player.each_vblank { seen << [player[:x], player[:y]] }
+    player.each_vblank { seen << [player[:x0], player[:y0]] }
     player.run(program, frames: described.screen_width)
     xs, ys = seen.transpose
     assert_equal described.screen_width - Everywhere::BALL_SIZE, xs.max, "the ball reaches the right wall"
