@@ -346,7 +346,7 @@ module VBlank
         picture_font = @picture_fonts[font]
         refuse_color_for_picture_font!("draw_number", font, color, nil)
         cell = picture_font.cell_w
-        x = column_for(x, (digits * cell) - picture_font.spacing, within, "draw_number")
+        x = number_column(x, (digits * cell) - picture_font.spacing, within)
         space = picture_font.picture(" ") unless as_glyph_font
         fixed = DSL::Value.fixed_number(value)
         return draw_fixed_number_in_pictures(fixed, x, y, picture_font, font, digits, leading_zeros, space) if fixed
@@ -362,6 +362,17 @@ module VBlank
         end
 
         draw_live_number_in_pictures(value, x, y, font, cell, numerals, blank, digits, leading_zeros)
+      end
+
+      # The column a number in pictures starts at: one written in the program or named (:left, :center,
+      # :right) as any text is, or, on a bitmap screen, a number the game works out as it runs, which each
+      # digit is then drawn at as a picture is drawn at a worked-out column. A tiled screen places each
+      # digit's sprite when the game is built, so it keeps the refusal, and so does a column given with
+      # within:.
+      def number_column(x, width, within)
+        return x if x.is_a?(DSL::Value) && !within && !Text::TILE_HARDWARE_MODES.include?(@screen_mode)
+
+        column_for(x, width, within, "draw_number")
       end
 
       # A fixed number, its unreached places noughts with +leading_zeros+, else +space+ (a picture,
@@ -385,7 +396,7 @@ module VBlank
         source = number_source(value)
         # A tear-free screen draws a picture only at a column it can prove even. Columns known
         # to be even are handed over halved and doubled in the routine, which proves it.
-        halved = x.even? && cell.even?
+        halved = column_proved_even?(x) && cell.even?
         routine = picture_digit_routine(font, numerals + [blank].compact, halved)
         blank_index = blank ? 10 : -1
         digits.times do |i|
@@ -398,6 +409,9 @@ module VBlank
         end
         nil
       end
+
+      # Is +column+, a written number or a number the game works out, even whatever the game works out?
+      def column_proved_even?(column) = column.is_a?(Integer) ? column.even? : IR::Parity.even?(column.node)
 
       # The routine that draws one of +poses+ by DIGIT_SHOWN at DIGIT_COLUMN, DIGIT_ROW, declared
       # the first time a number in +font+ needs it.
