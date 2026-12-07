@@ -103,6 +103,6 @@ class TestDOSSpriteColors < Minitest::Test
     end
     error = assert_raises(DOS::LoweringError) { DOS.new.build(game.program(console: :dos)) }
 
-    assert_match(/pictures are \d+ bytes/, error.message)
+    assert_match(/pictures and tables are \d+ bytes/, error.message)
   end
 end
