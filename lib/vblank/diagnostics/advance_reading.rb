@@ -183,15 +183,24 @@ module VBlank
         ensure_rendered!
         return nil unless @passes_counted
 
-        return [@passes_put_back + @probe.arrivals - @arrivals_at_put_back, 0].max if @passes_put_back
+        [passes_finished_or_before_the_first, 0].max
+      end
 
-        [@probe.arrivals - @pass_in_flight, 0].max
+      # The passes finished, which is -1 before the loop's first pass has begun where the loop is watched
+      # at its start (the pass in flight is not yet one). A state saved there keeps the -1, so the first
+      # arrival after it loads is not counted as a pass finished.
+      def passes_finished_or_before_the_first
+        return @passes_put_back + @probe.arrivals - @arrivals_at_put_back if @passes_put_back
+
+        @probe.arrivals - @pass_in_flight
       end
 
       # The passes are counted by watching the emulator run, so a state put back counts none of them.
       def counts_passes_by_watching? = @count_passes == true
 
-      def pass_count_to_save = passes
+      def pass_count_to_save
+        passes && passes_finished_or_before_the_first
+      end
 
       # Count on from +count+, the passes finished when the state was saved. The arrivals the watch
       # has seen so far are before the state's own, and are left out. A pass in flight when the state
