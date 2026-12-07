@@ -125,7 +125,7 @@ class TestEvaluatedGame < Minitest::Test
   # it, and a test asking what a game is does not.
   def test_a_game_says_what_it_is_doing_while_a_person_waits_on_a_build
     out = StringIO.new
-    talkative_game.build_rom(out: StringIO.new, err: StringIO.new, progress: Progress.to(out))
+    talkative_game.build_rom(out: StringIO.new, err: StringIO.new, progress: Progress.to(out), profile: false, from_cache: false)
 
     assert_includes out.string, "reading the floors"
   end
