@@ -1402,8 +1402,10 @@ module VBlank
             own = routines_placed_with_frame.select { |name| sizes[name].to_i.positive? }
             return ranked if own.empty? || !ranked.include?(FRAME_ROUTINE) || sizes[FRAME_ROUTINE] > room
 
-            rest = ranked - own
-            rest.insert(rest.index(FRAME_ROUTINE) + 1, *own)
+            # One that does more work a byte than the frame (#frame_among) was ranked ahead of it, and stays there.
+            behind = own - ranked.take_while { |name| name != FRAME_ROUTINE }
+            rest = ranked - behind
+            rest.insert(rest.index(FRAME_ROUTINE) + 1, *behind)
           end
 
           # What the build made for a scene goes right after the scene, when nothing has been
@@ -1432,6 +1434,7 @@ module VBlank
             order << IRQ_ROUTINE if candidates.include?(IRQ_ROUTINE) && interrupts_often?(program)
 
             reached = calls_outward_from(program, frame_body(program), candidates - order.to_set - [FRAME_ROUTINE])
+            reached += (routines_placed_with_frame.select { |name| sizes[name].to_i.positive? } - reached)
             reached = frame_among(program, reached, sizes) if frame_works
             with_scene_routines(order_with_frame_first(order, reached), candidates)
           end
@@ -1476,11 +1479,24 @@ module VBlank
           # build made with no statement of the program in it. It ranks a routine by the shape of its loops, which
           # is a fact about the program and not a measurement.
           def static_work_per_byte(program, name, sizes)
+            return nil if sizes.fetch(name).to_i.zero?
+
             nodes = placeable_nodes(program, name)
-            return nil if nodes.empty? || sizes.fetch(name).to_i.zero?
+            return generated_routine_work(name)&.fdiv(sizes.fetch(name)) if nodes.empty?
 
             capacities = list_capacities(program)
             nodes.sum { |node| static_work(node, 1, capacities) }.fdiv(sizes.fetch(name))
+          end
+
+          # How many statements one row of a light's rows is worth: the width its shape has on that row, and the
+          # stores that put it in the table the display reads.
+          STATIC_LIGHT_ROW_STATEMENTS = 8
+
+          # The work a routine the build writes as a loop of its own is estimated to do in a frame, in the
+          # statements STATIC_LOOP_TURNS counts in, and nil where the verb gives none. It is read off the verb that made it
+          # (the routine has no lines in the program): a light fills every visible row of its table.
+          def generated_routine_work(name)
+            Raster::VISIBLE_LINES * STATIC_LIGHT_ROW_STATEMENTS if name == Raster::LIGHT_ROWS_ROUTINE
           end
 
           def static_work(node, turns, capacities)
