@@ -293,7 +293,7 @@ module VBlank
 
         # A script that gives up says which of the two cartridges it gave up on: its own
         # error has no way to know there were two.
-        private def saying_which_cartridge
+        def saying_which_cartridge
           yield
         rescue GaveUp => e
           raise e.exception("On the #{which} cartridge of the comparison: #{e.message}")
@@ -430,11 +430,11 @@ module VBlank
         show_layers_asked_for(consoles)
         reporter = ->(drift, pictures, part) { drift_with_report(drift, pictures, part, tape) } if @reports_in
         lined_up = @step_count&.lined_up_on(*consoles, @likeness.looked_at.fixed_part)
-        if @lead_ins.any?
+        if start.positive?
+          lined_up&.start_after_frame!(start)
+        elsif @lead_ins.any?
           lined_up&.start_after_lead_ins!(second_led_in: !@lead_ins.last.nil?, first_lead_in_keys: first_started.lead_in_keys,
                                           second_lead_in_keys: second_started.lead_in_keys)
-        elsif start.positive?
-          lined_up&.start_after_frame!(start)
         end
         sprite_boxes = @sprite_boxes&.start_watch(consoles, cartridges, @likeness.screen_size)
         readings_before = @readings.start_watch(consoles) if lined_up&.at_end?
@@ -615,9 +615,7 @@ module VBlank
          :passes_compared_at, :skipping_still_frames_of, :starting_after, :snapshots]
       end
 
-      # What a start after a frame of the tape cannot be given. A lead-in is a script that watches the
-      # game, whose presses are not known until it has played, so nothing can say which snapshot it
-      # reaches. Frames whose picture changed (`skipping_still_frames_of:`) are counted from power-on,
+      # What a start after a frame of the tape cannot be given. Frames whose picture changed (`skipping_still_frames_of:`) are counted from power-on,
       # which a snapshot does not hold. Passes are not refused: each console's count is read off it.
       # On the same script there is no tape to start part way through. The strict rule for torn
       # frames looks at the frames before one to decide it, and the frames before the start are not
@@ -632,7 +630,6 @@ module VBlank
         return if @starting_after.nil?
 
         said = []
-        said << "`lead_ins:`" if @lead_ins.any?
         said << @step_count.setting_name if @step_count && !@step_count.starts_after_a_frame?
         said << "`same: :script`" if same_script?
         said << "`forgiving_torn_frames_of:`" if @torn_side
@@ -663,15 +660,28 @@ module VBlank
       private def started_after(tape, start)
         presses = SnapshotCache.presses_up_to(tape, start)
         starts.each { |side| refuse_snapshot_without_save_memory!(side) }
-        starts.map do |side|
-          open = -> { Playthrough.power_on(side.cartridge, save: side.save, count_passes: side.count_passes) }
-          game = if @snapshots
-                   @snapshots.console_after(presses, side.cartridge, save: side.save, &open)
-                 else
-                   open.call.tap { |played| presses.each { |held| played.step(held.frames, keys: held.keys) } }
-                 end
-          Playthrough::Started.new(game: game, stepper: game, lead_in_keys: [])
+        starts.map { |side| started_on(side, presses) }
+      end
+
+      # One cartridge on the frame after +presses+, played after its lead-in where it has one: put back
+      # from a snapshot where the comparison was given +snapshots+ (and the lead-in can be kept under a
+      # fingerprint, Playthrough#snapshot_fingerprint), else played there from power-on.
+      private def started_on(side, presses) = side.saying_which_cartridge { started_on_unsaid(side, presses) }
+
+      private def started_on_unsaid(side, presses)
+        open = -> { Playthrough.power_on(side.cartridge, save: side.save, count_passes: side.count_passes) }
+        lead_in = side.lead_in
+        if @snapshots && lead_in&.snapshot_fingerprint
+          game, keys = @snapshots.console_after_lead_in(presses, side.cartridge, lead_in: lead_in, save: side.save, &open)
+        elsif @snapshots && lead_in.nil?
+          game = @snapshots.console_after(presses, side.cartridge, save: side.save, &open)
+          keys = []
+        else
+          game = open.call
+          keys = lead_in ? lead_in.play_as_lead_in(game, stepper: game) : []
+          presses.each { |held| game.step(held.frames, keys: held.keys) }
         end
+        Playthrough::Started.new(game: game, stepper: game, lead_in_keys: keys)
       end
 
       # Passes and still frames are two counts of steps (see LinedUp), and a comparison lines the

@@ -21,6 +21,8 @@ module SnapshotPassStartTests
   TAPE_FRAMES = 140
   FRAMES_BEFORE = 40
   JUMP_PASS = 60
+  # The pass the second's box jumps on in the test of lead-ins: after the start, on a slow first's count.
+  LEAD_IN_JUMP_PASS = 80
 
   private def tape
     lines = ["vblank tape 1", "recorded on: STEPPING 0x00000000", "starts from: power-on", ""]
@@ -146,13 +148,50 @@ def test_passes_compared_at_their_starts_and_frames_counted_from_power_on
   assert_operator drift.second_frame, :>, FRAMES_BEFORE
 end
 
-  def test_lead_ins_with_a_start_are_still_refused
-    lead_in = VBlank.playthrough("wait") { wait frames: 2 }
-    quick = stepping_box(console: console)
+  # The shape of a port's tests of an original: the first (the original) is led in to the frame
+  # before the start, the second (the port) for a few frames fewer, so it ends behind the first's pass
+  # and is played on to it. The comparison starts after a frame of the tape that follows the lead-ins,
+  # from a snapshot of each console kept under its lead-in. It finds what a run from power-on finds, on
+  # the same pass, and a run that loads the snapshots plays fewer frames. The second's lead-in is a
+  # wait that watches the game, the first's a wait of frames.
+  def test_each_cartridge_led_in_to_its_own_frame_starts_from_a_snapshot_where_power_on_does
+    first = stepping_box(console: console, slow: true)
+    second = stepping_box(console: console, slow: true, jump_on: LEAD_IN_JUMP_PASS)
+    lead_ins = [lead_in_of(LEAD_IN_FRAMES.fetch(:long)), shorter_lead_in_that_watches_the_game]
+    settings = { lead_ins: lead_ins, **by_passes_at_their_ends }
+    from_power_on = tape.compare(first, second, **settings)
 
-    error = assert_raises(ArgumentError) do
-      tape.compare(quick, quick, starting_after: FRAMES_BEFORE, lead_ins: [lead_in, lead_in], **by_passes_at_their_ends)
+    with_snapshots do |snapshots, folder|
+      cold = tape.compare(first, second, starting_after: FRAMES_BEFORE, snapshots: snapshots, **settings)
+      warm = tape.compare(first, second, starting_after: FRAMES_BEFORE, snapshots: snapshots, **settings)
+
+      refute_nil from_power_on.drift
+      assert_equal drift_words(from_power_on), drift_words(cold)
+      assert_equal drift_words(from_power_on), drift_words(warm)
+      assert_operator warm.frames_stepped.first, :<, cold.frames_stepped.first, "the warm start played fewer frames"
+      assert_equal 2, Dir.glob(File.join(folder, "*.lead_in")).size, "the buttons each lead-in held are kept beside its snapshot"
     end
-    assert_match "lead_ins", error.message
+  end
+
+  # A lead-in of another length is another snapshot, so it is never put back where its frames differ.
+  def test_a_lead_in_of_another_length_makes_a_snapshot_of_its_own
+    first = stepping_box(console: console, slow: true)
+    second = stepping_box(console: console, slow: true)
+    with_snapshots do |snapshots, folder|
+      [LEAD_IN_FRAMES.fetch(:long), LEAD_IN_FRAMES.fetch(:short)].each do |frames|
+        tape.compare(first, second, lead_ins: [lead_in_of(frames), nil], starting_after: FRAMES_BEFORE, snapshots: snapshots,
+                                    **by_passes_at_their_ends)
+      end
+
+      assert_equal 3, Dir.glob(File.join(folder, "*.state")).size, "two for the first, one for the second that has no lead-in"
+    end
+  end
+
+  # How many passes the second's lead-in is short of the first's, and what it watches for.
+  private def shorter_lead_in_that_watches_the_game
+    frames = LEAD_IN_FRAMES.fetch(:short)
+    VBlank.playthrough("short lead-in") do
+      wait_until("a few frames have gone", within: frames + 1) { |game| game.frames_played >= frames }
+    end
   end
 end
