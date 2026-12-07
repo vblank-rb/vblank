@@ -1830,19 +1830,23 @@ module VBlank
                 # has passed the cell's lines already, to leave such a cell to the blank, costs more
                 # than the wait it saves: the wait is for one line's drawing at most, and a game's
                 # pass starts as the display starts, above most of its cells. With the display off,
-                # or in the blank, STAT reads a mode that never waits. Each wait leaves A nought.
+                # or in the blank, STAT reads a mode that never waits. The wait leaves A nought.
+                # One wait covers both bytes: the gap lasts 87 dots or more (Pan Docs, "STAT") and the
+                # polling loop finds it within 16, which leaves room for two writes and two bank
+                # switches, about 13 cycles at double speed.
                 asm.label("#{label}_shown")
                 asm.di
                 asm.xor_a(:a)
-                [[0, :c], [1, :b]].each do |bank, byte|
-                  asm.load_high(h::VBK, :a)
-                  asm.label("#{label}_wait_#{bank}")
-                  asm.load_high(:a, h::STAT)
-                  asm.and_a(0x02)
-                  asm.jump_relative(:nz, "#{label}_wait_#{bank}")
-                  asm.load([:hl], byte)
-                  asm.inc(:a) if bank.zero? # bank 1 next
-                end
+                asm.load_high(h::VBK, :a)
+                asm.label("#{label}_wait")
+                asm.load_high(:a, h::STAT)
+                asm.and_a(0x02)
+                asm.jump_relative(:nz, "#{label}_wait")
+                asm.load([:hl], :c) # the tile, in bank 0
+                asm.inc(:a) # A is nought after the wait: bank 1 next
+                asm.load_high(h::VBK, :a)
+                asm.load([:hl], :b) # the colours
+                asm.xor_a(:a)
                 asm.load_high(h::VBK, :a) # A nought again: bank 0
                 asm.ei
                 # With nothing waiting in CELLS no older change of this cell is there to put its tile back in
