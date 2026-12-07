@@ -1,0 +1,74 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# A game whose sound driver names a timer (`sound_driver interrupts_per_second:`) plays on the Super
+# Nintendo's sound program, which wakes on its own timer at that rate and not at each vertical blank
+# (SNES::Runtime::SoundProgram), as the console's own drivers did (fullsnes, "SNES APU SPC700 I/O
+# Ports", timer 0). Played in bsnes through SNES::CheckedRun, it agrees with the interpreter's
+# sound program (Reference::SoundProgram), which wakes at the timer's exact moments.
+class TestSNESTimerWakes < Minitest::Test
+  SNES = VBlank::IR::Backends::SNES
+  Score = VBlank::Audio::Score
+
+  # Timer 0 on the sound unit counts 8000 a second, so a divider of 96 wakes 83 and a third a second.
+  WAKES = Rational(8000, 96)
+
+  private def chime(key, length: 4)
+    Score.new(tempo: 150, ticks_per_beat: 24, length: length, plays_once: true,
+              parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: key), Score::Note.new(at: 1, key: :C5)])])
+  end
+
+  # Two effects asked for on different passes, on a driver with a timer of its own.
+  private def effects_game
+    effects = { low: chime(:C4), high: chime(:G5, length: 6) }
+    VBlank.game("TIMER EFFECTS", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      list = sound_effects :sfx, effects
+      count = var(:count, 0)
+      game_loop do
+        list.play :low if count % 9 == 3
+        list.play :high if count % 14 == 5
+        count.store! count + 1
+        wait_vblank
+      end
+    end
+  end
+
+  # The effects are played by the sound unit's program, which wakes on its timer, and every one the
+  # game asks for sounds as the interpreter's does: the notes it logs, in the same order.
+  def test_effects_on_the_drivers_timer_agree_with_the_interpreter
+    program = effects_game.program(console: :snes)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 400)
+    notes = run.audio.select { |entry| entry.first == :sound_effect }
+
+    assert_operator notes.size, :>=, 4, "the effects asked for sound"
+  end
+
+  # Long enough for the ask and the sound unit's wake to fall on each side of a blank, and for an effect
+  # to end in the wake another's step is due: the logs still agree.
+  def test_effects_agree_over_thousands_of_frames_as_the_timer_drifts_against_the_blank
+    program = effects_game.program(console: :snes)
+
+    run = SNES::CheckedRun.new.run(program, frames: 3000)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 500
+  end
+
+  # Its wakes come from the timer, not the blank: over a stretch of frames the unit has woken as often
+  # as the interpreter's timeline says, to within the one a blank can split. The last pass is read as the
+  # blank after it begins, so the count is the timeline's at that blank.
+  def test_the_sound_unit_wakes_as_often_as_the_timer_ticks
+    program = effects_game.program(console: :snes)
+    run = SNES::CheckedRun.new.run(program, frames: 60)
+    timeline = VBlank::IR::SoundTimeline.of(program, program.described_console)
+    expected = timeline.wakes_before(timeline.blank(61))
+
+    assert_in_delta expected, run.wakes_finished, 1
+    refute_in_delta 60, run.wakes_finished, 4, "not one a blank"
+  end
+end

@@ -75,7 +75,7 @@ module VBlank
               nodes = program.walk.to_a
               return false unless nodes.any? { |node| %i[play_song play_from_list play_sound_effect].include?(node.kind) }
               return false unless effects_fit?(program)
-              return false if IR::Tunes.keeps_last_request?(program) || IR::SoundTimeline.of(program, program.described_console).timer?
+              return false unless timer_on_program?(program)
               return false unless recorded_parts_played?(program)
               return false unless ends_counted?(program)
 
@@ -192,9 +192,10 @@ module VBlank
             # (#ends_counted?).
             # A song's parts take no notice of +cuts_own_notes+, and an effect's recorded parts play it
             # (Runtime::SoundProgram, "Recorded parts").
-            # A score's +tick_rate+ is read only on a sound driver's timer, which such a game has none of.
+            # A score's +tick_rate+ and the timer's own settings (+timer_rate+, +interrupt_rate+, +laid_in_ticks+ and +tick_rates+)
+            # are read only on a sound driver's timer, and a game names one only where #timer_on_program? lets it.
             PLAIN_SONG_SETTINGS = %i[name voices total_frames loop_frame low_notes_intended priority group tick_rate cuts_own_notes note_fade_out
-                                     plays_once].freeze
+                                     plays_once timer_rate interrupt_rate laid_in_ticks tick_rates].freeze
 
             # Whether +program+'s sound effects, each in one list, all have room in the sound program
             # (EffectPlan#fits?), and every one of them asked in one pass still leaves each wake inside
@@ -205,6 +206,23 @@ module VBlank
               names = lists.flat_map(&:effects)
               names.uniq.size == names.size && EffectPlan.new(IR::Tunes.declared_songs(program), lists).fits? &&
                 (EffectWakeCost.passed_over? || EffectWakeCost.from_program(program).fits?)
+            end
+
+            # Whether a game's sound driver is one the program plays: none that names a timer, or one whose
+            # timer is a divider of timer 0 (SoundProgram.timer_clock) and whose habits are made so far.
+            # On the timer it plays sound effects of square parts, and no more yet: no song, no recorded
+            # part, no music volume, none of the driver's habits and no request at a row.
+            def self.timer_on_program?(program)
+              return !IR::Tunes.keeps_last_request?(program) unless IR::SoundTimeline.of(program, program.described_console).timer?
+
+              nodes = program.walk.to_a
+              SNES::Runtime::SoundProgram.timer_clock(program) &&
+                IR::Tunes.effect_count_at_song_start(program).nil? && IR::Tunes.first_wake_at(program).nil? &&
+                !IR::Tunes.effects_on_tune_tempo?(program) && !IR::Tunes.effects_start_on_tick?(program) &&
+                !IR::Tunes.silent_music_stops_ticks?(program) && !IR::Tunes.keeps_last_request?(program) &&
+                !SNES::Music.follows_level?(program) &&
+                nodes.none? { |node| %i[play_song play_from_list].include?(node.kind) } &&
+                nodes.none? { |node| node.kind == :song && node.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded } }
             end
 
             # The parts of each kind a song of #sound_program?'s kind has at most: a voice each.

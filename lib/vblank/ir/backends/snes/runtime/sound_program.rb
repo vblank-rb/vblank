@@ -176,6 +176,16 @@ module VBlank
             # in a game that keeps up, and a checked run fails on any (CheckedRun#late_marks_difference).
             MARKS_LATE = "rt spc marks late"
 
+            # Reserved, and never read, in a game whose program wakes on the sound unit's timer (TimerClock): it
+            # tells the runtime's side to wait longer for an answer (#patience).
+            ON_TIMER = "rt spc on timer"
+
+            # How many times the console reads mailbox 0 for the sound unit's answer to the command before. On the
+            # blank clock the program is idle at each blank, so the answer is quick (Sound::PATIENCE). On the timer
+            # it may be in a wake that began before the blank, and answers when that ends: a wake fits one tick
+            # (Sound::TIMER_PATIENCE), as long as it takes.
+            def self.patience(memory) = memory.reserved?(ON_TIMER) ? Sound::TIMER_PATIENCE : Sound::PATIENCE
+
             # The command a word of PASS_PUBLISHED is sent as, in one turn of the mailboxes: the word's
             # place among them in its low five bits, its low byte in mailbox 2 and its high byte in
             # mailbox 3. Its bit 5 is set in no other command (Sound's are below 16, and LEVEL_MARK
@@ -501,10 +511,11 @@ module VBlank
             module_function
 
             # +effects+ is how many sound effects the game has.
-            def reserve(memory, follows_level: false, effects: 0)
+            def reserve(memory, follows_level: false, effects: 0, timer: false)
               [WANTED, STOPS, STOPS_PUBLISHED, HELD_WANTED, HOLDS, HOLDS_PUBLISHED, PUBLISHING, PUBLISHED, MARKS, BUSY,
                OWED, MARKS_LATE].each { |name| memory.reserve(name, 2) }
               memory.reserve(PUBLISHED_LEVEL, 2) if follows_level
+              memory.reserve(ON_TIMER, 2) if timer
               if effects.positive?
                 [TOUCHED_COUNT, GROUPS_TOUCHED_COUNT, SENT_COUNT].each { |name| memory.reserve(name, 2) }
                 [PASS_BITS, PASS_PUBLISHED, PASS_LISTED, TOUCHED, SENT_PLACES].each { |name| memory.reserve_table(name, pass_bytes(effects)) }
@@ -675,7 +686,7 @@ module VBlank
                 asm.branch_long(:bcs, late)
               end
               asm.sep(0x20)
-              asm.ldx(Sound::PATIENCE)
+              asm.ldx(SoundProgram.patience(memory))
               asm.label("#{named}_wait")
               asm.lda(asm.abs(h::APUIO0))
               asm.cmp(at.call(Sound::SENT))
@@ -898,7 +909,7 @@ module VBlank
               asm.lda(memory.indexed(asm, SENT_PLACES))
               asm.tax
               asm.sep(0x20)
-              asm.ldy(Sound::PATIENCE)
+              asm.ldy(SoundProgram.patience(memory))
               asm.label("rt_spc_asks_sent_wait")
               asm.lda(asm.abs(h::APUIO0))
               asm.cmp(at.call(Sound::SENT))
@@ -982,21 +993,23 @@ module VBlank
             # shapes (#emit_wobbles, #emit_shapes). Below, +steps+ is whether either is played: a
             # voice stepped at the end of every wake.
             def emit_player(spc, rows_at:, plan:, levels: false, scripts: [], first_voices: [], started: [], wobbles_at: nil, shapes_at: nil, openings: [],
-                            fades: false, slides_at: nil, alone: false, swells_at: nil, drum_swells: false, lanes: nil, ends: nil, sides_at: nil)
+                            fades: false, slides_at: nil, alone: false, swells_at: nil, drum_swells: false, lanes: nil, ends: nil, sides_at: nil,
+                            timer: nil)
               ports = Sound::PORTS
               effected = !plan.effects.empty?
               steps = !(wobbles_at.nil? && shapes_at.nil? && slides_at.nil? && swells_at.nil?)
-              emit_wake(spc, ports, levels, effected)
+              emit_wake(spc, ports, levels, effected, timer: timer)
               opened = opening_bytes(openings, levels)
               emit_switch(spc, opened, steps, lanes&.songs?, ends: !ends.nil?, lane_levels: lanes&.levels?)
-              emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: drum_swells, lanes: lanes, ends: !ends.nil?, sides_at: sides_at)
+              emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: drum_swells, lanes: lanes, ends: !ends.nil?, sides_at: sides_at,
+                              timer: timer)
               emit_lanes(spc, rows_at, lanes) if lanes
               emit_log_routine(spc)
               emit_level_routines(spc) if levels
               emit_voice_steps(spc, wobbles_at, shapes_at, slides_at, swells_at) if steps
               if effected
                 emit_effect_bits_taken(spc, ports, plan, first_voices)
-                emit_effect_bits_decided(spc, plan, first_voices)
+                emit_effect_bits_decided(spc, plan, first_voices, timer: timer)
                 emit_effect_frame(spc, steps, effect_lanes: lanes&.effects?)
               end
               emit_voice_writes_planned(spc, plan, levels, effect_lanes: lanes&.effects?)
@@ -1007,9 +1020,15 @@ module VBlank
               emit_lane_tables(spc, lanes) if lanes
               spc.label("player_voice_bits")
               spc.data_bytes((0...8).map { |voice| 1 << voice })
+              if timer
+                %w[timer_started effects_count_low effects_count_high effects_tick effects_next_tick].each do |kept|
+                  spc.label(kept)
+                  spc.data_bytes([0])
+                end
+              end
             end
 
-            def emit_wake(spc, ports, levels, effected)
+            def emit_wake(spc, ports, levels, effected, timer: nil)
               spc.instance_eval do
                 label "frame_command"
                 if levels
@@ -1029,6 +1048,12 @@ module VBlank
                 mov direct(ASKED_STOPS), direct(ports[3])
                 mov :a, direct(Sound::LAST_ANSWERED) # answered: the console can set out its next
                 mov direct(ports[0]), :a
+                if timer # the mark only hands over what the pass asked for: the timer's next wake decides it
+                  SoundProgram.emit_timer_start(self, timer.target)
+                  jmp "wait"
+                  label "timer_wake"
+                  SoundProgram.emit_effects_count_stepped(self, timer)
+                end
                 SoundProgram.emit_phase_mark(self, :deciding)
                 call "effects_decide" if effected # the asks taken in before the mark, against the last wake's state
                 SoundProgram.emit_phase_mark(self, :decided)
@@ -1365,6 +1390,35 @@ module VBlank
 
               # Whether each place keeps where its note sits: for its shape, or for a new music volume.
               def places_pan? = pans && (shaped? || levels?)
+            end
+
+            # ### The sound unit's own timer
+            #
+            # A game whose sound driver names a timer (`sound_driver interrupts_per_second:`) wakes the
+            # program on timer 0 of the sound unit instead of at the blank's mark. Timers 0 and 1 count
+            # 8000 a second and a wake comes each time the count reaches the divider written to the
+            # timer's target register (fullsnes, "SNES APU SPC700 I/O Ports", $FA and $FD). The first
+            # mark starts the timer, so the first wake is one period after the first blank, where the
+            # interpreter's is (IR::SoundTimeline#first_wake). The blank's mark only hands over what
+            # the pass asked for; the next wake picks it up (Reference::SoundProgram, "The order at one
+            # moment").
+            TIMER_COUNTS_A_SECOND = 8000
+            MOST_TIMER_TARGET = 256
+
+            # The timer a program wakes on: the divider timer 0 counts to between two wakes (+target+), and
+            # what the effects' tempo count adds each wake, in 65536ths of a tick (+effect_step+,
+            # IR::Tunes.effect_tempo_step), a whole tick or more where the driver names no tempo for them.
+            TimerClock = Data.define(:target, :effect_step)
+
+            # The timer that gives +program+'s driver its rate, or nil for a game whose driver names
+            # no timer, or whose rate no divider of timer 0 gives (so the game keeps the console's own
+            # player, Lowering::Sound.sound_program?).
+            def self.timer_clock(program)
+              rate = IR::Tunes.effect_interrupt_rate(program) or return nil
+              target = Rational(TIMER_COUNTS_A_SECOND) / Rational(rate)
+              return unless target.denominator == 1 && target.between?(1, MOST_TIMER_TARGET)
+
+              TimerClock.new(target: target.to_i, effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS)
             end
 
             # The LanesAt of +songs+ (CompactSongs) laid out from +origin+; nil where no song has a
@@ -3264,8 +3318,8 @@ module VBlank
               end
             end
 
-            def emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: false, lanes: nil, ends: false, sides_at: nil)
-              emit_ranked_walk(spc, plan, steps, lanes: lanes)
+            def emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: false, lanes: nil, ends: false, sides_at: nil, timer: nil)
+              emit_ranked_walk(spc, plan, steps, lanes: lanes, timer: timer)
               spc.label("song_frame")
               emit_song_frame(spc, levels, "song_frame_end", lanes: lanes&.songs?, walked: ("song_frame_counted" if ends), lane_levels: lanes&.levels?)
               SoundProgram.emit_song_frame_counted(spc) if ends
@@ -3280,7 +3334,7 @@ module VBlank
             # The wake's walk in a game with sound effects (Reference::Player#blank_wake): every effect,
             # highest rank first, and the song's frame before the first that does not outrank the tune,
             # or after them all.
-            def emit_ranked_walk(spc, plan, steps, lanes: nil)
+            def emit_ranked_walk(spc, plan, steps, lanes: nil, timer: nil)
               count = plan.effects.size
               spc.instance_eval do
                 label "frame_walk_switched" # a wake that switched songs: logged once the voices are written
@@ -3291,6 +3345,15 @@ module VBlank
                 SoundProgram.emit_phase_mark(self, :switch_logged)
                 bra "frame_walk_written"
                 label "frame_walk"
+                if timer && timer.effect_step < IR::Tunes::CLOCK_MODULUS && !lanes
+                  # A wake with no tick of the effects and nothing asked moves no effect, so there is no voice to plan
+                  # for, and the voices the effects marked due stay marked for the wake whose tick moves them.
+                  mov :a, abs("effects_tick")
+                  bne "frame_walk_plan"
+                  mov :a, direct(VOICES_OPEN)
+                  beq "frame_walk_written"
+                  label "frame_walk_plan"
+                end
                 SoundProgram.emit_phase_mark(self, :voices_planning)
                 call "voice_writes_planned"
                 call "play_lanes" if lanes
@@ -3302,7 +3365,7 @@ module VBlank
                   SoundProgram.emit_phase_mark(self, :reading_ahead)
                   call "voices_songs"
                   SoundProgram.emit_lanes_wake_end(self, lanes) if lanes
-                  SoundProgram.emit_wake_end(self)
+                  SoundProgram.emit_wake_end(self, timer: timer)
                   next
                 end
                 mov direct(SONG_DONE), imm(0)
@@ -3337,6 +3400,16 @@ module VBlank
                 mov :a, abs_y("effect_states")
                 beq "frame_effect_idle"
                 mov :x, :a # its state, kept a moment
+                if timer && timer.effect_step < IR::Tunes::CLOCK_MODULUS
+                  # An effect sounding moves on only with the effects' tick (Reference::Player#walk_effects_on_wake), and
+                  # keeps the voices its last step marked for the tick that moves it.
+                  mov :a, abs("effects_tick")
+                  bne "frame_effect_ticking"
+                  mov :a, :x
+                  and_ :a, imm(STATE_ASKED | STATE_STOPPING)
+                  beq "frame_effect_idle"
+                  label "frame_effect_ticking"
+                end
                 mov :a, imm(0) # its marks read by voice_writes_planned: marked again from here
                 mov abs_y("effect_open_voices"), :a
                 mov :a, :x
@@ -3382,12 +3455,13 @@ module VBlank
                 bne "frame_done"
                 call "song_frame"
                 label "frame_done"
+                SoundProgram.emit_effects_marked_before_tick(self, count) if timer && timer.effect_step < IR::Tunes::CLOCK_MODULUS
                 SoundProgram.emit_phase_mark(self, :walked)
                 call "player_voice_steps" if steps
                 SoundProgram.emit_phase_mark(self, :reading_ahead)
                 call "voices_songs" # read ahead for the next wake's voices
                 SoundProgram.emit_lanes_wake_end(self, lanes) if lanes
-                SoundProgram.emit_wake_end(self)
+                SoundProgram.emit_wake_end(self, timer: timer)
               end
             end
 
@@ -3523,22 +3597,99 @@ module VBlank
               spc.mov(spc.direct(Sound::DSP_DATA), spc.imm(PHASES.fetch(phase)))
             end
 
+            # The effects' tempo count stepped on a wake of the timer (Reference::Player#step_tempo_counts,
+            # TempoCount#stepped): it adds +timer+'s step, and where it comes round (the carry out of its 16
+            # bits) the effects have a tick, left in "effects_tick" for the walk. A driver that names no
+            # tempo for the effects ticks them on every wake, and keeps no count.
+            def self.emit_effects_count_stepped(spc, timer)
+              return unless timer.effect_step < IR::Tunes::CLOCK_MODULUS
+
+              step = timer.effect_step
+              spc.instance_eval do
+                mov :a, abs("effects_count_low")
+                clrc
+                adc :a, imm(step & 0xFF)
+                mov abs("effects_count_low"), :a
+                mov :a, abs("effects_count_high")
+                adc :a, imm(step >> 8)
+                mov abs("effects_count_high"), :a
+                mov :a, imm(0)
+                adc :a, imm(0)
+                mov abs("effects_tick"), :a
+                mov :a, abs("effects_count_low") # and whether the wake after this one will tick
+                clrc
+                adc :a, imm(step & 0xFF)
+                mov :a, abs("effects_count_high")
+                adc :a, imm(step >> 8)
+                mov :a, imm(0)
+                adc :a, imm(0)
+                mov abs("effects_next_tick"), :a
+              end
+            end
+
+            # The end of a wake, where the next wake ticks the effects: each effect sounding whose next step is due then
+            # is marked (effect_due), so voice_writes_planned looks at its voices then and no sooner.
+            def self.emit_effects_marked_before_tick(spc, count)
+              spc.instance_eval do
+                mov :a, abs("effects_next_tick")
+                beq "frame_marked_before_tick"
+                mov direct(EFFECT), imm(0)
+                label "frame_mark_one"
+                mov :y, direct(EFFECT)
+                mov :a, abs_y("effect_states")
+                cmp :a, imm(STATE_RUNNING)
+                bne "frame_mark_next"
+                mov :a, abs_y("effect_left_low")
+                or_ :a, abs_y("effect_left_high")
+                bne "frame_mark_next"
+                mov :a, :y
+                call "effect_due"
+                label "frame_mark_next"
+                inc direct(EFFECT)
+                mov :a, direct(EFFECT)
+                cmp :a, imm(count)
+                bne "frame_mark_one"
+                label "frame_marked_before_tick"
+              end
+            end
+
+            # The first mark starts timer 0 counting to +target+ (TIMER_COUNTS_A_SECOND), once; a later mark
+            # leaves it running. The timer's tick count is read, and so cleared, as it starts. The
+            # divider 256 is written as 0.
+            def self.emit_timer_start(spc, target)
+              spc.instance_eval do
+                mov :a, abs("timer_started")
+                beq "timer_start"
+                jmp "wait"
+                label "timer_start"
+                mov direct(Strikes::TIMER_0_TARGET), imm(target & 0xFF)
+                mov direct(Strikes::TIMER_CONTROL), imm(Strikes::TIMER_0_ON)
+                mov :a, direct(Strikes::TIMER_0_COUNTER)
+                mov :a, imm(1)
+                mov abs("timer_started"), :a
+              end
+            end
+
             # The wake's end, in the SPC700 assembler +spc+: counted done, and counted late where the
             # console has already written mailbox 0 again. Every word the console sends at a blank
             # starts with a new number there (emit_mark_sent), and between blanks it sends a game on
             # the program nothing, so a number the program has not answered means the next blank's
             # words have begun while this wake went on: it ended past its frame (WAKES_LATE). A checked
             # run fails on any (CheckedRun#late_moments_difference), however small the overrun.
-            def self.emit_wake_end(spc)
+            def self.emit_wake_end(spc, timer: nil)
               emit_phase_mark(spc, :wake_ended)
               spc.instance_eval do
                 incw direct(WAKES_DONE)
-                mov :a, direct(Sound::PORTS[0])
-                cmp :a, direct(Sound::LAST_ANSWERED)
-                beq "wake_ended_in_time"
-                incw direct(WAKES_LATE)
-                label "wake_ended_in_time"
-                jmp "wait"
+                if timer # a mark may come while a wake on the timer runs, and that is no overrun
+                  jmp "wait"
+                else
+                  mov :a, direct(Sound::PORTS[0])
+                  cmp :a, direct(Sound::LAST_ANSWERED)
+                  beq "wake_ended_in_time"
+                  incw direct(WAKES_LATE)
+                  label "wake_ended_in_time"
+                  jmp "wait"
+                end
               end
             end
 
@@ -4529,7 +4680,7 @@ module VBlank
             # An ask weighed against a pending one asked at this same mark (two passes' asks sent
             # together, after a mark the sound unit was late for) takes its place, or is refused, as
             # against a sounding one: a group never starts two.
-            def emit_effect_bits_decided(spc, plan, first_voices)
+            def emit_effect_bits_decided(spc, plan, first_voices, timer: nil)
               alike = SoundProgram.grouped_voices_alike?(plan, first_voices)
               voices = DSPWrites::CHANNEL_VOICES.size
               words = effect_words(plan.effects.size)
@@ -4680,6 +4831,16 @@ module VBlank
                 # those it holds. Holding none at its end, it is not marked, and the walk alone ends
                 # it. X and Y are lost.
                 label "effect_due"
+                if timer && timer.effect_step < IR::Tunes::CLOCK_MODULUS
+                  # Marked only where the next wake ticks the effects: a wake that does not moves no effect, so the
+                  # marks wait for the wake before one that does (emit_effects_marked_before_tick).
+                  mov :y, :a
+                  mov :a, abs("effects_next_tick")
+                  bne "effect_due_ticks_next"
+                  ret
+                  label "effect_due_ticks_next"
+                  mov :a, :y
+                end
                 mov :y, :a
                 mov :a, abs_y("effect_next_low")
                 mov direct(WORK), :a

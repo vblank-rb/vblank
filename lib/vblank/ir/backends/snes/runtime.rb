@@ -77,7 +77,7 @@ module VBlank
             Sound.reserve(memory, queued: c.songs, effects: c.effects.positive?, strikes: !c.effect_clock_step.nil?,
                                   interrupts: !c.effect_tempo_step.nil?) if c.sound
             reserve_music(memory, c, notes_apart: notes_apart) if c.songs
-            SoundProgram.reserve(memory, follows_level: c.follows_level, effects: c.effects) if c.sound_program
+            SoundProgram.reserve(memory, follows_level: c.follows_level, effects: c.effects, timer: c.sound_timer) if c.sound_program
             Recordings.reserve(memory, glides: c.glides, chip_envelopes: c.chip_envelopes, sides: c.recorded_pans) if c.samples
             Mosaic.reserve(memory) if c.mosaic
           end
