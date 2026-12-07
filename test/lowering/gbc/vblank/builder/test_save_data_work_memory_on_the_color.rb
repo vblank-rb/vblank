@@ -50,7 +50,7 @@ class TestSaveDataWorkMemoryOnTheColor < Minitest::Test
 
   # The most variables the machinery behind one record may add. What it keeps, the table of places and the
   # queue of saves each take some; a variable here is a word of 8K.
-  RECORD_VARIABLES = 72
+  RECORD_VARIABLES = 60
 
   def test_a_record_adds_few_variables_to_the_color
     with = variable_count(game_keeping(130, record: true).program(console: :gbc))

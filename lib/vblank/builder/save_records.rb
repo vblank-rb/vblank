@@ -267,7 +267,10 @@ module VBlank
         @save_memory_layout = save_memory
         @halves = SaveHalf.new(@port, memory: @save_memory_layout)
         SavePlaces.new(@port, memory: @save_memory_layout, records: @save_data,
-                              table_record: ->(kept, place:) { declare_table_record(kept, place: place) }).declare
+                              table_record: lambda do |kept, place:, in_save_memory:|
+                                declare_table_record(kept, place: place, in_save_memory: in_save_memory)
+                              end,
+                              halves: @halves).declare
         @jobs.lay_out(memory: @save_memory_layout, halves: @halves, fast: fast_for_queue)
         @save_data.each_value { |layout| declare_save_data_record(layout) }
         declare_save_var_saving
@@ -571,11 +574,13 @@ module VBlank
 
       # The table of places, laid out and declared the way a record is, with only the routines
       # it needs: it is found at power-on, read, and written back (see SavePlaces).
-      def declare_table_record(kept, place:)
+      def declare_table_record(kept, place:, in_save_memory:)
         table = lay_out_save_data(IR::SaveLayout::TABLE_RECORD, 1, kept, place: place)
         declare_save_data_vars(table)
         declare_save_data_lists(table)
-        declare_save_data_routines(table, %i[scan save load])
+        # Where the table is kept in save memory it is read and written there (SavePlaces), so it has no
+        # lists to load into or save from.
+        declare_save_data_routines(table, in_save_memory ? %i[scan] : %i[scan save load])
         table
       end
 

@@ -18,6 +18,13 @@ module VBlank
     #      half is still the copy. Then the copy is looked over again, which is also the read
     #      back: a half that does not come back as it should means the chip did not keep it.
     #
+    # The Color's table of places (SavePlaces) writes in another order: its body first, into the older
+    # half, and the marker and shape after it. A cut before the close leaves that half with the old
+    # checksum over a new body, which does not match, so it never counts as good: the table is read from
+    # the newer half, and with no newer half the chip reads as having no table, which is what a first
+    # power-on is and where every record is placed afresh. So the half cut off reads as empty, and that is
+    # safe, since nothing reads a half whose checksum is not in.
+    #
     # Two things write halves, and they are why this is its own piece: the table of places,
     # written whole at power-on (SaveRecords#save_data_write), and a record's saves, written a
     # piece each pass while the game runs (SaveJobs). Both open and close here; what goes
@@ -67,9 +74,10 @@ module VBlank
       # Step 3: the kind, the sequence and the checksum, then the read back. The kind goes before the
       # sequence: an erase leaves the half's body as it was, so its old checksum still matches, and a
       # cut after the new sequence but before the new kind would give the save before last the
-      # highest sequence. Cut before the sequence, the half is an older one that the newer half outranks. +kind+ is saved or
-      # ERASED, as a number written in the program or one the game works out. The record's
-      # `copy` must already name +copy+, since looking it over reads which copy from there.
+      # highest sequence. Cut before the sequence, the half is an older one that the newer half
+      # outranks. +kind+ is saved or ERASED, as a number written in the program or one the game
+      # works out. The record's `copy` must already name +copy+, since looking it over reads which
+      # copy from there.
       # +read_back+ is true, or a test the game works out: where it fails the copy is not looked
       # over, and its state and which half is newer stay as they were, for a half written once
       # and never asked about again before the next power-on (SaveRecords#save_data_save).
