@@ -141,7 +141,7 @@ module VBlank
           end
 
           # A song's note on song +channel+, or the voice let go for a rest. A note is a key let go (so a note
-          # still sounding starts again), the level, the pitch, the fade's decay rate and the key down. The
+          # still sounding starts again), the level, the pitch, the fade's decay rate and the level it falls to, and the key down. The
           # chip fades a note itself, by its own decay rate, where a beep is faded by the program a step at a
           # time: a song's notes are many and short, and the chip's envelope does the same job with no work
           # each frame. +fade+ is an Audio::NoteFade the note named. A song that fades its notes by swelling
@@ -156,10 +156,18 @@ module VBlank
              Write.new(LEVEL + cell(voice, CARRIER), VBlank::Audio::OPL2.level_for(volume)),
              Write.new(PITCH_LOW + voice, fnum & 0xFF),
              Write.new(ATTACK_DECAY + cell(voice, CARRIER), FASTEST_ATTACK | decay_rate(fade)),
+             Write.new(SUSTAIN_RELEASE + cell(voice, CARRIER), (fade ? FADES_TO_SILENCE : FULL_SUSTAIN) | FASTEST_RELEASE),
              Write.new(KEY_REGISTER + voice, up | KEY_ON)]
           end
 
           FASTEST_ATTACK = 0xF0
+          FASTEST_RELEASE = 0x0F
+
+          # The sustain level (the high half of register 0x80) a note's decay falls to: full loudness for a
+          # held note, so it stays, and the quietest step for a fading one, so it dies away and holds there
+          # (YM3812 manual, the envelope generator).
+          FULL_SUSTAIN = 0x00
+          FADES_TO_SILENCE = 0xF0
 
           # The carrier's decay rate (the low half of its attack and decay register) for a note's fade:
           # nought holds the note, and a higher rate dies away sooner (YM3812 manual, the envelope generator).

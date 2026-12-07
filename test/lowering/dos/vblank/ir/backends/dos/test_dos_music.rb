@@ -53,6 +53,7 @@ class TestDOSMusic < Minitest::Test
                   ChipWrites::Write.new(0x44, OPL2.level_for(15)),
                   ChipWrites::Write.new(0xA1, fnum & 0xFF),
                   ChipWrites::Write.new(0x64, 0xF0), # attack at once, and no decay for a note with no fade
+                  ChipWrites::Write.new(0x84, 0x0F), # and it stays at full level
                   ChipWrites::Write.new(0xB1, 0x20 | block << 2 | fnum >> 8)], writes
   end
 
@@ -223,5 +224,26 @@ class TestDOSMusicPlayed < Minitest::Test
     run = played(program, 30)
 
     assert_operator run.audio.count { |entry| entry.first == :note }, :>=, 2
+  end
+
+  private def one_long_note(**note_options)
+    program_of do
+      screen :bitmap
+      enable_sound
+      song :tune do
+        tempo 120
+        voice(:lead) { |v| v.note :C4, :whole, **note_options }
+      end
+      game_loop { play_song :tune }
+    end
+  end
+
+  # What is heard, not what is written: the fade has to fall in the mixed sound of the card.
+  def test_a_note_that_fades_gets_quieter_and_a_held_note_does_not
+    faded = played(one_long_note(decay: :slow), 70).loudest_each_frame
+    held = played(one_long_note, 70).loudest_each_frame
+
+    assert_operator faded[55], :<, faded[6] / 2, "a fading note should be quieter near its end"
+    assert_operator held[55], :>, held[8] * 0.8, "a held note should stay as loud"
   end
 end
