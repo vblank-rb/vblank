@@ -271,18 +271,18 @@ module VBlank
             writes = self
             Module.new do
               const_set(:CHANNEL_VOICES, CHANNEL_VOICES)
-              define_singleton_method(:sounds?) { |channel, frequency, volume, fade = nil| writes.sounds?(channel, frequency, volume, fade) }
-              define_singleton_method(:loudness_at) { |channel, volume, *| writes.loudness_at(channel, volume, main_volume) }
-              define_singleton_method(:wobble) { |channel, frequency, steps| writes.wobble(channel, frequency, steps, main_volume, silent) }
-              define_singleton_method(:slide_count) { |frequency| writes.slide_count(frequency) }
-              define_singleton_method(:slide_step) { |channel, count, was, shape, from: nil| writes.slide_step(channel, count, was, shape, from: from, main_volume: main_volume) }
-              define_singleton_method(:swell_strike) { |entry, _voicing, _song| writes.loudness_at(entry[1], entry[2], main_volume) }
-              define_singleton_method(:slide_stop) { |channel| writes.slide_stop(channel) }
-              define_singleton_method(:heard_from_one_side) { |lines, side| writes.heard_from_one_side(lines, side) }
-              define_singleton_method(:shape) { |channel, frequency, shape| writes.shape(channel, frequency, shape) }
-              define_singleton_method(:each_entry_writes) do |entries, voicing = NO_VOICING, song: nil, &block|
+              define_singleton_method(:sounds?, &Ractor.shareable_proc { |channel, frequency, volume, fade = nil| writes.sounds?(channel, frequency, volume, fade) })
+              define_singleton_method(:loudness_at, &Ractor.shareable_proc { |channel, volume, *| writes.loudness_at(channel, volume, main_volume) })
+              define_singleton_method(:wobble, &Ractor.shareable_proc { |channel, frequency, steps| writes.wobble(channel, frequency, steps, main_volume, silent) })
+              define_singleton_method(:slide_count, &Ractor.shareable_proc { |frequency| writes.slide_count(frequency) })
+              define_singleton_method(:slide_step, &Ractor.shareable_proc { |channel, count, was, shape, from: nil| writes.slide_step(channel, count, was, shape, from: from, main_volume: main_volume) })
+              define_singleton_method(:swell_strike, &Ractor.shareable_proc { |entry, _voicing, _song| writes.loudness_at(entry[1], entry[2], main_volume) })
+              define_singleton_method(:slide_stop, &Ractor.shareable_proc { |channel| writes.slide_stop(channel) })
+              define_singleton_method(:heard_from_one_side, &Ractor.shareable_proc { |lines, side| writes.heard_from_one_side(lines, side) })
+              define_singleton_method(:shape, &Ractor.shareable_proc { |channel, frequency, shape| writes.shape(channel, frequency, shape) })
+              define_singleton_method(:each_entry_writes, &Ractor.shareable_proc do |entries, voicing = NO_VOICING, song: nil, &block|
                 writes.each_entry_writes(entries, voicing, song: song, &block)
-              end
+              end)
             end
           end
 
