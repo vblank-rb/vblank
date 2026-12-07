@@ -70,10 +70,24 @@ module VBlank
             SHAPE_RECORD = "rt music shape record"
             SHAPE_FRAME = "rt music shape frame"
             SHAPE_FRAMES_MASK = VBlank::Audio::Duty::FRAMES - 1
-            Changes = Data.define(:wobbles, :slides, :shapes) do
-              def any? = wobbles || slides || shapes
+            #
+            # A swell is counted here a frame at a time as IR::Tunes::Swell does, for each voice: the record of the note
+            # (its step and the writes of each loudness it climbs to), its loudness, how much is counted toward the next
+            # step, whether it is still climbing, and whether it is free of the music volume (an effect's note, or a game
+            # that follows none), which holds a climbing song note at the loudest the volume lets a note be.
+            SWELL_RECORD = "rt music swell record"
+            SWELL_VOLUME = "rt music swell volume"
+            SWELL_COUNTED = "rt music swell counted"
+            SWELL_RISING = "rt music swell rising"
+            SWELL_FREE = "rt music swell free"
+            SWELL_WORDS = [SWELL_RECORD, SWELL_VOLUME, SWELL_COUNTED, SWELL_RISING, SWELL_FREE].freeze
+            SWELL_CEILING = "rt music swell ceiling" # The loudest the music volume lets a note be, this frame
+            SWELL_SONG = "rt music swell song" # 1 while a song's note is taken up, 0 for an effect's
+            SWELL_WAS = "rt music swell was" # The loudness a voice had before it climbed
+            Changes = Data.define(:wobbles, :slides, :shapes, :swells) do
+              def any? = wobbles || slides || shapes || swells
             end
-            NO_CHANGES = Changes.new(wobbles: false, slides: false, shapes: false)
+            NO_CHANGES = Changes.new(wobbles: false, slides: false, shapes: false, swells: false)
 
             def self.reserve(memory, effects: 0, level: false, changes: NO_CHANGES)
               if changes.any?
@@ -81,6 +95,10 @@ module VBlank
                 WOBBLE_WORDS.each { |name| memory.reserve(name, SOUNDING_CHANNELS * 4) } if changes.wobbles
                 memory.reserve(SLIDE_CURSOR, 4) if changes.slides
                 [SHAPE_RECORD, SHAPE_FRAME].each { |name| memory.reserve(name, SOUNDING_CHANNELS * 4) } if changes.shapes
+                if changes.swells
+                  SWELL_WORDS.each { |name| memory.reserve(name, SOUNDING_CHANNELS * 4) }
+                  [SWELL_CEILING, SWELL_SONG, SWELL_WAS].each { |name| memory.reserve(name, 4) }
+                end
               end
               WORDS.each { |name| memory.reserve(name, 4) }
               memory.reserve(CURSORS, PARTS * 4)
@@ -106,7 +124,7 @@ module VBlank
               emit_song_frame(asm, memory, at, word, table, table_at, effects)
               emit_group(asm, table)
               emit_level(asm, memory, at, table, table_at) if level
-              emit_changes(asm, memory, at, table, table_at, effects, changes) if changes.any?
+              emit_changes(asm, memory, at, table, table_at, effects, changes, level) if changes.any?
             end
 
             # rt_music_play: EAX = the song's number from 1, named. rt_music_stop: no song named, and a stop
@@ -439,6 +457,7 @@ module VBlank
               asm.mov(:si, :ax)
               asm.call("rt_music_group")
               if memory.reserved?(CHANGES_WALK)
+                asm.mov(at.call(SWELL_SONG), 1) if memory.reserved?(SWELL_SONG)
                 asm.mov(:bx, word.call(NOTE))
                 asm.call("rt_music_note_changes")
               end
@@ -504,25 +523,28 @@ module VBlank
             # rt_music_changes: every voice that wobbles moved on a frame, the voices in order, once everything due
             # on the frame has played (Reference::Player#step_wobbles, IR::Tunes::Wobble#stepped). A held tune's
             # voices hold still, and a sound effect's move on (Reference::Player#held_still?).
-            def self.emit_changes(asm, memory, at, table, table_at, effects, changes)
-              emit_note_changes(asm, memory, table, table_at, changes)
+            def self.emit_changes(asm, memory, at, table, table_at, effects, changes, level)
+              emit_note_changes(asm, memory, table, table_at, changes, level)
               emit_stop_changes(asm, memory, effects, changes)
               emit_slides(asm, memory, table, table_at) if changes.slides
+              emit_swells(asm, memory, at, table, table_at, level) if changes.swells
               emit_wobbles(asm, memory, at, table, table_at, effects) if changes.wobbles
               emit_shapes(asm, memory, at, table, table_at, effects) if changes.shapes
               asm.label("rt_music_changes")
               asm.call("rt_music_slides") if changes.slides
+              asm.call("rt_music_swells") if changes.swells
               asm.call("rt_music_wobbles") if changes.wobbles
               asm.call("rt_music_shapes") if changes.shapes
               asm.ret
             end
 
             # rt_music_note_changes: the wobble and slide a note sets.
-            def self.emit_note_changes(asm, memory, table, table_at, changes)
+            def self.emit_note_changes(asm, memory, table, table_at, changes, level)
               m = SongTable
               asm.label("rt_music_note_changes")
               asm.push(:eax)
               asm.push(:ebx)
+              asm.push(:ecx)
               asm.push(:edx)
               asm.push(:esi)
               asm.movzx(:esi, table.call(:di, m::CHANNEL))
@@ -542,6 +564,7 @@ module VBlank
                 asm.label("rt_music_note_changes_wobble")
               end
               emit_note_shapes(asm, memory, table, table_at) if changes.shapes
+              emit_note_swell(asm, memory, table, table_at, level) if changes.swells
               if changes.wobbles
                 asm.xor(:eax, :eax)
                 # A note that slides does not wobble: its wobble word is its slide's record.
@@ -567,6 +590,7 @@ module VBlank
               asm.label("rt_music_note_changes_done")
               asm.pop(:esi)
               asm.pop(:edx)
+              asm.pop(:ecx)
               asm.pop(:ebx)
               asm.pop(:eax)
               asm.ret
@@ -583,6 +607,7 @@ module VBlank
               asm.shl(:ebx, 2)
               asm.mov(slot.call(WOBBLE_RECORD), 0) if changes.wobbles
               asm.mov(slot.call(SHAPE_RECORD), 0) if changes.shapes
+              asm.mov(slot.call(SWELL_RECORD), 0) if changes.swells
               if changes.slides
                 asm.cmp(:eax, ChipWrites::SLIDING_CHANNEL)
                 asm.jne("rt_music_stop_changes_done")
@@ -608,6 +633,7 @@ module VBlank
               asm.shl(:ebx, 2)
               asm.mov(slot.call(WOBBLE_RECORD), 0) if changes.wobbles
               asm.mov(slot.call(SHAPE_RECORD), 0) if changes.shapes
+              asm.mov(slot.call(SWELL_RECORD), 0) if changes.swells
               if changes.slides
                 asm.cmp(:ecx, ChipWrites::SLIDING_CHANNEL)
                 asm.jne("rt_music_stop_tune_kept")
@@ -710,6 +736,156 @@ module VBlank
               asm.inc(at.call(CHANGES_WALK))
               asm.cmp(at.call(CHANGES_WALK), SOUNDING_CHANNELS)
               asm.jb("rt_music_changes_voice")
+              asm.ret
+            end
+
+            # The voice of the part at DI counting the swell of the note at BX sets, or counting none
+            # (Reference::Player#hold_swell_under_level). SI = the voice's place in each word array, DX = the note's volume
+            # word. A song's note counts from its loudness at the music volume, and is held at the loudest the volume lets
+            # a note be; an effect's note, or a sliding note, which striking again would start over, climbs free of it.
+            def self.emit_note_swell(asm, memory, table, table_at, level)
+              m = SongTable
+              mem = ->(name) { X86.mem(:si, memory[name], size: 32) }
+              asm.mov(mem.call(SWELL_RECORD), 0)
+              asm.xor(:eax, :eax)
+              asm.mov(:ax, table.call(:bx, m::NOTE_SWELL))
+              asm.test(:ax, :ax)
+              asm.je("rt_music_note_swell_done")
+              asm.add(:ax, table_at)
+              asm.mov(mem.call(SWELL_RECORD), :eax)
+              asm.mov(mem.call(SWELL_FREE), 1)
+              asm.movzx(:eax, :dx)
+              asm.and(:eax, m::PLAIN_VOLUME)
+              if level
+                asm.cmp(X86.mem(nil, memory[SWELL_SONG], size: 32), 0)
+                asm.je("rt_music_note_swell_counts")
+                asm.test(:dx, m::SLIDES)
+                asm.jne("rt_music_note_swell_counts")
+                asm.mov(mem.call(SWELL_FREE), 0)
+                asm.mov(:ecx, X86.mem(nil, memory[LEVEL_SEEN], size: 32))
+                asm.xor(:ecx, IR::Tunes::FULL_LEVEL)
+                asm.imul(:eax, :ecx)
+                asm.shr(:eax, IR::Tunes::LEVEL_SHIFT)
+              end
+              asm.label("rt_music_note_swell_counts")
+              asm.mov(mem.call(SWELL_VOLUME), :eax)
+              asm.mov(mem.call(SWELL_COUNTED), 0)
+              asm.mov(mem.call(SWELL_RISING), 1)
+              asm.label("rt_music_note_swell_done")
+            end
+
+            # rt_music_swells: every swelling note, the voices in order, before the wobbles (Reference::Player#step_swells):
+            # a song's note struck where IR::Tunes::Swell#held_under says (held at the loudest the music volume lets a note
+            # be, struck again where it is when that rises), then counted on a frame as Swell#stepped does, writing the
+            # carrier's level at each loudness it climbs to. A held tune's swells go on, as the voice's own count does.
+            def self.emit_swells(asm, memory, at, table, table_at, level)
+              m = SongTable
+              loudest = IR::Tunes::LOUDEST
+              slot = ->(name) { X86.mem(:bx, memory[name], size: 32) }
+              place = lambda do |offset_reg|
+                # Plays the group whose place word is at the record + EDX (a list's offset) in the art segment.
+                asm.mov(:esi, slot.call(SWELL_RECORD))
+                asm.add(:esi, offset_reg)
+                asm.movzx(:eax, table.call(:si, 0))
+                asm.add(:ax, table_at)
+                asm.mov(:si, :ax)
+                asm.call("rt_music_group")
+                asm.mov(:ecx, at.call(CHANGES_WALK))
+                asm.mov(:ebx, :ecx)
+                asm.shl(:ebx, 2)
+              end
+              asm.label("rt_music_swells")
+              if level
+                asm.mov(:eax, at.call(LEVEL_SEEN))
+                asm.xor(:eax, IR::Tunes::FULL_LEVEL)
+                asm.mov(:ecx, loudest)
+                asm.imul(:eax, :ecx)
+                asm.shr(:eax, IR::Tunes::LEVEL_SHIFT)
+                asm.mov(at.call(SWELL_CEILING), :eax)
+              else
+                asm.mov(at.call(SWELL_CEILING), loudest)
+              end
+              asm.mov(at.call(CHANGES_WALK), 0)
+              asm.label("rt_music_swell_voice")
+              asm.mov(:ecx, at.call(CHANGES_WALK))
+              asm.mov(:ebx, :ecx)
+              asm.shl(:ebx, 2)
+              asm.cmp(slot.call(SWELL_RECORD), 0)
+              asm.je("rt_music_swell_next")
+              asm.mov(:eax, loudest)
+              asm.cmp(slot.call(SWELL_FREE), 0)
+              asm.jne("rt_music_swell_ceiling")
+              asm.mov(:eax, at.call(SWELL_CEILING))
+              asm.label("rt_music_swell_ceiling")
+              asm.cmp(slot.call(SWELL_RISING), 0)
+              asm.je("rt_music_swell_held")
+              # Climbing: held once it reaches the ceiling, unless that is full, where the climb stops by itself.
+              asm.cmp(:eax, loudest)
+              asm.jae("rt_music_swell_count")
+              asm.mov(:edx, slot.call(SWELL_VOLUME))
+              asm.cmp(:edx, :eax)
+              asm.jb("rt_music_swell_count")
+              asm.jmp("rt_music_swell_hold")
+              # Held: struck lower if the ceiling came down, and let climb if it went up.
+              asm.label("rt_music_swell_held")
+              asm.mov(:edx, slot.call(SWELL_VOLUME))
+              asm.cmp(:edx, :eax)
+              asm.je("rt_music_swell_next")
+              asm.jae("rt_music_swell_hold")
+              asm.mov(slot.call(SWELL_COUNTED), 0)
+              asm.mov(slot.call(SWELL_RISING), 1)
+              asm.mov(:edx, m::SWELL_ONWARDS)
+              asm.jmp("rt_music_swell_strike")
+              asm.label("rt_music_swell_hold")
+              asm.mov(slot.call(SWELL_VOLUME), :eax)
+              asm.mov(slot.call(SWELL_COUNTED), 0)
+              asm.mov(slot.call(SWELL_RISING), 0)
+              asm.mov(:edx, m::SWELL_HOLDS)
+              asm.label("rt_music_swell_strike")
+              asm.mov(:eax, slot.call(SWELL_VOLUME))
+              asm.add(:edx, :eax)
+              asm.add(:edx, :eax)
+              place.call(:edx)
+              asm.label("rt_music_swell_count")
+              asm.cmp(slot.call(SWELL_RISING), 0)
+              asm.je("rt_music_swell_next")
+              asm.mov(:eax, slot.call(SWELL_VOLUME))
+              asm.cmp(:eax, loudest)
+              asm.jae("rt_music_swell_next")
+              asm.mov(at.call(SWELL_WAS), :eax)
+              asm.mov(:esi, slot.call(SWELL_RECORD))
+              asm.movzx(:edx, table.call(:si, m::SWELL_STEP))
+              asm.mov(:esi, slot.call(SWELL_COUNTED))
+              asm.add(:esi, IR::Tunes::COUNTED_A_FRAME)
+              asm.label("rt_music_swell_climb")
+              asm.cmp(:esi, :edx)
+              asm.jb("rt_music_swell_climbed")
+              asm.sub(:esi, :edx)
+              asm.inc(:eax)
+              asm.cmp(:eax, loudest)
+              asm.jb("rt_music_swell_climb")
+              asm.label("rt_music_swell_climbed")
+              asm.mov(slot.call(SWELL_COUNTED), :esi)
+              asm.mov(slot.call(SWELL_VOLUME), :eax)
+              asm.cmp(:eax, at.call(SWELL_WAS))
+              asm.je("rt_music_swell_next")
+              # A song's note the volume holds is struck at the ceiling by the next frame's hold, not by this climb.
+              asm.cmp(slot.call(SWELL_FREE), 0)
+              asm.jne("rt_music_swell_write")
+              asm.mov(:edx, at.call(SWELL_CEILING))
+              asm.cmp(:edx, loudest)
+              asm.jae("rt_music_swell_write")
+              asm.cmp(:eax, :edx)
+              asm.jae("rt_music_swell_next")
+              asm.label("rt_music_swell_write")
+              asm.add(:eax, :eax)
+              asm.add(:eax, m::SWELL_CLIMBS)
+              asm.mov(:edx, :eax)
+              place.call(:edx)
+              asm.label("rt_music_swell_next")
+              asm.inc(at.call(CHANGES_WALK))
+              asm.cmp(at.call(CHANGES_WALK), SOUNDING_CHANNELS)
+              asm.jb("rt_music_swell_voice")
               asm.ret
             end
 

@@ -111,6 +111,7 @@ module VBlank
         SWELL_STARTS = 2
         SWELL_HOLDS = 34
         SWELL_ONWARDS = 66
+        SWELL_CLIMBS = 98 # A console that climbs a swell itself keeps one more list, the writes of each loudness it climbs to
         SLIDE_END = 0xFFFF # Ends a slide's record (#slide_record)
         LEVEL_VOLUMES = (IR::Tunes::FULL_LEVEL + 1) * 2 # A recorded note's voice volumes, after its log groups (#recorded_level_record)
         SLIDING_CHANNEL = 1 # The one voice that slides, a song's first square part
@@ -175,6 +176,9 @@ module VBlank
         def self.swells_under_level?(program)
           follows_level?(program) && any_note?(program) { |part, event| swells_on_console_voice?(part, event) }
         end
+
+        # Whether any note of +program+'s songs swells by itself on a console voice.
+        def self.swells?(program) = any_note?(program) { |part, event| swells_on_console_voice?(part, event) }
 
         # Whether +event+ of +part+ is a square note or drum hit that swells by itself.
         def self.swells_on_console_voice?(part, event)
@@ -343,6 +347,14 @@ module VBlank
         # nothing, as the voice must stay at its full volume to be heard climbing.
         def swell_start_commands(_channel, _volume) = []
 
+        # Whether a swell is counted by the player when the game follows no music volume. A chip that climbs a swell by
+        # itself needs it counted only to be held under the music volume; a chip that cannot climbs by the player's count.
+        def counts_swells_without_level? = false
+
+        # The groups of writes that take a climbing voice to each loudness (VOLUMES), for a console whose player
+        # climbs a swell itself (SWELL_CLIMBS). The default has none.
+        def swell_climb_groups(_channel) = []
+
         # A table of +lists+ (each a list of numbers) at the end of +table+, its place in the
         # header's word +at+: a word for each list, where it is; then each, its length and numbers.
         def lay_out_lists(table, at, lists)
@@ -490,7 +502,7 @@ module VBlank
           written = frequency.zero? ? 0 : volume
           written |= RINGS_ALONE if follows_level? && IR::Tunes.changes_by_itself?(part, event)
           written |= side == :left ? LEFT_ONLY : RIGHT_ONLY if side && between.any? && frequency.positive? && volume.positive?
-          swell = swell_record(song, channel, fade.step, side, voicing, &number_of) if between.any? && self.class.swells_on_console_voice?(part, event)
+          swell = swell_record(song, channel, fade.step, side, voicing, &number_of) if (between.any? || counts_swells_without_level?) && self.class.swells_on_console_voice?(part, event)
           if Audio::PitchSlide.moves?(slide)
             written |= SLIDES
             steps = slide_record(channel, frequency, slide, lasts, duty&.steps? ? nil : duty&.at(0) || part.duty)
@@ -544,7 +556,7 @@ module VBlank
           holds = VOLUMES.map { |volume| swell_strike_group([:loudness, channel, volume], song, side, voicing, &number_of) }
           swelling = Audio::NoteFade.swelling(step)
           onwards = VOLUMES.map { |volume| swell_strike_group([:loudness, channel, volume, swelling], song, side, voicing, &number_of) }
-          record = [step * 256, *starts, *holds, *onwards]
+          record = [step * 256, *starts, *holds, *onwards, *swell_climb_groups(channel)]
           @swell_records << record unless @swell_records.include?(record)
           record
         end

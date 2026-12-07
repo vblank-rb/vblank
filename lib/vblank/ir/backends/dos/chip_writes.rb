@@ -169,6 +169,7 @@ module VBlank
 
             volume = loudness_of_wave_voice(volume) if channel == WAVE_CHANNEL
             volume = 0 if level_follows
+            fade = nil if fade&.swells? # the player climbs a swell (Runtime::Music), the chip's envelope holds the level
 
             fnum, block = VBlank::Audio::OPL2.pitch_for(frequency)
             up = (block << 2) | (fnum >> 8)
@@ -269,6 +270,7 @@ module VBlank
               define_singleton_method(:wobble) { |channel, frequency, steps| writes.wobble(channel, frequency, steps, main_volume) }
               define_singleton_method(:slide_count) { |frequency| writes.slide_count(frequency) }
               define_singleton_method(:slide_step) { |channel, count, was, shape, from: nil| writes.slide_step(channel, count, was, shape, from: from, main_volume: main_volume) }
+              define_singleton_method(:swell_strike) { |entry, _voicing, _song| writes.loudness_at(entry[1], entry[2], main_volume) }
               define_singleton_method(:slide_stop) { |channel| writes.slide_stop(channel) }
               define_singleton_method(:heard_from_one_side) { |lines, side| writes.heard_from_one_side(lines, side) }
               define_singleton_method(:shape) { |channel, frequency, shape| writes.shape(channel, frequency, shape) }
@@ -388,15 +390,22 @@ module VBlank
             effect_voices = 0
             frequencies = {} # the pitch each channel's note was struck at, which a wobble moves from
             sliding = [] # the steps still to come of the slide the last note on this voice struck
+            climbing = false # whether the last note on this stream's voice swells, which the player climbs a level at a time
+            channel = stream_channel(stream)
             entries.each_with_index do |entry, number|
               effect_voices = held_by_effects(effect_voices, entry, voicing) if entry.first == :voice
               frequencies[entry[1]] = entry[3] if entry.first == :voice
+              swells_now = swelling_voice?(entry) if entry.first == :voice && entry[1] == channel
               expected = for_entry(entry, voicing, effect_voices: effect_voices, frequency: frequencies[entry[1]]).select { |write| stream_of(write.register) == stream }
-              next if expected.empty?
+              if expected.empty?
+                climbing = swells_now unless swells_now.nil?
+                next
+              end
 
-              slid = slide_steps_before(sliding, actual, at, expected)
-              at += slid
+              slid, climbed = unlogged_before(sliding, climbing && channel, actual, at, expected, voicing.main_volume)
+              at += slid + climbed
               sliding = sliding.drop(slid)
+              climbing = swells_now unless swells_now.nil?
               got = actual[at, expected.size]
               # A fade that had only the key to let go is that write or the next strike's, which starts with it.
               if got != expected && taken.positive? && actual[at - 1, expected.size] == expected
@@ -413,7 +422,7 @@ module VBlank
               lost = unfinished_fade(entry, taken, struck_in, at < writes.size ? writes[at].first : frames_played, voicing.main_volume)
               return "entry #{number + 1} of the sound log (#{entry.first}): #{lost}" if lost
             end
-            at += slide_steps_before(sliding, actual, at, [])
+            at += unlogged_before(sliding, climbing && channel, actual, at, [], voicing.main_volume).sum
             "the AdLib was written #{actual.size - at} more times than the sound log says: #{describe(actual.drop(at))}" if at != actual.size
           end
 
@@ -431,6 +440,54 @@ module VBlank
 
             whole = fade_writes(entry.last, main_volume).size
             "the beep's fade made #{taken} of its #{whole} writes in the #{until_frame - struck_in} frames it had" if taken < whole
+          end
+
+          # The song channel whose voice a stream's registers are, or nil for the stream of the whole song.
+          def stream_channel(stream)
+            return 0 if stream == :beep
+
+            stream.to_s.delete_prefix("voice").to_i if stream.to_s.start_with?("voice")
+          end
+
+          # Does a [:voice ...] +entry+ start a note the player swells (Runtime::Music, rt_music_swells)?
+          def swelling_voice?(entry)
+            fade = entry[FADE_OF_VOICE_ENTRY]
+            fade&.swells_by_itself? && entry[1] != WAVE_CHANNEL && sounds?(entry[1], entry[3], entry[4], fade)
+          end
+
+          # How many of the writes from +at+ are the climb of a swelling note on +channel+ (false for none): the carrier's
+          # level at a loudness the note has reached. Which loudness each is, is the player's count, which the log does not
+          # say (a swell is held to the log only where the music volume holds it, as [:loudness] entries); that the
+          # level is one a loudness has is held here, and the loudness itself by the test that listens to the voice. The
+          # entry's own writes (+expected+) come first where a write could be either.
+          def climbs_before(channel, actual, at, expected, main_volume)
+            return 0 unless channel
+
+            register = LEVEL + cell(CHANNEL_VOICES.fetch(channel), CARRIER)
+            levels = (0..15).map { |volume| VBlank::Audio::OPL2.level_for(volume, main_volume: main_volume) }
+            taken = 0
+            while at + taken < actual.size && actual[at + taken].register == register && levels.include?(actual[at + taken].value)
+              break if !expected.empty? && actual[at + taken, expected.size] == expected
+
+              taken += 1
+            end
+            taken
+          end
+
+          # The writes the player makes between entries on a voice that nothing logs, a slide's steps and a swell's climb,
+          # in whatever order they came: how many slide steps (of +sliding+) were taken, and how many climbs.
+          def unlogged_before(sliding, climbing_channel, actual, at, expected, main_volume)
+            slid = climbed = 0
+            loop do
+              step = slide_steps_before(sliding.drop(slid), actual, at + slid + climbed, expected).clamp(0, 1)
+              slid += step
+              next if step.positive?
+
+              more = climbs_before(climbing_channel, actual, at + slid + climbed, expected, main_volume).clamp(0, 1)
+              climbed += more
+              break if more.zero?
+            end
+            [slid, climbed]
           end
 
           # How many of the writes from +at+ are the next steps of a slide (+sliding+, the steps still to come), as far as it

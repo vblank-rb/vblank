@@ -28,7 +28,8 @@ module VBlank
               return Runtime::Music::NO_CHANGES unless songs?(program)
 
               Runtime::Music::Changes.new(wobbles: DOS::Music.wobbles?(program), slides: DOS::Music.slides?(program),
-                                           shapes: DOS::Music.steps_shapes?(program))
+                                           shapes: DOS::Music.steps_shapes?(program),
+                                           swells: DOS::Music.swells?(program))
             end
 
             # How many sound effects the program declares, or 0 for a program with no songs.

@@ -618,6 +618,7 @@ module VBlank
               asm.mov(:si, :ax)
               asm.call("rt_music_group")
               if memory.reserved?(Music::CHANGES_WALK)
+                asm.mov(at.call(Music::SWELL_SONG), 0) if memory.reserved?(Music::SWELL_SONG)
                 asm.mov(:di, word.call(ENTRY))
                 asm.mov(:bx, word.call(NOTE))
                 asm.call("rt_music_note_changes")
