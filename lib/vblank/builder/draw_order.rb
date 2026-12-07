@@ -423,7 +423,12 @@ module VBlank
       # half the number says: the first half (the first one named in front) where the number is
       # odd for :first, even for :last.
       def order_turn_nodes_by_number(order, count)
-        odd = Build.binop(:&, order.turn_number.copy, Build.int(1))
+        # The game's own node goes into the tree, so the check for a number worked out and never
+        # used sees it used; a node that already has a place (the game used the same Value elsewhere)
+        # is copied, since a node belongs to one statement.
+        number = order.turn_number
+        number = number.copy if number.parent
+        odd = Build.binop(:&, number, Build.int(1))
         back = order.turns == :first ? Build.binop(:-, Build.int(1), odd) : odd
         turn = order.turn_var
         [Build.set(turn, Build.binop(:*, Build.int(count), back)),
