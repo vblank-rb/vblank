@@ -8,15 +8,22 @@ module VBlank
         # what is the PC's is here. A chip write is a write to one register of the AdLib's chip (ChipWrites),
         # as the command [COMMAND_OPL_WRITE, register, value], and every place in the table is a word.
         #
-        # What the AdLib can sound is a plain note on each of nine voices: the beep's, then one for each of a
-        # song's two square parts and its wave part, each a sine wave that dies away by the chip's own decay
-        # rate. So what this build refuses, naming the song, is what the chip cannot be asked for in the
-        # same terms: a noise part (FM cannot make noise), a note that wobbles, slides, steps its shape,
-        # swells, glides or comes from one speaker, a recorded part (the Sound Blaster's), and a game that
-        # sets its music volume. Each is a part of this build still to make, and says so.
+        # What the AdLib sounds is a plain note on each of nine voices: the beep's, then one for each of a
+        # song's two square parts and its wave part, each a sine wave that holds at its loudness, or falls by
+        # the chip's own decay rate to silence where the note fades. The beep has a voice of its own, so it
+        # does not cut the song's second square part.
+        #
+        # What this build refuses, naming the song, is what it does not make yet (PART): a noise part, a part
+        # that plays a recording (the Sound Blaster will play both), a game that sets its music volume, and a
+        # note that wobbles, slides, steps its shape, swells, glides or comes from one speaker.
         class Music < SongTable
           # One write to a register of the AdLib: the register, then what goes in it.
           COMMAND_OPL_WRITE = 1
+
+          # The part of the build a game with a song it does not make yet waits for, for a test run to count
+          # skips by.
+          PART = "songs with a noise part, a recording part or a music volume, and notes that wobble, slide, step " \
+                 "their shape, swell, glide or come from one speaker"
 
           RECORDED_PARTS = 0
           PARTS = CONSOLE_PARTS
@@ -41,8 +48,8 @@ module VBlank
           end
 
           def refuse_unmade_voices!(song)
-            refuse!(song, "a noise part (the AdLib makes sound with sine waves, and cannot make noise)") if song.voices.any? { |part| IR::Tunes.part_kind(part) == :noise }
-            refuse!(song, "a part that plays a recording (the Sound Blaster plays recordings)") if song.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded }
+            refuse!(song, "a noise part") if song.voices.any? { |part| IR::Tunes.part_kind(part) == :noise }
+            refuse!(song, "a part that plays a recording") if song.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded }
             refuse!(song, "a game that sets its music volume") if follows_level?
             song.voices.each do |part|
               part.events.each do |event|
@@ -67,7 +74,7 @@ module VBlank
           def refuse!(song, what)
             raise not_made_yet_error.new("The song #{song.name.inspect} has #{what}. The DOS build does not make that yet. " \
                                          "To fix this, take it out for now, or build the game for the Game Boy Advance alone " \
-                                         "(`consoles: %i[gba]`).", part: "the sound")
+                                         "(`consoles: %i[gba]`).", part: PART)
           end
         end
       end

@@ -47,7 +47,7 @@ module VBlank
           BEEP_CHANNEL = 0
 
           # The chip channel each of the interpreter's song channels plays on: the two square parts and the
-          # wave part, after the beep's. The noise part has none, as an FM voice cannot make noise.
+          # wave part, after the beep's. The noise part has none: it is not made yet (Music::PART).
           CHANNEL_VOICES = { 1 => 1, 2 => 2, 3 => 3 }.freeze
 
           # The song parts the game has, for the writes that depend on them: +parts+, each song's parts

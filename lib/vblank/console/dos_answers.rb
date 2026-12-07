@@ -193,13 +193,13 @@ module VBlank
         define_sound: works("a beep is one FM voice of the AdLib's chip, a plain sine wave. The chip cannot make the width of " \
                             "a square wave, so `duty:` is not heard. A fade lowers the voice one step of loudness every few " \
                             "64ths of a second, as the other consoles' voices fade."),
-        beep: works("see `define_sound`."),
+        beep: works("see `define_sound`. A beep has an AdLib voice of its own, so it does not cut the second square part " \
+                    "of a song as it does on the Advance."),
         noise: works("the AdLib has no noise voice. The processor mixes a hiss into the recordings the Sound Blaster plays."),
         wave: works("the waveform is played as a short recording of one wave on the Sound Blaster."),
         stop_wave: works,
-        song: works("a song's two square parts and wave part play on the AdLib's FM voices, each a sine wave that dies away " \
-                         "by the chip's own envelope. A song with a noise part, a recording part, a note that wobbles, slides, " \
-                         "steps its shape, swells, glides or comes from one speaker, or a game that sets its music volume, is refused."),
+        song: works("a song's two square parts and wave part play on the AdLib's FM voices, each a sine wave that holds " \
+                    "at its loudness, or falls by the chip's own envelope where the note fades."),
         play_song: works,
         stop_music: works,
         hold_music: works,

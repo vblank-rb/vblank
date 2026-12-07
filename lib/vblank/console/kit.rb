@@ -529,7 +529,8 @@ module VBlank
                                            parts_not_made: [IR::Backends::DOS::Lowering::VARIANT_PART,
                                                             IR::Backends::DOS::Lowering::Sprites::PART,
                                                             IR::Backends::DOS::Lowering::Scenery::PART,
-                                                            IR::Backends::DOS::Lowering::PART_FADE])
+                                                            IR::Backends::DOS::Lowering::PART_FADE,
+                                                            IR::Backends::DOS::Music::PART])
       def lowering = IR::Backends::DOS
       def cartridge = Cartridge::DOSEXE
       def reading = Diagnostics::DOSReading
