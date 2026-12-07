@@ -55,6 +55,8 @@ module VBlank
           # which is where boot copies it from.
           HOT_START = :__hot_code
           HOT_END = :__hot_code_end
+          # What the claim for the block of routines kept in quick memory is called; the memory listing finds the block by it.
+          KEPT_ROUTINES_CLAIM_NAME = "the routines kept in quick memory"
 
           # The game loop's body, treated as a routine so it can be placed like one. It
           # is not a routine the author wrote — a game loop's body is just statements —
@@ -170,12 +172,15 @@ module VBlank
           # +scenes+ is each scene's own set, by the scene's name, for a game whose room was split
           # between the whole game and its scenes (see {SceneQuickMemory}); empty otherwise, when
           # +funcs+ is everything kept.
+          # +emitted_sizes+ is how many bytes each routine really came out at in the finished code, whether
+          # or not the chooser ran; +sizes+ is the build's estimate made before the code, which is all a
+          # build with `fast_code: false` has none of.
           # +insisted+ is the routines the author marked `fast: true`, which went in before
           # anything the build chose — what to name when one of those left out something the
           # build would have kept first.
           Report = Data.define(:funcs, :code_bytes, :used_bytes, :free_bytes, :total_bytes,
-                               :sizes, :passed_over, :chosen_from, :scenes, :insisted, :claims) do
-            def initialize(chosen_from: :shape, scenes: {}, insisted: [], claims: [], **rest) = super
+                               :sizes, :passed_over, :chosen_from, :scenes, :insisted, :claims, :emitted_sizes) do
+            def initialize(chosen_from: :shape, scenes: {}, insisted: [], claims: [], emitted_sizes: {}, **rest) = super
           end
 
           # A routine the chooser skipped, and by how much. +measured+ is what the routine was
@@ -199,7 +204,8 @@ module VBlank
                        chosen_from: @routine_profile ? :measurement : :shape,
                        scenes: scene_sets_by_name,
                        insisted: (@insisted || []).to_a,
-                       claims: @memory.claims)
+                       claims: @memory.claims,
+                       emitted_sizes: @functions.func_ranges.transform_values(&:size))
           end
 
           # Decide what moves. Runs before anything is emitted, and answers a set of func
@@ -696,7 +702,7 @@ module VBlank
             # what comes back is already on a word.
             unless @fast_funcs.empty?
               @hot_bytes = @emit.label_offset(HOT_END) - @emit.label_offset(HOT_START)
-              @hot_base = @memory.alloc(@hot_bytes, Memory::Purpose.code("the routines kept in quick memory"))
+              @hot_base = @memory.alloc(@hot_bytes, Memory::Purpose.code(KEPT_ROUTINES_CLAIM_NAME))
             end
             # Every scene's set goes to one place, as big as the biggest of them.
             @swap_base = @memory.alloc(biggest_set_bytes, Memory::Purpose.code("the room the scenes' routines are copied into")) if swaps_quick_memory?
