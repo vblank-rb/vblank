@@ -25,6 +25,7 @@ require_relative "dos/runtime/saving"
 require_relative "dos/runtime/clock"
 require_relative "dos/runtime/sound"
 require_relative "dos/runtime/music"
+require_relative "dos/runtime/effects"
 require_relative "dos/runtime/sprites"
 require_relative "dos/runtime/sprite_blocks"
 require_relative "dos/runtime/lists"
@@ -144,7 +145,7 @@ module VBlank
                                   walks: walks, view: view, turned: Lowering::Sprites.turned_in?(program),
                                   stacked: Lowering::Scenery.stacks_sprites?(program),
                                   overlaps: Lowering.overlaps_in?(program), sound: Lowering::Sound.used_by?(program),
-                                  music: Lowering::Sound.songs?(program))
+                                  music: Lowering::Sound.songs?(program), effects: Lowering::Sound.effect_count(program))
           memory.reserve(Runtime::Frame::LAST_PASS, 4) if cache.plan.keeps_last_pass_number?
           Lowering::Sprites.reserve(memory, program)
           Lowering::Scenery.reserve(memory, program)
@@ -159,7 +160,8 @@ module VBlank
                                     fractions: Lowering.divides_fractions?(program), frame_begins: lowering.frame_begins, bends: lowering.bends_routine,
                                     lists: Lowering::Lists.used_in?(program), sorts: Lowering::Lists.sorted_in?(program),
                                     overlaps: Lowering.overlaps_in?(program), scenery: lowering.scenery_plan,
-                                    sound: Lowering::Sound.used_by?(program), music_table_at: lowering.music_table_at)
+                                    sound: Lowering::Sound.used_by?(program), music_table_at: lowering.music_table_at,
+                                    effects: Lowering::Sound.effect_count(program))
           refuse_too_much_code!(asm.here)
           art_segment = (asm.here + 15) / 16
           art = lowering.art.ljust((lowering.art.bytesize + 15) / 16 * 16, "\0")

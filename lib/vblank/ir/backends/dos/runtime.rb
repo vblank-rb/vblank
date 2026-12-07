@@ -157,7 +157,7 @@ module VBlank
           # +saves+ is whether the game keeps anything in save memory, +clock+ whether it reads or sets the
           # clock, and +area+ whether it holds drawing to an area: a game that does none has none of them.
           def reserve(memory, saves:, clock:, area:, sprites:, walks:, view: false, turned: false, stacked: false, overlaps: false,
-                      sound: false, music: false)
+                      sound: false, music: false, effects: 0)
             Overlap.reserve(memory) if overlaps
             Fades.reserve(memory) if walks
             View.reserve(memory) if view
@@ -170,7 +170,7 @@ module VBlank
             Saving.reserve(memory) if saves
             Clock.reserve(memory) if clock
             Sound.reserve(memory) if sound
-            Music.reserve(memory) if music
+            Music.reserve(memory, effects: effects) if music
           end
 
           # Where each of the runtime's names is, for a reader.
@@ -191,7 +191,7 @@ module VBlank
           # +sprites+ and +view+ are whether the game has sprites over its picture and whether it moves the
           # view over it or shows it in blocks: with either, the player is shown a second picture made from the game's.
           def emit(asm, memory, palette:, starts:, pictures:, saves:, clock:, area:, sprites:, regions:, walks:, view: false,
-                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil)
+                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, effects: 0)
             second = sprites || view
             starts += whole_screen_area(memory) if area
             starts += [[memory[Frame::CHANGED_TOP], memory.screen.height]]
@@ -203,7 +203,7 @@ module VBlank
             Saving.emit(asm, memory) if saves
             Clock.emit(asm, memory) if clock
             Sound.emit(asm, memory) if sound
-            Music.emit(asm, memory, table_at: music_table_at) if music_table_at
+            Music.emit(asm, memory, table_at: music_table_at, effects: effects.positive?) if music_table_at
             emit_frame(asm, memory, saves, second, walks, frame_begins, scenery: !scenery.nil?, bends: bends, sound: sound,
                                                                         music: !music_table_at.nil?)
             Fades.emit(asm, memory, palette) if walks
