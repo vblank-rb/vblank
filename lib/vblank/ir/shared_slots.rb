@@ -113,10 +113,8 @@ module VBlank
           @inside = direct.keys.to_h { |name| [name, reached_from(name, direct)] }
         end
 
-        # Can either of +one+ and +other+ run inside the other, or is either not a routine this knows?
+        # Can either of +one+ and +other+, routines of the program, run inside the other?
         def nested?(one, other)
-          return true unless @inside.key?(one) && @inside.key?(other)
-
           @inside.fetch(one).include?(other) || @inside.fetch(other).include?(one)
         end
 
