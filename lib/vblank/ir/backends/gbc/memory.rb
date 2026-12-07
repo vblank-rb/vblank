@@ -78,7 +78,9 @@ module VBlank
           # still goes in the always-there half if it fits (first fit). So nothing that would have
           # gone in the always-there half goes in the banked one instead, and room left at the end
           # of the always-there half is not lost.
-          def reserve(name, bytes) = @places.fetch(name) { @places[name] = place(name, bytes) }
+          def reserve(name, bytes, kind: :framework, subject: nil)
+            @places.fetch(name) { @places[name] = place(name, bytes, kind: kind, subject: subject) }
+          end
 
           # +bytes+ of work memory for +name+ that all share one page (one high byte of the address), for a
           # table read by putting its page in one register and its index in another. Asked first, it
@@ -91,15 +93,16 @@ module VBlank
           end
 
           # +bytes+ of quick memory, and its address.
-          def quick(bytes)
+          def quick(bytes, name = QUICK_UNNAMED)
             raise Full, "the processor's quick memory is full" if @next_quick + bytes > QUICK_END
 
+            @claims << Claim.new(name, bytes, :framework, nil, :quick)
             @next_quick.tap { @next_quick += bytes }
           end
 
           # +bytes+ of quick memory for +name+, kept among the names as work memory's places are: for
           # what an interrupt reads thousands of times a second, where the shorter reach counts.
-          def reserve_quick(name, bytes) = @places.fetch(name) { @places[name] = quick(bytes) }
+          def reserve_quick(name, bytes) = @places.fetch(name) { @places[name] = quick(bytes, name) }
 
           # The address +name+ was given.
           def [](name) = @places.fetch(name)
@@ -112,8 +115,11 @@ module VBlank
           # What each place took, in the order they were asked for: its name, and the bytes it
           # holds, with any bytes skipped to start a place on a page of its own (a claim of
           # PAGE_SKIP). The bytes add up to #used, so a listing of the memory equals its own figure.
-          # A Claim is not kept for the quick memory, which has no free figure of its own.
-          Claim = Data.define(:name, :bytes)
+          #
+          # +kind+ is what the claim holds, said by whoever reserved it: :variable or :list (with +subject+
+          # the game's name for it) or :framework. +memory+ is :work or :quick (the processor's own).
+          Claim = Data.define(:name, :bytes, :kind, :subject, :memory)
+          QUICK_UNNAMED = "what the runtime keeps here for its routines"
           PAGE_SKIP = "bytes left unused to start a table on a page of its own"
           attr_reader :claims
 
@@ -126,26 +132,31 @@ module VBlank
           # How many bytes of work memory are in use, in both halves.
           def used = (@next - FIRST) + (@next_high - HIGH_START)
 
+          # The processor's own quick memory: what there is, and how many bytes are in use.
+          def quick_total = QUICK_END - QUICK_FIRST
+
+          def quick_used = @next_quick - QUICK_FIRST
+
           private
 
           # The first of the two halves +bytes+ fit in, moving that half's next place on.
-          def place(name, bytes, in_page: false)
+          def place(name, bytes, in_page: false, kind: :framework, subject: nil)
             low = start_in(@next, bytes, in_page)
             if low + bytes <= LOW_END
-              claim_with_skip(name, bytes, low - @next)
+              claim_with_skip(name, bytes, low - @next, kind, subject)
               return low.tap { @next = low + bytes }
             end
 
             high = start_in(@next_high, bytes, in_page)
             raise Full, full_message(name, bytes) if high + bytes > HIGH_END
 
-            claim_with_skip(name, bytes, high - @next_high)
+            claim_with_skip(name, bytes, high - @next_high, kind, subject)
             high.tap { @next_high = high + bytes }
           end
 
-          def claim_with_skip(name, bytes, skipped)
-            @claims << Claim.new(PAGE_SKIP, skipped) if skipped.positive?
-            @claims << Claim.new(name, bytes)
+          def claim_with_skip(name, bytes, skipped, kind, subject)
+            @claims << Claim.new(PAGE_SKIP, skipped, :framework, nil, :work) if skipped.positive?
+            @claims << Claim.new(name, bytes, kind, subject, :work)
           end
 
           # Where +bytes+ start from +at+: there, or at the next page where they would cross one.

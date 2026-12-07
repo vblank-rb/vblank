@@ -293,6 +293,7 @@ module VBlank
       # The Color's work memory, read from what the build reserved in it (GBC::Memory#claims).
       class ColorReading
         WORK_MEMORY = "work memory"
+        PROCESSOR_MEMORY = "processor's quick memory"
 
         def initialize(built)
           @built = built
@@ -300,34 +301,36 @@ module VBlank
         end
 
         def regions
-          claims = @built.work_claims
+          work = @built.work_claims.select { |claim| claim.memory == :work }
+          quick = @built.work_claims.select { |claim| claim.memory == :quick }
           used = @built.work_used
           [Region.new(name: WORK_MEMORY, total: @built.work_total, used: used, free: @built.work_total - used,
-                      entries: entries_of(claims))]
+                      entries: entries_of(work)),
+           Region.new(name: PROCESSOR_MEMORY, total: @built.quick_total, used: @built.quick_used,
+                      free: @built.quick_total - @built.quick_used, entries: entries_of(quick))]
         end
 
         private
 
         def entries_of(claims)
-          claims.group_by(&:name).map { |name, group| entry_for(name, group.sum(&:bytes)) }
+          claims.group_by { |claim| [claim.kind, claim.subject, claim.name] }
+                .map { |(kind, subject, name), group| entry_for(kind, subject, name, group.sum(&:bytes)) }
                 .sort_by { |entry| [-entry.bytes, entry.key] }
         end
 
-        def entry_for(name, bytes)
-          if (match = name.match(/\Athe variable :(.+)\z/) || name.match(/\Athe variable (:?".+")\z/))
-            variable_entry(name, match[1].delete('"').delete_prefix(":"), bytes)
-          elsif (match = name.match(/\Athe list :(.+)\z/) || name.match(/\Athe list "(.+)"\z/))
-            Entry.new(key: "list #{match[1]}", name: Messages::MadeNames.collection_words(match[1].to_sym), kind: :list, bytes: bytes,
+        def entry_for(kind, subject, name, bytes)
+          case kind
+          when :variable then variable_entry(subject.to_s, bytes)
+          when :list
+            Entry.new(key: "list #{subject}", name: Messages::MadeNames.collection_words(subject.to_sym), kind: :list, bytes: bytes,
                       reason: "a list: its count and its slots")
-          elsif name == IR::Backends::GBC::Memory::PAGE_SKIP
-            Entry.new(key: "skipped", name: name, kind: :framework, bytes: bytes, reason: "a table must start on a page of its own")
           else
-            Entry.new(key: name, name: words_for(name), kind: :framework, bytes: bytes,
-                      reason: "kept by the build for what the game asks")
+            reason = name == IR::Backends::GBC::Memory::PAGE_SKIP ? "a table must start on a page of its own" : "kept by the build for what the game asks"
+            Entry.new(key: name, name: words_for(name), kind: :framework, bytes: bytes, reason: reason)
           end
         end
 
-        def variable_entry(name, variable, bytes)
+        def variable_entry(variable, bytes)
           reason = case bytes
                    when 1 then "1 byte: declared narrow, or every value it holds was shown to fit in a byte"
                    when 2 then "2 bytes: declared narrow, or every value it holds was shown to fit in two bytes"
