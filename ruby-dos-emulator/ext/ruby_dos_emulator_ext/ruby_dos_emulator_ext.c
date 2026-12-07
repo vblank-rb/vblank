@@ -67,6 +67,7 @@ struct core_functions {
     void (*key_event)(int, unsigned);
     size_t (*copy_picture)(uint32_t *, size_t, unsigned *, unsigned *);
     size_t (*take_sound)(int16_t *, size_t);
+    size_t (*take_opl_writes)(uint32_t *, size_t);
 };
 
 struct machine {
@@ -175,6 +176,7 @@ static void find_core_functions(struct machine *m)
     FIND(key_event, "vblank_key_event");
     FIND(copy_picture, "vblank_copy_picture");
     FIND(take_sound, "vblank_take_sound");
+    FIND(take_opl_writes, "vblank_take_opl_writes");
 }
 
 /* The core's own frontend function +name+, handed to it through +setter+. */
@@ -314,6 +316,17 @@ static VALUE machine_take_sound(VALUE self)
     return samples;
 }
 
+/* The writes made to the AdLib since this was last asked, as a String of 32-bit numbers, three to a write: the frame, the register, the value. */
+static VALUE machine_take_opl_writes(VALUE self)
+{
+    struct machine *m = open_machine(self);
+    size_t held = m->call.take_opl_writes(NULL, 0);
+    VALUE writes = rb_str_new(NULL, (long)(held * sizeof(uint32_t)));
+    size_t taken = m->call.take_opl_writes((uint32_t *)RSTRING_PTR(writes), held);
+    rb_str_set_len(writes, (long)((taken < held ? taken : held) * sizeof(uint32_t)));
+    return writes;
+}
+
 /* Where memory +id+ is and how big, through the core's retro_get_memory_*. */
 static uint8_t *memory_of(struct machine *m, unsigned id, size_t *size)
 {
@@ -396,6 +409,7 @@ void Init_ruby_dos_emulator_ext(void)
     rb_define_method(machine, "timing", machine_timing, 0);
     rb_define_method(machine, "picture", machine_picture, 0);
     rb_define_method(machine, "take_sound", machine_take_sound, 0);
+    rb_define_method(machine, "take_opl_writes", machine_take_opl_writes, 0);
     rb_define_method(machine, "memory", machine_memory, 1);
     rb_define_method(machine, "memory_read", machine_memory_read, 3);
     rb_define_method(machine, "memory_write", machine_memory_write, 3);
