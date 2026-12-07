@@ -20,6 +20,9 @@ module VBlank
             # Whether +program+ plays songs, and so carries their table and their player (Runtime::Music).
             def self.songs?(program) = program.walk.any? { |node| %i[play_song stop_music play_from_list hold_music play_sound_effect].include?(node.kind) }
 
+            # Whether +program+ plays songs and sets how loud its music is, and so its player follows the music volume.
+            def self.follows_level?(program) = songs?(program) && DOS::Music.follows_level?(program)
+
             # How many sound effects the program declares, or 0 for a program with no songs.
             def self.effect_count(program) = songs?(program) ? IR::Tunes.effects(program).uniq.size : 0
 
@@ -37,7 +40,7 @@ module VBlank
               return ChipWrites::NO_VOICING unless songs?(program)
 
               music = DOS::Music.new(program)
-              ChipWrites::Voicing.new(parts: music.parts, effects: music.effect_names)
+              ChipWrites::Voicing.new(parts: music.parts, effects: music.effect_names, follows_level: music.follows_level?)
             end
 
             # Where the songs' table is in the art segment, or nil for a program with no songs.
@@ -112,7 +115,8 @@ module VBlank
               @art << @music.section(@music.words(sound_voicing) { |entry| sound_entry_number(entry) })
             end
 
-            def sound_voicing = @sound_voicing ||= ChipWrites::Voicing.new(parts: @music&.parts || {}, effects: @music&.effect_names || [])
+            def sound_voicing = @sound_voicing ||= ChipWrites::Voicing.new(parts: @music&.parts || {}, effects: @music&.effect_names || [],
+                                                                                follows_level: @music&.follows_level? || false)
 
             # +entry+'s writes, anything the block adds, then its number into the sound log.
             def emit_sound_entry(entry)

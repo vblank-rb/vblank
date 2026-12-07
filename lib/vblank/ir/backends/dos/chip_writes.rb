@@ -51,10 +51,14 @@ module VBlank
           CHANNEL_VOICES = { 1 => 1, 2 => 2, 3 => 3 }.freeze
 
           # The song parts the game has, for the writes that depend on them: +parts+, each song's parts
-          # by [the song's name, its channel] (a sound effect's among them), and +effects+, the names of
-          # the songs that are sound effects.
-          Voicing = Data.define(:parts, :effects) do
-            def initialize(parts: {}, effects: []) = super
+          # by [the song's name, its channel] (a sound effect's among them), +effects+, the names of
+          # the songs that are sound effects, and +follows_level+, whether the game sets its music volume.
+          Voicing = Data.define(:parts, :effects, :follows_level) do
+            def initialize(parts: {}, effects: [], follows_level: false) = super
+
+            # Whether the note of +song+ takes its level from the music volume, which is written after it
+            # (a song's notes in a game that sets it; a sound effect keeps its own).
+            def level_follows?(song) = follows_level && !effects.include?(song)
 
             # The chip channels +song+'s parts play on, a bit each.
             def song_voices(song)
@@ -83,8 +87,9 @@ module VBlank
             when :enabled then enable(voicing.channels)
             when :beep then beep(entry.last)
             when :note, :sound_effect, :duty, :wave, :stop_wave then [] # a song's note is its [:voice ...] entry's to write
-            when :voice then song_note(*entry[1, 4], fade: entry[FADE_OF_VOICE_ENTRY])
+            when :voice then song_note(*entry[1, 4], fade: entry[FADE_OF_VOICE_ENTRY], level_follows: voicing.level_follows?(entry[2]))
             when :stop_music then song_stop(voicing.song_voices(entry.fetch(1)) & ~effect_voices)
+            when :loudness then loudness_at(entry[1], entry[2])
             else raise ArgumentError, "the DOS build does not play #{entry.first.inspect} yet"
             end
           end
@@ -146,11 +151,17 @@ module VBlank
           # time: a song's notes are many and short, and the chip's envelope does the same job with no work
           # each frame. +fade+ is an Audio::NoteFade the note named. A song that fades its notes by swelling
           # them up, slides or wobbles them is refused before it gets here (Music).
-          def song_note(channel, _song, frequency, volume, fade: nil)
+          #
+          # Where the music volume sets the note's level (+level_follows+), the level is written right after the note
+          # (#loudness_at), so the note is struck silent. Struck at its written level it would sound at that
+          # level for the few microseconds the card takes to be written again, which is a click when the music is
+          # quiet.
+          def song_note(channel, _song, frequency, volume, fade: nil, level_follows: false)
             voice = CHANNEL_VOICES.fetch(channel)
             return [Write.new(KEY_REGISTER + voice, 0)] unless sounds?(channel, frequency, volume, fade)
 
             volume = loudness_of_wave_voice(volume) if channel == WAVE_CHANNEL
+            volume = 0 if level_follows
 
             fnum, block = VBlank::Audio::OPL2.pitch_for(frequency)
             up = (block << 2) | (fnum >> 8)
@@ -160,6 +171,15 @@ module VBlank
              Write.new(ATTACK_DECAY + cell(voice, CARRIER), FASTEST_ATTACK | decay_rate(fade)),
              Write.new(SUSTAIN_RELEASE + cell(voice, CARRIER), (fade ? FADES_TO_SILENCE : FULL_SUSTAIN) | FASTEST_RELEASE),
              Write.new(KEY_REGISTER + voice, up | KEY_ON)]
+          end
+
+          # The music volume reaching a note held on song +channel+, now at +volume+ (0 to 15, as the note's written
+          # volume scaled by the level): the carrier's level alone, as the AdLib has no volume for a whole voice
+          # (the AdLib programming guide's total level, registers 40h to 55h). The pitch and the envelope stay.
+          def loudness_at(channel, volume)
+            voice = CHANNEL_VOICES.fetch(channel)
+            volume = loudness_of_wave_voice(volume) if channel == WAVE_CHANNEL
+            [Write.new(LEVEL + cell(voice, CARRIER), VBlank::Audio::OPL2.level_for(volume))]
           end
 
           FASTEST_ATTACK = 0xF0

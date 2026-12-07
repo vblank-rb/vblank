@@ -14,15 +14,23 @@ module VBlank
         # does not cut the song's second square part.
         #
         # What this build refuses, naming the song, is what it does not make yet (PART): a noise part, a part
-        # that plays a recording (the Sound Blaster will play both), a game that sets its music volume, and a
-        # note that wobbles, slides, steps its shape, swells, glides or comes from one speaker.
+        # that plays a recording (the Sound Blaster will play both), and a note that wobbles, slides, steps its
+        # shape, swells, glides or comes from one speaker.
+        #
+        # ### The music volume
+        #
+        # The OPL2 has no volume for a whole voice, so a game that sets its music volume (`music_volume`, or a
+        # fade, which walks it) has the player set each held note's carrier level again as the volume moves, and
+        # as each note starts (Runtime::Music). The table holds, for each part, the writes of its carrier
+        # level for every volume a note can have (SongTable, the loudness groups), and the player picks one
+        # by the written volume scaled by the level (IR::Tunes.scaled_volume).
         class Music < SongTable
           # One write to a register of the AdLib: the register, then what goes in it.
           COMMAND_OPL_WRITE = 1
 
           # The part of the build a game with a song it does not make yet waits for, for a test run to count
           # skips by.
-          PART = "songs with a noise part, a recording part or a music volume, sound effects that keep their voices through " \
+          PART = "songs with a noise part or a recording part, sound effects that keep their voices through " \
                  "rests, sound effects on a timer that follows the music, starts an effect on a tick, stops with silent music or has its count set by a song's start, songs and sound effects sent after rows, and notes that wobble, slide, step their shape, swell, glide or come from one speaker"
 
           RECORDED_PARTS = 0
@@ -47,10 +55,13 @@ module VBlank
             refuse_unmade_voices!(song)
           end
 
+          # A note's own waveform or rattle under a music volume is no trouble here: the AdLib plays every part
+          # as a sine wave whatever it names, so a new volume is the same write for all of them.
+          def refuse_unmade_note_voices!(_song) = nil
+
           def refuse_unmade_voices!(song)
             refuse!(song, "a noise part") if song.voices.any? { |part| IR::Tunes.part_kind(part) == :noise }
             refuse!(song, "a part that plays a recording") if song.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded }
-            refuse!(song, "a game that sets its music volume") if follows_level?
             refuse!(song, "a sound effect that keeps its voices through its rests") if song.keeps_voices
             refuse!(song, "a timer that follows the music, starts effects on a tick, stops with silent music or has its count set by a song's start") if follows_music_timer?(song)
             song.voices.each do |part|
