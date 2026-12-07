@@ -11,8 +11,8 @@ module VBlank
         # > the game again, and this takes time. To fix this, freeze it where it is made: `.freeze`, or
         # > `JSON.parse(text, freeze: true)` for data that is read from a file.
         #
-        # The compiler can run setup more than once, and puts back what setup changed outside the game first
-        # (RubyCompiler::OutsideState). To know what changed it copies what setup can reach, and a frozen object, which
+        # The compiler can run setup more than once, and puts back what setup changed outside the game
+        # first. To know what changed it copies what setup can reach, and a frozen object, which
         # cannot change, it does not copy.
         #
         #--

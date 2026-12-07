@@ -11,7 +11,7 @@ module VBlank
         # > that makes it.
         #
         # What can be named: `effects_start: :on_next_tick` and `silent_music_stops_ticks: true` on
-        # `sound_driver`, and `sent_after_rows:` on a request (Audio::SoundDriver). The interpreter plays them
+        # `sound_driver`, and `sent_after_rows:` on a request. The interpreter plays them
         # all; a build that does not is refused here, rather than playing the effects on other beats than
         # the interpreter does.
         class SoundDriverNotMadeYet

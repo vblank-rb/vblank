@@ -13,7 +13,7 @@ module VBlank
         # > setup, or above `game_loop`.
         #
         # A `once` that only makes new things from values setup made runs while the game is built,
-        # and costs the game nothing (RubyCompiler::OnceAllowList). One that reads or changes a
+        # and costs the game nothing. One that reads or changes a
         # value the game works out, draws, or does anything else, is one Ruby runs on the pass it
         # is first reached, and the game does the same.
         #

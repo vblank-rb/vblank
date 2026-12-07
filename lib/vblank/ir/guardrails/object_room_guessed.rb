@@ -7,7 +7,7 @@ module VBlank
         # A warning about a room of objects whose size the game did not set, on a game built on the
         # plain Ruby compiler:
         #
-        # > The RoomedBall objects that the game makes as it plays and keeps after the pass live
+        # > The `RoomedBall` objects that the game makes as it plays and keeps after the pass live
         # > in a room of 8. It is the most of them that the game can keep at once, and it uses 128
         # > bytes of memory. To keep more or fewer, write `rooms: { RoomedBall => 16 }` on
         # > `VBlank.game`.

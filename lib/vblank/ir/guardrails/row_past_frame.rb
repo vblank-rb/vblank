@@ -10,7 +10,7 @@ module VBlank
         # > is sent in the pass that asks for it, so its row must be in that frame. To fix this, use a row
         # > less than 262.
         #
-        # A row is counted from the start of the vertical blank, in the pass that asks (Audio::SoundDriver),
+        # A row is counted from the start of the vertical blank, in the pass that asks,
         # and that pass ends where the frame does. Held to the frame, a pass's requests reach at most one
         # wake past the frame's last, so a driver keeps a few of them at once.
         class RowPastFrame
