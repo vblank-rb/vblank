@@ -29,7 +29,32 @@ class TestGBCSaves < Minitest::Test
     end
   end
 
-  private def counting_up = COUNTING_UP.program(console: :gbc)
+# Saves asked for one after another on one copy in a pass. Each snapshot goes into the half its own
+# save will write, so the one before it is finished first and no half is written twice.
+CRAMMED = VBlank.game("CRAMMED", consoles: %i[gba gbc]) do
+  hearts = var :hearts, 1
+  first = var :first, 0
+  second = var :second, 0
+  files = save_data(:files, copies: 2) { keep hearts }
+  pass = var :pass, 0
+  game_loop do
+    pass += 1
+    if pass == 3
+      files[0].save
+      hearts = 2
+      files[0].save
+      files.copy 0, to: 1
+      hearts = 3
+      files[1].save
+      hearts = 4
+      files[0].save
+    end
+    first = files[0].peek(hearts)
+    second = files[1].peek(hearts)
+  end
+end
+
+private def counting_up = COUNTING_UP.program(console: :gbc)
 
   def test_a_save_var_comes_back_after_the_power_goes_off
     store = SaveImage.new
@@ -64,7 +89,15 @@ class TestGBCSaves < Minitest::Test
     assert_equal 9, run[:loaded]
   end
 
-  def test_save_memory_other_than_32k_of_battery_is_refused_in_plain_words
+def test_saves_asked_for_in_one_pass_on_one_copy_each_keep_their_own_moment
+  store = SaveImage.new
+  GBC::CheckedRun.new(save: store).run(CRAMMED.program(console: :gbc), frames: 30)
+  run = GBC::CheckedRun.new(save: store).run(CRAMMED.program(console: :gbc), frames: 4)
+
+  assert_equal [4, 3], [run[:first], run[:second]]
+end
+
+def test_save_memory_other_than_32k_of_battery_is_refused_in_plain_words
     game = VBlank.game("FLASHY", consoles: %i[gba gbc], save_memory: 128) do
       best = save_var :best, 5
       game_loop { best += 1 }

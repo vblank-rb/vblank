@@ -13,7 +13,9 @@ module VBlank
     # routine's work is counted over every frame measured, so the save weighs what a share of the
     # scene's frames spend on it — not what it would if the scene saved every frame. The save is started the way the game's own request
     # leaves one, by writing the queue's running job; what it writes into save memory is whatever
-    # the record's buffer held, which does not matter to a run nobody keeps. A scene that never
+    # the record's buffer held, which does not matter to a run nobody keeps. On the Color a save's body is written
+    # by the pass that asks, in the record's save routine, which this does not call: the measured save is
+    # its header and checksum, and the body's cost shows in the scene's own frames where the game asks. A scene that never
     # saves is measured as it was.
     module SaveStarts
       # What a scene's code calls to ask for a job of a record, by the name its routine was made
