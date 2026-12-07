@@ -139,7 +139,7 @@ module VBlank
 
       # Marks +scene+ as the one that runs in this pass and the one up.
       def emit_scene_object_pick(scene)
-        number = scene_number(scene)
+        number = scene_object_number(scene)
         record(IR::Build.set(@ruby_compiler_scene_ran.node.name, IR::Build.int(number)))
         record(IR::Build.set(@ruby_compiler_scene_up.node.name, IR::Build.int(number)))
       end
@@ -147,11 +147,11 @@ module VBlank
       # One scene dispatch running whichever of +scenes+ is up: the same `case` a `call` of a name the game keeps builds, so a
       # lowering that works out each scene's own pictures and colours sees one dispatch however many scenes pick.
       def emit_scene_cases_of(scenes)
-        emit_scene_case(@ruby_compiler_scene_up, scenes.map { |scene| [[scene_number(scene)], scene_objects.fetch(scene)] })
+        emit_scene_case(@ruby_compiler_scene_up, scenes.map { |scene| [[scene_object_number(scene)], scene_objects.fetch(scene)] })
       end
 
-      def scene_number(scene) = scene_objects.keys.index { |each| each.equal?(scene) } + 1
-      private :scene_number
+      def scene_object_number(scene) = scene_objects.keys.index { |each| each.equal?(scene) } + 1
+      private :scene_object_number
 
       # As a pass starts, no scene has run in it (#emit_scene_object_run).
       def emit_scene_pass_start
