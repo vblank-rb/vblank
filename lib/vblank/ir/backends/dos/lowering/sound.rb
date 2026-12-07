@@ -52,18 +52,14 @@ module VBlank
 
             # +entry+'s writes, anything the block adds, then its number into the sound log.
             def emit_sound_entry(entry)
-              @asm.push(:ebx)
               ChipWrites.for_entry(entry).each do |write|
                 @asm.mov(:al, write.register)
                 @asm.mov(:bl, write.value)
                 @asm.call("rt_opl_write")
               end
               yield if block_given?
-              @asm.push(:eax)
               @asm.mov(:eax, sound_entry_number(entry))
               @asm.call("rt_sound_log")
-              @asm.pop(:eax)
-              @asm.pop(:ebx)
             end
 
             # The number the program's sound log keeps +entry+ as, the next one the first time.
