@@ -445,4 +445,52 @@ class TestPictureFont < Minitest::Test
     end
     assert_match(/left edge/, err.message)
   end
+  # --- a number inside an area ---
+
+  # The numerals are 3 tall and the area ends at row 122, so a number at row 120 shows its top two rows.
+  private def clipped_number_game(digits_shown_from:)
+    b = Builder.new
+    b.instance_eval do
+      screen :bitmap, tear_free: true
+      TestPictureFont.declare_numerals(self)
+      pan = var :pan, 3
+      score = var :score, digits_shown_from
+      game_loop do
+        clear_screen :black
+        inside 0, 0, 240, 122 do
+          draw_number score, 100 - (pan * 2), 120, digits: 2, font: :numerals
+        end
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  def test_a_live_number_is_cut_at_the_edge_of_the_area_round_it
+    s = game_player.run(clipped_number_game(digits_shown_from: 42), frames: 4).screen
+    want = TestPictureFont.numeral_pixels("4").map { |name| Color.resolve(name) }
+    got = (0...3).flat_map { |dy| (0...NUMERAL_W).map { |dx| s.pixel(94 + dx, 120 + dy) } }
+    assert_equal want[0, NUMERAL_W * 2] + [BLACK] * NUMERAL_W, got
+  end
+
+  # The whole build, checks included: the Advance builds a routine once, so the area has to go with it.
+  def test_a_live_number_inside_an_area_builds_for_the_advance
+    out = StringIO.new
+    err = StringIO.new
+    rom = VBlank.build("DIGITSIN", console: :gba, out: out, err: err) do
+      screen :bitmap, tear_free: true
+      TestPictureFont.declare_numerals(self)
+      pan = var :pan, 3
+      score = var :score, 42
+      game_loop do
+        clear_screen :black
+        inside 0, 0, 240, 122 do
+          draw_number score, 100 - (pan * 2), 120, digits: 2, font: :numerals
+        end
+        wait_vblank
+      end
+    end
+    assert_operator rom.size, :>, 0, err.string
+  end
 end
