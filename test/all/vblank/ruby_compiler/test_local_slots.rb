@@ -43,6 +43,230 @@ class CompiledStepper
   end
 end
 
+# A part whose methods each keep a local that holds a test's answer, which the compiler makes a variable named after the
+# local, and whose calls are made one after another in a pass.
+class CompiledNamedLocals
+  attr_reader :n
+
+  def initialize
+    @n = 0
+    @hits = 0
+  end
+
+  def first
+    ok = @n > 0
+    ok &&= @n < 50
+    @n += 1
+    @hits += 1 if ok
+    @hits
+  end
+
+  def second
+    ok = @n > 1
+    ok &&= @n < 60
+    @n += 1
+    @hits += 2 if ok
+    @hits
+  end
+
+  def third
+    ok = @n > 2
+    ok &&= @n < 70
+    @n += 1
+    @hits += 4 if ok
+    @hits
+  end
+
+  def fourth
+    ok = @n > 3
+    ok &&= @n < 80
+    @n += 1
+    @hits += 8 if ok
+    @hits
+  end
+end
+
+# A part whose first method keeps a local that holds a state (a byte wide) and whose second keeps a local that holds a
+# number a byte cannot hold. The two methods run one after another, so their locals are never alive together, but
+# they are not the same kind of variable.
+class CompiledStateThenNumber
+  def initialize
+    @n = 0
+    @hits = 0
+  end
+
+  def walking
+    mode = :walk
+    mode = :run if @n > 1
+    @hits += 1 if mode == :run
+    @hits
+  end
+
+  def counting
+    total = 0
+    total = @n * 100 if @n > 0
+    @n += 1
+    total
+  end
+end
+
+# A part whose methods are long enough to be made routines of their own (PerFrameVerbs::HOIST_AT_STATEMENTS), each with a
+# local that holds a test's answer, called one after another in a pass: the locals are shared across routines.
+class CompiledLongNamedLocals
+  def initialize
+    @n = 0
+    @hits = 0
+  end
+
+def first
+      ok = @n > 0
+      ok &&= @n < 50
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+      @hits += 1 if ok
+      @hits
+    end
+  
+    def second
+      ok = @n > 1
+      ok &&= @n < 51
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+      @hits += 2 if ok
+      @hits
+    end
+  
+    def third
+      ok = @n > 2
+      ok &&= @n < 52
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+          @n += 1
+      @hits += 3 if ok
+      @hits
+    end
+
+end
+
 Pebble = Struct.new(:x, :y, keyword_init: true)
 
 # A part whose method hands an item of an Array to a method that keeps a local, then reads the item again in a loop: the
@@ -127,6 +351,64 @@ class TestLocalSlots < Minitest::Test
     assert_equal one, four, "four methods kept #{four - one} more variables than one"
   end
 
+  # A local the compiler names after the game's own (an answer a method keeps) is as dead as a copy once its method
+  # returns, so it takes another method's variable too.
+  def test_methods_called_one_after_another_share_variables_for_locals_that_hold_a_tests_answer
+    one = variable_count do
+      part = CompiledNamedLocals.new
+      m = 0
+      game_loop { m = part.first }
+    end
+    four = variable_count do
+      part = CompiledNamedLocals.new
+      m = 0
+      game_loop { m = part.first; m += part.second; m += part.third; m += part.fourth }
+    end
+
+    assert_equal one, four, "four methods kept #{four - one} more variables than one"
+  end
+
+  def test_methods_whose_locals_hold_a_tests_answer_answer_as_ruby_does
+    agrees("four methods that keep a test's answer", reads: %i[m], passes: 4, on: COMPILER) do
+      part = CompiledNamedLocals.new
+      m = 0
+      game_loop { m = part.first; m += part.second; m += part.third; m += part.fourth }
+    end
+  end
+
+  # A byte-wide state local and a number local are not the same kind of variable: the number would be held to a byte.
+  def test_a_local_that_holds_a_state_does_not_share_a_variable_with_a_local_that_holds_a_large_number
+    agrees("a state local, then a number a byte cannot hold", reads: %i[m], passes: 4, on: COMPILER) do
+      part = CompiledStateThenNumber.new
+      m = 0
+      game_loop { m = part.walking; m += part.counting }
+    end
+  end
+
+  # Routines that cannot run inside each other share a variable for the locals they keep (SharedSlots::Nesting).
+  def test_long_methods_called_one_after_another_share_variables_for_locals_that_hold_a_tests_answer
+    one = variable_names do
+      part = CompiledLongNamedLocals.new
+      m = 0
+      game_loop { m = part.first }
+    end
+    three = variable_names do
+      part = CompiledLongNamedLocals.new
+      m = 0
+      game_loop { m = part.first; m += part.second; m += part.third }
+    end
+
+    assert_equal one.grep(/\Aok/).size, three.grep(/\Aok/).size, "three long methods kept more variables for their answers than one"
+  end
+
+  def test_long_methods_that_keep_a_tests_answer_answer_as_ruby_does
+    agrees("three long methods that keep a test's answer", reads: %i[m], passes: 4, on: COMPILER) do
+      part = CompiledLongNamedLocals.new
+      m = 0
+      game_loop { m = part.first; m += part.second; m += part.third }
+    end
+  end
+
   def test_methods_called_one_after_another_answer_as_ruby_does
     agrees("first, second, third and fourth in a pass", reads: %i[m], passes: 4, on: COMPILER) do
       part = CompiledStepper.new
@@ -165,6 +447,42 @@ class TestLocalSlots < Minitest::Test
 
     kept = VBlank::IR::Backends::Reference.new.run(shared, frames: 3)
     assert_equal 5, kept[:m]
+  end
+
+  # A copy set in both arms of a test is set on every path before it is read, which is one live range from the first
+  # arm's set to its last read: a copy set after that read may take its variable. Hand-made trees.
+  def test_a_copy_set_in_both_arms_of_a_test_and_read_after_it_shares_a_variable_with_one_set_later
+    build = VBlank::IR::Build
+    branch = build.if_(build.binop(:>, build.var_ref(:c), build.int(1)), build.set(:__kept_1, build.int(5)))
+    branch.else = build.else_(build.set(:__kept_1, build.int(7)))
+    shared = build.program(build.loop_(build.wait_vblank, build.add(:c, build.int(1)), branch, build.set(:m, build.var_ref(:__kept_1)),
+                                       build.set(:__kept_2, build.int(9)), build.set(:o, build.var_ref(:__kept_2))))
+    renamed = VBlank::IR::SharedSlots.share!(shared, %i[__kept_1 __kept_2], Set.new) { nil }
+
+    assert_equal [:__kept_2], renamed
+    run = VBlank::IR::Backends::Reference.new.run(shared, frames: 3)
+    assert_equal [5, 9], [run[:m], run[:o]]
+  end
+
+  # A copy set in one arm only is read after the test on a path that never set it, which shows what an earlier pass left.
+  def test_a_copy_set_in_one_arm_of_a_test_and_read_after_it_is_not_shared
+    build = VBlank::IR::Build
+    branch = build.if_(build.binop(:>, build.var_ref(:c), build.int(1)), build.set(:__kept_1, build.int(5)))
+    shared = build.program(build.loop_(build.wait_vblank, build.add(:c, build.int(1)), branch, build.set(:m, build.var_ref(:__kept_1)),
+                                       build.set(:__kept_2, build.int(9)), build.set(:o, build.var_ref(:__kept_2))))
+
+    assert_empty VBlank::IR::SharedSlots.share!(shared, %i[__kept_1 __kept_2], Set.new) { nil }
+  end
+
+  # A read inside one arm that its own arm set is sound, and one before it is not.
+  def test_a_copy_read_in_an_arm_before_that_arm_sets_it_is_not_shared
+    build = VBlank::IR::Build
+    branch = build.if_(build.binop(:>, build.var_ref(:c), build.int(1)), build.set(:__kept_1, build.int(5)), build.set(:m, build.var_ref(:__kept_1)))
+    branch.else = build.else_(build.set(:m, build.var_ref(:__kept_1)), build.set(:__kept_1, build.int(7)))
+    shared = build.program(build.loop_(build.wait_vblank, build.add(:c, build.int(1)), branch,
+                                       build.set(:__kept_2, build.int(9)), build.set(:o, build.var_ref(:__kept_2))))
+
+    assert_empty VBlank::IR::SharedSlots.share!(shared, %i[__kept_1 __kept_2], Set.new) { nil }
   end
 
   # The copy of an item's slot that is set where a method began holds it to the end, whatever calls ran between: a nested
@@ -347,7 +665,9 @@ class TestLocalSlots < Minitest::Test
     end
   end
 
-  private def variable_count(&game)
+  private def variable_count(&game) = variable_names(&game).size
+
+  private def variable_names(&game)
     names = Set.new
     built_program(:compiled, &game).walk do |node|
       case node.kind
@@ -355,6 +675,6 @@ class TestLocalSlots < Minitest::Test
       when :var_ref then names << node.name
       end
     end
-    names.size
+    names.to_a
   end
 end
