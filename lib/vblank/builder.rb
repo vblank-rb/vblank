@@ -1741,7 +1741,7 @@ module VBlank
     # every pass: what it puts into its Arrays goes in on the first pass alone (#once_for_part).
     # Made while setting up, it runs once anyway, and nothing changes.
     def making_part # :nodoc:
-      return yield unless recording_game_code?
+      return yield unless recording_game_code_beyond_repeats_of_pieces?
 
       (@part_starts ||= []).push(PartStart.new(depth: @container_stack.length, made: Set.new, kept: keeping_parts?,
                                                keeper: @keeper_made_every_pass))
@@ -1810,7 +1810,24 @@ module VBlank
 
     # Is a part made now made again on every pass in Ruby: made by game code, and not kept
     # (#keeping_part)? DSL::PlainRuby::InstanceVariables refuses one whose numbers change.
-    def made_every_pass? = recording_game_code? && !keeping_parts? # :nodoc:
+    def made_every_pass? = recording_game_code_beyond_repeats_of_pieces? && !keeping_parts? # :nodoc:
+
+    # Runs the block, which records the round of a repeat VBlank writes itself around a block of
+    # the game (a data pack part in pieces runs its block once for each piece, in one). That repeat
+    # is how the unpacking program plays the pieces, not code the game runs every frame, so a part
+    # the game makes inside it is made once, as one made at set-up is. A repeat the game writes
+    # inside the block still counts.
+    def recording_repeat_of_pieces # :nodoc:
+      @repeats_of_pieces = (@repeats_of_pieces || 0) + 1
+      yield
+    ensure
+      @repeats_of_pieces -= 1
+    end
+
+    # Is what is recorded now code the game runs as it plays (#recording_game_code?), not counting
+    # the repeats of #recording_repeat_of_pieces? A part is made once where this is false.
+    def recording_game_code_beyond_repeats_of_pieces? = @container_stack.length - (@repeats_of_pieces || 0) > 1
+    private :recording_game_code_beyond_repeats_of_pieces?
 
     # Runs the block with what it records (a list made and filled) set to run once at program
     # start (#at_boot), wherever the build is recording, and returns what the block returns. A

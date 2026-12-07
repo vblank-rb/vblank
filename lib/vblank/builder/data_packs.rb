@@ -702,9 +702,11 @@ module VBlank
               building.enter(routine, number)
               run_unpacking_routine(maker, routine, [reader, pack, release.name, number])
             elsif routine.pieced?
-              maker.repeat(routine.pieces) do |number|
-                building.enter(routine, number)
-                run_unpacking_routine(maker, routine, [reader, pack, release.name, number])
+              maker.recording_repeat_of_pieces do
+                maker.repeat(routine.pieces) do |number|
+                  building.enter(routine, number)
+                  run_unpacking_routine(maker, routine, [reader, pack, release.name, number])
+                end
               end
             else
               building.enter(routine)
