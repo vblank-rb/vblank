@@ -64,6 +64,12 @@ module VBlank
         # anything that runs no routine and ends no frame (a timer's tick can run at a wait).
         UNSAFE_BETWEEN = %i[call call_one_of case wait_vblank loop].freeze
 
+        # The program's fields naming where each sprite and background keeps its state, for the readers
+        # that look at a running game by name (ReadingByName). They read a variable at the width it is
+        # kept, so they say nothing of what a variable holds, and a variable they name is no less
+        # bounded for it.
+        READING_FIELDS = %i[sprite_readings background_readings].freeze
+
         # Operators whose answer is 1 or 0.
         TRUTHS = %i[< <= > >= == != and or].freeze
 
@@ -200,7 +206,9 @@ module VBlank
         # variable is not proven.
         def names_in(node)
           found = [*Reach::VARIABLES_OF[node.kind]&.call(node)]
-          node.attrs.each_value { |value| symbols_in(value, found) }
+          node.attrs.each do |field, value|
+            symbols_in(value, found) unless node.kind == :program && READING_FIELDS.include?(field)
+          end
           found
         end
 
