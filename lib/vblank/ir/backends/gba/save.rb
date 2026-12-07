@@ -158,7 +158,7 @@ module VBlank
           # The bytes of the roomy memory a chip keeps for itself: the word a 128K chip keeps of
           # which bank is showing, or the EEPROM's copy of a block.
           def allocate_chip_bytes(memory, bytes)
-            @memory.alloc_roomy(bytes) or
+            @memory.alloc_roomy(bytes, Memory::Purpose.framework("what the save memory's chip keeps for itself")) or
               raise LoweringError, "This game has #{memory.kilobytes}K of save memory, and the console's roomy " \
                                    "memory is full. So there is no room for the #{bytes} bytes that save memory " \
                                    "needs. To fix this, make a list or a pool smaller."

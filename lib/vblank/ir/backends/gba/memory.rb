@@ -43,6 +43,24 @@ module VBlank
         class Memory
           WORD = 4
 
+          # What a claim is for, so a listing of the memory can say what each part of it holds
+          # (Diagnostics::MemoryListing). +kind+ is :variable, :list, :pool, :code or :framework,
+          # and +name+ is the game's name for it, or for :code and :framework the words for what
+          # the build kept it for.
+          Purpose = Data.define(:kind, :name) do
+            def self.variable(name) = new(:variable, name)
+            def self.list(name) = new(:list, name)
+            def self.pool(name) = new(:pool, name)
+            def self.code(words) = new(:code, words)
+            def self.framework(words) = new(:framework, words)
+          end
+
+          # One thing handed out: +place+ is :near (beside the base), :far (from the ceiling),
+          # :roomy (the other memory, from its bottom) or :roomy_top (a variable, from its top).
+          Claim = Data.define(:place, :bytes, :purpose)
+
+          # What a claim says when its caller did not say what it was for.
+          UNSTATED = Purpose.framework("something the build keeps for itself")
           def initialize(start:, ceiling:, roomy: nil, roomy_ceiling: nil)
             @base = start
             @near = start
@@ -52,7 +70,11 @@ module VBlank
             @roomy_next = roomy
             @roomy_ceiling = roomy_ceiling
             @roomy_far = roomy_ceiling
+            @claims = []
           end
+
+          # Every claim handed out, in order.
+          attr_reader :claims
 
           # Where the far end starts, once it is known what is held back above it (see
           # TopOfQuickMemory). Only before anything has been claimed there — or again where it
@@ -68,14 +90,16 @@ module VBlank
           # Claim +bytes+ next to the base, for something that is cheaper to reach there:
           # the variables, and the small lists read only at slots written in the program
           # (Lists#near_list?).
-          def alloc_near_base(bytes)
+          def alloc_near_base(bytes, purpose = UNSTATED)
             addr = @near
             @near += whole_words(bytes)
+            @claims << Claim.new(:near, whole_words(bytes), purpose)
             addr
           end
 
           # Claim +bytes+ at the far end, for anything that does not care where it sits.
-          def alloc(bytes)
+          def alloc(bytes, purpose = UNSTATED)
+            @claims << Claim.new(:far, whole_words(bytes), purpose)
             @far -= whole_words(bytes)
           end
 
@@ -83,11 +107,12 @@ module VBlank
           # one or was told it does not need to be there. Nil when there is no more, which
           # a caller reports as the friendly error it is — this one really is a program
           # asking for more than the console has.
-          def alloc_roomy(bytes)
+          def alloc_roomy(bytes, purpose = UNSTATED)
             return nil if @roomy_next.nil? || @roomy_next + whole_words(bytes) > @roomy_far
 
             addr = @roomy_next
             @roomy_next += whole_words(bytes)
+            @claims << Claim.new(:roomy, whole_words(bytes), purpose)
             addr
           end
 
@@ -97,9 +122,10 @@ module VBlank
           # build lowers a program twice and names variables in a different order the second
           # time, and a collection's address has to come out the same both times, since what
           # building it costs depends on its bits. Nil when there is no more.
-          def alloc_roomy_var
+          def alloc_roomy_var(purpose = UNSTATED)
             return nil if @roomy_next.nil? || @roomy_far - WORD < @roomy_next
 
+            @claims << Claim.new(:roomy_top, WORD, purpose)
             @roomy_far -= WORD
           end
 

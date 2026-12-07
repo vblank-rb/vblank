@@ -49,6 +49,7 @@ require_relative "diagnostics/tick_rate"
 require_relative "diagnostics/sound_drops"
 require_relative "diagnostics/analyzer"
 require_relative "diagnostics/build_report"      # The exact half of a profile: what the build made
+require_relative "diagnostics/memory_listing"    # What each value takes in each memory, and what grew between two builds
 require_relative "diagnostics/full_collections"  # Every list and pool, and how to hold each one full
 require_relative "diagnostics/save_starts"       # A save started on each scene that saves, so saving is measured
 require_relative "diagnostics/split_hints"       # Which part of a routine too big for quick memory to make a func of

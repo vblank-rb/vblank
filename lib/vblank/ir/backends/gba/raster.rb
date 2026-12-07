@@ -324,15 +324,15 @@ module VBlank
             # reads one past the bottom of the picture, on a line nothing is drawn on.
             engines = @copies_row_bends ? BendForm.free_engines(program) : []
             feed_keys.each_with_index do |name, i|
-              @row_bend_table[name] = @memory.alloc(TABLE_BYTES)
+              @row_bend_table[name] = @memory.alloc(TABLE_BYTES, Memory::Purpose.framework("the rows of the bend of #{name}"))
               @row_bend_engine[name] = engines[i] if @copies_row_bends
             end
             # ...and a word beside each bend's table for the scroll its rows were worked out on,
             # taken back out as its background goes up (#emit_bend_put_up).
-            @row_bends.each_key { |name| @scroll_in_table[name] = @memory.alloc(4) }
+            @row_bends.each_key { |name| @scroll_in_table[name] = @memory.alloc(4, Memory::Purpose.framework("the scroll the bend of #{name} was worked out on")) }
             # ...and a second table for the light, which its rows are worked out into at the end
             # of a pass and copied from in the gap (see #emit_stage_light_rows).
-            @light_staging = @memory.alloc(TABLE_BYTES) if @light
+            @light_staging = @memory.alloc(TABLE_BYTES, Memory::Purpose.framework("the rows of the light, before they are copied")) if @light
           end
 
           # The table the copier walks: one 16-bit offset per row, and one spare (see

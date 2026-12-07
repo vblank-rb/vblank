@@ -348,7 +348,7 @@ module VBlank
           # biggest of the background's maps, one for each declaration.
           def kept_map_address(stream)
             (@kept_map_addresses ||= {})[stream.routine] ||=
-              @memory.alloc_roomy(stream.kept_bytes) or
+              @memory.alloc_roomy(stream.kept_bytes, Memory::Purpose.framework("the copy of the map of background :#{stream.name}")) or
               raise LoweringError, "background :#{stream.name} has a map of #{stream.kept_bytes / 2} cells, and the game " \
                                    "changes its cells. The console's roomy memory is full, so there is no room for a copy " \
                                    "of that map. To fix this, use smaller maps."

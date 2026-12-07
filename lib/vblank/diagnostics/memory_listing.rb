@@ -1,0 +1,442 @@
+# frozen_string_literal: true
+
+require "json"
+
+module VBlank
+  module Diagnostics
+    # What a built game keeps in each of its console's memories: each value by the name the game
+    # gave it, how many bytes it takes, where it lives and why it takes that many. The totals of a
+    # memory are the build's own figures (what it is told it has used, and has free), because the
+    # listing is read from the claims the build made when it handed the memory out
+    # (IR::Backends::GBA::Memory#claims), never worked out again from the program.
+    #
+    # Worked out only when asked for: a build does nothing more for it.
+    #
+    # +regions+ is the console's memories in the order a reader meets them. The Advance has two,
+    # the quick memory (the 32K that holds the variables and the routines kept for speed) and the
+    # roomy one (256K, with a wait on each read), named QUICK_MEMORY and ROOMY_MEMORY. The Color has
+    # its work memory. A number moved into the processor's own quick memory is not listed.
+    class MemoryListing
+      # One value or block in a memory. +key+ is what two builds are matched by, the build's own
+      # name for it; +name+ is what a game author knows it as, in words; +kind+ is :variable,
+      # :list, :pool, :code or :framework; +reason+ says why it takes as many bytes as it does.
+      Entry = Data.define(:key, :name, :kind, :bytes, :reason)
+
+      # One memory and what is in it. +used+ and +free+ are the build's own figures for it, and
+      # +total+ what the console has there; +entries+ is biggest first.
+      Region = Data.define(:name, :total, :used, :free, :entries) do
+        # The bytes each kind of entry takes here.
+        def bytes_by_kind = entries.group_by(&:kind).transform_values { |each_kind| each_kind.sum(&:bytes) }
+
+        # What the console has here that is neither used nor free: held back at the top of the memory.
+        def held_back = total - used - free
+      end
+
+      # The two memories of the Advance, by the names a build report calls them.
+      QUICK_MEMORY = "quick memory"
+      ROOMY_MEMORY = "roomy memory"
+
+      # What each kind of entry is called in a list of totals.
+      KIND_WORDS = { variable: "numbers the game keeps", list: "lists", pool: "pools", code: "routines kept here",
+                     framework: "what the framework keeps for the game's verbs" }.freeze
+
+      attr_reader :console, :regions
+
+      def initialize(console:, regions:)
+        @console = console
+        @regions = regions
+      end
+
+      # The listing of the cartridge +rom+ was built as.
+      def self.of(rom)
+        built = rom.built
+        return new(console: "gbc", regions: ColorReading.new(built).regions) if built.respond_to?(:work_claims)
+
+        placement = built.respond_to?(:placement) ? built.placement : nil
+        unless placement.respond_to?(:claims)
+          raise ArgumentError, "This console's memory cannot be listed yet. The Game Boy Advance and the Game Boy Color can."
+        end
+
+        new(console: "gba", regions: AdvanceReading.new(built).regions)
+      end
+
+      # The listing a +hash+ written by #to_h says, read back to compare it with another.
+      def self.from_h(hash)
+        regions = hash.fetch("regions").map do |region|
+          entries = region.fetch("entries").map do |entry|
+            Entry.new(key: entry.fetch("key"), name: entry.fetch("name"), kind: entry.fetch("kind").to_sym,
+                      bytes: entry.fetch("bytes"), reason: entry.fetch("reason"))
+          end
+          Region.new(name: region.fetch("name"), total: region.fetch("total"), used: region.fetch("used"),
+                     free: region.fetch("free"), entries: entries)
+        end
+        new(console: hash.fetch("console"), regions: regions)
+      end
+
+      def region(name) = regions.find { |each_region| each_region.name == name }
+
+      def to_h
+        { console: console,
+          regions: regions.map do |region|
+            { name: region.name, total: region.total, used: region.used, free: region.free,
+              entries: region.entries.map(&:to_h) }
+          end }
+      end
+
+      def to_json(*) = JSON.pretty_generate(to_h)
+
+      # The listing in words: each memory with its totals, then its values, biggest first.
+      def render(out: $stdout, limit: nil)
+        regions.each do |region|
+          out.puts format("%<name>s: %<used>s of %<total>s used, %<free>s free", name: MemoryListing.capitalized(region.name),
+                                                                              used: MemoryListing.bytes_in_words(region.used),
+                                                                              total: MemoryListing.bytes_in_words(region.total),
+                                                                              free: MemoryListing.bytes_in_words(region.free))
+          out.puts format("  %-10s held back for the console and the build, not for the game", MemoryListing.bytes_in_words(region.held_back)) if region.held_back.positive?
+          region.bytes_by_kind.sort_by { |_kind, bytes| -bytes }.each do |kind, bytes|
+            out.puts format("  %-10s %s", MemoryListing.bytes_in_words(bytes), KIND_WORDS.fetch(kind))
+          end
+          out.puts
+          shown = limit ? region.entries.first(limit) : region.entries
+          shown.each do |entry|
+            out.puts format("  %8s  %s (%s)", MemoryListing.bytes_in_words(entry.bytes), entry.name, entry.reason)
+          end
+          out.puts "  and #{region.entries.size - shown.size} more" if shown.size < region.entries.size
+          out.puts
+        end
+      end
+
+
+      # A size in the words of a report.
+      def self.bytes_in_words(bytes) = bytes < 1024 ? "#{bytes} B" : format("%.1f KB", bytes / 1024.0)
+
+      def self.capitalized(words) = words.sub(/\A./, &:upcase)
+
+      # How a game's own names read for what the build made up. Everything the author wrote is
+      # given as written; what the build made says which verb it serves.
+      module Words
+        # The numbers the build keeps for itself, by name.
+        FRAMEWORK_NUMBERS = {
+          _dma_scratch: "a word the build copies memory through",
+          _oam_clear: "a word the build clears the sprite table with",
+          __frames: "the frames counted since power on",
+          __frames_seen: "the frames the game has drawn",
+          __frame_step: "the step of the frame count"
+        }.freeze
+
+        module_function
+
+        # The words for the variable +name+ of +program+.
+        def variable(name, program)
+          key = name.to_sym
+          return FRAMEWORK_NUMBERS.fetch(key) if FRAMEWORK_NUMBERS.key?(key)
+          return list_length(key) if key.to_s.end_with?("__len")
+
+          from_reading(key, program) || from_made_name(key) || from_kept(key) || from_object_number(key, program) || plain(key)
+        end
+
+        def list_length(key) = "how many items `#{key.to_s.delete_suffix('__len')}` holds"
+
+        # A sprite's or background's own numbers, found from what the program says it reads.
+        def from_reading(key, program)
+          sprite_readings(program).each do |reading|
+            member = reading_member(reading, key)
+            return "sprite :#{reading.name}, its #{member_words(member)}" if member
+          end
+          (program.attrs[:background_readings] || []).each do |reading|
+            member = reading_member(reading, key)
+            return "background :#{reading.name}, its #{member_words(member)}" if member
+          end
+          nil
+        end
+
+        # The sprites the program says it reads, leaving out a name several share.
+        def sprite_readings(program) = (program.attrs[:sprite_readings] || []).grep(IR::SpriteReading)
+
+        def reading_member(reading, key)
+          reading.to_h.except(:name).find { |_member, value| value == key }&.first
+        end
+
+        def member_words(member) = member.to_s.tr("_", " ")
+
+        def from_made_name(key)
+          made = Messages::MadeNames.read(key) or return nil
+
+          kind, parts = made
+          "#{kind.to_s.tr('_', ' ')} #{parts.values.join(' ')}".strip
+        end
+
+        # A number of a sprite the build keeps for it (`__obj3_frame_tick`): named for the sprite,
+        # found from its place, since the sprite's own readings do not name every number it keeps.
+        def from_object_number(key, program)
+          matched = key.to_s.match(/\A__obj(\d+)_(.+)\z/) or return nil
+          number, member = matched.captures
+
+          reading = sprite_readings(program).find { |each| each.x.to_s.start_with?("__obj#{number}_") }
+          reading ? "sprite :#{reading.name}, its #{member_words(member)}" : nil
+        end
+
+        def sprite_member?(key, program) = !from_reading(key.to_sym, program).nil?
+
+        def from_kept(key)
+          return nil unless key.to_s.start_with?(IR::Build::KEPT_VARIABLE_PREFIX)
+
+          "a number kept between two statements"
+        end
+
+        # What the build keeps for a verb of the game, by the start of its name, so no internal name
+        # reaches the author. The listing's key stays the build's own name.
+        FRAMEWORK_PREFIXES = { "__po_" => "a number the overlap check works with",
+                               "__rand_" => "a number rand, roll or chance works with",
+                               "__rng" => "the state of rand, roll and chance",
+                               "__still_" => "a number a still sprite is drawn from",
+                               "__pose_" => "a number a sprite's pose is drawn from",
+                               "__obj" => "a number kept for a sprite's drawing",
+                               "__bg_" => "a number kept for a background" }.freeze
+
+        def plain(key)
+          return key.to_s unless key.to_s.start_with?("__", "_picked")
+
+          FRAMEWORK_PREFIXES.each { |prefix, words| return words if key.to_s.start_with?(prefix) }
+          "a number the build keeps for a verb of the game"
+        end
+
+        def framework?(key) = key.to_s.start_with?("__", "_picked") || FRAMEWORK_NUMBERS.key?(key.to_sym)
+      end
+
+      # The Advance's two memories, read from the claims the build made.
+      class AdvanceReading
+        WORD_REASON = "a whole word: the Advance keeps every number in four bytes"
+
+        def initialize(built)
+          @built = built
+          @program = built.source_program
+        end
+
+        def regions
+          [quick_region, roomy_region].compact
+        end
+
+        private
+
+        def claims = @built.placement.claims
+
+        def quick_region
+          placement = @built.placement
+          Region.new(name: QUICK_MEMORY, total: placement.total_bytes, used: placement.used_bytes,
+                     free: placement.free_bytes, entries: entries_of(claims.select { |claim| %i[near far].include?(claim.place) }))
+        end
+
+        def roomy_region
+          roomy = @built.roomy_memory
+          roomy_claims = claims.select { |claim| %i[roomy roomy_top].include?(claim.place) }
+          return nil if roomy.nil? && roomy_claims.empty?
+
+          Region.new(name: ROOMY_MEMORY, total: roomy&.total || roomy_claims.sum(&:bytes), used: roomy&.used || roomy_claims.sum(&:bytes),
+                     free: roomy&.free || 0, entries: entries_of(roomy_claims))
+        end
+
+        # One entry for each name the claims are for, their bytes added: a pool or a bend
+        # takes several, one for each of its parts.
+        def entries_of(selected)
+          entries = selected.group_by { |claim| [claim.purpose.kind, claim.purpose.name] }.map do |(kind, name), group|
+            entry_for(kind, name, group.sum(&:bytes), group)
+          end
+          with_lengths_in_lists(entries).sort_by { |entry| [-entry.bytes, entry.key] }
+        end
+
+        # The number that says how many items a list holds is part of the list, as far as the
+        # game goes: its bytes are added to the list's when both are in this memory.
+        def with_lengths_in_lists(entries)
+          lists = entries.select { |entry| entry.kind == :list }.to_h { |entry| [entry.key.delete_prefix("list "), entry] }
+          merged = {}
+          kept = entries.reject do |entry|
+            list = entry.kind == :variable && entry.key.end_with?("__len") && lists[entry.key.delete_suffix("__len")]
+            merged[list.key] = (merged[list.key] || list.bytes) + entry.bytes if list
+            list
+          end
+          kept.map do |entry|
+            merged.key?(entry.key) ? entry.with(bytes: merged.fetch(entry.key), reason: "#{entry.reason}, and one word for how many it holds") : entry
+          end
+        end
+
+        def entry_for(kind, name, bytes, group)
+          case kind
+          when :variable
+            Entry.new(key: name.to_s, name: Words.variable(name, @program), kind: variable_kind(name), bytes: bytes, reason: variable_reason(group))
+          when :list
+            Entry.new(key: "list #{name}", name: Messages::MadeNames.collection_words(name), kind: :list, bytes: bytes, reason: list_reason(name))
+          when :pool
+            Entry.new(key: "pool #{name}", name: "pool :#{name}", kind: :pool, bytes: bytes, reason: "every field of its things, in one block")
+          when :code
+            Entry.new(key: "code #{name}", name: name, kind: :code, bytes: bytes, reason: "code that runs faster here")
+          else
+            Entry.new(key: "framework #{name}", name: name, kind: :framework, bytes: bytes, reason: "kept by the build for what the game asks")
+          end
+        end
+
+        # A number the game wrote is the game's; one the build keeps for a verb is the framework's.
+        def variable_kind(name) = Words.framework?(name) && !Words.sprite_member?(name, @program) ? :framework : :variable
+
+        def variable_reason(group)
+          group.any? { |claim| claim.place == :roomy_top } ? "#{WORD_REASON}; in the roomy memory with the list that owns it" : WORD_REASON
+        end
+
+        def list_reason(name)
+          place = @built.lists[name]
+          return "a list" unless place
+
+          "#{place.capacity} slots of #{place.bytes} #{place.bytes == 1 ? 'byte' : 'bytes'}"
+        end
+      end
+
+      # The Color's work memory, read from what the build reserved in it (GBC::Memory#claims).
+      class ColorReading
+        WORK_MEMORY = "work memory"
+
+        def initialize(built)
+          @built = built
+          @program = built.source_program
+        end
+
+        def regions
+          claims = @built.work_claims
+          used = @built.work_used
+          [Region.new(name: WORK_MEMORY, total: @built.work_total, used: used, free: @built.work_total - used,
+                      entries: entries_of(claims))]
+        end
+
+        private
+
+        def entries_of(claims)
+          claims.group_by(&:name).map { |name, group| entry_for(name, group.sum(&:bytes)) }
+                .sort_by { |entry| [-entry.bytes, entry.key] }
+        end
+
+        def entry_for(name, bytes)
+          if (match = name.match(/\Athe variable :(.+)\z/) || name.match(/\Athe variable (:?".+")\z/))
+            variable_entry(name, match[1].delete('"').delete_prefix(":"), bytes)
+          elsif (match = name.match(/\Athe list :(.+)\z/) || name.match(/\Athe list "(.+)"\z/))
+            Entry.new(key: "list #{match[1]}", name: Messages::MadeNames.collection_words(match[1].to_sym), kind: :list, bytes: bytes,
+                      reason: "a list: its count and its slots")
+          elsif name == IR::Backends::GBC::Memory::PAGE_SKIP
+            Entry.new(key: "skipped", name: name, kind: :framework, bytes: bytes, reason: "a table must start on a page of its own")
+          else
+            Entry.new(key: name, name: words_for(name), kind: :framework, bytes: bytes,
+                      reason: "kept by the build for what the game asks")
+          end
+        end
+
+        def variable_entry(name, variable, bytes)
+          reason = case bytes
+                   when 1 then "1 byte: declared narrow, or every value it holds was shown to fit in a byte"
+                   when 2 then "2 bytes: declared narrow, or every value it holds was shown to fit in two bytes"
+                   else "4 bytes: a whole number; nothing shows it can be smaller"
+                   end
+          Entry.new(key: variable, name: Words.variable(variable, @program), kind: Words.framework?(variable) ? :framework : :variable, bytes: bytes, reason: reason)
+        end
+
+        def words_for(name)
+          return "the runtime's #{name.delete_prefix('rt ')}" if name.start_with?("rt ")
+          return "a sprite's last placing" if name.match?(/\Athe sprite .*'s last placing\z/)
+          return "a number the build keeps for a routine" if name.start_with?("the game's number ")
+
+          name.include?("__") ? "a number the build keeps for a verb of the game" : name
+        end
+      end
+
+      # What changed between two listings of one game, biggest change first. Entries are matched
+      # by key, within a memory; one found in a different memory has moved.
+      class Comparison
+        # +delta+ is bytes after less bytes before (a moved entry says what it took in each
+        # memory). +change+ is :grew, :shrank, :added, :removed or :moved.
+        Change = Data.define(:change, :name, :key, :region, :before, :after, :from_region, :delta)
+
+        attr_reader :changes, :totals
+
+        # +before+ and +after+ are MemoryListings.
+        def initialize(before, after)
+          raise ArgumentError, "These two listings are of different consoles (#{before.console} and #{after.console}). To fix this, compare two builds for one console." unless before.console == after.console
+
+          @totals = totals_of(before, after)
+          @changes = changes_of(before, after).sort_by { |change| [-change.delta.abs, change.key] }
+        end
+
+        def render(out: $stdout, limit: nil)
+          totals.each do |name, (before, after)|
+            out.puts format("%<name>s: %<before>s used before, %<after>s now (%<change>s)",
+                            name: name.sub(/\A./, &:upcase), before: words(before), after: words(after), change: signed(after - before))
+          end
+          out.puts
+          if changes.empty?
+            out.puts "Nothing changed."
+            return
+          end
+          shown = limit ? changes.first(limit) : changes
+          shown.each { |change| out.puts line_for(change) }
+          out.puts "and #{changes.size - shown.size} smaller changes" if shown.size < changes.size
+        end
+
+        private
+
+        def totals_of(before, after)
+          names = (before.regions.map(&:name) + after.regions.map(&:name)).uniq
+          names.to_h do |name|
+            [name, [before.region(name)&.used || 0, after.region(name)&.used || 0]]
+          end
+        end
+
+        def changes_of(before, after)
+          kept = {}
+          after.regions.each { |region| region.entries.each { |entry| kept[entry.key] = [region.name, entry] } }
+          found = changes_for_before(before, kept)
+          kept.each_value do |region_name, entry|
+            found << Change.new(change: :added, name: entry.name, key: entry.key, region: region_name, before: 0, after: entry.bytes,
+                                from_region: nil, delta: entry.bytes)
+          end
+          found
+        end
+
+        def changes_for_before(before, kept)
+          found = []
+          before.regions.each do |region|
+            region.entries.each do |entry|
+              region_name, now = kept.delete(entry.key)
+              found << change_between(region.name, entry, region_name, now)
+            end
+          end
+          found.compact
+        end
+
+        def change_between(region_name, entry, now_region, now)
+          return Change.new(change: :removed, name: entry.name, key: entry.key, region: region_name, before: entry.bytes, after: 0,
+                            from_region: nil, delta: -entry.bytes) unless now
+
+          if now_region != region_name
+            Change.new(change: :moved, name: entry.name, key: entry.key, region: now_region, before: entry.bytes, after: now.bytes,
+                       from_region: region_name, delta: now.bytes - entry.bytes)
+          elsif now.bytes != entry.bytes
+            Change.new(change: now.bytes > entry.bytes ? :grew : :shrank, name: entry.name, key: entry.key, region: region_name,
+                       before: entry.bytes, after: now.bytes, from_region: nil, delta: now.bytes - entry.bytes)
+          end
+        end
+
+        def line_for(change)
+          case change.change
+          when :added then format("%9s  new: %s (%s, %s)", signed(change.delta), change.name, words(change.after), change.region)
+          when :removed then format("%9s  gone: %s (was %s, %s)", signed(change.delta), change.name, words(change.before), change.region)
+          when :moved
+            format("%9s  moved: %s from the %s to the %s (%s, now %s)", signed(change.delta), change.name, change.from_region,
+                   change.region, words(change.before), words(change.after))
+          else
+            format("%9s  %s: %s (%s to %s, %s)", signed(change.delta), change.change, change.name, words(change.before), words(change.after), change.region)
+          end
+        end
+
+        def signed(bytes) = bytes.negative? ? "-#{words(-bytes)}" : "+#{words(bytes)}"
+
+        def words(bytes) = MemoryListing.bytes_in_words(bytes)
+      end
+    end
+  end
+end

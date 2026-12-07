@@ -480,7 +480,7 @@ module VBlank
               table = :"__draw_run_#{k}"
               blobs[table] = sprites.flat_map { |sprite| [sprite.slot - first, sprite.pieces] }.pack("C*")
               order = lists.list_info(run.order)
-              DrawRun.new(first_slot: first, slots: slots, staging: memory.alloc(slots * 8),
+              DrawRun.new(first_slot: first, slots: slots, staging: memory.alloc(slots * 8, Memory::Purpose.framework("the rows of an ordered run of sprites")),
                           order: order.base, entry_bytes: order.bytes, members: sprites.length, table: table,
                           shown: shown_sorts[run.order])
             end
