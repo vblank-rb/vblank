@@ -63,16 +63,24 @@ module VBlank
             # A slide is the cursor into its record, the groups of writes for each frame of the note, an art segment place
             # (nought for no note sliding): only the first square voice slides, a note at a time.
             SLIDE_CURSOR = "rt music slide cursor"
-            Changes = Data.define(:wobbles, :slides) do
-              def any? = wobbles || slides
+            #
+            # A note that steps its shapes keeps, for its voice, the record of its four frames' groups and the frame it
+            # is on, counted 0 to 7 and then 4 to 7 again, so that nought is the note's first frame alone, whose shape is
+            # the note's own. A shape writes nothing on an FM voice, which has no width of pulse, but the log says it.
+            SHAPE_RECORD = "rt music shape record"
+            SHAPE_FRAME = "rt music shape frame"
+            SHAPE_FRAMES_MASK = VBlank::Audio::Duty::FRAMES - 1
+            Changes = Data.define(:wobbles, :slides, :shapes) do
+              def any? = wobbles || slides || shapes
             end
-            NO_CHANGES = Changes.new(wobbles: false, slides: false)
+            NO_CHANGES = Changes.new(wobbles: false, slides: false, shapes: false)
 
             def self.reserve(memory, effects: 0, level: false, changes: NO_CHANGES)
               if changes.any?
                 memory.reserve(CHANGES_WALK, 4)
                 WOBBLE_WORDS.each { |name| memory.reserve(name, SOUNDING_CHANNELS * 4) } if changes.wobbles
                 memory.reserve(SLIDE_CURSOR, 4) if changes.slides
+                [SHAPE_RECORD, SHAPE_FRAME].each { |name| memory.reserve(name, SOUNDING_CHANNELS * 4) } if changes.shapes
               end
               WORDS.each { |name| memory.reserve(name, 4) }
               memory.reserve(CURSORS, PARTS * 4)
@@ -500,13 +508,13 @@ module VBlank
               emit_note_changes(asm, memory, table, table_at, changes)
               emit_stop_changes(asm, memory, effects, changes)
               emit_slides(asm, memory, table, table_at) if changes.slides
+              emit_wobbles(asm, memory, at, table, table_at, effects) if changes.wobbles
+              emit_shapes(asm, memory, at, table, table_at, effects) if changes.shapes
               asm.label("rt_music_changes")
               asm.call("rt_music_slides") if changes.slides
-              if changes.wobbles
-                emit_wobbles(asm, memory, at, table, table_at, effects)
-              else
-                asm.ret
-              end
+              asm.call("rt_music_wobbles") if changes.wobbles
+              asm.call("rt_music_shapes") if changes.shapes
+              asm.ret
             end
 
             # rt_music_note_changes: the wobble and slide a note sets.
@@ -533,6 +541,7 @@ module VBlank
                 asm.mov(cursor, :eax)
                 asm.label("rt_music_note_changes_wobble")
               end
+              emit_note_shapes(asm, memory, table, table_at) if changes.shapes
               if changes.wobbles
                 asm.xor(:eax, :eax)
                 # A note that slides does not wobble: its wobble word is its slide's record.
@@ -573,6 +582,7 @@ module VBlank
               asm.mov(:ebx, :eax)
               asm.shl(:ebx, 2)
               asm.mov(slot.call(WOBBLE_RECORD), 0) if changes.wobbles
+              asm.mov(slot.call(SHAPE_RECORD), 0) if changes.shapes
               if changes.slides
                 asm.cmp(:eax, ChipWrites::SLIDING_CHANNEL)
                 asm.jne("rt_music_stop_changes_done")
@@ -597,6 +607,7 @@ module VBlank
               asm.mov(:ebx, :ecx)
               asm.shl(:ebx, 2)
               asm.mov(slot.call(WOBBLE_RECORD), 0) if changes.wobbles
+              asm.mov(slot.call(SHAPE_RECORD), 0) if changes.shapes
               if changes.slides
                 asm.cmp(:ecx, ChipWrites::SLIDING_CHANNEL)
                 asm.jne("rt_music_stop_tune_kept")
@@ -645,6 +656,7 @@ module VBlank
             def self.emit_wobbles(asm, memory, at, table, table_at, effects)
               m = SongTable
               slot = ->(name) { X86.mem(:bx, memory[name], size: 32) }
+              asm.label("rt_music_wobbles")
               # With no sound effects a held tune holds every voice still.
               unless effects
                 asm.cmp(at.call(HELD), 0)
@@ -698,6 +710,81 @@ module VBlank
               asm.inc(at.call(CHANGES_WALK))
               asm.cmp(at.call(CHANGES_WALK), SOUNDING_CHANNELS)
               asm.jb("rt_music_changes_voice")
+              asm.ret
+            end
+
+            # The voice of the part at DI stepping its shapes as the note at BX sets, or holding its shape
+            # (Reference::Player#set_voice). SI = the voice's place in each word array.
+            def self.emit_note_shapes(asm, memory, table, table_at)
+              asm.xor(:eax, :eax)
+              asm.mov(:ax, table.call(:bx, SongTable::NOTE_SHAPES))
+              asm.test(:ax, :ax)
+              asm.je("rt_music_note_shapes_store")
+              asm.add(:ax, table_at)
+              asm.label("rt_music_note_shapes_store")
+              asm.mov(X86.mem(:si, memory[SHAPE_RECORD], size: 32), :eax)
+              asm.mov(X86.mem(:si, memory[SHAPE_FRAME], size: 32), 0)
+            end
+
+            # rt_music_shapes: every square note that steps its shapes, given the shape of the frame it is on, the voices
+            # in order, after the wobbles (Reference::Player#step_shapes). The record holds a group for each of a note's
+            # four frames, nought where the shape stays. A held tune's voices hold still, and a sound effect's move on.
+            def self.emit_shapes(asm, memory, at, table, table_at, effects)
+              slot = ->(name) { X86.mem(:bx, memory[name], size: 32) }
+              asm.label("rt_music_shapes")
+              unless effects
+                asm.cmp(at.call(HELD), 0)
+                asm.je("rt_music_shapes_go")
+                asm.ret
+                asm.label("rt_music_shapes_go")
+              end
+              asm.mov(at.call(CHANGES_WALK), 0)
+              asm.label("rt_music_shapes_voice")
+              asm.mov(:ecx, at.call(CHANGES_WALK))
+              asm.mov(:ebx, :ecx)
+              asm.shl(:ebx, 2)
+              asm.cmp(slot.call(SHAPE_RECORD), 0)
+              asm.je("rt_music_shapes_next")
+              if effects
+                asm.cmp(at.call(HELD), 0)
+                asm.je("rt_music_shapes_moves")
+                asm.call("rt_sfx_effect_holds")
+                asm.test(:eax, :eax)
+                asm.je("rt_music_shapes_next")
+                asm.label("rt_music_shapes_moves")
+                asm.mov(:ecx, at.call(CHANGES_WALK))
+                asm.mov(:ebx, :ecx)
+                asm.shl(:ebx, 2)
+              end
+              # A note's first frame is its head's: nothing to step.
+              asm.mov(:edx, slot.call(SHAPE_FRAME))
+              asm.test(:edx, :edx)
+              asm.je("rt_music_shapes_on")
+              asm.and(:edx, SHAPE_FRAMES_MASK)
+              asm.add(:edx, :edx)
+              asm.mov(:esi, slot.call(SHAPE_RECORD))
+              asm.add(:esi, :edx)
+              asm.movzx(:eax, table.call(:si, 0))
+              asm.test(:eax, :eax)
+              asm.je("rt_music_shapes_on")
+              asm.add(:ax, table_at)
+              asm.mov(:si, :ax)
+              asm.call("rt_music_group")
+              asm.mov(:ecx, at.call(CHANGES_WALK))
+              asm.mov(:ebx, :ecx)
+              asm.shl(:ebx, 2)
+              asm.label("rt_music_shapes_on")
+              asm.mov(:eax, slot.call(SHAPE_FRAME))
+              asm.inc(:eax)
+              asm.cmp(:eax, 8)
+              asm.jb("rt_music_shapes_kept")
+              asm.mov(:eax, 4)
+              asm.label("rt_music_shapes_kept")
+              asm.mov(slot.call(SHAPE_FRAME), :eax)
+              asm.label("rt_music_shapes_next")
+              asm.inc(at.call(CHANGES_WALK))
+              asm.cmp(at.call(CHANGES_WALK), SOUNDING_CHANNELS)
+              asm.jb("rt_music_shapes_voice")
               asm.ret
             end
 

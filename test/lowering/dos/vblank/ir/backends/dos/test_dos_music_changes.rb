@@ -366,6 +366,35 @@ class TestDOSMusicChanges < Minitest::Test
     assert_equal 2, run.audio.count { |entry| entry.first == :voice && entry[6] }
   end
 
+  # An FM voice has no width of pulse, so a shape that steps is not heard: the note holds its pitch and loudness as
+  # one without, and the log still says each step, as the interpreter does.
+  def test_a_note_that_steps_its_shape_is_logged_and_sounds_as_one_that_does_not
+    test = self
+    game = lambda do |duty|
+      program_of do
+        screen :bitmap
+        enable_sound
+        test.duty_tune(self, duty)
+        game_loop { play_song :tune }
+      end
+    end
+    stepping = played(game.call(%i[eighth quarter half quarter]), 40)
+    plain = played(game.call(:half), 40)
+
+    assert_operator stepping.audio.count { |entry| entry.first == :duty }, :>=, 3
+    assert_equal 0, plain.audio.count { |entry| entry.first == :duty }
+    assert_equal plain.pitch_each_frame, stepping.pitch_each_frame
+    assert_equal plain.loudest_each_frame, stepping.loudest_each_frame
+  end
+
+  # Public because a game block calls it back (test = self).
+  def duty_tune(builder, duty)
+    builder.song :tune do
+      tempo 120
+      voice(:lead) { |v| v.note 440, :whole, duty: duty }
+    end
+  end
+
   # The cost of the walk over the voices, in work. A song of three parts that strike a note every few frames is
   # played with a busy loop after each pass, and the most turns of that loop a pass can have and still end in its
   # frame is found by playing the game in DOSBox, with a vibrato on every part and without. The turns are
