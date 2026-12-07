@@ -53,6 +53,10 @@ module VBlank
           # game that makes sound.
           attr_reader :loudest_each_frame
 
+          # The pitch the card sounded in each frame, in hertz, found from the wave's own length (nil for
+          # a frame with none, or no one pitch). A test listens with it where a log and a register could share a mistake.
+          attr_reader :pitch_each_frame
+
           # The rest of what the interpreter answers, each refused by name.
           refuses :mixed_sound, :active_samples
 
@@ -171,6 +175,8 @@ module VBlank
             @audio_handed = 0
             @opl_writes = []
             @loudest_each_frame = []
+            @pitch_each_frame = []
+            @left_before = nil
             @frames_recorded = 0
             @frames_played = 0
             @picture_before = nil
@@ -324,7 +330,17 @@ module VBlank
             @opl_writes.concat(@core.take_opl_writes)
             heard = @core.take_audio
             @loudest_each_frame << (heard.flatten.map(&:abs).max || 0)
+            @pitch_each_frame << pitch_heard(heard)
             @frames_recorded += 1
+          end
+
+          # The pitch of one frame's +heard+ samples (pairs, left then right) by Diagnostics::FramePitch, which reads
+          # the left side beside the frame before's; nil for silence or a sound with no one pitch.
+          def pitch_heard(heard)
+            left = heard.map(&:first)
+            pitch = left.map(&:abs).max.to_i < 100 ? nil : Diagnostics::FramePitch.hertz_of(left, rate: @core.sample_rate, before: @left_before || [])
+            @left_before = left
+            pitch
           end
 
           # Whether the program makes sound, and so keeps a log of it (Runtime::Sound).

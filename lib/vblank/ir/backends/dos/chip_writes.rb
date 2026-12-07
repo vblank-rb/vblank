@@ -83,7 +83,7 @@ module VBlank
 
           # The writes one sound-log entry means: the whole chip set up for [:enabled], a beep struck for
           # [:beep, effect] (an Audio::Sound::Effect).
-          def for_entry(entry, voicing = NO_VOICING, effect_voices: 0)
+          def for_entry(entry, voicing = NO_VOICING, effect_voices: 0, frequency: nil)
             case entry.first
             when :enabled then enable(voicing.channels)
             when :beep then beep(entry.last, voicing.main_volume)
@@ -92,6 +92,7 @@ module VBlank
                                                                   main_volume: voicing.main_volume)
             when :stop_music then song_stop(voicing.song_voices(entry.fetch(1)) & ~effect_voices)
             when :loudness then loudness_at(entry[1], entry[2], voicing.main_volume)
+            when :wobble then wobble(entry[1], frequency, entry[2], voicing.main_volume)
             else raise ArgumentError, "the DOS build does not play #{entry.first.inspect} yet"
             end
           end
@@ -156,7 +157,7 @@ module VBlank
           # chip fades a note itself, by its own decay rate, where a beep is faded by the program a step at a
           # time: a song's notes are many and short, and the chip's envelope does the same job with no work
           # each frame. +fade+ is an Audio::NoteFade the note named. A song that fades its notes by swelling
-          # them up, slides or wobbles them is refused before it gets here (Music).
+          # them up or slides them is refused before it gets here (Music).
           #
           # Where the music volume sets the note's level (+level_follows+), the level is written right after the note
           # (#loudness_at), so the note is struck silent. Struck at its written level it would sound at that
@@ -242,6 +243,20 @@ module VBlank
             entries.each { |entry| yield entry, for_entry(entry, voicing) }
           end
 
+          # A note wobbling: the voice on +channel+ playing a +frequency+ Hz note +steps+ of the Advance's pitch number
+          # from it (Audio::Vibrato, whose steps are counted in the pitch number the Advance's voices are tuned by:
+          # 131072 Hz over the number for a square voice, 65536 for the wave voice). The note is not struck again, so
+          # its key stays down: the pitch's two registers are written, and the key register with the key bit as it
+          # was.
+          def wobble(channel, frequency, steps, main_volume = nil)
+            voice = CHANNEL_VOICES.fetch(channel)
+            pitch_clock = channel == WAVE_CHANNEL ? 65_536.0 : 131_072.0
+            moved = pitch_clock / ((pitch_clock / frequency) - steps)
+            fnum, block = VBlank::Audio::OPL2.pitch_for(moved)
+            [Write.new(PITCH_LOW + voice, fnum & 0xFF),
+             Write.new(KEY_REGISTER + voice, (block << 2) | (fnum >> 8) | key_on_bit(main_volume))]
+          end
+
           # A song's note from one speaker: the AdLib is one speaker, so it is the same note.
           def heard_from_one_side(writes, _side) = writes
 
@@ -295,9 +310,11 @@ module VBlank
             at = 0
             taken = 0
             effect_voices = 0
+            frequencies = {} # the pitch each channel's note was struck at, which a wobble moves from
             entries.each_with_index do |entry, number|
               effect_voices = held_by_effects(effect_voices, entry, voicing) if entry.first == :voice
-              expected = for_entry(entry, voicing, effect_voices: effect_voices).select { |write| stream_of(write.register) == stream }
+              frequencies[entry[1]] = entry[3] if entry.first == :voice
+              expected = for_entry(entry, voicing, effect_voices: effect_voices, frequency: frequencies[entry[1]]).select { |write| stream_of(write.register) == stream }
               next if expected.empty?
 
               got = actual[at, expected.size]

@@ -14,8 +14,12 @@ module VBlank
         # does not cut the song's second square part.
         #
         # What this build refuses, naming the song, is what it does not make yet (PART): a noise part, a part
-        # that plays a recording (the Sound Blaster will play both), and a note that wobbles, slides, steps its
-        # shape, swells, glides or comes from one speaker.
+        # that plays a recording (the Sound Blaster will play both), and a note that slides, steps its
+        # shape, swells or glides.
+        #
+        # A note from one speaker plays from the card's one speaker (ChipWrites.heard_from_one_side), and a note's
+        # vibrato is a wobble of its pitch registers a frame at a time (Runtime::Music, "What a note can do while it
+        # holds").
         #
         # ### The music volume
         #
@@ -31,7 +35,7 @@ module VBlank
           # The part of the build a game with a song it does not make yet waits for, for a test run to count
           # skips by.
           PART = "songs with a noise part or a recording part, sound effects that keep their voices through " \
-                 "rests, sound effects on a timer that follows the music, starts an effect on a tick, stops with silent music or has its count set by a song's start, songs and sound effects sent after rows, and notes that wobble, slide, step their shape, swell, glide or come from one speaker"
+                 "rests, sound effects on a timer that follows the music, starts an effect on a tick, stops with silent music or has its count set by a song's start, songs and sound effects sent after rows, and notes that slide, step their shape, swell or glide"
 
           RECORDED_PARTS = 0
           PARTS = CONSOLE_PARTS
@@ -80,13 +84,12 @@ module VBlank
 
           # What the note +event+ of +part+ asks that the AdLib is not asked for here, or nil.
           def note_refusal(part, event)
-            return "a note that wobbles its pitch (`vibrato:`)" if Audio::Vibrato.moves?(IR::Tunes.said_vibrato(part, event))
             return "a note that slides its pitch" if Audio::PitchSlide.moves?(IR::Tunes.said_slide(part, event))
             return "a note that steps its shape" if IR::Tunes.said_duty(part, event)&.steps?
             return "a note that swells in loudness" if IR::Tunes.said_fade(part, event)&.swells_by_itself?
             return "a note that glides into the next" if IR::Tunes.glides?(event)
 
-            "a note from one speaker" if IR::Tunes.note_side(part, event)
+            nil
           end
 
           def refuse!(song, what)
