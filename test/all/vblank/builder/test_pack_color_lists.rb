@@ -95,6 +95,7 @@ module PackColorListGames
   # The same walk where every channel moves each step and stops at its height (color_walk's hold:).
   HELD_WALK = { from: :white, step: 2, count: 1, steps: 16, hold: true }.freeze
   HELD_WALK_STEPS = 16
+  FADE_OUT_WALK = { toward: :white, step: 2, steps: 16 }.freeze
 
   # +counted+ walks by COUNTED_WALK, or by the settings it is, in place of WALK_STEPS steps from white.
   private def walking_game_and_file(from, options: VBlank::Cartridge::Options.new, counted: false)

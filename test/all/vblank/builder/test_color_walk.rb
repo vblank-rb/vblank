@@ -253,6 +253,49 @@ class TestColorWalk < Minitest::Test
     assert_equal rgb5(5, 0, 31), lists.last[1]
   end
 
+# A fade out, the other half of that retail routine: the first list is the colour itself, and each list moves every
+# channel 2 further toward white and holds it there, so on step t a channel of height c shows min(c + 2t, 31).
+private def fade_out_lists(own) = walk_lists(own, toward: :white, step: 2, steps: 16)
+
+def test_a_walk_toward_white_moves_each_channel_two_a_step_and_holds_at_white
+  (0..31).map { |level| rgb5(level, 31 - level, level / 2) }.each_slice(15) do |colors|
+    lists = fade_out_lists([:transparent, *colors])
+
+    assert_equal 17, lists.length, "the colour, then 16 steps"
+    colors.each_with_index do |color, at|
+      expected = (0..16).map do |step|
+        rgb5(*[color & 31, (color >> 5) & 31, (color >> 10) & 31].map { |height| [height + (2 * step), 31].min })
+      end
+      assert_equal expected, lists.map { |list| list[at + 1] }, "colour #{color}"
+    end
+  end
+end
+
+def test_a_walk_toward_white_ends_on_white_and_starts_on_the_colour
+  lists = fade_out_lists([:transparent, rgb5(3, 20, 8)])
+
+  assert_equal rgb5(3, 20, 8), lists.first[1]
+  assert_equal rgb5(31, 31, 31), lists.last[1]
+end
+
+def test_a_walk_toward_a_colour_that_is_not_white_stops_at_it
+  lists = walk_lists([:transparent, rgb5(10, 30, 0)], toward: rgb5(12, 4, 31), step: 2, steps: 4)
+
+  assert_equal [rgb5(10, 30, 0), rgb5(12, 28, 2), rgb5(12, 26, 4), rgb5(12, 24, 6), rgb5(12, 22, 8)], lists.map { |list| list[1] }
+end
+
+def test_a_walk_names_where_it_goes_or_where_it_comes_from_not_both_nor_neither
+  [{ from: :white, toward: :black }, {}, { toward: :white, count: 4, step: 2 }].each do |settings|
+    error = assert_raises(ArgumentError) do
+      Builder.new.instance_eval do
+        colors :city, %i[transparent red]
+        color_walk(:city, **settings)
+      end
+    end
+    assert_match(/toward:|from:/, error.message, settings.inspect)
+  end
+end
+
   def test_hold_is_for_a_walk_with_a_step
     error = assert_raises(ArgumentError) do
       Builder.new.instance_eval do

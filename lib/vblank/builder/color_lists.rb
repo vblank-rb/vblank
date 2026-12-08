@@ -175,8 +175,17 @@ module VBlank
       # walk = color_walk :city, from: :white, step: 2, count: 1, steps: 16, hold: true
       # ```
       #
+      # The fade out of that routine goes the other way, from the colours themselves up toward white, held there:
+      #
+      # ```ruby
+      # walk = color_walk :city, toward: :white, step: 2   # 17 lists, :city's own first, white last
+      # ```
+      #
       # * `name` - a list declared with `colors`.
       # * `from:` - the colour the walk starts at.
+      # * `toward:` - in place of `from:`, the colour the walk goes to: the first list is `name`'s own colours, and each
+      #   list after moves every channel `step:` (1 if not given) toward it and holds it there. `steps:` is by default
+      #   what it takes to arrive.
       # * `steps:` - how many steps from there to the list itself.
       # * `step:` - how far a channel moves on a step of a walk with `count:`.
       # * `count:` - where the falling count starts, for a walk that waits for it.
@@ -189,11 +198,14 @@ module VBlank
       # game starts, from the file's, by the same sum (Graphics::Color.walked_toward;
       # #walked_color).
       #++
-      def color_walk(name, from:, steps: nil, step: nil, count: nil, hold: false)
+      def color_walk(name, from: nil, toward: nil, steps: nil, step: nil, count: nil, hold: false)
         own = @color_lists.fetch(name) do
           raise ArgumentError, "color_walk :#{name} walks a list of colors, and no list has that name. " \
                                "To fix this, declare it first with `colors :#{name}, [:transparent, ...]`."
         end
+        refuse_walk_direction!(name, from, toward, counted: !count.nil? || hold)
+        return walk_toward(name, own, toward, step: step, steps: steps) if toward
+
         far = Graphics::Color.resolve(from)
         named = "#{name}_walk_#{from.to_s.delete_prefix('#')}"
         if step || count
@@ -210,6 +222,31 @@ module VBlank
         steps ||= Graphics::Color::CHANNEL_STEPS
         refuse_walk_setting_not_positive!(name, :steps, steps)
         declare_walk_lists(named, own, steps) { |color, taken| walked_color(color, far, steps - taken) }
+      end
+
+      # A walk from +own+'s colours toward +toward+: the first list is +own+ itself, and each list moves every channel
+      # +step+ further toward the colour and holds it there (Graphics::Color.walked_toward).
+      private def walk_toward(name, own, toward, step:, steps:)
+        far = Graphics::Color.resolve(toward)
+        step ||= 1
+        refuse_walk_setting_not_positive!(name, :step, step)
+        steps ||= (Graphics::Color::CHANNEL_STEPS + step - 1) / step
+        refuse_walk_setting_not_positive!(name, :steps, steps)
+        declare_walk_lists("#{name}_walk_to_#{toward.to_s.delete_prefix('#')}_by_#{step}", own, steps) do |color, taken|
+          walked_color(color, far, taken * step)
+        end
+      end
+
+      # A walk comes from a colour or goes toward one, and a walk that goes toward one has no count to wait for.
+      private def refuse_walk_direction!(name, from, toward, counted:)
+        if from.nil? == toward.nil?
+          raise ArgumentError, "color_walk :#{name} needs from: or toward:, one of them. from: is the colour the walk starts " \
+                               "at. toward: is the colour it goes to from the list's own colours. To fix this, give one."
+        end
+        return unless toward && counted
+
+        raise ArgumentError, "color_walk :#{name} was given toward: with count: or hold:. A walk toward a colour moves " \
+                             "every channel step: on each step and holds it at the colour. To fix this, remove count: and hold:."
       end
 
       # Declare a list for each step of a walk of +own+, from step 0 to +steps+, named from

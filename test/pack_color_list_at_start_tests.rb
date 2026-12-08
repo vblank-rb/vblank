@@ -83,6 +83,22 @@ module PackColorListAtStartTests
     end
   end
 
+# The same for a walk toward white (color_walk's toward:).
+def test_a_walk_toward_white_of_a_list_read_at_start_shows_the_all_in_one_steps
+  Dir.mktmpdir do |folder|
+    from = layout_original(folder, GENESIS)
+    whole, file = walking_game_and_file(from, counted: FADE_OUT_WALK)
+    left_out, = walking_game_and_file(from, options: LEFT_OUT, counted: FADE_OUT_WALK)
+    stripes = ->(screen) { STRIPES.map { |column| screen.pixel(SHIP_AT.first + column, SHIP_AT.last + 1) } }
+
+    [0, 1, 8, 15, 16].each do |step|
+      frames = step + 1 + framework_drawing_lag
+      assert_equal stripes.(game_player.run(whole, frames: frames).screen),
+                   stripes.(game_player.hand_file(file).run(left_out, frames: frames).screen), "step #{step}"
+    end
+  end
+end
+
   def test_a_picture_drawn_in_a_list_read_at_start_is_blitted_in_the_lists_colors
     Dir.mktmpdir do |folder|
       from = layout_original(folder, GENESIS)
