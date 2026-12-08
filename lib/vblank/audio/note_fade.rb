@@ -60,10 +60,13 @@ module VBlank
       # A recording and the wave voice have no counting of their own to fade a note with: the
       # wave voice plays at one of its few fixed volumes, and a recording's shape is its envelope.
       # +who+ names the part, as the start of a sentence.
-      def self.refuse_without_counting!(who, wave:)
-        fix = wave ? "To fade the wave voice, write each note at the volume you want it" \
-                   : "To shape a recording's notes, give the part an `envelope:` instead"
-        raise ArgumentError, "#{who} says `decay` or `swell`, but it plays #{wave ? 'the wave voice' : 'a recording'}. " \
+      def self.refuse_without_counting!(who, wave:, fm: nil)
+        fix = if fm then "To shape an FM instrument's notes, set its operators' attack, decay and release"
+              elsif wave then "To fade the wave voice, write each note at the volume you want it"
+              else "To shape a recording's notes, give the part an `envelope:` instead"
+              end
+        plays = (fm && "an FM instrument") || (wave ? "the wave voice" : "a recording")
+        raise ArgumentError, "#{who} says `decay` or `swell`, but it plays #{plays}. " \
                              "Only the square and noise voices can fade a note by themselves. #{fix}."
       end
 

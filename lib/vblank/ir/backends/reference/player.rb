@@ -63,6 +63,7 @@ module VBlank
             @wobbles = {}       # a console voice -> how the note it holds wobbles (IR::Tunes::Wobble)
             @swings = {}        # ...and where its last one left off, for a vibrato that carries
             @stepping_shapes = {}        # a square voice -> the shapes its note steps through, and its frame (#step_shapes)
+            @fm_patches = {}    # an FM voice -> the instrument its last note loaded, forgotten as the tune starts or comes round
             @swells = {}        # a square voice -> the song's swelling note it holds under the music volume (IR::Tunes::Swell)
             @effect_clock_step = nil # what the sound effects' timer adds a frame, nil for no timer (IR::Tunes.effect_clock_step)
             @effect_clock = 0        # ...and its count, from power-on
@@ -470,10 +471,11 @@ module VBlank
             rank = IR::Tunes.song_rank(song)
             recorded = 0
             squares = 0
+            fms = 0
             song.voices.each_with_index do |part, number|
               kind = IR::Tunes.part_kind(part)
               lane = kind == :recorded ? (recorded += 1) - 1 : nil
-              channel = console_channel(kind) { squares += 1 }
+              channel = kind == :fm ? IR::Tunes::FM_CHANNEL + (fms += 1) - 1 : console_channel(kind) { squares += 1 }
               event = @events[number][@cursors[number]]
               offset, frequency, instrument, volume, envelope = event
               next unless offset == @frame
@@ -501,6 +503,7 @@ module VBlank
               end
 
               @log << [:note, @playing, frequency]
+              log_fm_instrument(channel, part, event) if kind == :fm && sounds
               set_voice(channel, @playing, part, event) if shared
               if channel && level
                 written = frequency.zero? ? 0 : volume || part.volume
@@ -522,7 +525,19 @@ module VBlank
             advance_song_frame(song)
           end
 
-          # A note setting its voice, written in the log (IR::Tunes.voice_entry), and the voice wobbling it
+# An FM part's sounding note, whose instrument the voice has not loaded yet: [:instrument,
+# channel, instrument], before the note's own [:voice ...]. The instrument is the note's own
+# or the part's. What the voice holds is forgotten as the tune starts and as it comes round,
+# so a note there loads its instrument whatever came before.
+def log_fm_instrument(channel, part, event)
+  instrument = event[2] || part.fm
+  return if @fm_patches[channel] == instrument
+
+  @fm_patches[channel] = instrument
+  @log << [:instrument, channel, instrument]
+end
+
+# A note setting its voice, written in the log (IR::Tunes.voice_entry), and the voice wobbling it
           # from here when it asks for it — a note that does not, and a rest, leave the voice still.
           def set_voice(channel, who, part, event)
             frequency = event[1]
@@ -759,6 +774,7 @@ module VBlank
             @swells.delete_if { |channel, _| (@holders[channel] & IR::Tunes::ORDER_MASK).zero? }
             @holders.each_key { |channel| @holders[channel] = 0 if (@holders[channel] & IR::Tunes::ORDER_MASK).zero? }
             @sounding.clear
+            @fm_patches.clear
             @mixer.release_all_music
           end
 
@@ -773,6 +789,7 @@ module VBlank
             @frame = IR::Tunes.loop_frame(song)
             @events = passes(@playing).map(&:again)
             @cursors.fill(0)
+            @fm_patches.clear
           end
 
           # The music volume has moved: every voice holding a note takes the new level — a square

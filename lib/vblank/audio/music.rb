@@ -131,6 +131,8 @@ module VBlank
         when Array then { wave: Sound.wave_steps!(plays) }
         # ...or one read from the file the game is handed as it starts, a stand-in until then.
         when IR::StartFile::Wave then { wave: IR::StartFile.wave_stand_in, wave_from_file: plays }
+        # An FM chip's instrument: the part plays that console's FM voices, one voice a part.
+        when FMInstrument then { fm: plays }
         when :square then raise ArgumentError, SQUARE_PLAYS_MESSAGE
         when Symbol then { instrument: plays }
         else
@@ -149,9 +151,10 @@ module VBlank
       def self.plays_square?(plays) = kind_played(plays) == :square
 
       # Which kind of voice a part plays on, from what it PLAYS (.resolve_plays, or a Part's own
-      # fields): :recorded, :wave, :noise, or :square for none of those. IR::Tunes.part_kind reads a
+      # fields): :fm, :recorded, :wave, :noise, or :square for none of those. IR::Tunes.part_kind reads a
       # finished part the same way.
       def self.kind_played(plays)
+        return :fm if plays[:fm]
         return :recorded if plays[:instrument]
         return :wave if plays[:wave]
         return :noise if plays[:noise]
@@ -234,7 +237,7 @@ module VBlank
       # is read. Nil for every other part.
       Part = Data.define(:events, :duty, :volume, :instrument, :wave, :noise, :decay, :metallic,
                          :name, :envelope, :fade, :slide, :vibrato, :pan, :duties, :chip_envelope, :from_file,
-                         :wave_from_file)
+                         :wave_from_file, :fm)
 
       class Part
         # What a part carries when it sets nothing — every optional field's answer, in one place,
@@ -244,7 +247,7 @@ module VBlank
         DEFAULTS = { duty: :half, volume: 12, instrument: nil, wave: nil,
                      noise: false, decay: :fast, metallic: false, name: nil, envelope: nil,
                      fade: nil, slide: nil, vibrato: nil, pan: nil, duties: nil, chip_envelope: nil,
-                     from_file: nil, wave_from_file: nil }.freeze
+                     from_file: nil, wave_from_file: nil, fm: nil }.freeze
 
         # What a part's voice cannot do is refused here, where both ways a song reaches the IR meet:
         # a fade on a voice that cannot count one (NoteFade.refuse_without_counting!), a slide off
@@ -260,6 +263,7 @@ module VBlank
           fields = DEFAULTS.merge(said)
           label = who || (fields[:name] ? "The part #{fields[:name].inspect}" : "A part")
           super(events: shift.applied(events, kind: Music.kind_played(fields), who: label), **fields)
+          refuse_own_instruments_off_fm!(label)
           refuse_unplayable_shapes!(label)
         end
 
@@ -288,14 +292,14 @@ module VBlank
         private
 
         def refuse_unplayable_shapes!(who)
-          if (wave || instrument) && (fade || events.any? { |event| event[FADE_SLOT] })
-            NoteFade.refuse_without_counting!(who, wave: wave)
+          if (wave || instrument || fm) && (fade || events.any? { |event| event[FADE_SLOT] })
+            NoteFade.refuse_without_counting!(who, wave: wave, fm: fm)
           end
-          if slides? && !Music.plays_square?(wave: wave, instrument: instrument, noise: noise)
+          if slides? && !fm && !Music.plays_square?(wave: wave, instrument: instrument, noise: noise)
             PitchSlide.refuse_off_square!(who, wave: wave, noise: noise)
           end
           Vibrato.refuse_without_pitch!(who, noise: noise) if (noise || instrument) && wobbles?
-          square = Music.plays_square?(wave: wave, instrument: instrument, noise: noise)
+          square = Music.plays_square?(wave: wave, instrument: instrument, noise: noise, fm: fm)
           Duty.refuse_off_square!(who, by_part: true) if !square && duties
           Duty.refuse_off_square!(who, by_part: false) if !square && events.any? { |event| event[DUTY_SLOT] }
           both = events.find do |event|
@@ -304,7 +308,20 @@ module VBlank
           Vibrato.refuse_with_slide!(who, frame: both.first) if both
         end
 
-        def wobbles? = Vibrato.moves?(vibrato) || events.any? { |event| Vibrato.moves?(event[VIBRATO_SLOT]) }
+# A note can name an FM instrument of its own only on a part that plays one, and a part that plays
+# one names nothing else.
+def refuse_own_instruments_off_fm!(who)
+  named = events.filter_map { |event| event[2] }
+  return if named.empty? && !fm
+  return if fm && named.all?(FMInstrument)
+  return if !fm && named.none?(FMInstrument)
+
+  raise ArgumentError, "#{who} has a note that names an FM instrument, but the part does not play one. " \
+                       "A note can name an FM instrument only in a part that plays one. To fix this, " \
+                       "give the part `plays:` an FM instrument, or take `instrument:` from the note."
+end
+
+def wobbles? = Vibrato.moves?(vibrato) || events.any? { |event| Vibrato.moves?(event[VIBRATO_SLOT]) }
 
         # A part built from what its author wrote it PLAYS — an instrument's name, a wave shape,
         # :noise, or nothing for the square wave. One reader for that word (Music.resolve_plays),
@@ -440,7 +457,7 @@ module VBlank
         # note's +volume+ and +pan+ where it names them, else the note's own, its shape going on as it was (Score::Note's
         # `glides:`, the same word). A run of them a few frames apart is a bend that sweeps.
         def note(pitch, duration, envelope: nil, volume: nil, decay: nil, swell: nil, slide_up: nil, slide_down: nil,
-                 vibrato: nil, pan: nil, duty: nil, glides: nil)
+                 vibrato: nil, pan: nil, duty: nil, glides: nil, instrument: nil)
           where = "a note of the part #{part_label.inspect}"
           shape = Envelope.of(envelope, where)
           fade = NoteFade.said(decay: decay, swell: swell, where: where.capitalize)
@@ -452,7 +469,7 @@ module VBlank
           Score::Checks.refuse_bad_glide!(Score::Note.new(at: 0, key: pitch, volume: volume, envelope: envelope, glides: glides),
                                           where.capitalize, @plays) unless glides.nil?
           @events << [@current_frame, resolve_pitch(pitch),
-                      *Music.without_trailing_nils([nil, volume, shape, fade, slide, wobble, side, duties, nil,
+                      *Music.without_trailing_nils([instrument, volume, shape, fade, slide, wobble, side, duties, nil,
                                                     glides || nil])]
           @current_frame += duration_frames(duration)
         end

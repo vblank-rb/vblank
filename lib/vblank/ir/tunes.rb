@@ -29,6 +29,11 @@ module VBlank
       # voice's loudness runs 0 to this, where a console voice's runs 0 to 15.
       MIX_FULL = VBlank::Audio::Sound::MIX_LEVELS.fetch(:full)
 
+      # The channel the song's first FM part sounds on, and the others take the numbers after it, one a
+      # part in the order written (past the console's wave, noise and square voices, below a recorded
+      # part's).
+      FM_CHANNEL = 5
+
       module_function
 
       # A written volume (0..15) — or a mixer voice's loudness — at +level+: multiplied and shifted
@@ -109,7 +114,7 @@ module VBlank
       # A part names its voice by what it sounds like: an instrument it plays, a waveform, or
       # the hiss. Naming none of those is the square wave, which is what a part was before any
       # of the others existed and is still what most parts are.
-      def part_kind(part) = Audio::Music.kind_played({ instrument: part.instrument, wave: part.wave, noise: part.noise })
+      def part_kind(part) = Audio::Music.kind_played({ instrument: part.instrument, wave: part.wave, noise: part.noise, fm: part.fm })
 
       # How a note fades or swells, as a part or the note itself SET it (an Audio::NoteFade), or
       # nil when neither did. A note's own comes first. What was set is what the log names, so

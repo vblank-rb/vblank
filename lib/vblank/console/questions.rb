@@ -26,6 +26,10 @@ module VBlank
       COVERED_BY_CELLS_IN_FRONT = "it draws a background cell marked in front over every sprite. " \
                                   "To fix this, take away `in_front: true`."
 
+      # Why a console with no FM chip refuses a song part that plays an FM instrument.
+      NO_FM_CHIP = "it has no FM chip. Only the Sega Genesis has one. To fix this, give the part a recording, " \
+                   "a square wave or the wave voice, or build the game for the Sega Genesis alone."
+
       # A verb written in other verbs leaves no step of its own: a `pulse` is a sprite's size walked
       # every frame, an iris is the game's light closing. The steps alone would have a console
       # answer for the verb underneath, in words about a sprite that resizes or a light, which is
@@ -127,7 +131,10 @@ module VBlank
                          !console.background_box.nil?)
           end
         when :song
-          if node.voices.any? { |part| part.events.any? { |event| IR::Tunes.glides?(event) } }
+          if node.voices.any? { |part| IR::Tunes.part_kind(part) == :fm }
+            Question.new(verb: :songs, words: "This game has a song part that plays an FM instrument", can: console.fm_voices.positive?,
+                         reason: NO_FM_CHIP)
+          elsif node.voices.any? { |part| part.events.any? { |event| IR::Tunes.glides?(event) } }
             Question.new(:songs, "This game has a recorded note that glides (`glides: true`)", console.glides_recordings)
           end
         when :affine_background

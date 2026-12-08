@@ -212,7 +212,11 @@ module VBlank
                               :pose_lists, :sprites_in_blocks, :voices_read_sound_memory, :big_background_tiles,
                               :shown_rows, :gives_up_rows, :save_memories, :sprite_rows_settled, :pool_layouts,
                               :screen_of_its_own, :largest_list_bytes, :sound_unit_hz, :cycles_a_line,
-                              :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates) do
+                              :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates, :fm_voices) do
+      # +fm_voices+ is how many voices of an FM chip the console has: the most parts of a song that can
+      # play an FM instrument (Audio::FMInstrument) at once. 0 where the console has no FM chip, and the
+      # build then refuses a song with such a part (Console::Questions).
+      #
       # +largest_list_bytes+ is the most one list can take, where the console keeps each list whole
       # in one part of its work memory and the parts differ in size: the Color's banked half, the
       # largest of its two. Nil is no limit but the memory itself (Checks::IwramBudget).
@@ -305,7 +309,8 @@ module VBlank
                      sprite_pixels_drawn_a_line: nil, sprite_piece_shape: :small, sprite_table_filled_from: :front,
                      save_memories: ADVANCE_SAVE_MEMORIES, layer_for_held_rows: false, cells_in_front: false, sprites_over_cells_in_front: false,
                      sprite_rows_settled: false, pool_layouts: %i[lists].freeze, screen_of_its_own: false, largest_list_bytes: nil, sound_unit_hz: nil,
-                     cycles_a_line: nil, background_colour_zero_drawn: false, save_snapshots_in_save_memory: false, mix_rates: nil, **rest) = super
+                     cycles_a_line: nil, background_colour_zero_drawn: false, save_snapshots_in_save_memory: false, mix_rates: nil,
+                     fm_voices: 0, **rest) = super
 
       # Whether one sprite can show poses drawn from different lists of colours (see +pose_lists+).
       def poses_keep_own_lists? = pose_lists != :one
@@ -660,7 +665,7 @@ module VBlank
                               buttons: %i[a b c start right left up down x y].freeze, controllers: 5,
                               holds_background_above_row: false, background_box: nil, cells_in_front: true,
                               sprites_over_cells_in_front: true, save_memories: GENESIS_SAVE_MEMORIES, glides_recordings: true,
-                              sets_main_volume: false, sprites: 80, sprite_places: 80,
+                              sets_main_volume: false, sprites: 80, sprite_places: 80, fm_voices: 6,
                               # The area is kept in memory (Genesis::Lowering::Paint#emit_inside).
                               area_clips_called_routines: true,
                               # A row of the screen shows at most 20 entries of the sprite table (16

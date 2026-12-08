@@ -78,7 +78,7 @@ module VBlank
       end
 
       def refuse_offset!(who, kind)
-        plays = kind == :noise ? "the noise voice" : "a recording"
+        plays = { noise: "the noise voice", fm: "an FM instrument" }.fetch(kind, "a recording")
         raise ArgumentError, "#{who} says a pitch offset, but it plays #{plays}. Only a square part or the wave part " \
                              "has pitch steps to offset. To fix this, remove `pitch_offset` from this part."
       end

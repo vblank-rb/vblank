@@ -56,16 +56,24 @@ module VBlank
             noise: [Audio::Music::MAX_NOISE_PARTS, "play the noise voice",
                     "the console has %<limit>d noise voice"],
             recorded: [nil, "play an instrument", "the console can play only %<limit>d at once"],
+            fm: [nil, "play an FM instrument", "the console has %<limit>d FM voices"],
           })
 
           # The most parts of +kind+ a song can have on the console +program+ is for.
-          def limit_of(program, kind) = kind == :recorded ? program.described_console.recordings_at_once : LIMITS.fetch(kind).first
+          def limit_of(program, kind)
+            return program.described_console.recordings_at_once if kind == :recorded
+            return program.described_console.fm_voices if kind == :fm
+
+            LIMITS.fetch(kind).first
+          end
 
           def detect(program)
             program.walk.select { |node| node.kind == :song }.flat_map do |song|
               counts = LIMITS.keys.to_h { |kind| [kind, Tunes.parts_on(song, kind)] }
               LIMITS.keys.filter_map do |kind|
                 next if counts.fetch(kind) <= limit_of(program, kind)
+                # A console with no FM chip refuses the part by the answers it gives (Console::Questions).
+                next if kind == :fm && limit_of(program, kind).zero?
 
                 message = message(program, song, kind, counts)
                 Finding.new(check: NAME, severity: :error, message: message, node: song)
@@ -103,6 +111,7 @@ module VBlank
                             "no mixer voice."
             when :noise then "One part can play the noise voice, with `plays: :noise`. That voice plays " \
                              "the drums, and it costs no mixer voice."
+            when :fm then "A part can play an FM instrument, with `plays:` and an `FMInstrument`."
             else "One part can play an instrument: #{instrument_example(program, song)}."
             end
           end
