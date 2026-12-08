@@ -235,9 +235,15 @@ module VBlank
       # +wave_from_file+ is where the part's wave is in that file (an IR::StartFile::Wave), for a
       # part on the wave voice that reads it from there: +wave+ is then a stand-in until the file
       # is read. Nil for every other part.
+      #
+      # +places+ is, for a part of a song whose loop keeps its fraction of a frame (`exact_loop: true`, see
+      # IR::Tunes.exact_loop), how far past the frame an event is struck on the loop's exact time falls, in
+      # 256ths of a frame (IR::Tunes::PLACE_STEPS), by the event's frame: only an event with a fraction is in it. A time round puts such an
+      # event a frame later where that and the round's own fraction add up past a whole frame
+      # (IR::Tunes.due_frame). Nil for every other part.
       Part = Data.define(:events, :duty, :volume, :instrument, :wave, :noise, :decay, :metallic,
                          :name, :envelope, :fade, :slide, :vibrato, :pan, :duties, :chip_envelope, :from_file,
-                         :wave_from_file, :fm)
+                         :wave_from_file, :fm, :places)
 
       class Part
         # What a part carries when it sets nothing — every optional field's answer, in one place,
@@ -247,7 +253,7 @@ module VBlank
         DEFAULTS = { duty: :half, volume: 12, instrument: nil, wave: nil,
                      noise: false, decay: :fast, metallic: false, name: nil, envelope: nil,
                      fade: nil, slide: nil, vibrato: nil, pan: nil, duties: nil, chip_envelope: nil,
-                     from_file: nil, wave_from_file: nil, fm: nil }.freeze
+                     from_file: nil, wave_from_file: nil, fm: nil, places: nil }.freeze
 
         # What a part's voice cannot do is refused here, where both ways a song reaches the IR meet:
         # a fade on a voice that cannot count one (NoteFade.refuse_without_counting!), a slide off

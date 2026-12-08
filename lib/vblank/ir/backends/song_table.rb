@@ -91,7 +91,8 @@ module VBlank
         # with its volume, so a held note strikes again on its own side.
         LEFT_ONLY = 0x400
         RIGHT_ONLY = 0x800
-        NOTE_SOUNDS = 8
+        NOTE_SOUNDS = 8 # ...in its low bit; its place in a loop that keeps its fraction of a frame (NOTE_PLACE_AT) above
+        NOTE_PLACE_AT = 8
         NOTE_RECORDING = 10 # A recorded part's note: its row of "recording_plays", one up; nought for a rest
         GLIDES = 0x8000 # In that word: it carries on the note sounding, rather than striking
         NOTE_SWELL = 10 # The same word, on a console voice: where its swell's record is, nought for none
@@ -451,9 +452,9 @@ module VBlank
 
         # A note's words: its frame, its two groups' places, its volume as written, whether it sounds.
         def note_words(note, places)
-          frame, head, tail, written, sounds, recording, wobble, shapes, swell, slide = note
+          frame, head, tail, written, sounds, recording, wobble, shapes, swell, slide, place = note
           pitches = slide || wobble
-          [frame, places.fetch(head), places.fetch(tail), written, sounds ? 1 : 0, swell ? places.fetch(swell) : recording || 0,
+          [frame, places.fetch(head), places.fetch(tail), written, (sounds ? 1 : 0) | (place.to_i << 8), swell ? places.fetch(swell) : recording || 0,
            pitches ? places.fetch(pitches) : 0, shapes ? places.fetch(shapes) : 0]
         end
 
@@ -515,6 +516,7 @@ module VBlank
 
           frame, frequency, _, volume = event
           volume ||= part.volume
+          frame, place = IR::Tunes.exact_frame_and_place(song, part, frame)
           fade = IR::Tunes.said_fade(part, event)
           vibrato = IR::Tunes.said_vibrato(part, event) if frequency.positive?
           duty = IR::Tunes.said_duty(part, event) if frequency.positive?
@@ -538,7 +540,7 @@ module VBlank
           end
           head_size = loads ? 3 : 2
           [frame, keep_group(commands.take(head_size).flatten(1)), keep_group(commands.drop(head_size + between.size).flatten(1)),
-           written, song.keeps_voices || song_writes.sounds?(channel, frequency, volume, fade), nil, wobble, shapes, swell, steps]
+           written, song.keeps_voices || song_writes.sounds?(channel, frequency, volume, fade), nil, wobble, shapes, swell, steps, place]
         end
 
         # A note that slides its pitch. The first square voice of the Advance and the Color slides

@@ -92,7 +92,9 @@ module VBlank
     # A loop that keeps its fraction of a frame. A tune's loop is seldom a whole number of frames, and
     # laid out in whole frames each time round would lose the fraction, so a long tune comes in earlier
     # every time. `exact_loop: true` puts time round n on the start of the loop plus n times its exact
-    # length in frames, rounded once. A loop that is a whole number of frames builds as without it. Only
+    # length in frames, rounded once, and each note of it is struck on the frame its own exact time rounds to in that time
+    # round, so a note keeps its time as well as the round. Of two notes of the loop less than a frame apart, only
+    # the later is kept. A loop that is a whole number of frames builds as without it. Only
     # the interpreter and the Sega Genesis (as a cartridge, or built as C, JavaScript or Ruby) play it; any other
     # console refuses a game that sets it, for
     # a loop with a fraction (IR::Guardrails, ExactLoopNotMadeYet).
@@ -213,7 +215,8 @@ module VBlank
         frames = Timing.new(frame_timing(frame_rate))
         ticks = length || last_tick
         total = [frames.at(ticks), 1].max
-        song = { voices: parts_without_release.each_with_index.map { |part, n| part.to_voice(frames, total, "Part #{n} of a Score") },
+        loop_start = exact_loop && !plays_once ? frames.exactly_at(loop_from || 0) : nil
+        song = { voices: parts_without_release.each_with_index.map { |part, n| part.to_voice(frames, total, "Part #{n} of a Score", loop_start: loop_start) },
                  total_frames: total,
                  priority: priority, group: group, low_notes_intended: low_notes_intended,
                  plays_once: plays_once, keeps_voices: keeps_voices }
@@ -292,10 +295,11 @@ module VBlank
         # +decay+, as it always was; only a swell is a fade of its own there. +who+ names the part
         # in a friendly error, as the start of a sentence; what its voice cannot do is refused by
         # the part it makes (Music::Part#initialize).
-        def to_voice(frames, total, who)
+        def to_voice(frames, total, who, loop_start: nil)
           drum = plays == :noise
           one, duties = Duty.of_part(duty, where: who)
-          Music::Part.playing(plays, who: who, events: Events.for_part(self, frames, total, who), duty: one, duties: duties,
+          events, places = Events.for_part_placed(self, frames, total, who, loop_start)
+          Music::Part.playing(plays, who: who, events: events, places: places, duty: one, duties: duties,
                                      shift: PitchShift.said(transpose: transpose, pitch_offset: pitch_offset, where: who),
                                      volume: volume, decay: (drum && decay) || :fast, metallic: metallic,
                                      envelope: SNESEnvelope.nearest_shape(envelope, "a part"),
@@ -436,9 +440,16 @@ module VBlank
         # Notes on one tick keep the order they were given in, so which of them is kept is the
         # same wherever the part's events are worked out (a build that reads its notes as the
         # game starts works them out again in each runtime).
-        def for_part(part, frames, total, who)
+        def for_part(part, frames, total, who) = for_part_placed(part, frames, total, who, nil).first
+
+        # ...and, for a part of a song with `exact_loop: true` (+loop_start+ is where its loop starts, in exact
+        # frames), the fraction of a frame each event of the loop falls past its frame (Music::Part#places).
+        # Two events of the loop less than a frame apart are one frame in some times round and two in others, so
+        # only the later is kept.
+        def for_part_placed(part, frames, total, who, loop_start)
           notes = part.notes.each_with_index.sort_by { |note, place| [note.at, place] }.map(&:first)
           kind = Music.kind_played(Music.resolve_plays(part.plays))
+          exact_times = {}
           events = notes.each_with_index.flat_map do |note, n|
             said = Music.without_trailing_nils([note.fade(who), note.slide(who), note.wobble(who), note.side(who),
                                                 note.shape(who), note.noise_clock, note.glides || nil,
@@ -446,14 +457,42 @@ module VBlank
                                                 note.own_wave])
             on = [frames.at(note.at), note.frequency(kind), note.instrument_name, note.volume,
                   SNESEnvelope.nearest_shape(note.envelope, "a note"), *said]
+            exact_times[on.object_id] = frames.exactly_at(note.at) if loop_start
             next [on] unless note.length
 
             ends = note.at + note.length
             following = notes[n + 1]
-            following && following.at <= ends ? [on] : [on, [frames.at(ends), 0, nil, nil, nil]]
+            next [on] if following && following.at <= ends
+
+            rest = [frames.at(ends), 0, nil, nil, nil]
+            exact_times[rest.object_id] = frames.exactly_at(ends) if loop_start
+            [on, rest]
           end
-          events.each_with_object({}) { |event, by_frame| by_frame[event.first] = event }
-                .values.select { |event| event.first < total }.sort_by(&:first)
+          kept = events.each_with_object({}) { |event, by_frame| by_frame[event.first] = event }
+                       .values.select { |event| event.first < total }.sort_by(&:first)
+          return [kept, nil] unless loop_start
+
+          placed(kept, exact_times, loop_start)
+        end
+
+        # +events+ without the earlier of two of the loop less than a frame apart in exact time, and the fraction
+        # of a frame each event of the loop falls past its frame, by that frame. Whole frames go with the event's
+        # own frame; an event that falls before the loop's exact start, though its frame is in the loop, holds its
+        # frame.
+        def placed(events, exact_times, loop_start)
+          loop_events = events.select { |event| exact_times.fetch(event.object_id) >= loop_start }
+          closeby = loop_events.each_cons(2).filter_map do |event, following|
+            event if exact_times.fetch(following.object_id) - exact_times.fetch(event.object_id) < 1
+          end
+          events -= closeby
+          places = events.each_with_object({}) do |event, by_frame|
+            at = exact_times.fetch(event.object_id) - loop_start
+            next if at.negative?
+
+            fraction = ((at - at.floor) * IR::Tunes::PLACE_STEPS).round.clamp(0, IR::Tunes::PLACE_STEPS - 1)
+            by_frame[event.first] = fraction if fraction.positive?
+          end
+          [events, places]
         end
       end
 

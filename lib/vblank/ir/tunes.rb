@@ -379,7 +379,39 @@ module VBlank
       # round, else +whole+: a note on the pass's last frame is lost on a pass shorter than the first.
       ExactLoop = Data.define(:whole, :fraction, :first_fraction)
 
+      class ExactLoop
+        # Where the count of the loop's fraction stands as the first time round starts.
+        def start_fraction = (first_fraction - fraction) % FRACTION_STEPS
+      end
+
       FRACTION_STEPS = 65_536
+
+      # What an event's place in a loop that keeps its fraction is counted in: 256ths of a frame, so a console's
+      # note holds it in a byte.
+      PLACE_STEPS = 256
+
+      # The frame an event of a loop that keeps its fraction (+exact+, an ExactLoop) is struck on in the time round
+      # whose count of the fraction stands at +phase+: +frame+, the frame the event rounds to on the first time
+      # round, moved a frame later or earlier where its own +place+ (the fraction of a frame it falls past its frame,
+      # Audio::Music::Part#places, in PLACE_STEPS) and +phase+ add up past a whole frame where the first time
+      # round's did not, or the other way. So a note is struck on round(the loop's start + n times its length + its offset in the loop),
+      # rounded once, as the first time round does.
+      def due_frame(frame, place, exact, phase)
+        shift = FRACTION_STEPS / PLACE_STEPS
+        frame - ((exact.start_fraction + (place * shift)) / FRACTION_STEPS) + ((phase + (place * shift)) / FRACTION_STEPS)
+      end
+
+      # In a song that keeps the fraction of its loop, an event of +part+ on +frame+ as a table holds it: the frame it
+      # is struck on when the count of the fraction stands as the first time round starts, and its place (see
+      # due_frame). An event with no place, or in any other song, is as it is with place 0.
+      def exact_frame_and_place(song, part, frame)
+        exact = exact_loop(song)
+        place = exact && part.places ? part.places.fetch(frame, 0) : 0
+        return [frame, 0] if place.zero?
+
+        shift = FRACTION_STEPS / PLACE_STEPS
+        [frame - ((exact.start_fraction + (place * shift)) / FRACTION_STEPS), place]
+      end
 
       # How the song comes round when it keeps the fraction of its loop, or nil for one that does not
       # ask, or whose loop is a whole number of frames, which plays the same either way.

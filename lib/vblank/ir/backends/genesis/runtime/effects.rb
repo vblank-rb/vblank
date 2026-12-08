@@ -118,7 +118,7 @@ module VBlank
             # A call of rt_sfx_claim, inline, by the rank's place in D0, for the part whose entry and note are
             # at +entry+ and +note+. The zero flag is clear when the note takes the voice, and set when a holder
             # of a higher rank keeps it.
-            def emit_claim_call(asm, at, entry: Music::ENTRY, note: Music::NOTE, fm: false)
+            def emit_claim_call(asm, at, entry: Music::ENTRY, note: Music::NOTE, fm: false, note_places: false)
               m = Genesis::Music
               asm.move(:w, asm.d(0), at.call(CLAIM_RANK))
               asm.movea(:l, at.call(entry), asm.a(0))
@@ -132,6 +132,7 @@ module VBlank
               end
               asm.movea(:l, at.call(note), asm.a(0))
               asm.move(:w, asm.disp(0, m::NOTE_SOUNDS), at.call(CLAIM_SOUNDS))
+              asm.and(:w, asm.imm(1), at.call(CLAIM_SOUNDS)) if note_places # the note's place in a loop is kept above that bit
               asm.jsr(asm.abs_l("rt_sfx_claim"))
               asm.label("rt_sfx_claim_decided") if fm
               asm.tst(:w, asm.d(0))

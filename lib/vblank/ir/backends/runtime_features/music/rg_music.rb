@@ -84,6 +84,7 @@ def rg_music_setup
   @rg_song = 0 # where the playing song's numbers start in @rg_game_music
   @rg_song_frame = 0
   @rg_song_end = 0 # the frame this time round ends on (an exact loop moves it each time round)
+  @rg_loop_phase = 0 # ...and where it stood as this time round started
   @rg_loop_fraction = 0 # where the count of the loop's fraction of a frame has got to, in 65536ths
   @rg_voices_taken = 0 # a bit a console voice a sound effect has sounded on since the song started
   @rg_part_count = 0
@@ -476,6 +477,7 @@ def rg_switch_to_wanted_song
   @rg_song = rg_song_numbers(@rg_playing)
   @rg_song_end = @rg_game_music[@rg_song]
   @rg_loop_fraction = @rg_game_music[@rg_song + 7]
+  @rg_loop_phase = (@rg_game_music[@rg_song + 7] - @rg_game_music[@rg_song + 6]) & 0xFFFF
   @rg_part_count = @rg_game_music[@rg_song + 4]
   if @rg_part_count > RG_PARTS_MOST
     rg_fault("song number #{@rg_playing} has #{@rg_part_count} parts, and the most is #{RG_PARTS_MOST}")
@@ -1069,6 +1071,13 @@ def rg_music_start_here_one_of(songs, count, which)
   rg_music_start_here
 end
 
+# The frame a note of the song is struck on (rg_music.c's note_due).
+def rg_note_due(at)
+  return at if at <= 0xFFFF
+
+  (at & 0xFFFF) + ((@rg_loop_phase + ((at >> 16) << 8)) >> 16)
+end
+
 def rg_play_song_frame
   rg_follow_level(@rg_level_variable.call) if @rg_level_variable
   return if @rg_music_held
@@ -1078,7 +1087,7 @@ def rg_play_song_frame
     next if part.next_note >= part.count
 
     note = part.notes + (RG_NUMBERS_PER_NOTE * part.next_note)
-    next if @rg_game_music[note] != @rg_song_frame
+    next if rg_note_due(@rg_game_music[note]) != @rg_song_frame
 
     rg_play_note(part, note)
     part.next_note += 1
@@ -1094,6 +1103,7 @@ def rg_play_song_frame
   @rg_song_frame = @rg_game_music[@rg_song + 1]
   @rg_song_end = @rg_game_music[@rg_song]
   if @rg_game_music[@rg_song + 5] != 0 || @rg_game_music[@rg_song + 6] != 0
+    @rg_loop_phase = @rg_loop_fraction
     @rg_loop_fraction += @rg_game_music[@rg_song + 6]
     @rg_song_end = @rg_song_frame + @rg_game_music[@rg_song + 5] + (@rg_loop_fraction >> 16)
     @rg_loop_fraction &= 0xFFFF
@@ -1113,7 +1123,7 @@ RG_EFFECT_STATE_NUMBERS = 5 + RG_PARTS_MOST
 # sound effects' timer and tempo counts, and whether a song's start has yet to set its count.
 RgMusicFields = Data.define(:wanted, :playing, :ended, :stops, :stops_seen, :held, :song_frame, :level, :held_notes,
                            :held_voices, :effect_clock, :effect_tempo, :effect_tempo_now, :song_count_reset_pending,
-                           :song_end, :loop_fraction, :voices_taken)
+                           :song_end, :loop_fraction, :voices_taken, :loop_phase)
 
 # "music.parts", one a part of the playing tune: whether it walks its notes after the first time
 # through, and which comes next. The rest of a part is the song's, read again from it.
@@ -1128,7 +1138,8 @@ def rg_music_visit_sound_state
                                      held_voices: @rg_holder_order.length, effect_clock: @rg_effect_clock,
                                      effect_tempo: @rg_effect_tempo, effect_tempo_now: @rg_effect_tempo_now,
                                      song_count_reset_pending: rg_state_flag(@rg_song_count_reset_pending),
-                                     song_end: @rg_song_end, loop_fraction: @rg_loop_fraction, voices_taken: @rg_voices_taken
+                                     song_end: @rg_song_end, loop_fraction: @rg_loop_fraction, voices_taken: @rg_voices_taken,
+                                     loop_phase: @rg_loop_phase
                                    ))
   songs = (-1...rg_song_count)
   unless [fields.wanted, fields.playing, fields.ended].all? { |song| songs.cover?(song) } &&
@@ -1150,6 +1161,7 @@ def rg_music_visit_sound_state
   @rg_song_end = fields.song_end
   @rg_loop_fraction = fields.loop_fraction
   @rg_voices_taken = fields.voices_taken
+  @rg_loop_phase = fields.loop_phase
   rg_visit_part_walks
   rg_visit_held_notes(fields.held_notes)
   rg_visit_music_voices(fields.held_voices)

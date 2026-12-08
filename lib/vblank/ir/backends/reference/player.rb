@@ -52,6 +52,7 @@ module VBlank
             @frame = 0          # how far into that tune, in frames
             @song_end = 0       # the frame this time round ends on (IR::Tunes.exact_loop moves it each time round)
             @loop_fraction = 0  # where its count of the loop's fraction of a frame has got to, in 65536ths
+            @phase = 0          # ...and where it stood as this time round started (IR::Tunes.due_frame)
             @events = []        # the events each of its parts is walking now
             @cursors = []       # each of its parts' next event
             @sounding = {}      # a voice the song holds a note on -> its written volume (see #record_note_volume)
@@ -481,7 +482,7 @@ module VBlank
               channel = kind == :fm ? IR::Tunes::FM_CHANNEL + (fms += 1) - 1 : console_channel(kind) { squares += 1 }
               event = @events[number][@cursors[number]]
               offset, frequency, instrument, volume, envelope = event
-              next unless offset == @frame
+              next unless due_frame(song, part, offset) == @frame
 
               # A voice a sound effect holds with a higher rank, or a mixer with no voice this note
               # can have: the part carries on in time, silent here, and is heard again from its
@@ -775,6 +776,7 @@ module VBlank
             @frame = 0
             @song_end = @playing ? @songs[@playing].total_frames : 0
             @loop_fraction = IR::Tunes.exact_loop(@songs[@playing])&.first_fraction || 0 if @playing
+            @phase = IR::Tunes.exact_loop(@songs[@playing])&.start_fraction || 0 if @playing
             @events = @playing ? passes(@playing).map(&:first) : []
             @cursors = Array.new(@events.size, 0)
             true
@@ -803,6 +805,7 @@ module VBlank
             @frame = IR::Tunes.loop_frame(song)
             @song_end = song.total_frames
             if (exact = IR::Tunes.exact_loop(song))
+              @phase = @loop_fraction
               @loop_fraction += exact.fraction
               @song_end = @frame + exact.whole + @loop_fraction / IR::Tunes::FRACTION_STEPS
               @loop_fraction %= IR::Tunes::FRACTION_STEPS
@@ -810,6 +813,15 @@ module VBlank
             @events = passes(@playing).map(&:again)
             @cursors.fill(0)
             @fm_patches.clear
+          end
+
+          # The frame an event of +part+ on frame +frame+ is struck on in this time round: that frame, or one more or
+          # less where the song keeps the fraction of a frame its loop has (IR::Tunes.due_frame).
+          def due_frame(song, part, frame)
+            exact = IR::Tunes.exact_loop(song)
+            return frame unless frame && exact && part.places
+
+            IR::Tunes.due_frame(frame, part.places.fetch(frame, 0), exact, @phase)
           end
 
           # The music volume has moved: every voice holding a note takes the new level — a square

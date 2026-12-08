@@ -78,6 +78,44 @@ class TestExactSongLoopOnTheGenesis < Minitest::Test
     assert_equal key, strikes.first(key.size)
   end
 
+  # A tick is 5/3 of a frame at this tempo, so a loop of 4 ticks is 20/3 frames and each note of it falls
+  # a different fraction of a frame into its time round.
+  FIVE_THIRDS = Rational(5, 3)
+  FOUR_NOTES = %i[C4 E4 G4 B4].freeze
+
+  private def four_note_game
+    notes = FOUR_NOTES.each_with_index.map { |key, tick| Score::Note.new(at: tick, key: key, length: 1) }
+    score = Score.new(tempo: 90, ticks_per_beat: 24, length: 4, exact_loop: true, parts: [Score::Part.new(notes: notes)])
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
+    b.instance_eval do
+      screen :bitmap
+      enable_sound
+      music = songs :music, [score]
+      count = var(:count, 0)
+      game_loop do
+        music.play 0 if count.zero?
+        count.store! count + 1
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # Every note of every time round is struck on round(exact time of the note), rounded once from the song's
+  # start, not on the round's own rounded start plus the note's rounded place in it.
+  def test_every_note_of_a_later_time_round_is_struck_where_its_exact_time_puts_it
+    program = four_note_game
+    game_player.run(program, frames: FRAMES)
+    strikes = strikes_of(program)
+    first = strikes.first
+    key = (0...TIMES_ROUND).flat_map do |round|
+      FOUR_NOTES.each_index.map { |tick| first + ((FIVE_THIRDS * 4 * round) + (FIVE_THIRDS * tick)).round }
+    end
+
+    assert_equal key, strikes.first(key.size)
+  end
+
   def test_a_loop_that_keeps_no_fraction_comes_round_every_whole_frames
     program = game(exact_loop: false)
     strikes = strikes_of(program)

@@ -824,7 +824,7 @@ module VBlank
               if part.from_file
                 numbers.concat(encoded_part_read_at_start(song, part, number, lane, comes_round: comes_round, part_at: numbers.size))
               else
-                numbers.concat(encoded_part(part, number, pass, lane))
+                numbers.concat(encoded_part(part, number, pass, lane, song))
               end
             end
             numbers
@@ -851,10 +851,22 @@ module VBlank
           # A part: which kind of voice it plays on, which of its song's parts it is, the two
           # things that give what its voice sounds like, and its notes. A recorded part's +lane+ is
           # which of the song's recorded parts it is.
-          def encoded_part(part, number, pass, lane)
+          #
+          # In a song that keeps the fraction of its loop (IR::Tunes.exact_loop), a note's frame number also holds
+          # its place past its frame (Audio::Music::Part#places) above bit 16, which the player works out the
+          # frame it strikes on from (IR::Tunes.due_frame).
+          def encoded_part(part, number, pass, lane, song)
             kind = Tunes.part_kind(part)
             [part_kind_number(kind), number, *part_tone(kind, part, lane), pass.first.size, pass.again.size,
-             *(pass.first + pass.again).flat_map { |note| encoded_note(note, part, kind) }]
+             *(pass.first + pass.again).flat_map { |note| encoded_note_in_song(note, part, kind, song) }]
+          end
+
+          # +note+ as encoded_note has it, its frame number holding its place in a loop that keeps its fraction.
+          def encoded_note_in_song(note, part, kind, song)
+            frame, place = Tunes.exact_frame_and_place(song, part, note.first)
+            numbers = encoded_note(note, part, kind)
+            numbers[0] = frame | (place << 16)
+            numbers
           end
 
           # --- a part's notes read from the start file (IR::StartFile::Notes) ---

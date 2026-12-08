@@ -56,6 +56,9 @@ module VBlank
             # the song started, which the song's parts then leave silent.
             TAKEN = "rt music taken"
             LOOP_FRACTION = "rt music loop fraction"
+            # ...and where that count stood as this time round started, which the notes of the loop add their place to
+            # to find the frame they are struck on (IR::Tunes.due_frame).
+            LOOP_PHASE = "rt music loop phase"
             SONG = "rt music song" # Where the playing tune's record is, an address
             CURSORS = "rt music cursors" # Each part's next note
             PART = "rt music part" # The part being played
@@ -112,7 +115,7 @@ module VBlank
                         takes_voices: false)
               memory.reserve(FM_MARK, 2) if fm
               memory.reserve(TAKEN, 2) if takes_voices && effects.positive?
-              [LOOP_END, LOOP_FRACTION].each { |name| memory.reserve(name, 2) } if exact_loop
+              [LOOP_END, LOOP_FRACTION, LOOP_PHASE].each { |name| memory.reserve(name, 2) } if exact_loop
               voices = voice_count(fm)
               parts = part_count(fm)
               [EFFECT_CLOCK, EFFECT_TICKED, EFFECTS_STARTING].each { |name| memory.reserve(name, 2) } if effect_clock_step
@@ -862,6 +865,9 @@ module VBlank
               if exact_loops?(memory) # the first time round ends where the tune's length says, its count standing at the record's
                 asm.move(:w, asm.disp(1, m::LENGTH), at.call(LOOP_END))
                 asm.move(:w, asm.disp(1, m::EXACT_FIRST), at.call(LOOP_FRACTION))
+                asm.move(:w, asm.disp(1, m::EXACT_FIRST), asm.d(0)) # ...and the count as the first time round starts: one loop's fraction back
+                asm.sub(:w, asm.disp(1, m::EXACT_FRACTION), asm.d(0))
+                asm.move(:w, asm.d(0), at.call(LOOP_PHASE))
               end
               if count_at_song_start # where a song's start sets the effects' tick count (IR::Tunes.effect_count_at_song_start)
                 asm.move(:w, asm.imm(count_at_song_start), at.call(EFFECT_TEMPO))
@@ -934,6 +940,14 @@ module VBlank
               asm.lea(asm.abs_l("music_data"), asm.a(0))
               asm.lea(asm.idx(0, 0, 0), asm.a(1))
               asm.move(:w, asm.disp(1, m::NOTE_FRAME), asm.d(0))
+              if exact_loops?(memory) # a note of the loop with a place falls a frame later where it and the count add up past a frame
+                asm.move(:w, asm.disp(1, m::NOTE_SOUNDS), asm.d(1))
+                asm.and(:w, asm.imm(0xFF00), asm.d(1))
+                asm.add(:w, at.call(LOOP_PHASE), asm.d(1))
+                asm.branch(:cc, "rt_music_note_on_its_frame")
+                asm.addq(:w, 1, asm.d(0))
+                asm.label("rt_music_note_on_its_frame")
+              end
               asm.cmp(:w, at.call(FRAME), asm.d(0))
               asm.branch(:ne, "rt_music_part_next")
               asm.move(:l, asm.a(1), at.call(NOTE))
@@ -960,7 +974,7 @@ module VBlank
                 end
                 asm.movea(:l, at.call(SONG), asm.a(0))
                 asm.move(:w, asm.disp(0, m::RANK), asm.d(0))
-                Effects.emit_claim_call(asm, at, fm: plays_fm_voices?(memory))
+                Effects.emit_claim_call(asm, at, fm: plays_fm_voices?(memory), note_places: exact_loops?(memory))
                 asm.branch(:eq, "rt_music_part_passed")
               end
               emit_group_at(asm, at.call(NOTE), m::NOTE_HEAD)
@@ -1013,6 +1027,7 @@ module VBlank
             # ends at its length. D0 to D2 are used.
             def emit_next_loop_end(asm, at)
               m = Genesis::Music
+              asm.move(:w, at.call(LOOP_FRACTION), at.call(LOOP_PHASE))
               asm.move(:w, asm.disp(0, m::LENGTH), at.call(LOOP_END))
               asm.move(:w, asm.disp(0, m::EXACT_WHOLE), asm.d(0))
               asm.move(:w, asm.disp(0, m::EXACT_FRACTION), asm.d(1))

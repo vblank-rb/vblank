@@ -225,6 +225,7 @@ static bool music_held;      /* the game called hold_music: the tune stays where
 static const int32_t *song; /* the playing song's numbers */
 static int32_t song_frame;  /* how far into it, in frames */
 static int32_t song_end;    /* the frame this time round ends on (an exact loop moves it each time round) */
+static int32_t loop_phase;    /* ...and where it stood as this time round started */
 static int32_t loop_fraction; /* where the count of the loop's fraction of a frame has got to, in 65536ths */
 static int32_t voices_taken;  /* a bit a console voice a sound effect has sounded on since the song started */
 static int32_t part_count;
@@ -667,6 +668,7 @@ static bool switch_to_wanted_song(void) {
   song = song_numbers(playing);
   song_end = song[0];
   loop_fraction = song[7];
+  loop_phase = (song[7] - song[6]) & 0xFFFF;
   part_count = song[4];
   if (part_count > PARTS_MOST) {
     rg_fault("song number %d has %d parts, and the most is %d", (int)playing, (int)part_count, PARTS_MOST);
@@ -1343,6 +1345,14 @@ void rg_music_start_here_one_of(const int32_t *songs, int32_t count, int32_t whi
   rg_music_start_here();
 }
 
+/* The frame a note of the song is struck on: a note of a loop that keeps its fraction of a frame holds how far past
+ * its frame it falls, in 256ths of a frame, above bit 16 of its frame, and is a frame later where that and the loop's
+ * count add up past a whole frame (IR::Tunes.due_frame). */
+static int32_t note_due(int32_t at) {
+  if (at <= 0xFFFF) return at;
+  return (at & 0xFFFF) + ((loop_phase + ((at >> 16) << 8)) >> 16);
+}
+
 static void play_song_frame(void) {
   if (level_variable) follow_level(*level_variable);
   if (music_held) return;
@@ -1350,7 +1360,7 @@ static void play_song_frame(void) {
     part_walk *part = &parts[i];
     if (part->next >= part->count) continue;
     const int32_t *note = part->notes + (NUMBERS_PER_NOTE * part->next);
-    if (note[0] != song_frame) continue;
+    if (note_due(note[0]) != song_frame) continue;
 
     play_note(part, note);
     part->next++;
@@ -1367,6 +1377,7 @@ static void play_song_frame(void) {
   song_frame = song[1];
   song_end = song[0];
   if (song[5] != 0 || song[6] != 0) {
+    loop_phase = loop_fraction;
     loop_fraction += song[6];
     song_end = song_frame + song[5] + (loop_fraction >> 16);
     loop_fraction &= 0xFFFF;
@@ -1400,7 +1411,7 @@ static void rg_music_moment_printed(void) { printf("music_playing %d\n", (int)pl
 enum {
   MUSIC_AT_WANTED, MUSIC_AT_PLAYING, MUSIC_AT_ENDED, MUSIC_AT_STOPS, MUSIC_AT_STOPS_SEEN, MUSIC_AT_HELD,
   MUSIC_AT_SONG_FRAME, MUSIC_AT_LEVEL, MUSIC_AT_HOLDING_COUNT, MUSIC_AT_HOLDER_COUNT, MUSIC_AT_EFFECT_CLOCK,
-  MUSIC_AT_EFFECT_TEMPO, MUSIC_AT_EFFECT_TEMPO_NOW, MUSIC_AT_SONG_COUNT_RESET_PENDING, MUSIC_AT_SONG_END, MUSIC_AT_LOOP_FRACTION, MUSIC_AT_VOICES_TAKEN,
+  MUSIC_AT_EFFECT_TEMPO, MUSIC_AT_EFFECT_TEMPO_NOW, MUSIC_AT_SONG_COUNT_RESET_PENDING, MUSIC_AT_SONG_END, MUSIC_AT_LOOP_FRACTION, MUSIC_AT_VOICES_TAKEN, MUSIC_AT_LOOP_PHASE,
   MUSIC_STATE_NUMBERS,
 };
 
@@ -1418,7 +1429,7 @@ static void rg_music_visit_sound_state(void) {
   int64_t general[MUSIC_STATE_NUMBERS] = {wanted,     playing, ended, stops,         stops_seen,
                                           music_held, song_frame, level, holding_count, holder_count,
                                           effect_clock, effect_tempo, effect_tempo_now, song_count_reset_pending,
-                                          song_end, loop_fraction, voices_taken};
+                                          song_end, loop_fraction, voices_taken, loop_phase};
   rg_state_numbers("music", general, MUSIC_STATE_NUMBERS);
   if (general[MUSIC_AT_WANTED] < -1 || general[MUSIC_AT_WANTED] >= SONG_COUNT || general[MUSIC_AT_PLAYING] < -1 || general[MUSIC_AT_PLAYING] >= SONG_COUNT || general[MUSIC_AT_ENDED] < -1 ||
       general[MUSIC_AT_ENDED] >= SONG_COUNT || general[MUSIC_AT_HOLDING_COUNT] < 0 || general[MUSIC_AT_HOLDING_COUNT] > PARTS_MOST || general[MUSIC_AT_HOLDER_COUNT] < 0 || general[MUSIC_AT_HOLDER_COUNT] > RG_NOISE_VOICE)
@@ -1430,6 +1441,7 @@ static void rg_music_visit_sound_state(void) {
   effect_tempo = (int32_t)general[MUSIC_AT_EFFECT_TEMPO], effect_tempo_now = (int32_t)general[MUSIC_AT_EFFECT_TEMPO_NOW];
   song_count_reset_pending = general[MUSIC_AT_SONG_COUNT_RESET_PENDING] != 0;
   song_end = (int32_t)general[MUSIC_AT_SONG_END], loop_fraction = (int32_t)general[MUSIC_AT_LOOP_FRACTION], voices_taken = (int32_t)general[MUSIC_AT_VOICES_TAKEN];
+  loop_phase = (int32_t)general[MUSIC_AT_LOOP_PHASE];
 
   /* The playing tune's parts, read again from the song, each from where the image says. */
   if (reading) {
