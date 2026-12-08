@@ -892,16 +892,22 @@ module VBlank
       # Array, and makes its pool.
       def finalize_scene_sprite_handover
         (@ruby_compiler_draw_orders || []).each do |things, settings, key, place|
-          pools = things.map { |thing| drawn_array_given?(thing) ? drawn_pool_of(thing, place) : thing }
+          pools = things.map { |thing| drawn_array_given?(thing) ? drawn_pool_of(thing, place) : thing }.compact
+          # An order of fewer than two things puts nothing in front of anything: what the game gave all left out but one.
+          next if pools.size < 2
+
           # No Array is left among them, so this is the verb's own.
           draw_in_order(*pools, **settings, &key)
         end
         super
       end
 
-      # The pool +array+, given to `draw_in_order` at +place+, is kept as.
+      # The pool +array+, given to `draw_in_order` at +place+, is kept as, or nil where the game never meets the Array.
       def drawn_pool_of(array, place)
         drawn = @ruby_compiler_places.room_held(array)
+        # An Array the build never met has nothing added to it and nothing walked: it draws nothing, as in Ruby, and
+        # takes no place in the order.
+        return nil if drawn.nil?
         return drawn.pool if drawn.is_a?(DrawnArray)
 
         raise Refused.at(place, "An Array given to `draw_in_order` that the game never adds a thing drawn as a sprite to",

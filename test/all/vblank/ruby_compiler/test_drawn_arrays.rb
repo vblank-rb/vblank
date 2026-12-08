@@ -166,6 +166,32 @@ class TestDrawnArrays < Minitest::Test
     end
   end
 
+  # An Array in a draw order that the game never adds to has nothing to draw, as in Ruby: the order is the sprite's
+  # alone, and a second Array that is added to still takes its place in it.
+  def test_an_array_in_a_draw_order_that_nothing_is_added_to_draws_nothing
+    same_on_both_front_ends(8) do |post|
+      never = Array.new(capacity: 4)
+      walkers = Array.new(capacity: 4)
+      draw_in_order(post, never, walkers) { |thing| thing.y }
+      n = 0
+      game_loop do
+        n += 1
+        post.x += 1
+        walkers << DrawnWalker.new(59 + n, 120 + n, 1) if walkers.empty?
+      end
+    end
+  end
+
+  # ...and an order left with a sprite alone has nothing to put in turn, which is not a mistake of the game's.
+  def test_a_draw_order_of_a_sprite_and_an_array_nothing_is_added_to_builds
+    built_program(:compiled) do
+      post = TestDrawnArrays.drawn_screen(self)
+      never = Array.new(capacity: 4)
+      draw_in_order(post, never) { |thing| thing.y }
+      game_loop { post.x += 1 }
+    end
+  end
+
   # Sprites declared later are drawn in front, and the Array's things stand where setup made the Array: behind the
   # cover made after it.
   def test_things_drawn_where_setup_made_the_array
@@ -737,12 +763,6 @@ class TestDrawnArrays < Minitest::Test
       TestDrawnArrays.drawn_screen(self)
       drops = []
       game_loop { drops << DrawnDrop.new(1, 2, 1) }
-    end
-    refused("an Array in a draw order that nothing is added to", /An Array given to `draw_in_order` that the game never adds a thing/, on: :compiled) do
-      post = TestDrawnArrays.drawn_screen(self)
-      walkers = []
-      draw_in_order(post, walkers) { |thing| thing.y }
-      game_loop { post.x += 1 }
     end
     refused("an item at a place", /`\[\]` on the Array `drops` of things drawn as sprites/, on: :compiled) do
       TestDrawnArrays.drawn_screen(self)
