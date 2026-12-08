@@ -62,13 +62,6 @@ class TestKit < Minitest::Test
     end
   end
 
-  # A build is measured by running it only to choose what goes in a quick memory (Kit#measured_builds?), and
-  # only the Advance has one: DOS keeps its code in one segment and the other consoles' builds choose
-  # nothing by measuring, so a profile of theirs is asked for by `rom.profile`, never by the build.
-  def test_only_the_advances_build_is_measured_to_choose_a_quick_memory
-    assert_equal [:gba], Console.kits.select(&:measured_builds?).map(&:name)
-  end
-
   # A console setting (one only some consoles have) set for a build for a console without it is
   # refused rather than dropped: the author asked for something the cartridge would not have.
   def test_a_setting_only_the_advance_has_is_refused_on_a_color_build

@@ -44,7 +44,7 @@ class TestDOSProfile < Minitest::Test
     assert_equal({ 1 => 20 }, result.passes_by_frames)
     assert_operator result.idle_share, :>, 0.1
     assert_operator result.idle_share, :<, 1
-    assert_operator result.fewest_lines_spare, :>, 10
+    assert_operator result.fewest_lines_spare, :>, 0.8 * lines_a_frame, "a routine of an eighth of a frame leaves most of it"
     assert_operator result.fewest_lines_spare, :<, lines_a_frame
     assert_equal result.fewest_lines_spare, result.fewest_lines_spare_unrounded.floor, "the same frame, unrounded"
     assert_kind_of Float, result.fewest_lines_spare_unrounded
@@ -99,6 +99,22 @@ class TestDOSProfile < Minitest::Test
     assert_operator result.idle_share, :>, 0.5
   end
 
+  # Where each routine's code begins and ends is in the build's labels: the report says how many bytes each
+  # takes, and the sizes add up to the code the game's routines are, none of the runtime's.
+  def test_the_report_gives_each_routines_size
+    program = rom(BRANCHY)
+    sizes = program.routine_sizes
+
+    assert_includes sizes.map(&:routine), "routine hard_work"
+    assert_includes sizes.map(&:routine), "main"
+    assert_equal sizes.map(&:bytes).sort.reverse, sizes.map(&:bytes), "biggest first"
+    assert_operator sizes.sum(&:bytes), :<, program.built.code, "the runtime's code is not the game's"
+    assert_operator sizes.find { |size| size.routine == "routine hard_work" }.bytes, :>, 20
+    human = StringIO.new
+    program.profile(out: human, frames: 10)
+    assert_match(/Your routines by size:.*\d+ bytes  routine hard_work/m, human.string)
+  end
+
   def test_json_carries_the_same
     out = StringIO.new
     rom(BUSY).profile(out: out, frames: 10, format: :json)
@@ -106,12 +122,47 @@ class TestDOSProfile < Minitest::Test
 
     assert_equal 10, data.fetch("passes")
     assert_match(/hard_work/, data.fetch("game").first.fetch("routine"))
+    assert_equal "routine hard_work", data.fetch("routine_sizes").map { |size| size.fetch("routine") }.grep(/hard_work/).first
   end
 
-  def test_a_press_at_the_start_of_the_measuring_is_refused_in_plain_words
+  def test_a_press_at_the_start_of_the_measuring_is_refused_with_advice_dos_can_follow
     error = assert_raises(ArgumentError) { rom(BUSY).profile(out: StringIO.new, press: [:a]) }
 
     assert_match(/DOS profile cannot press a button/, error.message)
+    assert_match(/leave out --press\. To press a button on a given frame, give a tape of presses \(--tape\)/, error.message)
+  end
+
+  EMPTY_TAPE = VBlank::Playthroughs::Tape.parse(<<~TAPE)
+    vblank tape 1
+    recorded on: SLOW 0x00000000
+    starts from: power-on
+  TAPE
+
+  # The slowest pass's frames, read one by one: the profile gives them (slowest_pass_frames), the tape
+  # reads exactly those, the pass ends in the last of them, and the routine that took them is named.
+  def test_the_frames_of_the_slowest_pass_read_by_a_tape_name_the_heavy_routine
+    slow = rom(SLOW)
+    result = slow.profile(out: StringIO.new, frames: 4)
+    taped = slow.profile(out: StringIO.new, tape: EMPTY_TAPE, frames: result.slowest_pass_frames)
+
+    assert_equal result.slowest_pass_frames.to_a, taped.readings.map(&:frame)
+    assert_equal 1, taped.readings.sum(&:passes_ended), "one pass ends over the frames of one pass"
+    assert_equal 1, taped.readings.last.passes_ended, "and it ends in the last of them"
+    assert_match(/too_much/, taped.busiest.game.first.routine.to_s)
+    assert_operator taped.readings.first.awake_share, :>, 0.9
+  end
+
+  def test_a_press_on_a_tape_reaches_the_game
+    game = VBlank.game("PRESSED", consoles: %i[dos]) do
+      total = 0
+      func(:walk) { repeat(3000) { total += 3 } }
+      game_loop { call :walk if held(:b) }
+    end
+    tape = VBlank::Playthroughs::Tape.parse("vblank tape 1\nrecorded on: PRESSED 0x00000000\nstarts from: power-on\n\n60 -\n40 b\n")
+    taped = rom(game).profile(out: StringIO.new, tape: tape, frames: 40..100)
+
+    assert_operator taped.frame(100).awake_share, :>, taped.frame(50).awake_share + 0.05
+    assert_match(/walk/, taped.frame(100).game.first.routine.to_s)
   end
 
   private

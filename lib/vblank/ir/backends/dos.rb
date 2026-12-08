@@ -124,6 +124,29 @@ module VBlank
                              :labels, :data_segment) do
           # Where the runtime counts the times the game has waited for the screen.
           def waits_counted_at = runtime.fetch(Runtime::Frame::PASSES)
+
+          # How many bytes each of the game's routines takes, biggest first.
+          def routine_sizes = RoutineSize.summed(routines)
+        end
+
+        # One routine of the game's: the offsets in the code segment its code takes, and what it is to the author.
+        GameRoutine = Data.define(:addresses, :routine)
+
+        # A label inside a routine, as the lowering names the places its loops and tests jump to
+        # (Lowering#fresh_label): the routine, what the place is, and a count ("routine work.end_loop#7").
+        PLACE_IN_ROUTINE = /\.\w+#\d+\z/
+
+        # The game's own routines among +labels+ (name to offset in the code), each running to the next label that
+        # is not a place inside it, or to +code_size+ for the last. The game's code is the routine MAIN and then
+        # each `func` and scene, in front of the runtime's.
+        def self.game_routines(labels, code_size)
+          ordered = labels.sort_by { |name, offset| [offset, name] }
+          ordered.each_with_index.filter_map do |(name, offset), at|
+            next unless name.match?(Lowering::GAME_ROUTINE) && !name.match?(PLACE_IN_ROUTINE)
+
+            following = ordered.drop(at + 1).find { |other, where| where > offset && !other.start_with?("#{name}.") }
+            GameRoutine.new(addresses: offset...(following ? following.last : code_size), routine: name)
+          end
         end
 
         # What the program comes to: +code+, the bytes the processor runs, and +data+, the bytes it only reads.
@@ -183,7 +206,8 @@ module VBlank
           places = Places.new(variables: lowering.variables, lists: lowering.lists,
                               runtime: Runtime.places(memory, sprites: sprites.positive?, view: view, sound: Lowering::Sound.used_by?(program)),
                               source_program: program, code: asm.here,
-                              bytes: ByteCounts.new(code: asm.here, data: art.bytesize), routines: [],
+                              bytes: ByteCounts.new(code: asm.here, data: art.bytesize),
+                              routines: DOS.game_routines(asm.labels, asm.here),
                               sound_entries: lowering.sound_entries, labels: asm.labels, data_segment: data_segment)
           Cartridge::DOSEXE.new(assembled.bytes.ljust(art_segment * 16, "\0") + art, title: title, entry: [0, 0],
                                 stack: [data_segment, 0xFFFE], relocations: assembled.segment_words.map { |at| [0, at] },
