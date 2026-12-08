@@ -44,7 +44,8 @@ module TitleTuneGames
   end
 
   # The one Score of the tune.
-  private def title_score
+  private def title_score(exact: false)
+    @exact = exact
     scale = [0, 2, 3, 5, 7, 8, 10].flat_map { |step| [48 + step, 60 + step, 72 + step] }
     squares = PSG_PARTS.each_with_index.map do |(plays, length, from, count), n|
       Score::Part.new(notes: title_notes(count, length, from, n + 1, scale), plays: plays, volume: 9, length: length, loop_from: from)
@@ -53,11 +54,12 @@ module TitleTuneGames
     fms = FM_PARTS.each_with_index.map do |(length, from, count), n|
       Score::Part.new(notes: title_notes(count, length, from, n + 5, scale.first(14)), plays: instruments.fetch(n), length: length, loop_from: from)
     end
-    Score.new(tempo: 150, ticks_per_beat: 24, parts: squares + fms)
+    Score.new(tempo: 150, ticks_per_beat: 24, parts: squares + fms, exact_loop: @exact)
   end
 
   # A Genesis game that plays the tune from its first frame.
-  private def title_tune_game(score = title_score)
+  # With +volume+ the music volume moves to it on the twentieth pass.
+  private def title_tune_game(score = title_score, volume: nil)
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
     b.instance_eval do
       screen :bitmap
@@ -66,6 +68,7 @@ module TitleTuneGames
       count = var(:count, 0)
       game_loop do
         music.play 0 if count.zero?
+        music_volume volume if volume && count == 20
         count.store! count + 1
         wait_vblank
       end

@@ -27,6 +27,35 @@ class TestGenesisShortNotes < Minitest::Test
     Genesis::CheckedRun.new.run(program, frames: 400)
   end
 
+  # A note of a tune that has rests says the frame its rest comes on, and the part keeps one rest for them all, so the
+  # table has no entry for a rest. The tune's table was over 45,000 bytes with its rests in it.
+  def test_a_tune_keeps_no_rest_of_its_own_in_the_song_table
+    assert Genesis::Music.note_ends?(title_tune_game)
+    assert_operator data_bytes, :<, 32_000
+  end
+
+  def test_the_tune_plays_as_the_interpreter_does_while_the_music_volume_moves
+    program = title_tune_game(volume: 50)
+    program.console = :genesis
+    Genesis::CheckedRun.new.run(program, frames: 400)
+  end
+
+  def test_the_tune_plays_as_the_interpreter_does_keeping_the_fraction_of_a_frame_its_loops_have
+    program = title_tune_game(title_score(exact: true))
+    program.console = :genesis
+    assert Genesis::Music.note_ends?(program)
+    Genesis::CheckedRun.new.run(program, frames: 400)
+  end
+
+  def test_a_tune_with_few_rests_keeps_them
+    refute Genesis::Music.note_ends?(VBlank.game("FEW", consoles: %i[gba genesis]) do
+      enable_sound
+      song(:tune) { voice(:lead) { |v| v.note :C4, :quarter } }
+      play_song :tune
+      game_loop { nil }
+    end.program)
+  end
+
   def test_a_game_with_a_wobbling_note_keeps_notes_as_long_as_before
     shortened = Genesis::Music.short_notes?(title_tune_game)
     assert shortened, "a game of plain notes keeps them short"

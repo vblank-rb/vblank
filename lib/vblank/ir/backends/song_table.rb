@@ -264,6 +264,7 @@ module VBlank
           @effect_names = IR::Tunes.effects(program).uniq
           @follows_level = self.class.follows_level?(program)
           @fm_variants = self.class.fm_variants?(program)
+          @note_ends = note_ends_in?(program)
         end
 
         # The number list +name+ is picked from by, counted from nought.
@@ -478,6 +479,10 @@ module VBlank
                 tail.concat(part_exact_words(part[:own_loop].exact)) if @part_exact
               end
               entries[entry + (HOLDS / 2)] = part[:holds] ? 1 : 0
+              if part[:rest] # past the holds bit, where the part's one rest is
+                entries[entry + (HOLDS / 2)] |= (at + tail.size) * 2
+                tail.concat(note_words(part[:rest], places))
+              end
               entries[entry + (CHANNEL / 2)] = part[:channel]
             end
             head + entries + tail
@@ -512,16 +517,57 @@ module VBlank
 
         # A note's words: its frame, its two groups' places, its volume as written, whether it sounds.
         def note_words(note, places)
-          frame, head, tail, written, sounds, recording, wobble, shapes, swell, slide, place = note
+          frame, head, tail, written, sounds, recording, wobble, shapes, swell, slide, place, off_frame, off_place = note
           pitches = slide || wobble
-          [frame, places.fetch(head), places.fetch(tail), written, (sounds ? 1 : 0) | (place.to_i << 8), swell ? places.fetch(swell) : recording || 0,
-           pitches ? places.fetch(pitches) : 0, shapes ? places.fetch(shapes) : 0].first(note_bytes / 2)
+          words = [frame, places.fetch(head), places.fetch(tail), written, (sounds ? 1 : 0) | (place.to_i << 8), swell ? places.fetch(swell) : recording || 0,
+                   pitches ? places.fetch(pitches) : 0, shapes ? places.fetch(shapes) : 0].first(note_base_bytes / 2)
+          return words unless @note_ends
+
+          words << (off_frame || NOTE_NEVER_ENDS)
+          words << (off_place.to_i << 8) if note_places_in_table?
+          words
         end
+
+        # The frame a note's rest comes on is kept as a word of the note itself where its part has its rests dropped
+        # (Genesis::Music.note_ends?), and this word means it has none: the note sounds until the next one.
+        NOTE_NEVER_ENDS = 0xFFFF
 
         # How long each note is in bytes. NOTE_BYTES, unless a subclass's player never reads a note's swell, recording,
         # wobble or shapes words, and so keeps none (NOTE_SHORT_BYTES). A console that keeps notes apart
         # (+notes_apart+) always has NOTE_BYTES.
         def note_bytes = NOTE_BYTES
+
+        # How long a note is before the words that say where its rest comes (Genesis::Music.note_ends?).
+        def note_base_bytes = note_bytes
+
+        # Whether the table drops each song part's rests, a note instead saying the frame its rest would have come on
+        # (NOTE_NEVER_ENDS for none), and a part keeping its one rest once beside its notes. A subclass whose player
+        # ends a note at that frame says so.
+        def note_ends_in?(_program) = false
+
+        # Whether a note's word that says whether it sounds holds its place past its frame, and so its rest's place is kept too.
+        def note_places_in_table? = false
+
+        # +part+'s lists of notes, as +events+ and their layouts: the rests taken out, each note before one taking its frame
+        # and place, and the one rest the part keeps. Every rest of a part is the same note but for its frame and its place
+        # (Music.note_ends?), so keeping one stands for all.
+        def without_rests(events_of_lists, lists)
+          rest = nil
+          kept = lists.each_with_index.map do |layouts, which|
+            notes = []
+            layouts.each_with_index do |layout, i|
+              if events_of_lists[which][i][1].zero?
+                rest ||= layout.dup
+                notes.last[11, 2] = [layout[0], layout[10].to_i]
+              else
+                notes << layout.dup
+              end
+            end
+            notes
+          end
+          rest[0], rest[10] = 0, 0 if rest
+          [kept, rest]
+        end
 
         # What the table holds for one part: its two lists of notes, the first time round and every
         # time after, each note [its frame, its head group, its tail group, its volume as written,
@@ -555,6 +601,9 @@ module VBlank
             end
           end
           layout = { lists: lists, holds: IR::Tunes.part_kind(part) != :noise, channel: channel, own_loop: part.own_loop }
+          if @note_ends
+            layout[:lists], layout[:rest] = without_rests([passes.first, passes.again], lists)
+          end
           return layout if !follows_level? || self.class.recorded?(channel) # a recorded note's are its own (#recorded_level_record)
 
           sides = part.events.any? { |event| event[1].positive? && IR::Tunes.note_side(part, event) } ? [nil, :left, :right] : [nil]

@@ -59,7 +59,55 @@ module VBlank
               !Lowering::Sound.samples?(program)
           end
 
-          def note_bytes = @short_notes ? NOTE_SHORT_BYTES : NOTE_BYTES
+          def note_base_bytes = @short_notes ? NOTE_SHORT_BYTES : NOTE_BYTES
+
+          # A game whose song parts each keep their rests as the frame a note ends on (note_ends?) has a word more in a note, and
+          # another where a song keeps its notes' places.
+          def note_bytes = note_base_bytes + (@note_ends ? (note_places_in_table? ? 4 : 2) : 0)
+
+          def note_places_in_table? = @exact_loops || @part_exact
+
+          # Whether every part of every song keeps its rests as a note's own end: each list has a rest only after a sounding
+          # note, none after another rest or at its start, and every rest of a part is the same but for its frame, so the
+          # part keeps one rest and each note says when to play it. A part that plays a recording keeps its rests as they are.
+          def self.note_ends?(program)
+            songs = IR::Tunes.declared_songs(program)
+            return false unless songs.any? && songs.all? do |song|
+              IR::Tunes.loop_passes(song).each_with_index.all? do |passes, number|
+                IR::Tunes.part_kind(song.voices.fetch(number)) != :recorded && rests_follow_notes?(passes)
+              end
+            end
+
+            bytes_saved(program, songs) >= NOTE_ENDS_WORTH
+          end
+
+          # How many bytes of table a game's songs must lose for the player's code for ending notes to pay for itself.
+          NOTE_ENDS_WORTH = 400
+
+          # What dropping the rests of +songs+ takes out of the table, less the words each remaining note gains: counted over each
+          # part's two lists, without the sharing between them, which is only ever a saving.
+          def self.bytes_saved(program, songs)
+            base = short_notes?(program) ? NOTE_SHORT_BYTES : NOTE_BYTES
+            gained = exact_loops?(program) || part_exact_loops?(program) ? 4 : 2
+            songs.sum do |song|
+              IR::Tunes.loop_passes(song).sum do |passes|
+                [passes.first, passes.again].sum do |events|
+                  rests = events.count { |event| event[1].zero? }
+                  (rests * base) - ((events.size - rests) * gained)
+                end
+              end
+            end
+          end
+
+          def self.rests_follow_notes?(passes)
+            lists = [passes.first, passes.again]
+            lists.all? do |events|
+              events.each_cons(2).all? { |before, after| after[0] > before[0] && !(before[1].zero? && after[1].zero?) } &&
+                (events.empty? || !events.first[1].zero?)
+            end && lists.flat_map { |events| events.select { |event| event[1].zero? }.map { |rest| rest.drop(2) } }.uniq.size <= 1
+          end
+
+          def note_ends_in?(program) = self.class.note_ends?(program)
 
           LoweringError = Genesis::LoweringError
 

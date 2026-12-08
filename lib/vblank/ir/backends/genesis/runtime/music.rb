@@ -72,6 +72,9 @@ module VBlank
             LOOP_PHASE = "rt music loop phase"
             SONG = "rt music song" # Where the playing tune's record is, an address
             CURSORS = "rt music cursors" # Each part's next note
+            # Each part's frame its sounding note ends on, in a game whose songs drop their rests (Genesis::Music.note_ends?), or
+            # NOTE_NEVER_ENDS for none; the part's frame counted as the part's note is, its place past the frame already added.
+            ENDS = "rt music note ends"
             PART = "rt music part" # The part being played
             PARTS_IN = "rt music parts in" # How many parts there are
             ENTRY = "rt music entry" # Where the part being played's entry is, an address
@@ -131,7 +134,7 @@ module VBlank
             # +follows_level+ for a game that sets the music volume; +effects+ how many sound effects it has.
             def reserve(memory, follows_level: false, effects: 0, holds: false, wobbles: false, steps_shapes: false, swells: false,
                         slides: false, fm_slides: false, sides: false, fm_variants: false, effect_clock_step: nil, effect_tempo_step: nil, tempo_now: false, fm: false, exact_loop: false,
-                        takes_voices: false, part_loops: false, short_notes: false, part_exact: false)
+                        takes_voices: false, part_loops: false, short_notes: false, part_exact: false, note_ends: false)
               memory.reserve(FM_MARK, 2) if fm
               memory.reserve(SHORT_NOTES, 2) if short_notes
               memory.reserve(TAKEN, 2) if takes_voices && effects.positive?
@@ -156,6 +159,7 @@ module VBlank
               [NAMED, PLAYING, STOPS, STOPS_SEEN, ENDED, FRAME, AGAIN, PART, PARTS_IN].each { |name| memory.reserve(name, 2) }
               [SONG, ENTRY, NOTE].each { |name| memory.reserve(name, 4) }
               memory.reserve(CURSORS, parts * 2)
+              memory.reserve(ENDS, parts * 2) if note_ends
               Effects.reserve(memory, effects) if effects.positive?
               return unless follows_level
 
@@ -199,7 +203,9 @@ module VBlank
             def note_places?(memory) = exact_loops?(memory) || part_exact?(memory)
 
             # How long a note of the game's table is, in bytes (Genesis::Music#note_bytes).
-            def note_bytes(memory) = memory.reserved?(SHORT_NOTES) ? Genesis::Music::NOTE_SHORT_BYTES : Genesis::Music::NOTE_BYTES
+            def note_bytes(memory) = note_base_bytes(memory) + (note_ends?(memory) ? (note_places?(memory) ? 4 : 2) : 0)
+            def note_base_bytes(memory) = memory.reserved?(SHORT_NOTES) ? Genesis::Music::NOTE_SHORT_BYTES : Genesis::Music::NOTE_BYTES
+            def note_ends?(memory) = memory.reserved?(ENDS)
             def takes_voices?(memory) = memory.reserved?(TAKEN)
             def wobbles?(memory) = memory.reserved?(WOBBLES)
             def plays_fm_voices?(memory) = memory.reserved?(FM_MARK)
@@ -969,6 +975,7 @@ module VBlank
 
               asm.label("rt_music_from_the_top")
               part_count(plays_fm_voices?(memory)).times { |part| asm.clr(:w, at.call(CURSORS, part * 2)) }
+              part_count(plays_fm_voices?(memory)).times { |part| asm.move(:w, asm.imm(Genesis::Music::NOTE_NEVER_ENDS), at.call(ENDS, part * 2)) } if note_ends?(memory)
               if part_loops?(memory) # each part on its own clock starts again from its first frame
                 part_count(plays_fm_voices?(memory)).times do |part|
                   asm.clr(:w, at.call(PART_FRAMES, part * 2))
@@ -1105,7 +1112,7 @@ module VBlank
               asm.lea(at.call(CURSORS), asm.a(1))
               asm.move(:w, asm.idx(1, 0, 1, :w), asm.d(0))
               asm.cmp(:w, asm.d(2), asm.d(0))
-              asm.branch(:cc, "rt_music_part_next")
+              asm.branch(:cc, note_ends?(memory) ? "rt_music_part_idle" : "rt_music_part_next")
               # The next note: its frame, and where its groups are.
               asm.mulu(asm.imm(note_bytes(memory)), asm.d(0))
               asm.and(:l, asm.imm(0xFFFF), asm.d(3))
@@ -1142,7 +1149,8 @@ module VBlank
               else
                 asm.cmp(:w, at.call(FRAME), asm.d(0))
               end
-              asm.branch(:ne, "rt_music_part_next")
+              asm.branch(:ne, note_ends?(memory) ? "rt_music_part_idle" : "rt_music_part_next")
+              asm.label("rt_music_part_play")
               asm.move(:l, asm.a(1), at.call(NOTE))
               if recorded # a part that plays a recording: its note in Recordings' place
                 asm.movea(:l, at.call(ENTRY), asm.a(0))
@@ -1177,6 +1185,7 @@ module VBlank
               asm.clr(:w, at.call(Sound::FALL_SHIFT)) if memory.reserved?(Sound::FALL_SHIFT)
               emit_note_changes(asm, memory)
               asm.label("rt_music_part_passed")
+              emit_note_end_kept(asm, at, memory) if note_ends?(memory)
               asm.move(:w, at.call(PART), asm.d(1))
               asm.add(:w, asm.d(1), asm.d(1))
               asm.lea(at.call(CURSORS), asm.a(1))
@@ -1186,6 +1195,7 @@ module VBlank
               asm.addq(:w, 1, at.call(PART))
               asm.bra("rt_music_part")
 
+              emit_note_end_due(asm, at, memory) if note_ends?(memory)
               emit_part_clock(asm, at, part_exact?(memory)) if part_loops?(memory)
 
               # rt_music_entry: ENTRY and A0 = where part PART's entry is.
@@ -1222,6 +1232,68 @@ module VBlank
               asm.jsr(asm.abs_l("rt_music_from_the_top"))
               asm.label("rt_music_song_frame_done")
               asm.rts
+            end
+
+            # rt_music_part_idle: no note of the part is due this frame. The part's sounding note ends here if its frame is the one
+            # the note named (Genesis::Music.note_ends?): the part's one rest plays, as a rest of the list would, and the part's
+            # cursor stays where it was.
+            def emit_note_end_due(asm, at, memory)
+              m = Genesis::Music
+              asm.label("rt_music_part_idle")
+              asm.movea(:l, at.call(ENTRY), asm.a(0))
+              asm.move(:w, at.call(FRAME), asm.d(1))
+              if part_loops?(memory)
+                asm.tst(:w, asm.disp(0, m::PART_LOOP))
+                asm.branch(:eq, "rt_music_idle_clock_chosen")
+                asm.move(:w, at.call(PART), asm.d(1))
+                asm.add(:w, asm.d(1), asm.d(1))
+                asm.lea(at.call(PART_FRAMES), asm.a(1))
+                asm.move(:w, asm.idx(1, 0, 1, :w), asm.d(1))
+                asm.label("rt_music_idle_clock_chosen")
+              end
+              asm.move(:w, at.call(PART), asm.d(0))
+              asm.add(:w, asm.d(0), asm.d(0))
+              asm.lea(at.call(ENDS), asm.a(1))
+              asm.cmp(:w, asm.idx(1, 0, 0, :w), asm.d(1))
+              asm.branch(:ne, "rt_music_part_next")
+              asm.move(:w, asm.disp(0, m::HOLDS), asm.d(0))
+              asm.and(:w, asm.imm(0xFFFE), asm.d(0))
+              asm.branch(:eq, "rt_music_part_next")
+              emit_table_place(asm, 1)
+              asm.move(:w, at.call(PART), asm.d(1))
+              asm.add(:w, asm.d(1), asm.d(1))
+              asm.lea(at.call(CURSORS), asm.a(0))
+              asm.subq(:w, 1, asm.idx(0, 0, 1, :w)) # played as a note, so the cursor moves on past it: it is put back one first
+              asm.bra("rt_music_part_play")
+            end
+
+            # What the note just played (NOTE) says about the frame it ends on, kept for its part: the frame a part's clock reaches
+            # when its rest is due. A note's place past its frame, added to where the loop's count stood as this time round
+            # started, can carry into the next frame, as it does for a note's own frame.
+            def emit_note_end_kept(asm, at, memory)
+              off_at = note_base_bytes(memory)
+              asm.movea(:l, at.call(NOTE), asm.a(1))
+              asm.move(:w, asm.disp(1, off_at), asm.d(0))
+              if note_places?(memory)
+                asm.cmp(:w, asm.imm(Genesis::Music::NOTE_NEVER_ENDS), asm.d(0))
+                asm.branch(:eq, "rt_music_note_end_kept")
+                asm.move(:w, asm.disp(1, off_at + 2), asm.d(1))
+                if part_exact?(memory)
+                  asm.move(:w, at.call(PART), asm.d(2))
+                  asm.add(:w, asm.d(2), asm.d(2))
+                  asm.lea(at.call(PART_PHASES), asm.a(0))
+                  asm.add(:w, asm.idx(0, 0, 2, :w), asm.d(1))
+                else
+                  asm.add(:w, at.call(LOOP_PHASE), asm.d(1))
+                end
+                asm.branch(:cc, "rt_music_note_end_kept")
+                asm.addq(:w, 1, asm.d(0))
+                asm.label("rt_music_note_end_kept")
+              end
+              asm.move(:w, at.call(PART), asm.d(1))
+              asm.add(:w, asm.d(1), asm.d(1))
+              asm.lea(at.call(ENDS), asm.a(0))
+              asm.move(:w, asm.d(0), asm.idx(0, 0, 1, :w))
             end
 
             # rt_music_part_clock: the part at ENTRY moves its own frame on, if it loops on its own
@@ -1408,7 +1480,12 @@ module VBlank
               asm.bra("rt_music_note_not_held")
               asm.label("rt_music_note_may_hold")
               asm.movea(:l, at.call(ENTRY), asm.a(0))
-              asm.tst(:w, asm.disp(0, m::HOLDS))
+              if note_ends?(memory) # the word keeps the part's rest beside its holds bit
+                asm.move(:w, asm.disp(0, m::HOLDS), asm.d(0))
+                asm.and(:w, asm.imm(1), asm.d(0))
+              else
+                asm.tst(:w, asm.disp(0, m::HOLDS))
+              end
               asm.branch(:eq, "rt_music_note_not_held")
               asm.move(:w, asm.d(3), asm.d(0))
               asm.and(:w, asm.imm(held_bits(memory)), asm.d(0))
