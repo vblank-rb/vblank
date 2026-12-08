@@ -26,7 +26,7 @@ class TestPartLoopsOnTheGenesis < Minitest::Test
     Score.new(tempo: 150, ticks_per_beat: 24, parts: [squares, second, noise, fm])
   end
 
-  private def game(score)
+  private def game(score, volume: nil)
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
     b.instance_eval do
       screen :bitmap
@@ -35,6 +35,7 @@ class TestPartLoopsOnTheGenesis < Minitest::Test
       count = var(:count, 0)
       game_loop do
         music.play 0 if count.zero?
+        music_volume volume if volume && count == 20
         count.store! count + 1
         wait_vblank
       end
@@ -69,5 +70,10 @@ class TestPartLoopsOnTheGenesis < Minitest::Test
 
   def test_the_cartridge_and_every_build_play_alike
     game_player.run(game(tune), frames: FRAMES)
+  end
+
+  # A music volume that moves while the parts loop on their own sounds each part's held note again at the new level.
+  def test_the_cartridge_and_every_build_play_alike_while_the_music_volume_moves
+    game_player.run(game(tune, volume: 50), frames: FRAMES)
   end
 end
