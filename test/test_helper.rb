@@ -191,39 +191,3 @@ class Minitest::Test # rubocop:disable Style/ClassAndModuleChildren
   # quietly.
   include VBlank::Testing::InRactors
 end
-
-# A test of the DOS lowering that builds its game by hand (`DOS::CheckedRun.new.run(program)`, `DOS.new.build(program)`)
-# is built as the run's variant too. What the 32-bit flat variant does not make yet (sound, saves;
-# Lowering::FLAT_PART) is then, on a run built as that variant, a skip naming the part, as `game_player` makes it for
-# the tests in test/all/, and not an error. A test of the refusal itself plays inside +refused_as_errors+, which gets it.
-module DOSFlatRefusalsAreSkips
-  FLAT_RUN = ENV[VBlank::Testing::Lowering::BUILT_AS_SETTING] == "flat"
-
-  # Runs the block with the flat refusals raised as the errors they are.
-  def self.refused_as_errors
-    Thread.current[:flat_refusals_are_errors] = true
-    yield
-  ensure
-    Thread.current[:flat_refusals_are_errors] = false
-  end
-
-  def run(program, **options)
-    skipping_flat_refusal { super }
-  end
-
-  def build(program, **options)
-    skipping_flat_refusal { super }
-  end
-
-  private
-
-  def skipping_flat_refusal
-    yield
-  rescue VBlank::IR::Backends::DOS::Lowering::NotMadeYet => e
-    raise unless FLAT_RUN && e.part == VBlank::IR::Backends::DOS::Lowering::FLAT_PART && !Thread.current[:flat_refusals_are_errors]
-
-    raise VBlank::Testing::MissingFeature, "The DOS build does not make yet: #{e.part}"
-  end
-end
-VBlank::IR::Backends::DOS::CheckedRun.prepend(DOSFlatRefusalsAreSkips)
-VBlank::IR::Backends::DOS.prepend(DOSFlatRefusalsAreSkips)

@@ -171,7 +171,6 @@ and a game that reaches one of these parts is refused, naming the part, until it
 - rumble: reached with `rumble`; the steps `rumble`
 - a block of tiles set at once: reached with `background`; the steps `set_tile_block`
 - the 640 × 480 screen (variants: { dos: :vesa_640x480 }): a game that uses one is refused.
-- 32-bit flat memory with saves in a file or sound: a game that uses one is refused.
 - sprites put in order by a list: a game that uses one is refused.
 - a screen of tiles with other colours, or a sprite turning in blocks; sprites painted from a list: a game that uses one is refused.
 - a fade of part of the screen (`inside:`, `outside:`, `under:`): a game that uses one is refused.

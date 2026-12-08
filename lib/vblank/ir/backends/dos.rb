@@ -185,6 +185,8 @@ module VBlank
 
         private def build_keeping_art(program, title, cache, extended_art:)
           memory = Memory.new(Screen.of(program))
+          # A flat build goes back to real mode to call DOS for its art above 1 MB and for its save file.
+          real_call = !extended_art.nil? || (memory.screen.flat? && SaveLayout.named_by?(program))
           sprites = Lowering::Sprites.count_in(program)
           walks = Lowering.walks_colors?(program)
           view = Lowering.shown_through_view?(program)
@@ -198,7 +200,7 @@ module VBlank
                                   music_level: Lowering::Sound.follows_level?(program),
                                   music_changes: Lowering::Sound.changes_of(program),
                                   samples: Lowering::Sound.samples?(program), chip_logs: Lowering::Sound.chip_logs?(program),
-                                  real_call: !extended_art.nil?)
+                                  real_call: real_call)
           memory.reserve(Runtime::Frame::LAST_PASS, 4) if cache.plan.keeps_last_pass_number?
           Lowering::Sprites.reserve(memory, program)
           Lowering::Scenery.reserve(memory, program)
@@ -209,10 +211,10 @@ module VBlank
             # The start is 16-bit code at the top of the image, and the tables of the switch follow it
             # (Runtime::Flat); the game's code and the runtime's after them are 32-bit.
             asm.selectors = Runtime::Flat::SELECTORS
-            Runtime::Flat.emit_real_mode_start(asm, memory, extended_art: extended_art)
+            Runtime::Flat.emit_real_mode_start(asm, memory, extended_art: extended_art, real_call: real_call)
             Runtime::Flat.emit_tables(asm, Runtime::Flat.handlers_by_irq(timer: "rt_timer", keyboard: "rt_keyboard",
                                                                                     sound_blaster: (Lowering::Sound.samples?(program) ? "rt_sample_irq" : nil)),
-                                      real_call: !extended_art.nil?)
+                                      real_call: real_call)
           else
             asm.jmp("start")
           end
@@ -229,7 +231,7 @@ module VBlank
                                     effect_timer: Lowering::Sound.effect_timer(program),
                                     music_level: Lowering::Sound.follows_level?(program), main_volume: program.main_volume,
                                     music_changes: Lowering::Sound.changes_of(program), samples: lowering.sample_settings,
-                                    extended_art: extended_art)
+                                    extended_art: extended_art, real_call: real_call)
           # A flat build's code can pass one segment: every place in it is a 32-bit offset, the tables the code keeps
           # (the sines, the palette fades) are read through wide places, and what is too much for the machine
           # is refused with the memory (refuse_too_much_memory!).

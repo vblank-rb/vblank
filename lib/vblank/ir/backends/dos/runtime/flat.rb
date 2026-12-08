@@ -127,14 +127,25 @@ module VBlank
           # interrupts in (the BIOS's disk routines wait on them). It then does `int 21h` with the registers a block of
           # numbers in the data segment holds (REAL_REGISTERS), writes them back, and returns the way it came:
           # interrupts off, the controller moved again, the program's tables, PE, a far jump to rt_real_returned.
-          # The one place saves in a file and the sound's buffer will call DOS through is this routine, so it is general: any interrupt of DOS or the BIOS, with the registers set by the caller. The bounce buffer
-          # for a file's bytes is a place of the data segment, since real mode's DS is the data segment, and stays there
-          # after the art is read: it is 8K of numbers' segment that a later call back to DOS needs.
+          # The one place saves in a file and the art's loading call DOS through is this routine, so it is general: any
+          # interrupt of DOS or the BIOS, with the registers set by the caller. The bounce buffer for the art's bytes is a place
+          # of the data segment, since real mode's DS is the data segment (or the save memory's, for a save file's bytes).
           #
-          # The caller's interrupt flag and the game's interrupt masks are put back on the way out. The BIOS's timer would
-          # run at its own rate once interrupts are let in, and the game's timer (rt_timer) is not the BIOS's, so a call is
-          # safe only before the program starts its timer (Runtime#emit_interrupts_start); after that rt_real_interrupt
-          # stops the program with a fault mark (FAULT_REAL_CALL_TOO_LATE) rather than run the BIOS's timer under the game.
+          # The caller's interrupt flag and the game's interrupt masks are put back on the way out. While the processor is in
+          # real mode the first controller's IRQs are at the BIOS's vectors, so the Sound Blaster's line is masked for the
+          # call (nothing there answers the card, and its buffer plays on over the last half until the call ends).
+          #
+          # ### The timer during a call
+          #
+          # The program's timer runs at its own rate, which is not the BIOS's, so the BIOS's timer routine would count time
+          # wrongly if it ran under a call that is made while the game plays (the save file's). Instead, for the length of
+          # such a call the timer's entry of the real interrupt table points at a routine of the program's
+          # (rt_real_timer_ticks) that counts the tick and tells the controller it was served. The entry is put back after the
+          # call, the ticks are added to the program's count (Frame::TIMER_TICKS), and a song kept as AdLib writes is moved
+          # on by as many ticks (rt_chiplog_timer), so its time does not stop for a save. The other choice was to give the
+          # tick to the program's own handler in real mode, which is 32-bit code that real mode cannot run. The cost is the
+          # keyboard's and the BIOS's own interrupts: a key pressed during the call reaches the BIOS's keyboard routine
+          # and not the game's, and the floppy drive's motor timeout, which the BIOS's timer counts, does not run.
           #
           # The game's pictures and numbers stay in the first megabyte (DMA and the card need that); only the art
           # moves. A build that fits below the first megabyte keeps its art in the image as it always did, and one
@@ -142,12 +153,10 @@ module VBlank
           #
           # ### What is not made yet
           #
-          # Saves in a file (a call back to DOS exists now, rt_real_interrupt, but only before the game's timer starts, so
-          # the saves are to be moved to the start or the call made safe) and the Sound Blaster. A game that reaches one is
-          # refused by name (Lowering::FLAT_PART). Variables past 64K, and art that is not tile art past the first 64K of
-          # the art, are held to the limits of the plain build. Where the Sound Blaster is made, its DMA buffer must stay in
-          # the first megabyte and not cross a 64K boundary, because the DMA chip counts 16 bits of address and has 24 in
-          # all: that is a place in the numbers' segment, and a hardware address is its base added to its offset.
+          # Variables past 64K, and art that is not tile art past the first 64K of the art, are held to the limits of the
+          # plain build. The Sound Blaster's DMA buffer must stay in the first megabyte and not cross a 64K boundary, because
+          # the DMA chip counts 16 bits of address and has 24 in all: that is a place in the numbers' segment, and a hardware
+          # address is its base added to its offset (Samples.emit_buffer_address_flat). Recordings stay in the first megabyte.
           module Flat
             # The selectors, each descriptor's number times 8 (bits 0 to 2 of a selector say its table and ring,
             # both nought here). The names are the segments of the plain build, and +video+ and +flat0+ are the card's
@@ -203,6 +212,7 @@ module VBlank
             # The top of the stack as the fault left it, four bytes (only in a build that calls back to real mode, where
             # a fault in that code is likely to need it): where the program was, or an error code, for a reader that looks.
             FAULT_ADDRESS_AT = FAULT_MARK_AT + 4
+            FAULT_NEXT_AT = FAULT_ADDRESS_AT + 4 # the dword under it: the address of the fault, where the top is an error code
 
             # The control register's bit 0, that turns protected mode on; and the port that turns A20 on (the
             # "fast gate" every machine since the PS/2 has), its bit 1.
@@ -240,7 +250,7 @@ module VBlank
             # taken out afterwards without moving every other. An extended build pays 8K of its 64K for it.
             REAL_REGISTERS = "rt real registers"
             REAL_FIELDS = Ractor.make_shareable(%i[eax ebx ecx edx esi edi flags target far_call saved_esp pic_master pic_slave
-                                                   game_master game_slave environment file_handle timer_running]
+                                                   game_master game_slave environment file_handle timer_running ds_save missed_ticks saved_vector]
                                                   .each_with_index.to_h { |field, number| [field, number * 4] })
             REAL_PATH = "rt real path"
             REAL_PATH_BYTES = 144
@@ -251,7 +261,9 @@ module VBlank
             # Where the BIOS has the first interrupt controller's vectors, which a call to DOS needs it back at.
             BIOS_INTERRUPT_BASE = 0x08
             # The number the fault mark gives for a call back to DOS made after the timer was started.
-            FAULT_REAL_CALL_TOO_LATE = 0xFD
+            CRITICAL_ERROR_VECTOR_AT = 0x24 * 4 # INT 24h's entry in the real interrupt table
+            FAIL_CALL = 3 # the answer to a disk error that fails the call (INT 24h's AL)
+            TIMER_VECTOR_AT = BIOS_INTERRUPT_BASE * 4 # the real interrupt table's entry for the timer
 
             # The memory manager (XMS, INT 2Fh function 4300h) and its calls: the functions that report the biggest free
             # block, allocate, lock (give the address) and free; and the cells the real-mode start keeps about it in the
@@ -315,12 +327,12 @@ module VBlank
             # ES. The byte of the command tail that asks for the start gate (see Runtime#emit_start) is kept in BL
             # all through, and the segment of the program's numbers in AX as the program tells a reader where they
             # are. Ends at the far jump into rt_protected.
-            def emit_real_mode_start(asm, memory, extended_art: nil)
+            def emit_real_mode_start(asm, memory, extended_art: nil, real_call: !extended_art.nil?)
               ica = Diagnostics::DOSMemory
               asm.bits(16)
               asm.label("start")
               # The environment's segment, where DOS keeps the program's own file name (rt_load_art), kept in BP.
-              asm.mov(:bp, X86.mem(nil, ENVIRONMENT_SEGMENT_AT, seg: :es, size: 16)) if extended_art
+              asm.mov(:bp, X86.mem(nil, ENVIRONMENT_SEGMENT_AT, seg: :es, size: 16)) if real_call
               asm.xor(:bl, :bl)
               asm.cmp(X86.mem(nil, PSP_TAIL_LENGTH, seg: :es, size: 8), 2)
               asm.jb("rt_no_tail")
@@ -333,15 +345,15 @@ module VBlank
               asm.jne("rt_already_protected")
               emit_extended_memory_start(asm, extended_art) if extended_art
               asm.push(:bx) # the BIOS may change BX and BP
-              asm.push(:bp) if extended_art
+              asm.push(:bp) if real_call
               asm.mov(:ax, Console::DOSHardware::MODE_13H)
               asm.int(0x10)
-              asm.pop(:bp) if extended_art
+              asm.pop(:bp) if real_call
               asm.pop(:bx)
               asm.cli
               # Each descriptor's base is where the loader put its segment, times 16. The art of a game that keeps it above
               # 1 MB is where the memory manager's block is, or at the first megabyte's end (EXTENDED_BASE).
-              emit_base_of_code(asm, real_call: !extended_art.nil?)
+              emit_base_of_code(asm, real_call: real_call)
               %i[data art sounds back shown save].each do |name|
                 emit_base_from_segment(asm, name) unless extended_art && name == :art
               end
@@ -359,7 +371,7 @@ module VBlank
               asm.and(:al, 0xFE) # bit 0 of this port resets the machine
               asm.out_byte(FAST_A20_PORT)
               emit_a20_check(asm)
-              emit_interrupt_masks_kept(asm) if extended_art
+              emit_interrupt_masks_kept(asm) if real_call
               asm.mov(:al, NMI_OFF) # no non-maskable interrupt while the tables are changed: it has no handler yet
               asm.out_byte(CMOS_INDEX_PORT)
               asm.mov_offset(:si, "rt_gdtr")
@@ -371,7 +383,7 @@ module VBlank
               asm.mov_to_cr0(:eax)
               asm.jmp_far_to_code32(SELECTORS.fetch(:code), "rt_protected")
               emit_refusals_in_words(asm, extended_art)
-              emit_real_call(asm, memory) if extended_art
+              emit_real_call(asm, memory) if real_call
               asm.bits(32)
             end
 
@@ -575,6 +587,8 @@ module VBlank
                 # The top of the stack: the address the program stopped at, or the error code for the vectors that push one.
                 asm.mov(:eax, X86.mem(:esp, 0, size: 32))
                 asm.mov(X86.mem(nil, FAULT_ADDRESS_AT, seg: :fs, size: 32), :eax)
+                asm.mov(:eax, X86.mem(:esp, 4, size: 32))
+                asm.mov(X86.mem(nil, FAULT_NEXT_AT, seg: :fs, size: 32), :eax)
               end
               asm.mov(X86.mem(nil, FAULT_VECTOR_AT, seg: :fs, size: 8), :bl)
               asm.mov(X86.mem(nil, FAULT_MARK_AT, seg: :fs, size: 8), FAULT_MARK)
@@ -593,6 +607,12 @@ module VBlank
             # The place the program notes that its timer has started, for emit_real_interrupt to look at.
             def real_timer_running_place(memory) = real_field(memory, :timer_running)
 
+            # Where the program kept the environment's segment (emit_real_call_start), for the save file's name.
+            def environment_place(memory) = memory[REAL_REGISTERS] + REAL_FIELDS.fetch(:environment)
+
+            # A field of a call back to DOS, for a routine that fills it (Saving's rt_dos_call).
+            def real_field_place(memory, field) = real_field(memory, field)
+
             def real_field(memory, field, size = 32) = X86.mem(nil, memory[REAL_REGISTERS] + REAL_FIELDS.fetch(field), size: size)
             private_class_method :real_field
 
@@ -605,6 +625,24 @@ module VBlank
               asm.label("rt_real_idtr")
               asm.word(0x3FF) # the interrupt table real mode has: 256 vectors of four bytes at address nought
               asm.dword(0)
+              # The timer's interrupt while a call runs in real mode, once the program's timer is set: it counts the tick and
+              # tells the controller it was served, and nothing else, so the program's own rate (not the BIOS's) is kept.
+              asm.label("rt_real_timer_ticks")
+              asm.push(:ax)
+              asm.push(:ds)
+              asm.mov_segment(:ax, :data)
+              asm.mov(:ds, :ax)
+              asm.inc(field.call(:missed_ticks))
+              asm.mov(:al, END_OF_INTERRUPT)
+              asm.out_byte(MASTER_COMMAND_PORT)
+              asm.pop(:ds)
+              asm.pop(:ax)
+              asm.iret
+              # DOS asks what to do about a disk error (INT 24h) through the program's own routine, as the plain build has it:
+              # fail the call, so the save stays in memory.
+              asm.label("rt_real_critical_error")
+              asm.mov(:al, FAIL_CALL)
+              asm.iret
               asm.label("rt_real_enter")
               asm.mov(:ax, SELECTORS.fetch(:real_data))
               %i[ds es fs gs ss].each { |register| asm.mov(register, :ax) } # each keeps this limit of 64K in real mode
@@ -621,20 +659,53 @@ module VBlank
               asm.mov(:es, :ax)
               asm.mov_offset(:si, "rt_real_idtr")
               asm.lidt(X86.mem(:si, 0, seg: :cs))
-              emit_interrupt_controllers(asm, BIOS_INTERRUPT_BASE, field.call(:pic_master, 8), field.call(:pic_slave, 8))
+              emit_interrupt_controllers(asm, BIOS_INTERRUPT_BASE, field.call(:pic_master, 8), field.call(:pic_slave, 8),
+                                         always_masked: SOUND_BLASTER_LINE)
+              asm.mov_offset(:ax, "rt_real_critical_error")
+              asm.mov(X86.mem(nil, CRITICAL_ERROR_VECTOR_AT, seg: :es, size: 16), :ax)
+              asm.mov(X86.mem(nil, CRITICAL_ERROR_VECTOR_AT + 2, seg: :es, size: 16), :cs)
+              # Once the program's timer runs, the BIOS's timer routine would run at the program's rate. A routine of the
+              # program's own takes its place for the call and only counts the ticks (rt_real_timer_ticks).
+              asm.cmp(field.call(:timer_running), 0)
+              asm.je("rt_real_timer_left")
+              asm.mov(:eax, X86.mem(nil, TIMER_VECTOR_AT, seg: :es, size: 32))
+              asm.mov(field.call(:saved_vector), :eax)
+              asm.mov_offset(:ax, "rt_real_timer_ticks")
+              asm.mov(X86.mem(nil, TIMER_VECTOR_AT, seg: :es, size: 16), :ax)
+              asm.mov(X86.mem(nil, TIMER_VECTOR_AT + 2, seg: :es, size: 16), :cs)
+              asm.label("rt_real_timer_left")
               %i[eax ebx ecx edx esi edi].each { |register| asm.mov(register, field.call(register)) }
+              # DOS reads a file's bytes from and writes them to DS:DX: the data segment, or the save memory's.
+              asm.cmp(field.call(:ds_save), 0)
+              asm.je("rt_real_data_ds")
+              asm.push(:ax)
+              asm.mov_segment(:ax, :save)
+              asm.mov(:ds, :ax)
+              asm.pop(:ax)
+              asm.label("rt_real_data_ds")
               asm.sti # the BIOS's routines for a disk wait on interrupts
-              asm.cmp(field.call(:far_call), 0)
+              asm.cmp(field.call(:far_call).with(seg: :ss), 0) # DS may be the save memory's now: SS is the data segment
               asm.jne("rt_real_far")
               asm.pushf # an interrupt's routine ends with IRET, which takes the flags a far call does not push
               asm.label("rt_real_far")
-              asm.call_far(field.call(:target, 16))
+              asm.call_far(field.call(:target, 16).with(seg: :ss))
+              asm.push(:ax)
+              asm.mov_segment(:ax, :data)
+              asm.mov(:ds, :ax)
+              asm.pop(:ax)
               %i[eax ebx ecx edx esi edi].each { |register| asm.mov(field.call(register), register) }
               asm.pushf
               asm.pop(:ax)
               asm.movzx(:eax, :ax)
               asm.mov(field.call(:flags), :eax)
               asm.cli
+              asm.cmp(field.call(:timer_running), 0)
+              asm.je("rt_real_timer_kept")
+              asm.xor(:ax, :ax)
+              asm.mov(:es, :ax)
+              asm.mov(:eax, field.call(:saved_vector))
+              asm.mov(X86.mem(nil, TIMER_VECTOR_AT, seg: :es, size: 32), :eax)
+              asm.label("rt_real_timer_kept")
               emit_interrupt_controllers(asm, INTERRUPT_BASE, field.call(:game_master, 8), field.call(:game_slave, 8))
               asm.mov_offset(:si, "rt_gdtr")
               asm.lgdt(X86.mem(:si, 0, seg: :cs))
@@ -646,14 +717,19 @@ module VBlank
               asm.jmp_far_to_code32(SELECTORS.fetch(:code), "rt_real_returned")
             end
 
+            # The line of the first controller the Sound Blaster is on: masked while the processor is in real mode, where its
+            # vector is the BIOS's and nothing there answers the card.
+            SOUND_BLASTER_LINE = 1 << Console::DOSHardware::SOUND_BLASTER_IRQ
+
             # The first interrupt controller moved to the vectors from +base+ and the masks of both set (a number, or a place
             # to read the mask from).
-            def emit_interrupt_controllers(asm, base, master_mask, slave_mask)
+            def emit_interrupt_controllers(asm, base, master_mask, slave_mask, always_masked: 0)
               [[0x11, MASTER_COMMAND_PORT], [base, 0x21], [4, 0x21], [1, 0x21]].each do |value, port|
                 asm.mov(:al, value)
                 asm.out_byte(port)
               end
               asm.mov(:al, master_mask)
+              asm.or(:al, always_masked) unless always_masked.zero?
               asm.out_byte(0x21)
               asm.mov(:al, slave_mask)
               asm.out_byte(0xA1)
@@ -668,24 +744,16 @@ module VBlank
             # the interrupt controllers' masks as they were; DS, ES and SS come back as the data segment, FS as the first
             # megabyte and GS as the art, the way the program holds them.
             #
-            # While the processor is in real mode the BIOS's own timer interrupt runs, at the BIOS's rate, and the program's
-            # timer does not: the ticks that pass are lost, and the chip's count is the program's, not the BIOS's. So
-            # this is safe only before the program starts its timer (emit_interrupts_start), which is when the start
-            # loads its art. A call after that stops the program with fault mark FAULT_REAL_CALL_TOO_LATE and not wrongly:
-            # a call mid-game (saves in a file) first needs the chip put back at the BIOS's count and the ticks counted.
+            # See "The timer during a call" atop this file for what the call does with the timer's ticks.
             def emit_real_interrupt(asm, memory)
               field = ->(name, size = 32) { real_field(memory, name, size) }
               asm.label("rt_real_interrupt")
-              asm.cmp(field.call(:timer_running), 0)
-              asm.jne("rt_real_too_late")
               asm.movzx(:eax, :al)
               asm.mov(:eax, X86.mem(nil, 0, index: :eax, scale: 4, seg: :fs, size: 32)) # the routine's far address, in the table at 0
               asm.mov(field.call(:target), :eax)
               asm.mov(field.call(:far_call), 0)
               asm.jmp("rt_real_call_made")
               asm.label("rt_real_far_call")
-              asm.cmp(field.call(:timer_running), 0)
-              asm.jne("rt_real_too_late")
               asm.mov(field.call(:far_call), 1)
               asm.label("rt_real_call_made")
               asm.pushf
@@ -707,12 +775,23 @@ module VBlank
               asm.mov(:fs, :ax)
               asm.mov_segment(:ax, :art)
               asm.mov(:gs, :ax)
+              # The timer's ticks that came while the processor was in real mode were counted by rt_real_timer_ticks; they are
+              # added to the program's count now, and a song kept as AdLib writes (ChipLogs) is moved on by as many.
+              asm.mov(:ecx, field.call(:missed_ticks))
+              asm.mov(field.call(:missed_ticks), 0)
+              asm.add(X86.mem(nil, memory[Frame::TIMER_TICKS], size: 32), :ecx)
+              if memory.reserved?(ChipLogs::VOICE_TABLE)
+                asm.label("rt_real_ticks_replay")
+                asm.test(:ecx, :ecx)
+                asm.je("rt_real_ticks_replayed")
+                asm.call("rt_chiplog_timer")
+                asm.dec(:ecx)
+                asm.jmp("rt_real_ticks_replay")
+                asm.label("rt_real_ticks_replayed")
+              end
               %i[edi esi ebp ebx].each { |register| asm.pop(register) }
               asm.popf # the interrupt flag as the caller had it
               asm.ret
-              asm.label("rt_real_too_late")
-              asm.mov(:bl, FAULT_REAL_CALL_TOO_LATE)
-              asm.jmp("rt_exception")
             end
 
             # The start's step before the data is used: the masks and the environment the real-mode start kept in BH, DH

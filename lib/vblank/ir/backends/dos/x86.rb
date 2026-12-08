@@ -405,6 +405,8 @@ module VBlank
           def cli = emit([0xFA].pack("C"))
           def sti = emit([0xFB].pack("C"))
           def cld = emit([0xFC].pack("C"))
+          def clc = emit([0xF8].pack("C")) # the carry flag off
+          def stc = emit([0xF9].pack("C")) # and on, which is how DOS answers an error
           def pushf = emit([0x9C].pack("C"))
           def popf = emit([0x9D].pack("C"))
 

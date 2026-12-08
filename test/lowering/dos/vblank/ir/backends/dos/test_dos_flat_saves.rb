@@ -1,0 +1,79 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "stringio"
+require "tmpdir"
+
+# SAVES IN A FLAT DOS BUILD (Runtime::Flat, "The timer during a call"): the save file is read and written by a call back to
+# real mode while the game plays, with the program's own timer running and the Sound Blaster's line open. These hold what a
+# call must leave as it found it: the timer's count (so the game is not slowed by its saves), the sound (so it goes on
+# through them), and the cost of a call, a budget of DOSBox's cycles with its reason.
+class TestDOSFlatSaves < Minitest::Test
+  DOS = VBlank::IR::Backends::DOS
+  FRAME_CYCLES = 359_200
+
+  private def saving_game(variant, saves: true, sound: false)
+    variants = variant ? { dos: variant } : {}
+    VBlank.game("FLATSAVE", consoles: %i[dos], variants: variants) do
+      screen :bitmap
+      enable_sound if sound
+      best = save_var :best, 5
+      pass = var :pass, 0
+      loop_pcm = ([100] * 8 + [-100] * 8) * 40 if sound
+      music = sample :music, pcm: loop_pcm, rate: 8000 if sound
+      game_loop do
+        pass += 1
+        music.play(loop: true) if sound && pass == 3
+        best += 2 if saves
+      end
+    end
+  end
+
+  # The passes the game had made after +frames+ frames, read from the running program.
+  private def passes_after(game, frames)
+    built = DOS.new.build(game.program(console: :dos))
+    Dir.mktmpdir("dos-flat-saves") do |dir|
+      path = File.join(dir, "GAME.EXE")
+      built.write(path)
+      probe = VBlank::Diagnostics::DOSProbe.new(path, hold: false)
+      probe.step(frames)
+      passes = probe.read32(built.built.variables.fetch(:pass))
+      probe.close
+      passes
+    end
+  end
+
+  def test_a_game_that_saves_every_pass_is_not_slowed_by_its_saves
+    frames = 90
+    plain = passes_after(saving_game(nil), frames)
+    flat = passes_after(saving_game(:flat), frames)
+
+    assert_operator plain, :>, frames / 2
+    assert_in_delta plain, flat, 3, "the timer's ticks that came during a save were counted"
+  end
+
+  def test_a_recording_goes_on_sounding_through_saves
+    run = DOS::CheckedRun.new
+    run.run(saving_game(:flat, sound: true).program(console: :dos), frames: 60)
+
+    assert_operator run.loudest_each_frame[40..59].max, :>, 1000, "the card's line was let through again after each call"
+  end
+
+  # A pass that changes the save pays one call back to real mode: two switches of the processor's mode, and the interrupt
+  # controllers moved and moved back, which are port writes (a 486 spends about a microsecond on each). DOSBox's cycles
+  # for it were measured at about 1,560 a pass over a game that does not save, against about 60 in the plain build, where DOS is
+  # called without leaving the mode. The budget is a fifth above the measure. A game keeps its save in memory and writes
+  # it at most once a pass, and only when something changed.
+  def test_a_pass_that_saves_costs_under_its_budget_of_cycles_in_a_call_back_to_real_mode
+    saving = cycles(saving_game(:flat, saves: true))
+    resting = cycles(saving_game(:flat, saves: false))
+
+    assert_operator saving - resting, :<, 1900
+    assert_operator saving - resting, :>, 100, "a pass that saves was not measured as one"
+  end
+
+  private def cycles(game)
+    rom = game.build_rom(console: :dos, variant: :flat, out: StringIO.new, err: StringIO.new, profile: false)
+    (1 - rom.profile(out: StringIO.new, settle: 10, frames: 30).idle_share) * FRAME_CYCLES
+  end
+end

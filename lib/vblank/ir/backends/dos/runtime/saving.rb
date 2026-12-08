@@ -78,6 +78,7 @@ module VBlank
 
             def emit(asm, memory)
               emit_start(asm, memory)
+              emit_flat_dos_calls(asm, memory) if asm.flat?
               emit_inside_or_stop(asm, memory)
               emit_read(asm)
               emit_write(asm, memory)
@@ -90,6 +91,8 @@ module VBlank
               name = memory[NAME]
               asm.label("rt_save_start")
               asm.push(:es)
+              return emit_start_flat(asm, memory) if asm.flat?
+
               emit_critical_error_answer(asm)
               asm.mov(:es, :bp)
               asm.mov(:ax, X86.mem(nil, PSP_ENVIRONMENT, seg: :es))
@@ -144,6 +147,101 @@ module VBlank
               asm.ret
             end
 
+            # The same in a flat program: the environment's segment is where the real-mode start kept it (Flat.emit_real_call_start),
+            # and DOS's environment is read through the selector of the first megabyte, from its linear address. The name is
+            # copied as the plain start copies it, with ESI the place read and EDI where the last dot is.
+            def emit_start_flat(asm, memory)
+              name = memory[NAME]
+              asm.mov(:esi, X86.mem(nil, Flat.environment_place(memory), size: 32))
+              asm.test(:esi, :esi)
+              asm.je("rt_save_no_path")
+              asm.shl(:esi, 4)
+              asm.label("rt_save_environment")
+              asm.cmp(X86.mem(:esi, 0, seg: :fs, size: 16), 0)
+              asm.je("rt_save_path")
+              asm.inc(:esi)
+              asm.jmp("rt_save_environment")
+              asm.label("rt_save_path")
+              asm.cmp(X86.mem(:esi, 2, seg: :fs, size: 16), 1)
+              asm.jne("rt_save_no_path")
+              asm.add(:esi, 4)
+              asm.mov(:ebx, name)
+              asm.xor(:edi, :edi)
+              asm.label("rt_save_copy")
+              asm.mov(:al, X86.mem(:esi, 0, seg: :fs, size: 8))
+              asm.mov(X86.mem(:ebx, 0, size: 8), :al)
+              asm.test(:al, :al)
+              asm.je("rt_save_copied")
+              asm.cmp(:al, ".".ord)
+              asm.jne("rt_save_not_dot")
+              asm.mov(:edi, :ebx)
+              asm.label("rt_save_not_dot")
+              asm.cmp(:al, "\\".ord)
+              asm.jne("rt_save_not_folder")
+              asm.xor(:edi, :edi)
+              asm.label("rt_save_not_folder")
+              asm.inc(:esi)
+              asm.inc(:ebx)
+              asm.cmp(:ebx, name + NAME_ROOM - 5)
+              asm.jb("rt_save_copy")
+              asm.label("rt_save_copied")
+              asm.test(:edi, :edi)
+              asm.jne("rt_save_named")
+              asm.mov(:edi, :ebx)
+              asm.jmp("rt_save_named")
+              asm.label("rt_save_no_path")
+              asm.mov(X86.mem(nil, name, size: 32), GAME)
+              asm.mov(:edi, name + 4)
+              asm.label("rt_save_named")
+              asm.mov(X86.mem(:edi, 0, size: 32), DOT_SAV)
+              asm.mov(X86.mem(:edi, 4, size: 8), 0)
+              emit_load(asm, memory)
+              asm.pop(:es)
+              asm.ret
+            end
+
+            # rt_dos_call and rt_dos_call_save, in a flat program: INT 21h for the registers AX, BX, CX and DX, answering in
+            # them and in the carry flag as DOS does. DS:DX of the first is the data segment, as the file's name is; the second
+            # reads or writes the save memory (Flat's ds_save). A call back to real mode is the work of Flat.emit_real_interrupt.
+            def emit_flat_dos_calls(asm, memory)
+              field = ->(name) { Flat.real_field_place(memory, name) }
+              asm.label("rt_dos_call_save")
+              asm.mov(field.call(:ds_save), 1)
+              asm.call("rt_dos_call")
+              asm.mov(field.call(:ds_save), 0)
+              asm.ret
+              asm.label("rt_dos_call")
+              %i[eax ebx ecx edx].each { |register| asm.mov(field.call(register), register) }
+              asm.mov(:al, DOS_CALL)
+              asm.call("rt_real_interrupt")
+              %i[eax ebx ecx edx].each { |register| asm.mov(register, field.call(register)) }
+              asm.test(field.call(:flags), 1)
+              asm.je("rt_dos_call_clear")
+              asm.stc
+              asm.ret
+              asm.label("rt_dos_call_clear")
+              asm.clc
+              asm.ret
+            end
+
+            # INT 21h, or in a flat program the call back to real mode (+save_buffer+: DS:DX is the save memory and not the data
+            # segment, as a file's bytes are read to and written from). +function+ is the DOS function number put in AH.
+            def dos_call(asm, save_buffer: false, function: nil)
+              if asm.flat?
+                asm.mov(:ah, function) if function
+                return asm.call(save_buffer ? "rt_dos_call_save" : "rt_dos_call")
+              end
+
+              if save_buffer
+                asm.push(:ds)
+                asm.mov_segment(:ax, :save)
+                asm.mov(:ds, :ax)
+              end
+              asm.mov(:ah, function) if function
+              asm.int(DOS_CALL)
+              asm.pop(:ds) if save_buffer
+            end
+
             # The 32K as nobody has written it, then the file over it, and nothing marked as changed. A file
             # that is not there or is short of the 32K is one the first write makes whole.
             def emit_load(asm, memory)
@@ -157,7 +255,7 @@ module VBlank
               asm.mov(X86.mem(nil, memory[NOT_WHOLE], size: 32), 1)
               asm.mov(:dx, memory[NAME])
               asm.mov(:ax, OPEN_FILE << 8)
-              asm.int(DOS_CALL)
+              dos_call(asm)
               asm.jb("rt_save_started")
               asm.mov(:bx, :ax)
               emit_whole_file_call(asm, READ_FILE)
@@ -167,7 +265,7 @@ module VBlank
               asm.mov(X86.mem(nil, memory[NOT_WHOLE], size: 32), 0)
               asm.label("rt_save_start_shut")
               asm.mov(:ah, SHUT_FILE)
-              asm.int(DOS_CALL)
+              dos_call(asm)
               asm.label("rt_save_started")
             end
 
@@ -192,12 +290,7 @@ module VBlank
             def emit_whole_file_call(asm, call)
               asm.mov(:cx, SIZE)
               asm.xor(:dx, :dx)
-              asm.push(:ds)
-              asm.mov_segment(:ax, :save)
-              asm.mov(:ds, :ax)
-              asm.mov(:ah, call)
-              asm.int(DOS_CALL)
-              asm.pop(:ds)
+              dos_call(asm, save_buffer: true, function: call)
             end
 
             # rt_save_inside_or_stop: returns when the ECX bytes from EAX are inside save memory, and stops
@@ -302,29 +395,24 @@ module VBlank
               asm.jne("rt_save_flush_whole")
               asm.mov(:dx, memory[NAME])
               asm.mov(:ax, (OPEN_FILE << 8) | OPENED_TO_WRITE)
-              asm.int(DOS_CALL)
+              dos_call(asm)
               asm.jb("rt_save_flush_whole")
               asm.mov(:bx, :ax)
               asm.mov(:ax, MOVE_IN_FILE << 8) # from the file's start, to the place in CX:DX
               asm.xor(:cx, :cx)
               asm.mov(:dx, from)
-              asm.int(DOS_CALL)
+              dos_call(asm)
               asm.mov(:cx, to)
               asm.sub(:cx, from)
               asm.mov(:dx, from)
-              asm.push(:ds)
-              asm.mov_segment(:ax, :save)
-              asm.mov(:ds, :ax)
-              asm.mov(:ah, WRITE_FILE)
-              asm.int(DOS_CALL)
-              asm.pop(:ds)
+              dos_call(asm, save_buffer: true, function: WRITE_FILE)
               asm.jmp("rt_save_flush_shut")
               asm.label("rt_save_flush_whole")
               asm.mov(not_whole, 1)
               asm.mov(:ah, MAKE_FILE)
               asm.xor(:cx, :cx) # a plain file: not hidden, not read-only
               asm.mov(:dx, memory[NAME])
-              asm.int(DOS_CALL)
+              dos_call(asm)
               asm.jb("rt_save_flush_clean") # a disk that cannot be written: the save stays in memory
               asm.mov(:bx, :ax)
               emit_whole_file_call(asm, WRITE_FILE)
@@ -334,7 +422,7 @@ module VBlank
               asm.mov(not_whole, 0)
               asm.label("rt_save_flush_shut")
               asm.mov(:ah, SHUT_FILE)
-              asm.int(DOS_CALL)
+              dos_call(asm)
               asm.label("rt_save_flush_clean")
               asm.mov(from, SIZE)
               asm.mov(to, 0)

@@ -208,26 +208,4 @@ class TestDOSFlat < Minitest::Test
 
     assert_equal [entries[69_990], entries[69_993]], [run[:first], run[:last]]
   end
-
-  # What is not made yet is refused in words, for a game that names the flat build.
-  def test_a_flat_game_that_saves_or_makes_sound_is_refused_by_name
-    saves = program_of do
-      screen :bitmap
-      best = save_var :best, 0
-      best += 1
-      halt
-    end
-    sounds = program_of do
-      screen :bitmap
-      enable_sound
-      beep 440
-      halt
-    end
-
-    [saves, sounds].each do |program|
-      error = DOSFlatRefusalsAreSkips.refused_as_errors { assert_raises(DOS::Lowering::NotMadeYet) { DOS.new.build(program) } }
-
-      assert_includes error.message, "32-bit flat memory"
-    end
-  end
 end

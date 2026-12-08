@@ -178,7 +178,6 @@ module VBlank
             @plan.refuse_routines_that_call_themselves!
             @plan.refuse_what_console_lacks!
             refuse_unmade_variant!
-            refuse_unmade_flat!
             refuse_unmade_screens!
             refuse_unmade_sprites!
             refuse_unmade_fades!
@@ -204,21 +203,6 @@ module VBlank
 
           # The screens the runtime sets and sends a picture to (Runtime::ModeX is the 320 × 240 one's).
           MODES_MADE = %i[mode_13h mode_x].freeze
-
-          # What the flat build (variants: { dos: :flat }, Runtime::Flat) does not make yet.
-          FLAT_PART = "32-bit flat memory with saves in a file or sound"
-
-          # A flat program is in protected mode, where DOS is not there to call: a file (saves) and the Sound
-          # Blaster's buffer and interrupt are made for real mode alone so far.
-          def refuse_unmade_flat!
-            return unless flat?
-
-            what = "saves in a file" if saves?
-            return unless what
-
-            raise NotMadeYet.new("This game has #{what}. The #{CONSOLE.title} build for 32-bit flat memory cannot make that yet. " \
-                                 "To fix this, remove dos: from variants: or from --variant.", part: FLAT_PART)
-          end
 
           # A variant whose screen is not made yet (Console::DOSKit::DOS_VARIANTS): the program would set
           # another mode and draw its rows while the game is told it has the variant's. So a game that names

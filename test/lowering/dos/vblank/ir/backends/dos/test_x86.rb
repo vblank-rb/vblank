@@ -301,6 +301,14 @@ class TestX86 < Minitest::Test
     assert_raises(X86::Error) { asm.assemble }
   end
 
+  def test_the_carry_flag_is_cleared_and_set_by_one_byte_each
+    asm = X86.new
+    asm.clc
+    asm.stc
+
+    assert_equal [0xF8, 0xF9], asm.assemble.bytes.bytes
+  end
+
   def test_a_label_named_twice_is_refused
     asm = X86.new
     asm.label("again")

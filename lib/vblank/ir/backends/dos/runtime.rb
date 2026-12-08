@@ -198,7 +198,7 @@ module VBlank
           # +sprites+ and +view+ are whether the game has sprites over its picture and whether it moves the
           # view over it or shows it in blocks: with either, the player is shown a second picture made from the game's.
           def emit(asm, memory, palette:, starts:, pictures:, saves:, clock:, area:, sprites:, regions:, walks:, view: false,
-                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, packs: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, effects: 0, effect_timer: nil, music_level: false, main_volume: nil, music_changes: Music::NO_CHANGES, samples: nil, extended_art: nil)
+                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, packs: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, effects: 0, effect_timer: nil, music_level: false, main_volume: nil, music_changes: Music::NO_CHANGES, samples: nil, extended_art: nil, real_call: !extended_art.nil?)
             second = sprites || view
             starts += whole_screen_area(memory) if area
             starts += [[memory[Frame::CHANGED_TOP], memory.screen.height]]
@@ -206,7 +206,7 @@ module VBlank
             starts += View.starts(memory) if view
             starts += Scenery.starts(memory) if scenery
             starts += Sound.starts(memory, main_volume: main_volume) if sound
-            emit_start(asm, memory, palette, starts, saves, clock, second, samples: !samples.nil?, extended_art: extended_art)
+            emit_start(asm, memory, palette, starts, saves, clock, second, samples: !samples.nil?, extended_art: extended_art, real_call: real_call)
             Saving.emit(asm, memory) if saves
             Clock.emit(asm, memory) if clock
             Sound.emit(asm, memory) if sound
@@ -218,11 +218,9 @@ module VBlank
             emit_picture_shown(asm, memory, sprites: sprites, view: view) if second
             emit_keyboard(asm, memory)
             emit_timer(asm, memory)
-            Flat.emit_exception_handler(asm, fault_address: !extended_art.nil?) if memory.screen.flat?
-            if extended_art
-              Flat.emit_real_interrupt(asm, memory)
-              Flat.emit_load_art(asm, memory, extended_art)
-            end
+            Flat.emit_exception_handler(asm, fault_address: real_call) if memory.screen.flat?
+            Flat.emit_real_interrupt(asm, memory) if real_call
+            Flat.emit_load_art(asm, memory, extended_art) if extended_art
             emit_number_routines(asm)
             emit_fraction_divide(asm) if fractions
             Lists.emit(asm, memory, sorts: sorts, packs: packs) if lists
@@ -255,8 +253,8 @@ module VBlank
           # itself follows it, a space and then what was typed after the program's name.
           PSP_TAIL_LENGTH = 0x80
 
-          def emit_start(asm, memory, palette, starts, saves, clock, second, samples: false, extended_art: nil)
-            return emit_start_in_protected_mode(asm, memory, palette, starts, clock, second, extended_art, samples) if memory.screen.flat?
+          def emit_start(asm, memory, palette, starts, saves, clock, second, samples: false, extended_art: nil, real_call: false)
+            return emit_start_in_protected_mode(asm, memory, palette, starts, clock, second, extended_art, samples, real_call, saves) if memory.screen.flat?
 
             ica = Diagnostics::DOSMemory
             asm.label("start")
@@ -352,7 +350,7 @@ module VBlank
           # plain start does after setting DS and the mode, and then the interrupts the way protected mode has
           # them (Flat): the interrupt controller's IRQs moved off the vectors the processor keeps for faults, the
           # timer set, and the interrupts let in. BL is still the byte the command tail asked for the gate with.
-          def emit_start_in_protected_mode(asm, memory, palette, starts, clock, second, extended_art = nil, samples = false)
+          def emit_start_in_protected_mode(asm, memory, palette, starts, clock, second, extended_art = nil, samples = false, real_call = false, saves = false)
             ica = Diagnostics::DOSMemory
             h = Console::DOSHardware
             asm.label("rt_protected")
@@ -372,9 +370,12 @@ module VBlank
             asm.mov(:cx, memory.cleared_bytes / 4)
             asm.xor(:eax, :eax)
             asm.stos(32, rep: true)
-            if extended_art
-              Flat.emit_real_call_start(asm, memory)
-              asm.call("rt_load_art")
+            Flat.emit_real_call_start(asm, memory) if real_call
+            asm.call("rt_load_art") if extended_art
+            if saves # the file's name and what it holds, read before the timer starts so DOS's own timer serves the call
+              asm.push(:ebx) # BL holds the held-run flag DOS gave at entry
+              asm.call("rt_save_start")
+              asm.pop(:ebx)
             end
             ([:back] + (second ? [:shown] : [])).each do |picture|
               Rows.emit_picture_segment(asm, memory.screen, picture)
