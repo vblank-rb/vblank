@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "tmpdir"
+require "fileutils"
 require "made_up_original"
 
 # A game that names no `cache:` has its tests keep packs all the same, so a test run unpacks a copy
@@ -62,9 +63,14 @@ class TestPackCacheDefaultFolder < Minitest::Test
     end
   end
 
-  def test_a_run_of_a_games_tests_keeps_packs_in_the_users_cache_folder_unless_told_otherwise
-    with_pack_setting("") do
-      assert_equal File.join(Dir.home, ".cache", "vblank", "packs"), VBlank::Original::PackCache.default_folder
+  def test_a_run_of_a_games_tests_keeps_packs_in_the_games_own_repository_unless_told_otherwise
+    Dir.mktmpdir do |folder|
+      root = File.realpath(folder)
+      FileUtils.mkdir_p(File.join(root, ".git"))
+      with_pack_setting("") do
+        assert_equal File.join(root, ".cache", "vblank", "packs"),
+                     VBlank::Original::PackCache.default_folder(from: File.join(root, "games", "rocket", "pack.rb"))
+      end
     end
   end
 end

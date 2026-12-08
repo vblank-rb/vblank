@@ -56,17 +56,17 @@ module VBlank
       #
       # A game's own tests build the game again in every process they play it in, and a big port's
       # unpacking routine takes many seconds of each build, so a game's test run keeps packs by
-      # default: in the user's cache folder, which is outside every repository and so holds the
-      # original's data where git cannot take it. That is the case where a test harness is loaded
-      # (vblank/testing), and no other: a build from the command line unpacks as it always did,
-      # unless the game names a folder. VBLANK_PACK_CACHE names another folder, or is 0 for none.
-      # VBlank's own tests set it to 0, since several of them watch an unpacking routine run.
-      def self.default_folder
+      # default: in the game's repository, with every other cache (Cartridge::CacheFolder), found from
+      # +from+, a file of the game's. That is the case where a test harness is loaded (vblank/testing),
+      # and no other: a build from the command line unpacks as it always did, unless the game names a
+      # folder. VBLANK_PACK_CACHE names another folder, or is 0 for none. VBlank's own tests set it to 0,
+      # since several of them watch an unpacking routine run.
+      def self.default_folder(from: nil)
         named = Ractor.current[:vblank_pack_cache_default] || ENV.fetch(DEFAULT_SETTING, "")
         return nil if named == "0"
         return File.expand_path(named) unless named.empty?
 
-        File.join(Dir.home, ".cache", "vblank", "packs") if defined?(VBlank::Testing::CartridgeCache)
+        Cartridge::CacheFolder.for("packs", from: from) if defined?(VBlank::Testing::CartridgeCache)
       end
 
       # Runs the block in this Ractor with the default folder (#default_folder) +named+ as VBLANK_PACK_CACHE would

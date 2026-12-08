@@ -362,7 +362,9 @@ from that copy. The game's code says each piece's shape and size; it never depen
   `unpacking.write_pack_fastest(path, sha1:, build_version:)`; one that reads the routine's lists
   and variables calls `unpacking.run_fastest` (or `run_as_c`, `run_as_ruby` for one way).
 
-  **A game's tests keep packs without being told**, in `~/.cache/vblank/packs`, whenever `vblank/testing` is
+  **A game's tests keep packs without being told**, in `.cache/vblank/packs` of the game's own repository
+  (`Cartridge::CacheFolder`, found from the file that declares the pack; the folder ignores itself, and
+  `DataGuard` refuses a commit that stages a file in it), whenever `vblank/testing` is
   loaded (`PackCache.default_folder`); `VBLANK_PACK_CACHE=<folder>` names another and `0` turns it off. A
   build from the command line keeps them only where the game names `cache:`.
 

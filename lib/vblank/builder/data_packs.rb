@@ -153,7 +153,8 @@ module VBlank
           parts
         end
         @data_pack_contents = if whole
-                                unpacked_pack(whole, cache, sha1: copy.sha1, build_version: version, make_parts: make_parts)
+                                unpacked_pack(whole, cache, sha1: copy.sha1, build_version: version, make_parts: make_parts,
+                                              declared_in: declare&.source_location&.first)
                               else
                                 Original::Pack.from_bytes(Original::Pack.holding(copied, sha1: copy.sha1, build_version: version).to_bytes)
                               end
@@ -952,11 +953,11 @@ module VBlank
       # A routine of one part whose pack is kept is not built at all (PackCache#pack_of_routine). A
       # routine in parts is built, whole and each part alone, before the cache is asked, since each
       # part's key is made from its program built alone.
-      def unpacked_pack(whole, cache, sha1:, build_version:, make_parts:)
+      def unpacked_pack(whole, cache, sha1:, build_version:, make_parts:, declared_in: nil)
         play = lambda do |path, played = nil, _part_names = nil|
           play_unpacking(played || whole.unpacking, path, sha1: sha1, build_version: build_version)
         end
-        cache ||= Original::PackCache.default_folder
+        cache ||= Original::PackCache.default_folder(from: declared_in)
         return Original::Pack.read_from_temporary_file(&play) if cache.nil?
 
         kept = Original::PackCache.new(cache)

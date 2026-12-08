@@ -56,6 +56,15 @@ class TestDataGuard < Minitest::Test
     assert_empty rocket.refusals(%w[lib/dumpster.rb lib/cache/store.rb levels/map.txt data/rawer/x.txt].map { staged(it) })
   end
 
+  # VBlank's caches are kept in the game's repository (Cartridge::CacheFolder). A `git add -f` goes past the
+  # folder's own .gitignore, so the guard refuses whatever sits there, for every game.
+  def test_the_folder_vblank_keeps_its_caches_in_is_refused_for_every_game
+    refusals = guard.refusals([staged(".cache/vblank/packs/6f2a.pack", size: 1_000)])
+
+    assert_match ".cache/vblank/packs/6f2a.pack", refusals.join
+    assert_empty guard.refusals([staged("lib/cache/vblank/store.rb"), staged("docs/.cache/vblank.md")])
+  end
+
   def test_a_file_a_tool_wrote_from_the_original_is_refused_by_its_first_line
     rocket = guard(generated_mark: MARK)
 

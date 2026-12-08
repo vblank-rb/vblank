@@ -25,7 +25,7 @@ module VBlank
     # How often that happens after an edit tells whether finding them again is worth doing differently.
     #
     # The keys are the same from one build to the next, in one process or another (Places), so a seed read in another
-    # process names the same places. It is a Marshal file in the user's cache folder, as the compiled programs of the
+    # process names the same places. It is a Marshal file in the game's cache folder (Cartridge::CacheFolder), as the compiled programs of the
     # native lowering are, and an entry that cannot be read is no seed.
     #
     # Setting VBLANK_PARALLEL to 0 turns this off, as it turns off the builds for each console side by side.
@@ -124,7 +124,7 @@ module VBlank
 
       def path = @path ||= File.join(folder, "#{key}.known")
 
-      def folder = Ractor.current[:vblank_known_seed_folder] || File.join(Dir.home, ".cache", "vblank", "known")
+      def folder = Ractor.current[:vblank_known_seed_folder] || Cartridge::CacheFolder.for("known", from: @block.setup.source_location&.first)
 
       # Named for the game (where its block is written) and the console and variant it is built for, not for what the file holds:
       # an author edits the game before nearly every build, and the seed is checked each time it is used anyway.

@@ -78,7 +78,10 @@ module VBlank
       FIRST_BUILD_REASON = "not cached yet"
       SKIPPED_CACHE_REASON = "NO_BUILD_CACHE"
 
-      def initialize(folder, inputs: [], sources: nil, env: ENV)
+      # +folder+ is where cartridges are kept: by default the game's own `.cache/vblank/<kind>`
+      # (Cartridge::CacheFolder), +kind+ being "builds" unless a game keeps several caches and names each.
+      def initialize(folder = nil, kind: "builds", inputs: [], sources: nil, env: ENV)
+        folder ||= Cartridge::CacheFolder.for(kind)
         library = library_digest
         @base = File.expand_path(folder)
         @folder = File.join(@base, library[0, 16])

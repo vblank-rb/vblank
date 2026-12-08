@@ -57,6 +57,10 @@ module VBlank
 
       # The staged size past which a file is refused.
       MOST_BYTES = 512 * 1024
+      # Where VBlank's caches are kept (Cartridge::CacheFolder): packs the original's unpacking wrote, and
+      # cartridges built from it. Refused in every game, whatever its Rakefile names.
+      CACHE_FOLDERS = Ractor.make_shareable(%w[/.cache/vblank/])
+
       # The setting that lets one commit past the guard, for a refusal that is wrong.
       SKIP_SETTING = "SKIP_GAME_DATA_CHECK"
       # How much of a file is read for its first line.
@@ -67,7 +71,7 @@ module VBlank
       def initialize(consoles:, folders: [], suffixes: [], generated_mark: nil, most_bytes: MOST_BYTES, big_files: [])
         kinds = consoles.flat_map { |console| ORIGINAL_FILE_KINDS.fetch(Console.for(console).name) }
         @suffixes = (kinds + suffixes.map { it.delete_prefix(".") }).map(&:downcase).uniq
-        @folders = folders
+        @folders = [*folders, *CACHE_FOLDERS]
         @generated_mark = generated_mark
         @most_bytes = most_bytes
         @big_files = big_files
