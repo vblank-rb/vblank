@@ -164,8 +164,8 @@ class TestSNESTimerWakes < Minitest::Test
   # not one wake after the first blank: here ninety-eight counts of the timer after the third blank, which the
   # program starts its timer at, and then the wakes follow at the driver's rate as the interpreter's do. The timer counts in
   # steps of an eighth of a millisecond, on a grid of its own, so the program's first wake falls on that grid within
-  # a few samples of the moment named; a first wake whose count lands a little further along the grid than the
-  # checker allows (HeadlessRun::MAILBOX_DELAY_SAMPLES) is not played here.
+  # a few samples of the moment named. The checker takes the first wake from the tick the sound unit found
+  # (HeadlessRun#measured_first_wake) and plays the interpreter from there.
   def test_effects_agree_when_the_timer_starts_at_the_drivers_own_first_wake
     console = effects_game.program(console: :snes).described_console
     first = (Rational(3 * console.cycles_a_frame, console.cycles_a_second)) + Rational(98, 8000)
@@ -178,7 +178,8 @@ class TestSNESTimerWakes < Minitest::Test
   end
 
   # The ask for an effect falls a little over one sample before a wake, so the program's mailbox has not
-  # delivered it by then and takes it in at the wake after (HeadlessRun::REQUEST_WINDOW_SAMPLES).
+  # delivered it by then and takes it in at the wake after, which the stamps of the words and the tick bear out
+  # (CheckedRun#words_bear_out?).
   def test_effects_agree_when_the_timer_starts_at_the_second_blank
     console = effects_game.program(console: :snes).described_console
     first = (Rational(2 * console.cycles_a_frame, console.cycles_a_second)) + Rational(100, 8000)
@@ -186,6 +187,20 @@ class TestSNESTimerWakes < Minitest::Test
     assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
 
     run = SNES::CheckedRun.new.run(program, frames: 700)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 100
+  end
+
+  # The first wake falls three blanks and 102 timer counts in, a moment the checker's old fixed allowance did not
+  # cover. The checker reads each word the console sends and each timer tick the sound unit finds from the
+  # emulator's stamps (SNES::SoundStamps), so a request taken in by the wake next to the interpreter's is accepted
+  # where the stamps show a tick fell between the first word being read and the wake, and only there.
+  def test_effects_agree_when_the_timer_starts_a_hundred_and_two_counts_after_the_third_blank
+    console = effects_game.program(console: :snes).described_console
+    first = (Rational(3 * console.cycles_a_frame, console.cycles_a_second)) + Rational(102, 8000)
+    program = effects_game(first_wake_at: first).program(console: :snes)
+
+    run = SNES::CheckedRun.new.run(program, frames: 1500)
 
     assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 100
   end
