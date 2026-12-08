@@ -168,20 +168,21 @@ class TestQuickMemoryPlan < Minitest::Test
     assert plan.kept?(:__frame)
   end
 
-  # ...but a split is used where one set keeps a small routine every frame runs and leaves out the
-  # game loop itself, which the split keeps: where the work was measured, the game loop decides. Here a
-  # busy routine, measured, ranked ahead of the loop leaves one set no room for it, and the light's rows go in
-  # instead; the split keeps the loop and has no room left for the light's rows.
-  def test_a_split_that_keeps_the_game_loop_one_set_left_out_is_used
+  # ...and a measured game's split takes the claims in the order given, the game loop's among them: the build has
+  # ranked them by the work a frame was measured to spend in each for each byte, and what every frame runs wins no
+  # room by being run every frame. Here a busy routine and the light's rows, ranked ahead of the loop, take the
+  # room, and the loop, which would not fit beside them, runs from the cartridge.
+  def test_a_measured_split_keeps_the_claims_in_the_order_given_the_game_loop_too
     plan = Plan.choose([claim(:busy, 500, scene_work: { _scene_title: 20, _scene_play: 20 }),
-                        claim(:__frame, 700, every_frame: true, scene_work: { _scene_title: 5, _scene_play: 5 }),
-                        claim(:light_rows, 200, every_frame: true, scene_work: { _scene_title: 5, _scene_play: 5 }),
+                        claim(:light_rows, 200, every_frame: true, scene_work: { _scene_title: 10, _scene_play: 10 }),
+                        claim(:__frame, 400, every_frame: true, scene_work: { _scene_title: 5, _scene_play: 5 }),
                         claim(:play_work, 250, scene: :_scene_play),
                         claim(:title_work, 60, scene: :_scene_title)],
                        room: 1000, dispatch: Plan::Dispatch.new(scenes: %i[_scene_title _scene_play], clauses: 2))
 
-    assert_includes plan.resident, :__frame
-    refute plan.kept?(:light_rows)
+    assert plan.kept?(:busy)
+    assert plan.kept?(:light_rows)
+    refute plan.kept?(:__frame)
   end
 
   # A routine ranked ahead of the game loop by its work for each byte (Placement#frame_among) keeps its place
