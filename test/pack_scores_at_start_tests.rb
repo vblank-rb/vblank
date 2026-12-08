@@ -269,6 +269,20 @@ module PackScoresAtStartTests
     end
   end
 
+  # A song whose parts each loop on their own (`length:` on a part): the lead comes round to its second note, and
+  # the bass, the drum and the wave part come round to their starts at lengths of their own. Each part's notes
+  # are read from the pack as the game starts, the part's own end and loop frame cut and put right as the
+  # part is made (rg_music_fill_notes), and the song is heard as the same song written by hand.
+  def test_parts_that_loop_on_their_own_read_as_the_game_starts_play_as_the_song_written_by_hand
+    assert_plays_as_written({ lead: LEAD, low: LOW, drum: DRUM, wave: WAVE }, frames: 260) do |notes_of|
+      { songs: [Score.new(parts: [Part.new(notes: notes_of.(:lead), duty: :quarter, length: 84, loop_from: 20),
+                                  Part.new(notes: notes_of.(:low), volume: 9, length: 70),
+                                  Part.new(notes: notes_of.(:drum), plays: :noise, length: 50),
+                                  Part.new(notes: notes_of.(:wave), plays: :wave, length: 60, loop_from: 24)],
+                          tempo: 150)] }
+    end
+  end
+
   # A wave of the pack's, read as the game starts (`plays: pack[:waves].wave(1)`): the song's wave
   # part reads its notes from the pack too, and the sound effect's, written in the game, plays the
   # other wave. Each is heard as the same wave's 32 steps written by hand. A build for a computer

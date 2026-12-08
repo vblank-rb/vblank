@@ -55,7 +55,7 @@ RG_FM_VOICES = 6
 RG_WAVE_QUARTERS = 6 # Where the wave voice's loudness for each volume starts in @rg_game_sound_rules
 RG_SONG_STARTS = 1
 RG_NUMBERS_PER_SONG = 8 # five numbers, then the loop's whole frames, its fraction in 65536ths, and the count's value at the first time round's end
-RG_NUMBERS_PER_PART = 6
+RG_NUMBERS_PER_PART = 8 # six numbers, then where the part comes round at and to when it loops on its own (0 and 0 when it does not)
 RG_EFFECT_ROWS = 7
 RG_NUMBERS_PER_EFFECT = 6
 RG_EFFECT_SONG = 0
@@ -69,7 +69,11 @@ RG_EFFECTS_MOST = 512
 # One part of a song as the player walks it: where its notes start in @rg_game_music, how many,
 # the next to play, its kind and the voice it plays on, which of its song's parts it is, and the
 # two numbers for what its voice sounds like.
-RgPartWalk = Struct.new(:notes, :count, :next_note, :kind, :voice, :number, :tone, :fade)
+# +again_notes+ and +again_count+ are the other list of notes, which a part that loops on its own (Audio::Music::PartLoop) goes
+# to at its own end, +loop_end+ and +loop_from+ the frames it comes round at and to (0 for a part with no loop of its own),
+# and +frame+ how far into that loop it is.
+RgPartWalk = Struct.new(:notes, :count, :next_note, :kind, :voice, :number, :tone, :fade, :again_notes, :again_count,
+                        :loop_end, :loop_from, :frame)
 
 # A note the player holds while the game keeps a music volume, so a change of volume sounds it
 # again: the voice (0 for a recorded part, then its lane), its written volume, and what a square
@@ -226,7 +230,8 @@ def rg_read_part(number, part, again, squares_met)
     rg_fault("song number #{number} has more parts on the square wave than the #{RG_SQUARE_VOICES} there are")
   end
   walk = RgPartWalk.new(again ? after_notes : first_notes, again ? after : first, 0, kind, voice, music[part + 1],
-                        music[part + 2], music[part + 3])
+                        music[part + 2], music[part + 3], again ? first_notes : after_notes, again ? first : after,
+                        music[part + 6], music[part + 7], again ? music[part + 7] : 0)
   [walk, after_notes + (RG_NUMBERS_PER_NOTE * after)]
 end
 
@@ -1156,6 +1161,23 @@ def rg_note_due(at)
   (at & 0xFFFF) + ((@rg_loop_phase + ((at >> 16) << 8)) >> 16)
 end
 
+# A song whose parts loop each on its own has no frame of the song to come round on. Each part moves its own frame on,
+# and at its own end goes back to the frame it loops from, on its notes for the time rounds after the first
+# (Reference::Player#advance_part_frames). An FM voice forgets the instrument it loaded, as a song coming round does.
+def rg_advance_part_frames
+  @rg_part_count.times do |i|
+    part = @rg_parts[i]
+    part.frame += 1
+    next if part.frame < part.loop_end
+
+    part.frame = part.loop_from
+    part.notes = part.again_notes
+    part.count = part.again_count
+    part.next_note = 0
+    @rg_fm_patches[part.voice - RG_FM_FIRST_VOICE] = -1 if part.kind == RG_PART_FM
+  end
+end
+
 def rg_play_song_frame
   rg_follow_level(@rg_level_variable.call) if @rg_level_variable
   return if @rg_music_held
@@ -1165,12 +1187,16 @@ def rg_play_song_frame
     next if part.next_note >= part.count
 
     note = part.notes + (RG_NUMBERS_PER_NOTE * part.next_note)
-    next if rg_note_due(@rg_game_music[note]) != @rg_song_frame
+    next if rg_note_due(@rg_game_music[note]) != (part.loop_end.positive? ? part.frame : @rg_song_frame)
 
     rg_play_note(part, note)
     part.next_note += 1
   end
 
+  if @rg_part_count.positive? && @rg_parts[0].loop_end.positive?
+    rg_advance_part_frames
+    return
+  end
   @rg_song_frame += 1
   return if @rg_song_frame < @rg_song_end
 
@@ -1206,7 +1232,7 @@ RgMusicFields = Data.define(:wanted, :playing, :ended, :stops, :stops_seen, :hel
 
 # "music.parts", one a part of the playing tune: whether it walks its notes after the first time
 # through, and which comes next. The rest of a part is the song's, read again from it.
-RgPartFields = Data.define(:after_first, :next_note)
+RgPartFields = Data.define(:after_first, :next_note, :frame)
 
 # rg_hook_visit_sound_state (rg_music.c's rg_music_visit_sound_state).
 def rg_music_visit_sound_state
@@ -1258,7 +1284,7 @@ def rg_visit_part_walks
   part_fields = Array.new(rg_state_reading ? 0 : @rg_part_count) do |i|
     first, written = rg_read_part(@rg_playing, written, false, squares_met)
     part = @rg_parts[i]
-    RgPartFields.new(after_first: rg_state_flag(part.notes != first.notes || part.count != first.count), next_note: part.next_note)
+    RgPartFields.new(after_first: rg_state_flag(part.notes != first.notes || part.count != first.count), next_note: part.next_note, frame: part.frame)
   end
   part_fields = rg_state_records("music.parts", part_fields, RgPartFields, @rg_part_count)
   return unless rg_state_reading
@@ -1268,7 +1294,9 @@ def rg_visit_part_walks
   part_fields.each_with_index do |fields, i|
     walk, written = rg_read_part(@rg_playing, written, fields.after_first != 0, squares_met)
     rg_state_refuse_damaged("a part of the song is past its last note") unless fields.next_note.between?(0, walk.count)
+    rg_state_refuse_damaged("a part of the song is on a frame there is not") if fields.frame.negative?
     walk.next_note = fields.next_note
+    walk.frame = fields.frame
     @rg_parts[i] = walk
   end
 end
@@ -1650,8 +1678,10 @@ end
 
 def rg_music_fill_notes(music, note_sounds, rules, tick_frames)
   ticks = rules[RG_NOTES_TICKS]
-  total_frames = music[rules[RG_NOTES_SONG_AT]]
-  loop_frame = music[rules[RG_NOTES_SONG_AT] + 1]
+  # A part that loops on its own comes round at its own frame, to its own: the two numbers before its notes' room.
+  own_loop = music[rules[RG_NOTES_AT] - 2].positive?
+  total_frames = own_loop ? music[rules[RG_NOTES_AT] - 2] : music[rules[RG_NOTES_SONG_AT]]
+  loop_frame = own_loop ? music[rules[RG_NOTES_AT] - 1] : music[rules[RG_NOTES_SONG_AT] + 1]
   instruments = rules[RG_NOTES_INSTRUMENTS]
   record_bytes = rules[RG_NOTES_RECORD_BYTES]
   same_recording = RG_NOTES_HEADER_NUMBERS + RG_NOTE_VOLUMES + 1
@@ -1715,7 +1745,7 @@ def rg_music_fill_notes(music, note_sounds, rules, tick_frames)
   end
 
   # A song the file says plays once (rg_music_fill_song_length) does not come round.
-  comes_round = rules[RG_NOTES_COMES_ROUND] != 0 && music[rules[RG_NOTES_SONG_AT] + 2].zero?
+  comes_round = own_loop || (rules[RG_NOTES_COMES_ROUND] != 0 && music[rules[RG_NOTES_SONG_AT] + 2].zero?)
   split = 0
   silence = false
   strike = false

@@ -858,8 +858,14 @@ module VBlank
           # frame it strikes on from (IR::Tunes.due_frame).
           def encoded_part(part, number, pass, lane, song)
             kind = Tunes.part_kind(part)
-            [part_kind_number(kind), number, *part_tone(kind, part, lane), pass.first.size, pass.again.size,
+            [part_kind_number(kind), number, *part_tone(kind, part, lane), pass.first.size, pass.again.size, *encoded_part_loop(part),
              *(pass.first + pass.again).flat_map { |note| encoded_note_in_song(note, part, kind, song) }]
+          end
+
+          # The frame a part that loops on its own (Audio::Music::PartLoop) comes round at, and the frame it comes round
+          # to: two numbers, both nought for a part that follows its song's own loop.
+          def encoded_part_loop(part)
+            part.own_loop ? [part.own_loop.end_frame, part.own_loop.from_frame] : [0, 0]
           end
 
           # +note+ as encoded_note has it, its frame number holding its place in a loop that keeps its fraction.
@@ -902,7 +908,7 @@ module VBlank
           # A frame no song and no sound effect is ever on.
           NEVER_PLAYED = -1
           NUMBERS_PER_NOTE = 6
-          NUMBERS_PER_PART = 6
+          NUMBERS_PER_PART = 8
 
           # +part_at+ is where the part starts in its song's numbers.
           def encoded_part_read_at_start(song, part, number, lane, comes_round:, part_at:)
@@ -916,7 +922,7 @@ module VBlank
                                                            room: [first, again, where.at, where.count],
                                                            rules: [comes_round ? 1 : 0, *start_file_note_rules(part, kind, where)],
                                                            where: where, total_frames: song.total_frames)
-            [part_kind_number(kind), number, *part_tone(kind, part, lane), first, again,
+            [part_kind_number(kind), number, *part_tone(kind, part, lane), first, again, *encoded_part_loop(part),
              *([NEVER_PLAYED, 0, 0, 0, 0, 0] * (first + again))]
           end
 

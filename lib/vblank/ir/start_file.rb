@@ -587,11 +587,16 @@ module VBlank
 
           most = Original::PackNote::MOST_PITCH_NUMBER
           notes = (0..most).map { |number| Audio::Score::Note.new(at: number, pitch_number: number) }
-          part.with(notes: notes).to_voice(TicksAsFrames, most + 1, who).events
+          unlooped.with(notes: notes).to_voice(TicksAsFrames, most + 1, who).events
         end
 
         # The most events the records can make: a note and the rest it ends in, for each.
         def most_events = count * 2
+
+        # The part without its own loop (Audio::Score::Part's `length:`), for the probes that make an event
+        # for each key or clock: a part that loops on its own keeps no event past its end, and those are
+        # worked out on frames that stand for keys, not time.
+        private def unlooped = part.with(length: nil, loop_from: nil)
 
         # The part as it plays +notes+ (Audio::Score::Note each) in a song +total+ frames long.
         def voice_playing(notes, total) = part.with(notes: notes).to_voice(timing, total, who)
@@ -601,7 +606,7 @@ module VBlank
         # voice, its transpose). An event's frame is its key.
         def key_events
           notes = (0..MOST_KEY).map { |key| Audio::Score::Note.new(at: key, key: key) }
-          part.with(notes: notes).to_voice(TicksAsFrames, MOST_KEY + 1, who).events
+          unlooped.with(notes: notes).to_voice(TicksAsFrames, MOST_KEY + 1, who).events
         end
 
         # Whether a record's speaker is the note's: on any part but one that plays a recording,
@@ -619,7 +624,7 @@ module VBlank
           notes = (0...Original::PackNote::CLOCK_BYTES).map do |byte|
             Audio::Score::Note.new(at: byte, noise_clock: Original::PackNote.clock_of(byte))
           end
-          part.with(notes: notes).to_voice(TicksAsFrames, Original::PackNote::CLOCK_BYTES, who).events
+          unlooped.with(notes: notes).to_voice(TicksAsFrames, Original::PackNote::CLOCK_BYTES, who).events
         end
       end
 

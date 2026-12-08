@@ -146,7 +146,8 @@ module VBlank
       end
 
       def refuse_pack_score_without_length!(score, verb)
-        unless score.length
+        # A part that loops on its own (`length:` on the part) says where its last note ends itself.
+        unless score.length || score.parts_loop_on_their_own?
           raise ArgumentError, "#{verb} has a Score that reads notes from the data pack, and this build reads its pack " \
                                "as the game starts. The build cannot know where the last note ends. To fix this, give " \
                                "the Score its length in ticks, like `length: 864`, or a number of the pack with the most " \
