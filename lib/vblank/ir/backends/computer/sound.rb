@@ -980,7 +980,25 @@ module VBlank
              *numbers.map { |event| @sound_log.pitch_number(event[1]) }, *numbers.map { |event| note_ticks(kind, event[1]) },
              where.waves.size, *where.waves.map { |wave| @sound_log.note_waveform_number(wave) },
              sound.noise_register_bits(true), sound.noise_register_bits(false),
+             *fall_note_rules(where),
              *hz_note_rules(where, kind, part)]
+          end
+
+          # What a voiced record's fall comes to on this part: the first row of note_sounds the notes that fall
+          # are written into (one for each record, made here as room, steps nought until used), and how many
+          # 256ths of a frame a tick lasts as a fraction (StartFile::Notes#fall_ratio). [-1, 0, 0] for a part
+          # that takes none. The row's number is held to what a note's flags keep (HAS_FALL).
+          def fall_note_rules(where)
+            return [-1, 0, 0] unless where.takes.include?(:fall)
+
+            first = note_sounds.size
+            if first + where.count > MOST_FALL_ROWS
+              raise NotMadeYet.new("This game's songs have more than #{MOST_FALL_ROWS} rows of notes that fall or play recordings. " \
+                                   "#{build_name} does not make that yet. To fix this, give a part fewer notes.", part: "so many falls")
+            end
+            where.count.times { note_sounds << ([0] * NOTE_SOUND_NUMBERS) }
+            ratio = where.fall_ratio
+            [first, ratio.numerator, ratio.denominator]
           end
 
           # What a pitch between keys comes to on this part (`hz:`, Original::PackNote's hz), which no

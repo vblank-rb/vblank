@@ -1588,6 +1588,9 @@ enum {
   RG_NAMES_GLIDES = 256,
   RG_NAMES_METALLIC = 512,
   RG_NAMES_WAVE = 1024,
+  RG_NAMES_FALL = 2048,
+  RG_NOTE_MOST_FALL_STEPS = 15,
+  RG_FALL_RULES = 3, /* a voiced part's rules for a fall: the first row of note_sounds, then a tick's 256ths of a frame as a fraction */
   RG_NOTE_MOST_METALLIC = 1,
   RG_NOTE_MOST_HZ = 524288 * 16, /* in 16ths of a hertz */
   RG_HZ_NONE = 0,                /* how a part works a pitch between keys out (Computer::Sound#hz_note_rules) */
@@ -1626,6 +1629,7 @@ enum {
 typedef struct {
   int32_t frame, key, instrument, recording, volume, side, clock, pitch, fade, duty, vibrato, slide, hz, row, glides;
   int32_t metallic, wave; /* 1 where it rattles and 0 where not, and which of the part's waves; -1 for the part's own */
+  int32_t fall_steps, fall_after, fall_every, fall_row; /* a fall (Audio::NoteFall) in 256ths of a frame, and its row of note_sounds; no steps for none */
 } start_file_event;
 
 /* The number with a fraction that two of the game's numbers hold, the high half first (IEEE 754),
@@ -1649,6 +1653,12 @@ static const int32_t *start_file_wave_rules(const int32_t *rules) {
 
 /* ...and for a pitch between keys (Computer::Sound#hz_note_rules), after those. */
 static const int32_t *start_file_hz_rules(const int32_t *rules) {
+  const int32_t *waves = start_file_wave_rules(rules);
+  return waves + 1 + waves[0] + 2 + RG_FALL_RULES;
+}
+
+/* ...and for a fall (Computer::Sound#fall_note_rules), before those. */
+static const int32_t *start_file_fall_rules(const int32_t *rules) {
   const int32_t *waves = start_file_wave_rules(rules);
   return waves + 1 + waves[0] + 2;
 }
@@ -1739,6 +1749,19 @@ static void start_file_event_voice(start_file_event *event, const uint8_t *recor
   if ((names & RG_NAMES_WAVE) && record[26] < wave_count) event->wave = record[26];
 }
 
+/* A voiced record's fall into +event+, where the record names one the part takes and it is in range. A tick's
+ * time is rounded to the nearest 256th of a frame, a half up, as Audio::NoteFall.in_frames rounds it. */
+static void start_file_event_fall(start_file_event *event, const uint8_t *record, int32_t takes, const int32_t *rules) {
+  int32_t names = (record[20] | (record[21] << 8)) & takes;
+  int32_t steps = record[27], every = record[28] | (record[29] << 8), after = record[30] | (record[31] << 8);
+  if (!(names & RG_NAMES_FALL) || steps < 1 || steps > RG_NOTE_MOST_FALL_STEPS || every < 1) return;
+  const int32_t *fall = start_file_fall_rules(rules);
+  int64_t numerator = fall[1], denominator = fall[2];
+  event->fall_steps = steps;
+  event->fall_after = (int32_t)(((2 * after * numerator) + denominator) / (2 * denominator));
+  event->fall_every = (int32_t)(((2 * every * numerator) + denominator) / (2 * denominator));
+}
+
 /* A note's fifth and sixth numbers with +event+'s own settings in their places, and a note whose
  * slide and vibrato both move holding its pitch still for the vibrato (IR::StartFile::Notes). A
  * hit's rattle and a wave note's waveform come from +waves+ (start_file_wave_rules). */
@@ -1805,6 +1828,7 @@ static void start_file_write_note(int32_t *into, const start_file_event *event, 
   into[4] = rest ? 0 : side < RG_NOTE_SIDES ? rules[RG_NOTES_SIDE_FLAGS + side] : rules[RG_NOTES_FLAGS];
   into[5] = rest ? 0 : rules[RG_NOTES_SHAPES];
   if (!rest && rules[RG_NOTES_RECORD_BYTES] == RG_NOTE_VOICED_BYTES) start_file_voice_numbers(&into[4], &into[5], event, start_file_wave_rules(rules));
+  if (!rest && event->fall_steps) into[5] |= HAS_FALL | ((uint32_t)event->fall_row << FALL_AT);
   if (!rest && event->glides) into[5] |= GLIDES | (event->volume == RG_NOTE_VOLUMES ? GLIDE_KEEPS_LOUDNESS : 0);
 }
 
@@ -1841,7 +1865,7 @@ void rg_music_fill_notes(int32_t *music, int32_t *note_sounds, const int32_t *ru
   const int32_t *same_recording = rules + RG_NOTES_HEADER_NUMBERS + RG_NOTE_VOLUMES + 1;
   const int32_t *clock_pitches = same_recording + instruments + RG_NOTE_KEYS + ((rules[RG_NOTES_RECORDED] ? instruments + 1 : 1) * RG_NOTE_KEYS);
   int32_t takes = record_bytes == RG_NOTE_VOICED_BYTES ? clock_pitches[2 * rules[RG_NOTES_CLOCKS]] : 0;
-  const start_file_event rest_of_part = {0, -1, 0, -1, RG_NOTE_VOLUMES, RG_NOTE_SIDES, -1, -1, -1, -1, -1, -1, -1, -1, 0, -1, -1};
+  const start_file_event rest_of_part = {0, -1, 0, -1, RG_NOTE_VOLUMES, RG_NOTE_SIDES, -1, -1, -1, -1, -1, -1, -1, -1, 0, -1, -1, 0, 0, 0, 0};
   const int32_t *hz_rules = takes ? start_file_hz_rules(rules) : NULL;
 
   /* The records before the one that ends the part, in the order of their ticks; those on one
@@ -1873,8 +1897,17 @@ void rg_music_fill_notes(int32_t *music, int32_t *note_sounds, const int32_t *ru
     start_file_event event = {tick < ticks ? tick_frames[tick] : total_frames, clock >= 0 ? 0 : key,
                               named ? record[5] + 1 : 0, named ? same_recording[record[5]] : -1,
                               start_file_event_volume(record[6], record[8] | (record[9] << 8), rules[RG_NOTES_RECORDED]),
-                              start_file_event_side(record[7], rules[RG_NOTES_RECORDED]), clock, -1, -1, -1, -1, -1, -1, -1, 0, -1, -1};
-    if (takes && key >= 0) start_file_event_voice(&event, record, takes, start_file_wave_rules(rules)[0]);
+                              start_file_event_side(record[7], rules[RG_NOTES_RECORDED]), clock, -1, -1, -1, -1, -1, -1, -1, 0, -1, -1, 0, 0, 0, 0};
+    if (takes && key >= 0) {
+      start_file_event_voice(&event, record, takes, start_file_wave_rules(rules)[0]);
+      start_file_event_fall(&event, record, takes, rules);
+    }
+    /* A note that falls has a row of note_sounds of its own, one for each record. */
+    if (event.fall_steps) {
+      event.fall_row = start_file_fall_rules(rules)[0] + order[n];
+      int32_t *row = &note_sounds[1 + (event.fall_row * RG_NOTE_SOUND_NUMBERS)];
+      row[0] = event.fall_steps, row[1] = event.fall_after, row[2] = event.fall_every;
+    }
     if (event.glides) {
       event.instrument = struck_instrument, event.recording = struck_recording;
     } else if (key >= 0) {
@@ -1909,7 +1942,8 @@ void rg_music_fill_notes(int32_t *music, int32_t *note_sounds, const int32_t *ru
                       ending->side == held->side && ending->clock == held->clock && ending->pitch == held->pitch &&
                       ending->fade == held->fade && ending->duty == held->duty && ending->vibrato == held->vibrato &&
                       ending->slide == held->slide && ending->hz == held->hz && ending->glides == held->glides &&
-                      ending->metallic == held->metallic && ending->wave == held->wave);
+                      ending->metallic == held->metallic && ending->wave == held->wave &&
+                      ending->fall_steps == held->fall_steps && ending->fall_after == held->fall_after && ending->fall_every == held->fall_every);
     }
   }
 

@@ -547,6 +547,16 @@ module VBlank
         # How many bytes each record is.
         def record_bytes = voiced ? Original::PackNote::VOICED_BYTES : Original::PackNote::BYTES
 
+        # How many 256ths of a frame a tick lasts (a Rational), for a fall counted in ticks (Audio::NoteFall), or
+        # nil where the part's tempo changes, so that a tick's length depends on where it is, or its numbers would
+        # not fit the 32 bits a runtime keeps them in.
+        def fall_ratio
+          return nil if tempo.is_a?(Array)
+
+          ratio = (timing.exactly_at(1) - timing.exactly_at(0)) * Audio::NoteFall::PRECISION
+          ratio unless [ratio.numerator, ratio.denominator].any? { |number| number >= 1 << 30 }
+        end
+
         # The kind of voice the part plays (Audio::Music.kind_played).
         def kind = Audio::Music.kind_played(Audio::Music.resolve_plays(part.plays))
 
@@ -562,7 +572,7 @@ module VBlank
           taken.push(:hz) if %i[recorded noise].include?(kind) && part.transpose.to_i.zero? && part.pitch_offset.to_i.zero?
           taken.push(:glides) if kind == :recorded
           taken.push(:metallic) if kind == :noise
-          taken.push(:fall) if %i[square noise].include?(kind)
+          taken.push(:fall) if %i[square noise].include?(kind) && fall_ratio
           taken.push(:wave) if kind == :wave && !waves.empty?
           taken
         end

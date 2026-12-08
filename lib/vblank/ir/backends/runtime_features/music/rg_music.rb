@@ -1326,9 +1326,13 @@ def rg_start_file_double(high, low) = [high, low].pack("l>l>").unpack1("G")
 
 RG_NAMES_METALLIC = 512
 RG_NAMES_WAVE = 1024
+RG_NAMES_FALL = 2048
+RG_NOTE_MOST_FALL_STEPS = 15
 RG_NOTE_MOST_METALLIC = 1
 
 # rg_music.c's start_file_wave_rules: where a voiced part's rules for its notes' waves start.
+RG_FALL_RULES = 3
+
 def rg_start_file_wave_rules(rules)
   instruments = rules[RG_NOTES_INSTRUMENTS]
   same_recording = RG_NOTES_HEADER_NUMBERS + RG_NOTE_VOLUMES + 1
@@ -1339,6 +1343,14 @@ end
 
 # rg_music.c's start_file_hz_rules: where a voiced part's rules for a pitch between keys start.
 def rg_start_file_hz_rules(rules)
+  waves = rg_start_file_wave_rules(rules)
+  waves + 1 + rules[waves] + 2 + RG_FALL_RULES
+end
+
+# rg_music.c's start_file_fall_rules: where a voiced part's rules for a fall start, the three numbers
+# of RG_FALL_RULES: the first row of note_sounds its falling notes are written into, and the
+# 256ths of a frame a tick lasts as a numerator and a denominator.
+def rg_start_file_fall_rules(rules)
   waves = rg_start_file_wave_rules(rules)
   waves + 1 + rules[waves] + 2
 end
@@ -1426,6 +1438,21 @@ def rg_start_file_event_voice(event, record, takes, wave_count)
   event.glides = 1 if names.anybits?(RG_NAMES_GLIDES)
 end
 
+# rg_music.c's start_file_event_fall: a voiced +record+'s fall into +event+ as [steps, 256ths of a frame to the
+# first drop, 256ths between drops], where the record names one the part takes. A tick's time is rounded as
+# Audio::NoteFall.in_frames rounds it, to the nearest, a half up.
+def rg_start_file_event_fall(event, record, takes, rules)
+  all_names = record.byteslice(20, 2).unpack1("v")
+  return unless (all_names & takes).anybits?(RG_NAMES_FALL)
+
+  steps, every, after = record.byteslice(27, 5).unpack("Cvv")
+  return unless steps.between?(1, RG_NOTE_MOST_FALL_STEPS) && every.positive?
+
+  at = rg_start_file_fall_rules(rules)
+  per_tick = ->(ticks) { ((2 * ticks * rules[at + 1]) + rules[at + 2]) / (2 * rules[at + 2]) }
+  event.fall = [steps, per_tick.call(after), per_tick.call(every)]
+end
+
 # rg_music.c's start_file_voice_numbers: [fifth, sixth] with +event+'s settings in their places, a
 # hit's rattle and a wave note's waveform from the rules at +waves+ (rg_start_file_wave_rules).
 def rg_start_file_voice_numbers(flags, shapes, event, rules, waves)
@@ -1470,7 +1497,7 @@ def rg_start_file_event_clock(clock, key, clocks) = key >= 0 && clock < clocks ?
 
 # An event of a part (rg_music.c's start_file_event).
 RgStartFileEvent = Struct.new(:frame, :key, :instrument, :recording, :volume, :side, :clock, :pitch, :fade, :duty, :vibrato, :slide,
-                              :hz, :row, :glides, :metallic, :wave)
+                              :hz, :row, :glides, :metallic, :wave, :fall, :fall_row)
 
 # rg_music.c's start_file_keep_event: +event+ after those in +events+.
 def rg_start_file_keep_event(events, event, total_frames)
@@ -1524,6 +1551,7 @@ def rg_start_file_write_note(music, into, event, rules)
   if rules[RG_NOTES_RECORD_BYTES] == RG_NOTE_VOICED_BYTES
     music[into + 4], music[into + 5] = rg_start_file_voice_numbers(music[into + 4], music[into + 5], event, rules, rg_start_file_wave_rules(rules))
   end
+  music[into + 5] |= RG_HAS_FALL | (event.fall_row << RG_FALL_AT) if event.fall
   music[into + 5] |= RG_NOTE_GLIDES | (event.volume == RG_NOTE_VOLUMES ? RG_GLIDE_KEEPS_LOUDNESS : 0) if event.glides == 1
 end
 
@@ -1562,7 +1590,16 @@ def rg_music_fill_notes(music, note_sounds, rules, tick_frames)
                                  named ? rules[same_recording + instrument] : -1,
                                  rg_start_file_event_volume(volume, loudness, rules[RG_NOTES_RECORDED]),
                                  rg_start_file_event_side(pan, rules[RG_NOTES_RECORDED]), clock, -1, -1, -1, -1, -1, -1, -1, 0, -1, -1)
-    rg_start_file_event_voice(event, bytes, takes, rules[rg_start_file_wave_rules(rules)]) if takes != 0 && played >= 0
+    if takes != 0 && played >= 0
+      rg_start_file_event_voice(event, bytes, takes, rules[rg_start_file_wave_rules(rules)])
+      rg_start_file_event_fall(event, bytes, takes, rules)
+    end
+    # A note that falls has a row of note_sounds of its own, one for each record.
+    if event.fall
+      event.fall_row = rules[rg_start_file_fall_rules(rules)] + place
+      into = 1 + (event.fall_row * RG_NOTE_SOUND_NUMBERS)
+      note_sounds[into, 3] = event.fall
+    end
     if event.glides == 1
       event.instrument = struck_instrument
       event.recording = struck_recording
@@ -1599,7 +1636,7 @@ def rg_music_fill_notes(music, note_sounds, rules, tick_frames)
                    ending.side == held.side && ending.clock == held.clock && ending.pitch == held.pitch &&
                    ending.fade == held.fade && ending.duty == held.duty && ending.vibrato == held.vibrato &&
                    ending.slide == held.slide && ending.hz == held.hz && ending.glides == held.glides &&
-                   ending.metallic == held.metallic && ending.wave == held.wave)
+                   ending.metallic == held.metallic && ending.wave == held.wave && ending.fall == held.fall)
       else
         silence = !ending.nil? && ending.key >= 0
       end

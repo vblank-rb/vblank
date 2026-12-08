@@ -1013,4 +1013,62 @@ module PackScoresAtStartTests
       assert_match(/length/, error.message)
     end
   end
+
+  # Notes that fall (Original::PackNote's bytes 27 to 31), read as the game starts, for the consoles that make a fall
+  # (the others refuse it), so the game says it is for the Genesis. At 54 ticks a second a tick is 10/9 of a frame,
+  # which a drop's time in whole frames cannot say: each must round as Audio::NoteFall.in_frames does.
+  FALL_TEMPO = 3240
+  FALLING_LEAD = [
+    [[0, 6, 69, OWN, { fall: { steps: 4, every: 1, after: 1 } }], { key: 69, fall: { steps: 4, every: 1, after: 1 } }],
+    [[8, 6, 72, 9, { fall: { steps: 2, every: 2, after: 3 } }], { key: 72, volume: 9, fall: { steps: 2, every: 2, after: 3 } }],
+    [[16, 6, 74, OWN, {}], { key: 74 }],
+    [[24, 6, 76, OWN, { fall: { steps: 16, every: 1, after: 1 } }], { key: 76 }]
+  ].freeze
+  FALLING_DRUM = [
+    [[0, 6, 60, OWN, { fall: { steps: 3, every: 1, after: 2 } }], { key: 60, fall: { steps: 3, every: 1, after: 2 } }],
+    [[10, 6, 62, OWN, {}], { key: 62 }]
+  ].freeze
+
+  # A game of a song of a square part and a drum, for the Genesis, their notes read from voiced slots with the pack left
+  # out (+folder+ given), or written by hand.
+  private def falling_game(folder: nil)
+    test = self
+    options = VBlank::Cartridge::Options.new(console: :genesis, for_computer: !folder.nil?, pack_at_start: !folder.nil?)
+    b = VBlank::Builder.new(options: options)
+    from = folder && original_nowhere(folder)
+    b.instance_eval do
+      screen :bitmap
+      enable_sound
+      pack = from && data_pack(from: from, version: "1") do |slots|
+        slots.voiced_notes :lead, at: 0, count: MOST
+        slots.voiced_notes :drum, at: MOST * PackNote::VOICED_BYTES, count: MOST
+      end
+      lead = pack ? pack[:lead].notes : test.voiced_notes_by_hand(FALLING_LEAD)
+      drum = pack ? pack[:drum].notes : test.voiced_notes_by_hand(FALLING_DRUM)
+      music = songs :music, [Score.new(parts: [Part.new(notes: lead), Part.new(notes: drum, plays: :noise)],
+                                       tempo: FALL_TEMPO, ticks_per_beat: 1, length: 40, plays_once: true)]
+      game_loop do
+        wait_vblank
+        music.play 0 if pressed(:a)
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  def test_notes_that_fall_read_as_the_game_starts_log_their_fall_as_written_by_hand
+    Dir.mktmpdir do |folder|
+      by_hand = falling_game
+      left_out = falling_game(folder: folder)
+      file = VBlank::Original::Pack.holding({ lead: voiced_records(FALLING_LEAD), drum: voiced_records(FALLING_DRUM) },
+                                            sha1: Digest::SHA1.hexdigest("made up"), build_version: "1").to_bytes
+      once = ->(frame) { frame == 1 ? [:a] : [] }
+      wanted = game_player.input_each_frame(&once).run(by_hand, frames: 60)
+      played = game_player.hand_file(file).input_each_frame(&once).run(left_out, frames: 60)
+
+      falls = wanted.audio.select { |entry| entry.first == :voice && entry[3].positive? }.map { |voice| voice[10] }
+      assert_equal 3, falls.compact.size, "three of the notes fall"
+      assert_equal wanted.audio, played.audio
+    end
+  end
 end
