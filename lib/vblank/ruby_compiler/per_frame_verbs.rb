@@ -112,7 +112,7 @@ module VBlank
       # Runs the block, adding to +initialized+ each object whose `initialize` runs meanwhile, the block's own included.
       def recording_initialized(initialized)
         trace = TracePoint.new(:call, :c_call) do |point|
-          initialized << point.self if point.method_id == :initialize && !point.self.is_a?(Module)
+          initialized << point.self if point.method_id == :initialize && !(Module === point.self)
         end
         trace.enable { yield }
       end
