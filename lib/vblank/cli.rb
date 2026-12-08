@@ -2013,13 +2013,28 @@ module VBlank
       built = {}
       failed = {}
       stops = []
-      consoles.each do |console|
-        built[console] = write_cartridge_for(game, game_file, console)
-      rescue VBlank::BuildError => e
-        # A build the guardrails stopped (their reasons are printed already), or something the
-        # checks let through that the console's lowering cannot make.
-        failed[console] = e.message
-        stops << e
+      if build_consoles_at_once?(consoles)
+        VBlank::Cartridge::ForkedBuilds.run(consoles) { |console| write_cartridge_for(game, game_file, console) && true }.each do |result|
+          $stdout.print result.out
+          $stderr.print result.err
+          if result.error.is_a?(VBlank::BuildError)
+            failed[result.console] = result.error.message
+            stops << result.error
+          elsif result.error
+            raise result.error
+          else
+            built[result.console] = result.value
+          end
+        end
+      else
+        consoles.each do |console|
+          built[console] = write_cartridge_for(game, game_file, console)
+        rescue VBlank::BuildError => e
+          # A build the guardrails stopped (their reasons are printed already), or something the
+          # checks let through that the console's lowering cannot make.
+          failed[console] = e.message
+          stops << e
+        end
       end
       built.each_value { |rom| profile_rom(rom) } if options[:profile] || options[:scene] || options[:keys].any?
       return if failed.empty?
@@ -2029,6 +2044,14 @@ module VBlank
       stop = stops.find { |error| !error.is_a?(VBlank::StoppedByChecks) } || stops.first
       unbuilt = failed.keys.map { |console| VBlank::Console.described(console).title }.join(" and the ") unless built.empty?
       raise build_stopped(stop, message: not_built_message(game, failed, built.keys), console: unbuilt)
+    end
+
+    # Are the cartridges for +consoles+ built side by side? They are where there is more than one, the machine can
+    # run builds at once (VBLANK_PARALLEL=0 says no), and nothing asks for a cartridge back to measure, which a child
+    # process cannot hand over.
+    def build_consoles_at_once?(consoles)
+      consoles.size > 1 && VBlank::Cartridge::ForkedBuilds.enabled? && VBlank::Cartridge::ForkedBuilds.available? &&
+        !(options[:profile] || options[:scene] || options[:keys].any?)
     end
 
     # One console's cartridge, written beside the game file or to --output, and handed back.
