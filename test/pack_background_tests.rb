@@ -163,9 +163,9 @@ module PackBackgroundGames
   # the pack file the build made (nil for a build that leaves its pack out). +color_screen+ is the
   # original's (a ColorScreen), the one +from+ was made of.
   private def color_cells_game_and_file(from, walked: false, set_cells: nil, options: VBlank::Cartridge::Options.new,
-                                        color_screen: COLOR_SCREEN)
+                                        color_screen: COLOR_SCREEN, solid: false)
     cells = color_screen.cells.length
-    told = set_cells ? { set_cells: set_cells } : {}
+    told = { **(set_cells ? { set_cells: set_cells } : {}), **(solid ? { first_color_solid: true } : {}) }
     b = VBlank::Builder.new(options: options)
     b.instance_eval do
       screen :tiled

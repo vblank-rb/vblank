@@ -603,6 +603,11 @@ module PackGames
       game(:background_of_map_cells_from_a_color_original, passes: 3) do |folder, options|
         built(*color_cells_game_and_file(color_original(folder), options: options))
       end,
+      # Not made for a pack left out yet: its words say to build with the pack in, not all-in-one.
+      game(:background_of_map_cells_keeping_the_first_color_solid, passes: 3,
+                                                                   refused: refused_by_builder("first_color_solid", names_fix: false)) do |folder, options|
+        built(*color_cells_game_and_file(color_original(folder), solid: true, options: options))
+      end,
       game(:background_of_map_cells_walked_by_bank_names, passes: COLOR_WALK_STEPS + 3) do |folder, options|
         built(*color_cells_game_and_file(color_original(folder), walked: true, options: options))
       end,
