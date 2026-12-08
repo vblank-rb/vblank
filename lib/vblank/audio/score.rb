@@ -325,6 +325,11 @@ module VBlank
         # game's music engine keeps a table of these, and its notes are often a step away from the
         # pitch a key comes to, so a song converted from it gives the number to sound the same.
         #
+        # A note on a square voice can give +hz+ in place of a key too, for a pitch between keys: a retail
+        # sound driver that tunes its notes a little sharp is played at its own pitch. A console plays the
+        # pitch nearest it that its own square can make (the Genesis's PSG, its period 3,579,545 / (32 * hz)
+        # rounded), and a part's `transpose` moves it as it moves a key.
+        #
         # A note on the noise voice can give +hz+ in place of a key: how many times a second its
         # hiss steps. A key cannot name most of them. The voice steps up to 524,288 times a second,
         # and the highest MIDI key is 12,543 Hz — so a drum that wants a thin, fast hiss, which is
@@ -769,6 +774,9 @@ module VBlank
         # Does a part play the console's noise voice?
         def noise?(voice) = voice.key?(:noise)
 
+        # Does a part play a square voice: no recording, noise, waveform or FM instrument?
+        def square?(voice) = voice.empty?
+
         # The fastest the noise voice steps, with its thousands marked, as a message prints it.
         NOISE_CLOCK_HZ_TEXT = Ractor.make_shareable(Sound::NOISE_CLOCK_HZ.digits.each_slice(3).map(&:join)
                                                                          .join(",").reverse)
@@ -794,22 +802,28 @@ module VBlank
                                "shape. Remove them, or remove `glides: true` to strike a new note."
         end
 
-        # A note that gives +hz+ is on the noise voice or a recording, gives no key as well, and
-        # names a rate in range.
+        # A note that gives +hz+ is on the noise voice, a square voice or a recording, gives no key as
+        # well, and names a rate in range.
         def refuse_bad_hz!(note, where, voice)
-          unless noise?(voice) || recording?(voice)
+          square = square?(voice)
+          unless noise?(voice) || recording?(voice) || square
             raise ArgumentError, "#{where} gives its pitch with `hz:`. Only a part on the noise voice " \
-                                 "(`plays: :noise`) or a part that plays a recording can do that. Give the " \
-                                 "note a MIDI note number with `key:`, or play the part on the noise voice."
+                                 "(`plays: :noise`), a square part or a part that plays a recording can do that. Give the " \
+                                 "note a MIDI note number with `key:`, or play the part on one of those voices."
           end
           if note.key
             raise ArgumentError, "#{where} has both a key and `hz:`. A note has one pitch. Remove one of them."
           end
-          return if note.hz.is_a?(Numeric) && note.hz.real? && note.hz.positive? && note.hz <= Sound::NOISE_CLOCK_HZ
+          most = square ? Sound::SQUARE_CLOCK_HZ : Sound::NOISE_CLOCK_HZ
+          return if note.hz.is_a?(Numeric) && note.hz.real? && note.hz.positive? && note.hz <= most
 
-          meaning = noise?(voice) ? "On the noise voice, `hz:` is how many times a second the hiss steps" : "On a recording, `hz:` is the pitch of the note"
+          meaning = if noise?(voice) then "On the noise voice, `hz:` is how many times a second the hiss steps"
+                    elsif square then "On a square part, `hz:` is the pitch of the note"
+                    else "On a recording, `hz:` is the pitch of the note"
+                    end
+          limit = square ? "131,072" : NOISE_CLOCK_HZ_TEXT
           raise ArgumentError, "#{where} has `hz: #{note.hz.inspect}`. #{meaning}: a number more than 0, and " \
-                               "#{NOISE_CLOCK_HZ_TEXT} or less. Give a number in that range."
+                               "#{limit} or less. Give a number in that range."
         end
 
         # A note that gives +pitch_number+ plays a square part or the wave part, gives no key as
