@@ -46,6 +46,9 @@ RG_PART_SQUARE = 0
 RG_PART_WAVE = 1
 RG_PART_NOISE = 2
 RG_PART_RECORDED = 3
+RG_PART_FM = 4 # a part on one of the FM chip's voices: only its log is made, the chip is the cartridge's
+RG_FM_FIRST_VOICE = 5 # the first FM voice, as the log names it (IR::Tunes::FM_CHANNEL)
+RG_FM_VOICES = 6
 
 RG_WAVE_QUARTERS = 6 # Where the wave voice's loudness for each volume starts in @rg_game_sound_rules
 RG_SONG_STARTS = 1
@@ -73,7 +76,8 @@ RgHeldNote = Struct.new(:voice, :lane, :volume, :wave_ticks, :eighths_high, :fad
 
 # Every instance variable the player uses is set here, as the game starts: none is set later.
 def rg_music_setup
-  @rg_wobbles = Array.new(RG_WAVE_VOICE + 1) { RgWobble.new(0, 0, 0, false, 0, 0) } # by voice (rg_music.c's wobbles)
+  @rg_wobbles = Array.new(RG_FM_FIRST_VOICE + RG_FM_VOICES) { RgWobble.new(0, 0, 0, false, 0, 0) } # by voice (rg_music.c's wobbles)
+  @rg_fm_patches = Array.new(RG_FM_VOICES, -1) # the instrument each FM voice last loaded, -1 for none (Reference::Player's @fm_patches)
   @rg_shapes = Array.new(RG_SQUARE_VOICES + 1) { RgShapeWalk.new(0, 0, false) } # by voice (rg_music.c's shapes)
   @rg_swells = Array.new(RG_NOISE_VOICE + 1) { RgSwellWalk.new(false) } # by voice (rg_music.c's swells)
   # whether the game has a mixer for recordings: a song with none never has a recorded part
@@ -190,7 +194,8 @@ def rg_music_hold(held)
 end
 
 # Is the note on +voice+ the held tune's? A sound effect on a voice keeps moving.
-def rg_held_still?(voice) = @rg_music_held && (@rg_holders[voice] & rg_order_mask) == 0
+# An FM voice is never a sound effect's, so the held tune holds it still.
+def rg_held_still?(voice) = @rg_music_held && (voice >= RG_FM_FIRST_VOICE || (@rg_holders[voice] & rg_order_mask) == 0)
 
 def rg_music_follow_level(variable)
   @rg_level_variable = variable
@@ -200,7 +205,7 @@ end
 def rg_song_numbers(number) = @rg_game_music[RG_SONG_STARTS + number]
 
 # The part of song number +number+ written at +part+ (a place in @rg_game_music), as a walk of its
-# notes, and where the song's next part is written. +squares_met+ counts the square parts so far.
+# notes, and where the song's next part is written. +squares_met+ counts the square parts so far, and the FM parts.
 def rg_read_part(number, part, again, squares_met)
   music = @rg_game_music
   kind = music[part]
@@ -212,6 +217,7 @@ def rg_read_part(number, part, again, squares_met)
           when RG_PART_WAVE then RG_WAVE_VOICE
           when RG_PART_NOISE then RG_NOISE_VOICE
           when RG_PART_RECORDED then 0
+          when RG_PART_FM then RG_FM_FIRST_VOICE + (squares_met[1] += 1) - 1
           else squares_met[0] += 1
           end
   if squares_met[0] > RG_SQUARE_VOICES
@@ -224,11 +230,12 @@ end
 
 def rg_start_walks(again)
   part = @rg_song + RG_NUMBERS_PER_SONG
-  squares_met = [0]
+  squares_met = [0, 0]
   @rg_part_count.times do |i|
     walk, part = rg_read_part(@rg_playing, part, again, squares_met)
     @rg_parts[i] = walk
   end
+  @rg_fm_patches.fill(-1)
 end
 
 def rg_scaled_volume(volume) = (volume * @rg_level) >> rg_level_shift
@@ -258,7 +265,7 @@ def rg_follow_level(now)
     next if note.voice == 0 && rg_mix_rescale_music(note.lane, rg_scaled_volume(note.volume)) == 0
 
     rg_log_held_loudness(note)
-    next if note.voice == 0
+    next if note.voice == 0 || note.voice >= RG_FM_FIRST_VOICE
 
     if note.voice == RG_WAVE_VOICE
       rg_wave_set_loudness(rg_wave_quarters_at(rg_scaled_volume(note.volume)))
@@ -278,7 +285,7 @@ def rg_note_vibrato(note)
 end
 
 def rg_wobble_start(voice, note)
-  return if voice > RG_WAVE_VOICE
+  return if voice == RG_NOISE_VOICE
 
   vibrato = @rg_game_music[note + 1] == 0 ? 0 : rg_note_vibrato(note)
   was = @rg_wobbles[voice]
@@ -293,11 +300,13 @@ def rg_wobble_start(voice, note)
 end
 
 def rg_wobble_stop(voice)
-  @rg_wobbles[voice].vibrato = 0 if voice <= RG_WAVE_VOICE
+  @rg_wobbles[voice].vibrato = 0 unless voice == RG_NOISE_VOICE
 end
 
 def rg_step_wobbles
-  (1..RG_WAVE_VOICE).each do |voice|
+  (1...@rg_wobbles.length).each do |voice|
+    next if voice == RG_NOISE_VOICE
+
     moving = @rg_wobbles[voice]
     depth = moving.vibrato & RG_VIBRATO_FOUR_BITS
     next if depth == 0 || rg_held_still?(voice)
@@ -311,6 +320,8 @@ def rg_step_wobbles
       moving.steps = steps
     end
     moving.left -= 1
+    next if voice >= RG_FM_FIRST_VOICE # the chip's pitch is the cartridge's; only the log says it
+
     count = (RG_PITCH_COUNT_TOP - moving.ticks + moving.steps).clamp(0, RG_PITCH_COUNT_TOP - 1)
     if voice == RG_WAVE_VOICE
       @rg_wave.wave_ticks = RG_PITCH_COUNT_TOP - count unless @rg_wave.wave_ticks == 0
@@ -417,6 +428,8 @@ def rg_silence_voice(voice)
 end
 
 def rg_rest_on(part)
+  return rg_wobble_stop(part.voice) if part.kind == RG_PART_FM
+
   rg_silence_voice(part.voice) if part.kind != RG_PART_RECORDED
 end
 
@@ -446,7 +459,7 @@ def rg_silence_song
   rg_sound_log("stop_music")
   @rg_part_count.times do |i|
     part = @rg_parts[i]
-    next if part.kind == RG_PART_RECORDED || (@rg_holders[part.voice] & rg_order_mask) != 0
+    next if part.kind == RG_PART_RECORDED || (part.kind != RG_PART_FM && (@rg_holders[part.voice] & rg_order_mask) != 0)
 
     rg_rest_on(part)
   end
@@ -584,6 +597,7 @@ def rg_play_note(part, note)
   volume = music[note + 2]
   ticks = music[note + 3]
   return if rg_effects_take_voices? && @rg_voices_taken.anybits?(1 << part.voice)
+  return rg_play_fm_note(part, note) if part.kind == RG_PART_FM
   return unless rg_claim_voice(part.voice, music[@rg_song + 3], rg_note_sounds(part.kind, pitch, volume, rg_note_fade(part, note)))
 
   written = pitch == 0 ? 0 : volume
@@ -628,6 +642,32 @@ def rg_play_note(part, note)
     rg_square_start(part.voice, ticks, rg_note_eighths(part, note), sounded, fade, rg_note_slide(note))
     rg_voice_struck(part.voice) if pitch != 0
     rg_swell_start(part.voice, note, rg_note_eighths(part, note), sounded, fade) if @rg_level_variable && rg_note_slide(note) == 0
+  end
+end
+
+# A note of a part on an FM voice. No voice is claimed, since no sound effect takes an FM voice. The chip is the cartridge's:
+# here the note is only what the interpreter logs of it (Reference::Player#play_song_frame), an [:instrument ...] before
+# its voice entry when the voice does not hold the note's instrument, and its loudness under the music volume. The note's
+# instrument is its fourth number, a rest's nought.
+def rg_play_fm_note(part, note)
+  music = @rg_game_music
+  pitch = music[note + 1]
+  volume = music[note + 2]
+  written = pitch == 0 ? 0 : volume
+  rg_sound_log("note #{@rg_playing} #{pitch}")
+  if rg_note_sounds(part.kind, pitch, volume, 0) && @rg_fm_patches[part.voice - RG_FM_FIRST_VOICE] != music[note + 3]
+    @rg_fm_patches[part.voice - RG_FM_FIRST_VOICE] = music[note + 3]
+    rg_sound_log("instrument #{part.voice} #{music[note + 3]}")
+  end
+  rg_log_voice_set(part.voice, @rg_playing, pitch, volume, note)
+  rg_wobble_start(part.voice, note)
+  return unless @rg_level_variable
+
+  if rg_note_slide(note) != 0
+    rg_drop_held_note(part.voice)
+    rg_sound_log("loudness #{part.voice} #{rg_scaled_volume(written)}")
+  else
+    rg_hold_note(RgHeldNote.new(part.voice, 0, written, 0, 0, 0))
   end
 end
 
@@ -707,7 +747,7 @@ def rg_finish_effect(effect)
 
   numbers = rg_song_numbers(rg_effect_field(effect, RG_EFFECT_NOTES))
   part = numbers + RG_NUMBERS_PER_SONG
-  squares_met = [0]
+  squares_met = [0, 0]
   @rg_game_music[numbers + 4].times do
     walk, part = rg_read_part(number, part, false, squares_met)
     rg_sound_log("note #{number} 0") if walk.kind == RG_PART_RECORDED && rg_mix_release_music(effect, walk.tone) != 0
@@ -794,7 +834,7 @@ def rg_play_effect_frame(effect)
   part_total = @rg_game_music[numbers + 4]
   rg_fault("a sound effect has #{part_total} parts, and the most is #{RG_PARTS_MOST}") if part_total > RG_PARTS_MOST
   part = numbers + RG_NUMBERS_PER_SONG
-  squares_met = [0]
+  squares_met = [0, 0]
   cursors = @rg_effect_cursors[effect]
   part_total.times do |i|
     walk, part = rg_read_part(number, part, false, squares_met)
@@ -1128,6 +1168,7 @@ end
 # --- the state image (rg_music.c says what each field holds) ---
 
 RG_WOBBLE_NUMBERS = 6
+RG_WOBBLED_VOICES = [*1..RG_WAVE_VOICE, *RG_FM_FIRST_VOICE...(RG_FM_FIRST_VOICE + RG_FM_VOICES)].freeze # the voices that can wobble
 RG_SWELL_NUMBERS = 7
 RG_SHAPE_NUMBERS = 3
 RG_EFFECT_STATE_NUMBERS = 5 + RG_PARTS_MOST
@@ -1188,7 +1229,7 @@ def rg_visit_part_walks
     @rg_part_count = @rg_playing >= 0 ? @rg_game_music[@rg_song + 4] : 0
     rg_state_refuse_damaged("the song has more parts than a song can") if @rg_part_count > RG_PARTS_MOST
   end
-  squares_met = [0]
+  squares_met = [0, 0]
   written = @rg_song + RG_NUMBERS_PER_SONG
   part_fields = Array.new(rg_state_reading ? 0 : @rg_part_count) do |i|
     first, written = rg_read_part(@rg_playing, written, false, squares_met)
@@ -1198,7 +1239,7 @@ def rg_visit_part_walks
   part_fields = rg_state_records("music.parts", part_fields, RgPartFields, @rg_part_count)
   return unless rg_state_reading
 
-  squares_met = [0]
+  squares_met = [0, 0]
   written = @rg_song + RG_NUMBERS_PER_SONG
   part_fields.each_with_index do |fields, i|
     walk, written = rg_read_part(@rg_playing, written, fields.after_first != 0, squares_met)
@@ -1210,7 +1251,7 @@ end
 
 def rg_visit_held_notes(count)
   @rg_holding = rg_state_records("music.holding", @rg_holding, RgHeldNote, count)
-  return if @rg_holding.all? { |note| note.voice.between?(0, RG_NOISE_VOICE) }
+  return if @rg_holding.all? { |note| note.voice.between?(0, RG_FM_FIRST_VOICE + RG_FM_VOICES - 1) }
 
   rg_state_refuse_damaged("a held note is on a voice there is not")
 end
@@ -1218,7 +1259,7 @@ end
 # Each voice's wobble, swell and shapes, who holds it, and the voices in the order first held.
 def rg_visit_music_voices(holder_count)
   numbers = []
-  (1..RG_WAVE_VOICE).each do |v|
+  RG_WOBBLED_VOICES.each do |v|
     w = @rg_wobbles[v]
     numbers.push(w.vibrato, w.wait, w.left, rg_state_flag(w.rising), w.steps, w.ticks)
   end
@@ -1228,11 +1269,11 @@ def rg_visit_music_voices(holder_count)
                  s.wave_ticks || 0, s.eighths_high || 0)
   end
   (1..RG_SQUARE_VOICES).each { |v| numbers.push(@rg_shapes[v].bits, @rg_shapes[v].frame, rg_state_flag(@rg_shapes[v].steps)) }
-  numbers.concat(@rg_holders[1..], Array.new(RG_NOISE_VOICE) { |i| @rg_holder_order[i] || 0 })
+  numbers.concat(@rg_holders[1..], Array.new(RG_NOISE_VOICE) { |i| @rg_holder_order[i] || 0 }, @rg_fm_patches)
   numbers = rg_state_numbers("music.voices", numbers)
 
   at = 0
-  (1..RG_WAVE_VOICE).each do |v|
+  RG_WOBBLED_VOICES.each do |v|
     n = numbers[at, RG_WOBBLE_NUMBERS]
     @rg_wobbles[v] = RgWobble.new(n[0], n[1], n[2], n[3] != 0, n[4], n[5])
     at += RG_WOBBLE_NUMBERS
@@ -1249,6 +1290,7 @@ def rg_visit_music_voices(holder_count)
   end
   @rg_holders = [0, *numbers[at, RG_NOISE_VOICE]]
   @rg_holder_order = numbers[at + RG_NOISE_VOICE, holder_count]
+  @rg_fm_patches = numbers[at + (2 * RG_NOISE_VOICE), RG_FM_VOICES]
   return if @rg_holder_order.all? { |voice| voice.between?(1, RG_NOISE_VOICE) }
 
   rg_state_refuse_damaged("a voice is held that there is not")

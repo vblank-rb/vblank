@@ -5,7 +5,7 @@ require "fm_part_tests"
 
 # A song's parts that play FM instruments, as the Genesis plays them (the games are in test/fm_part_tests.rb).
 # On the Genesis's own run the cartridge's sound log and chip registers are held to the interpreter's after
-# every pass; the runs that build the game as C, JavaScript or Ruby do not make an FM part yet: each raises a not-made-yet error naming "an FM part", which the run reports as a skip.
+# every pass; the runs that build the game as C, JavaScript or Ruby have no chip, and say only what the interpreter logs of each part.
 class TestSongFMPartsOnTheGenesis < Minitest::Test
   include FMPartTests
 

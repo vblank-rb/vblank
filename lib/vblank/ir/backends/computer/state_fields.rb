@@ -64,14 +64,15 @@ module VBlank
           MIX_NUMBERS = 5 # the mixer's own counts
           MIX_VOICE_NUMBERS = 22 # one voice of the mixer
           MUSIC_NUMBERS = 18 # the music's own counts, and the sound effects' timer and tempo counts
-          WOBBLE_VOICES = 3 # the voices that wobble: the squares and the wave
+          FM_VOICES = 6 # the FM chip's voices, which the music player only logs
+          WOBBLE_VOICES = 3 + FM_VOICES # the voices that wobble: the squares, the wave and the FM voices
           WOBBLE_NUMBERS = 6 # one voice's wobble
           SWELL_VOICES = 4 # the voices that swell: every voice
           SWELL_NUMBERS = 7 # one voice's swell
           SHAPE_NUMBERS = 3 # one square voice's shape
           HOLDER_NUMBERS = 4 + 4 # who holds each of four voices, then the voices in the order first held
           MUSIC_VOICE_NUMBERS = (WOBBLE_VOICES * WOBBLE_NUMBERS) + (SWELL_VOICES * SWELL_NUMBERS) +
-                                (SQUARE_VOICES * SHAPE_NUMBERS) + HOLDER_NUMBERS # every voice's wobble, swell, shape and holder
+                                (SQUARE_VOICES * SHAPE_NUMBERS) + HOLDER_NUMBERS + FM_VOICES # every voice's wobble, swell, shape and holder, then what each FM voice last loaded
           EFFECT_NUMBERS = 5 + 20 # one sound effect: five counts, and a cursor for each of 20 parts at most
 
           FIELDS = [

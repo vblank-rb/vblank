@@ -8,7 +8,8 @@ module VBlank
         # Picture is.
         #
         # What is played is a song's parts — on the console's two square-wave voices, its wave
-        # voice and its noise voice, and on recordings through the mixer (runtime_features/mix/rg_mix.h) — as
+        # voice and its noise voice, on recordings through the mixer (runtime_features/mix/rg_mix.h), and
+        # on the FM chip's voices, of which only the log is made (the computer has no such chip) — as
         # the interpreter's music player walks them, whether the game names the song or picks it
         # from a list by number; the sound effects played over the song; the game's own
         # recordings; and the beeps, `wave`, `stop_wave`, `noise` and `enable_sound` the game asks for
@@ -21,7 +22,7 @@ module VBlank
         # desktop build and the cartridge can never drift apart on what a note is.
         module Sound
           # The kinds of part the runtime plays, by the number it knows each as.
-          PART_KINDS = { square: 0, wave: 1, noise: 2, recorded: 3 }.freeze
+          PART_KINDS = { square: 0, wave: 1, noise: 2, recorded: 3, fm: 4 }.freeze
 
           # Set beside a note's four bits of fade (Audio::NoteFade#bits) when the note or its part
           # set one, rather than leaving it to the voice (rg_sound.c's HAS_FADE).
@@ -845,14 +846,8 @@ module VBlank
             exact ? [exact.whole, exact.fraction, exact.first_fraction] : [0, 0, 0]
           end
 
-          # The number the runtime knows a kind of part by. A part that plays an FM instrument has none: the
-          # computer builds have no FM chip to play it on yet.
-          def part_kind_number(kind)
-            return PART_KINDS.fetch(kind) unless kind == :fm
-
-            raise NotMadeYet.new("This game has a song part that plays an FM instrument. #{build_name} does not make that yet. " \
-                                 "The cartridge build for the Sega Genesis does.", part: "an FM part")
-          end
+          # The number the runtime knows a kind of part by.
+          def part_kind_number(kind) = PART_KINDS.fetch(kind)
 
           # A part: which kind of voice it plays on, which of its song's parts it is, the two
           # things that give what its voice sounds like, and its notes. A recorded part's +lane+ is
@@ -1113,6 +1108,7 @@ module VBlank
             when :wave then [part_waveform_number(part), 0]
             when :noise then [sound.noise_register_bits(part.metallic), sound.fade_step(part.decay)]
             when :recorded then [lane, 0]
+            when :fm then [@sound_log.fm_instrument_number(part.fm), 0]
             end
           end
 
@@ -1132,6 +1128,8 @@ module VBlank
             volume ||= part.volume
             heard, last = if kind == :recorded
                             [Tunes.mix_loudness(volume), pitch.zero? ? -1 : note_sound_row(note, part)]
+                          elsif kind == :fm
+                            [volume, pitch.zero? ? 0 : fm_note_instrument_number(note, part)]
                           else
                             [volume, pitch.zero? ? 0 : note_ticks(kind, pitch)]
                           end
@@ -1146,6 +1144,9 @@ module VBlank
              fall_bits(note, pitch) | (shapes ? HAS_DUTY | shapes.bits : 0) | (wobble&.carries ? CARRIES_VIBRATO : 0) | (Tunes.glides?(note) ? GLIDES | (note[3].nil? ? GLIDE_KEEPS_LOUDNESS : 0) : 0) |
                (pitch.zero? ? 0 : own_voice_bits(note, kind))]
           end
+
+          # The place in SoundLog#fm_instruments of the instrument an FM note plays: its own, or the part's.
+          def fm_note_instrument_number(note, part) = @sound_log.fm_instrument_number(note[2] || part.fm)
 
           # HAS_FALL and the note's row of note_sounds, for a note that falls (IR::Tunes.said_fall); nought for one that
           # does not. Rows are shared by notes that fall alike.

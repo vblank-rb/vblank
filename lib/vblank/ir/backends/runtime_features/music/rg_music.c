@@ -114,6 +114,10 @@
 #define PART_WAVE 1
 #define PART_NOISE 2
 #define PART_RECORDED 3
+/* A part on one of the FM chip's voices, which the log names from FM_FIRST_VOICE (IR::Tunes::FM_CHANNEL): only its log is made here. */
+#define PART_FM 4
+#define FM_FIRST_VOICE 5
+#define FM_VOICES 6
 
 /* Where things are in rg_game_sound_rules (after the four atop rg_sound.c) and rg_game_music. */
 #define FULL_LEVEL (rg_game_sound_rules[4])
@@ -195,7 +199,7 @@ typedef struct {
   const int32_t *notes;
   int32_t count;
   int32_t next;
-  int32_t kind;   /* PART_SQUARE, PART_WAVE, PART_NOISE or PART_RECORDED */
+  int32_t kind;   /* PART_SQUARE, PART_WAVE, PART_NOISE, PART_RECORDED or PART_FM */
   int32_t voice;  /* the voice it plays on, by the console's count of them; 0 for a recorded part */
   int32_t number; /* which of its song's parts it is, which is how the log names it */
   int32_t tone;   /* a square part's eighths high, a wave part's waveform, a noise part's bits, a
@@ -288,25 +292,31 @@ static const int32_t *song_numbers(int32_t number) { return &rg_game_music[rg_ga
  * them); there is one wave voice and one noise voice; a recorded part takes no console voice,
  * and the mixer finds it one a note at a time. */
 static const int32_t *read_part(int32_t number, const int32_t *part, int again, int32_t *squares_met, part_walk *walk) {
+  /* +squares_met+ is the square parts met and then the FM parts met. */
   int32_t kind = part[0], first = part[4], after = part[5];
   const int32_t *first_notes = part + NUMBERS_PER_PART;
   const int32_t *after_notes = first_notes + (NUMBERS_PER_NOTE * first);
   int32_t voice = kind == PART_WAVE      ? RG_WAVE_VOICE
                   : kind == PART_NOISE    ? RG_NOISE_VOICE
                   : kind == PART_RECORDED ? 0
-                                          : ++*squares_met;
-  if (*squares_met > RG_SQUARE_VOICES) {
+                  : kind == PART_FM       ? FM_FIRST_VOICE + squares_met[1]++
+                                          : ++squares_met[0];
+  if (squares_met[0] > RG_SQUARE_VOICES) {
     rg_fault("song number %d has more parts on the square wave than the %d there are", (int)number, RG_SQUARE_VOICES);
   }
   *walk = (part_walk){again ? after_notes : first_notes, again ? after : first, 0, kind, voice, part[1], part[2], part[3]};
   return after_notes + (NUMBERS_PER_NOTE * after);
 }
 
+/* The instrument each FM voice last loaded, -1 for none (Reference::Player's @fm_patches). */
+static int32_t fm_patches[FM_VOICES] = {-1, -1, -1, -1, -1, -1};
+
 /* Every part of the playing song, walked from its start. */
 static void start_walks(int again) {
   const int32_t *part = song + NUMBERS_PER_SONG;
-  int32_t squares_met = 0;
-  for (int32_t i = 0; i < part_count; i++) part = read_part(playing, part, again, &squares_met, &parts[i]);
+  int32_t squares_met[2] = {0, 0};
+  for (int32_t i = 0; i < part_count; i++) part = read_part(playing, part, again, squares_met, &parts[i]);
+  for (int32_t i = 0; i < FM_VOICES; i++) fm_patches[i] = -1;
 }
 
 /* A note's written volume (0 to 15) at the music volume in force: multiplied and shifted back
@@ -362,7 +372,7 @@ static void follow_level(int32_t now) {
     if (note->volume <= 0) continue;
     if (note->voice == 0 && !mixer_rescale_note(note->lane, scaled_volume(note->volume))) continue;
     log_held_loudness(note);
-    if (note->voice == 0) continue;
+    if (note->voice == 0 || note->voice >= FM_FIRST_VOICE) continue;
     if (note->voice == RG_WAVE_VOICE) {
       wave_set_loudness(wave_quarters_at(scaled_volume(note->volume)));
     } else {
@@ -381,7 +391,10 @@ typedef struct {
   int32_t vibrato, wait, left, rising, steps, ticks;
 } wobble;
 
-static wobble wobbles[RG_WAVE_VOICE + 1];
+static wobble wobbles[FM_FIRST_VOICE + FM_VOICES];
+
+/* The voices that can wobble, in the order the log steps them: the squares, the wave, the FM voices. */
+static bool can_wobble(int32_t voice) { return voice != RG_NOISE_VOICE; }
 
 static int32_t note_vibrato(const int32_t *note) {
   return note[4] & HAS_VIBRATO ? (note[4] >> VIBRATO_AT) & VIBRATO_BITS : 0;
@@ -391,7 +404,7 @@ static int32_t note_vibrato(const int32_t *note) {
  * holds still, its swing left where it was. A vibrato that carries takes that swing up; any other
  * starts it over. The hiss has no pitch to wobble. */
 static void wobble_start(int32_t voice, const int32_t *note) {
-  if (voice > RG_WAVE_VOICE) return;
+  if (!can_wobble(voice)) return;
   int32_t vibrato = note[1] == 0 ? 0 : note_vibrato(note);
   wobble *was = &wobbles[voice];
   if ((vibrato & VIBRATO_FOUR_BITS) == 0) {
@@ -515,7 +528,7 @@ static void step_shapes(void) {
 }
 
 static void wobble_stop(int32_t voice) {
-  if (voice <= RG_WAVE_VOICE) wobbles[voice].vibrato = 0;
+  if (can_wobble(voice)) wobbles[voice].vibrato = 0;
 }
 
 /* Every wobbling voice moved on, once at the end of the player's frame, the voices in order
@@ -525,7 +538,8 @@ static void wobble_stop(int32_t voice) {
  * pitch up at the start of its next eighth of a wave, as the chip does; the pitch number never
  * goes past the voice's ends. */
 static void step_wobbles(void) {
-  for (int32_t voice = 1; voice <= RG_WAVE_VOICE; voice++) {
+  for (int32_t voice = 1; voice < FM_FIRST_VOICE + FM_VOICES; voice++) {
+    if (!can_wobble(voice)) continue;
     wobble *moving = &wobbles[voice];
     int32_t depth = moving->vibrato & VIBRATO_FOUR_BITS;
     if (depth == 0 || held_still(voice)) continue;
@@ -541,6 +555,7 @@ static void step_wobbles(void) {
       moving->steps = steps;
     }
     moving->left--;
+    if (voice >= FM_FIRST_VOICE) continue; /* the chip's pitch is the cartridge's; only the log says it */
     int32_t count = PITCH_COUNT_TOP - moving->ticks + moving->steps;
     if (count < 0) count = 0;
     if (count > PITCH_COUNT_TOP - 1) count = PITCH_COUNT_TOP - 1;
@@ -566,7 +581,8 @@ static void silence_voice(int32_t voice) {
 
 /* A part rests: its console voice goes quiet. A recorded part's rest is the mixer's. */
 static void rest_on(const part_walk *part) {
-  if (part->kind != PART_RECORDED) silence_voice(part->voice);
+  if (part->kind == PART_FM) wobble_stop(part->voice);
+  else if (part->kind != PART_RECORDED) silence_voice(part->voice);
 }
 
 /* --- who holds a console voice --- */
@@ -579,8 +595,8 @@ static void rest_on(const part_walk *part) {
 #define ORDER_MASK (rg_game_sound_rules[WAVE_QUARTERS + VOLUMES])
 static int32_t holders[RG_NOISE_VOICE + 1];
 
-/* Is the note on +voice+ the held tune's? A sound effect on a voice keeps moving. */
-static bool held_still(int32_t voice) { return music_held && (holders[voice] & ORDER_MASK) == 0; }
+/* Is the note on +voice+ the held tune's? A sound effect on a voice keeps moving. An FM voice is never a sound effect's. */
+static bool held_still(int32_t voice) { return music_held && (voice >= FM_FIRST_VOICE || (holders[voice] & ORDER_MASK) == 0); }
 static int32_t holder_order[RG_NOISE_VOICE];
 static int32_t holder_count;
 
@@ -623,7 +639,7 @@ static void wave_put_in(int32_t which) {
 static void silence_song(void) {
   rg_sound_log("stop_music");
   for (int32_t i = 0; i < part_count; i++) {
-    if (parts[i].kind == PART_RECORDED || (holders[parts[i].voice] & ORDER_MASK) != 0) continue;
+    if (parts[i].kind == PART_RECORDED || (parts[i].kind != PART_FM && (holders[parts[i].voice] & ORDER_MASK) != 0)) continue;
     rest_on(&parts[i]);
   }
   for (int32_t voice = 1; voice <= RG_NOISE_VOICE; voice++) {
@@ -778,6 +794,29 @@ static void log_voice_set(int32_t voice, int32_t who, int32_t pitch, int32_t vol
   rg_sound_log("%s", line);
 }
 
+/* A note of a part on an FM voice. No voice is claimed, since no sound effect takes an FM voice. The chip is the
+ * cartridge's: here the note is only what the interpreter logs of it (Reference::Player#play_song_frame), an
+ * [:instrument ...] before its voice entry when the voice does not hold the note's instrument, and its loudness
+ * under the music volume. The note's instrument is its fourth number, a rest's nought. */
+static void play_fm_note(const part_walk *part, const int32_t *note) {
+  int32_t pitch = note[1], volume = note[2], instrument = note[3];
+  int32_t written = pitch == 0 ? 0 : volume;
+  rg_sound_log("note %d %d", (int)playing, (int)pitch);
+  if (note_sounds(part->kind, pitch, volume, 0) && fm_patches[part->voice - FM_FIRST_VOICE] != instrument) {
+    fm_patches[part->voice - FM_FIRST_VOICE] = instrument;
+    rg_sound_log("instrument %d %d", (int)part->voice, (int)instrument);
+  }
+  log_voice_set(part->voice, playing, pitch, volume, note);
+  wobble_start(part->voice, note);
+  if (!level_variable) return;
+  if (note_slide(note) != 0) {
+    drop_held_note(part->voice);
+    rg_sound_log("loudness %d %d", (int)part->voice, (int)scaled_volume(written));
+  } else {
+    hold_note((held_note){part->voice, 0, written, 0, 0, 0});
+  }
+}
+
 /* One note of a part, due on this frame: said in the log the way the interpreter's player says
  * it, and started on the part's voice — when the song may have the voice: a sound effect ranked
  * above it holding the voice keeps it, and the note is not played (the part carries on in time,
@@ -790,6 +829,10 @@ static void play_note(part_walk *part, const int32_t *note) {
 
   int32_t pitch = note[1], volume = note[2], ticks = note[3];
   if (EFFECTS_TAKE_VOICES && (voices_taken & (1 << part->voice))) return;
+  if (part->kind == PART_FM) {
+    play_fm_note(part, note);
+    return;
+  }
   if (!claim_voice(part->voice, song[3], note_sounds(part->kind, pitch, volume, note_fade(part, note)))) return;
 
   int32_t written = pitch == 0 ? 0 : volume;
@@ -945,10 +988,10 @@ static void finish_effect(int32_t effect) {
 
   const int32_t *numbers = song_numbers(row[EFFECT_NOTES]);
   const int32_t *part = numbers + NUMBERS_PER_SONG;
-  int32_t squares_met = 0;
+  int32_t squares_met[2] = {0, 0};
   for (int32_t i = 0; i < numbers[4]; i++) {
     part_walk walk;
-    part = read_part(number, part, 0, &squares_met, &walk);
+    part = read_part(number, part, 0, squares_met, &walk);
     if (walk.kind == PART_RECORDED && mixer_release_note(effect, walk.tone)) rg_sound_log("note %d 0", (int)number);
   }
 }
@@ -1034,10 +1077,10 @@ static void play_effect_frame(int32_t effect) {
 
   if (numbers[4] > PARTS_MOST) rg_fault("a sound effect has %d parts, and the most is %d", (int)numbers[4], PARTS_MOST);
   const int32_t *part = numbers + NUMBERS_PER_SONG;
-  int32_t squares_met = 0;
+  int32_t squares_met[2] = {0, 0};
   for (int32_t i = 0; i < numbers[4]; i++) {
     part_walk walk;
-    part = read_part(number, part, 0, &squares_met, &walk);
+    part = read_part(number, part, 0, squares_met, &walk);
     int32_t *cursor = &effect_cursors[effect][i];
     if (*cursor >= walk.count) continue;
     const int32_t *note = walk.notes + (NUMBERS_PER_NOTE * *cursor);
@@ -1436,6 +1479,9 @@ enum {
   SHAPE_NUMBERS = 3, EFFECT_STATE_NUMBERS = 5 + PARTS_MOST,
 };
 
+/* The voice the n-th wobble of the state image is of: the squares and the wave voice, then the FM voices. */
+static int32_t wobbled_voice(int32_t n) { return n < RG_WAVE_VOICE ? n + 1 : FM_FIRST_VOICE + (n - RG_WAVE_VOICE); }
+
 /* rg_hook_visit_sound_state: the tune wanted and playing and where in it, each part's walk, the
  * notes held under the music volume, each voice's wobble, swell and shapes, who holds each voice,
  * and every sound effect's place (Computer::StateFields "music" and the rest). +level_variable+ is
@@ -1467,16 +1513,16 @@ static void rg_music_visit_sound_state(void) {
   }
   int64_t walks[PARTS_MOST * PART_STATE_NUMBERS];
   const int32_t *written = song ? song + NUMBERS_PER_SONG : NULL;
-  int32_t squares_met = 0;
+  int32_t squares_met[2] = {0, 0};
   for (int32_t i = 0; !reading && i < part_count; i++) {
     part_walk first;
-    written = read_part(playing, written, 0, &squares_met, &first);
+    written = read_part(playing, written, 0, squares_met, &first);
     walks[i * PART_STATE_NUMBERS] = parts[i].notes != first.notes || parts[i].count != first.count;
     walks[i * PART_STATE_NUMBERS + 1] = parts[i].next;
   }
   rg_state_numbers("music.parts", walks, part_count * PART_STATE_NUMBERS);
   for (int32_t i = 0; reading && i < part_count; i++) {
-    written = read_part(playing, written, walks[i * PART_STATE_NUMBERS] != 0, &squares_met, &parts[i]);
+    written = read_part(playing, written, walks[i * PART_STATE_NUMBERS] != 0, squares_met, &parts[i]);
     int64_t next = walks[i * PART_STATE_NUMBERS + 1];
     if (next < 0 || next > parts[i].count) rg_state_refuse_damaged("a part of the song is past its last note");
     parts[i].next = (int32_t)next;
@@ -1491,15 +1537,16 @@ static void rg_music_visit_sound_state(void) {
   rg_state_numbers("music.holding", held, holding_count * HELD_NOTE_NUMBERS);
   for (int32_t i = 0; reading && i < holding_count; i++) {
     const int64_t *n = held + i * HELD_NOTE_NUMBERS;
-    if (n[0] < 0 || n[0] > RG_NOISE_VOICE) rg_state_refuse_damaged("a held note is on a voice there is not");
+    if (n[0] < 0 || n[0] >= FM_FIRST_VOICE + FM_VOICES) rg_state_refuse_damaged("a held note is on a voice there is not");
     holding[i] = (held_note){(int32_t)n[0], (int32_t)n[1], (int32_t)n[2], (int32_t)n[3], (int32_t)n[4], (int32_t)n[5]};
   }
 
-  int64_t voices[RG_WAVE_VOICE * WOBBLE_NUMBERS + RG_NOISE_VOICE * SWELL_NUMBERS + RG_SQUARE_VOICES * SHAPE_NUMBERS +
-                 2 * RG_NOISE_VOICE];
+  enum { WOBBLED_VOICES = RG_WAVE_VOICE + FM_VOICES };
+  int64_t voices[WOBBLED_VOICES * WOBBLE_NUMBERS + RG_NOISE_VOICE * SWELL_NUMBERS + RG_SQUARE_VOICES * SHAPE_NUMBERS +
+                 2 * RG_NOISE_VOICE + FM_VOICES];
   int64_t *at = voices;
-  for (int32_t v = 1; v <= RG_WAVE_VOICE; v++, at += WOBBLE_NUMBERS) {
-    const wobble *w = &wobbles[v];
+  for (int32_t n = 0; n < WOBBLED_VOICES; n++, at += WOBBLE_NUMBERS) {
+    const wobble *w = &wobbles[wobbled_voice(n)];
     at[0] = w->vibrato, at[1] = w->wait, at[2] = w->left, at[3] = w->rising, at[4] = w->steps, at[5] = w->ticks;
   }
   for (int32_t v = 1; v <= RG_NOISE_VOICE; v++, at += SWELL_NUMBERS) {
@@ -1512,10 +1559,11 @@ static void rg_music_visit_sound_state(void) {
   }
   for (int32_t v = 1; v <= RG_NOISE_VOICE; v++) at[v - 1] = holders[v];
   for (int32_t i = 0; i < RG_NOISE_VOICE; i++) at[RG_NOISE_VOICE + i] = i < holder_count ? holder_order[i] : 0;
+  for (int32_t i = 0; i < FM_VOICES; i++) at[(2 * RG_NOISE_VOICE) + i] = fm_patches[i];
   rg_state_numbers("music.voices", voices, (int32_t)(sizeof voices / sizeof voices[0]));
   at = voices;
-  for (int32_t v = 1; v <= RG_WAVE_VOICE; v++, at += WOBBLE_NUMBERS)
-    wobbles[v] = (wobble){(int32_t)at[0], (int32_t)at[1], (int32_t)at[2], (int32_t)at[3], (int32_t)at[4], (int32_t)at[5]};
+  for (int32_t n = 0; n < WOBBLED_VOICES; n++, at += WOBBLE_NUMBERS)
+    wobbles[wobbled_voice(n)] = (wobble){(int32_t)at[0], (int32_t)at[1], (int32_t)at[2], (int32_t)at[3], (int32_t)at[4], (int32_t)at[5]};
   for (int32_t v = 1; v <= RG_NOISE_VOICE; v++, at += SWELL_NUMBERS)
     swells[v] = (swell_walk){(int32_t)at[0], (int32_t)at[1], (int32_t)at[2], (int32_t)at[3], (int32_t)at[4], (int32_t)at[5], (int32_t)at[6]};
   for (int32_t v = 1; v <= RG_SQUARE_VOICES; v++, at += SHAPE_NUMBERS)
@@ -1525,6 +1573,7 @@ static void rg_music_visit_sound_state(void) {
     if (at[RG_NOISE_VOICE + i] < 1 || at[RG_NOISE_VOICE + i] > RG_NOISE_VOICE) rg_state_refuse_damaged("a voice is held that there is not");
     holder_order[i] = (int32_t)at[RG_NOISE_VOICE + i];
   }
+  for (int32_t i = 0; i < FM_VOICES; i++) fm_patches[i] = (int32_t)at[(2 * RG_NOISE_VOICE) + i];
 
   refuse_too_many_effects();
   int64_t *effects = rg_state_room((int64_t)EFFECT_COUNT * EFFECT_STATE_NUMBERS);
