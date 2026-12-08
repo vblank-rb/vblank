@@ -1030,6 +1030,12 @@ module VBlank
         []
       end
 
+      # What SetupParts#made_owners finds for the game block's local +name+: the parts, an Array, or why not (an Unknown),
+      # with nothing noted.
+      def made_part_owners_found(name)
+        @ruby_compiler_setup_parts ? @ruby_compiler_setup_parts.made_owners(name, @ruby_compiler_part_calls) : []
+      end
+
       # A place the game changes, at +place+, whose part cannot be told, and why (SetupParts::Unknown).
       def note_unplaced_part(place, unknown) = @ruby_compiler_unplaced_parts << [place, unknown]
 
@@ -1050,12 +1056,18 @@ module VBlank
       # Refuses `start_over` and `keep part:` in a game that changes an Array made in per-frame code, or whose objects
       # live in a room of many slots (ObjectRoom). Putting a part back as it was declared would have to put
       # back each slot's fields and holders with the places that hold them, which the room does not do yet.
+      #
+      # An Array per-frame code makes and only reads is made again where its line runs, so it has nothing to put back and
+      # is not named. Every Array that is named is named at once, so a game finds all it must change in one build.
       def refuse_unplaceable_parts!
         return if @ruby_compiler_part_resets.empty?
 
-        if (array = [*@made_arrays.all_rooms, *@array_pools.all_pools].first)
-          raise Refused.not_built_yet(@ruby_compiler_part_resets.compact.first || array.place,
-                                      "`start_over` or `keep part:` in a game that changes an Array (`#{array.written}`),")
+        arrays = [*@made_arrays.all_rooms.select(&:changed?), *@array_pools.all_pools]
+        unless arrays.empty?
+          words = arrays.map(&:written).uniq.map { |each| "`#{each}`" }
+          noun = words.size == 1 ? "an Array" : "these Arrays"
+          raise Refused.not_built_yet(@ruby_compiler_part_resets.compact.first || arrays.first.place,
+                                      "`start_over` or `keep part:` in a game that changes #{noun} (#{words.join(', ')}),")
         end
         unless @ruby_compiler_rooms.empty?
           raise Refused.not_built_yet(@ruby_compiler_part_resets.compact.first || object_rooms.first.made_at,

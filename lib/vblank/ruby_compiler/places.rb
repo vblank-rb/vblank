@@ -751,14 +751,22 @@ module VBlank
       def field_part_owners(key, object, name, place)
         owners = @builder.scene_object_owners[object] and return owners
 
-        holder = key.path.first
-        if key.path.size == 1 && holder.is_a?(Symbol) && only_holder?(holder, object) && game_block_local?(holder)
-          return @builder.setup_made_part_owners(holder, place)
-        end
+        # The object is told by identity: the local of the game block that holds it, whatever locals of other blocks (a
+        # constructor's parameters) hold it, or share a name with a local of the game block.
+        holders = game_block_locals_holding(object)
+        maker = holders.find { |each| @builder.made_part_owners_found(each).is_a?(Array) }
+        return @builder.setup_made_part_owners(maker || holders.first, place) if maker || holders.size == 1
 
         @builder.note_unplaced_part(place, SetupParts::Unknown.new(words: "where setup makes a field the game changes (`#{name}`)",
                                                                    fix: "To fix this, keep the object in one local of the game block."))
         []
+      end
+
+      # The names of the game block's own locals that hold +object+: the one made on a line `name = Kind.new(...)`, and
+      # any it is copied to.
+      def game_block_locals_holding(object)
+        setup = @builder.setup_binding or return []
+        setup.local_variables.select { |name| Places.same?(setup.local_variable_get(name), object) }
       end
 
       # Is +name+ a local of the game block itself, which every game block that has a local of that name reaches (a block
