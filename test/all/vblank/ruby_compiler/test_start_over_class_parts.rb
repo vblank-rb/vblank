@@ -29,6 +29,15 @@ class StartOverBackup
   end
 end
 
+
+
+# A part that is given an Array of the game block under another name, and adds to it from a routine.
+class StartOverPiles
+  def initialize(game, items)
+    game.func(:drop) { items[0] += 1 }
+  end
+end
+
 # A part whose method makes an Array of numbers each pass and only reads it.
 class StartOverBonus
   def initialize(total) = @total = total
@@ -116,6 +125,38 @@ class TestStartOverClassParts < Minitest::Test
         k += 1
         twin.n += 1
         m = total.n
+        start_over :play if k == 3
+      end
+    end
+  end
+
+  def test_an_array_passed_to_a_constructor_under_another_name_goes_back
+    puts_back("items param", [2], %i[m]) do
+      part :play
+      xs = [0, 0]
+      StartOverPiles.new(self, xs)
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        call :drop
+        m = xs[0]
+        start_over :play if k == 3
+      end
+    end
+  end
+
+  def test_an_array_held_by_two_locals_of_the_game_block_goes_back
+    puts_back("array two names", [2], %i[m]) do
+      part :play
+      xs = [0, 0]
+      ys = xs
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        ys[0] += 1
+        m = xs[0]
         start_over :play if k == 3
       end
     end
