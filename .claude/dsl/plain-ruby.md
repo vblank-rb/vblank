@@ -544,6 +544,8 @@ end
 - **`Array(x)` of a value known while building** is Ruby's: nil is no items, an Array is itself, and a word, number,
   symbol, `true` or `false` is the one item (`Walk#array_made_of`). A Hash, a Struct, a Range or a value the game works
   out is refused as not built yet.
+- **An Array item setup read from a table at an index written out** (`items[0] = steps[1]`, then the game changes
+  `items`) is a number the list starts with, as a whole number written there is (`ArrayRoom.fixed_table_entry?`).
 - **An Array the game keeps is an Array to `is_a?`, `kind_of?`, `instance_of?`, `case ... when
   Array`, `Array === trail` and `trail.class`** (`Steps.kind_question`, `Steps.when_test`,
   `Steps.case_equality`, `Steps.class_of`), though the build holds it as a List, Pool or

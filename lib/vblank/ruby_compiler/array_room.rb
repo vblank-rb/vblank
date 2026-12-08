@@ -83,12 +83,24 @@ module VBlank
       end
 
       # The kind of number +item+, one setup left in an Array, is, or nil for anything else.
-      def self.kind_of_item(item)
-        case item
-        when Integer then :number
-        when Float then :fraction
-        end
-      end
+def self.kind_of_item(item)
+  case item
+  when Integer then :number
+  when Float then :fraction
+  else :number if fixed_table_entry?(item)
+  end
+end
+
+# Is +item+ an entry of a table at an index written out? A table is stored in the cartridge and never
+# changes, so setup reading one into an Array leaves a number the list can start with, whatever the game does
+# to the table's reader later. (A number the game works out from something that changes is not, since the list
+# would start with its value at power-on, not the one setup read.)
+def self.fixed_table_entry?(item)
+  return false unless item.is_a?(DSL::Value) && !item.handle? && item.fraction_bits.nil?
+
+  node = item.node
+  node.kind == :table_get && node.index.kind == :int
+end
 
       # What an Array that per-frame code makes is known by from one build of the game to the next, and nil for one of setup's.
       def known_by = nil

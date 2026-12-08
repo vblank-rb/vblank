@@ -777,6 +777,21 @@ class TestCompiledArrays < Minitest::Test
     end
   end
 
+# Setup reads an entry of a table, at an index written out, into an Array the game then changes: the list starts
+# with that entry.
+def test_an_item_setup_read_from_a_table_starts_the_list
+  agrees("items[0] = table[1]", reads: %i[a], passes: 4, on: COMPILER) do
+    steps = table :start_steps, [4, 5, 6], width: :half
+    items = [1, 2]
+    items[0] = steps[1]
+    a = 0
+    game_loop do
+      items[1] += 1
+      a += items[0] + items[1]
+    end
+  end
+end
+
   def test_a_narrow_width_on_an_array_of_fractions_is_refused
     { byte: proc { a = 0; xs = Array.new(2, 0.5, width: :byte); game_loop { xs[0] += 0.25; a = 1 if xs[0] > 0.7 } },
       half: proc { xs = Array.new(width: :half, capacity: 4); f = 0.5; game_loop { xs << f if xs.size < 4 } } }.each do |width, game|
