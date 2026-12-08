@@ -50,7 +50,7 @@ module VBlank
           NoiseCommand = Data.define(:kind, :first, :second) do
             def command_words = [kind, first, second]
 
-                        def emit_into(asm)
+            def emit_into(asm)
               asm.mov(:ax, first)
               asm.mov(:bx, second)
               asm.call(NOISE_ROUTINES.fetch(kind))
