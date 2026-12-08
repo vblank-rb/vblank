@@ -38,6 +38,17 @@ module VBlank
               emit_blit(asm, memory)
             end
 
+            # EAX from the sine of the degrees in BX, the table's place in SI.
+            def emit_sine_read(asm)
+              if asm.flat?
+                asm.movsx(:eax, X86.mem(:esi, 0, index: :ebx, scale: 2, seg: :cs, size: 16))
+              else
+                asm.shl(:bx, 1)
+                asm.add(:bx, :si)
+                asm.movsx(:eax, X86.mem(:bx, 0, seg: :cs, size: 16))
+              end
+            end
+
             # rt_turn_matrix: the four numbers of a turn (IR::Affine.matrix) for the angle in EAX, whichever way round
             # the game counted it, and the size in ECX: the cosine times one over the size into EAX, which is the first
             # and the last, and the sine times it into EDX, the second; the third is less than nought by as much.
@@ -69,10 +80,11 @@ module VBlank
               asm.label("rt_turn_matrix_size_held")
               asm.mov(:ecx, :eax)
               asm.mov_offset(:si, "rt_sines")
+              # A flat build reads an entry with one 32-bit address, [ESI + EBX * 2], since the table is in the code and
+              # the code can be more than 64K; the degrees are in BX alone, so the rest of EBX is cleared first.
+              asm.movzx(:ebx, :bx) if asm.flat?
               asm.push(:bx)
-              asm.shl(:bx, 1)
-              asm.add(:bx, :si)
-              asm.movsx(:eax, X86.mem(:bx, 0, seg: :cs, size: 16))
+              emit_sine_read(asm)
               asm.imul(:eax, :ecx)
               asm.sar(:eax, 8)
               asm.pop(:bx)
@@ -82,9 +94,7 @@ module VBlank
               asm.jb("rt_turn_matrix_cosine")
               asm.sub(:bx, 360)
               asm.label("rt_turn_matrix_cosine")
-              asm.shl(:bx, 1)
-              asm.add(:bx, :si)
-              asm.movsx(:eax, X86.mem(:bx, 0, seg: :cs, size: 16))
+              emit_sine_read(asm)
               asm.imul(:eax, :ecx)
               asm.sar(:eax, 8)
               asm.pop(:edx)

@@ -208,9 +208,10 @@ module VBlank
                                     effect_timer: Lowering::Sound.effect_timer(program),
                                     music_level: Lowering::Sound.follows_level?(program), main_volume: program.main_volume,
                                     music_changes: Lowering::Sound.changes_of(program), samples: lowering.sample_settings)
-          # Code past one segment stays refused in a flat build too: the routines that read a table in the code (the
-          # sines, the palette fades) address it with 16 bits.
-          refuse_too_much_code!(asm.here)
+          # A flat build's code can pass one segment: every place in it is a 32-bit offset, the tables the code keeps
+          # (the sines, the palette fades) are read through wide places, and what is too much for the machine
+          # is refused with the memory (refuse_too_much_memory!).
+          refuse_too_much_code!(asm.here) unless flat
           art_segment = (asm.here + 15) / 16
           art = lowering.art.ljust((lowering.art.bytesize + 15) / 16 * 16, "\0")
           DOS.refuse_too_much_art!(art.bytesize) unless flat

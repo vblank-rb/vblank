@@ -99,23 +99,28 @@ module VBlank
               asm.push(:di)
               asm.push(:bp)
               asm.mov(left, colors)
+              # A flat build holds the palette's place whole in EBX and the next byte's in EDX, since the table is in
+              # the code and the code can be more than 64K; the places are 32 bits wide through the pushes and the swaps.
+              wide = asm.flat?
+              place = wide ? :ebx : :bx
+              next_byte = wide ? :edx : :dx
               asm.mov_offset(:bx, "rt_palette")
-              asm.mov(:dx, memory[BYTES]) # where the next byte goes, kept on the stack while a channel is worked out
+              asm.mov(next_byte, memory[BYTES]) # where the next byte goes, kept on the stack while a channel is worked out
               asm.label("rt_walk_color")
-              asm.mov(:si, X86.mem(:bx, 0, seg: :cs))
+              asm.mov(:si, X86.mem(place, 0, seg: :cs))
               asm.mov(:di, X86.mem(nil, memory[SENT] + COLOR, size: 16))
               3.times do
-                asm.push(:dx)
+                asm.push(next_byte)
                 asm.call("rt_walk_channel")
-                asm.pop(:dx)
-                asm.xchg(:bx, :dx)
-                asm.mov(X86.mem(:bx, 0), :al)
-                asm.inc(:bx)
-                asm.xchg(:bx, :dx)
+                asm.pop(next_byte)
+                asm.xchg(place, next_byte)
+                asm.mov(X86.mem(place, 0), :al)
+                asm.inc(place)
+                asm.xchg(place, next_byte)
                 asm.shr(:si, 5)
                 asm.shr(:di, 5)
               end
-              asm.add(:bx, 2)
+              asm.add(place, 2)
               asm.dec(left)
               asm.jne("rt_walk_color")
               asm.mov(X86.mem(nil, memory[WAITING], size: 16), colors * 3)
