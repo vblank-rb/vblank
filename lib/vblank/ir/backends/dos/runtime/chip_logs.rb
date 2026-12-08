@@ -114,6 +114,7 @@ module VBlank
               emit_step(asm, memory)
               emit_ticks(asm)
               emit_timer(asm, memory)
+              emit_catch_up(asm, memory) if asm.flat?
               emit_frames(asm, memory)
             end
 
@@ -350,6 +351,7 @@ module VBlank
             def self.emit_ticks(asm)
               asm.label("rt_chiplog_ticks")
               asm.mov(:eax, voice(TICKS, size: 32))
+              asm.label("rt_chiplog_ticks_total") # where rt_chiplog_catch_up enters, with EAX the ticks of several interrupts
               asm.movzx(:edx, voice(TICK_ACC))
               asm.add(:eax, :edx)
               asm.mov(:ecx, :eax)
@@ -387,6 +389,29 @@ module VBlank
               asm.add(:bx, VOICE_BYTES)
               asm.cmp(:bx, ending)
               asm.jb("rt_chiplog_timer_voice")
+              %i[es edi esi edx ecx ebx eax].each { |register| asm.pop(register) }
+              asm.ret
+            end
+
+            # rt_chiplog_catch_up (a flat program's): EBP = how many of the timer's interrupts went by while the processor was in
+            # real mode, in a call to DOS, where the program's own routine could not run. Each voice that plays is moved on by
+            # all of them in one go, as the same number of rt_chiplog_timer calls would. Changes nothing.
+            def self.emit_catch_up(asm, memory)
+              ending = memory[VOICE_TABLE] + (VOICES * VOICE_BYTES)
+              asm.label("rt_chiplog_catch_up")
+              %i[eax ebx ecx edx esi edi es].each { |register| asm.push(register) }
+              asm.mov(:bx, memory[VOICE_TABLE])
+              asm.label("rt_chiplog_catch_up_voice")
+              asm.cmp(voice(ON), 0)
+              asm.je("rt_chiplog_catch_up_skip")
+              emit_log_into_es(asm)
+              asm.mov(:eax, voice(TICKS, size: 32))
+              asm.imul(:eax, :ebp)
+              asm.call("rt_chiplog_ticks_total")
+              asm.label("rt_chiplog_catch_up_skip")
+              asm.add(:bx, VOICE_BYTES)
+              asm.cmp(:bx, ending)
+              asm.jb("rt_chiplog_catch_up_voice")
               %i[es edi esi edx ecx ebx eax].each { |register| asm.pop(register) }
               asm.ret
             end

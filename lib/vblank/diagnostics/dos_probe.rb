@@ -77,6 +77,10 @@ module VBlank
       # what a program keeps outside its own segments: the flat build's fault mark (Runtime::Flat::FAULT_MARK_AT).
       def peek_linear(address, count) = @core.peek(address, count)
 
+      # Bytes written at a linear address of the emulated PC's memory, for a test that puts its own routine in the way of one
+      # of DOS's (test_dos_flat_ticks_in_calls.rb).
+      def poke_linear(address, bytes) = @core.poke(address, bytes)
+
       # The letters on a text screen (mode 3, 80 by 25): what a program that stopped in words has said. The card's memory
       # as DOSBox keeps it (Core#vga_memory) holds the text's characters two bytes apart, the screen's first page from the
       # start.

@@ -383,7 +383,8 @@ module VBlank
 
             # rt_save_flush: the bytes changed since the last one written to the file, in one write; or the
             # whole 32K where the file is not there or not whole. Nothing is done where nothing changed.
-            # Changes AX, BX, CX and DX.
+            # Changes AX, BX, CX and DX. A flat program does the same in one call back to real mode, which is worth a trip
+            # for the four calls to DOS.
             def emit_flush(asm, memory)
               from = X86.mem(nil, memory[CHANGED_FROM], size: 16)
               to = X86.mem(nil, memory[CHANGED_TO], size: 16)
@@ -391,6 +392,13 @@ module VBlank
               asm.label("rt_save_flush")
               asm.cmp(to, 0)
               asm.je("rt_save_flushed")
+              if asm.flat? # the four calls to DOS made in one trip to real mode (Flat.emit_real_save_flush)
+                asm.call("rt_real_save_flush_call")
+                asm.label("rt_save_flushed")
+                asm.ret
+                return
+              end
+
               asm.cmp(not_whole, 0)
               asm.jne("rt_save_flush_whole")
               asm.mov(:dx, memory[NAME])

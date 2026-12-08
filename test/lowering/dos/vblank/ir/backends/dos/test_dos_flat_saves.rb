@@ -59,16 +59,18 @@ class TestDOSFlatSaves < Minitest::Test
     assert_operator run.loudest_each_frame[40..59].max, :>, 1000, "the card's line was let through again after each call"
   end
 
-  # A pass that changes the save pays one call back to real mode: two switches of the processor's mode, and the interrupt
-  # controllers moved and moved back, which are port writes (a 486 spends about a microsecond on each). DOSBox's cycles
-  # for it were measured at about 1,560 a pass over a game that does not save, against about 60 in the plain build, where DOS is
-  # called without leaving the mode. The budget is a fifth above the measure. A game keeps its save in memory and writes
-  # it at most once a pass, and only when something changed.
+  # A pass that changes the save pays one call back to real mode, which makes the file's whole write (open, move, write and
+  # shut; make, write and shut the first time) in one trip: two switches of the processor's mode, and the masks of the two
+  # interrupt controllers set twice, which are port writes. DOSBox's cycles for it were measured at about 280 a pass over a
+  # game that does not save, against about 60 in the plain build, where DOS is called without leaving the mode. DOSBox
+  # answers DOS's calls itself and counts none of DOS's own work or the disk's time, so this is the program's side of a save
+  # only: a real machine adds the disk. The budget is a fifth above the measure, rounded up. A game keeps its save in memory
+  # and writes it at most once a pass, and only when something changed.
   def test_a_pass_that_saves_costs_under_its_budget_of_cycles_in_a_call_back_to_real_mode
     saving = cycles(saving_game(:flat, saves: true))
     resting = cycles(saving_game(:flat, saves: false))
 
-    assert_operator saving - resting, :<, 1900
+    assert_operator saving - resting, :<, 350
     assert_operator saving - resting, :>, 100, "a pass that saves was not measured as one"
   end
 

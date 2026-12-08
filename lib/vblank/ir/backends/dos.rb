@@ -200,7 +200,7 @@ module VBlank
                                   music_level: Lowering::Sound.follows_level?(program),
                                   music_changes: Lowering::Sound.changes_of(program),
                                   samples: Lowering::Sound.samples?(program), chip_logs: Lowering::Sound.chip_logs?(program),
-                                  real_call: real_call)
+                                  real_call: real_call, extended_art: !extended_art.nil?)
           memory.reserve(Runtime::Frame::LAST_PASS, 4) if cache.plan.keeps_last_pass_number?
           Lowering::Sprites.reserve(memory, program)
           Lowering::Scenery.reserve(memory, program)

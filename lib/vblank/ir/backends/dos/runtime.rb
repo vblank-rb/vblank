@@ -161,8 +161,8 @@ module VBlank
           # clock, and +area+ whether it holds drawing to an area: a game that does none has none of them.
           def reserve(memory, saves:, clock:, area:, sprites:, walks:, view: false, turned: false, stacked: false, overlaps: false,
                       sound: false, music: false, effects: 0, music_level: false, music_changes: Music::NO_CHANGES, samples: false, chip_logs: false,
-                      real_call: false)
-            Flat.reserve(memory) if real_call
+                      real_call: false, extended_art: false)
+            Flat.reserve(memory, extended_art: extended_art) if real_call
             Overlap.reserve(memory) if overlaps
             Fades.reserve(memory) if walks
             View.reserve(memory) if view
@@ -424,9 +424,10 @@ module VBlank
             asm.jmp("rt_halt")
           end
 
-          # The interrupt controller's IRQs moved to the vectors the interrupt table has handlers at
+          # The interrupt controller's IRQs moved, once, to the vectors the interrupt table has handlers at
           # (Flat::INTERRUPT_BASE) with the same ones masked as were, the second controller's all masked (none of its IRQs is
-          # used), then the timer chip set and the interrupts let in.
+          # used), then the timer chip set and the interrupts let in. A call back to DOS does not move them again
+          # (Flat.emit_real_call): the controller stays here, and real mode has routines at these vectors.
           def emit_interrupts_start(asm, memory)
             h = Console::DOSHardware
             asm.cli
@@ -446,8 +447,6 @@ module VBlank
             asm.out_byte(0xA1)
             emit_timer_start(asm, memory)
             asm.sti
-            # From here a call back to DOS is refused (Flat.emit_real_interrupt): the BIOS's timer would run at its rate.
-            asm.mov(Flat.real_timer_running_place(memory), 1) if memory.reserved?(Flat::REAL_REGISTERS)
           end
 
           # The end of a pass, stopping, and the wait for a retrace they share.
@@ -919,6 +918,18 @@ module VBlank
             asm.mov_segment(:ax, :data)
             asm.mov(:ds, :ax)
             asm.in_byte(h::KEYBOARD_PORT)
+            if asm.flat?
+              # A routine of its own takes the byte, so that the keys kept during a call back to real mode can be given to it
+              # (Flat.emit_real_interrupt); the interrupt's routine around it answers the controller.
+              asm.call("rt_keyboard_byte")
+              asm.mov(:al, h::END_OF_INTERRUPT)
+              asm.out_byte(h::INTERRUPT_CONTROLLER)
+              asm.pop(:ds)
+              asm.pop(:bx)
+              asm.pop(:ax)
+              asm.iret
+              asm.label("rt_keyboard_byte")
+            end
             emit_keyboard_prefixes(asm, memory)
             asm.mov(:ah, :al)
             asm.and(:al, h::RELEASE_BIT - 1)
@@ -951,6 +962,8 @@ module VBlank
             asm.not(:bx)
             asm.and(held, :bx)
             asm.label("rt_keyboard_done")
+            return asm.ret if asm.flat?
+
             asm.mov(:al, h::END_OF_INTERRUPT)
             asm.out_byte(h::INTERRUPT_CONTROLLER)
             asm.pop(:ds)
