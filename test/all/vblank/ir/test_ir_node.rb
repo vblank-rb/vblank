@@ -516,6 +516,18 @@ class TestIRNode < Minitest::Test
     assert_equal [:one, :two], [program.cached(:a) { :one }, program.cached(:b) { :two }]
     assert_equal :one, program.cached(:a) { :other }
   end
+  # What #cached holds is for the build in this process, and travels nowhere: a built program is dumped into the
+  # build cache, and a cached answer may hold a Hash whose default is a block, which Marshal cannot dump.
+  def test_a_cached_answer_is_left_out_of_a_dumped_program
+    program = program(set(:x, 1), halt).mark_written!
+    program.cached(:ranges) { Hash.new { |all, name| all[name] = [] }.tap { |ranges| ranges[:x] << 1 } }
+    loaded = Marshal.load(Marshal.dump(program)) # rubocop:disable Security/MarshalLoad -- our own bytes, in this test
+
+    assert_equal program.children.size, loaded.children.size
+    assert_equal :fresh, loaded.cached(:ranges) { :fresh }, "the loaded program starts with nothing worked out"
+    assert_equal :worked_out, program.cached(:ranges) { :other }.then { :worked_out }, "the dumped program keeps its cache"
+  end
+
   # A pass that changes a written program leaves no stale answer: an operand written after the program is
   # written drops what was worked out of it, from the node up through everything that holds it.
   def test_changing_an_operand_of_a_written_program_drops_what_was_worked_out
