@@ -56,4 +56,22 @@ class TestDOSFlatExtended < Minitest::Test
     assert_equal entries.last, run[:out]
     assert_equal [VBlank::Graphics::Color.resolve(:red), VBlank::Graphics::Color.resolve(:green)], [run.screen.pixel(20, 30), run.screen.pixel(21, 30)]
   end
+
+  # A screen of tiles reads their pixels through the art too: the same stripes as the plain build draws, from art above 1 MB.
+  def test_a_tiled_screen_is_drawn_from_art_above_the_first_megabyte
+    entries = Array.new(WORDS) { |n| entry(n) }
+    program = program_of do
+      screen :tiled
+      image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
+      tiles :ground, "#" => :stripe
+      background :field, tiles: :ground, map: ["#" * 32] * 20
+      big = table :big, entries, width: :word
+      out = var :out, 0
+      game_loop { out = big[WORDS - 3] }
+    end
+    run = DOS::CheckedRun.new.run(program, frames: 4)
+
+    assert_equal entries[WORDS - 3], run[:out]
+    assert_equal [VBlank::Graphics::Color.resolve(:red), VBlank::Graphics::Color.resolve(:blue)], [run.screen.pixel(0, 0), run.screen.pixel(4, 0)]
+  end
 end
