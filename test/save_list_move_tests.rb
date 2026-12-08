@@ -9,8 +9,8 @@ require "test_helper"
 # end on the Color), and a list with nothing in it.
 #
 # Included by each console whose lowering moves the block itself (the Color, the Super Nintendo and the
-# Genesis), which says its console
-# (+moved_on+) and its checked run (+checked_run+).
+# Genesis), and by DOS, which moves it an item at a time; each says its console (+moved_on+) and its
+# checked run (+checked_run+).
 module SaveListMoveTests
   include VBlank::IR::Build
 

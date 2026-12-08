@@ -58,6 +58,27 @@ module VBlank
     def self.console = CONSOLE
     def game_console = Testing.console
 
+    # The variant of its console this run builds games as (Lowering::VARIANT_SETTING), or nil for the
+    # plain console, which is every run not told one.
+    VARIANT = Lowering.variant_from(ENV, CONSOLE)
+
+    def self.variant = VARIANT
+
+    # What a test's game can tell about the console it plays on: the run's console as the run's variant
+    # describes it (Console::Kit#described_as). A variant can change the screen (DOS's mode_x is 320 by 240
+    # where the plain screen is 320 by 200), so a test that sizes the screen asks this, never
+    # `Console.described(game_console)`, which is the plain console's.
+    def self.described_console = Console.described(CONSOLE, variant: VARIANT)
+    def described_game_console = Testing.described_console
+
+    # A game that names no variant for the run's console is built as the run's, so a test written once is
+    # played as each variant a run is started for. One that names its own keeps it, and so does a build
+    # told one outright (`game.program(variant: :none)`).
+    module BuiltAsRunVariant
+      def variant_for(console) = super || (Testing.variant if console.to_sym == Testing.console)
+    end
+    Cartridge::Game.prepend(BuiltAsRunVariant)
+
     # A test's program that names no console is laid out as the Advance while its block runs, which
     # is the screen those tests were written for, and is played as its run's console
     # (PlaysRunConsole). The library assumes none, so a game's build that names none stops and says

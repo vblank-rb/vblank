@@ -36,7 +36,7 @@ class TestVariableUse < Minitest::Test
   private def built = counting_game.program(console: VBlank::Testing.console)
 
   private def counting_game
-    VBlank.game("VARIABLE USE", consoles: %i[gba gbc snes genesis ps1]) do
+    VBlank.game("VARIABLE USE", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       outer = 0
       inner = 0

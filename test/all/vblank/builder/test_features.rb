@@ -20,7 +20,7 @@ class TestFeatures < Minitest::Test
     def self.flown(steps) = steps.sum { |step| BAT_PATH[step & 3] }
 
     def self.game
-      VBlank.game("CAVE", consoles: %i[gba gbc snes genesis ps1], features: FEATURES) do
+      VBlank.game("CAVE", consoles: %i[gba gbc snes genesis ps1 dos], features: FEATURES) do
         screen :bitmap
         mode = var :mode, :title
         steps = var :steps, 0
@@ -84,7 +84,7 @@ class TestFeatures < Minitest::Test
   end
 
   def test_a_game_asking_about_a_feature_it_does_not_declare_is_refused
-    game = VBlank.game("ASKS", consoles: %i[gba gbc snes genesis ps1], features: { hero: [] }) do
+    game = VBlank.game("ASKS", consoles: %i[gba gbc snes genesis ps1 dos], features: { hero: [] }) do
       screen :bitmap
       var :x, 1 if feature?(:heroo)
       halt

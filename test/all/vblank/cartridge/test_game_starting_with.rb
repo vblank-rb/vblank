@@ -58,7 +58,7 @@ class TestGameStartingWith < Minitest::Test
   # both, the second changes them and starts the part over.
   module Restart
     def self.game
-      VBlank.game("RESTART", consoles: %i[gba gbc snes genesis ps1]) do
+      VBlank.game("RESTART", consoles: %i[gba gbc snes genesis ps1 dos]) do
         screen :bitmap
         passes = var :_passes, 0
         part :play
@@ -83,7 +83,7 @@ class TestGameStartingWith < Minitest::Test
 
   # A save record's new game puts its kept things back where the build started them too.
   def test_a_save_records_new_game_puts_back_the_chosen_start
-    game = VBlank.game("RESET", consoles: %i[gba gbc snes genesis ps1]) do
+    game = VBlank.game("RESET", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       passes = var :_passes, 0
       lives = var :lives, 3
@@ -110,7 +110,7 @@ class TestGameStartingWith < Minitest::Test
     GREEN = VBlank::Graphics::Color.resolve(:green)
 
     def self.game
-      VBlank.game("PLAY", consoles: %i[gba gbc snes genesis ps1]) do
+      VBlank.game("PLAY", consoles: %i[gba gbc snes genesis ps1 dos]) do
         screen :bitmap
         mode = var :mode, :title
         scene :title do
@@ -145,7 +145,7 @@ class TestGameStartingWith < Minitest::Test
   end
 
   def test_a_variable_a_routine_declares_starts_where_chosen
-    game = VBlank.game("ROUTINE", consoles: %i[gba gbc snes genesis ps1]) do
+    game = VBlank.game("ROUTINE", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       func :step do
         steps = var :steps, 0
@@ -158,7 +158,7 @@ class TestGameStartingWith < Minitest::Test
   end
 
   def test_a_start_for_a_list_a_scene_makes_each_time_it_starts_is_refused
-    game = VBlank.game("SCENES", consoles: %i[gba gbc snes genesis ps1]) do
+    game = VBlank.game("SCENES", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       mode = var :mode, :level
       scene :level do
@@ -181,7 +181,7 @@ class TestGameStartingWith < Minitest::Test
   end
 
   def test_a_start_for_a_saved_variable_is_refused_saying_how_to_start_it
-    game = VBlank.game("SAVED", consoles: %i[gba gbc snes genesis ps1]) do
+    game = VBlank.game("SAVED", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       save_var :best, 0
       game_loop { wait_vblank }

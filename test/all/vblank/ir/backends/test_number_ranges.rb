@@ -97,7 +97,7 @@ class TestNumberRanges < Minitest::Test
   # A difference of two numbers each kept in 0..2047 is about -2047..2047, its real range, not only
   # "two bytes if both are". A range still growing is taken to the next bit, so -2048 at most.
   def test_a_difference_has_the_real_range_of_its_sides
-    program = VBlank.game("DIFFERENCE", consoles: %i[gba gbc snes genesis ps1]) do
+    program = VBlank.game("DIFFERENCE", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       x = 0
       y = 0
@@ -132,7 +132,7 @@ class TestNumberRanges < Minitest::Test
   end
 
   private def pool_edges_game
-    VBlank.game("FIELD EDGES", consoles: %i[gba gbc snes genesis ps1]) do
+    VBlank.game("FIELD EDGES", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       things = pool :thing, x: 0, y: 0, capacity: 4
       start = 0
@@ -158,7 +158,7 @@ class TestNumberRanges < Minitest::Test
   end
 
   private def edges_game
-    VBlank.game("HALF EDGES", consoles: %i[gba gbc snes genesis ps1]) do
+    VBlank.game("HALF EDGES", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       items = list :items, capacity: 8, full_of: 7
       up = 0
@@ -235,7 +235,7 @@ class TestNumberRanges < Minitest::Test
   end
 
   private def unsigned_places_game
-    VBlank.game("UNSIGNED PLACES", consoles: %i[gba gbc snes genesis ps1]) do
+    VBlank.game("UNSIGNED PLACES", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       walkers = pool :walker, place: 0, capacity: 4
       walkers.spawn(place: 32_765)
@@ -253,7 +253,7 @@ class TestNumberRanges < Minitest::Test
   private def built = counting_game.program(console: VBlank::Testing.console)
 
   private def counting_game
-    VBlank.game("NUMBER RANGES", consoles: %i[gba gbc snes genesis ps1]) do
+    VBlank.game("NUMBER RANGES", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       bytes = list :bytes, capacity: 8, width: :byte, full_of: -3
       halves = list :halves, capacity: 8, width: :half, full_of: 0

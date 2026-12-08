@@ -12,7 +12,7 @@ module RoomsGameFile
   # feature on and no settings, does not build; :rooms_told shows the rooms a build was given.
   DECLARATION = <<~RUBY
     require "vblank"
-    game = VBlank.game "ROOMS", consoles: %i[gba gbc snes genesis ps1], features: { rooms: [] } do
+    game = VBlank.game "ROOMS", consoles: %i[gba gbc snes genesis ps1 dos], features: { rooms: [] } do
       screen :bitmap
       rooms = 0
       if feature?(:rooms)
@@ -36,7 +36,7 @@ end
 class TestGameRegister < Minitest::Test
   # A game whose start is a setting, built for every console a run plays as.
   private def counter
-    VBlank.game("COUNTER", consoles: %i[gba gbc snes genesis ps1]) do
+    VBlank.game("COUNTER", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       var :start, setting(:start, 1)
       game_loop { wait_vblank }

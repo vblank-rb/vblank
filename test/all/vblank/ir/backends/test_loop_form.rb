@@ -8,7 +8,7 @@ require "test_helper"
 class TestLoopForm < Minitest::Test
   include VBlank::IR::Build
 
-  CONSOLES = %i[gba gbc snes genesis ps1].freeze
+  CONSOLES = %i[gba gbc snes genesis ps1 dos].freeze
 
   # The repeat a `while` in +game+'s routine +name+ became.
   private def while_in(program, name)

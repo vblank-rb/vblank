@@ -72,9 +72,10 @@ jobs:
       # fails here in a minute, not hours into the suite. The Advance's run builds the Super
       # Nintendo, Genesis and PlayStation cores itself, but a clean checkout has none of them
       # built. The PlayStation's Beetle PSX comes from one downloaded archive, built with the tools
-      # the machine already has (make, patch, tar and clang). A second or two when already built.
+      # the machine already has (make, patch, tar and clang), and DOS's DOSBox from two
+      # (the core and libretro-common) with the same tools. A second or two when already built.
       - name: Build every emulator core and its C extension
-        run: bundle exec rake compile_emulator compile_snes_core compile_genesis_core compile_ps1_core
+        run: bundle exec rake compile_emulator compile_snes_core compile_genesis_core compile_ps1_core compile_dos_core
 
       # The suite named by the `suite` input, passed through the environment so the input is never
       # written into the script. A whole run takes the machine to itself, so this waits while a

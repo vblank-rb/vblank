@@ -147,6 +147,7 @@ module VBlank
       def print_heading(run)
         rule = "=" * 92
         as = console == run.console ? "" : " as the #{Console.for(console).title}"
+        as += " with #{Console.for(console).variant(variant).title}" if variant
         $stdout.puts "", rule, " #{run.title} lowering#{as}: #{@heading || run.does}", rule
         $stdout.flush
       end
@@ -195,7 +196,7 @@ module VBlank
       # What the run is handed. A run in processes has its own copy of TESTOPTS lose --ractor
       # too, since a test that starts a run of its own hands that copy on. YJIT as #yjit? returns.
       # The console is always set, as VBLANK_CONSOLE, and console is not handed on
-      # (Lowering::PLAYED_AS_SETTING says why).
+      # (Lowering::PLAYED_AS_SETTING says why), and the variant the same way, as VBLANK_VARIANT.
       def run_settings
         shared = { "RUBY_YJIT_ENABLE" => yjit? ? "1" : nil, Lowering::PLAYED_AS_SETTING => console.to_s,
                    Lowering::CONSOLE_SETTING => nil, Lowering::FAIL_FAST_SETTING => nil,

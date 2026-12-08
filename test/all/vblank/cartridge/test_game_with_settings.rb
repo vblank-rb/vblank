@@ -9,7 +9,7 @@ class TestGameWithSettings < Minitest::Test
   # A room whose number and whose hero's place are settings, the hero walking a pixel a pass.
   module Room
     def self.game
-      VBlank.game("ROOM", consoles: %i[gba gbc snes genesis ps1]) do
+      VBlank.game("ROOM", consoles: %i[gba gbc snes genesis ps1 dos]) do
         screen :bitmap
         room = var :room, setting(:room, 1)
         hero_x = var :hero_x, setting(:hero_x, 10)

@@ -207,7 +207,7 @@ module StatusBarGames
     end
   end
 
-  def screen_height = VBlank::Console.described(game_console).screen_height
+  def screen_height = described_game_console.screen_height
 
   def screen_width = described_game_console.screen_width
 

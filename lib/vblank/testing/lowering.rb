@@ -99,6 +99,10 @@ module VBlank
                                      Run.new(name: :ps1, title: "PlayStation", console: :ps1, checked: true, ractors: false,
                                              does: "the game built as a PlayStation program, played in Beetle PSX " \
                                                    "and checked against the interpreter",
+                                             needs: nil, player: nil, yjit: true, roomy_heap: false),
+                                     Run.new(name: :dos, title: "DOS", console: :dos, checked: true, ractors: false,
+                                             does: "the game built as a DOS program, played in DOSBox " \
+                                                   "and checked against the interpreter",
                                              needs: nil, player: nil, yjit: true, roomy_heap: false)
                                    ])
 

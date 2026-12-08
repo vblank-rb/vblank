@@ -7,7 +7,7 @@ require "test_helper"
 # its changes for the gap between frames. Each console's build is held to the interpreter on every pass.
 class TestBackgroundPickedTiles < Minitest::Test
   private def game(held:)
-    VBlank.game("PICKED", consoles: %i[gba gbc snes genesis ps1]) do
+    VBlank.game("PICKED", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :tiled
       images = (0...6).to_h do |n|
         image(:"tile_#{n}", width: 8, height: 8, data: Array.new(64) { |at| ((at / 8) + n).even? ? :red : %i[blue green white yellow cyan magenta][n] })

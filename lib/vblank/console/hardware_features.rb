@@ -315,6 +315,35 @@ module VBlank
         not_yet("Profiling and probes")
       ])
 
+      DOS = Target.new("DOS", :dos, [
+        driven("VGA mode 13h, 320×200 in 256 colours", :screen, :screen_width, :screen_height),
+        driven("Mode X, 320×240 with pages in the card's memory", :screen),
+        not_yet("VESA 640×480"),
+        driven("The VGA's palette of 256 colours", :colors, :recolor),
+        driven("Fades and tints walked through the palette", :fade, :tint),
+        driven("Pictures, rectangles, text and numbers drawn by the processor", :fill_rect, :blit, :draw_text, :draw_number),
+        driven("A frame drawn whole, then copied to the screen in the vertical blank", :wait_vblank),
+        driven("Screens of tiles drawn by the processor", :tiles, :background),
+        driven("Layers of backgrounds and a status bar", :layers, :layer, :status_bar),
+        driven("Sprites drawn by the processor", :sprite),
+        driven("Pixelate", :pixelate),
+        not_yet("Sprites put in order by a list"),
+        not_yet("A screen of tiles with other colours"),
+        not_yet("Sprites and backgrounds that turn and resize in blocks"),
+        not_yet("Spotlight and iris"),
+        not_yet("3D places"),
+        not_yet("AdLib FM music and sound effects"),
+        not_yet("Sound Blaster recordings"),
+        driven("The keyboard read as a pad", :held, :pressed),
+        not_yet("A joystick"),
+        driven("Saves kept in a file beside the program", :save_var, :save_data),
+        driven("The PC's clock chip", :clock),
+        driven("Frame timers", :timer, :every, :after),
+        driven("Numbers, lists, functions, scenes and maths"),
+        driven("Data packs from the player's own copy", :data_pack),
+        not_yet("Profiling")
+      ])
+
       DESKTOP = Target.new("Desktop program", nil, [
         driven("A window that resizes, with sharp whole-number scaling"),
         not_yet("Stretching, smoothing or a CRT look, chosen by the player"),
@@ -383,7 +412,7 @@ module VBlank
       ])
 
       # Every target, in the order the README's chart shows them.
-      TARGETS = Ractor.make_shareable([ADVANCE, SNES, GENESIS, COLOR, PLAYSTATION, DESKTOP, WEB])
+      TARGETS = Ractor.make_shareable([ADVANCE, SNES, GENESIS, COLOR, PLAYSTATION, DOS, DESKTOP, WEB])
     end
   end
 end

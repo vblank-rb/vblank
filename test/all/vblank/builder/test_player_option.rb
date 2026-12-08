@@ -70,7 +70,7 @@ class TestPlayerOption < Minitest::Test
   end
 
   def test_a_game_for_one_player_builds_on_every_console
-    %i[gba gbc snes genesis ps1].each do |console|
+    %i[gba gbc snes genesis ps1 dos].each do |console|
       VBlank.build("PLAYERS", console: console, players: 1, out: StringIO.new, err: StringIO.new) { game_loop { halt } }
     end
   end

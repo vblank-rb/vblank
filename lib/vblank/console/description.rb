@@ -842,7 +842,7 @@ module VBlank
                           changes_cells_while_drawing: true,
                           # The card's palette changes what a number looks like, and nothing mixes two
                           # layers, so a fade is walked colour by colour, which the palette makes cheap.
-                          blends: false, fades_by_brightness: false, mixes_by_half: false,
+                          blends: false, fades_by_brightness: false, mixes_by_half: false, subtracts_behind: false,
                           # 256 colours at once, from the card's palette. Each palette entry holds six bits a
                           # channel (DOSHardware::DAC_BITS), more than the five a game's colour has, so every
                           # colour a game names is shown exactly as written.

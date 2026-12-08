@@ -31,7 +31,7 @@ class TestUnsignedHalfLists < Minitest::Test
 
   # 65535 is not -1, though its low sixteen bits are the same.
   def test_a_slot_holding_65535_is_not_equal_to_minus_one
-    game = VBlank.game("NOT MINUS ONE", consoles: %i[gba gbc snes genesis ps1]) do
+    game = VBlank.game("NOT MINUS ONE", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       places = list :places, capacity: 2, width: :unsigned_half, full_of: 65_535
       equal = 0
@@ -50,7 +50,7 @@ class TestUnsignedHalfLists < Minitest::Test
   # A list loaded from save memory keeps the low sixteen bits of what the save holds, so it still
   # holds 0..65535 whatever a save written by another game put there.
   def test_a_list_loaded_from_save_memory_keeps_its_range
-    program = VBlank.game("SAVED PLACES", consoles: %i[gba gbc snes genesis ps1]) do
+    program = VBlank.game("SAVED PLACES", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       places = list :places, capacity: 2, width: :unsigned_half, full_of: 0
       file = save_data(:file) { keep places }
@@ -68,7 +68,7 @@ class TestUnsignedHalfLists < Minitest::Test
     [-> { list :speeds, capacity: 2, width: :unsigned_half, full_of: 0.5 },
      -> { pool :mover, speed: 0.5, capacity: 2, widths: { speed: :unsigned_half } }].each do |declare|
       error = assert_raises(ArgumentError) do
-        VBlank.game("FRACTIONS", consoles: %i[gba gbc snes genesis ps1]) do
+        VBlank.game("FRACTIONS", consoles: %i[gba gbc snes genesis ps1 dos]) do
           screen :bitmap
           instance_exec(&declare)
           game_loop { wait_vblank }
@@ -80,7 +80,7 @@ class TestUnsignedHalfLists < Minitest::Test
 
   def test_a_copy_from_a_table_into_one_is_refused
     error = assert_raises(ArgumentError) do
-      VBlank.game("COPY", consoles: %i[gba gbc snes genesis ps1]) do
+      VBlank.game("COPY", consoles: %i[gba gbc snes genesis ps1 dos]) do
         screen :bitmap
         steps = table :steps, [1, 2, 3, 4], width: :word
         places = list :places, capacity: 4, width: :unsigned_half
@@ -92,7 +92,7 @@ class TestUnsignedHalfLists < Minitest::Test
 
   private def list_game
     written = WRITTEN
-    VBlank.game("UNSIGNED LISTS", consoles: %i[gba gbc snes genesis ps1]) do
+    VBlank.game("UNSIGNED LISTS", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       set_at = list :set_at, capacity: 6, width: :unsigned_half, full_of: 0
       pushed = list :pushed, capacity: 6, width: :unsigned_half
@@ -115,7 +115,7 @@ class TestUnsignedHalfLists < Minitest::Test
   end
 
   private def pool_game
-    VBlank.game("UNSIGNED FIELDS", consoles: %i[gba gbc snes genesis ps1]) do
+    VBlank.game("UNSIGNED FIELDS", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
       movers = pool :mover, place: 0, capacity: 4, widths: { place: :unsigned_half }
       movers.spawn(place: 65_533)
