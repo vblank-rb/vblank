@@ -3,7 +3,7 @@
 require "test_helper"
 require "tmpdir"
 
-# THE FLAT BUILD (`variants: { dos: :flat }`, DOS::Runtime::Flat): the program is switched into 32-bit protected
+# The flat build (`variants: { dos: :flat }`, DOS::Runtime::Flat): the program is switched into 32-bit protected
 # mode as it starts and runs there, so a table, a picture or the code can be more than the 64K a real-mode
 # segment holds. It is held to the interpreter pass for pass (DOS::CheckedRun), and the card is read as a
 # player's monitor is.

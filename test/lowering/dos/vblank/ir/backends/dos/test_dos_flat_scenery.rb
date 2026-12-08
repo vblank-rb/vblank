@@ -3,7 +3,7 @@
 require "test_helper"
 require "many_tiles"
 
-# A SCREEN OF TILES WHOSE TILES ARE MORE THAN 64K, on the 32-bit flat build (variants: { dos: :flat }). A tile's
+# A screen of tiles whose tiles are more than 64K, on the 32-bit flat build (variants: { dos: :flat }). A tile's
 # pixels are then past the 64K a place of 16 bits reaches, so a cell holds where its tile is in units of
 # Runtime::Scenery::TILE_UNIT bytes from where the tiles start, and the routines that draw, change, paint and turn them
 # read it through 32 bits. Each game is held to the interpreter on every pass (DOS::CheckedRun).

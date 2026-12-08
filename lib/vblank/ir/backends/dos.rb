@@ -267,7 +267,7 @@ module VBlank
 
         private
 
-# A flat build keeps the whole program, its tables past 64K included, in the memory below the first megabyte that
+        # A flat build keeps the whole program, its tables past 64K included, in the memory below the first megabyte that
         # DOS leaves a program, which is about 600K once DOS, the drivers and the display's memory are taken out. The
         # image, then the 64K of numbers and the pictures after it, must fit, or the loader refuses to start it.
         MOST_CONVENTIONAL_BYTES = 600 * 1024

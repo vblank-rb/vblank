@@ -124,9 +124,12 @@ module VBlank
             IRQS = Ractor.make_shareable({ timer: 0, keyboard: 1, sound_blaster: 5 })
             VECTORS_KEPT = 0x30
 
-            # The IRQs that the controller raises with nothing behind them when a line glitches: the last of each controller.
-            # They get no end-of-interrupt (the controller never set the request), and the others the program does not handle
-            # get one and no more (the interrupt mask keeps them out, this is for a line that fires before it is set).
+            # The last line of the first controller (IRQ 7) raises an interrupt with nothing behind it when a line glitches,
+            # and the controller never set its request, so it gets no end-of-interrupt. Every other vector from 20h to 2Fh
+            # the program does not handle gets an end-of-interrupt and no more (the interrupt mask keeps them out; this is for
+            # a line that fires before the mask is set). Only the first controller is moved, to 20h to 27h. The second stays at
+            # the BIOS's base (70h to 77h) with every line masked, so nothing reaches 28h to 2Fh: those entries (IRQ 15 is
+            # the second controller's last line, and would be spurious there) are kept so that no gate is missing.
             SPURIOUS_IRQS = [7, 15].freeze
             MASTER_COMMAND_PORT = 0x20
             SLAVE_COMMAND_PORT = 0xA0

@@ -6,7 +6,7 @@ require "stringio"
 # What a table read costs on DOS built for 32-bit flat memory (variants: { dos: :flat }), against the plain
 # build.
 #
-# TWO MEASURES, because DOSBox's cycles are one for each instruction and cannot see what a 486 spends
+# Two measures, because DOSBox's cycles are one for each instruction and cannot see what a 486 spends
 # on a segment-register load or a prefix byte.
 #
 # The i486's own clocks (Intel, i486 Processor Programmer's Reference Manual, instruction clock counts): a
