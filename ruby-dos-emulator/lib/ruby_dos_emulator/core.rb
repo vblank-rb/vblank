@@ -46,6 +46,7 @@ module RubyDOSEmulator
     VIDEO_RAM = 0x8001
     PALETTE = 0x8002
     VGA_STATE = 0x8003
+    PROCESSOR_TIME = 0x8004
 
     # libretro's number for a keyboard (RETRO_DEVICE_KEYBOARD), as what is plugged into the first port.
     KEYBOARD = 3
@@ -164,6 +165,17 @@ module RubyDOSEmulator
 
     # The card's state now (a VGAState).
     def vga_state = VGAState.new(*memory(VGA_STATE).unpack("L<4"))
+
+    # --- the processor's time ---
+
+    # The cycles the processor spent since this was last asked, by the linear address (segment * 16 +
+    # offset) of the instruction they were spent at. A cycle is DOSBox's own unit: one for an instruction, and
+    # more for a repeated string instruction or a slow port, CYCLES of them in each millisecond, the idle wait
+    # of a program that spins included. The first ask starts the count and answers nothing.
+    def take_processor_time
+      bytes = memory(PROCESSOR_TIME)
+      bytes.unpack("L<Q<" * (bytes.bytesize / 12)).each_slice(2).to_h
+    end
 
     # --- the sound ---
 

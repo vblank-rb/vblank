@@ -1,6 +1,6 @@
 diff --color -ruN a/libretro/Makefile.libretro b/libretro/Makefile.libretro
---- a/libretro/Makefile.libretro	2026-12-07 06:30:00
-+++ b/libretro/Makefile.libretro	2026-12-07 06:30:00
+--- a/libretro/Makefile.libretro	2026-12-07 18:36:32
++++ b/libretro/Makefile.libretro	2026-12-07 18:36:32
 @@ -66,7 +66,13 @@
  ifeq ($(platform), osx)
  	COMMONFLAGS += -DC_HAVE_MPROTECT="1"
@@ -17,8 +17,8 @@ diff --color -ruN a/libretro/Makefile.libretro b/libretro/Makefile.libretro
  	ifndef ($(UNIVERSAL))
  		CFLAGS += $(ARCHFLAGS)
 diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
---- a/libretro/libretro.cpp	2026-12-07 06:30:00
-+++ b/libretro/libretro.cpp	2026-12-07 06:30:26
+--- a/libretro/libretro.cpp	2026-12-07 18:36:32
++++ b/libretro/libretro.cpp	2026-12-07 18:51:15
 @@ -186,7 +186,10 @@
  unsigned disk_count = 0;
  bool disk_tray_ejected;
@@ -51,7 +51,23 @@ diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
  static void leave_thread(Bitu)
  {
      MIXER_CallBack(0, audioData, samplesPerFrame * 4);
-@@ -1504,7 +1520,7 @@
+@@ -1441,6 +1457,7 @@
+     environ_cb(RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS, &achievements);
+ }
+ 
++void probe_profile_free(void); /* VBlank probe: see src/cpu/core_normal.cpp */
+ void retro_deinit(void)
+ {
+     frontend_exit = !dosbox_exit;
+@@ -1459,6 +1476,7 @@
+ #ifdef HAVE_LIBNX
+ 	jitClose(&dynarec_jit);
+ #endif
++    probe_profile_free(); /* VBlank probe: the machine is gone, so its count is too */
+ }
+ 
+ bool retro_load_game(const struct retro_game_info *game)
+@@ -1504,7 +1522,7 @@
              log_cb(RETRO_LOG_INFO, "[dosbox] loading default configuration %s\n", configPath.c_str());
          }
  
@@ -60,14 +76,18 @@ diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
          // Change the current working directory so that it's possible to have paths in .conf and
          // .bat files (like MOUNT commands) that are relative to the content directory.
          std::string dir = gamePath.substr(0, gamePath.find_last_of(PATH_SEPARATOR));
-@@ -1619,22 +1635,36 @@
+@@ -1619,22 +1637,42 @@
      restart_program(control->startup_params);
  }
  
 +/* VBlank probe: hands the machine's memories to the test harness (ruby-dos-emulator/core/dosbox-vblank-probe.patch).
 +   System RAM is the PC's memory from address 0; the others are named by the harness. */
 +#include "vga.h"
-+enum { VBLANK_VIDEO_RAM = 0x8001, VBLANK_PALETTE = 0x8002, VBLANK_VGA_STATE = 0x8003 };
++enum { VBLANK_VIDEO_RAM = 0x8001, VBLANK_PALETTE = 0x8002, VBLANK_VGA_STATE = 0x8003, VBLANK_PROCESSOR_TIME = 0x8004 };
++/* The processor's time by address, counted in src/cpu/core_normal.cpp. Asking its size hands over what was counted
++   since it was last asked and starts the count; asking for its data gives that. */
++unsigned int probe_profile_take(void);
++extern unsigned char *probe_profile_bytes;
 +static Bit32u vblank_vga_state[4];
  void* retro_get_memory_data(const unsigned type)
  {
@@ -82,6 +102,7 @@ diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
 +            vblank_vga_state[0] = (Bit32u)vga.mode; vblank_vga_state[1] = (Bit32u)vga.draw.width;
 +            vblank_vga_state[2] = (Bit32u)vga.draw.height; vblank_vga_state[3] = (Bit32u)vga.draw.address_add;
 +            return vblank_vga_state;
++        case VBLANK_PROCESSOR_TIME: return probe_profile_bytes;
      }
      return NULL;
  }
@@ -96,13 +117,14 @@ diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
 +        case VBLANK_VIDEO_RAM: return vga.mem.linear ? vga.vmemsize : 0;
 +        case VBLANK_PALETTE: return sizeof(vga.dac.rgb);
 +        case VBLANK_VGA_STATE: return sizeof(vblank_vga_state);
++        case VBLANK_PROCESSOR_TIME: return probe_profile_take();
      }
 -    return  0;
 +    return 0;
  }
  
  /* Stubs */
-@@ -1663,3 +1693,100 @@
+@@ -1663,3 +1701,100 @@
  }
  
  #endif
@@ -205,13 +227,13 @@ diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
 +}
 diff --color -ruN a/libretro/link-macos.txt b/libretro/link-macos.txt
 --- a/libretro/link-macos.txt	1969-12-31 18:00:00
-+++ b/libretro/link-macos.txt	2026-12-07 06:30:00
++++ b/libretro/link-macos.txt	2026-12-07 18:36:32
 @@ -0,0 +1,2 @@
 +_retro_*
 +_vblank_*
 diff --color -ruN a/libretro/link.T b/libretro/link.T
---- a/libretro/link.T	2026-12-07 06:30:00
-+++ b/libretro/link.T	2026-12-07 06:30:00
+--- a/libretro/link.T	2026-12-07 18:36:32
++++ b/libretro/link.T	2026-12-07 18:36:32
 @@ -1,5 +1,4 @@
  {
 -   global: retro_*;
@@ -219,9 +241,112 @@ diff --color -ruN a/libretro/link.T b/libretro/link.T
     local: *;
  };
 -
+diff --color -ruN a/src/cpu/core_normal.cpp b/src/cpu/core_normal.cpp
+--- a/src/cpu/core_normal.cpp	2026-12-07 18:36:32
++++ b/src/cpu/core_normal.cpp	2026-12-07 18:51:10
+@@ -32,6 +32,71 @@
+ #include "debug.h"
+ #endif
+ 
++/* VBlank probe: where the processor's time goes, for a profiler (ruby-dos-emulator/core/dosbox-vblank-probe.patch).
++   DOSBox gives the machine a budget of cycles for each millisecond and takes them off as it runs: the loop below
++   takes one at the top of each instruction, and a repeated string instruction or a slow port takes more
++   (a port's delay is spent by the instruction that touched the port, so it is charged to that instruction).
++   The budget is what is left of the slice (CPU_Cycles) and what is held for the slices after it (CPU_CycleLeft).
++   An event that cuts a slice short moves cycles from the first to the second and spends none, so the cycles
++   spent are the fall of the two together.
++
++   Each instruction is charged when the next one begins: the fall of the budget between the top of its own
++   iteration and the top of the next one, which is its extras and the next iteration's one cycle. So the last
++   instruction of a slice is charged its extras only, the first cycle of a slice is charged to nobody, and an
++   instruction that leaves the loop by a return (a callback, which is a BIOS or DOS service) is charged nothing.
++   That loses about fifty cycles in a frame of several hundred thousand. When the budget goes up (a new
++   millisecond began) nothing is charged. A halt zeroes the slice's cycles, which is the time it waited, and
++   is charged to the HLT.
++
++   Nothing is kept until the first time it is asked for (probe_profile_take), so a run that never watches pays
++   one test an instruction. What was counted since it last was is handed over as 12 bytes for each address:
++   the address as a little-endian word of 32 bits, then its cycles as one of 64. */
++#include <stdlib.h>
++extern Bit32s CPU_CycleLeft;
++#define PROBE_ADDRESSES (1 << 21)
++static unsigned long long *probe_spent = NULL;
++static unsigned int *probe_touched = NULL;
++static unsigned int probe_touched_count = 0;
++unsigned char *probe_profile_bytes = NULL;
++
++static void probe_profile_add(unsigned int address, Bit64s cycles)
++{
++	if (cycles <= 0) return;
++	address &= PROBE_ADDRESSES - 1;
++	if (!probe_spent[address]) probe_touched[probe_touched_count++] = address;
++	probe_spent[address] += (unsigned long long)cycles;
++}
++
++/* Gives back what the counting holds, when the machine is shut. */
++void probe_profile_free(void)
++{
++	free(probe_spent); free(probe_touched); free(probe_profile_bytes);
++	probe_spent = NULL; probe_touched = NULL; probe_profile_bytes = NULL;
++	probe_touched_count = 0;
++}
++
++unsigned int probe_profile_take(void)
++{
++	unsigned int n, byte, size = probe_touched_count * 12;
++	if (!probe_spent)
++	{
++		probe_spent = (unsigned long long *)calloc(PROBE_ADDRESSES, sizeof(*probe_spent));
++		probe_touched = (unsigned int *)calloc(PROBE_ADDRESSES, sizeof(*probe_touched));
++		return 0;
++	}
++	probe_profile_bytes = (unsigned char *)realloc(probe_profile_bytes, size + 12);
++	for (n = 0; n < probe_touched_count; n++)
++	{
++		unsigned int address = probe_touched[n];
++		unsigned long long cycles = probe_spent[address];
++		for (byte = 0; byte < 4; byte++) probe_profile_bytes[n * 12 + byte] = address >> (byte * 8);
++		for (byte = 0; byte < 8; byte++) probe_profile_bytes[n * 12 + 4 + byte] = cycles >> (byte * 8);
++		probe_spent[address] = 0;
++	}
++	probe_touched_count = 0;
++	return size;
++}
++
+ #if (!C_CORE_INLINE)
+ #define LoadMb(off) mem_readb(off)
+ #define LoadMw(off) mem_readw(off)
+@@ -139,8 +204,18 @@
+ #define EALookupTable (core.ea_table)
+ 
+ Bits CPU_Core_Normal_Run(void) {
++	Bit64s probe_budget = 0;
++	PhysPt probe_at = 0;
++	bool probe_pending = false;
+ 	while (CPU_Cycles-->0) {
+ 		LOADIP;
++		if (probe_spent) { /* VBlank probe: the instruction before this one is over; see the top of this file */
++			Bit64s probe_now = (Bit64s)CPU_Cycles + CPU_CycleLeft;
++			if (probe_pending) probe_profile_add(probe_at, probe_budget - probe_now);
++			probe_budget = probe_now;
++			probe_at = core.cseip;
++			probe_pending = true;
++		}
+ 		core.opcode_index=cpu.code.big*0x200;
+ 		core.prefixes=cpu.code.big;
+ 		core.ea_table=&EATable[cpu.code.big*256];
+@@ -182,6 +257,8 @@
+ 		}
+ 		SAVEIP;
+ 	}
++	/* VBlank probe: the test that ended the loop took one cycle off the budget, which is no instruction's */
++	if (probe_spent && probe_pending) probe_profile_add(probe_at, probe_budget - ((Bit64s)CPU_Cycles + CPU_CycleLeft + 1));
+ 	FillFlags();
+ 	return CBRET_NONE;
+ decode_end:
 diff --color -ruN a/src/gui/render.cpp b/src/gui/render.cpp
---- a/src/gui/render.cpp	2026-12-07 06:30:00
-+++ b/src/gui/render.cpp	2026-12-07 06:30:00
+--- a/src/gui/render.cpp	2026-12-07 18:36:32
++++ b/src/gui/render.cpp	2026-12-07 18:36:32
 @@ -214,13 +214,16 @@
  }
  
@@ -250,8 +375,8 @@ diff --color -ruN a/src/gui/render.cpp b/src/gui/render.cpp
  }
  
 diff --color -ruN a/src/hardware/adlib.cpp b/src/hardware/adlib.cpp
---- a/src/hardware/adlib.cpp	2026-12-07 06:30:00
-+++ b/src/hardware/adlib.cpp	2026-12-07 06:30:26
+--- a/src/hardware/adlib.cpp	2026-12-07 18:36:32
++++ b/src/hardware/adlib.cpp	2026-12-07 18:36:32
 @@ -33,6 +33,31 @@
  #include "mame/fmopl.h"
  #include "mame/ymf262.h"
@@ -293,8 +418,8 @@ diff --color -ruN a/src/hardware/adlib.cpp b/src/hardware/adlib.cpp
  				handler->WriteReg( reg.normal, val );
  				CacheWrite( reg.normal, val );
 diff --color -ruN a/src/hardware/cmos.cpp b/src/hardware/cmos.cpp
---- a/src/hardware/cmos.cpp	2026-12-07 06:30:00
-+++ b/src/hardware/cmos.cpp	2026-12-07 06:30:00
+--- a/src/hardware/cmos.cpp	2026-12-07 18:36:32
++++ b/src/hardware/cmos.cpp	2026-12-07 18:36:32
 @@ -123,6 +123,23 @@
  
  #define MAKE_RETURN(_VAL) (cmos.bcd ? ((((_VAL) / 10) << 4) | ((_VAL) % 10)) : (_VAL));
