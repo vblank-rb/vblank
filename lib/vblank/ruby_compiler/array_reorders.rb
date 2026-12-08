@@ -64,6 +64,32 @@ module VBlank
         room.is_a?(ObjectArrayRoom) ? Kinds::Made.in_room(room.object_room, taken_out) : taken_out
       end
 
+      # `delete` at +node+ of +room+: every item equal to +wanted+ taken out, as `delete_if` takes items out, from the front. It
+      # gives the item where one was taken out and nil where none was, which the game can tell from a number.
+      def delete_equal_items(node, room, wanted)
+        refuse_reorder!(node, room, :delete)
+        refuse_not_built!(node, "`delete` on an Array that is not of whole numbers") unless room.instance_of?(ArrayRoom) && (room.kind == :number || room.empty_for_good?)
+        return nil if room.empty_for_good?
+
+        refuse_not_built!(node, "`delete` on an Array that may hold nil") if room.or_nil?
+        refuse_not_built!(node, "`delete` given #{Kinds::Variable.class_words(wanted)}") unless wanted.is_a?(Integer) || (wanted.is_a?(DSL::Value) && Kinds.of(wanted) == :number && !or_nil?(wanted))
+        @builder.nil_answers.note_number_use(wanted) if wanted.is_a?(DSL::Value)
+        before = @builder.hidden_variable(:copy)
+        before.store!(room.size)
+        kept = @builder.hidden_variable(:copy)
+        kept.store!(0)
+        @builder.repeat(before) do |at|
+          delete_or_keep(room, room.read_number(at) == wanted, at, kept)
+        end
+        room.truncate(kept)
+        return nil if unused?(node)
+
+        item_where(node, room, kept != before) do |value, absent|
+          value.store!(wanted)
+          absent&.store!(0)
+        end
+      end
+
       NIL_ANSWER_FIX = "The game cannot keep that nil yet. To fix this, compare the place with `size` before this line."
 
       # The item of +room+ at +at+, a place it has an item at, taken out: those after it move down one.

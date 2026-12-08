@@ -664,7 +664,7 @@ module VBlank
 
       # What a counted walk of +receiver+ by +name+ goes round (Rounds), or nil where it is none.
       def counted_walk(node, name, receiver, arguments)
-        return played_range_walk(node, receiver) if receiver.is_a?(Walk::PlayedRange) && name == :each
+        return played_range_walk(node, receiver, with_index: name == :each_with_index) if receiver.is_a?(Walk::PlayedRange) && %i[each each_with_index].include?(name)
         return hash_walk(node, name, receiver, arguments) if receiver.instance_of?(Hash)
         return string_walk(node, receiver) if receiver.instance_of?(String) && name == :each_char && arguments.empty?
         return nil if receiver.is_a?(DSL::Value) && receiver.fraction?
@@ -734,10 +734,13 @@ module VBlank
         rounds.with(values: ->(at) { [*rounds.values.call(at), at] })
       end
 
-      def played_range_walk(node, range)
+      def played_range_walk(node, range, with_index: false)
         range = settled_range(range, node)
         to = range.exclusive ? apply(node, range.high, :-, [1], {}) : range.high
-        span(node, range.low, to, 1)
+        rounds = span(node, range.low, to, 1)
+        return rounds unless with_index
+
+        rounds.with(values: ->(at) { [*rounds.values.call(at), at] })
       end
 
       # The values a round of +rounds+ hands +block+ on round +at+: none where the block takes

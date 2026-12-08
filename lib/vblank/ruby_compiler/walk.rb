@@ -1005,6 +1005,8 @@ end
         return verb_call(node, receiver, name, arguments, keywords) if Calls.verb?(receiver, name)
         return mirrored(node, receiver, name, arguments) if mirrorable?(receiver, name, arguments)
 
+        return range_includes(node, receiver, arguments.first) if range_includes?(receiver, name, arguments, keywords)
+
         known = [*arguments, *keywords.values].none? { |given| played?(given) || given.is_a?(PlayedRange) || given.is_a?(PlayedArray) }
         return core_call(node, receiver, name, arguments, keywords) if known && CoreEffects.pure?(receiver, name, arguments)
 

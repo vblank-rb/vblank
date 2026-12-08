@@ -26,7 +26,7 @@ module VBlank
     # goes round at most as often as the Array has items, a mask, a remainder.
     module ArrayCalls
       # The methods that change how many items an Array holds, and all that change it.
-      SIZING = %i[<< push append pop shift clear compact! delete_at delete_if reject!].freeze
+      SIZING = %i[<< push append pop shift clear compact! delete_at delete delete_if reject!].freeze
       CHANGING = [*SIZING, :[]=, :sort!, :sort_by!].freeze
 
       # The methods of an Array whose answer is known where the Array is, whatever its items are.
@@ -62,12 +62,21 @@ module VBlank
       # game's own is walked with it, and a value is never equal to it.
       def array_argument_call(node, receiver, name, arguments, keywords)
         return value_compared_with_array(receiver, name) if scalar?(receiver) && Walk::VALUE_COMPARES.include?(name) && arguments.size == 1
+        return arrays_equal(node, arguments.first, receiver, name) if array_given_to_equal?(receiver, name, arguments, node)
         unless played?(receiver)
           answer = part_call(node, receiver, name, arguments, keywords)
           return answer unless answer.equal?(Methods::NOT_A_PART)
         end
 
         refuse_not_built!(node, "An Array that the game changes, handed to `#{name}`,")
+      end
+
+      # Is +name+ on +receiver+, a plain Array setup made, `==` or `!=` given one the game changes?
+      def array_given_to_equal?(receiver, name, arguments, node)
+        return false unless %i[== !=].include?(name) && arguments.one? && receiver.instance_of?(Array)
+
+        given = arguments.first
+        given.instance_of?(ArrayRoom) || (given.instance_of?(Array) && !changing_array_room(given, node).nil?) || given.is_a?(Walk::PlayedArray)
       end
 
       def scalar?(value) = played?(value) || [Numeric, Symbol, String, NilClass, TrueClass, FalseClass].any? { |kind| value.is_a?(kind) }
@@ -98,6 +107,8 @@ module VBlank
         # An object made here handed to an Array setup made is refused as it is handed to any core method.
         # Added to an Array the game keeps, an object is a slot of its class's room (ObjectArrayCalls).
         return NOT_ANSWERED if receiver.instance_of?(Array) && !CHANGING.include?(name) && arguments.any? { |given| holds_made?(given) }
+        refuse_tally!(node) if name == :tally && arguments.empty? && keywords.empty?
+        refuse_missing_block!(node, name) if ArrayWalks::BLOCK_ONLY.include?(name) && arguments.empty? && keywords.empty?
         if CHANGING.include?(name)
           refuse_change_in_walk!(node) if @walks_open&.any?
           refuse_array_call!(node, name, receiver) unless keywords.empty?
@@ -127,10 +138,71 @@ module VBlank
         in [:class] then Array
         in [:itself] then receiver
         in [:equal?, other] then same_array(receiver, other)
+        in [:== | :eql? | :!=, other] if array_question_about?(other) then arrays_equal(node, receiver, other, name)
         in [:is_a? | :kind_of?, Module => kind] then Array <= kind || false
         in [:instance_of?, Module => kind] then kind.equal?(Array)
         else refuse_array_call!(node, name, receiver)
         end
+      end
+
+      # --- `==` of two Arrays ---
+
+      # Is +other+ an Array, or the room of one, which `==` compares item by item?
+      def array_question_about?(other) = other.instance_of?(Array) || other.is_a?(ArrayRoom) || other.is_a?(Walk::PlayedArray)
+
+      # `room == other`, or `!=`: both have the same size and every item is equal, asked from the front, and the first item
+      # that differs decides. +other+ is an Array the game changes or a plain Array of whole numbers setup made.
+      def arrays_equal(node, room, other, name)
+        other = @builder.made_arrays.room_of(other) || changing_array_room(other, node) || other
+        refuse_unequal_kinds!(node, room, other) unless equal_comparable?(room, other)
+        same = equal_arrays(node, room, other)
+        name == :!= ? !same : same
+      end
+
+      # Are +room+ and +other+ Arrays of plain items of one kind, with none that may be nil?
+      def equal_comparable?(room, other)
+        return false unless room.instance_of?(ArrayRoom) && !room.or_nil?
+        return other.instance_of?(ArrayRoom) && !other.or_nil? && (other.kind == room.kind || [room, other].any?(&:empty_for_good?)) if other.is_a?(ArrayRoom)
+
+        other.instance_of?(Array) && other.all?(Integer) && (room.kind == :number || room.empty_for_good?)
+      end
+
+      def refuse_unequal_kinds!(node, room, other)
+        refuse_not_built!(node, "`==` of #{room.is_a?(ArrayRoom) ? 'an Array the game changes' : 'an Array'} with #{other.is_a?(ArrayRoom) ? 'one of another kind of item' : 'this Array'},")
+      end
+
+      def equal_arrays(node, room, other)
+        return true if other.is_a?(ArrayRoom) && same_array(room, other)
+
+        others = other.size
+        return others == 0 if room.empty_for_good? # rubocop:disable Style/NumericPredicate -- the game's test
+        return room.size == 0 if other.is_a?(ArrayRoom) ? other.empty_for_good? : other.empty? # rubocop:disable Style/NumericPredicate -- the game's test
+
+        same_size = room.size == others
+        return false if same_size == false
+
+        other.is_a?(ArrayRoom) ? equal_items_in_loop(room, other, same_size) : both_tests(same_size, equal_known_items(room, other))
+      end
+
+      # The test that every item of +room+ is the number given in +known+, from the first on.
+      def equal_known_items(room, known)
+        known.each_with_index.reduce(true) { |tests, (number, at)| both_tests(tests, room.read_number(at) == number) }
+      end
+
+      # Whether +room+ and +other+ hold the same items, found by a loop that leaves at the first that differs. +same_size+ is
+      # the test that they hold as many.
+      def equal_items_in_loop(room, other, same_size)
+        differs = @builder.hidden_variable(:copy)
+        differs.store!(1)
+        guard = same_size.open_branch if same_size.is_a?(DSL::Condition)
+        differs.store!(0)
+        @builder.repeat(room.size, stop_when: differs == 1) do |at|
+          (room.read_number(at) != other.read_number(at)).open_branch
+          differs.store!(1)
+          @builder.close_branch
+        end
+        @builder.close_branch if guard
+        differs == 0
       end
 
       # Is +array+, one the game only reads, the Array +other+? Two that per-frame code makes are one only as the game plays.
@@ -156,6 +228,20 @@ module VBlank
 
         refuse_not_built!(node, "`frozen?` of one of several Arrays") if room.pool.any_frozen?
         false
+      end
+
+      # `tally` makes a new Hash, whose keys are the items the game works out. The console has no Hash made as the game plays.
+      def refuse_tally!(node)
+        raise Refused.at(place(node), "`tally` makes a Hash of counts",
+                         why: "A Hash on the console has the keys the game wrote, and `tally` makes keys from the items.",
+                         fix: "To fix this, keep a list of counts and add 1 at each item's place (`counts[item] += 1`), or ask `count(item)` for one item.")
+      end
+
+      # A walk that needs a block, called with none, makes an Enumerator in Ruby.
+      def refuse_missing_block!(node, name)
+        raise Refused.at(place(node), "`#{name}` given no block",
+                         why: "Without a block, Ruby makes an Enumerator, and the console has none.",
+                         fix: "To fix this, give `#{name}` a block that asks the question of each item.")
       end
 
       # An Array that per-frame code makes and nothing changes needs its room for what it is asked alone.
@@ -731,6 +817,7 @@ module VBlank
         in [:[]=, given, value] then write_array_item(node, room, given, value)
         in [:compact!] then compact_array(node, room)
         in [:delete_at, given] then delete_array_item(node, room, given)
+        in [:delete, wanted] then delete_equal_items(node, room, wanted)
         in [:sort!]
           refuse_reorder!(node, room, :sort!)
           refuse_not_built!(node, "`sort!` on an Array that may hold nil") if room.or_nil?
@@ -943,14 +1030,17 @@ module VBlank
       # Is +name+ on +receiver+, given +arguments+ and +keywords+, and a block where +block+, one of the walks ArrayWalks
       # writes out: on an Array setup made, or one the game changes?
       def written_out_walk?(receiver, name, arguments, keywords, block:)
-        return false unless keywords.empty? && (receiver.instance_of?(Array) || receiver.is_a?(ArrayRoom) || receiver.is_a?(DrawnArray))
+        return false unless keywords.empty? && (receiver.instance_of?(Array) || receiver.is_a?(ArrayRoom) || receiver.is_a?(DrawnArray) || number_range?(receiver))
         # `count(nil)` of an Array that may hold nil is the count of its nils (#nil_count_or_index).
         return false if name == :count && arguments.one? && arguments.first.nil?
 
         ArrayWalks.walk?(name, arguments.size, block: block)
       end
 
-      # The walk at +node+ of +receiver+, an Array, given +arguments+, walked as the `each` ArrayWalks writes it out as.
+      # Is +receiver+ a Range of numbers, one the build knows or one the game works out the ends of?
+      def number_range?(receiver) = receiver.instance_of?(Range) || receiver.is_a?(Walk::PlayedRange)
+
+      # The walk at +node+ of +receiver+, an Array or a Range of numbers, given +arguments+, walked as the `each` ArrayWalks writes it out as.
       def walk_written_out(node, receiver, arguments)
         refuse_walk_block!(ArrayWalks.refusal(node))
         written = ArrayWalks.written(node, leaves_by_break?(receiver) ? :break : :flag, given: !arguments.empty?)
@@ -985,7 +1075,7 @@ module VBlank
       # Does a walk of +receiver+ leave with `break` where it is done? An Array of numbers, flags or Symbols, which the game
       # can walk as a loop it runs. A walk of objects keeps a flag instead (ArrayWalks).
       def leaves_by_break?(receiver)
-        return true if receiver.is_a?(ArrayRoom)
+        return true if receiver.is_a?(ArrayRoom) || number_range?(receiver)
         return false if receiver.is_a?(DrawnArray)
 
         receiver.all? { |item| !played?(item) && ArrayTable::KINDS.key?(Kinds.of(item)) }

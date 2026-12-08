@@ -42,18 +42,28 @@ module VBlank
     # the `each` written out, not the walk the game wrote.
     module ArrayWalks
       # The walks given a block, and how many values each takes.
-      WITH_BLOCK = Ractor.make_shareable({ find: 0..0, detect: 0..0, any?: 0..0, all?: 0..0, count: 0..0, sum: 0..1, min: 0..0, max: 0..0 })
+      WITH_BLOCK = Ractor.make_shareable({ find: 0..0, detect: 0..0, any?: 0..0, all?: 0..0, none?: 0..0, one?: 0..0, count: 0..0, sum: 0..1,
+                                           min: 0..0, max: 0..0, min_by: 0..0, max_by: 0..0, find_index: 0..0, index: 0..0 })
 
       # The walks given no block that are written out here, and how many values each takes. `sum`, `min` and `max` given
       # nothing are answered by ArrayCalls without a walk, `count` given nothing is the Array's size, and `find` given no
       # block makes an Enumerator.
-      WITHOUT_BLOCK = Ractor.make_shareable({ any?: 0..0, all?: 0..0, count: 1..1, sum: 1..1 })
+      WITHOUT_BLOCK = Ractor.make_shareable({ any?: 0..0, all?: 0..0, none?: 0..0, one?: 0..0, count: 1..1, sum: 1..1, find_index: 1..1, index: 1..1 })
+
+      # The walks that make an Enumerator where they are given no block and no value.
+      BLOCK_ONLY = %i[find detect min_by max_by find_index index].freeze
 
       # The walks that hand the block one item and read it.
       FINDS = %i[find detect].freeze
 
       # The walks that hand the block two items.
       BESTS = %i[min max].freeze
+
+      # The walks that answer the place of an item, which count the rounds as `each_with_index` does.
+      INDEXES = %i[find_index index].freeze
+
+      # The walks that keep the item whose block answer is the greatest or the least.
+      KEYED_BESTS = %i[min_by max_by].freeze
 
       # A walk written out: the lines run before the `each`, the `each` itself, and the read of the answer. +given+ names
       # the local that the value the walk was given goes in, before the lines, or is nil.
@@ -125,11 +135,49 @@ module VBlank
           when :find, :detect then found(answer, local.call(:done), item, leaves)
           when :any? then ["#{answer} = false", "items.each { |#{item}| #{asked(answer, test, leaves, until_true: true)} }"]
           when :all? then ["#{answer} = true", "items.each { |#{item}| #{asked(answer, test, leaves, until_true: false)} }"]
+          when :none? then ["#{answer} = true", "items.each { |#{item}| #{none_asked(answer, test, leaves)} }"]
+          when :one? then one_of(answer, item, test, leaves)
+          when :find_index, :index then found_at(answer, local, item, given ? "(#{item} == #{local.call(:given)})" : test, leaves)
+          when :min_by, :max_by then best_by(node, answer, item, local)
           when :count then counted(answer, item, local, test, given)
           when :sum then ["#{answer} = #{given ? local.call(:given) : 0}", "items.each { |#{item}| #{answer} += #{test} }"]
           else best(node, answer, local)
           end
-        [*lines, answer].join("\n")
+        [*lines, node.name == :one? ? "(#{answer} == 1)" : answer].join("\n")
+      end
+
+      # A round of `none?`: +answer+ turned false where +test+ answers so, and the walk left, or asked no more.
+      def none_asked(answer, test, leaves)
+        return "if #{test} then #{answer} = false; break end" if leaves == :break
+
+        "#{answer} = false if #{answer} && #{test}"
+      end
+
+      # `one?`: the items +test+ answers true for are counted in +answer+, to a second one, where Ruby's walk stops; the call
+      # answers whether that is one.
+      def one_of(answer, item, test, leaves)
+        asked = leaves == :break ? "if #{test} then #{answer} += 1; break if #{answer} > 1 end" : "#{answer} += 1 if #{answer} < 2 && #{test}"
+        ["#{answer} = 0", "items.each { |#{item}| #{asked} }"]
+      end
+
+      # `find_index` and `index`: the place of the first item +test+ answers true for, or nil. The walk counts the places
+      # itself (`each_with_index`), so a counted loop's own number is the answer.
+      def found_at(answer, local, item, test, leaves)
+        at = local.call(:at)
+        return ["#{answer} = nil", "items.each_with_index { |#{item}, #{at}| if #{test} then #{answer} = #{at}; break end }"] if leaves == :break
+
+        done = local.call(:done)
+        ["#{answer} = nil", "#{done} = false", "items.each_with_index { |#{item}, #{at}| if !#{done} && #{test} then #{answer} = #{at}; #{done} = true end }"]
+      end
+
+      # `max_by` and `min_by`: the first item whose block answer goes beyond every one before it, as Ruby's walk keeps it
+      # (an item whose answer is level with the best does not replace it). The block is asked once for each item.
+      def best_by(node, answer, item, local)
+        key = local.call(:key)
+        seen = local.call(:seen)
+        better = node.name == :min_by ? "<" : ">"
+        ["#{answer} = nil", "#{key} = 0", "#{seen} = false",
+         "items.each { |#{item}| #{key}_now = (#{BODY}); if !#{seen} || #{key}_now #{better} #{key} then #{answer} = #{item}; #{key} = #{key}_now; #{seen} = true end }"]
       end
 
       def found(answer, done, item, leaves)
@@ -167,7 +215,7 @@ module VBlank
       # own where the block takes none or the walk reads none (#refusal holds the rest).
       def item_name(node, local)
         parameters = node.block&.parameters
-        return local.call(:item) unless FINDS.include?(node.name) && parameters
+        return local.call(:item) unless (FINDS.include?(node.name) || KEYED_BESTS.include?(node.name) || INDEXES.include?(node.name)) && parameters
 
         case parameters
         when Prism::ItParametersNode then "it"
@@ -181,7 +229,7 @@ module VBlank
       def game_block(written, node)
         block = node.block
         body = swapped(written.body) { |each| each.copy(body: block.body) if placeholder?(each) }
-        own_names = BESTS.include?(node.name) || block.parameters.nil?
+        own_names = BESTS.include?(node.name) || INDEXES.include?(node.name) || block.parameters.nil?
         written.copy(parameters: own_names ? written.parameters : block.parameters, body: body)
       end
 
@@ -230,8 +278,9 @@ module VBlank
         parameters = block.parameters
         fits =
           if BESTS.include?(node.name) then parameters.is_a?(Prism::BlockParametersNode) && plain_names(parameters).size == 2
-          elsif FINDS.include?(node.name) && parameters.is_a?(Prism::BlockParametersNode) then plain_names(parameters).size == 1
-          elsif FINDS.include?(node.name) && parameters.is_a?(Prism::NumberedParametersNode) then parameters.maximum == 1
+          elsif INDEXES.include?(node.name) then parameters.is_a?(Prism::BlockParametersNode) && plain_names(parameters).size == 1
+          elsif (FINDS + KEYED_BESTS).include?(node.name) && parameters.is_a?(Prism::BlockParametersNode) then plain_names(parameters).size == 1
+          elsif (FINDS + KEYED_BESTS).include?(node.name) && parameters.is_a?(Prism::NumberedParametersNode) then parameters.maximum == 1
           else true
           end
         fits ? nil : Refusal.new(node: block, what: "A block that takes `#{parameters&.slice || 'no names'}`, given to `#{node.name}`,", changes: false)

@@ -580,6 +580,32 @@ module VBlank
         end
       end
 
+      # Is +name+ on +receiver+ a Range of numbers asked whether it holds a number the game works out? (A number known
+      # while building is Ruby's own answer.)
+      def range_includes?(receiver, name, arguments, keywords)
+        %i[include? member? cover? ===].include?(name) && keywords.empty? && arguments.one? &&
+          (receiver.instance_of?(Range) || receiver.is_a?(Walk::PlayedRange)) && number_asked?(receiver, arguments.first)
+      end
+
+      # Is +given+ a number the game works out, or any number asked of a Range whose ends the game works out?
+      def number_asked?(range, given)
+        return true if range.is_a?(Walk::PlayedRange) && given.is_a?(Numeric)
+
+        played?(given) && Kinds.of(given) == :number
+      end
+
+      # `range.include?(number)`: Ruby's own answer for a Range of numbers, which is the test `when range` makes: the number
+      # is not below the first and is below (or at) the last.
+      def range_includes(node, range, number)
+        @builder.nil_answers.note_number_use(number) if number.is_a?(DSL::Value)
+        if range.is_a?(Walk::PlayedRange)
+          range = settled_range(range, node)
+          return range_test(node, number, range.low, range.high, range.exclusive)
+        end
+
+        range_test(node, number, range.begin, range.end, range.exclude_end?)
+      end
+
       def range_test(node, subject, low, high, exclusive)
         if subject.is_a?(Kinds::State)
           # A Range of numbers holds no Symbol; one of names compares their spelling.
