@@ -526,8 +526,8 @@ module VBlank
       # record), each the note's where the part's voice has that setting: a pitch number on a square
       # or the wave, a fade on a square or the noise, a duty on a square, vibrato on a square or the
       # wave, a slide on the song's first square part (+takes_slide+), and a shade between the
-      # speakers on any part; a pitch between keys (`hz:`) on a part that plays a recording or the
-      # noise voice and is not moved in pitch (a transpose or an offset of the part's could not move
+      # speakers on any part; a pitch between keys (`hz:`) on a part that plays a recording, the
+      # noise voice or a square, and is not moved in pitch (a transpose or an offset of the part's could not move
       # it), and a glide on a part that plays a recording. A note given a slide that moves and
       # vibrato that moves, by itself or its part, holds its pitch still for the vibrato (`vibrato:
       # :none`), where a build holding the record refuses it; a gliding note's instrument is the
@@ -569,7 +569,7 @@ module VBlank
           taken.push(:fade) if %i[square noise].include?(kind)
           taken.push(:duty) if kind == :square
           taken.push(:slide) if kind == :square && takes_slide
-          taken.push(:hz) if %i[recorded noise].include?(kind) && part.transpose.to_i.zero? && part.pitch_offset.to_i.zero?
+          taken.push(:hz) if %i[recorded noise square].include?(kind) && part.transpose.to_i.zero? && part.pitch_offset.to_i.zero?
           taken.push(:glides) if kind == :recorded
           taken.push(:metallic) if kind == :noise
           taken.push(:fall) if %i[square noise].include?(kind) && fall_ratio

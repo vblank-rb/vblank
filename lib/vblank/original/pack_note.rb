@@ -66,7 +66,7 @@ module VBlank
     #                      on any part: a recorded part too
     #   20-21 names        which of these the note names, a bit each (NAMES), and CARRIES
     #   22-24 hz           a pitch between keys, in 16ths of a hertz, on a part that plays a
-    #                      recording or the noise voice (a Score::Note's `hz:` of this over 16), in
+    #                      recording, the noise voice or a square (a Score::Note's `hz:` of this over 16), in
     #                      place of the key's pitch; more than 0 and 524,288 Hz at most. The key byte
     #                      must still be 127 or less: past that the note is a rest
     #   (glides)           glides in the names, on a part that plays a recording: the note does not

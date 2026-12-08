@@ -1003,7 +1003,8 @@ module VBlank
 
           # What a pitch between keys comes to on this part (`hz:`, Original::PackNote's hz), which no
           # list made here can hold, so the runtime works it out by the sums the build uses: the
-          # kind of sum (HZ_NONE, HZ_NOISE or HZ_RECORDED), then for the noise voice each rung of its
+          # kind of sum (HZ_NONE, HZ_NOISE, HZ_RECORDED or HZ_SQUARE, which has nothing more: the runtime
+          # rounds the hz to the voice's wave length, Audio::Sound.square_wave_ticks), then for the noise voice each rung of its
           # ladder in Audio::Sound.noise_rung's order, its hz as two halves (#double_halves) and the
           # fourth number of a note on it; for a recording, the mix's rate as two halves, the first
           # of the rows of note_sounds the part's notes between keys are written into (one for each
@@ -1016,6 +1017,7 @@ module VBlank
           HZ_NONE = 0
           HZ_NOISE = 1
           HZ_RECORDED = 2
+          HZ_SQUARE = 3
 
           # The key whose row a note between keys copies.
           HZ_ROW_KEY = 60
@@ -1023,6 +1025,7 @@ module VBlank
           def hz_note_rules(where, kind, part)
             return [HZ_NONE] unless where.takes.include?(:hz)
             return [HZ_NOISE, *noise_rung_rules] if kind == :noise
+            return [HZ_SQUARE] if kind == :square
 
             key_pitch = where.key_events.fetch(HZ_ROW_KEY)[1]
             lists = [nil, *where.instruments].map do |name|

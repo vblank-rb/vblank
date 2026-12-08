@@ -1317,6 +1317,9 @@ RG_NAMES_HZ = 128
 RG_NAMES_GLIDES = 256
 RG_NOTE_MOST_HZ = 524_288 * 16
 RG_HZ_RECORDED = 2
+RG_HZ_SQUARE = 3
+RG_SQUARE_CLOCK_HZ = 131_072
+RG_SQUARE_LONGEST_WAVE = 2048
 RG_NOISE_RUNGS = 8 * 14
 RG_NOTE_SOUND_NUMBERS = 8
 RG_HZ_LIST_NUMBERS = 8
@@ -1374,6 +1377,17 @@ def rg_start_file_noise_hz_ticks(rules, hz_rules, hz)
     end
   end
   ticks
+end
+
+# rg_music.c's start_file_square_hz_ticks.
+def rg_start_file_square_hz_ticks(hz)
+  kept = (RG_SQUARE_LONGEST_WAVE - (RG_SQUARE_CLOCK_HZ / (hz / 16.0))).round.clamp(0, RG_SQUARE_LONGEST_WAVE - 1)
+  RG_SQUARE_LONGEST_WAVE - kept
+end
+
+# rg_music.c's start_file_hz_ticks.
+def rg_start_file_hz_ticks(rules, hz_rules, hz)
+  rules[hz_rules] == RG_HZ_SQUARE ? rg_start_file_square_hz_ticks(hz) : rg_start_file_noise_hz_ticks(rules, hz_rules, hz)
 end
 
 # rg_music.c's start_file_hz_row: a recorded note between keys written into row +row+.
@@ -1547,7 +1561,7 @@ def rg_start_file_write_note(music, into, event, rules)
                     elsif clocked then rules[clock_lasts + event.clock]
                     elsif numbered then rules[number_lasts + event.pitch]
                     elsif between
-                      rules[RG_NOTES_RECORDED].zero? ? rg_start_file_noise_hz_ticks(rules, rg_start_file_hz_rules(rules), event.hz) : event.row
+                      rules[RG_NOTES_RECORDED].zero? ? rg_start_file_hz_ticks(rules, rg_start_file_hz_rules(rules), event.hz) : event.row
                     else rules[lasts + (event.instrument * RG_NOTE_KEYS) + event.key]
                     end
   side = event.side >= RG_NOTE_SHADE_CODES - RG_NOTE_SHADE_WHOLE ? rg_start_file_shade_side(event.side - RG_NOTE_SHADE_CODES) : event.side

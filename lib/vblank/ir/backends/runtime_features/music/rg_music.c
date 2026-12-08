@@ -1599,6 +1599,9 @@ enum {
   RG_HZ_NONE = 0,                /* how a part works a pitch between keys out (Computer::Sound#hz_note_rules) */
   RG_HZ_NOISE = 1,
   RG_HZ_RECORDED = 2,
+  RG_HZ_SQUARE = 3,
+  RG_SQUARE_CLOCK_HZ = 131072, /* Audio::Sound::SQUARE_CLOCK_HZ */
+  RG_SQUARE_LONGEST_WAVE = 2048,
   RG_NOISE_RUNGS = 8 * 14,
   RG_NOTE_SOUND_NUMBERS = 8, /* a row of note_sounds, its step second */
   RG_HZ_LIST_NUMBERS = 8,    /* an instrument list's: its row, the rate (five numbers), the recording's hz (two) */
@@ -1679,6 +1682,21 @@ static int32_t start_file_noise_hz_ticks(const int32_t *hz_rules, int32_t hz) {
     if (r == 0 || away < nearest) nearest = away, ticks = rungs[(r * 3) + 2];
   }
   return ticks;
+}
+
+/* The fourth number of a note on a square voice at +hz+ 16ths of a hertz: how many ticks a wave lasts
+ * (Audio::Sound.square_wave_ticks). */
+static int32_t start_file_square_hz_ticks(int32_t hz) {
+  double wave = (double)RG_SQUARE_LONGEST_WAVE - ((double)RG_SQUARE_CLOCK_HZ / (hz / 16.0));
+  /* Rounded half away from nought, as Ruby's round is; a negative number is kept at nought anyway. */
+  int32_t kept = wave < 0 ? 0 : wave > RG_SQUARE_LONGEST_WAVE - 1 ? RG_SQUARE_LONGEST_WAVE - 1 : (int32_t)(wave + 0.5);
+  if (kept > RG_SQUARE_LONGEST_WAVE - 1) kept = RG_SQUARE_LONGEST_WAVE - 1;
+  return RG_SQUARE_LONGEST_WAVE - kept;
+}
+
+/* The fourth number of a note on a voice of the console's at +hz+ 16ths of a hertz: a square's, or a hit's. */
+static int32_t start_file_hz_ticks(const int32_t *hz_rules, int32_t hz) {
+  return hz_rules[0] == RG_HZ_SQUARE ? start_file_square_hz_ticks(hz) : start_file_noise_hz_ticks(hz_rules, hz);
 }
 
 /* A recorded note at +hz+ 16ths of a hertz on instrument list +list+, written into row +row+ of
@@ -1834,7 +1852,7 @@ static void start_file_write_note(int32_t *into, const start_file_event *event, 
   into[3] = rest       ? rules[RG_NOTES_REST_LAST]
             : clocked  ? clock_lasts[event->clock]
             : numbered ? number_lasts[event->pitch]
-            : between  ? (rules[RG_NOTES_RECORDED] ? event->row : start_file_noise_hz_ticks(start_file_hz_rules(rules), event->hz))
+            : between  ? (rules[RG_NOTES_RECORDED] ? event->row : start_file_hz_ticks(start_file_hz_rules(rules), event->hz))
                        : lasts[(event->instrument * RG_NOTE_KEYS) + event->key];
   int32_t side = event->side >= RG_NOTE_SHADE_CODES - RG_NOTE_SHADE_WHOLE ? start_file_shade_side(event->side - RG_NOTE_SHADE_CODES)
                                                                          : event->side;

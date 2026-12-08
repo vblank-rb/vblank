@@ -1125,4 +1125,51 @@ module PackScoresAtStartTests
       assert_equal wanted.audio, played.audio
     end
   end
+
+  # A square part's notes that name hz in 16ths (Original::PackNote's bytes 22 to 24, names bit 128), a pitch between keys:
+  # one at a retail driver's own tuning, 443.9 Hz, beside a note of a key and one past the range (its key).
+  HZ_LEAD = [
+    [[0, 6, 69, OWN, { hz: 7102 }], { hz: Rational(7102, 16) }],
+    [[8, 6, 72, 9, { hz: 4186 * 16 }], { hz: 4186, volume: 9 }],
+    [[16, 6, 74, 9, {}], { key: 74, volume: 9 }],
+    [[24, 6, 76, OWN, { hz: 0 }], { key: 76 }]
+  ].freeze
+
+  private def hz_square_game(folder: nil)
+    test = self
+    options = VBlank::Cartridge::Options.new(console: :genesis, for_computer: !folder.nil?, pack_at_start: !folder.nil?)
+    b = VBlank::Builder.new(options: options)
+    from = folder && original_nowhere(folder)
+    b.instance_eval do
+      screen :bitmap
+      enable_sound
+      pack = from && data_pack(from: from, version: "1") do |slots|
+        slots.voiced_notes :lead, at: 0, count: MOST
+      end
+      lead = pack ? pack[:lead].notes : test.voiced_notes_by_hand(HZ_LEAD)
+      music = songs :music, [Score.new(parts: [Part.new(notes: lead)], tempo: FALL_TEMPO, ticks_per_beat: 1, length: 40, plays_once: true)]
+      game_loop do
+        wait_vblank
+        music.play 0 if pressed(:a)
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  def test_square_notes_that_name_hz_read_as_the_game_starts_play_as_written_by_hand
+    Dir.mktmpdir do |folder|
+      by_hand = hz_square_game
+      left_out = hz_square_game(folder: folder)
+      file = VBlank::Original::Pack.holding({ lead: voiced_records(HZ_LEAD) },
+                                            sha1: Digest::SHA1.hexdigest("made up"), build_version: "1").to_bytes
+      once = ->(frame) { frame == 1 ? [:a] : [] }
+      wanted = game_player.input_each_frame(&once).run(by_hand, frames: 60)
+      played = game_player.hand_file(file).input_each_frame(&once).run(left_out, frames: 60)
+
+      pitches = wanted.audio.select { |entry| entry.first == :voice && entry[3].positive? }.map { |voice| voice[3].to_f.round(3) }
+      assert_equal [443.875, 4186.0], pitches.values_at(0, 1), "the notes of hz play between keys"
+      assert_equal wanted.audio, played.audio
+    end
+  end
 end
