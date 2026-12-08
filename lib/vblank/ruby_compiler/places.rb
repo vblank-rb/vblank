@@ -701,7 +701,7 @@ module VBlank
         @array_rooms[array] = room.new(@builder, array, **given, label: place_label(path), written: written_place(path),
                                                                  settings: @builder.compiled_array_settings(array), learnt: learnt,
                                                                  site: [:array_item, path].freeze, sized: @known.include?(ArraySizeKey.new(path: path)),
-                                                                 place: place, part_owners: array_part_owners(array, path, place))
+                                                                 place: place, part_owners: array_part_owners(array, place))
       end
 
       # The Struct `drawn_as` a picture whose objects +array+ holds, setup's or those the game was found to add, or nil.
@@ -751,38 +751,31 @@ module VBlank
       def field_part_owners(key, object, name, place)
         owners = @builder.scene_object_owners[object] and return owners
 
-        holder = key.path.first
-        if key.path.size == 1 && holder.is_a?(Symbol) && only_holder?(holder, object) && game_block_local?(holder)
-          return @builder.setup_made_part_owners(holder, place)
-        end
+        # The object is told by identity: the local of the game block that holds it, whatever locals of other blocks (a
+        # constructor's parameters) hold it, or share a name with a local of the game block.
+        holders = game_block_locals_holding(object)
+        maker = holders.find { |each| @builder.made_part_owners_found(each).is_a?(Array) }
+        return @builder.setup_made_part_owners(maker || holders.first, place) if maker || holders.size == 1
 
         @builder.note_unplaced_part(place, SetupParts::Unknown.new(words: "where setup makes a field the game changes (`#{name}`)",
                                                                    fix: "To fix this, keep the object in one local of the game block."))
         []
       end
 
-      # Is +name+ a local of the game block itself, which every game block that has a local of that name reaches (a block
-      # written inside it reads its locals), with no local of its own by that name?
-      def game_block_local?(name)
-        setup = @builder.setup_binding
-        return false unless setup.local_variable_defined?(name)
-
-        @roots.select { |root| root.local_variable_defined?(name) }.all? { |root| same_local?(root, setup, name) }
+      # The names of the game block's own locals that hold +object+: the one made on a line `name = Kind.new(...)`, and
+      # any it is copied to.
+      def game_block_locals_holding(object)
+        setup = @builder.setup_binding or return []
+        setup.local_variables.select { |name| Places.same?(setup.local_variable_get(name), object) }
       end
 
-      # Is +name+ the one local of the game blocks that holds +object+?
-      def only_holder?(name, object)
-        holders = []
-        objects_by_local_name.each { |each_name, held| holders << each_name if held.any? { |each_object| Places.same?(each_object, object) } }
-        holders == [name]
-      end
+      # The parts the Array +array+ belongs to: those of the local of the game block that holds it, found by identity as
+      # a part's fields are (#field_part_owners), the first where several hold it (it is made on the first's line).
+      # Where no local of the game block holds it, none, noted at +place+.
+      def array_part_owners(array, place)
+        holder = game_block_locals_holding(array).first
+        return @builder.setup_part_owners(@builder.game_block_key(holder), place) if holder
 
-      # The parts the Array +array+, reached by +path+, belongs to: those of the one local of a game block that holds it
-      # (SetupParts). Where it is held by more than that local, or reached through an object, none, noted at +place+.
-      def array_part_owners(array, path, place)
-        if path.size == 1 && path.first.is_a?(Symbol) && only_holder?(path.first, array)
-          return @builder.setup_part_owners(@builder.game_block_key(path.first), place) if game_block_local?(path.first)
-        end
         @builder.note_unplaced_part(place, SetupParts::Unknown.new(words: "where an Array the game changes is not held by one local of the game block",
                                                                    fix: "To fix this, keep the Array in one local of the game block."))
         []
@@ -798,13 +791,14 @@ module VBlank
         FieldKey.new(path: path, name: name)
       end
 
-      # A field holding a `var` line's handle is a place of its own, which Ruby changes without
-      # changing the `var` line's local, and starting it from that variable is not built yet.
+      # A field holding a `var` line's handle that no other place of setup holds is that variable: the game changes the
+      # field and nothing else can tell. Where another place holds the handle too, Ruby's field is a place of its own,
+      # which changes without changing the other, and starting it from that variable is not built yet.
       def field_variable(key, object, name, place)
         label = chosen_name(object, name) || place_label([*key.path, name])
         start = Places.field_start(object, name)
-        if start.is_a?(DSL::Value) && start.handle? && !@variables.key?(key)
-          raise Refused.not_built_yet(place, "A field that holds a `var` line's number, and that the game changes,")
+        if start.is_a?(DSL::Value) && start.handle? && !@variables.key?(key) && places_holding(start.name).size > 1
+          raise Refused.not_built_yet(place, "A field that holds a `var` line's number, and that the game changes, where another place of setup holds it too,")
         end
 
         return @variables[key] if @variables.key?(key)
@@ -1162,6 +1156,18 @@ module VBlank
           return "`#{captured.first}`" if captured
         end
         nil
+      end
+
+      # Every place setup's locals reach that holds the `var` line's number +variable+, as a message names it: a local
+      # of the game block, or a part's field or an item.
+      def places_holding(variable)
+        holds = ->(value) { value.is_a?(DSL::Value) && value.handle? && value.name == variable }
+        places = objects_by_local_name.select { |_name, held| held.any?(&holds) }.keys.map(&:to_s)
+        reached = reach_uncached([*root_objects, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made.map { |object, path| [object, path] }])
+        reached.each do |object, found|
+          each_part(object, found.held) { |step, part| places << written_place([*reached_path(reached, object), step]) if holds.call(part) }
+        end
+        places
       end
 
       # A place setup's locals reach, other than the local +key+, that holds the `var` line's number +variable+, as a
