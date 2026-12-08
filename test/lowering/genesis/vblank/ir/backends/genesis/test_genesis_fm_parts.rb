@@ -1,0 +1,154 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "fm_part_tests"
+
+# A song's parts that play FM instruments, on the Genesis's FM chip. Each game is played on the cartridge and
+# the interpreter together (Genesis::CheckedRun), which holds the chip's registers to what the sound log says
+# after every pass, so an instrument that never reaches the chip fails there. What is read here is what the
+# registers must hold for the YM2612's own documentation (plutiedev.com/ym2612-registers), and what the emulator's
+# sound says of the pitch.
+class TestGenesisFMParts < Minitest::Test
+  include FMPartTests
+
+  Genesis = VBlank::IR::Backends::Genesis
+  ChipWrites = Genesis::ChipWrites
+  SAMPLE_RATE = 44_100
+
+  # The instrument's algorithm and feedback as register $B0 holds them.
+  private def algorithm_byte(instrument) = (instrument.feedback << 3) | instrument.algorithm
+
+  private def fm_registers(run) = run.chip_reads.last.last.last
+
+  private def checked(frames:, &parts) = Genesis::CheckedRun.new.run(genesis(song_game(&parts)), frames: frames)
+
+  private def genesis(program) = program.tap { |game| game.console = :genesis }
+
+  def test_a_part_writes_its_instrument_to_the_voice_it_plays_on
+    bell = bell_instrument
+    run = checked(frames: 10) { voice(:lead, plays: bell) { |v| v.note :C4, :quarter } }
+    registers = fm_registers(run)
+
+    assert_equal algorithm_byte(bell), registers.getbyte(ChipWrites.fm_register(ChipWrites::ALGORITHM, 0))
+    bell.operators.each_with_index do |operator, i|
+      place = ChipWrites::OPERATOR_PLACES[i]
+      assert_equal (operator.detune << 4) | operator.multiple,
+                   registers.getbyte(ChipWrites.fm_register(ChipWrites::OPERATOR_SETTINGS, 0, place)), "operator #{i + 1} multiple and detune"
+      assert_equal (operator.sustain_level << 4) | operator.release,
+                   registers.getbyte(ChipWrites.fm_register(ChipWrites::OPERATOR_RELEASE, 0, place)), "operator #{i + 1} release"
+    end
+  end
+
+  def test_parts_play_on_voices_of_both_halves_of_the_chip_each_with_its_own_instrument
+    bell = bell_instrument
+    organ = organ_instrument
+    run = checked(frames: 10) do
+      voice(:one, plays: bell) { |v| v.note :C4, :quarter }
+      voice(:two, plays: organ) { |v| v.note :E4, :quarter }
+      voice(:three, plays: bell) { |v| v.note :G4, :quarter }
+      voice(:four, plays: organ) { |v| v.note :A4, :quarter }
+    end
+    registers = fm_registers(run)
+
+    [bell, organ, bell, organ].each_with_index do |instrument, voice|
+      assert_equal algorithm_byte(instrument), registers.getbyte(ChipWrites.fm_register(ChipWrites::ALGORITHM, voice)), "voice #{voice + 1}"
+    end
+  end
+
+  def test_six_parts_play_on_the_chip_and_the_log_holds_to_the_registers
+    organ = organ_instrument
+    run = checked(frames: 10) do
+      6.times { |n| voice(:"fm#{n}", plays: organ) { |v| v.note :C4, :quarter } }
+    end
+
+    assert_equal 6, instruments_loaded(run.audio).size
+  end
+
+  def test_a_note_that_names_another_instrument_loads_it_into_the_voice
+    bell = bell_instrument
+    organ = organ_instrument
+    run = checked(frames: 40) do
+      voice(:lead, plays: bell) do |v|
+        v.note :C4, :quarter
+        v.note :D4, :quarter, instrument: organ
+      end
+    end
+
+    assert_equal algorithm_byte(organ), fm_registers(run).getbyte(ChipWrites.fm_register(ChipWrites::ALGORITHM, 0))
+  end
+
+  def test_a_part_is_heard_at_its_pitch
+    sine = sine_instrument
+    assert_in_delta 440, pitch_heard { voice(:lead, plays: sine) { |v| v.note :A4, :whole } }, 12
+  end
+
+  def test_a_part_that_vibrates_and_a_music_volume_play_against_the_interpreter
+    bell = bell_instrument
+    run = checked(frames: 40) do
+      voice(:lead, plays: bell) do |v|
+        v.vibrato depth: :slight, speed: :medium, after: :eighth
+        v.note :C4, :half
+      end
+    end
+
+    assert_operator run.audio.count { |entry| entry.first == :wobble }, :>, 0
+  end
+
+  def test_a_part_stops_with_its_song
+    bell = bell_instrument
+    run = checked(frames: 20) do
+      voice(:lead, plays: bell) { |v| v.note :C4, :whole }
+    end
+
+    assert_includes run.audio.map(&:first), :note
+  end
+
+  def test_a_game_that_plays_a_wave_beside_an_fm_part_is_refused_in_plain_words
+    organ = organ_instrument
+    b = VBlank::Builder.new
+    b.instance_eval do
+      enable_sound
+      wave :sine, 440
+      song(:tune) { voice(:lead, plays: organ) { |v| v.note :C4, :quarter } }
+      play_song :tune
+      game_loop { nil }
+    end
+    b.finalize_program
+    error = assert_raises(Genesis::LoweringError) { Genesis.new.build(genesis(b.program)) }
+
+    assert_includes error.message, "wave"
+    assert_includes error.message, "FM"
+  end
+
+  def test_a_game_with_sound_effects_beside_an_fm_part_is_not_made_yet
+    organ = organ_instrument
+    b = VBlank::Builder.new
+    b.instance_eval do
+      enable_sound
+      blip = VBlank::Audio::Score.new(tempo: 150, priority: 1, parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :A5, length: 24)])])
+      sound_effects :sfx, { blip: blip }
+      song(:tune) { voice(:lead, plays: organ) { |v| v.note :C4, :quarter } }
+      play_song :tune
+      game_loop { nil }
+    end
+    b.finalize_program
+    error = assert_raises(Genesis::LoweringError) { Genesis.new.build(genesis(b.program)) }
+
+    assert_includes error.message, "sound effects"
+  end
+
+  # One operator heard, the others taken right down: a sine at the note's pitch.
+  private def sine_instrument
+    FMInstrument.new(algorithm: 7, operators: [{ multiple: 1 }, { total_level: 127 }, { total_level: 127 }, { total_level: 127 }])
+  end
+
+  # The strongest pitch of the sound a game makes after its first few frames, in Hz.
+  private def pitch_heard(&parts)
+    run = Genesis::HeadlessRun.new(keep_sound: true)
+    run.run(genesis(song_game(&parts)), frames: 20)
+    left = run.sound_made.each_slice(2).map(&:first).last(SAMPLE_RATE / 6)
+    middle = left.sum.fdiv(left.size)
+    rises = left.each_cons(2).count { |before, after| before < middle && after >= middle }
+    rises * SAMPLE_RATE.fdiv(left.size)
+  end
+end

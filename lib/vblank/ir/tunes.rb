@@ -33,8 +33,12 @@ module VBlank
       # part in the order written (past the console's wave, noise and square voices, below a recorded
       # part's).
       FM_CHANNEL = 5
+      FM_VOICES = 6 # ...and the most parts a song can have there (the Sega Genesis's FM chip has six voices)
 
       module_function
+
+      # Whether +channel+ is an FM part's, as the log names the voices (FM_CHANNEL on).
+      def fm_channel?(channel) = channel >= FM_CHANNEL && channel < FM_CHANNEL + FM_VOICES
 
       # A written volume (0..15) — or a mixer voice's loudness — at +level+: multiplied and shifted
       # back down, so it is whole numbers on every backend and never rounds up past what was

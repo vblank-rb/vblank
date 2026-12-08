@@ -17,9 +17,88 @@ module VBlank
           RECORDED_PARTS = 4
           PARTS = CONSOLE_PARTS + RECORDED_PARTS # A sound effect, the same
 
+          # A song can also have a part for each of the FM chip's voices (Audio::FMInstrument), which the player
+          # makes room for only in a game whose songs have one, so a game with none builds as it always did.
+          FM_PARTS = IR::Tunes::FM_VOICES
+
+          # How many parts a song of a game with FM parts can have, and how many voices the player keeps a note's
+          # changes for.
+          PARTS_WITH_FM = PARTS + FM_PARTS
+          VOICES_WITH_FM = CONSOLE_PARTS + FM_PARTS
+
+          def initialize(program)
+            super
+            # The first FM voice plays a wave (ChipWrites), and the sixth a recording, so a game with FM parts
+            # that does either has two things on a voice.
+            @plays_wave = program.walk.any? { |node| node.kind == :wave } || @songs.any? { |song| song.voices.any? { |part| IR::Tunes.part_kind(part) == :wave } }
+            @plays_recordings = Lowering::Sound.samples?(program)
+          end
+
           LoweringError = Genesis::LoweringError
 
           private
+
+          # What the Genesis cannot do of a song's FM parts, in plain words. Each is a thing the build does not make yet,
+          # or a voice two things would want.
+          def refuse_console_parts!(song)
+            fms = song.voices.select { |part| IR::Tunes.part_kind(part) == :fm }
+            return if fms.empty?
+
+            refuse_fm_part_of_sound_effect!(song)
+            refuse_fm_beside_wave!(song)
+            refuse_six_fm_parts_beside_recordings!(song, fms)
+            refuse_fm_with_sound_effects!(song)
+            refuse_unmade_fm_notes!(song, fms)
+          end
+
+          def refuse_fm_part_of_sound_effect!(song)
+            return unless @effect_names.include?(song.name)
+
+            raise self.class::LoweringError, "The sound effect #{song.name.inspect} has a part that plays an FM instrument. Only a song can have one, " \
+                                             "because a sound effect shares the voices of the songs. To fix this, move the part to a song."
+          end
+
+          # The sound effects take the voices of the songs by rank, and the table that holds who has each is for the
+          # four console voices.
+          def refuse_fm_with_sound_effects!(song)
+            return if @effect_names.empty?
+
+            raise not_made_yet_error.new("The song #{song.name.inspect} has a part that plays an FM instrument, and this game has sound effects. " \
+                                         "The Genesis build does not make that yet. To fix this, take the sound effects out of the game.",
+                                         part: "sound effects beside an FM part")
+          end
+
+          def refuse_fm_beside_wave!(song)
+            return unless @plays_wave
+
+            raise self.class::LoweringError, "The song #{song.name.inspect} has a part that plays an FM instrument, and this game plays a wave. The " \
+                                             "Genesis plays a wave on the first voice of its FM chip, and an FM part plays there too. To fix this, " \
+                                             "take the wave out of the game, or the FM part out of the song."
+          end
+
+          def refuse_six_fm_parts_beside_recordings!(song, fms)
+            return unless @plays_recordings && fms.size == FM_PARTS
+
+            raise self.class::LoweringError, "The song #{song.name.inspect} has #{FM_PARTS} parts that play an FM instrument, and this game plays a " \
+                                             "recording. The Genesis plays a recording on the sixth voice of its FM chip. To fix this, give the " \
+                                             "song #{FM_PARTS - 1} FM parts at most, or take the recording out of the game."
+          end
+
+          # What the build does not make yet for an FM part: a note that slides its pitch, and a game that sets its
+          # music volume with a part that changes instrument.
+          def refuse_unmade_fm_notes!(song, fms)
+            if fms.any?(&:slides?)
+              raise not_made_yet_error.new("The song #{song.name.inspect} has a part that plays an FM instrument and slides its notes. The Genesis " \
+                                           "build does not make that yet. To fix this, take `slide_up` and `slide_down` from the part.",
+                                           part: "a slide on an FM part")
+            end
+            return unless follows_level? && fms.any? { |part| part.events.any? { |event| event[2] && event[2] != part.fm } }
+
+            raise not_made_yet_error.new("The song #{song.name.inspect} has a part that plays an FM instrument and names another for some of its " \
+                                         "notes, and the game sets its music volume. The Genesis build does not make that yet. To fix this, " \
+                                         "give each instrument a part of its own, or take `music_volume` out of the game.",
+                                         part: "the music volume on an FM part that changes instrument")
+          end
 
           def song_writes = ChipWrites
           def sound_command(write) = Runtime::Sound.command_for(write)

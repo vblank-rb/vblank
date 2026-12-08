@@ -218,7 +218,8 @@ module VBlank
                                   second_pad: Runtime::Frame.reads_second_pad?(program),
                                   tap_plugs: Runtime::Frame.tap_plugs(program), bends: bends,
                                   effect_clock_step: clock_step, effect_tempo_step: tempo_step,
-                                  effect_tempo_now: !tempo_step.nil? && IR::Tunes.effect_tempo_varies?(program))
+                                  effect_tempo_now: !tempo_step.nil? && IR::Tunes.effect_tempo_varies?(program),
+                                  fm: songs && Music.fm_parts?(program))
           Runtime::Frame.reserve_last_pass(memory) if cache.plan.keeps_last_pass_number?
           lowering = try.made = Lowering.new(program, memory: memory, scene_tiles: scene_tiles, scene_colors: scene_colors,
                                                       streamed: try.settings.streamed,

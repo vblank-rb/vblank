@@ -92,7 +92,7 @@ module VBlank
               strikes = Strikes.strikes?(memory)
               emit_log(asm, at, samples, strikes: strikes)
               emit_chip_writes(asm, at, samples, strikes: strikes)
-              emit_loudness(asm, at, strikes: strikes)
+              emit_loudness(asm, at, strikes: strikes, fm: memory.reserved?(Music::FM_MARK))
               emit_fades(asm, at)
               emit_frame(asm, memory, at, songs, samples)
             end
@@ -275,9 +275,10 @@ module VBlank
             # rt_sound_loud(voice and volume, step): a PSG voice at that volume, moved on from there by the
             # step (ChipWrites's [:loud ...]).
             # rt_sound_level(voice and volume): at that volume, going on as it was ([:level ...]).
-            # rt_sound_silence(voices): each voice whose bit is set stopped.
+            # rt_sound_silence(voices): each voice whose bit is set stopped. In a game whose songs have FM parts,
+            # a bit from ChipWrites::FM_FIRST_VOICE up is an FM voice, which is keyed off.
             # With +strikes+ the PSG's write goes through rt_strikes_chip (#emit_chip_writes).
-            def emit_loudness(asm, at, strikes: false)
+            def emit_loudness(asm, at, strikes: false, fm: false)
               h = Console::GenesisHardware
               asm.label("rt_sound_loud")
               asm.tst(:w, at.call(ON))
@@ -334,11 +335,23 @@ module VBlank
                 asm.jsr(asm.abs_l("rt_sound_loud"))
                 asm.label(kept)
               end
-              asm.btst(ChipWrites::WAVE_VOICE, asm.d(5))
-              asm.branch(:eq, "rt_sound_silence_done")
+asm.btst(ChipWrites::WAVE_VOICE, asm.d(5))
+              asm.branch(:eq, fm ? "rt_sound_silence_fm" : "rt_sound_silence_done")
               asm.move(:w, asm.imm(ChipWrites::KEY), asm.d(0))
               asm.moveq(ChipWrites::KEY_OFF, asm.d(1))
               asm.jsr(asm.abs_l("rt_fm_write"))
+              if fm
+                asm.label("rt_sound_silence_fm")
+                IR::Tunes::FM_VOICES.times do |voice|
+                  kept = "rt_sound_silence_fm_kept_#{voice}"
+                  asm.btst(ChipWrites::FM_FIRST_VOICE + voice, asm.d(5))
+                  asm.branch(:eq, kept)
+                  asm.move(:w, asm.imm(ChipWrites::KEY), asm.d(0))
+                  asm.moveq(ChipWrites.key_code(voice), asm.d(1))
+                  asm.jsr(asm.abs_l("rt_fm_write"))
+                  asm.label(kept)
+                end
+              end
               asm.label("rt_sound_silence_done")
               asm.rts
             end

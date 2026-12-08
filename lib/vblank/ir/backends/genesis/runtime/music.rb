@@ -91,35 +91,41 @@ module VBlank
             SLIDE_CURSOR = "rt music slide cursor" # Where the sliding note's next frame is; nought when none slides
 
             PARTS = Genesis::Music::PARTS
+            # A game whose songs have FM parts keeps a mark here, and the player then keeps the changes of the
+            # chip's six FM voices beside the four console voices, and a place for each of the extra parts.
+            FM_MARK = "rt music fm"
             CONSOLE_PARTS = Genesis::Music::CONSOLE_PARTS
 
             module_function
 
             # +follows_level+ for a game that sets the music volume; +effects+ how many sound effects it has.
             def reserve(memory, follows_level: false, effects: 0, holds: false, wobbles: false, steps_shapes: false, swells: false,
-                        slides: false, sides: false, effect_clock_step: nil, effect_tempo_step: nil, tempo_now: false)
+                        slides: false, sides: false, effect_clock_step: nil, effect_tempo_step: nil, tempo_now: false, fm: false)
+              memory.reserve(FM_MARK, 2) if fm
+              voices = voice_count(fm)
+              parts = part_count(fm)
               [EFFECT_CLOCK, EFFECT_TICKED, EFFECTS_STARTING].each { |name| memory.reserve(name, 2) } if effect_clock_step
               [EFFECT_TEMPO, STARTED_MOVE_ON].each { |name| memory.reserve(name, 2) } if effect_clock_step && effect_tempo_step
               memory.reserve(TEMPO_NOW, 2) if effect_clock_step && effect_tempo_step && tempo_now
               memory.reserve(TUNE_HELD, 2) if holds
               memory.reserve(LOUDNESS_LIST, 2) if sides
               memory.reserve(SLIDE_CURSOR, 4) if slides
-              memory.reserve(WOBBLES, CONSOLE_PARTS * VOICE_BYTES) if wobbles
-              memory.reserve(SHAPES, CONSOLE_PARTS * VOICE_BYTES) if steps_shapes
-              memory.reserve(SWELLS, CONSOLE_PARTS * VOICE_BYTES) if swells
+              memory.reserve(WOBBLES, voices * VOICE_BYTES) if wobbles
+              memory.reserve(SHAPES, voices * VOICE_BYTES) if steps_shapes
+              memory.reserve(SWELLS, voices * VOICE_BYTES) if swells
               memory.reserve(SWELL_CEILING, 2) if swells
               memory.reserve(VOICE_AT, 2) if wobbles || steps_shapes || swells
               [NAMED, PLAYING, STOPS, STOPS_SEEN, ENDED, FRAME, AGAIN, PART, PARTS_IN].each { |name| memory.reserve(name, 2) }
               [SONG, ENTRY, NOTE].each { |name| memory.reserve(name, 4) }
-              memory.reserve(CURSORS, PARTS * 2)
+              memory.reserve(CURSORS, parts * 2)
               Effects.reserve(memory, effects) if effects.positive?
               return unless follows_level
 
               [LEVEL_SET, HELD_END, HELD_WALK, CHANNEL_FOUND].each { |name| memory.reserve(name, 2) }
-              [HELD, HELD_IN].each { |name| memory.reserve(name, PARTS * 2) }
+              [HELD, HELD_IN].each { |name| memory.reserve(name, parts * 2) }
               # ...and a word past the last part, which taking a part out of a full list reads as it moves the
               # rest down.
-              memory.reserve(HELD_ORDER, (PARTS + 1) * 2)
+              memory.reserve(HELD_ORDER, (parts + 1) * 2)
             end
 
             # +level_at+ is where a game that sets its music volume keeps it (IR::Tunes::LEVEL), or nil;
@@ -147,6 +153,12 @@ module VBlank
 
             def holds?(memory) = memory.reserved?(TUNE_HELD)
             def wobbles?(memory) = memory.reserved?(WOBBLES)
+            def fm?(memory) = memory.reserved?(FM_MARK)
+
+            # The voices the player keeps a note's changes for, and the parts a song can have, in a game whose
+            # songs have FM parts (+fm+) or not.
+            def voice_count(fm) = fm ? Genesis::Music::VOICES_WITH_FM : CONSOLE_PARTS
+            def part_count(fm) = fm ? Genesis::Music::PARTS_WITH_FM : PARTS
             def steps_shapes?(memory) = memory.reserved?(SHAPES)
             def swells?(memory) = memory.reserved?(SWELLS)
             def slides?(memory) = memory.reserved?(SLIDE_CURSOR)
@@ -211,7 +223,7 @@ module VBlank
             # goes on as the effect's (Reference::Player#silence_song).
             def emit_tune_voices_stop_changing(asm, at, memory)
               blocks = [(WOBBLES if wobbles?(memory)), (SHAPES if steps_shapes?(memory)), (SWELLS if swells?(memory))].compact
-              CONSOLE_PARTS.times do |voice|
+              voice_count(fm?(memory)).times do |voice|
                 kept = "rt_music_quiet_changes_#{voice}"
                 if shares_voices?(memory)
                   asm.move(:w, asm.imm(voice * 2), asm.d(4))
@@ -507,7 +519,7 @@ module VBlank
 
             # A walk over the console's voices at VOICE_AT, the block's code for each with A1 at that voice's
             # state in block +name+ and D4 at the voice, given the label that goes on to the next.
-            def emit_each_voice(asm, at, name, label)
+            def emit_each_voice(asm, at, name, label, voices)
               asm.clr(:w, at.call(VOICE_AT))
               asm.label("#{label}_voice")
               asm.move(:w, at.call(VOICE_AT), asm.d(4))
@@ -517,7 +529,7 @@ module VBlank
               yield "#{label}_next"
               asm.label("#{label}_next")
               asm.add(:w, asm.imm(VOICE_BYTES), at.call(VOICE_AT))
-              asm.cmp(:w, asm.imm(CONSOLE_PARTS * VOICE_BYTES), at.call(VOICE_AT))
+              asm.cmp(:w, asm.imm(voices * VOICE_BYTES), at.call(VOICE_AT))
               asm.branch(:ne, "#{label}_voice")
               asm.rts
             end
@@ -529,7 +541,7 @@ module VBlank
               m = Genesis::Music
               asm.label("rt_music_wobbles")
               emit_held_tune_returns(asm, at, memory, "rt_music_wobbles_go")
-              emit_each_voice(asm, at, WOBBLES, "rt_music_wobble") do |next_voice|
+              emit_each_voice(asm, at, WOBBLES, "rt_music_wobble", voice_count(fm?(memory))) do |next_voice|
                 asm.tst(:w, asm.disp(1, WOBBLE_RECORD))
                 asm.branch(:eq, next_voice)
                 emit_skip_voice_held_still(asm, at, memory, next_voice, "rt_music_wobble_moves")
@@ -607,7 +619,7 @@ module VBlank
               m = Genesis::Music
               asm.label("rt_music_shapes")
               emit_held_tune_returns(asm, at, memory, "rt_music_shapes_go")
-              emit_each_voice(asm, at, SHAPES, "rt_music_shapes") do |next_voice|
+              emit_each_voice(asm, at, SHAPES, "rt_music_shapes", voice_count(fm?(memory))) do |next_voice|
                 asm.tst(:w, asm.disp(1, SHAPE_RECORD))
                 asm.branch(:eq, next_voice)
                 emit_skip_voice_held_still(asm, at, memory, next_voice, "rt_music_shapes_step")
@@ -647,14 +659,14 @@ module VBlank
             # the wobbles (Reference::Player#step_swells): struck where IR::Tunes::Swell#held_under returns, then
             # counted on a frame as Swell#stepped does. Runtime::Sound does the climbing; this only knows how
             # far it has got.
-            def emit_swells(asm, at, _memory)
+            def emit_swells(asm, at, memory)
               m = Genesis::Music
               loudest = IR::Tunes::LOUDEST
               asm.label("rt_music_swells")
               asm.moveq(loudest, asm.d(0))
               asm.jsr(asm.abs_l("rt_music_scaled"))
               asm.move(:w, asm.d(0), at.call(SWELL_CEILING))
-              emit_each_voice(asm, at, SWELLS, "rt_music_swell") do |next_voice|
+              emit_each_voice(asm, at, SWELLS, "rt_music_swell", voice_count(fm?(memory))) do |next_voice|
                 asm.tst(:w, asm.disp(1, SWELL_RECORD))
                 asm.branch(:eq, next_voice)
                 asm.tst(:w, asm.disp(1, SWELL_RISING))
@@ -841,7 +853,7 @@ module VBlank
               asm.rts
 
               asm.label("rt_music_from_the_top")
-              PARTS.times { |part| asm.clr(:w, at.call(CURSORS, part * 2)) }
+              part_count(fm?(memory)).times { |part| asm.clr(:w, at.call(CURSORS, part * 2)) }
               asm.rts
 
               # The playing tune stops (Reference::Player#silence_song; SONG is still the tune's): the voices
@@ -851,7 +863,7 @@ module VBlank
               asm.jsr(asm.abs_l("rt_recordings_release_music")) if recorded
               emit_tune_voices_stop_changing(asm, at, memory)
               if level_at
-                PARTS.times do |part|
+                part_count(fm?(memory)).times do |part|
                   asm.clr(:w, at.call(HELD, part * 2))
                   asm.clr(:w, at.call(HELD_IN, part * 2))
                 end

@@ -74,7 +74,7 @@ module VBlank
 
           # A note that sounds nothing (a volume of nought) keeps its key up through a vibrato, and has no slide to
           # step: its pitch is not heard, and a write of the pitch's high bits would key the voice down.
-          def note_layout(song, part, channel, event, between, voicing, &)
+          def note_layout(song, part, channel, event, between, voicing, **, &)
             _, frequency, _, volume = event
             @note_silent = !ChipWrites.sounds?(channel, frequency, volume || part.volume, IR::Tunes.said_fade(part, event))
             super

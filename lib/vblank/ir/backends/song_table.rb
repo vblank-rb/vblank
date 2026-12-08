@@ -134,6 +134,10 @@ module VBlank
         # parts that play recordings (RECORDED_PARTS, PARTS).
         CONSOLE_PARTS = 4
 
+        # The most parts of a song that play an FM instrument (Audio::FMInstrument): none, for a console with no FM
+        # chip. A console that has one says how many voices it has.
+        FM_PARTS = 0
+
         # A recorded part's channel: past the console voices' channels, this and its place among the
         # song's recorded parts. Its notes are played in Runtime::Recordings' places, the part's own
         # number there (owner) the place among them one up.
@@ -166,6 +170,7 @@ module VBlank
         def self.follows_level?(program) = IR::Reach.variables(program).include?(IR::Tunes::LEVEL)
 
         # Whether any note of +program+'s songs wobbles its pitch, and so the player needs to.
+        def self.fm_parts?(program) = IR::Tunes.declared_songs(program).any? { |song| song.voices.any? { |part| IR::Tunes.part_kind(part) == :fm } }
         def self.wobbles?(program) = any_note?(program) { |part, event| Audio::Vibrato.moves?(IR::Tunes.said_vibrato(part, event)) }
 
         # Whether any note of +program+'s songs steps through shapes.
@@ -457,7 +462,15 @@ module VBlank
           passes = IR::Tunes.loop_passes(song).fetch(song.voices.index(part))
           between = follows_level? ? [[:loudness, channel, 0]] : []
           lists = [passes.first, passes.again].map do |events|
-            events.map { |event| note_layout(song, part, channel, event, between, voicing, &number_of) }
+            # An FM voice is not known to hold anything as a tune starts or comes round, so the first sounding note
+            # of a list loads its instrument, and a later one when it names another (Reference::Player#log_fm_instrument).
+            held = nil
+            events.map do |event|
+              patch = fm_patch_of(part, event)
+              loads = patch && event_sounds?(part, event) && patch != held
+              held = patch if patch && event_sounds?(part, event)
+              note_layout(song, part, channel, event, between, voicing, loads: loads, &number_of)
+            end
           end
           layout = { lists: lists, holds: IR::Tunes.part_kind(part) != :noise, channel: channel }
           return layout if !follows_level? || self.class.recorded?(channel) # a recorded note's are its own (#recorded_level_record)
@@ -472,15 +485,16 @@ module VBlank
         # for a note from one speaker, which is why a part with one keeps a list of these for each.
         def loudness_group(song, channel, volume, side, voicing)
           entry = [:loudness, channel, volume]
-          return keep_group(entry_commands([entry], voicing, song.name) { |said| yield said }.flatten(1)) unless side
+          patches = IR::Tunes.fm_channel?(channel) ? { channel => fm_part_instrument(song, channel) } : {}
+          return keep_group(entry_commands([entry], voicing, song.name, patches: patches) { |said| yield said }.flatten(1)) unless side
 
-          writes = song_writes.heard_from_one_side(song_writes.loudness_at(channel, volume, voicing, song.name), side)
+          writes = song_writes.heard_from_one_side(song_writes.loudness_at(channel, volume, voicing, song.name, *(patches.empty? ? [] : [patches])), side)
           keep_group(commands_for(writes) + [[GROUP_LOG, yield(entry), 0]])
         end
 
         # One note of +song+'s +part+ on +channel+ (an +event+ of its list), with +between+ its head
         # and its tail.
-        def note_layout(song, part, channel, event, between, voicing, &number_of)
+        def note_layout(song, part, channel, event, between, voicing, loads: false, &number_of)
           return recorded_note_layout(song, part, channel, event, between.any?, &number_of) if self.class.recorded?(channel)
 
           frame, frequency, _, volume = event
@@ -490,10 +504,12 @@ module VBlank
           duty = IR::Tunes.said_duty(part, event) if frequency.positive?
           slide = IR::Tunes.said_slide(part, event) if frequency.positive?
           side = IR::Tunes.note_side(part, event)
+          patch = fm_patch_of(part, event)
           head = [[:note, song.name, frequency],
+                  *([[:instrument, channel, patch]] if loads),
                   IR::Tunes.voice_entry(channel, song.name, frequency, volume, fade: fade, slide: slide, vibrato: vibrato,
                                                                        side: side, duty: duty)]
-          commands = entry_commands(head + between + wave_or_noise_entries(part, event), voicing, song.name, &number_of)
+          commands = entry_commands(head + between + wave_or_noise_entries(part, event), voicing, song.name, patches: (patch ? { channel => patch } : {}), &number_of)
           wobble = wobble_record(channel, frequency, vibrato, &number_of) if Audio::Vibrato.moves?(vibrato)
           shapes = shape_record(channel, frequency, duty, &number_of) if duty&.steps?
           written = frequency.zero? ? 0 : volume
@@ -504,7 +520,8 @@ module VBlank
             written |= SLIDES
             steps = slide_record(channel, frequency, slide, duty&.steps? ? nil : duty&.at(0) || part.duty)
           end
-          [frame, keep_group(commands.take(2).flatten(1)), keep_group(commands.drop(2 + between.size).flatten(1)),
+          head_size = loads ? 3 : 2
+          [frame, keep_group(commands.take(head_size).flatten(1)), keep_group(commands.drop(head_size + between.size).flatten(1)),
            written, song.keeps_voices || song_writes.sounds?(channel, frequency, volume, fade), nil, wobble, shapes, swell, steps]
         end
 
@@ -700,8 +717,8 @@ module VBlank
         def commands_for(writes) = writes.map { |write| sound_command(write) }
 
         # Each of +entries+' commands: its chip writes, then its entry into the sound log.
-        def entry_commands(entries, voicing, song, &number_of)
-          song_writes.each_entry_writes(entries, voicing, song: song).map do |entry, writes|
+        def entry_commands(entries, voicing, song, patches: {}, &number_of)
+          song_writes.each_entry_writes(entries, voicing, song: song, **patch_options(patches)).map do |entry, writes|
             commands_for(writes) + [[GROUP_LOG, yield(entry), 0]]
           end
         end
@@ -732,9 +749,11 @@ module VBlank
         def channels_of(song)
           squares = 0
           recorded = 0
+          fms = 0
           song.voices.map do |part|
             channel = case IR::Tunes.part_kind(part)
                       when :square then squares += 1
+                      when :fm then IR::Tunes::FM_CHANNEL + (fms += 1) - 1
                       when :wave then Reference::Player::WAVE_CHANNEL
                       when :noise then Reference::Player::NOISE_CHANNEL
                       else (recorded += 1) + RECORDED_CHANNEL - 1
@@ -746,12 +765,31 @@ module VBlank
         def refuse_parts!(song)
           refuse_unmade_recorded_parts!(song)
           refuse_unmade_note_voices!(song)
-          kinds =song.voices.map { |part| IR::Tunes.part_kind(part) }
-          return if kinds.count(:square) <= 2 && kinds.count(:wave) <= 1 && kinds.count(:noise) <= 1
+          kinds = song.voices.map { |part| IR::Tunes.part_kind(part) }
+          refuse_console_parts!(song)
+          return if kinds.count(:square) <= 2 && kinds.count(:wave) <= 1 && kinds.count(:noise) <= 1 && kinds.count(:fm) <= self.class::FM_PARTS
 
           raise self.class::LoweringError, "The song #{song.name.inspect} has too many parts for one voice. A song can have two " \
                                "square parts, one wave part and one noise part. To fix this, remove the extra parts."
         end
+
+        # What a console refuses of a song's parts besides their number, for a console that makes more than
+        # the shared part of them (Genesis::Music). Nothing by default.
+        def refuse_console_parts!(_song) = nil
+
+        # +patches+ as the keyword a chip's writes take, none for a console with no FM chip, whose writes take none.
+        def patch_options(patches) = patches.empty? ? {} : { patches: patches }
+
+        # The instrument a note of an FM +part+ plays: its own, or the part's. Nil for a part on any other voice.
+        def fm_patch_of(part, event) = (event[2] || part.fm if part.fm)
+
+        # Whether +event+ of +part+ sounds (IR::Tunes.note_sounds?).
+        def event_sounds?(part, event)
+          IR::Tunes.note_sounds?(IR::Tunes.part_kind(part), event[1], event[3] || part.volume, IR::Tunes.said_fade(part, event))
+        end
+
+        # The instrument the FM part of +song+ on +channel+ plays, when it plays one only.
+        def fm_part_instrument(song, channel) = channels_of(song).find { |_, each| each == channel }.first.fm
 
         # A note's own waveform or rattle in a game that sets its music volume, which the build does not
         # make yet: a new music volume reaching a held note is written from the part's waveform and

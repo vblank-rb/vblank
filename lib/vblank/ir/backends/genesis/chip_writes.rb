@@ -30,6 +30,18 @@ module VBlank
         # four times the note's pitch, each as loud as that part of the waveform is (#operator_levels).
         # FM voices read loudness as how far down each operator is.
         #
+        # The FM voices. A song's part that plays an FM instrument (Audio::FMInstrument) plays on one of the
+        # chip's six voices, the first part on the first voice and the others in the order written
+        # (IR::Tunes::FM_CHANNEL). The chip's registers are those of plutiedev.com/ym2612-registers, a voice's
+        # at its number's offset (0 to 2 in the first part of the chip, 3 to 5 in the second, at $100 and up).
+        # An [:instrument ...] entry writes the instrument: its operators' settings and the algorithm. The
+        # note's own [:voice ...] entry then writes the loudness (an FM voice has no volume of its own, so each
+        # operator that is heard, a carrier, is taken down by the note's volume: #fm_carrier_levels), the
+        # speakers, the pitch, and keys the voice on. A rest, or a note too quiet to hear, keys it off.
+        #
+        # A game that plays a wave, or a recording (which the chip's sixth voice plays), shares those voices with
+        # its FM parts, and is refused (Genesis::Music).
+        #
         # Writes are:
         #   [:tone, voice, length]         a PSG voice's length of wave
         #   [:noise_setting, bits]         the noise voice's setting (NOISE_CLOCKED_BY_TONE with its bit for a hiss)
@@ -48,7 +60,14 @@ module VBlank
           NOISE_CLOCK_VOICE = 2 # The PSG voice that steps the noise voice
 
           SQUARE_VOICES = { 1 => 0, 2 => 1 }.freeze
-          CHANNEL_VOICES = SQUARE_VOICES.merge(3 => WAVE_VOICE, 4 => NOISE_VOICE).freeze
+
+          # The channels an FM part's voices are in the log (IR::Tunes::FM_CHANNEL), by the bit each has in a
+          # tune's voices, after the four voices above.
+          FM_VOICES = IR::Tunes::FM_VOICES
+          FM_CHANNELS = (IR::Tunes::FM_CHANNEL...(IR::Tunes::FM_CHANNEL + FM_VOICES)).freeze
+          FM_FIRST_VOICE = 4
+          CHANNEL_VOICES = SQUARE_VOICES.merge(3 => WAVE_VOICE, 4 => NOISE_VOICE)
+                                        .merge(FM_CHANNELS.to_h { |channel| [channel, FM_FIRST_VOICE + channel - IR::Tunes::FM_CHANNEL] }).freeze
 
           # What the noise voice's setting holds: the third voice's length of wave steps it, and the top bit
           # makes it a hiss rather than a rattle.
@@ -75,13 +94,15 @@ module VBlank
           DAC_SAMPLE = 0x2A
           KEY_ON = 0xF0
           KEY_OFF = 0x00
-          OPERATOR_SETTINGS = 0x30 # The pitch multiple
+          OPERATOR_SETTINGS = 0x30 # The pitch multiple, and the detune above it
           OPERATOR_LEVEL = 0x40 # How far down it is
           OPERATOR_ATTACK = 0x50
           OPERATOR_DECAY = 0x60
           OPERATOR_SUSTAIN = 0x70
           OPERATOR_RELEASE = 0x80
           OPERATOR_SHAPE = 0x90
+          SECOND_PART = 0x100 # The registers of the chip's voices 4 to 6 are these plus the voice's offset in the part
+          LOWEST_FM_VOICE_OF_SECOND_PART = 3
           FREQUENCY_LOW = 0xA0
           FREQUENCY_HIGH = 0xA4
           ALGORITHM = 0xB0
@@ -120,7 +141,9 @@ module VBlank
           module_function
 
           # The writes one sound-log entry means.
-          def for_entry(entry, voicing = NO_VOICING, song: nil, effect_voices: 0)
+          # +patches+ is the instrument each FM voice holds, by channel, as the log's [:instrument ...] entries so far
+          # left it, for the entries that write a voice's loudness and key it.
+          def for_entry(entry, voicing = NO_VOICING, song: nil, effect_voices: 0, patches: {})
             case entry.first
             when :enabled then []
             when :beep then beep(entry.last)
@@ -128,9 +151,10 @@ module VBlank
             when :wave then wave(entry.last)
             when :stop_wave then [[:silence, 1 << WAVE_VOICE]]
             when :note, :sound_effect, :sample, :stop_sample, :wobble, :duty then [] # a recording is Runtime::Recordings', and a wobble's or a shape's note #each_entry_writes's to know
-            when :voice then song_note(*entry[1, 4], fade: entry[FADE_OF_VOICE_ENTRY])
-            when :stop_music then [[:silence, voicing.song_voices(entry.fetch(1)) & ~effect_voices & 0xF]]
-            when :loudness then entry[1].is_a?(Array) ? [] : loudness_at(entry[1], entry[2], voicing, song)
+            when :instrument then fm_instrument(entry[1], entry[2])
+            when :voice then song_note(*entry[1, 4], fade: entry[FADE_OF_VOICE_ENTRY], patches: patches)
+            when :stop_music then tune_stopped(voicing.song_voices(entry.fetch(1)) & ~effect_voices)
+            when :loudness then entry[1].is_a?(Array) ? [] : loudness_at(entry[1], entry[2], voicing, song, patches)
             else raise ArgumentError, "the Genesis build does not play #{entry.first.inspect} yet"
             end
           end
@@ -146,8 +170,10 @@ module VBlank
 
           # The music volume reaching +song+'s note on +channel+, now at +volume+: a PSG voice's loudness,
           # or how far down the wave voice's four operators are.
-          def loudness_at(channel, volume, voicing, song)
+          def loudness_at(channel, volume, voicing, song, patches = {})
             part = voicing.parts.fetch([song, channel]) { raise ArgumentError, "no part of #{song.inspect} on #{channel}" }
+            return fm_carrier_levels(channel, patches.fetch(channel) { part.fm }, volume) if fm_channel?(channel)
+
             voice = CHANNEL_VOICES.fetch(channel)
             return wave_levels(part.wave, VBlank::Audio::Sound.wave_level(volume)) if voice == WAVE_VOICE
 
@@ -156,7 +182,9 @@ module VBlank
 
           # A song's note on a square voice, or the voice stopped for a rest; on the wave or noise voice
           # nothing, since the entry after it is the note. +fade+ is an Audio::NoteFade the note named.
-          def song_note(channel, _song, frequency, volume, fade: nil)
+          def song_note(channel, _song, frequency, volume, fade: nil, patches: {})
+            return fm_note(channel, patches[channel], frequency, volume) if fm_channel?(channel)
+
             voice = SQUARE_VOICES[channel] or return []
             return [[:silence, 1 << voice]] unless sounds?(channel, frequency, volume, fade)
 
@@ -169,6 +197,7 @@ module VBlank
             voice = CHANNEL_VOICES.fetch(channel)
             pitch_clock = voice == WAVE_VOICE ? 65_536.0 : 131_072.0
             moved = pitch_clock / ((pitch_clock / frequency) - steps)
+            return fm_frequency(moved, fm_voice(channel)) if fm_channel?(channel)
             return fm_frequency(moved) if voice == WAVE_VOICE
             return [] if voice == NOISE_VOICE
 
@@ -181,6 +210,8 @@ module VBlank
           # A note sliding: the voice on +channel+ taken to the pitch of +count+ (Audio::PitchSlide).
           def slide_step(channel, count, _was, _shape, from:)
             _ = from
+            return fm_frequency(slide_frequency(count), fm_voice(channel)) if fm_channel?(channel)
+
             [[:tone, CHANNEL_VOICES.fetch(channel), tone_length(slide_frequency(count))]]
           end
 
@@ -191,7 +222,11 @@ module VBlank
           def slide_count(frequency) = VBlank::Audio::PitchSlide::COUNT_TOP - (SQUARE_CLOCK / frequency).round
 
           # A slide run off the top: the voice silent at once.
-          def slide_stop(channel) = [[:silence, 1 << CHANNEL_VOICES.fetch(channel)]]
+          def slide_stop(channel)
+            return [[:fm, KEY, key_code(fm_voice(channel))]] if fm_channel?(channel)
+
+            [[:silence, 1 << CHANNEL_VOICES.fetch(channel)]]
+          end
 
           # Where a [:voice ...] entry holds its fade, its slide and its side (IR::Tunes.voice_entry).
           FADE_OF_VOICE_ENTRY = 5
@@ -214,6 +249,74 @@ module VBlank
 
               [:fm, SPEAKERS, side == :left ? LEFT_SPEAKER : RIGHT_SPEAKER]
             end
+          end
+
+          # Whether +channel+ is an FM part's voice (IR::Tunes::FM_CHANNEL on), and which of the chip's six
+          # voices it is, from 0.
+          def fm_channel?(channel) = IR::Tunes.fm_channel?(channel)
+          def fm_voice(channel) = channel - IR::Tunes::FM_CHANNEL
+
+          # The register +base+ (one of the chip's per-voice registers) of FM voice +voice+ (0 to 5), at the
+          # operator place +place+ where it has one: the second part of the chip is $100 up.
+          def fm_register(base, voice, place = 0)
+            base + place + (voice % 3) + (voice < LOWEST_FM_VOICE_OF_SECOND_PART ? 0 : SECOND_PART)
+          end
+
+          # What register $28 takes for FM voice +voice+: its number as the chip counts them (0 to 2, then 4 to 6).
+          def key_code(voice) = voice < LOWEST_FM_VOICE_OF_SECOND_PART ? voice : voice + 1
+
+          # The writes that load +instrument+ (an Audio::FMInstrument) into the voice on +channel+: the voice
+          # keyed off, each operator's six settings and its envelope, and the algorithm and feedback. The levels
+          # of the operators that are heard are left to the note (#fm_carrier_levels), which sets them for its
+          # volume.
+          def fm_instrument(channel, instrument)
+            voice = fm_voice(channel)
+            heard = instrument.carriers
+            writes = [[:fm, KEY, key_code(voice)]]
+            instrument.operators.each_with_index do |operator, i|
+              place = OPERATOR_PLACES[i]
+              at = ->(base) { fm_register(base, voice, place) }
+              writes << [:fm, at.call(OPERATOR_SETTINGS), (operator.detune << 4) | operator.multiple]
+              writes << [:fm, at.call(OPERATOR_LEVEL), operator.total_level] unless heard.include?(i + 1)
+              writes << [:fm, at.call(OPERATOR_ATTACK), (operator.rate_scaling << 6) | operator.attack]
+              writes << [:fm, at.call(OPERATOR_DECAY), (operator.amplitude_modulation ? 0x80 : 0) | operator.decay]
+              writes << [:fm, at.call(OPERATOR_SUSTAIN), operator.sustain_rate]
+              writes << [:fm, at.call(OPERATOR_RELEASE), (operator.sustain_level << 4) | operator.release]
+              writes << [:fm, at.call(OPERATOR_SHAPE), operator.ssg_eg]
+            end
+            writes << [:fm, fm_register(ALGORITHM, voice), (instrument.feedback << 3) | instrument.algorithm]
+          end
+
+          # How far down +volume+ (0 to 15) takes an operator, in the chip's steps of 0.75 decibel: none for the
+          # loudest.
+          def fm_volume_down(volume) = volume >= 15 ? 0 : (-20 * Math.log10(volume / 15.0) / DECIBELS_A_STEP).round
+
+          # The levels of +instrument+'s operators that are heard, each its own level taken down by +volume+.
+          def fm_carrier_levels(channel, instrument, volume)
+            voice = fm_voice(channel)
+            down = volume.zero? ? QUIETEST : fm_volume_down(volume)
+            instrument.carriers.map do |number|
+              [:fm, fm_register(OPERATOR_LEVEL, voice, OPERATOR_PLACES[number - 1]), (instrument.operators[number - 1].total_level + down).clamp(0, QUIETEST)]
+            end
+          end
+
+          # A song's note on an FM voice holding +instrument+: a rest, or a note too quiet to hear, keys the
+          # voice off; a note sets its levels, both speakers and its pitch, and keys the voice on, off first so
+          # a note that follows another starts again.
+          def fm_note(channel, instrument, frequency, volume)
+            voice = fm_voice(channel)
+            return [[:fm, KEY, key_code(voice)]] unless sounds?(channel, frequency, volume)
+
+            [[:fm, KEY, key_code(voice)], *fm_carrier_levels(channel, instrument, volume),
+             [:fm, fm_register(SPEAKERS, voice), BOTH_SPEAKERS], *fm_frequency(frequency, voice),
+             [:fm, KEY, KEY_ON | key_code(voice)]]
+          end
+
+          # What a tune stopping writes: its PSG voices and the wave voice silenced (+voices+, a bit each), and
+          # each FM voice keyed off, the lowest first.
+          def tune_stopped(voices)
+            keys_off = FM_CHANNELS.select { |channel| voices[CHANNEL_VOICES.fetch(channel)] == 1 }.map { |channel| [:fm, KEY, key_code(fm_voice(channel))] }
+            [[:silence, voices & 0xF], *keys_off]
           end
 
           # A beep: its voice's length of wave and its loudness.
@@ -303,9 +406,9 @@ module VBlank
 
           # The FM chip's two pitch registers for a +frequency+ Hz note, the high one first, since the
           # low one is what the chip takes them up on.
-          def fm_frequency(frequency)
+          def fm_frequency(frequency, voice = 0)
             block, number = fm_pitch(frequency)
-            [[:fm, FREQUENCY_HIGH, (block << 3) | (number >> 8)], [:fm, FREQUENCY_LOW, number & 0xFF]]
+            [[:fm, fm_register(FREQUENCY_HIGH, voice), (block << 3) | (number >> 8)], [:fm, fm_register(FREQUENCY_LOW, voice), number & 0xFF]]
           end
 
           # The octave and frequency number of a +frequency+ Hz note: the lowest octave that holds it,
@@ -327,9 +430,12 @@ module VBlank
           end
 
           # Each of +entries+ with the writes it means.
-          def each_entry_writes(entries, voicing = NO_VOICING, song: nil)
-            return enum_for(:each_entry_writes, entries, voicing, song: song) unless block_given?
+          # +patches+ is the instrument each FM voice holds when +entries+ begin, by channel, for a run of the
+          # log that does not start where the voice was loaded.
+          def each_entry_writes(entries, voicing = NO_VOICING, song: nil, patches: {})
+            return enum_for(:each_entry_writes, entries, voicing, song: song, patches: patches) unless block_given?
 
+            patches = patches.dup
             note_volume = nil
             loudness = [] # what a new note's loudness has just written
             previous = nil
@@ -340,6 +446,7 @@ module VBlank
             rising = {} # whether each channel's last note is a song's that swells
             sides = {} # the speaker each channel's last note plays from
             entries.each do |entry|
+              patches[entry[1]] = entry[2] if entry.first == :instrument
               if entry.first == :voice
                 sounding[entry[1]] = entry[3]
                 rising[entry[1]] = swelling_note?(entry, voicing)
@@ -371,7 +478,7 @@ module VBlank
                 side = entry[SIDE_OF_VOICE_ENTRY]
                 fade = entry[FADE_OF_VOICE_ENTRY]
               end
-              writes = for_entry(played, voicing, song: song, effect_voices: effect_voices)
+              writes = for_entry(played, voicing, song: song, effect_voices: effect_voices, patches: patches)
               writes = under_loudness(writes, loudness) if voice_own_entry?(entry)
               writes = with_fade(writes, fade) if fade && noise_note?(entry)
               writes = heard_from_one_side(writes, side) if side && voice_own_entry?(entry)
@@ -475,7 +582,7 @@ module VBlank
 
           def hold_silence(held, moving, voices)
             [0, 1, NOISE_VOICE].each { |voice| hold_loudness(held, moving, voice, 0, false) if voices[voice] == 1 }
-            held[[:fm, KEY]] = KEY_OFF if voices[WAVE_VOICE] == 1
+            held[[:fm, KEY]] = KEY_OFF if voices[WAVE_VOICE] == 1 || (FM_FIRST_VOICE...(FM_FIRST_VOICE + FM_VOICES)).any? { |voice| voices[voice] == 1 }
           end
 
           # What the log cannot answer for. A slide logs nothing as it moves, so while the last note of a
@@ -485,6 +592,8 @@ module VBlank
               next [] unless VBlank::Audio::PitchSlide.moves?(notes.last[SLIDE_OF_VOICE_ENTRY])
 
               voice = CHANNEL_VOICES.fetch(channel)
+              next [[:fm, fm_register(FREQUENCY_HIGH, fm_voice(channel))], [:fm, fm_register(FREQUENCY_LOW, fm_voice(channel))]] if fm_channel?(channel)
+
               [[:psg, psg_tone_register(voice)], [:psg, psg_volume_register(voice)]]
             end
           end
