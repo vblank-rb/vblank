@@ -42,7 +42,7 @@ module VBlank
           # #emit_value_of_kind. A declaration writes nothing where it is.
           STATEMENT_KINDS = (%i[
             program set add sub copy negate abs negate_abs clamp call call_one_of halt wait_vblank screen clear_screen pixel fill_rect
-            stop stop_full draw_rect_at blit blit_pose inside draw_text draw_digit save_region restore_region fade tint camera pixelate draw_column_at save_init save_store save_write save_erase
+            stop stop_full load_table_group draw_rect_at blit blit_pose inside draw_text draw_digit save_region restore_region fade tint camera pixelate draw_column_at save_init save_store save_write save_erase
             save_load_list save_store_list
           ] + ControlFlow::STATEMENT_KINDS + TimerSteps::STATEMENT_KINDS + Clock::STATEMENT_KINDS + Sound::STATEMENT_KINDS + Sprites::STATEMENT_KINDS + Lists::STATEMENT_KINDS + Scenery::STATEMENT_KINDS +
             Nodes.of_role(:declaration)).freeze
@@ -466,6 +466,7 @@ module VBlank
             when :hide_sprites then emit_hide_sprites
             when :load_sprite_tiles then emit_load_sprite_tiles(node)
             when :show_picture_group then nil # every picture is in reach whatever group is up (Lowering::Sprites)
+            when :load_table_group then nil # every table is in the art segment whichever group is loaded
             when :scroll_rows then emit_scroll_rows
             when :affine_background then emit_affine_background(node)
             when :box_background then emit_box_background(node)

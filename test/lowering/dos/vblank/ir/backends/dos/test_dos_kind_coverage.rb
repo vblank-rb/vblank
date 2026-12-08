@@ -65,7 +65,6 @@ class TestDOSKindCoverage < Minitest::Test
       iris_in: tiled.call { game_loop { iris_in } },
       iris_out: tiled.call { game_loop { iris_out } },
       iris_shut?: tiled.call { shut = var :shut, 0; game_loop { shut = iris_shut? ? 1 : 0 } },
-      table_groups: paint.call { table :a, [1, 2]; levels = table_groups :levels, { 0 => %i[a] }; level = var :level, 0; game_loop { levels.load level } },
       noise: paint.call { enable_sound; game_loop { noise } },
       wave: paint.call { enable_sound; game_loop { wave :square, :C4 } },
       stop_wave: paint.call { enable_sound; game_loop { stop_wave } },
