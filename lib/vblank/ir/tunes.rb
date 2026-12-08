@@ -365,6 +365,35 @@ module VBlank
       # The frame a song goes back to at its end: 0, unless it has a loop point.
       def loop_frame(song) = song.loop_frame || 0
 
+      # ### A loop that keeps its fraction of a frame
+      #
+      # A song's loop is seldom a whole number of frames long. Time round n of a song with
+      # `exact_loop: true` starts on frame round(start + n * length), the exact start and length in
+      # frames rounded once, so rounding never builds up. Every pass is then the loop's whole frames or
+      # one more: a player keeps the fraction of a frame its count has got to, in 65536ths, adds
+      # +fraction+ at the end of each pass, and lengthens the pass by a frame when that count comes round.
+      #
+      # +whole+ and +fraction+ are the exact length (+whole+ frames and +fraction+ 65536ths), and
+      # +first_fraction+ the fraction of a frame the count stands at when the first pass ends, which is the
+      # song's own +total_frames+. A pass lasts until frame +loop_frame+ + +whole+ + 1 if the count comes
+      # round, else +whole+: a note on the pass's last frame is lost on a pass shorter than the first.
+      ExactLoop = Data.define(:whole, :fraction, :first_fraction)
+
+      FRACTION_STEPS = 65_536
+
+      # How the song comes round when it keeps the fraction of its loop, or nil for one that does not
+      # ask, or whose loop is a whole number of frames, which plays the same either way.
+      def exact_loop(song)
+        return unless song.loop_length && song.loop_start && !plays_once?(song)
+        return if song.loop_length.denominator == 1
+
+        length = (song.loop_length * FRACTION_STEPS).round
+        # The loop's start is within half a frame of the frame the song goes back to.
+        start = ((song.loop_start - loop_frame(song) + Rational(1, 2)) * FRACTION_STEPS).floor
+        ExactLoop.new(whole: length / FRACTION_STEPS, fraction: length % FRACTION_STEPS,
+                      first_fraction: (start + length) % FRACTION_STEPS)
+      end
+
       # Does the song play once, and end rather than come round? One that does lasts exactly its
       # length, and a song node that is marked so and names a loop frame as well still ends. On the
       # frame after its last, its parts go quiet the way they do when the program stops the

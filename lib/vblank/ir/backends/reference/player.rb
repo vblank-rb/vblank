@@ -50,6 +50,8 @@ module VBlank
             @held = false       # the game called hold_music: the tune stays where it is (#hold)
             @ended = nil        # a tune that played once and reached its end (IR::Tunes.plays_once?)
             @frame = 0          # how far into that tune, in frames
+            @song_end = 0       # the frame this time round ends on (IR::Tunes.exact_loop moves it each time round)
+            @loop_fraction = 0  # where its count of the loop's fraction of a frame has got to, in 65536ths
             @events = []        # the events each of its parts is walking now
             @cursors = []       # each of its parts' next event
             @sounding = {}      # a voice the song holds a note on -> its written volume (see #record_note_volume)
@@ -761,6 +763,8 @@ module VBlank
             @playing = @wanted
             @effect_tempo = @effect_tempo_now = @effect_count_at_song_start if @playing && @effect_count_at_song_start
             @frame = 0
+            @song_end = @playing ? @songs[@playing].total_frames : 0
+            @loop_fraction = IR::Tunes.exact_loop(@songs[@playing])&.first_fraction || 0 if @playing
             @events = @playing ? passes(@playing).map(&:first) : []
             @cursors = Array.new(@events.size, 0)
             true
@@ -783,10 +787,16 @@ module VBlank
           # the next frame is the one its parts go quiet on.
           def advance_song_frame(song)
             @frame += 1
-            return if @frame < song.total_frames
+            return if @frame < @song_end
             return @ended = @playing if IR::Tunes.plays_once?(song)
 
             @frame = IR::Tunes.loop_frame(song)
+            @song_end = song.total_frames
+            if (exact = IR::Tunes.exact_loop(song))
+              @loop_fraction += exact.fraction
+              @song_end = @frame + exact.whole + @loop_fraction / IR::Tunes::FRACTION_STEPS
+              @loop_fraction %= IR::Tunes::FRACTION_STEPS
+            end
             @events = passes(@playing).map(&:again)
             @cursors.fill(0)
             @fm_patches.clear

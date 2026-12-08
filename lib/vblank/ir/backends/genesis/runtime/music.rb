@@ -48,6 +48,10 @@ module VBlank
             TUNE_HELD = "rt music tune held" # 1 while the game holds the tune, in a game that asks for it
             FRAME = "rt music frame" # How far into the tune, in frames
             AGAIN = "rt music again" # 1 once the tune has come round
+            # ...and in a game with a song that keeps the fraction of a frame its loop has (IR::Tunes.exact_loop):
+            # the frame this time round ends on, and where the count of the loop's fraction has got to, in 65536ths.
+            LOOP_END = "rt music loop end"
+            LOOP_FRACTION = "rt music loop fraction"
             SONG = "rt music song" # Where the playing tune's record is, an address
             CURSORS = "rt music cursors" # Each part's next note
             PART = "rt music part" # The part being played
@@ -100,8 +104,9 @@ module VBlank
 
             # +follows_level+ for a game that sets the music volume; +effects+ how many sound effects it has.
             def reserve(memory, follows_level: false, effects: 0, holds: false, wobbles: false, steps_shapes: false, swells: false,
-                        slides: false, sides: false, effect_clock_step: nil, effect_tempo_step: nil, tempo_now: false, fm: false)
+                        slides: false, sides: false, effect_clock_step: nil, effect_tempo_step: nil, tempo_now: false, fm: false, exact_loop: false)
               memory.reserve(FM_MARK, 2) if fm
+              [LOOP_END, LOOP_FRACTION].each { |name| memory.reserve(name, 2) } if exact_loop
               voices = voice_count(fm)
               parts = part_count(fm)
               [EFFECT_CLOCK, EFFECT_TICKED, EFFECTS_STARTING].each { |name| memory.reserve(name, 2) } if effect_clock_step
@@ -152,6 +157,7 @@ module VBlank
             end
 
             def holds?(memory) = memory.reserved?(TUNE_HELD)
+            def exact_loops?(memory) = memory.reserved?(LOOP_END)
             def wobbles?(memory) = memory.reserved?(WOBBLES)
             def plays_fm_voices?(memory) = memory.reserved?(FM_MARK)
 
@@ -843,6 +849,10 @@ module VBlank
               asm.move(:l, asm.a(1), at.call(SONG))
               asm.clr(:w, at.call(FRAME))
               asm.clr(:w, at.call(AGAIN))
+              if exact_loops?(memory) # the first time round ends where the tune's length says, its count standing at the record's
+                asm.move(:w, asm.disp(1, m::LENGTH), at.call(LOOP_END))
+                asm.move(:w, asm.disp(1, m::EXACT_FIRST), at.call(LOOP_FRACTION))
+              end
               if count_at_song_start # where a song's start sets the effects' tick count (IR::Tunes.effect_count_at_song_start)
                 asm.move(:w, asm.imm(count_at_song_start), at.call(EFFECT_TEMPO))
                 asm.move(:w, asm.imm(count_at_song_start), at.call(TEMPO_NOW)) # ...and counted at it until it comes round
@@ -952,7 +962,7 @@ module VBlank
               asm.move(:w, at.call(PART), asm.d(0))
               asm.mulu(asm.imm(m::PART_BYTES), asm.d(0))
               asm.add(:l, at.call(SONG), asm.d(0))
-              asm.add(:l, asm.imm(m::RECORD_BYTES), asm.d(0))
+              asm.add(:l, asm.imm(m::RECORD_BYTES + (exact_loops?(memory) ? m::EXACT_BYTES : 0)), asm.d(0))
               asm.move(:l, asm.d(0), at.call(ENTRY))
               asm.movea(:l, asm.d(0), asm.a(0))
               asm.rts
@@ -963,7 +973,7 @@ module VBlank
               asm.addq(:w, 1, at.call(FRAME))
               asm.movea(:l, at.call(SONG), asm.a(0))
               asm.move(:w, at.call(FRAME), asm.d(0))
-              asm.cmp(:w, asm.disp(0, m::LENGTH), asm.d(0))
+              asm.cmp(:w, exact_loops?(memory) ? at.call(LOOP_END) : asm.disp(0, m::LENGTH), asm.d(0))
               asm.branch(:cs, "rt_music_song_frame_done")
               asm.tst(:w, asm.disp(0, m::PLAYS_ONCE))
               asm.branch(:eq, "rt_music_round")
@@ -972,9 +982,34 @@ module VBlank
               asm.label("rt_music_round")
               asm.move(:w, asm.disp(0, m::LOOP_FRAME), at.call(FRAME))
               asm.move(:w, asm.imm(1), at.call(AGAIN))
+              emit_loop_end_for_next_time_round(asm, at) if exact_loops?(memory)
               asm.jsr(asm.abs_l("rt_music_from_the_top"))
               asm.label("rt_music_song_frame_done")
               asm.rts
+            end
+
+            # A0 = the playing tune's record, as it comes round: LOOP_END is where the next time round ends. A
+            # tune that keeps the fraction of its loop adds the loop's fraction to the count, and the time round
+            # is its whole frames, and one more where the count comes round (IR::Tunes.exact_loop); any other
+            # ends at its length. D0 to D2 are used.
+            def emit_loop_end_for_next_time_round(asm, at)
+              m = Genesis::Music
+              asm.move(:w, asm.disp(0, m::LENGTH), at.call(LOOP_END))
+              asm.move(:w, asm.disp(0, m::EXACT_WHOLE), asm.d(0))
+              asm.move(:w, asm.disp(0, m::EXACT_FRACTION), asm.d(1))
+              asm.move(:w, asm.d(0), asm.d(2))
+              asm.or(:w, asm.d(1), asm.d(2))
+              asm.branch(:eq, "rt_music_loop_end_set") # a tune that comes round on whole frames
+              asm.moveq(0, asm.d(2))
+              asm.move(:w, at.call(LOOP_FRACTION), asm.d(2))
+              asm.and(:l, asm.imm(0xFFFF), asm.d(1))
+              asm.add(:l, asm.d(1), asm.d(2))
+              asm.move(:w, asm.d(2), at.call(LOOP_FRACTION))
+              asm.swap(asm.d(2)) # the carry out of the count: 1 where it came round
+              asm.add(:w, asm.d(2), asm.d(0))
+              asm.add(:w, asm.disp(0, m::LOOP_FRAME), asm.d(0))
+              asm.move(:w, asm.d(0), at.call(LOOP_END))
+              asm.label("rt_music_loop_end_set")
             end
 
             # rt_music_recorded_note: the note at NOTE of a part that plays a recording, D0 its channel

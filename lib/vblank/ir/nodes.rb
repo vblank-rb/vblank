@@ -2227,7 +2227,9 @@ module VBlank
       # where a song's start sets its interrupt's tempo count, +on_tune_tempo+ counts it at the tempo of the song
       # playing, and +tick_rate+ is a song's ticks a second, that tempo (IR::Tunes.tune_tempo_step).
       # +starts_on_tick+ keys an effect only on a tick, and +silent_music_stops_ticks+ stands the count still
-      # while the music is at volume 0 (Audio::SoundDriver).
+      # while the music is at volume 0 (Audio::SoundDriver). +loop_start+ and +loop_length+ are where the loop
+      # starts and how long it is in exact frames, for a song that keeps the fraction of a frame its loop has
+      # (IR::Tunes.exact_loop).
       class Song
         include Node
         kind :song
@@ -2237,7 +2239,8 @@ module VBlank
                  group: :name, low_notes_intended: :flag, plays_once: :flag, keeps_voices: :flag,
                  length_from_file: :file_song_length, timer_rate: :rate, interrupt_rate: :rate,
                  cuts_own_notes: :flag, note_fade_out: :rate, tick_count_at_song_start: :rate,
-                 on_tune_tempo: :flag, tick_rate: :rate, starts_on_tick: :flag, silent_music_stops_ticks: :flag
+                 on_tune_tempo: :flag, tick_rate: :rate, starts_on_tick: :flag, silent_music_stops_ticks: :flag,
+                 loop_start: :frames, loop_length: :frames
 
         # +length_from_file+ is where the song's length and the tick it comes round to are in the
         # file the program is handed as it starts (a StartFile::SongLength), or absent for a song

@@ -170,6 +170,9 @@ module VBlank
         def self.follows_level?(program) = IR::Reach.variables(program).include?(IR::Tunes::LEVEL)
 
         # Whether any note of +program+'s songs wobbles its pitch, and so the player needs to.
+        # Whether any song of +program+ keeps the fraction of a frame its loop has (IR::Tunes.exact_loop).
+        def self.exact_loops?(program) = IR::Tunes.declared_songs(program).any? { |song| IR::Tunes.exact_loop(song) }
+
         def self.fm_parts?(program) = IR::Tunes.declared_songs(program).any? { |song| song.voices.any? { |part| IR::Tunes.part_kind(part) == :fm } }
         def self.wobbles?(program) = any_note?(program) { |part, event| Audio::Vibrato.moves?(IR::Tunes.said_vibrato(part, event)) }
 
@@ -383,6 +386,10 @@ module VBlank
           end
         end
 
+        # The words a song's record holds past its head for a loop that keeps its fraction of a frame: none
+        # unless a subclass's player plays one.
+        def loop_words(_song) = []
+
         # A tune's record and what follows it, as a function of the word it starts at.
         def song_words(tune, places)
           song, stop_log, parts = tune
@@ -390,7 +397,7 @@ module VBlank
             head = [song.total_frames, IR::Tunes.loop_frame(song), IR::Tunes.plays_once?(song) ? 1 : 0, parts.size,
                     places.fetch(stop_log),
                     parts.sum { |part| self.class.recorded?(part[:channel]) ? 0 : 1 << song_writes::CHANNEL_VOICES.fetch(part[:channel]) },
-                    rank_place(IR::Tunes.song_rank(song))]
+                    rank_place(IR::Tunes.song_rank(song)), *loop_words(song)]
             entries = Array.new(parts.size * PART_BYTES / 2, 0)
             tail = []
             at = start + head.size + entries.size

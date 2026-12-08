@@ -26,8 +26,18 @@ module VBlank
           PARTS_WITH_FM = PARTS + FM_PARTS
           VOICES_WITH_FM = CONSOLE_PARTS + FM_PARTS
 
+          # A game with a song that keeps the fraction of a frame its loop has (IR::Tunes.exact_loop) holds
+          # three words more in each song's record, right after its head: the whole frames of the loop, its
+          # fraction in 65536ths, and where that fraction stands when the first time round ends. The parts'
+          # entries then start EXACT_BYTES later.
+          EXACT_WHOLE = RECORD_BYTES
+          EXACT_FRACTION = RECORD_BYTES + 2
+          EXACT_FIRST = RECORD_BYTES + 4
+          EXACT_BYTES = 6
+
           def initialize(program)
             super
+            @exact_loops = self.class.exact_loops?(program)
             # The first FM voice plays a wave (ChipWrites), and the sixth a recording, so a game with FM parts
             # that does either has two things on a voice.
             @plays_wave = program.walk.any? { |node| node.kind == :wave } || @songs.any? { |song| song.voices.any? { |part| IR::Tunes.part_kind(part) == :wave } }
@@ -87,6 +97,14 @@ module VBlank
                                          "notes, and the game sets its music volume. The Genesis build does not make that yet. To fix this, " \
                                          "give each instrument a part of its own, or take `music_volume` out of the game.",
                                          part: "the music volume on an FM part that changes instrument")
+          end
+
+          # Nought for a song that comes round on whole frames, in a game where another does not.
+          def loop_words(song)
+            return [] unless @exact_loops
+
+            exact = IR::Tunes.exact_loop(song)
+            exact ? [exact.whole, exact.fraction, exact.first_fraction] : [0, 0, 0]
           end
 
           def song_writes = ChipWrites

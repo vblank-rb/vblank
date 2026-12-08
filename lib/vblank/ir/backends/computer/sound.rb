@@ -816,6 +816,7 @@ module VBlank
           # +comes_round+ is whether the entry is played again from its loop frame: a song that does
           # not play once, and never a sound effect's notes.
           def encoded_song(song, passes, comes_round:)
+            refuse_exact_loop!(song)
             lanes = 0
             numbers = [song.total_frames, Tunes.loop_frame(song), Tunes.plays_once?(song) ? 1 : 0, Tunes.song_rank(song),
                        song.voices.size]
@@ -828,6 +829,15 @@ module VBlank
               end
             end
             numbers
+          end
+
+          # A song that keeps the fraction of a frame its loop has (Audio::Score's +exact_loop+) comes round on
+          # whole frames in these builds, a frame off the interpreter's now and then.
+          def refuse_exact_loop!(song)
+            return unless Tunes.exact_loop(song)
+
+            raise NotMadeYet.new("The song #{song.name.inspect} has `exact_loop: true`. #{build_name} does not make that yet. " \
+                                 "The cartridge build for the Sega Genesis does.", part: "a loop that keeps a fraction of a frame")
           end
 
           # The number the runtime knows a kind of part by. A part that plays an FM instrument has none: the

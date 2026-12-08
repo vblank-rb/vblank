@@ -89,6 +89,13 @@ module VBlank
     # release, so give the shape on the part or the note. A Super Nintendo note shaped by the chip's own
     # bytes falls at the chip's nearest linear rate.
     #
+    # A loop that keeps its fraction of a frame. A tune's loop is seldom a whole number of frames, and
+    # laid out in whole frames each time round would lose the fraction, so a long tune comes in earlier
+    # every time. `exact_loop: true` puts time round n on the start of the loop plus n times its exact
+    # length in frames, rounded once. A loop that is a whole number of frames builds as without it. Only
+    # the interpreter and the Sega Genesis play it; any other console refuses a game that sets it, for
+    # a loop with a fraction (IR::Guardrails, ExactLoopNotMadeYet).
+    #
     # The tempo count on a driver's interrupt. A driver's tempo count, which a tick falls out of as it comes
     # round (`interrupts_per_second:`), runs from power-on and no effect moves it, so which interrupt each
     # tick lands on depends on where it stands. Many a driver sets it again when a song starts:
@@ -119,7 +126,7 @@ module VBlank
     # plays once, as with `plays_once: true`.
     Score = Data.define(:parts, :tempo, :ticks_per_beat, :length, :loop_from, :plays_once, :priority, :group,
                         :low_notes_intended, :keeps_voices, :longest, :on_timer, :interrupts_per_second,
-                        :cuts_own_notes, :note_fade_out, :tick_count_at_song_start, :on_tune_tempo)
+                        :cuts_own_notes, :note_fade_out, :tick_count_at_song_start, :on_tune_tempo, :exact_loop)
 
     class Score
       # Frames a second, the rate the music is played at — the same round figure a song block's
@@ -137,7 +144,7 @@ module VBlank
       def initialize(parts:, tempo: 120, ticks_per_beat: 24, length: nil, loop_from: nil, plays_once: false,
                      priority: 0, group: nil, low_notes_intended: false, keeps_voices: false, longest: nil,
                      on_timer: false, interrupts_per_second: nil, cuts_own_notes: false,
-                     note_fade_out: nil, tick_count_at_song_start: nil, on_tune_tempo: false)
+                     note_fade_out: nil, tick_count_at_song_start: nil, on_tune_tempo: false, exact_loop: false)
         super
       end
 
@@ -207,10 +214,19 @@ module VBlank
         song[:tick_count_at_song_start] = Rational(tick_count_at_song_start) if tick_count_at_song_start
         song[:on_tune_tempo] = true if on_tune_tempo
         song[:tick_rate] = tick_rate if tick_rate
+        song.merge!(exact_loop_of(frames, ticks)) if exact_loop && !plays_once
         return song unless loop_from
 
         Checks.loop_from!(loop_from, ticks) { frames.at(loop_from) < total }
         song.merge(loop_frame: frames.at(loop_from))
+      end
+
+      # Where the loop starts and how long it is, as exact frames (not rounded), for a Score with
+      # `exact_loop: true`: what a player needs to put each later time round on the start of the loop plus
+      # n times its length, rounded once (IR::Tunes.exact_loop).
+      private def exact_loop_of(frames, ticks)
+        from = frames.exactly_at(loop_from || 0)
+        { loop_start: from, loop_length: frames.exactly_at(ticks) - from }
       end
 
       # Whether the song can come round to +tick+: one before its end, counted in ticks and in the
@@ -381,7 +397,10 @@ module VBlank
           @changes = score.tempo.is_a?(Array) ? score.tempo.sort_by(&:first) : [[0, score.tempo]]
         end
 
-        def at(tick)
+        def at(tick) = exactly_at(tick).round
+
+        # The frame +tick+ falls on, not yet rounded: a Rational.
+        def exactly_at(tick)
           seconds = 0r
           from, bpm = @changes.first
           @changes.drop(1).each do |change_at, next_bpm|
@@ -392,7 +411,7 @@ module VBlank
             bpm = next_bpm
           end
           seconds += Rational(tick - from) * 60 / (@per_beat * bpm.to_r)
-          (seconds * FRAME_RATE).round
+          seconds * FRAME_RATE
         end
       end
 
@@ -458,6 +477,7 @@ module VBlank
           on_timer!(score)
           interrupts!(score)
           true_or_false!(:cuts_own_notes, score.cuts_own_notes)
+          true_or_false!(:exact_loop, score.exact_loop)
           note_fade_out!(score)
           tick_counts!(score)
           score.parts.each_with_index { |part, number| part!(part, number) }
