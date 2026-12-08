@@ -48,6 +48,37 @@ module VBlank
       EXPIRE_DAYS = 7
       SECONDS_A_DAY = 86_400
 
+      # The setting that names the folder a game's tests keep packs in, or turns that off with 0.
+      DEFAULT_SETTING = "VBLANK_PACK_CACHE"
+
+      # Where packs are kept for a game that names no folder (`cache:` of Builder#data_pack), or nil
+      # where they are not.
+      #
+      # A game's own tests build the game again in every process they play it in, and a big port's
+      # unpacking routine takes many seconds of each build, so a game's test run keeps packs by
+      # default: in the user's cache folder, which is outside every repository and so holds the
+      # original's data where git cannot take it. That is the case where a test harness is loaded
+      # (vblank/testing), and no other: a build from the command line unpacks as it always did,
+      # unless the game names a folder. VBLANK_PACK_CACHE names another folder, or is 0 for none.
+      # VBlank's own tests set it to 0, since several of them watch an unpacking routine run.
+      def self.default_folder
+        named = Ractor.current[:vblank_pack_cache_default] || ENV.fetch(DEFAULT_SETTING, "")
+        return nil if named == "0"
+        return File.expand_path(named) unless named.empty?
+
+        File.join(Dir.home, ".cache", "vblank", "packs") if defined?(VBlank::Testing::CartridgeCache)
+      end
+
+      # Runs the block in this Ractor with the default folder (#default_folder) +named+ as VBLANK_PACK_CACHE would
+      # name it, for a test of the default: the setting itself is the whole process's, and tests in other Ractors read it.
+      def self.with_default_folder(named)
+        saved = Ractor.current[:vblank_pack_cache_default]
+        Ractor.current[:vblank_pack_cache_default] = named
+        yield
+      ensure
+        Ractor.current[:vblank_pack_cache_default] = saved
+      end
+
       # +library+ is the part of VBlank the key digests (a PackLibrary); a test hands one of a made-up
       # library folder.
       def initialize(folder, library: PackLibrary.new)

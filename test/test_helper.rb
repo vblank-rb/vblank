@@ -30,6 +30,10 @@ VBlank::Testing::InRactors.share_constants_declared_in(__dir__)
 # to the user's cache folder. The tests of those two turn them on for the one build they check.
 ENV["VBLANK_PARALLEL"] ||= "0"
 
+# Several of VBlank's own tests watch an unpacking routine run, so none keeps packs unless the game names a folder
+# (Original::PackCache.default_folder).
+ENV["VBLANK_PACK_CACHE"] ||= "0"
+
 # Every `vblank run` a test starts keeps the games it writes out in a folder of the run's own
 # (Live::WrittenGames), never the person's, and the folder goes when the run ends. A test that
 # needs a folder of its own names one in the command's environment.
