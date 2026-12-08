@@ -153,7 +153,7 @@ module VBlank
 
             def holds?(memory) = memory.reserved?(TUNE_HELD)
             def wobbles?(memory) = memory.reserved?(WOBBLES)
-            def fm?(memory) = memory.reserved?(FM_MARK)
+            def plays_fm_voices?(memory) = memory.reserved?(FM_MARK)
 
             # The voices the player keeps a note's changes for, and the parts a song can have, in a game whose
             # songs have FM parts (+fm+) or not.
@@ -223,7 +223,7 @@ module VBlank
             # goes on as the effect's (Reference::Player#silence_song).
             def emit_tune_voices_stop_changing(asm, at, memory)
               blocks = [(WOBBLES if wobbles?(memory)), (SHAPES if steps_shapes?(memory)), (SWELLS if swells?(memory))].compact
-              voice_count(fm?(memory)).times do |voice|
+              voice_count(plays_fm_voices?(memory)).times do |voice|
                 kept = "rt_music_quiet_changes_#{voice}"
                 if shares_voices?(memory)
                   asm.move(:w, asm.imm(voice * 2), asm.d(4))
@@ -541,7 +541,7 @@ module VBlank
               m = Genesis::Music
               asm.label("rt_music_wobbles")
               emit_held_tune_returns(asm, at, memory, "rt_music_wobbles_go")
-              emit_each_voice(asm, at, WOBBLES, "rt_music_wobble", voice_count(fm?(memory))) do |next_voice|
+              emit_each_voice(asm, at, WOBBLES, "rt_music_wobble", voice_count(plays_fm_voices?(memory))) do |next_voice|
                 asm.tst(:w, asm.disp(1, WOBBLE_RECORD))
                 asm.branch(:eq, next_voice)
                 emit_skip_voice_held_still(asm, at, memory, next_voice, "rt_music_wobble_moves")
@@ -619,7 +619,7 @@ module VBlank
               m = Genesis::Music
               asm.label("rt_music_shapes")
               emit_held_tune_returns(asm, at, memory, "rt_music_shapes_go")
-              emit_each_voice(asm, at, SHAPES, "rt_music_shapes", voice_count(fm?(memory))) do |next_voice|
+              emit_each_voice(asm, at, SHAPES, "rt_music_shapes", voice_count(plays_fm_voices?(memory))) do |next_voice|
                 asm.tst(:w, asm.disp(1, SHAPE_RECORD))
                 asm.branch(:eq, next_voice)
                 emit_skip_voice_held_still(asm, at, memory, next_voice, "rt_music_shapes_step")
@@ -666,7 +666,7 @@ module VBlank
               asm.moveq(loudest, asm.d(0))
               asm.jsr(asm.abs_l("rt_music_scaled"))
               asm.move(:w, asm.d(0), at.call(SWELL_CEILING))
-              emit_each_voice(asm, at, SWELLS, "rt_music_swell", voice_count(fm?(memory))) do |next_voice|
+              emit_each_voice(asm, at, SWELLS, "rt_music_swell", voice_count(plays_fm_voices?(memory))) do |next_voice|
                 asm.tst(:w, asm.disp(1, SWELL_RECORD))
                 asm.branch(:eq, next_voice)
                 asm.tst(:w, asm.disp(1, SWELL_RISING))
@@ -853,7 +853,7 @@ module VBlank
               asm.rts
 
               asm.label("rt_music_from_the_top")
-              part_count(fm?(memory)).times { |part| asm.clr(:w, at.call(CURSORS, part * 2)) }
+              part_count(plays_fm_voices?(memory)).times { |part| asm.clr(:w, at.call(CURSORS, part * 2)) }
               asm.rts
 
               # The playing tune stops (Reference::Player#silence_song; SONG is still the tune's): the voices
@@ -863,7 +863,7 @@ module VBlank
               asm.jsr(asm.abs_l("rt_recordings_release_music")) if recorded
               emit_tune_voices_stop_changing(asm, at, memory)
               if level_at
-                part_count(fm?(memory)).times do |part|
+                part_count(plays_fm_voices?(memory)).times do |part|
                   asm.clr(:w, at.call(HELD, part * 2))
                   asm.clr(:w, at.call(HELD_IN, part * 2))
                 end
@@ -931,7 +931,7 @@ module VBlank
                 # (Reference::Player#play_song_frame).
                 asm.movea(:l, at.call(SONG), asm.a(0))
                 asm.move(:w, asm.disp(0, m::RANK), asm.d(0))
-                Effects.emit_claim_call(asm, at, fm: fm?(memory))
+                Effects.emit_claim_call(asm, at, fm: plays_fm_voices?(memory))
                 asm.branch(:eq, "rt_music_part_passed")
               end
               emit_group_at(asm, at.call(NOTE), m::NOTE_HEAD)
