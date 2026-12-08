@@ -124,6 +124,23 @@ class TestNoteFall < Minitest::Test
     assert_match(/square and noise/, error.message)
   end
 
+  # A tick is 10/9 of a frame, so a note struck on tick 4 (frame 4.44, struck on frame 4) or tick 5 (frame 5.56, struck on
+  # frame 6) is a little off its exact time, and every drop lands on the frame of the tick it falls on, as a note struck
+  # there would be: counted from the note's exact time, not from the frame it rounded to.
+  def test_each_drop_lands_on_the_frame_its_tick_does_where_the_note_is_struck_off_its_exact_time
+    timing = Score::Timing.new(Score.new(tempo: TEMPO, ticks_per_beat: 1, parts: []))
+    [4, 5, 7].each do |tick|
+      song = Score.new(tempo: TEMPO, ticks_per_beat: 1, length: 40, plays_once: true,
+                       parts: [Score::Part.new(notes: [Score::Note.new(at: tick, key: :A4, volume: 15, fall: { steps: 4, every: 1 })])])
+      fall = fall_of(song.to_song)
+      struck = timing.at(tick)
+      wanted = (1..3).map { |drop| timing.at(tick + drop) - struck }
+      heard = (1..3).map { |drop| (0..10).find { |frames| fall.attenuation_at(0, frames) >= 4 * drop } }
+
+      assert_equal wanted, heard, "a note struck on tick #{tick}"
+    end
+  end
+
   def test_a_wait_too_long_for_a_player_is_refused
     error = assert_raises(ArgumentError) { score(note(fall: { steps: 4, every: 400 })).to_song }
 

@@ -397,8 +397,9 @@ module VBlank
 
             # rt_sound_fall(voice and steps, every): the voice, set to a volume by the [:loud ...] before it, dropping
             # that many steps of attenuation every so many 256ths of a frame from now on.
-            # rt_sound_fall_after(voice, wait): its first drop that many 256ths of a frame on, less the half of a
-            # frame that rounds a drop to the frame nearest it (Audio::NoteFall#wait_to_first_drop).
+            # rt_sound_fall_after(voice, wait): its first drop that many 256ths of a frame on, less two halves of a
+            # frame: the half ChipWrites added to keep it from being negative, and the half that rounds a drop to the
+            # frame nearest it (Audio::NoteFall#wait_to_first_drop).
             # rt_sound_falls: every falling voice, a frame on. A drop is due while its wait is nought or less, and
             # a wait that has run out counts the next from the one before, so no drop is lost to a frame's length.
             def emit_falls(asm, at)
@@ -445,7 +446,7 @@ module VBlank
               asm.add(:w, asm.d(2), asm.d(2)) # four bytes a voice
               asm.moveq(0, asm.d(3))
               asm.move(:w, asm.d(1), asm.d(3))
-              asm.sub(:l, asm.imm(VBlank::Audio::NoteFall::HALF_FRAME), asm.d(3))
+              asm.sub(:l, asm.imm(2 * VBlank::Audio::NoteFall::HALF_FRAME), asm.d(3)) # the half frame ChipWrites added, then the one that rounds
               asm.lea(at.call(FALL_WAIT), asm.a(1))
               asm.move(:l, asm.d(3), asm.idx(1, 0, 2, :w))
               asm.rts

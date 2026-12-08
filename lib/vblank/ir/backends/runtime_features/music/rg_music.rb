@@ -1512,7 +1512,8 @@ end
 
 # rg_music.c's start_file_event_fall: a voiced +record+'s fall into +event+ as [steps, 256ths of a frame to the
 # first drop, 256ths between drops], where the record names one the part takes. A tick's time is rounded as
-# Audio::NoteFall.in_frames rounds it, to the nearest, a half up.
+# Audio::NoteFall.in_frames rounds it, to the nearest, a half up. The first drop is counted from the note's own frame,
+# not from its exact time: the time of the tick it falls on, less the frame the note is struck on.
 def rg_start_file_event_fall(event, record, takes, rules)
   names = record.byteslice(20, 2).unpack1("v") & takes
   attenuation = record.getbyte(11)
@@ -1525,7 +1526,8 @@ def rg_start_file_event_fall(event, record, takes, rules)
   if names.anybits?(RG_NAMES_FALL) && steps.between?(1, RG_NOTE_MOST_FALL_STEPS) && every.positive?
     at = rg_start_file_fall_rules(rules)
     per_tick = ->(ticks) { ((2 * ticks * rules[at + 1]) + rules[at + 2]) / (2 * rules[at + 2]) }
-    event.fall = [steps, per_tick.call(after), per_tick.call(every)]
+    tick = record.byteslice(0, 2).unpack1("v")
+    event.fall = [steps, per_tick.call(tick + after) - (256 * event.frame), per_tick.call(every)]
   end
   event.fall ||= [0, 0, 1] if event.attenuation
 end

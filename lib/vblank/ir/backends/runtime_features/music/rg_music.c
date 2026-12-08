@@ -1831,7 +1831,8 @@ static void start_file_event_voice(start_file_event *event, const uint8_t *recor
 }
 
 /* A voiced record's fall into +event+, where the record names one the part takes and it is in range. A tick's
- * time is rounded to the nearest 256th of a frame, a half up, as Audio::NoteFall.in_frames rounds it. */
+ * time is rounded to the nearest 256th of a frame, a half up, as Audio::NoteFall.in_frames rounds it. The first drop is
+ * counted from the note's own frame, not its exact time: the time of the tick it falls on, less the note's frame. */
 /* The nearest linear volume to each attenuation (Audio::NoteFall::NEAREST_VOLUME). */
 static const int32_t start_file_nearest_volume[16] = {15, 12, 9, 8, 6, 5, 4, 3, 2, 2, 2, 1, 1, 1, 1, 0};
 
@@ -1847,7 +1848,8 @@ static void start_file_event_fall(start_file_event *event, const uint8_t *record
     const int32_t *fall = start_file_fall_rules(rules);
     int64_t numerator = fall[1], denominator = fall[2];
     event->fall_steps = steps;
-    event->fall_after = (int32_t)(((2 * after * numerator) + denominator) / (2 * denominator));
+    int64_t tick = record[0] | (record[1] << 8);
+    event->fall_after = (int32_t)((((2 * (tick + after) * numerator) + denominator) / (2 * denominator)) - (256 * (int64_t)event->frame));
     event->fall_every = (int32_t)(((2 * every * numerator) + denominator) / (2 * denominator));
   }
 }

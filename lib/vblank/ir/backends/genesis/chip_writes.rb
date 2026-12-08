@@ -53,7 +53,7 @@ module VBlank
         #                                  being the nearest linear one that the runtime keeps for it
         #   [:fall, voice, steps, every]   a PSG voice, after a [:loud ...], dropping +steps+ steps of attenuation every
         #                                  +every+ 256ths of a frame (Audio::NoteFall)
-        #   [:fall_after, voice, wait]     ...its first drop coming +wait+ 256ths of a frame in
+        #   [:fall_after, voice, wait]     ...its first drop coming +wait+ 256ths of a frame in, with a half frame added to what the note's own frame leaves (Audio::NoteFall), so a wait is never negative
         #   [:level, voice, volume]        a PSG voice set to +volume+, going on as it was
         #   [:silence, voices]             the voices whose bits are set stopped
         module ChipWrites
@@ -216,7 +216,7 @@ module VBlank
           def fall_writes(voice, fall)
             return [] unless fall.steps.positive?
 
-            [[:fall, voice, fall.steps, fall.every], [:fall_after, voice, fall.after]]
+            [[:fall, voice, fall.steps, fall.every], [:fall_after, voice, fall.after + Audio::NoteFall::HALF_FRAME]]
           end
 
           # A note wobbling: the voice on +channel+ playing a +frequency+ Hz note +steps+ of the Advance's

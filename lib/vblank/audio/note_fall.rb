@@ -19,7 +19,11 @@ module VBlank
     #
     # A drop falls on the frame nearest its time, counting from the frame the note is struck on (the
     # note's own frame being frame 0): it is on frame n once n frames and half a frame have
-    # passed it.
+    # passed it. Its time is the note's exact time in the song plus the waits, as every tick's frame is
+    # worked out, so a drop lands on the frame its own tick does, even where a tick is not a whole
+    # number of frames and the note itself was struck on a frame a little away from its exact time.
+    # The first wait is the time from the note's frame, not its exact time, so it can be a little less
+    # than nought (by half a frame at most).
     #--
     # The interpreter's answer, #attenuation_at, is the one each console's player is held to.
     #++
@@ -56,8 +60,10 @@ module VBlank
       # 256ths of a frame in a frame, and the half of one a drop's time is rounded with.
       PRECISION = 256
       HALF_FRAME = PRECISION / 2
-      # The longest a time can be, in 256ths of a frame (the players keep each in a word).
+      # The longest a time can be, in 256ths of a frame (the players keep each in a word). The first wait
+      # is sent to the Genesis with the half frame added (see Genesis::ChipWrites), so it can be that much less.
       MOST_TIME = 0xFFFF
+      MOST_AFTER = MOST_TIME - HALF_FRAME
 
       # The words a `fall:` is given with.
       WORDS = %i[steps every after].freeze
@@ -95,19 +101,21 @@ module VBlank
       def self.in_frames(fall, at:, timing:, where:)
         every = fall.fetch(:every)
         after = fall.fetch(:after, every)
-        first = timing.exactly_at(at + after) - timing.exactly_at(at)
+        # The first drop's time from the note's own frame, rounded as a whole: a drop's frame is the nearest one
+        # to its exact time, whichever frame the note itself rounds to.
+        first = ((timing.exactly_at(at + after) * PRECISION) + Rational(1, 2)).floor - (timing.at(at) * PRECISION)
         wait = timing.exactly_at(at + after + every) - timing.exactly_at(at + after)
-        made = new(steps: fall.fetch(:steps), after: (first * PRECISION).round, every: (wait * PRECISION).round)
+        made = new(steps: fall.fetch(:steps), after: first, every: (wait * PRECISION).round)
         made.refuse_out_of_reach!(where)
         made
       end
 
       # Raises in plain words if a time does not fit the words a player keeps it in.
       def refuse_out_of_reach!(where)
-        return if every.between?(1, MOST_TIME) && after.between?(0, MOST_TIME)
+        return if every.between?(1, MOST_TIME) && after.between?(-HALF_FRAME, MOST_AFTER)
 
         raise ArgumentError, "#{where} has a fall that waits #{after / PRECISION.to_f} frames, then drops every " \
-                             "#{every / PRECISION.to_f} frames. A drop can wait #{MOST_TIME / PRECISION} frames at most, " \
+                             "#{every / PRECISION.to_f} frames. A drop can wait #{MOST_AFTER / PRECISION} frames at most, " \
                              "and no less than a 256th of a frame. To fix this, make `after:` and `every:` shorter."
       end
 
