@@ -1301,7 +1301,8 @@ module VBlank
         return nil unless @container_stack.any? { |container| container.equal?(mark.container) }
 
         children = mark.container.children
-        start = mark.last ? children.index { |statement| statement.equal?(mark.last) } : -1
+        # A mark is taken just before the statements asked about, so it is found from the end of a long list.
+        start = mark.last ? children.rindex { |statement| statement.equal?(mark.last) } : -1
         start ? children.drop(start + 1) : nil
       end
 

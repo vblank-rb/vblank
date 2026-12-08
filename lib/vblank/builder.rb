@@ -1179,7 +1179,9 @@ module VBlank
     end
 
     def forget_expression(value)
-      @expressions.delete_if { |each_value| each_value.equal?(value) }
+      # A value used is nearly always one built a moment ago, so it is looked for from the end of the list.
+      index = @expressions.rindex { |each_value| each_value.equal?(value) }
+      @expressions.delete_at(index) if index
     end
 
     # Runs the block, then forgets every expression it built. For a block of the game's that the
