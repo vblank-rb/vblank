@@ -88,6 +88,54 @@ class TestGenesisFMParts < Minitest::Test
     assert_equal 0x80, registers.getbyte(ChipWrites.fm_register(ChipWrites::OPERATOR_DECAY, 0, ChipWrites::OPERATOR_PLACES[2])) & 0x80
   end
 
+  # The speaker bits of register $B4: bit 7 the left, bit 6 the right (plutiedev.com/ym2612-registers).
+  private def speakers_of(run, voice) = fm_registers(run).getbyte(ChipWrites.fm_register(ChipWrites::SPEAKERS, voice)) & 0xC0
+
+  def test_an_fm_part_plays_from_the_speaker_it_is_panned_to
+    bell = bell_instrument
+    run = checked(frames: 10) do
+      voice(:left, plays: bell) { |v| v.pan :left; v.note :C4, :quarter }
+      voice(:right, plays: bell) { |v| v.pan :right; v.note :E4, :quarter }
+      voice(:both, plays: bell) { |v| v.note :G4, :quarter }
+      voice(:centre, plays: bell) { |v| v.pan :center; v.note :A4, :quarter }
+    end
+
+    assert_equal [ChipWrites::LEFT_SPEAKER, ChipWrites::RIGHT_SPEAKER, ChipWrites::BOTH_SPEAKERS, ChipWrites::BOTH_SPEAKERS],
+                 (0..3).map { |voice| speakers_of(run, voice) }
+  end
+
+  def test_a_note_names_its_own_side_and_the_voice_follows_it_note_by_note
+    bell = bell_instrument
+    sides = lambda do |frames|
+      run = checked(frames: frames) do
+        voice(:lead, plays: bell) do |v|
+          v.note :C4, :quarter, pan: :left
+          v.note :D4, :quarter, pan: :right
+          v.note :E4, :quarter
+        end
+      end
+      speakers_of(run, 0)
+    end
+
+    assert_equal [ChipWrites::LEFT_SPEAKER, ChipWrites::RIGHT_SPEAKER, ChipWrites::BOTH_SPEAKERS], [10, 34, 58].map(&sides)
+  end
+
+  def test_a_panned_fm_part_under_a_music_volume_keeps_its_side
+    bell = bell_instrument
+    b = VBlank::Builder.new
+    b.instance_eval do
+      enable_sound
+      song(:tune) { voice(:lead, plays: bell) { |v| v.pan :right; v.note :C4, :whole } }
+      play_song :tune
+      music_volume 50
+      game_loop { nil }
+    end
+    b.finalize_program
+    run = Genesis::CheckedRun.new.run(genesis(b.program), frames: 10)
+
+    assert_equal ChipWrites::RIGHT_SPEAKER, speakers_of(run, 0)
+  end
+
   def test_a_part_is_heard_at_its_pitch
     sine = sine_instrument
     assert_in_delta 440, pitch_heard { voice(:lead, plays: sine) { |v| v.note :A4, :whole } }, 12

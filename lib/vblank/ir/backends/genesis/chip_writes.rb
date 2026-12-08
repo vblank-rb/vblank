@@ -247,10 +247,20 @@ module VBlank
           # A note from one speaker: only an FM voice has speakers. +side+ is :left or :right.
           def heard_from_one_side(writes, side)
             writes.map do |write|
-              next write unless write.first == :fm && write[1] == SPEAKERS
+              next write unless speakers_write?(write)
 
-              [:fm, SPEAKERS, (write[2] & 0x3F) | (side == :left ? LEFT_SPEAKER : RIGHT_SPEAKER)]
+              [:fm, write[1], (write[2] & 0x3F) | (side == :left ? LEFT_SPEAKER : RIGHT_SPEAKER)]
             end
+          end
+
+          # Whether +write+ sets a voice's speakers ($B4, $B5 or $B6, in either half of the chip).
+          def speakers_write?(write) = write.first == :fm && (write[1] & 0xFF).between?(SPEAKERS, SPEAKERS + 2)
+
+          # What a note on +instrument+ writes to its voice's speakers register: the speakers it is heard from (+side+,
+          # :left, :right or nil for both) and the depths the instrument gives the chip's slow wave.
+          def fm_speakers(instrument, side = nil)
+            heard = { left: LEFT_SPEAKER, right: RIGHT_SPEAKER }.fetch(side, BOTH_SPEAKERS)
+            heard | (instrument.amplitude_depth << 4) | instrument.pitch_depth
           end
 
           # Whether +channel+ is an FM part's voice (IR::Tunes::FM_CHANNEL on), and which of the chip's six
@@ -311,7 +321,7 @@ module VBlank
             return [[:fm, KEY, key_code(voice)]] unless sounds?(channel, frequency, volume)
 
             [[:fm, KEY, key_code(voice)], *fm_carrier_levels(channel, instrument, volume),
-             [:fm, fm_register(SPEAKERS, voice), BOTH_SPEAKERS | (instrument.amplitude_depth << 4) | instrument.pitch_depth], *fm_frequency(frequency, voice),
+             [:fm, fm_register(SPEAKERS, voice), fm_speakers(instrument)], *fm_frequency(frequency, voice),
              [:fm, KEY, KEY_ON | key_code(voice)]]
           end
 
@@ -484,7 +494,7 @@ module VBlank
               writes = for_entry(played, voicing, song: song, effect_voices: effect_voices, patches: patches)
               writes = under_loudness(writes, loudness) if voice_own_entry?(entry)
               writes = with_fade(writes, fade) if fade && noise_note?(entry)
-              writes = heard_from_one_side(writes, side) if side && voice_own_entry?(entry)
+              writes = heard_from_one_side(writes, side) if side && (voice_own_entry?(entry) || fm_voice_entry?(entry))
               loudness = entry.first == :loudness && previous == :voice ? writes : []
               previous = entry.first
               yield entry, writes
@@ -526,6 +536,8 @@ module VBlank
           def wave_or_noise_note?(entry) = %i[wave noise].include?(entry.first) && entry.last.is_a?(Hash)
 
           # The wave or noise voice's own entry, which a song's note there logs after its loudness.
+          def fm_voice_entry?(entry) = !entry.nil? && entry.first == :voice && fm_channel?(entry[1])
+
           def voice_own_entry?(entry) = !entry.nil? && %i[wave stop_wave noise].include?(entry.first)
 
           # Which tune a stop stopped, the cartridge's to name and held to the log where the log says it too

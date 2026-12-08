@@ -302,7 +302,7 @@ module VBlank
                     "For its loudness, see `sample`. A part can play an FM instrument (`plays:` an `FMInstrument`, " \
                     "or `instrument:` on a note), which names the four operators, the algorithm and the feedback in the " \
                     "YM2612's own numbers: a song has up to six such parts, each on a voice of the FM chip of its own, " \
-                    "in the order written, with its volume, vibrato and transpose. A song with FM parts cannot have a " \
+                    "in the order written, with its volume, vibrato and transpose, and `pan :left`, `:right` or `:center` (the chip routes each FM voice to the left speaker, the right or both). A song with FM parts cannot have a " \
                     "`wave` in the game, nor six FM parts beside a recording (the DAC takes the sixth voice), and " \
                     "this build does not make sound effects or a slide in a game with FM parts yet."),
         play_song: works,

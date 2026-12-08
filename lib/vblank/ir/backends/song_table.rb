@@ -464,12 +464,17 @@ module VBlank
           lists = [passes.first, passes.again].map do |events|
             # An FM voice is not known to hold anything as a tune starts or comes round, so the first sounding note
             # of a list loads its instrument, and a later one when it names another (Reference::Player#log_fm_instrument).
-            held = nil
+held = nil
+            speakers_held = nil # What the voice's speakers register holds, since the list started: it is written once, and again where it changes
             events.map do |event|
               patch = fm_patch_of(part, event)
-              loads = patch && event_sounds?(part, event) && patch != held
-              held = patch if patch && event_sounds?(part, event)
-              note_layout(song, part, channel, event, between, voicing, loads: loads, &number_of)
+              sounds = patch && event_sounds?(part, event)
+              loads = sounds && patch != held
+              held = patch if sounds
+              speakers = song_writes.fm_speakers(patch, IR::Tunes.note_side(part, event)) if sounds
+              skips_speakers = sounds && speakers == speakers_held
+              speakers_held = speakers if sounds
+              note_layout(song, part, channel, event, between, voicing, loads: loads, skips_speakers: skips_speakers, &number_of)
             end
           end
           layout = { lists: lists, holds: IR::Tunes.part_kind(part) != :noise, channel: channel }
@@ -494,7 +499,7 @@ module VBlank
 
         # One note of +song+'s +part+ on +channel+ (an +event+ of its list), with +between+ its head
         # and its tail.
-        def note_layout(song, part, channel, event, between, voicing, loads: false, &number_of)
+        def note_layout(song, part, channel, event, between, voicing, loads: false, skips_speakers: false, &number_of)
           return recorded_note_layout(song, part, channel, event, between.any?, &number_of) if self.class.recorded?(channel)
 
           frame, frequency, _, volume = event
@@ -509,7 +514,7 @@ module VBlank
                   *([[:instrument, channel, patch]] if loads),
                   IR::Tunes.voice_entry(channel, song.name, frequency, volume, fade: fade, slide: slide, vibrato: vibrato,
                                                                        side: side, duty: duty)]
-          commands = entry_commands(head + between + wave_or_noise_entries(part, event), voicing, song.name, patches: (patch ? { channel => patch } : {}), &number_of)
+          commands = entry_commands(head + between + wave_or_noise_entries(part, event), voicing, song.name, patches: (patch ? { channel => patch } : {}), skips_speakers: skips_speakers, &number_of)
           wobble = wobble_record(channel, frequency, vibrato, &number_of) if Audio::Vibrato.moves?(vibrato)
           shapes = shape_record(channel, frequency, duty, &number_of) if duty&.steps?
           written = frequency.zero? ? 0 : volume
@@ -717,8 +722,9 @@ module VBlank
         def commands_for(writes) = writes.map { |write| sound_command(write) }
 
         # Each of +entries+' commands: its chip writes, then its entry into the sound log.
-        def entry_commands(entries, voicing, song, patches: {}, &number_of)
+        def entry_commands(entries, voicing, song, patches: {}, skips_speakers: false, &number_of)
           song_writes.each_entry_writes(entries, voicing, song: song, **patch_options(patches)).map do |entry, writes|
+            writes = writes.reject { |write| song_writes.speakers_write?(write) } if skips_speakers && entry.first == :voice
             commands_for(writes) + [[GROUP_LOG, yield(entry), 0]]
           end
         end
