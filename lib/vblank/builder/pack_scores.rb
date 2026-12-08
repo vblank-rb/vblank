@@ -50,15 +50,33 @@ module VBlank
 
       def score_with_pack_notes(score, verb, frame_rate)
         return score unless score.parts.any? { |part| pack_notes?(part.notes) || part.plays.is_a?(DSL::PackWave) || part.plays.is_a?(DSL::PackFMInstrument) } || pack_timing?(score)
+        refuse_part_loop_from_pack_at_start!(score, verb) if pack_left_out?
         return score_reading_notes_at_start(score, verb) if pack_left_out?
 
         parts = score.parts.map do |part|
           part = part.with(plays: pack_wave_steps(part.plays, verb)) if part.plays.is_a?(DSL::PackWave)
           part = part.with(plays: pack_fm_instrument(part.plays, verb)) if part.plays.is_a?(DSL::PackFMInstrument)
-          pack_notes?(part.notes) ? part.with(notes: notes_read_from_pack(part, verb)) : part
+          part = part.with(notes: notes_read_from_pack(part, verb)) if pack_notes?(part.notes)
+          pack_part_loop(part, verb)
         end
         read = score.with(parts: parts, length: pack_setting_value(score.length, "#{verb} reading a song's length", nil))
         read.with(**pack_loop_settings(read, "#{verb} reading where a song comes round", frame_rate))
+      end
+
+      def refuse_part_loop_from_pack_at_start!(score, verb)
+        return unless score.parts.any? { |part| [part.length, part.loop_from].any?(DSL::PackNumber) }
+
+        raise ArgumentError, "#{verb} has a part whose loop is a number of the data pack, and this build reads its pack as the game " \
+                             "starts. That build cannot do this yet. To fix this, give the part's `length:` and `loop_from:` as " \
+                             "plain numbers, or build the game all-in-one."
+      end
+
+      # +part+ with its own loop's `length:` and `loop_from:` read where they are numbers of the pack, as a Score's are.
+      def pack_part_loop(part, verb)
+        return part unless [part.length, part.loop_from].any?(DSL::PackNumber)
+
+        subject = "#{verb} reading where a part comes round"
+        part.with(length: pack_setting_value(part.length, subject, nil), loop_from: pack_setting_value(part.loop_from, subject, nil))
       end
 
       # +score+'s `loop_from:` and `plays_once:`, its loop point read here where it is a number of
@@ -117,7 +135,7 @@ module VBlank
       end
 
       # Whether +score+ reads its length or the tick it comes round to from the pack.
-      def pack_timing?(score) = [score.length, score.loop_from].any?(DSL::PackNumber)
+      def pack_timing?(score) = [score.length, score.loop_from, *score.parts.flat_map { |part| [part.length, part.loop_from] }].any?(DSL::PackNumber)
 
       # With the pack left out a part keeps its handle (a DSL::PackNotes) until the song is
       # recorded (#song_reading_notes_at_start), and the Score is held to what such a build needs:
