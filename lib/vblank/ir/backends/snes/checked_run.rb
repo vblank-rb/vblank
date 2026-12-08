@@ -28,21 +28,21 @@ module VBlank
           # (Runtime::Frame#emit_sleep_unless_in_blank).
           def cartridge_builder = SNES.new(sleeps_every_pass: true)
 
-          # The interpreter plays the game with its first wake where the cartridge has it
-          # (HeadlessRun::TIMER_START_LAG_SAMPLES).
+          # The interpreter plays the game with its first wake where the cartridge's timer first ticked
+          # (HeadlessRun#measured_first_wake).
           #
-          # A request that falls as close to a wake as HeadlessRun::REQUEST_WINDOW_SAMPLES may have been taken in by
-          # the wake before or the wake after on the cartridge, so the interpreter plays the game twice: once as the
-          # timeline says, to find the requests the cartridge took in by the other wake, and then with those
-          # requests stamped to be taken in by it too (#request_stamp_moves).
+          # A request whose words the sound unit read about when a wake started may have been taken in by the wake
+          # before or the wake after on the cartridge, so the interpreter plays the game twice: once as the timeline
+          # says, to find the requests the cartridge took in by the other wake, and then with those requests stamped
+          # to be taken in by it too (#request_stamp_moves).
           def play_on_interpreter(program, frames, width, height, save)
-            lagged = HeadlessRun.program_with_timer_lag(program)
+            played = HeadlessRun.program_with_first_wake(program, measured_first_wake)
             @request_stamp_moves = {}
-            return super(lagged, frames, width, height, save) unless HeadlessRun.timeline_of(program).timer?
+            return super(played, frames, width, height, save) unless timeline.timer?
 
-            super(lagged, frames, width, height, save.dup)
-            @request_stamp_moves = request_stamp_moves(HeadlessRun.timeline_of(program))
-            super(lagged, frames, width, height, save)
+            super(played, frames, width, height, save.dup)
+            @request_stamp_moves = request_stamp_moves
+            super(played, frames, width, height, save)
           end
 
           def prepare_interpreter(interpreter)
@@ -52,14 +52,16 @@ module VBlank
           end
 
           # Where to stamp the requests the cartridge took in by the wake next to the one the interpreter did
-          # (blank frame => moment): the nth sound effect started on one is the nth on the other. A request whose
-          # blank falls within HeadlessRun::REQUEST_WINDOW_SAMPLES of the wake it moves across is stamped just on the
-          # other side of that wake; one farther from it is left, to be reported as a difference.
-          def request_stamp_moves(timeline)
+          # (blank frame => moment): the nth sound effect started on one is the nth on the other. The interpreter
+          # stamps a request at its blank and takes it at the first wake after; the cartridge takes it at the first
+          # tick the sound unit finds after it has read the words (SoundStamps). Where the two wakes differ by one,
+          # the stamps say whether the cartridge was right to: a wake earlier needs its tick to have come after
+          # the first word of the blank was read, a wake later needs the tick before the last word was read. A
+          # request the stamps do not bear out is left, to be reported as a difference.
+          def request_stamp_moves
             started = ->(entry) { entry.first == :sound_effect }
             wanted = @interpreter_in_play.timed_audio.select { |placed| started.(placed.entry) }
             taken = spc_entry_wakes.select { |_, entry| started.(entry) }
-            window = HeadlessRun::REQUEST_WINDOW_SAMPLES
             wanted.zip(taken).each_with_object({}) do |(placed, (took, entry)), moves|
               next if took.nil? || entry != placed.entry || !placed.wake&.timer?
 
@@ -69,22 +71,53 @@ module VBlank
               frame = (timeline.timer_wake(wake) / timeline.blank(1)).floor
               blank = timeline.blank(frame)
               next unless blank > timeline.timer_wake(wake - 1)
+              next unless words_bear_out?(frame, took, wake)
 
               across = took < wake ? timeline.timer_wake(took) : timeline.timer_wake(wake)
-              next unless timeline.sample((blank - across).abs) <= window
-
               moves[frame] = took < wake ? across - 1 : across + 1
             end
+          end
+
+          # Whether the words of blank +frame+ were read as the cartridge's wake +took+ (not the interpreter's
+          # +wake+) needs: before the tick that started it, or after the tick that started the wake before it.
+          def words_bear_out?(frame, took, wake)
+            span = stamps.words_span(frame) or return false
+            tick = stamps.tick_moment([took, wake].min) or return false
+
+            took < wake ? tick > span.first : tick <= span.last
           end
 
           def further_difference(program, before)
             difference = self.class.sounds_difference(@interpreter_sounds, audio_played)
             difference ||= unfinished_wakes_difference
             difference ||= late_marks_difference
+            difference ||= ticks_off_the_clock_difference
             difference ||= dropped_writes_difference
             difference ||= recorded_voices_difference(program)
             difference ||= dsp_difference(strikes: !IR::Tunes.effect_clock_step(program, program.described_console).nil?)
             difference || (self.class.save_difference(before, @save) if SaveLayout.named_by?(program))
+          end
+
+          # How far, in the sound unit's samples, a timer tick may fall from the timeline's wake of its number: one
+          # count of the timer, 128 of the sound unit's cycles (fullsnes, "SNES APU Timers"). A tick is found when
+          # the program next reads the timer, so one found while it handled a word comes late, and the first tick
+          # the interpreter's grid starts from can itself be late; a tick a whole count off is another tick, which
+          # is a timer running at another rate, or a wake that kept the program from reading it.
+          TICK_FOUND_LATE_SAMPLES = 4
+
+          # The first tick that fell farther from its wake on the timeline than TICK_FOUND_LATE_SAMPLES, in words,
+          # or nil. The interpreter's wakes are the driver's exact grid from the cartridge's first tick, so a
+          # timer that runs at another rate, or a wake that took the sound unit away from its timer, shows here.
+          def ticks_off_the_clock_difference
+            return unless stamps
+
+            (1..stamps.ticks_seen).each do |number|
+              off = timeline.sample(stamps.tick_moment(number) - timeline.timer_wake(number))
+              next if off.abs <= TICK_FOUND_LATE_SAMPLES
+
+              return "the sound unit's wake #{number} started #{off.abs.to_f.round(1)} samples #{off.negative? ? 'before' : 'after'} the driver's clock puts it"
+            end
+            nil
           end
 
           # The recordings sounding, each with how far through its shape the first place sounding it

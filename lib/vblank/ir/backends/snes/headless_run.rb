@@ -237,7 +237,9 @@ module VBlank
 
           def start_run(program)
             @near = HeadlessRun.near_pictures?(program)
-            @timeline = HeadlessRun.timeline_of(program)
+            @timeline = IR::SoundTimeline.of(program, program.described_console)
+            @stamps = nil
+            @measured_first_wake = nil
             @pixel_size = program.described_console.pixel_size
             @logged_entries = []
             @cpu_entries = [] # in a game on the sound program, the console's entries, each with its marks
@@ -279,6 +281,10 @@ module VBlank
           def power_on
             @core.plug_in_multitap if Runtime::Frame.reads_multitap?(@rom.built.source_program)
             set_buttons(@held)
+            return unless @timeline.timer? && sound_program?
+
+            @stamps = SoundStamps.new(@rom.built.source_program.described_console)
+            @stamps.start(@core)
           end
 
           # The buttons a game names, on the controller's: the same names, A, B, the shoulders L and R.
@@ -488,64 +494,47 @@ module VBlank
           # the program.
           def marks_late = @marks_late || 0
 
-          # How far from a blank, in the sound unit's samples, a wake may fall and be counted either side of it
-          # when the cartridge's registers are read: the time a blank's mark takes to be taken in. Measured in
-          # bsnes on games of three request rhythms played for thousands of frames, as the most a started wake
-          # was found from the timeline's count; it is the whole allowance, and no wider.
-          MAILBOX_DELAY_SAMPLES = 3
-
-          # How long after the timeline's first wake, in the sound unit's samples, bsnes wakes the program first.
-          # The program starts its timer only once it has taken in the first blank's mark, and the timer's
-          # 8000-a-second divider runs on its own, so the first wake falls a little after the moment
-          # IR::SoundTimeline gives it, and every wake after it by the same. The interpreter is told where the
-          # first wake is through the game's own +first_wake_at+ (HeadlessRun.program_with_timer_lag), so it
-          # stays the answer key and keeps its exact clock. Measured in bsnes, as the lag with which games of
-          # several request rhythms agree with the interpreter over thousands of frames; it is a phase, not a
-          # clock error. The blank's mark goes out first in the blank interrupt (Runtime::Frame), so the lag
-          # does not depend on the work a game does in the blank. What is left is how the sound unit's own
-          # polling loop meets the console's write, a fraction of a sample that differs from game to game: a
-          # wake that falls within that of a blank is taken in or not by chance, as on the console, so a run
-          # of some thousands of frames can disagree on one request.
-          TIMER_START_LAG_SAMPLES = Rational(8, 5)
-
-          # How close to a wake, in the sound unit's samples, a pass's blank can fall for the cartridge to take
-          # its requests at either that wake or the one after (CheckedRun#request_stamp_moves). Hardware has no single
-          # right wake for such a request: the sound unit's polling loop meets the console's write at a phase that
-          # differs a little from game to game. Measured in bsnes as the farthest from a wake a blank was found
-          # with its requests taken the other way, on games of several request rhythms over thousands of frames
-          # and on one whose timer starts at its own first wake (the farthest was a wake just over one sample
-          # after the blank); it is the whole latitude, given to that one request and no other.
-          REQUEST_WINDOW_SAMPLES = Rational(5, 4)
-
           # Each entry the sound program logged, with the number of the wake that logged it, in the interpreter's
           # words, for a checked run to find which wake took in a request.
           def spc_entry_wakes = @spc_entries.map { |wake, entry| [wake, Music.interpreter_entry(entry)] }
 
-          # The first wake's moment in seconds as the cartridge has it, or nil for a game on no timer: the
-          # timeline's (the game's own where it names one) and the lag of the timer's start.
-          def self.lagged_first_wake(program)
-            console = program.described_console
-            plain = IR::SoundTimeline.of(program, console)
-            return nil unless plain.timer? && console.sound_unit_hz
+          # A copy of +program+ whose first wake falls at +seconds+, for the interpreter to play (Node#copy leaves
+          # +program+ as it was), or +program+ itself where +seconds+ is nil (a game on no timer).
+          def self.program_with_first_wake(program, seconds)
+            return program unless seconds
 
-            (Rational(plain.timer_wake(1)) / console.cycles_a_second) + (TIMER_START_LAG_SAMPLES / console.sound_unit_hz)
-          end
-
-          # The timeline of +program+'s sound with the first wake where the cartridge has it.
-          def self.timeline_of(program)
-            console = program.described_console
-            plain = IR::SoundTimeline.of(program, console)
-            first = lagged_first_wake(program)
-            first ? IR::SoundTimeline.new(console: console, wakes_a_second: plain.wakes_a_second, first_wake_at: first) : plain
-          end
-
-          # A copy of +program+ whose first wake is where the cartridge has it, for the interpreter to play
-          # (Node#copy leaves +program+ as it was), or +program+ itself where there is no timer.
-          def self.program_with_timer_lag(program)
-            first = lagged_first_wake(program) or return program
             copy = program.copy
-            copy.walk.find { |node| node.kind == :song && node.interrupt_rate }.first_wake_at = first
+            copy.walk.find { |node| node.kind == :song && node.interrupt_rate }.first_wake_at = seconds
             copy
+          end
+
+          # The first wake's moment in seconds as the cartridge had it, found from the sound unit's first timer tick
+          # (SoundStamps), or nil for a game on no timer or before that tick.
+          attr_reader :measured_first_wake
+
+          # The timeline of the game's sound as played: the driver's, with its first wake where the cartridge's
+          # first tick fell once the run has found it.
+          attr_reader :timeline
+
+          # The moments the sound unit's traffic was stamped at (SoundStamps), or nil for a game on no timer.
+          attr_reader :stamps
+
+          # Reads the frame's stamps, and once the first timer tick is in, puts the timeline's first wake where
+          # it fell: the sound program starts its timer from the first blank's mark and the timer divides a clock
+          # of its own, so that moment is the cartridge's to say and not the driver's (the interpreter plays it
+          # there too, CheckedRun).
+          def note_sound_stamps
+            return unless @stamps
+
+            @stamps.take(@core)
+            return if @stamps.ticks_seen.zero?
+
+            console = @rom.built.source_program.described_console
+            first = Rational(@stamps.tick_moment(1)) / console.cycles_a_second
+            return if first == @measured_first_wake # the blanks' place can move a little as marks are found
+
+            @measured_first_wake = first
+            @timeline = IR::SoundTimeline.new(console: console, wakes_a_second: @timeline.wakes_a_second, first_wake_at: first)
           end
 
           # How many wakes the sound program had finished as the last pass was read, for a test of how often it woke
@@ -559,30 +548,18 @@ module VBlank
 
           # Whether the sound program stands where the blanks so far put it, as the game is found waiting:
           # true when its registers can be held to the log, nil when they cannot be read (a wake in flight),
-          # false when it is not where the clock puts it.
+          # false when it is not where it should be.
           #
-          # On the blank clock that is each blank's mark answered. On the timer the game is found waiting
-          # as the next blank begins, so the wakes started are those the timeline puts before that blank
-          # (IR::SoundTimeline#wakes_before). One more or fewer is allowed where that wake falls within
-          # MAILBOX_DELAY_SAMPLES of the blank, the time its mark takes to reach the sound unit.
+          # On the blank clock that is each blank's mark answered. On the timer it is every wake the sound
+          # unit has begun finished: the ticks it found (SoundStamps) are the wakes begun, so fewer wakes
+          # done than ticks found means one is still going, and more is a count that is wrong.
           def wakes_settled?(done)
-            marks = marks_total(half(runtime_place(Runtime::SoundProgram::MARKS)))
-            return done == wakes_expected(marks) unless @timeline.timer?
+            return done == wakes_expected(marks_total(half(runtime_place(Runtime::SoundProgram::MARKS)))) unless @timeline.timer?
 
-            started = SixteenBitCount.nearest(done, spc_word(Runtime::SoundProgram::WAKES))
-            return false unless wakes_on_the_clock?(started, marks + 1)
+            begun = @stamps.ticks_seen
+            return false if done > begun
 
-            started == done ? true : nil
-          end
-
-          # Whether +started+ wakes is where the timer puts the sound unit at blank +blank+.
-          def wakes_on_the_clock?(started, blank)
-            expected = @timeline.wakes_before(@timeline.blank(blank))
-            return true if started == expected
-
-            nearest = [started, expected].max # the wake the two disagree about
-            (started - expected).abs == 1 &&
-              (@timeline.sample(@timeline.timer_wake(nearest)) - @timeline.sample(@timeline.blank(blank))).abs <= MAILBOX_DELAY_SAMPLES
+            done == begun ? true : nil
           end
 
           # The log entries the registers stand for: the console's and the wakes done so far, which on the
@@ -995,6 +972,7 @@ module VBlank
             set_buttons(Array(@input_script.call(1))) if @frames_played == @frame_one_at
             decide_buttons
             @core.run_frame
+            note_sound_stamps
             read_dsp_after_frame if @wakes_watched
             @loudest_each_frame << (@core.take_audio.map(&:abs).max || 0)
             return unless @watch_picture

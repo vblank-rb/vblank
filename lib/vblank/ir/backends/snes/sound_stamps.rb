@@ -1,0 +1,146 @@
+# frozen_string_literal: true
+
+module VBlank
+  module IR
+    module Backends
+      class SNES
+        # The moments of a played cartridge's sound traffic, as bsnes stamps them (Diagnostics::SNESProbe
+        # #take_sound_writes, #take_port_reads and #take_timer_ticks): each word the 65816 wrote to the sound
+        # unit and when the sound unit's program saw it, and each time the program found its timer had come
+        # round, which is when a wake starts. A checked run (CheckedRun) holds the cartridge to the interpreter
+        # with these instead of with a latitude it fitted by hand.
+        #
+        # ### One axis
+        #
+        # The 65816 and the sound unit run on clocks of their own, and bsnes brings one up to the other only
+        # when the 65816 touches a port, so the sound unit's clock at a write is its own, up to a few samples from
+        # the master clock of the same write. A stamp is therefore not carried over from one write's pair of clocks
+        # to the next (that moves a stamp by whatever the last sync was off by). All stamps are the sound unit's
+        # clocks, which are exact among themselves, and one scale puts them on the timeline's axis
+        # (IR::SoundTimeline, master clocks): a sound unit clock times the master clocks one of them lasts, less
+        # where the blanks fall. That is the earliest mark of the run: a mark sent after the asks for effects falls
+        # later in its own blank, by what the asks took, so the mark that says where blank n is, is the one that
+        # fell least after n frames.
+        #
+        # ### Words
+        #
+        # The console's driver sends a command as four writes, the song and stops in ports 2 and 3, the command
+        # in port 1 and then a number in port 0, which the sound unit's program waits on
+        # (Runtime::SoundProgram, "The frame mark"). The blank's mark is the command Runtime::SoundProgram::FRAME_MARK
+        # (or LEVEL_MARK and the level, in a game that sets the music volume); the asks for sound effects go before it
+        # in words of their own. A word is seen when the sound unit reads its number from port 0.
+        class SoundStamps
+          # One word to the sound unit: +command+ is what port 1 held, +written+ and +seen+ the sound unit's clocks
+          # at the write of its number and at the program's read of it (nil until it is read).
+          Word = Data.define(:command, :number, :written, :seen) do
+            def mark? = command == Runtime::SoundProgram::FRAME_MARK || command >= Runtime::SoundProgram::LEVEL_MARK
+          end
+
+          # The moments the words of one blank were seen between, first and last, on the timeline's axis.
+          Span = Data.define(:first, :last)
+
+          # How many marks, from the first, place the blanks. A mark falls a few master clocks either side of its
+          # blank, so the least of them keeps falling as a run goes on; the blanks stay where the first marks put them,
+          # so a wake that fell one side of a blank is counted on that side for the rest of the run.
+          MARKS_PLACING_BLANKS = 16
+
+          # The sound unit's clocks in a sample.
+          CLOCKS_A_SAMPLE = 32
+
+          # +console+ is the Console::Description of the game's console, whose frame and sound unit give the axis.
+          def initialize(console)
+            @console = console
+            @words = []
+            @mark_offset = nil # the least a mark's moment has fallen after its blank's number of frames, master clocks
+            @marks = [] # the index into @words of each blank's mark, blank 1 first
+            @ticks = [] # the sound unit's clock at each timer tick, wake 1 first
+            @held = [] # the writes of a word begun and not finished
+            @unseen = [] # the words written and not yet read, oldest first
+          end
+
+          # Starts the probe's three logs; what they answer now is nothing (Core#take_sound_writes).
+          def start(probe)
+            probe.take_sound_writes
+            probe.take_port_reads
+            probe.take_timer_ticks
+          end
+
+          # Reads what the probe stamped since it was last asked into this record.
+          def take(probe)
+            dropped_writes, writes = probe.take_sound_writes
+            dropped_reads, reads = probe.take_port_reads
+            dropped_ticks, ticks = probe.take_timer_ticks
+            if (dropped_writes + dropped_reads + dropped_ticks).positive?
+              raise ArgumentError, "More than a million stamps of the sound unit came in one frame, so some are not listed."
+            end
+
+            writes.each { |write| write_stamped(write) if write.to == :port }
+            reads.each { |read| read_stamped(read) if read.port.zero? }
+            ticks.each { |tick| @ticks << tick.dsp_clocks }
+            self
+          end
+
+          # How many timer ticks the sound unit has found, which is how many wakes it has started.
+          def ticks_seen = @ticks.size
+
+          # The moment of wake +number+ (counted from 1), when its tick was found, or nil if not yet.
+          def tick_moment(number)
+            at = @ticks[number - 1] or return nil
+
+            moment_of(at)
+          end
+
+          # Where the words of blank +number+ were seen, as a Span: from the first of them the sound unit read
+          # to the last, the mark included. Nil where a word was not read yet, or the blank sent none.
+          def words_span(number)
+            last = @marks[number - 1] or return nil
+            first = number > 1 ? @marks[number - 2] + 1 : 0
+            seen = @words[first..last].filter_map(&:seen)
+            return nil if seen.empty? || @words[last].seen.nil?
+
+            Span.new(first: moment_of(seen.min), last: moment_of(seen.max))
+          end
+
+          private
+
+          # Gathers the four writes of a word. The number in port 0 ends it, and a word of fewer than four writes
+          # is not the game's driver's (the sound unit's own boot program is sent bytes in two).
+          def write_stamped(write)
+            @held << write
+            return unless write.address.zero?
+
+            held = @held
+            @held = []
+            return unless held.map(&:address) == [2, 3, 1, 0]
+
+            word = Word.new(command: held[2].value, number: write.value, written: write.dsp_clocks, seen: nil)
+            mark_stamped(write) if word.mark?
+            @words << word
+            @unseen << @words.size - 1
+          end
+
+          # Notes mark number +@marks.size+ was written at +write+, for where the blanks fall.
+          def mark_stamped(write)
+            @marks << @words.size
+            late = scaled(write.dsp_clocks) - (@marks.size * @console.cycles_a_frame)
+            @mark_offset = late if @mark_offset.nil? || (@marks.size <= MARKS_PLACING_BLANKS && late < @mark_offset)
+          end
+
+          # The sound unit read number +read.value+ from port 0: the oldest word waiting with that number was seen
+          # now, and any older ones the sound unit never read alone were seen by the read of this one.
+          def read_stamped(read)
+            found = @unseen.index { |at| @words[at].number == read.value } or return
+
+            @unseen.shift(found + 1).each { |at| @words[at] = @words[at].with(seen: read.dsp_clocks) }
+          end
+
+          # The sound unit's clock +clocks+ as master clocks.
+          def scaled(clocks) = Rational(clocks) * @console.cycles_a_second / (CLOCKS_A_SAMPLE * @console.sound_unit_hz)
+
+          # The timeline's moment of the sound unit's clock +clocks+.
+          def moment_of(clocks) = scaled(clocks) - @mark_offset
+        end
+      end
+    end
+  end
+end

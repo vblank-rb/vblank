@@ -40,6 +40,7 @@ require_relative "snes/lowering/chip"
 require_relative "snes/lowering/shown_sort"
 require_relative "snes/half_variables"
 require_relative "snes/lowering"
+require_relative "snes/sound_stamps"
 require_relative "snes/headless_run"
 require_relative "snes/checked_run"
 
