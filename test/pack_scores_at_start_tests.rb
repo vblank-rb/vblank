@@ -857,6 +857,49 @@ module PackScoresAtStartTests
   # Called back from the game's block, so it is public.
   def voiced_notes_by_hand(notes) = voiced_written(notes)
 
+  # A part whose slot has room for a great many plain notes: a song of a whole game's length. No note of it falls or
+  # names an attenuation, so none is charged a row of note_sounds for either.
+  MANY = 5000
+  PLAIN_LEAD = [
+    [[0, 6, 69, OWN, {}], { key: 69 }],
+    [[8, 6, 72, 9, {}], { key: 72, volume: 9 }],
+    [[16, 6, 74, OWN, {}], { key: 74 }]
+  ].freeze
+
+  private def many_notes_game(folder: nil)
+    test = self
+    b = VBlank::Builder.new(options: folder ? PACK_AT_START : VBlank::Cartridge::Options.new)
+    from = folder && original_nowhere(folder)
+    b.instance_eval do
+      screen :bitmap
+      enable_sound
+      pack = from && data_pack(from: from, version: "1") { |slots| slots.voiced_notes :lead, at: 0, count: MANY }
+      lead = pack ? pack[:lead].notes : test.voiced_notes_by_hand(PLAIN_LEAD)
+      music = songs :music, [Score.new(parts: [Part.new(notes: lead)], tempo: 150, length: 40, plays_once: true)]
+      game_loop do
+        wait_vblank
+        music.play 0 if pressed(:a)
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  def test_a_part_with_thousands_of_plain_notes_builds_and_plays_as_written_by_hand
+    Dir.mktmpdir do |folder|
+      tuples = PLAIN_LEAD.map { |(at, length, key, volume, settings), _| [at, length, key, OWN, volume, nil, nil, nil, settings] }
+      ending = [[PackNote::END_OF_PART, 0, 0, 0, 0, nil, nil, nil, {}]]
+      bytes = PackNote.bytes_of([*tuples, *ending], count: MANY, voiced: true)
+      file = VBlank::Original::Pack.holding({ lead: bytes }, sha1: Digest::SHA1.hexdigest("made up"), build_version: "1").to_bytes
+      once = ->(frame) { frame == 1 ? [:a] : [] }
+      wanted = game_player.input_each_frame(&once).run(many_notes_game, frames: 60)
+      played = game_player.hand_file(file).input_each_frame(&once).run(many_notes_game(folder: folder), frames: 60)
+
+      assert_equal 3, wanted.audio.count { |entry| entry.first == :voice && entry[3].positive? }
+      assert_equal wanted.audio, played.audio
+    end
+  end
+
   def test_notes_with_their_voices_settings_read_as_the_game_starts_play_as_written_by_hand
     parts = { lead: VOICED_LEAD, low: VOICED_LOW, wave: VOICED_WAVE, drum: VOICED_DRUM }
     Dir.mktmpdir do |folder|
@@ -1098,7 +1141,7 @@ module PackScoresAtStartTests
 
   # A game of a song of a square part and a drum, for the Genesis, their notes read from voiced slots with the pack left
   # out (+folder+ given), or written by hand.
-  private def falling_game(folder: nil)
+  private def falling_game(folder: nil, falls: true)
     test = self
     options = VBlank::Cartridge::Options.new(console: :genesis, for_computer: !folder.nil?, pack_at_start: !folder.nil?)
     b = VBlank::Builder.new(options: options)
@@ -1110,8 +1153,8 @@ module PackScoresAtStartTests
         slots.voiced_notes :lead, at: 0, count: MOST
         slots.voiced_notes :drum, at: MOST * PackNote::VOICED_BYTES, count: MOST
       end
-      lead = pack ? pack[:lead].notes : test.voiced_notes_by_hand(FALLING_LEAD)
-      drum = pack ? pack[:drum].notes : test.voiced_notes_by_hand(FALLING_DRUM)
+      lead = pack ? pack[:lead].notes(falls: falls) : test.voiced_notes_by_hand(FALLING_LEAD)
+      drum = pack ? pack[:drum].notes(falls: falls) : test.voiced_notes_by_hand(FALLING_DRUM)
       music = songs :music, [Score.new(parts: [Part.new(notes: lead), Part.new(notes: drum, plays: :noise)],
                                        tempo: FALL_TEMPO, ticks_per_beat: 1, length: 40, plays_once: true)]
       game_loop do
@@ -1121,6 +1164,18 @@ module PackScoresAtStartTests
     end
     b.finalize_program
     b.program
+  end
+
+  def test_a_file_whose_note_falls_on_a_part_that_does_not_say_so_is_refused_as_the_game_starts
+    Dir.mktmpdir do |folder|
+      file = VBlank::Original::Pack.holding({ lead: voiced_records(FALLING_LEAD), drum: voiced_records(FALLING_DRUM) },
+                                            sha1: Digest::SHA1.hexdigest("made up"), build_version: "1").to_bytes
+      error = assert_raises(ArgumentError) do
+        game_player.hand_file(file).input_each_frame { |frame| frame == 1 ? [:a] : [] }.run(falling_game(folder: folder, falls: false), frames: 10)
+      end
+
+      assert_includes error.message, "falls: true"
+    end
   end
 
   def test_notes_that_fall_read_as_the_game_starts_log_their_fall_as_written_by_hand
@@ -1164,8 +1219,8 @@ module PackScoresAtStartTests
         slots.voiced_notes :lead, at: 0, count: MOST
         slots.voiced_notes :drum, at: MOST * PackNote::VOICED_BYTES, count: MOST
       end
-      lead = pack ? pack[:lead].notes : test.voiced_notes_by_hand(ATTENUATING_LEAD)
-      drum = pack ? pack[:drum].notes : test.voiced_notes_by_hand(ATTENUATING_DRUM)
+      lead = pack ? pack[:lead].notes(falls: true) : test.voiced_notes_by_hand(ATTENUATING_LEAD)
+      drum = pack ? pack[:drum].notes(falls: true) : test.voiced_notes_by_hand(ATTENUATING_DRUM)
       music = songs :music, [Score.new(parts: [Part.new(notes: lead), Part.new(notes: drum, plays: :noise)],
                                        tempo: FALL_TEMPO, ticks_per_beat: 1, length: 40, plays_once: true)]
       game_loop do

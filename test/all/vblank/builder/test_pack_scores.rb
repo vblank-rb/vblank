@@ -463,6 +463,45 @@ class TestPackScores < Minitest::Test
     end
   end
 
+  # A note that falls on a part whose `notes(...)` does not say `falls: true` would stop falling without a word, so a build
+  # that reads the pack refuses it.
+  private def falling_original(folder)
+    tuples = [[0, 6, 69, OWN, 15, nil, nil, nil, { fall: { steps: 4, every: 1, after: 1 } }],
+              [8, 6, 72, OWN, 15, nil, nil, nil, {}]]
+    copy = VBlank::Original::PackNote.bytes_of(tuples, count: MOST, voiced: true)
+    path = File.join(folder, "made_up_falling.bin")
+    File.binwrite(path, copy)
+    VBlank::Original::Game.new(title: "Made Up", setting: "MADE_UP_ROM", env: { "MADE_UP_ROM" => path }, platform: :snes,
+                               settings_file: File.join(folder, "made_up.yml"),
+                               releases: { "Test" => { "sha1" => Digest::SHA1.hexdigest(copy), "size" => copy.bytesize } })
+  end
+
+  private def falling_game(from, falls:)
+    b = Builder.new
+    b.instance_eval do
+      pack = data_pack(from: from, version: "1") { |slots| slots.voiced_notes :tune, at: 0, count: MOST }
+      music = songs :music, [Score.new(parts: [Part.new(notes: pack[:tune].notes(falls: falls))], tempo: 150, plays_once: true, length: 60)]
+      music.play 0
+      game_loop { wait_vblank }
+    end
+    b.finalize_program
+    b.program
+  end
+
+  def test_a_note_that_falls_on_a_part_that_does_not_say_so_is_refused
+    Dir.mktmpdir do |folder|
+      error = assert_raises(ArgumentError) { falling_game(falling_original(folder), falls: false) }
+
+      assert_includes error.message, "falls: true"
+    end
+  end
+
+  def test_a_note_that_falls_on_a_part_that_says_so_is_read
+    Dir.mktmpdir do |folder|
+      assert falling_game(falling_original(folder), falls: true)
+    end
+  end
+
   def test_a_voiced_note_naming_a_setting_out_of_its_range_is_refused
     Dir.mktmpdir do |folder|
       path = File.join(folder, "made_up_voiced.bin")

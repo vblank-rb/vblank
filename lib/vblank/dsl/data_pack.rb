@@ -408,8 +408,8 @@ module VBlank
     # ```ruby
     # notes: pack[:theme].notes(instruments: %i[horn])
     # ```
-    PackNotes = Data.define(:slot, :instruments, :waves) do
-      def initialize(waves: [], **) = super
+    PackNotes = Data.define(:slot, :instruments, :waves, :falls) do
+      def initialize(waves: [], falls: false, **) = super
     end
 
     # A number of the pack
@@ -735,16 +735,19 @@ module VBlank
       # * `waves:` - for a part on the wave voice, the waves a voiced note's wave number counts
       #   through, 0 first: each a shape, 32 steps, or a wave of the pack (`pack[:waves].wave(2)`),
       #   as a part's `plays:` takes them.
+      # * `falls:` - `true` where the part's notes can fall (bytes 27 to 31) or name an attenuation (byte 11). The build holds a
+      #   row of the song's tables for every note of such a part, whether or not it falls, and a game's rows are limited, so a
+      #   part that never falls leaves it out. A record's fall or attenuation on a part without it is ignored.
       #--
       # The wave number is Original::PackNote's byte 26.
       #++
-      def notes(instruments: [], waves: [])
+      def notes(instruments: [], waves: [], falls: false)
         unless Original::Slot::NOTE_SHAPES.include?(shape)
           raise ArgumentError, "Slot :#{layout.name} holds #{shape}. `notes` reads a slot of notes. To fix this, call " \
                                "it on a slot like `slots.notes :theme, count: 400`."
         end
 
-        DSL::PackNotes.new(slot: self, instruments: instruments, waves: waves)
+        DSL::PackNotes.new(slot: self, instruments: instruments, waves: waves, falls: falls)
       end
 
       # A handle on one wave of a slot of bytes, sixteen bytes a wave, for the wave a part of a

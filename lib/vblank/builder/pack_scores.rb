@@ -214,7 +214,8 @@ module VBlank
         notes = IR::StartFile::Notes.new(at: @pack_slot_starts.fetch(slot.name), count: slot.count, instruments: instruments.freeze,
                                          part: score.parts[number], tempo: timing.tempo, ticks_per_beat: timing.ticks_per_beat,
                                          who: "Part #{number} of a Score", recorded: recorded,
-                                         voiced: slot.shape == :voiced_notes, takes_slide: takes_slide, waves: waves.freeze)
+                                         voiced: slot.shape == :voiced_notes, takes_slide: takes_slide, waves: waves.freeze,
+                                         falls: handle.falls)
         refuse_keys_part_cannot_play!(notes, slot)
         notes
       end
@@ -244,6 +245,7 @@ module VBlank
           key = note.key unless note.key == Original::PackNote::REST
           clock = note.clock if key && clocked
           settings = key ? note.score_settings : {}
+          refuse_fall_without_falls!(note, settings, handle, part, subject)
           # A noise clock is played in place of a pitch between keys, as IR::StartFile.notes_in plays it.
           settings.delete(:hz) if clock
           pitch = settings.delete(:pitch_number)
@@ -278,6 +280,16 @@ module VBlank
                                "`notes(waves: [pack[:waves].wave(0), :sine])`."
         end
         wave.is_a?(DSL::PackWave) ? pack_wave_steps(wave, verb) : written_wave(wave)
+      end
+
+      # A note that falls or names an attenuation, on a part whose `notes(...)` does not say `falls: true`, would play with
+      # neither and tell nobody.
+      def refuse_fall_without_falls!(note, settings, handle, part, subject)
+        return if handle.falls || !(settings.key?(:fall) || settings.key?(:attenuation))
+        return unless %i[square noise].include?(Audio::Music.kind_played(Audio::Music.resolve_plays(part.plays)))
+
+        raise ArgumentError, "#{subject}: the note at tick #{note.at} falls or names an attenuation, but its `notes(...)` does " \
+                             "not set `falls: true`. To fix this, add `falls: true` to that `notes(...)`."
       end
 
       def refuse_voice_settings_out_of_range!(note, subject)

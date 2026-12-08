@@ -538,8 +538,8 @@ module VBlank
       # on the wave voice is one of +waves+, the part's (DSL::PackSlot#notes): a shape, 32 steps, or a
       # Wave of this file. A wave number the part does not name is the part's own.
       Notes = Data.define(:at, :count, :instruments, :part, :tempo, :ticks_per_beat, :who, :recorded, :voiced, :takes_slide,
-                          :waves) do
-        def initialize(voiced: false, takes_slide: false, waves: [].freeze, **) = super
+                          :waves, :falls) do
+        def initialize(voiced: false, takes_slide: false, waves: [].freeze, falls: false, **) = super
 
         # The frame each tick falls on (an Audio::Score::Timing).
         def timing = Audio::Score::Timing.new(self)
@@ -572,8 +572,9 @@ module VBlank
           taken.push(:hz) if %i[recorded noise square].include?(kind) && part.transpose.to_i.zero? && part.pitch_offset.to_i.zero?
           taken.push(:glides) if kind == :recorded
           taken.push(:metallic) if kind == :noise
-          taken.push(:fall) if %i[square noise].include?(kind) && fall_ratio
-          taken.push(:attenuation) if %i[square noise].include?(kind)
+          # A part that takes them is given a row of the songs' tables for every record, so only a part told it falls takes them.
+          taken.push(:fall) if falls && %i[square noise].include?(kind) && fall_ratio
+          taken.push(:attenuation) if falls && %i[square noise].include?(kind)
           taken.push(:wave) if kind == :wave && !waves.empty?
           taken
         end
@@ -705,6 +706,7 @@ module VBlank
         records.map do |note|
           key = note.key if note.key <= MOST_KEY
           clock = note.clock if key && where.takes_clock?
+          refuse_fall_without_falls!(note, where) if key
           settings = key ? voice_settings_of(note, takes, where.part) : {}
           settings.delete(:hz) if clock
           pitch = settings.delete(:pitch_number)
@@ -716,6 +718,15 @@ module VBlank
                                  instrument: (instrument_in(bytes, where.instruments[note.instrument]) unless glides), pan: pan,
                                  noise_clock: clock, pitch_number: pitch, wave: (wave_of(bytes, note, where) if key), **settings)
         end
+      end
+
+      # A record that names a fall or an attenuation, on a part that plays them (a square or the noise voice) whose
+      # `notes(...)` does not say `falls: true`, would play with neither and tell nobody.
+      def self.refuse_fall_without_falls!(note, where)
+        return if where.falls || !where.voiced || !(note.fall || note.attenuation) || !%i[square noise].include?(where.kind)
+
+        raise ArgumentError, "#{where.who} has a note at tick #{note.at} that falls or names an attenuation, but its " \
+                             "`notes(...)` does not set `falls: true`. To fix this, add `falls: true` to that `notes(...)`."
       end
 
       # The instrument a note names: a recording's name, an FM instrument written in the game, or an FM patch of the file read as
