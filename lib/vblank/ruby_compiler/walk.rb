@@ -814,7 +814,17 @@ module VBlank
 
       # The text at +node+, whose every part is known while building.
       def known_text(node)
-        node.parts.map { |part| part.is_a?(Prism::StringNode) ? part.unescaped : known_part(part) }.join
+        node.parts.map { |part| known_part_text(part) }.join
+      end
+
+      # One part of a String: its own words, a String written beside it (a line continued with a backslash is one
+      # more Prism node, with parts of its own), or a part worked out while building.
+      def known_part_text(part)
+        case part
+        when Prism::StringNode then part.unescaped
+        when Prism::InterpolatedStringNode then known_text(part)
+        else known_part(part)
+        end
       end
 
       def known_part(part)
