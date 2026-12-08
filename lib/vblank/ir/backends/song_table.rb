@@ -622,7 +622,7 @@ module VBlank
           frame, frequency, instrument, volume, envelope = event
           volume ||= part.volume
           sounds = IR::Tunes.note_sounds?(:recorded, frequency, volume, nil)
-          head = keep_group([[GROUP_LOG, number_of.call([:note, song.name, frequency]), 0]])
+          head = keep_group([[GROUP_LOG, yield([:note, song.name, frequency]), 0]])
           row_options = part.events.any? { |note| IR::Tunes.glides?(note) } ? { walks: true } : {}
           chip = IR::Tunes.said_chip_envelope(part, event)
           row_options = row_options.merge(chip_envelope: chip) if chip
@@ -682,7 +682,7 @@ module VBlank
         # over, and a voice of the console's own silenced. A part that plays a recording gives its
         # place back (Runtime::Recordings), and only logs that its note is over.
         def effect_release_group(song, channel, voicing, &number_of)
-          return keep_group([[GROUP_LOG, number_of.call([:note, song.name, 0]), 0]]) if self.class.recorded?(channel)
+          return keep_group([[GROUP_LOG, yield([:note, song.name, 0]), 0]]) if self.class.recorded?(channel)
 
           release = [[:note, song.name, 0], [:voice, channel, song.name, 0, 0]] + release_entries(channel)
           keep_group(entry_commands(release, voicing, song.name, &number_of).flatten(1))
