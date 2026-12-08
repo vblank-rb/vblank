@@ -307,8 +307,10 @@ module VBlank
             undo = @builder.undo_mark
             saved = @scopes.map(&:dup)
             test = nil
+            @number_taken_as_true = false
             # A jump in the test: `break` ends the loop, and `next` asks the test again.
             jumped = round.call { test = test_of(node.predicate) }
+            number_taken_as_true = @number_taken_as_true && bare_name?(node.predicate)
             if jumped
               refuse_endless_build_loop!(node, rounds += 1)
               next if jumped == :next
@@ -324,6 +326,7 @@ module VBlank
 
             make_played_where_nil_ends_it!
             refuse_endless_build_loop!(node, rounds += 1)
+            refuse_bare_number_loop!(node) if number_taken_as_true && !leaves_the_loop?(node.statements)
             break if round_of_statements(round, node.statements) == :break
           end
         end
@@ -408,6 +411,30 @@ module VBlank
       # this one only goes on to find the others.
       def make_played_where_nil_ends_it!
         raise PlayedJump, @loops.last if @builder.nil_answers_found?
+      end
+
+      # Refuses a `while` on one name holding a number, with nothing in its body to leave it: Ruby takes every number
+      # as true, 0 too, so it goes round for ever. Said at once, since walking its rounds is only a build that never
+      # ends (a loop with a `break` is walked, as every known loop is, up to MOST_BUILD_ROUNDS).
+      def refuse_bare_number_loop!(node)
+        raise Refused.at(place(node), "A loop on a number with no comparison",
+                         why: "This loop's test is a number that the game keeps, with no comparison. In Ruby, every number is true, 0 too. So a `while` on it never stops.",
+                         fix: "To fix this, compare the number. For a number that is not 0, write `n != 0` or `n > 0`.")
+      end
+
+      # Whether a `break`, a `return` or a `raise` written in +node+ can end the loop it is in.
+      def leaves_the_loop?(node)
+        return false if node.nil?
+        return true if node.is_a?(Prism::BreakNode) || node.is_a?(Prism::ReturnNode)
+        return true if node.is_a?(Prism::CallNode) && node.receiver.nil? && %i[raise fail throw exit abort].include?(node.name)
+
+        node.compact_child_nodes.any? { |child| leaves_the_loop?(child) }
+      end
+
+      # A test that is one name and nothing more: `while left`.
+      def bare_name?(predicate)
+        predicate.is_a?(Prism::LocalVariableReadNode) || predicate.is_a?(Prism::InstanceVariableReadNode) ||
+          (predicate.is_a?(Prism::CallNode) && predicate.receiver.nil? && predicate.arguments.nil? && predicate.block.nil?)
       end
 
       # Refuses a loop gone round +rounds+ times while building, that no Ruby would leave.

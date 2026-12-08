@@ -39,6 +39,7 @@ module VBlank
           return Kinds::Variable.new(@builder, given, :flag).read if given.boolean?
 
           # A number is true whatever it is, so nothing works it out.
+          @number_taken_as_true = true
           note_nil_asked(given)
           unused_until_asked(given)
           return undecided_test if @builder.nil_unknown_yet?(given)

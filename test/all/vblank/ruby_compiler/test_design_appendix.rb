@@ -352,4 +352,26 @@ class TestDesignAppendix < Minitest::Test
       end
     end
   end
+  # Ruby's loop never stops, so the game is refused with the teaching line.
+  def test_while_on_a_bare_number
+    refused("while left", /every number is true/i, on: :compiled) do
+      left = 3
+      game_loop { left -= 1 while left }
+    end
+  end
+
+  # The same loop with a `break` under a game test in it is Ruby's too: it ends where the `break` does.
+  def test_while_on_a_bare_number_that_a_break_leaves
+    agrees("while left ... break if left < k", reads: %i[left k], passes: 4, on: COMPILER) do
+      left = 3
+      k = 0
+      game_loop do
+        k += 1
+        while left
+          left -= 1
+          break if left < k
+        end
+      end
+    end
+  end
 end
