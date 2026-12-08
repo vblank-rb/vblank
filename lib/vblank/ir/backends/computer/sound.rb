@@ -830,12 +830,21 @@ module VBlank
             numbers
           end
 
+          # The number the runtime knows a kind of part by. A part that plays an FM instrument has none: the
+          # computer builds have no FM chip to play it on yet.
+          def part_kind_number(kind)
+            return PART_KINDS.fetch(kind) unless kind == :fm
+
+            raise NotMadeYet.new("This game has a song part that plays an FM instrument. #{build_name} does not make that yet. " \
+                                 "The cartridge build for the Sega Genesis does.", part: "an FM part")
+          end
+
           # A part: which kind of voice it plays on, which of its song's parts it is, the two
           # things that give what its voice sounds like, and its notes. A recorded part's +lane+ is
           # which of the song's recorded parts it is.
           def encoded_part(part, number, pass, lane)
             kind = Tunes.part_kind(part)
-            [PART_KINDS.fetch(kind), number, *part_tone(kind, part, lane), pass.first.size, pass.again.size,
+            [part_kind_number(kind), number, *part_tone(kind, part, lane), pass.first.size, pass.again.size,
              *(pass.first + pass.again).flat_map { |note| encoded_note(note, part, kind) }]
           end
 
@@ -885,7 +894,7 @@ module VBlank
                                                            room: [first, again, where.at, where.count],
                                                            rules: [comes_round ? 1 : 0, *start_file_note_rules(part, kind, where)],
                                                            where: where, total_frames: song.total_frames)
-            [PART_KINDS.fetch(kind), number, *part_tone(kind, part, lane), first, again,
+            [part_kind_number(kind), number, *part_tone(kind, part, lane), first, again,
              *([NEVER_PLAYED, 0, 0, 0, 0, 0] * (first + again))]
           end
 
