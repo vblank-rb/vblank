@@ -405,8 +405,25 @@ module VBlank
             # What is reached by a place of 16 bits (a picture's, a poses' table's) is held to the first 64K; a table is
             # read through a place of 32 bits, so the tables come after all of it and may run as far as memory does.
             DOS.refuse_too_much_art!(@art.bytesize)
+            lay_tile_art
             make_tables
           end
+
+          # A flat build's tile pixels (Lowering::Scenery#tile_sink), after all the art a place of 16 bits reaches. A cell
+          # names a tile in units from here, so the units must fit a cell (NO_TILE and the picks' nothing are the last two).
+          def lay_tile_art
+            return if @tile_art.nil? || @tile_art.empty?
+
+            @tiles_at = @art.bytesize
+            @art << @tile_art
+            return if @tile_art.bytesize / Runtime::Scenery::TILE_UNIT < Runtime::Scenery::NO_TILE - 1
+
+            raise NotMadeYet.new("This game's tiles are #{@tile_art.bytesize} bytes. The DOS build can place #{Runtime::Scenery::NO_TILE * Runtime::Scenery::TILE_UNIT / 1024}K of them. " \
+                                 "To fix this, use fewer or smaller tiles.", part: "tiles past 1 MB")
+          end
+
+          # Where a flat build's tile pixels start in the art, or nil in a build that keeps them with the rest.
+          attr_reader :tiles_at
 
           # Whether the program is built for 32-bit protected mode (Runtime::Flat), where a table or a picture
           # may be past 64K.

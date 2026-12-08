@@ -116,7 +116,7 @@ module VBlank
                 cells: scenery_kinds.include?(:set_tile), held: Scenery.holds_cells?(@program),
                 maps: scenery_kinds.include?(:show_map) || scenery_backgrounds.any? { |bg| put_back_on_arrival?(bg) },
                 scene_at: (place_of(@scene) if @scene), crosses: crosses_screens?,
-                runs: Scenery.paints_tiles?(@program) }
+                runs: Scenery.paints_tiles?(@program), tiles_at: tiles_at }
             end
 
             private
@@ -225,7 +225,7 @@ module VBlank
                 field = ->(name) { record.fetch(Runtime::Scenery::RECORD.index(name)) }
                 Runtime::Scenery::Turned.new(record: @art_places.fetch([:background, number]), tile_w: bg.tile_w, tile_h: bg.tile_h,
                                              cols: field.call(:cols), rows: field.call(:rows), cells: field.call(:cells),
-                                             mixed: field.call(:mixed), mask_delta: field.call(:mask_delta))
+                                             mixed: field.call(:mixed), mask_delta: field.call(:mask_delta), tiles_at: tiles_at)
               end
             end
 
@@ -308,6 +308,7 @@ module VBlank
               return unless scenery_used?
 
               @scenery_tile_places = []
+              @tile_art = "".b # a flat build's tile pixels, laid after everything else (see #tile_sink)
               @art_places[:no_picture] = @art.bytesize # a picture of nothing, which a sprite that is off shows
               @art << [0, 0].pack("v2")
               records = scenery_backgrounds.each_with_index.map { |bg, number| scenery_record(bg, number) }
@@ -401,9 +402,9 @@ module VBlank
               blank = Runtime::TRANSPARENT.chr * (bg.tile_w * bg.tile_h)
               painted = bg.tiles.map { |name| painted_tiles.key?(name) }
               pixels = bg.tiles.each_with_index.map { |name, i| painted[i] ? blank : tile_bytes(bg, name) }
-              start = @art.bytesize
+              start = tile_sink.bytesize
               places, mixed_start, mask_delta = put_tile_pixels(pixels, painted)
-              block = @art.bytesize - start
+              block = (tile_sink.bytesize - start) / tile_unit
               bg.recolors.to_a.each_index do |set|
                 swaps = bg.list_swaps(set)
                 put_tile_pixels(bg.tiles.map { |name| tile_bytes(bg, name, swaps) }, painted)
@@ -418,18 +419,40 @@ module VBlank
               shown = pixels.each_index.reject { |i| see_through[i] == pixels[i].bytesize && !painted[i] }
               solid, mixed = shown.partition { |i| see_through[i].zero? }
               places = Array.new(pixels.size, Runtime::Scenery::NO_TILE)
+              sink = tile_sink
               solid.each do |i|
-                places[i] = @art.bytesize
-                @art << pixels[i]
+                places[i] = sink.bytesize / tile_unit
+                sink << pixels[i]
               end
-              mixed_start = @art.bytesize
+              mixed_start = sink.bytesize
               mixed.each do |i|
-                places[i] = @art.bytesize
-                @art << pixels[i].tr("\xFF".b, "\0")
+                places[i] = sink.bytesize / tile_unit
+                sink << pixels[i].tr("\xFF".b, "\0")
               end
-              mask_delta = @art.bytesize - mixed_start
-              mixed.each { |i| @art << pixels[i].bytes.map { |byte| byte == Runtime::TRANSPARENT ? 0xFF : 0 }.pack("C*") }
-              [places, mixed_start, mask_delta]
+              mask_delta = (sink.bytesize - mixed_start) / tile_unit
+              refuse_mask_too_far!(mask_delta)
+              mixed.each { |i| sink << pixels[i].bytes.map { |byte| byte == Runtime::TRANSPARENT ? 0xFF : 0 }.pack("C*") }
+              [places, mixed_start / tile_unit, mask_delta]
+            end
+
+            # Where the tiles' pixels are put as they are made. A plain build keeps them in the art as they come, a
+            # cell holding where its tile is in bytes. A flat build keeps them in a string of their own that is laid
+            # after the rest of the art, since they may be more than the 64K a place of 16 bits reaches. A cell then holds
+            # where its tile is in units of #tile_unit bytes from the start of that string, which every tile starts on
+            # (a tile is at least 8 by 8 pixels), and the code adds where the string starts (Runtime::Scenery's +tiles_at+).
+            def tile_sink = flat? ? @tile_art : @art
+
+            def tile_unit = flat? ? Runtime::Scenery::TILE_UNIT : 1
+
+            # A mask is read from the place of its tile's pixels and a distance on, and a record keeps that distance in
+            # 16 bits: bytes in a plain build, units in a flat one.
+            def refuse_mask_too_far!(distance)
+              return if distance <= 0xFFFF
+              bytes = distance * tile_unit
+
+              raise NotMadeYet.new("This game's tiles with see-through pixels take #{bytes} bytes. The DOS build keeps the distance from " \
+                                   "a tile to its mask in 16 bits. To fix this, use fewer tiles with see-through pixels.",
+                                   part: "tiles with see-through pixels past 64K")
             end
 
             # Each tile of a background a run paints from a list, by name: the run, and which of its tiles it is.

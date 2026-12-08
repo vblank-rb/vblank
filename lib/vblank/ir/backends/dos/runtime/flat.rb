@@ -71,6 +71,22 @@ module VBlank
           # (Diagnostics::DOSMemory) finds them here. Only the stack differs a little: ESP starts at the top of
           # the numbers' first 64K, as SP did.
           #
+          # ### One selector for the art, held for the whole run
+          #
+          # GS names the art and is loaded once, at the start of protected mode. Every routine that loads GS for itself
+          # pushes it and pops it, so it always comes back. A table, or a tile's pixels, is then read with one wide
+          # address, [gs:index * scale + place], and no segment register is loaded for the read: a load takes several
+          # clocks in protected mode, where the processor reads the descriptor, and a read is the hot path.
+          #
+          # The other design is one selector for the whole image, with DS and SS on it, so that no routine loads a
+          # register at all. It would turn every place the narrow routines name (a variable, a list, a picture) into
+          # an offset from the start of the image, which means a wide address in each of them. GS on the art gets the
+          # saving where it is measured, and leaves the narrow routines as the plain build has them.
+          #
+          # We move to the image selector when something other than the art must be reached with a wide address
+          # by many routines: memory past 1 MB (a place beyond the image has no segment of its own to name) is the
+          # first such, and the work that adds it should look at this again.
+          #
           # ### What is not made yet
           #
           # Memory past 1 MB (XMS, or the processor's own address space above it), real-mode calls back to DOS from

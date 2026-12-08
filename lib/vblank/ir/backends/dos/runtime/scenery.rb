@@ -75,6 +75,11 @@ module VBlank
             TURNS_IN_BLOCKS = 2
             NO_TILE = 0xFFFF
 
+            # A flat build keeps where a tile's pixels are (a cell, the record's +mixed+ and +colors_offset+, a run's tile) in
+            # units of this many bytes from where the tiles start (see Lowering::Scenery#tile_sink), so 16 bits reach 1 MB.
+            TILE_UNIT = 16
+            TILE_UNIT_SHIFT = 4
+
             # THE CELL CHANGES HELD FOR THE FRAME'S END (`set_tile ..., held: true`, Reference#exec_set_tile), in the
             # order the game made them: each the place of its background's record, the place of its tile's pixels,
             # and its column and row. A column or row too big for a word is out of every map, and is kept as FFFFh,
@@ -263,9 +268,9 @@ module VBlank
             # can turn, as a Turned. +scene_at+ is where the number of the scene up is kept, in a game with scenes. +crosses+
             # is whether the game shows both kinds of screen.
             def emit(asm, memory, levels:, backgrounds:, cells: false, held: false, maps: false, runs: false, bars: [], alone: [],
-                     live_bends: nil, turned: [], scene_at: nil, crosses: false)
+                     live_bends: nil, turned: [], scene_at: nil, crosses: false, tiles_at: nil)
               emit_requests(asm, memory, backgrounds, held: held, crosses: crosses)
-              emit_paint_run(asm, memory) if runs
+              emit_paint_run(asm, memory, tiles_at) if runs
               emit_set_cell(asm, memory) if cells
               emit_held(asm, memory) if held
               emit_show_map(asm, memory) if maps
@@ -278,7 +283,7 @@ module VBlank
               emit_fill_rows(asm, memory)
               emit_window(asm, memory, turned)
               emit_stamp(asm, memory)
-              emit_map_row(asm, memory)
+              emit_map_row(asm, memory, tiles_at)
             end
 
             def at(memory, name, size = 32) = X86.mem(nil, memory[name], size: size)
@@ -542,7 +547,7 @@ module VBlank
             # background the run paints laid out from what the list holds now, each pixel its colour, or nought
             # with its mask set where its place is nought, the see-through one (Reference#copy_run_tiles). A byte
             # past the list's last item is nought, which is all see-through. Keeps BP.
-            def emit_paint_run(asm, memory)
+            def emit_paint_run(asm, memory, tiles_at = nil)
               word = ->(name) { at(memory, "rt scenery run #{name}", 16) }
               list = ->(part) { X86.mem(:bx, part, size: 16) }
               header = ->(part) { X86.mem(:bx, part, seg: :gs, size: 16) }
@@ -593,12 +598,22 @@ module VBlank
               asm.mov(:si, header.call(RUN_PLACES))
               asm.add(:si, word.call("byte"))
               asm.add(:si, word.call("byte"))
-              asm.mov(:di, X86.mem(:si, 0, seg: :gs, size: 16))
-              asm.add(:di, word.call("pixels"))
+              if tiles_at
+                # The tile's place is in units from where the tiles start (TILE_UNIT), and the pixels are reached through EDI.
+                asm.movzx(:edi, X86.mem(:si, 0, seg: :gs, size: 16))
+                asm.movzx(:edx, word.call("pixels"))
+                asm.shl(:edx, TILE_UNIT_SHIFT)
+                asm.add(:edi, :edx)
+                asm.add(:edi, tiles_at)
+              else
+                asm.mov(:di, X86.mem(:si, 0, seg: :gs, size: 16))
+                asm.add(:di, word.call("pixels"))
+              end
               asm.mov(:dl, :al)
               asm.and(:dl, 0x0F) # the left pixel's place
               asm.call("rt_scenery_run_pixel")
-              asm.inc(:di)
+              pixel = tiles_at ? :edi : :di
+              asm.inc(pixel)
               asm.mov(:dl, :al)
               asm.shr(:dl, 4)
               asm.call("rt_scenery_run_pixel")
@@ -613,8 +628,15 @@ module VBlank
 
               # The pixel at DI given place DL of the run's colours, with BX at the run's header. Keeps AL and DI.
               asm.label("rt_scenery_run_pixel")
-              asm.mov(:si, :di)
-              asm.add(:si, word.call("mask"))
+              wide = tiles_at ? %i[edi esi] : %i[di si]
+              if tiles_at
+                asm.movzx(:esi, word.call("mask"))
+                asm.shl(:esi, TILE_UNIT_SHIFT)
+                asm.add(:esi, :edi)
+              else
+                asm.mov(:si, :di)
+                asm.add(:si, word.call("mask"))
+              end
               asm.test(:dl, :dl)
               asm.je("rt_scenery_run_see_through")
               asm.push(:bx)
@@ -623,12 +645,12 @@ module VBlank
               asm.add(:bx, :cx)
               asm.mov(:dl, X86.mem(:bx, 0, seg: :gs, size: 8))
               asm.pop(:bx)
-              asm.mov(X86.mem(:di, 0, seg: :gs, size: 8), :dl)
-              asm.mov(X86.mem(:si, 0, seg: :gs, size: 8), 0)
+              asm.mov(X86.mem(wide[0], 0, seg: :gs, size: 8), :dl)
+              asm.mov(X86.mem(wide[1], 0, seg: :gs, size: 8), 0)
               asm.ret
               asm.label("rt_scenery_run_see_through")
-              asm.mov(X86.mem(:di, 0, seg: :gs, size: 8), 0)
-              asm.mov(X86.mem(:si, 0, seg: :gs, size: 8), 0xFF)
+              asm.mov(X86.mem(wide[0], 0, seg: :gs, size: 8), 0)
+              asm.mov(X86.mem(wide[1], 0, seg: :gs, size: 8), 0xFF)
               asm.ret
             end
 
@@ -1353,7 +1375,7 @@ module VBlank
             # A background that can turn, as the drawing of it is written: its record's place, and its tiles' width and
             # height, its grid's columns and rows (each a power of two, so a place on the map comes round by a mask),
             # where its cells are, where its tiles with see-through pixels start and how far past them a mask is.
-            Turned = Data.define(:record, :tile_w, :tile_h, :cols, :rows, :cells, :mixed, :mask_delta)
+            Turned = Data.define(:record, :tile_w, :tile_h, :cols, :rows, :cells, :mixed, :mask_delta, :tiles_at)
 
             def turned_label(background) = "rt_scenery_turned_#{background.record}"
 
@@ -1455,14 +1477,24 @@ module VBlank
               asm.shl(:ebx, tile_shift)
               asm.and(:eax, background.tile_w - 1)
               asm.add(:ebx, :eax)
-              asm.add(:bx, :si)
-              asm.add(:bx, X86.mem(nil, memory[COLORS_OFFSET], seg: :ss, size: 16))
+              if background.tiles_at
+                # A flat build keeps a tile's place in units from where the tiles start (TILE_UNIT), and reads it through EBX.
+                asm.movzx(:eax, :si)
+                asm.add(:ax, X86.mem(nil, memory[COLORS_OFFSET], seg: :ss, size: 16))
+                asm.shl(:eax, TILE_UNIT_SHIFT)
+                asm.add(:ebx, :eax)
+                asm.add(:ebx, background.tiles_at)
+              else
+                asm.add(:bx, :si)
+                asm.add(:bx, X86.mem(nil, memory[COLORS_OFFSET], seg: :ss, size: 16))
+              end
+              pixel = background.tiles_at ? :ebx : :bx
               asm.cmp(:si, background.mixed)
               asm.jb("#{tag}_solid")
-              asm.cmp(X86.mem(:bx, background.mask_delta, size: 8), 0xFF)
+              asm.cmp(X86.mem(pixel, background.tiles_at ? background.mask_delta * TILE_UNIT : background.mask_delta, size: 8), 0xFF)
               asm.je("#{tag}_empty")
               asm.label("#{tag}_solid")
-              asm.mov(:al, X86.mem(:bx, 0, size: 8))
+              asm.mov(:al, X86.mem(pixel, 0, size: 8))
               asm.mov(X86.mem(:di, 0, seg: :es, size: 8), :al)
               asm.label("#{tag}_empty")
               asm.inc(:di)
@@ -1603,7 +1635,7 @@ module VBlank
             # the edge; and the pixels go four at a time: a solid tile's copied, and one with see-through pixels
             # laid with its mask (the picture kept where the mask is set, the tile's pixel put in where it is not).
             # While the row is drawn DS is the art, and the row's own numbers are read through SS.
-            def emit_map_row(asm, memory)
+            def emit_map_row(asm, memory, tiles_at = nil)
               half = ->(name) { at(memory, name, 16) }
               kept = ->(name) { X86.mem(nil, memory[name], seg: :ss, size: 16) }
               record = ->(name) { X86.mem(:si, field(name), seg: :gs, size: 16) }
@@ -1684,6 +1716,7 @@ module VBlank
               Rows.emit_row_start(asm, memory.screen, :ebp)
               asm.pop(:cx)
               asm.add(:di, :cx)
+              asm.movzx(:edi, :di) if tiles_at # the tiles are copied from through a 32-bit address, to through this one's 32 bits too
               asm.mov(:bp, at(memory, CLIP_RIGHT, 16))
               asm.sub(:bp, :cx) # the pixels of the row still to go
               asm.pop(:dx) # how far into the first tile
@@ -1705,43 +1738,64 @@ module VBlank
               asm.add(:bx, 2)
               asm.cmp(:ax, NO_TILE)
               asm.je("rt_scenery_map_row_empty")
-              asm.mov(:si, :ax)
-              asm.add(:si, :dx)
-              asm.add(:si, kept.call(COLORS_OFFSET))
+              if tiles_at
+                # The tile is where the cell says in units from where the tiles start (TILE_UNIT), so its place is
+                # worked out in 32 bits and copied from by the wide string instructions: ESI and ECX, not SI and CX.
+                asm.movzx(:esi, :ax)
+                asm.add(:si, kept.call(COLORS_OFFSET)) # in units too
+                asm.shl(:esi, TILE_UNIT_SHIFT)
+                asm.movzx(:edx, :dx)
+                asm.add(:esi, :edx)
+                asm.add(:esi, tiles_at)
+              else
+                asm.mov(:si, :ax)
+                asm.add(:si, :dx)
+                asm.add(:si, kept.call(COLORS_OFFSET))
+              end
               asm.cmp(:ax, kept.call(MIXED))
               asm.jae("rt_scenery_map_row_mixed")
+              asm.movzx(:ecx, :cx) if tiles_at
               asm.mov(:ax, :cx)
               asm.shr(:cx, 2)
-              asm.movs(32, rep: true)
+              asm.movs(32, rep: true, wide: !tiles_at.nil?)
               asm.mov(:cx, :ax)
               asm.and(:cx, 3)
-              asm.movs(8, rep: true)
+              asm.movs(8, rep: true, wide: !tiles_at.nil?)
               asm.jmp("rt_scenery_map_row_next")
 
               asm.label("rt_scenery_map_row_mixed")
               asm.push(:bx)
-              asm.mov(:bx, :si)
-              asm.add(:bx, kept.call(MASK_DELTA))
+              # The mask is a fixed distance past its tile's pixels. A flat build reads both through 32-bit registers.
+              source, mask = tiles_at ? %i[esi ebx] : %i[si bx]
+              if tiles_at
+                asm.movzx(:eax, kept.call(MASK_DELTA))
+                asm.shl(:eax, TILE_UNIT_SHIFT)
+                asm.mov(:ebx, :esi)
+                asm.add(:ebx, :eax)
+              else
+                asm.mov(:bx, :si)
+                asm.add(:bx, kept.call(MASK_DELTA))
+              end
               asm.label("rt_scenery_map_row_four")
               asm.cmp(:cx, 4)
               asm.jb("rt_scenery_map_row_one")
               asm.mov(:eax, X86.mem(:di, 0, seg: :es, size: 32))
-              asm.and(:eax, X86.mem(:bx, 0, size: 32))
-              asm.or(:eax, X86.mem(:si, 0, size: 32))
+              asm.and(:eax, X86.mem(mask, 0, size: 32))
+              asm.or(:eax, X86.mem(source, 0, size: 32))
               asm.stos(32)
-              asm.add(:si, 4)
-              asm.add(:bx, 4)
+              asm.add(source, 4)
+              asm.add(mask, 4)
               asm.sub(:cx, 4)
               asm.jmp("rt_scenery_map_row_four")
               asm.label("rt_scenery_map_row_one")
               asm.test(:cx, :cx)
               asm.je("rt_scenery_map_row_laid")
               asm.mov(:al, X86.mem(:di, 0, seg: :es, size: 8))
-              asm.and(:al, X86.mem(:bx, 0, size: 8))
-              asm.or(:al, X86.mem(:si, 0, size: 8))
+              asm.and(:al, X86.mem(mask, 0, size: 8))
+              asm.or(:al, X86.mem(source, 0, size: 8))
               asm.stos(8)
-              asm.inc(:si)
-              asm.inc(:bx)
+              asm.inc(source)
+              asm.inc(mask)
               asm.dec(:cx)
               asm.jmp("rt_scenery_map_row_one")
               asm.label("rt_scenery_map_row_laid")
