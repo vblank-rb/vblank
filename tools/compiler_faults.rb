@@ -368,7 +368,7 @@ module CompilerFaults
           "        record(IR::Build.set(@ruby_compiler_scene_up.node.name, IR::Build.int(0))) if @ruby_compiler_scene_up\n", "scene_classes"),
     fault("a scene's numbers are in no part open at its scene line", "per_frame_verbs", "owners = [name, *part_owners_here].uniq", "owners = [name]", "scene_classes"),
     fault("a second scene run in a pass goes on", "per_frame_verbs",
-          "IR::Build.binop(:!=, IR::Build.var_ref(ran.node.name), IR::Build.int(0))", "IR::Build.int(0)", "scene_classes"),
+          "IR::Build.binop(:!=, IR::Build.var_ref(@ruby_compiler_scene_ran.node.name), IR::Build.int(0))", "IR::Build.int(0)", "scene_classes"),
     fault("a verb asked of a scene is asked of the scene", "walk",
           "        receiver = scene_or_game(node, receiver, name) if receiver.is_a?(DSL::Scene)\n        return or_nil_call", "        return or_nil_call", "scene_classes"),
     fault("a verb with a block asked of a scene is asked of the scene", "loops",
