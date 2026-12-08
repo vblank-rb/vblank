@@ -77,6 +77,17 @@ class TestGenesisFMParts < Minitest::Test
     assert_equal algorithm_byte(organ), fm_registers(run).getbyte(ChipWrites.fm_register(ChipWrites::ALGORITHM, 0))
   end
 
+  def test_an_instrument_that_listens_to_the_wave_sets_the_chips_wave_and_the_voices_depths
+    vibrating = FMInstrument.new(algorithm: 4, lfo_speed: 5, amplitude_depth: 2, pitch_depth: 3,
+                                 operators: [{}, {}, { amplitude_modulation: true }, { amplitude_modulation: true }])
+    run = checked(frames: 10) { voice(:lead, plays: vibrating) { |v| v.note :C4, :quarter } }
+    registers = fm_registers(run)
+
+    assert_equal ChipWrites::LFO_ON | 5, registers.getbyte(ChipWrites::LFO)
+    assert_equal ChipWrites::BOTH_SPEAKERS | (2 << 4) | 3, registers.getbyte(ChipWrites.fm_register(ChipWrites::SPEAKERS, 0))
+    assert_equal 0x80, registers.getbyte(ChipWrites.fm_register(ChipWrites::OPERATOR_DECAY, 0, ChipWrites::OPERATOR_PLACES[2])) & 0x80
+  end
+
   def test_a_part_is_heard_at_its_pitch
     sine = sine_instrument
     assert_in_delta 440, pitch_heard { voice(:lead, plays: sine) { |v| v.note :A4, :whole } }, 12

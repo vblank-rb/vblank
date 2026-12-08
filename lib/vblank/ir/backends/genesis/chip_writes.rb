@@ -105,6 +105,8 @@ module VBlank
           LOWEST_FM_VOICE_OF_SECOND_PART = 3
           FREQUENCY_LOW = 0xA0
           FREQUENCY_HIGH = 0xA4
+          LFO = 0x22 # Bit 3 starts the chip's slow wave, bits 0 to 2 are its speed
+          LFO_ON = 0x08
           ALGORITHM = 0xB0
           SPEAKERS = 0xB4
           BOTH_SPEAKERS = 0xC0
@@ -247,7 +249,7 @@ module VBlank
             writes.map do |write|
               next write unless write.first == :fm && write[1] == SPEAKERS
 
-              [:fm, SPEAKERS, side == :left ? LEFT_SPEAKER : RIGHT_SPEAKER]
+              [:fm, SPEAKERS, (write[2] & 0x3F) | (side == :left ? LEFT_SPEAKER : RIGHT_SPEAKER)]
             end
           end
 
@@ -284,7 +286,8 @@ module VBlank
               writes << [:fm, at.call(OPERATOR_RELEASE), (operator.sustain_level << 4) | operator.release]
               writes << [:fm, at.call(OPERATOR_SHAPE), operator.ssg_eg]
             end
-            writes << [:fm, fm_register(ALGORITHM, voice), (instrument.feedback << 3) | instrument.algorithm]
+            writes << [:fm, LFO, LFO_ON | instrument.lfo_speed] unless instrument.lfo_speed.nil?
+    writes << [:fm, fm_register(ALGORITHM, voice), (instrument.feedback << 3) | instrument.algorithm]
           end
 
           # How far down +volume+ (0 to 15) takes an operator, in the chip's steps of 0.75 decibel: none for the
@@ -308,7 +311,7 @@ module VBlank
             return [[:fm, KEY, key_code(voice)]] unless sounds?(channel, frequency, volume)
 
             [[:fm, KEY, key_code(voice)], *fm_carrier_levels(channel, instrument, volume),
-             [:fm, fm_register(SPEAKERS, voice), BOTH_SPEAKERS], *fm_frequency(frequency, voice),
+             [:fm, fm_register(SPEAKERS, voice), BOTH_SPEAKERS | (instrument.amplitude_depth << 4) | instrument.pitch_depth], *fm_frequency(frequency, voice),
              [:fm, KEY, KEY_ON | key_code(voice)]]
           end
 

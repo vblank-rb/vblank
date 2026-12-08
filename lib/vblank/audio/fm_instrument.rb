@@ -84,31 +84,61 @@ module VBlank
     #
     # The algorithm (0 to 7) says which operators bend which and which are heard. The operators
     # that are heard are the carriers (#carriers); the volume of a note and the music volume act on
-    # those alone. Operators are numbered 1 to 4, as the chip's data sheet numbers them.
-    FMInstrument = Data.define(:algorithm, :feedback, :operators)
+# those alone. Operators are numbered 1 to 4, as the chip's data sheet numbers them.
+#
+# The chip has one slow wave, its LFO, that can swell and dip the loudness of the operators that say
+# `amplitude_modulation: true` and wobble the pitch of the voice:
+#
+# - +lfo_speed+ (0 to 7, or nil for none) how fast the wave runs: 0 is about 4 times a second, 7 about 72.
+# - +amplitude_depth+ (0 to 3) how far it moves the loudness of those operators: 0 is not at all.
+# - +pitch_depth+ (0 to 7) how far it moves the voice's pitch: 0 is not at all.
+#
+# The wave is the chip's, one for all six voices: loading an instrument that names an +lfo_speed+ sets
+# it, and an instrument that names none leaves it as it is.
+FMInstrument = Data.define(:algorithm, :feedback, :operators, :lfo_speed, :amplitude_depth, :pitch_depth)
 
     class FMInstrument
       OPERATORS = 4
       ALGORITHMS = 8
       FEEDBACKS = 8
+      LFO_SPEEDS = 8
 
       # The operators each algorithm sends to the speaker, numbered from 1.
       CARRIERS = Ractor.make_shareable([[4], [4], [4], [4], [2, 4], [2, 3, 4], [2, 3, 4], [1, 2, 3, 4]])
 
-      def initialize(algorithm:, operators:, feedback: 0)
+      def initialize(algorithm:, operators:, feedback: 0, lfo_speed: nil, amplitude_depth: 0, pitch_depth: 0)
         refuse_out_of_range!("algorithm", algorithm, ALGORITHMS - 1)
         refuse_out_of_range!("feedback", feedback, FEEDBACKS - 1)
+        refuse_out_of_range!("LFO speed", lfo_speed, LFO_SPEEDS - 1) unless lfo_speed.nil?
+        refuse_out_of_range!("amplitude depth", amplitude_depth, 3)
+        refuse_out_of_range!("pitch depth", pitch_depth, 7)
         unless operators.is_a?(Array) && operators.size == OPERATORS
           raise ArgumentError, "An FM instrument has four operators, and this one has " \
                                "#{operators.respond_to?(:size) ? operators.size : operators.inspect}. " \
                                "To fix this, give `operators:` a list of four."
         end
         made = operators.each_with_index.map { |operator, i| FMOperator.of(operator, i + 1) }
-        super(algorithm: algorithm, feedback: feedback, operators: made.freeze)
+        refuse_modulation_without_the_wave!(made, lfo_speed, amplitude_depth, pitch_depth)
+        super(algorithm: algorithm, feedback: feedback, operators: made.freeze, lfo_speed: lfo_speed,
+              amplitude_depth: amplitude_depth, pitch_depth: pitch_depth)
       end
 
       # The numbers, from 1, of the operators that are heard.
       def carriers = CARRIERS.fetch(algorithm)
+
+      # A depth does nothing without the wave to run, and an operator that listens to the wave does nothing
+      # without a depth, so each is a mistake that would make no sound.
+      private def refuse_modulation_without_the_wave!(operators, lfo_speed, amplitude_depth, pitch_depth)
+        if lfo_speed.nil? && (amplitude_depth.positive? || pitch_depth.positive?)
+          raise ArgumentError, "This FM instrument has an amplitude depth or a pitch depth, but no LFO speed. The chip's slow wave " \
+                               "does not run, so nothing moves. To fix this, give `lfo_speed:` from 0 to #{LFO_SPEEDS - 1}."
+        end
+        return unless operators.any?(&:amplitude_modulation) && (lfo_speed.nil? || amplitude_depth.zero?)
+
+        raise ArgumentError, "An operator of this FM instrument says `amplitude_modulation: true`, but the instrument has no " \
+                             "`lfo_speed:` or an `amplitude_depth:` of 0, so the operator is not moved. To fix this, give " \
+                             "`lfo_speed:` and an `amplitude_depth:` from 1 to 3."
+      end
 
       # +value+ of the instrument's +name+ must be a whole number from 0 to +most+.
       private def refuse_out_of_range!(name, value, most)

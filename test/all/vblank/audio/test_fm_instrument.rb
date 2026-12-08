@@ -99,4 +99,22 @@ class TestFMInstrument < Minitest::Test
     assert_raises(ArgumentError) { FMOperator.new(amplitude_modulation: 1) }
     assert FMOperator.new(amplitude_modulation: true).amplitude_modulation
   end
+
+  def test_an_operator_that_listens_to_the_wave_needs_the_wave_and_a_depth
+    listening = [{ amplitude_modulation: true }, {}, {}, {}]
+
+    [{}, { lfo_speed: 3 }, { amplitude_depth: 2 }].each do |settings|
+      error = assert_raises(ArgumentError, settings.inspect) { FMInstrument.new(algorithm: 0, operators: listening, **settings) }
+
+      assert_includes error.message, "lfo_speed"
+    end
+    assert_equal 2, FMInstrument.new(algorithm: 0, operators: listening, lfo_speed: 3, amplitude_depth: 2).amplitude_depth
+  end
+
+  def test_a_depth_without_a_speed_is_refused_and_the_ranges_are_checked
+    assert_raises(ArgumentError) { FMInstrument.new(algorithm: 0, operators: [{}] * 4, pitch_depth: 1) }
+    assert_raises(ArgumentError) { FMInstrument.new(algorithm: 0, operators: [{}] * 4, lfo_speed: 8) }
+    assert_raises(ArgumentError) { FMInstrument.new(algorithm: 0, operators: [{}] * 4, lfo_speed: 0, amplitude_depth: 4) }
+    assert_raises(ArgumentError) { FMInstrument.new(algorithm: 0, operators: [{}] * 4, lfo_speed: 0, pitch_depth: 8) }
+  end
 end
