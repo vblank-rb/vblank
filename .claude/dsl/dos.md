@@ -174,8 +174,8 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 - `sound_driver` — works: `effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's `sent_after_rows:` are refused: they set the sound driver of the Game Boy Advance, which a PC does not have.
 - `sample` — works: the processor mixes recordings, up to eight at a time, each with its own loudness, and the Sound Blaster plays the mix.
 - `instrument` — works: see `sample`.
-- `adlib_song` — works: it plays as the recording the log's writes make (see `sample`).
-- `adlib_effect` — works: see `adlib_song`.
+- `adlib_song` — works: the log's writes go to the AdLib card as their ticks come, from the log's few bytes and not a recording. The card is sent a frame's ticks together, as the frame begins. `play(pitch:)` and a `volume:` other than `:full` are refused, and the log must end within the first 64K of the program's tables.
+- `adlib_effect` — works: it plays on channel 0 of the card, over the song. The song's writes to channel 0 wait until the effect ends, and are then sent again. A second effect started while one sounds takes the channel from it.
 
 ## Not made yet
 

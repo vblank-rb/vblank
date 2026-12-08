@@ -49,9 +49,21 @@ module VBlank
             return [] unless @places.runtime.key?(Runtime::Samples::VOICE_TABLE)
 
             table = runtime_place(Runtime::Samples::VOICE_TABLE)
-            Array.new(Runtime::Samples::VOICES) do |voice|
+            recordings = Array.new(Runtime::Samples::VOICES) do |voice|
               at = table + (voice * Runtime::Samples::VOICE_BYTES)
               half(at + Runtime::Samples::ON).zero? ? nil : @places.sound_entries.fetch(half(at + Runtime::Samples::NAME)).last
+            end.compact
+            recordings + read_active_chip_logs
+          end
+
+          # The logs of AdLib writes playing, by name, after the recordings (Runtime::ChipLogs).
+          private def read_active_chip_logs
+            return [] unless @places.runtime.key?(Runtime::ChipLogs::VOICE_TABLE)
+
+            table = runtime_place(Runtime::ChipLogs::VOICE_TABLE)
+            Array.new(Runtime::ChipLogs::VOICES) do |voice|
+              at = table + (voice * Runtime::ChipLogs::VOICE_BYTES)
+              half(at + Runtime::ChipLogs::ON).zero? ? nil : @places.sound_entries.fetch(half(at + Runtime::ChipLogs::NAME)).last
             end.compact
           end
 

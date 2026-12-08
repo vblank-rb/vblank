@@ -156,7 +156,7 @@ module VBlank
           # +saves+ is whether the game keeps anything in save memory, +clock+ whether it reads or sets the
           # clock, and +area+ whether it holds drawing to an area: a game that does none has none of them.
           def reserve(memory, saves:, clock:, area:, sprites:, walks:, view: false, turned: false, stacked: false, overlaps: false,
-                      sound: false, music: false, effects: 0, music_level: false, music_changes: Music::NO_CHANGES, samples: false)
+                      sound: false, music: false, effects: 0, music_level: false, music_changes: Music::NO_CHANGES, samples: false, chip_logs: false)
             Overlap.reserve(memory) if overlaps
             Fades.reserve(memory) if walks
             View.reserve(memory) if view
@@ -169,7 +169,7 @@ module VBlank
             Saving.reserve(memory) if saves
             Clock.reserve(memory) if clock
             Sound.reserve(memory) if sound
-            Samples.reserve(memory) if samples
+            Samples.reserve(memory, chip_logs: chip_logs) if samples
             Music.reserve(memory, effects: effects, level: music_level, changes: music_changes) if music
           end
 

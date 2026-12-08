@@ -115,9 +115,10 @@ module VBlank
             PLACES = [VOICE_TABLE].freeze
 
             # What a reader of the running program needs to say which recordings sound.
-            def self.places(memory) = PLACES.to_h { |name| [name, memory[name]] }
+            def self.places(memory) = (PLACES + [ChipLogs::VOICE_TABLE].select { |name| memory.reserved?(name) }).to_h { |name| [name, memory[name]] }
 
-            def self.reserve(memory)
+            def self.reserve(memory, chip_logs: false)
+              ChipLogs.reserve(memory) if chip_logs
               WORDS.each { |name| memory.reserve(name, 4) }
               memory.reserve(VOICE_TABLE, VOICES_IN_ALL * VOICE_BYTES)
               memory.reserve(SUMS, HALF * 8)
@@ -128,7 +129,12 @@ module VBlank
 
             # What the build holds for the program: +per_frame+, the samples a frame of the interpreter holds,
             # +time_constant+, the card's own number for the rate, and +main_volume+ (or nil).
-            Settings = Data.define(:per_frame, :time_constant, :main_volume, :rate)
+            #
+            # +chip_logs+ is nil, or the ChipLogs::Settings of a program that plays songs and effects kept as logs of AdLib writes,
+            # which move on with the recordings' frames.
+            Settings = Data.define(:per_frame, :time_constant, :main_volume, :rate, :chip_logs) do
+              def initialize(per_frame:, time_constant:, main_volume:, rate:, chip_logs: nil) = super
+            end
 
             def self.emit(asm, memory, settings)
               at = ->(name) { X86.mem(nil, memory[name], size: 32) }
@@ -138,8 +144,9 @@ module VBlank
               emit_play(asm, memory)
               emit_wave_and_noise(asm, memory)
               emit_noise_commands(asm, memory, settings)
-              emit_stop(asm, memory)
+              emit_stop(asm, memory, settings)
               emit_frames(asm, memory, settings)
+              ChipLogs.emit(asm, memory, settings.chip_logs) if settings.chip_logs
             end
 
             # The place of +field+ in the voice +BX+ holds.
@@ -742,8 +749,9 @@ module VBlank
 
             # rt_sample_stop: EAX = the number of the log entry [:sample, name] of the voices to stop, or -1 for
             # every voice. Changes nothing.
-            def self.emit_stop(asm, memory)
+            def self.emit_stop(asm, memory, settings)
               asm.label("rt_sample_stop")
+              asm.call("rt_chiplog_stop") if settings.chip_logs
               asm.pushf
               asm.cli
               asm.push(:ebx)
@@ -773,6 +781,7 @@ module VBlank
             def self.emit_frames(asm, memory, settings)
               ending = memory[VOICE_TABLE] + (VOICES * VOICE_BYTES)
               asm.label("rt_sample_frames")
+              asm.call("rt_chiplog_frames") if settings.chip_logs
               %i[eax ebx ecx edx esi].each { |register| asm.push(register) }
               asm.label("rt_sample_frame_next")
               asm.test(:ecx, :ecx)

@@ -25,6 +25,8 @@ require_relative "dos/runtime/mode_x"
 require_relative "dos/runtime/saving"
 require_relative "dos/runtime/clock"
 require_relative "dos/runtime/sound"
+require_relative "dos/runtime/chip_logs"
+require_relative "dos/chip_logs"
 require_relative "dos/runtime/samples"
 require_relative "dos/runtime/music"
 require_relative "dos/runtime/effects"
@@ -177,7 +179,7 @@ module VBlank
                                   music: Lowering::Sound.songs?(program), effects: Lowering::Sound.effect_count(program),
                                   music_level: Lowering::Sound.follows_level?(program),
                                   music_changes: Lowering::Sound.changes_of(program),
-                                  samples: Lowering::Sound.samples?(program))
+                                  samples: Lowering::Sound.samples?(program), chip_logs: Lowering::Sound.chip_logs?(program))
           memory.reserve(Runtime::Frame::LAST_PASS, 4) if cache.plan.keeps_last_pass_number?
           Lowering::Sprites.reserve(memory, program)
           Lowering::Scenery.reserve(memory, program)

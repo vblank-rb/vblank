@@ -12,11 +12,17 @@ module VBlank
 
           private
 
-          # The sound log, and then the AdLib itself: the log must be the interpreter's, and the writes the card
+          # The sound log, and then the AdLib itself. A game that plays logs of AdLib writes is held to those logs (ChipLogs)
+          # and plays no beep or song of notes, since the two would share the card's registers. Otherwise: the log must be the interpreter's, and the writes the card
           # was given must be what each entry of it means (ChipWrites.difference), so a write that never
           # arrived, or arrived at the wrong register, shows up in the chip and not only in the log.
           def further_difference(program, _before)
             return unless sound?
+
+            logs = program.walk.select { |node| node.kind == :sample && node.chip_log }.to_h { |node| [node.name, node.chip_log] }
+            unless logs.empty?
+              return self.class.sounds_difference(@interpreter_sounds, audio_played) || ChipLogs.difference(audio_as_logged, opl_writes, logs: logs, voicing: Lowering::Sound.voicing_for(program))
+            end
 
             self.class.sounds_difference(@interpreter_sounds, audio_played) || ChipWrites.difference(audio_as_logged, opl_writes, frames_played: @frames_recorded,
                                                                                                  voicing: Lowering::Sound.voicing_for(program))

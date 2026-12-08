@@ -23,6 +23,8 @@ module VBlank
             MOST_RECORDING_BYTES = 256 * 1024
 
             PART_RECORDING_SHAPES = "recordings with a loudness shape (`envelope:`)"
+            PART_CHIP_LOG_OPTIONS = "AdLib logs played with a pitch or a volume"
+            PART_CHIP_LOG_LONG = "AdLib logs of more than 16000 writes"
             PART_LONG_RECORDINGS = "recordings of more than #{MOST_SAMPLES} samples, or #{MOST_RECORDING_BYTES / 1024}K in all".freeze
 
             # Whether +program+ makes any sound this build plays.
@@ -33,6 +35,16 @@ module VBlank
 
             # Whether a song or sound effect of +program+ has a part on the noise voice, which the hiss in the mix plays.
             def self.noise_part?(program) = IR::Tunes.declared_songs(program).any? { |song| IR::Tunes.parts_on(song, :noise).positive? }
+
+            # Whether +program+ plays a song or effect it was given as a log of AdLib writes (`adlib_song`, `adlib_effect`), which
+            # the card plays from the log itself and not as a recording (Runtime::ChipLogs).
+            def self.chip_logs?(program) = !played_chip_logs(program).empty?
+
+            # The samples +program+ plays that carry a log of AdLib writes, by name.
+            def self.played_chip_logs(program)
+              played = program.walk.select { |node| node.kind == :play_sample }.to_set(&:name)
+              program.walk.select { |node| node.kind == :sample && node.chip_log && played.include?(node.name) }.uniq(&:name)
+            end
 
             # Whether +program+ plays songs, and so carries their table and their player (Runtime::Music).
             def self.songs?(program) = program.walk.any? { |node| %i[play_song stop_music play_from_list hold_music play_sound_effect].include?(node.kind) }
@@ -90,7 +102,8 @@ module VBlank
               Runtime::Samples::Settings.new(per_frame: clock.samples_a_frame,
                                              time_constant: 256 - (1_000_000.0 / clock.rate).round,
                                              main_volume: main == VBlank::Audio::Sound::MAIN_VOLUME_LOUDEST ? nil : main,
-                                             rate: clock.rate)
+                                             rate: clock.rate,
+                                             chip_logs: Sound.chip_logs?(@program) ? Runtime::ChipLogs::Settings.new(channel_zero_at: @chip_log_flags_at) : nil)
             end
 
             # Every entry of the sound log the program can write, by the number it writes.
@@ -179,6 +192,8 @@ module VBlank
               by_samples = {}
               @program.walk.select { |node| node.kind == :play_sample }.map(&:name).uniq.each do |name|
                 node = declared.fetch(name) { raise LoweringError, "The game plays the recording #{name.inspect}, which it never declares. To fix this, declare it with `sample`." }
+                next if node.chip_log # played from the card, from a table of writes (#make_chip_log_table)
+
                 refuse_unmade_recording!(node)
                 @sample_paragraphs[name] = by_samples[node.bytes] ||= begin
                   at = @sound_region.bytesize / 16
@@ -276,6 +291,8 @@ module VBlank
             # mix reads it from the next half of the buffer, and the frames count it from this pass.
             def emit_play_sample(node)
               declared = @program.walk.find { |each| each.kind == :sample && each.name == node.name }
+              return emit_play_chip_log(node, declared) if declared.chip_log
+
               info = Assets::Sample.of(declared)
               frequency = VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(node.pitch || info.note || :C4)
               step = IR::Mixing.step(info, frequency, sample_clock.rate)
@@ -286,6 +303,53 @@ module VBlank
                 @asm.mov(:si, info.length)
                 @asm.mov(:di, @sample_paragraphs.fetch(node.name))
                 @asm.call("rt_sample_play")
+              end
+            end
+
+            # A log of AdLib writes, played from the card (Runtime::ChipLogs): its voice counts frames as the recording's would
+            # in the interpreter's mix (the same step and length, so it ends and reads back on the same frame), and the card is sent
+            # the writes as their ticks fall due. A pitch other than the log's own and a volume other than full are refused: the
+            # card plays what the log says.
+            def emit_play_chip_log(node, declared)
+              refuse_chip_log_options!(node)
+              info = Assets::Sample.of(declared)
+              step = IR::Mixing.step(info, VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(info.note || :C4), sample_clock.rate)
+              back = node.loop ? info.length : 0
+              kind = declared.chip_log.takes_voice ? Runtime::ChipLogs::EFFECT : Runtime::ChipLogs::SONG
+              emit_sound_entry([:sample, node.name]) do
+                emit_values_into(%i[eax ecx edx ebx], [sound_entry_number([:sample, node.name]), step * sample_clock.samples_a_frame, info.length, back].map { |number| Build.int(number) })
+                @asm.mov(:si, @chip_log_at.fetch(node.name))
+                @asm.mov(:di, kind)
+                @asm.call("rt_chiplog_play")
+              end
+            end
+
+            def refuse_chip_log_options!(node)
+              return if node.pitch.nil? && node.volume == :full
+
+              raise NotMadeYet.new("The log #{node.name.inspect} is played with `#{node.pitch ? "pitch: #{node.pitch.inspect}" : "volume: #{node.volume.inspect}"}`. The DOS build plays an AdLib " \
+                                   "log as it is written, so it cannot change the pitch or the volume. To fix this, play it with no `pitch:` and at `:full` volume.",
+                                   part: PART_CHIP_LOG_OPTIONS)
+            end
+
+            # Each log of AdLib writes the program plays, in the art segment behind the songs' table: the table of which registers
+            # are channel 0's (+@chip_log_flags_at+), then for each log a header (the ticks a frame holds in 65536ths, and where its
+            # writes end) and its writes (Runtime::ChipLogs).
+            def make_chip_log_table
+              @chip_log_at = {}
+              return unless Sound.chip_logs?(@program)
+
+              @chip_log_flags_at = @art.bytesize
+              @art << Runtime::ChipLogs.channel_zero_table
+              screen = @memory.screen
+              Sound.played_chip_logs(@program).each do |declared|
+                log = declared.chip_log
+                @chip_log_at[declared.name] = @art.bytesize
+                ticks_a_frame = (log.ticks_per_second * 65_536 * screen.cycles_a_frame / screen.cycles_a_second.to_f).round
+                ends = @art.bytesize + Runtime::ChipLogs::HEADER_BYTES + (log.writes.size * Runtime::ChipLogs::WRITE_BYTES)
+                raise NotMadeYet.new("The log #{declared.name.inspect} is too long for the DOS build's tables. To fix this, cut it into logs of 16000 writes or fewer.", part: PART_CHIP_LOG_LONG) if ends > 0xFFFF
+
+                @art << [ticks_a_frame, ends, 0].pack("Vvv") << log.to_bytes
               end
             end
 

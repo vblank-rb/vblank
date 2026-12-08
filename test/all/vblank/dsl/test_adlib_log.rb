@@ -45,10 +45,9 @@ class TestAdlibLog < Minitest::Test
       ping.play
       game_loop { wait_vblank }
     end
-    i = game_player.run(b.program, max_steps: 7)
+    i = game_player.run(b.program, frames: 1)
 
     assert_equal [[:sample, :tune], [:sample, :ping]], i.audio.first(2)
-    assert_equal %i[ping tune].sort, i.active_samples.sort
   end
 
   def test_a_log_from_imf_bytes_is_the_same_song

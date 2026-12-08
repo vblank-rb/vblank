@@ -147,6 +147,7 @@ module VBlank
             @palette = palette_of(@program)
             make_art
             make_music_table
+            make_chip_log_table
             make_sound_region
             DOS.refuse_too_much_art!(@art.bytesize) unless flat? # made as far as 64K; flat holds tables past it
             @scene = keep_local(:scene, start: -1) unless @plan.scenes.empty?
