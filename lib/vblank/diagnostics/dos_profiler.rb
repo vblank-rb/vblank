@@ -16,7 +16,9 @@ module VBlank
     # (+places.labels+). An address outside the program is DOS's or the BIOS's (a key's interrupt, the
     # disk, the video BIOS), and is all one line, DOS_AND_BIOS.
     #
-    # THE TIME IS IN DOSBOX'S CYCLES, which is one for each instruction and more for a repeated string
+    # ### The time is in DOSBox's cycles
+    #
+    # The time is in DOSBox's cycles, which is one for each instruction and more for a repeated string
     # instruction or a slow port, and the machine is given a fixed number of them each millisecond
     # (RubyDOSEmulator::Core::CYCLES), so the same program reads the same on every computer. The program
     # spins on the card's retrace bit while it waits for the next frame, so that wait is counted as the
@@ -29,7 +31,7 @@ module VBlank
       MOST_FRAMES_TO_SETTLE = 3600
 
       # The labels of what runs while the game has nothing to do but wait for the screen.
-      WAITS = /\Art_(sleep_until_retrace|retrace_ends|retrace_begins|stopped)/
+      WAITS = /\Art_(sleep_until_retrace|retrace_ends|retrace_begins|stopped)\z/
 
       # The labels of the game's own code, which is all the build records of whose it is.
       GAME_LABELS = /\A(routine |main\b)/
@@ -60,7 +62,7 @@ module VBlank
         run = IR::Backends::DOS::HeadlessRun.new.hold(*keys).run(built.source_program, frames: settle + frames + 1)
         took = ((settle + 1)..(settle + frames)).to_h { |pass| [pass, run.frames_took(pass)] }
         Emulator.load_dos!
-        result_of(took, screen_of(built), *time_of(rom, frames: frames, settle: settle, keys: keys))
+        result_of(took, timing_of(built), *time_of(rom, frames: frames, settle: settle, keys: keys))
       end
 
       # The frame rate the program is built for, and how many lines of the picture a frame has.
@@ -69,7 +71,7 @@ module VBlank
         def line_cycles = RubyDOSEmulator::Core::CYCLES * 1000 / fps / lines_a_frame
       end
 
-      def self.screen_of(places)
+      def self.timing_of(places)
         screen = IR::Backends::DOS::Screen.of(places.source_program)
         Timing.new(fps: screen.cycles_a_second.fdiv(screen.cycles_a_frame),
                    lines_a_frame: Console::DOSHardware::LINES_A_FRAME.fetch(screen.mode))
@@ -81,10 +83,12 @@ module VBlank
         places = rom.built
         shown_at = places.runtime.fetch(IR::Backends::DOS::Runtime::Frame::SHOWN)
         Emulator.with_cartridge(rom, file_name: FILE_NAME) do |core|
-          start_program(core, keys)
+          before_program = start_program(core, keys)
           read = ->(place) { DOSMemory.read32(core, place) }
           core.run_frame while core.frames < MOST_FRAMES_TO_SETTLE && read.call(places.waits_counted_at) <= settle
-          first = core.frames + 1
+          # Frames are counted from the program's own first, as a tape counts them, so the frames the start-up took
+          # before the program was let go are not among them.
+          first = core.frames - before_program + 1
           core.take_processor_time # the first ask starts the count
           shown = []
           by_frame = Array.new(frames) do
@@ -94,25 +98,51 @@ module VBlank
           end
           settled_on = TapeProfile.wait_ended_on(core, pass: settle + 1, first: first, shown: shown,
                                                        most_frames: MOST_FRAMES_TO_SETTLE) { read.call(shown_at) }
-          [time_by_routine(places, screen_of(places)).report(by_frame), first..(first + frames - 1), settled_on]
+          [time_by_routine(places, timing_of(places)).report(by_frame), first..(first + frames - 1), settled_on]
         end
       end
 
-      # A tape's frames are not read one by one on DOS yet.
-      def self.refuse_tape!(tape)
-        return if tape.nil?
+      # +tape+ played on +rom+ from power-on, and each of +frames+ read by itself (TapeProfile).
+      # +routines+ is how many of a frame's routines each reading keeps.
+      def self.run_tape(rom, tape:, frames:, routines: TapeProfile::ROUTINES_KEPT)
+        places = rom.built or raise ArgumentError, "this program carries no record of its build to play it from"
+        Emulator.load_dos!
+        meter = Meter.new(time: time_by_routine(places, timing_of(places)), file_name: FILE_NAME,
+                          shown_at: places.runtime.fetch(IR::Backends::DOS::Runtime::Frame::SHOWN),
+                          passes_at: places.waits_counted_at, routines: routines, places: places)
+        TapeProfile.play(rom, tape: tape, frames: frames, meter: meter)
+      end
 
-        raise ArgumentError, "A DOS profile cannot read a tape's frames one by one yet. To fix this, leave out " \
-                             "the tape. To press a button for the whole profile, give keys (--keys)."
+      # A tape's frames measured on the DOSBox core: the program is let go from its start before the first
+      # frame, its numbers are read from its data segment, and the time is turned from linear addresses to
+      # offsets in its code.
+      class Meter < TapeProfile::ProcessorTimeMeter
+        def initialize(places:, **options)
+          super(**options)
+          @places = places
+        end
+
+        # The program waits for its first frame at its start (DOSProfiler.start_program).
+        def plug_in_controllers(core) = DOSProfiler.start_program(core, [])
+
+        def hold(core, buttons) = DOSProfiler.press(core, buttons)
+
+        def words(core) = [@passes_at, @shown_at].map { |place| DOSMemory.read32(core, place) }
+
+        def processor_time(core) = DOSProfiler.offsets_in_code(core, @places, core.take_processor_time)
       end
 
       # The program is held at its start for a reader (Diagnostics::DOSMemory::START_GATE_AT): play until it
-      # waits there, let it go, and put down the +keys+ it is played with.
+      # waits there, let it go, and put down the +keys+ it is played with. Gives how many frames the start-up took.
       def self.start_program(core, keys)
         core.run_frame until core.gate_closed? || core.frames > DOSProbe::GATE_FRAMES
         core.release_gate
-        core.press(keys.filter_map { |button| DOSProbe::KEYS[button] })
+        press(core, keys)
+        core.frames
       end
+
+      # Puts down the buttons +buttons+ (their names) as keys, and lets go of the others.
+      def self.press(core, buttons) = core.press(buttons.filter_map { |button| DOSProbe::KEYS[button] })
 
       # +spent+ (linear address to cycles, as the core counts) by the offset in the program's code segment. DOS
       # chose the segment, and the program says where its data segment is (DOSMemory), which the build says is

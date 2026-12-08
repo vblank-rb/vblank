@@ -93,6 +93,10 @@ module VBlank
           @counting = false
         end
 
+        # What the core counted since it was last asked, by address, as the profile names addresses. A console
+        # whose core counts by another address than its routines have (DOS's linear one) turns them here.
+        def processor_time(core) = core.take_processor_time
+
         # Two controllers, the console's own ports: nothing to plug in.
         def plug_in_controllers(_core) = nil
 
@@ -114,7 +118,7 @@ module VBlank
           core.take_processor_time unless @counting # the first ask starts the count
           @counting = true
           core.run_frame
-          report = @time.report([core.take_processor_time])
+          report = @time.report([processor_time(core)])
           FrameCost.new(lines_spare: report.fewest_lines_spare, awake_share: 1 - report.idle_share,
                         game: report.game.first(@routines), runtime: report.runtime.first(@routines))
         end
@@ -300,8 +304,8 @@ module VBlank
       def self.refuse_tape!(tape, console)
         return if tape.nil?
 
-        raise ArgumentError, "A #{console} profile cannot play a tape yet. A Game Boy Color, Super Nintendo, Genesis or " \
-                             "PlayStation profile can. To fix this, remove tape:. To hold buttons, use keys:."
+        raise ArgumentError, "A #{console} profile cannot play a tape yet. A Game Boy Color, Super Nintendo, Genesis, " \
+                             "PlayStation or DOS profile can. To fix this, remove tape:. To hold buttons, use keys:."
       end
 
       # The readings, for a person: a line for each frame, and under it its busiest routines.

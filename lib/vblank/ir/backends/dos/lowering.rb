@@ -67,6 +67,9 @@ module VBlank
           # The label of the routine the program itself is, which the runtime calls at power-on.
           MAIN = "main"
 
+          # The labels of the game's own routines: MAIN and the label of each `func` and scene (.routine_label).
+          GAME_ROUTINE = /\A(#{MAIN}\z|routine )/
+
           # The console this lowers for (BuildCache).
           CONSOLE = Console::DOS
 
