@@ -277,6 +277,37 @@ class TestArrayQuestions < Minitest::Test
     end
   end
 
+  def test_each_slice_hands_the_items_a_slice_holds
+    agrees("each_slice", reads: %i[a b c], passes: 5, on: COMPILER) do
+      xs = [1, 2, 3, 4, 5, 6]
+      n = 0
+      a = b = c = 0
+      game_loop do
+        n += 1
+        xs[n % 6] += 1
+        a = 0
+        xs.each_slice(2) { |one, two| a = (a * 3) + (one * 2) - two }
+        b = 0
+        QUESTION_NUMBERS.first(4).each_slice(2) { |one, two| b += one * n + two }
+        c = 0
+        xs.each_slice(3) { |x, y, z| c += x * y - z }
+      end
+    end
+  end
+
+  def test_an_each_slice_with_a_short_last_slice_is_refused
+    refused("each_slice(4) of 6", /`each_slice\(4\)` of 6 items, whose last slice is short/, on: :compiled) do
+      xs = [1, 2, 3, 4, 5, 6]
+      n = 0
+      game_loop { xs.each_slice(4) { |a, b, c, d| n += a + b + c + d.to_i } }
+    end
+    refused("each_slice of one name", /given a block that does not take 2 names/, on: :compiled) do
+      xs = [1, 2, 3, 4]
+      n = 0
+      game_loop { xs.each_slice(2) { |pair| n += pair.sum } }
+    end
+  end
+
   def test_tally_is_refused_in_words
     refused("tally", /`tally` makes a Hash/, on: :compiled) do
       xs = [1, 2, 2]

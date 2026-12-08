@@ -455,6 +455,7 @@ module VBlank
         end
         receiver = room_of_made(receiver) if receiver.is_a?(Walk::PlayedArray) && made_array?(receiver)
         return walk_written_out(node, receiver, arguments) if written_out_walk?(receiver, node.name, arguments, keywords, block: true)
+        return slices_walk(node, receiver, arguments, block) if node.name == :each_slice && (receiver.instance_of?(Array) || receiver.instance_of?(ArrayRoom))
         return drawn_walk(node, receiver, node.name, block) if receiver.is_a?(DrawnArray)
         return reorder_with_block(node, receiver, node.name, block) if arguments.empty? && keywords.empty? && reorder_with_block?(receiver, node.name)
         if receiver.is_a?(ArrayRoom)
@@ -687,6 +688,23 @@ module VBlank
           Rounds.new(count: receiver.size, values: ->(_at) { [] }, item: ->(at) { walked_item(node, receiver, (at * -1) + last) })
         else Rounds.new(count: receiver.size, values: ->(at) { [at] }, item: ->(at) { walked_item(node, receiver, at) })
         end
+      end
+
+      # `each_slice(per) { |a, b| ... }` of +receiver+, an Array of a size the build knows: a round for each +per+ items, each
+      # handed one name. Ruby gives nil to the names of a last slice that is short and the console has no nil there, so the
+      # size must be a whole number of slices; a block that takes the slice as one Array is not built either.
+      def slices_walk(node, receiver, arguments, block)
+        per = arguments.first
+        size = receiver.is_a?(ArrayRoom) ? receiver.known_size : receiver.size
+        refuse_not_built!(node, "`each_slice` given #{per.inspect}") unless arguments.one? && per.is_a?(Integer) && per.positive?
+        refuse_not_built!(node, "`each_slice` of an Array whose size the game changes") if size.nil?
+        refuse_not_built!(node, "`each_slice(#{per})` of #{size} items, whose last slice is short,") unless (size % per).zero?
+        names = parameter_names(block, taking_apart: false)
+        refuse_not_built!(node, "`each_slice(#{per})` given a block that does not take #{per} names,") unless names.size == per
+
+        item = ->(place) { receiver.is_a?(ArrayRoom) ? receiver.read(place) : walked_item(node, receiver, place) }
+        rounds = Rounds.new(count: size / per, values: ->(at) { Array.new(per) { |step| item.call(per == 1 ? at : (at * per) + step) } })
+        known_or_counted(node, block, rounds, receiver)
       end
 
       # `each_char` of +string+, a String known while building: a round for each letter, each handed the letter. The rounds
