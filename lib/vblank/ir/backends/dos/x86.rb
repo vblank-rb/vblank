@@ -352,6 +352,10 @@ module VBlank
           def lgdt(memory) = emit_modrm([0x0F, 0x01], nil, 2, memory, size: 8)
           def lidt(memory) = emit_modrm([0x0F, 0x01], nil, 3, memory, size: 8)
 
+          # smsw register: the machine status word, whose bit 0 says protected mode is already on (a memory manager's, or
+          # Windows', which a program that switches itself cannot share). Unlike mov from cr0 it works in any ring.
+          def smsw(register) = emit([0x0F, 0x01, 0xE0 | field_of(register)].pack("C*"))
+
           # mov eax, cr0 and mov cr0, eax: the control register whose bit 0 is protected mode.
           def mov_from_cr0(register) = emit([0x0F, 0x20, 0xC0 | field_of(register)].pack("C*"))
           def mov_to_cr0(register) = emit([0x0F, 0x22, 0xC0 | field_of(register)].pack("C*"))

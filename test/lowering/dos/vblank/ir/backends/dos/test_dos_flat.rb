@@ -67,6 +67,53 @@ class TestDOSFlat < Minitest::Test
     end
   end
 
+  # What a flat program does besides draw one colour, each held to the interpreter pass for pass (a fault in
+  # protected mode stops the run and names the vector): a sprite over a picture, a fade, and a tiled screen
+  # pixelated, which works the picture through the scratch rows of the one shown.
+  def test_a_sprite_over_a_picture_and_a_fade_play_in_protected_mode
+    run = checked(frames: 6) do
+      screen :bitmap
+      image :block, width: 6, height: 6, data: [:white] * 36
+      clear_screen :blue
+      sprite :block, at: [314, 194], over_picture: true
+      passes = var :passes, 0
+      game_loop do
+        passes += 1
+        fade :black, 50 if passes == 3
+      end
+    end
+
+    assert_operator run.screen.pixel(10, 10), :>=, 0
+  end
+
+  def test_a_tiled_screen_in_blocks_plays_in_protected_mode
+    checked(frames: 6) do
+      screen :tiled
+      image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
+      tiles :ground, "#" => :stripe
+      background :field, tiles: :ground, map: ["#" * 32] * 20
+      size = var :size, 1
+      game_loop do
+        size = 4
+        pixelate size
+      end
+    end
+  end
+
+  # A game that does not fit below the first megabyte is refused in words, not left to a loader that cannot start it.
+  def test_a_game_too_big_for_conventional_memory_is_refused
+    error = assert_raises(DOS::Lowering::NotMadeYet) do
+      DOS.new.build(program_of do
+        screen :bitmap
+        big = table :big, Array.new(350_000) { |n| n & 0xFFFF }, width: :word
+        value = var :value, 0
+        game_loop { value = big[value & 1023] }
+      end)
+    end
+
+    assert_match(/600K/, error.message)
+  end
+
   # The keyboard's interrupt is handled in protected mode too (IRQ 1, moved off the processor's fault vectors).
   def test_keys_reach_a_flat_program_as_the_interpreter_counts_them
     frames = { 3 => [:left], 4 => [:left], 5 => %i[left a], 7 => [:b] }

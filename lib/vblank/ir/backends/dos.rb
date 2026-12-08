@@ -206,7 +206,9 @@ module VBlank
                                     effect_timer: Lowering::Sound.effect_timer(program),
                                     music_level: Lowering::Sound.follows_level?(program), main_volume: program.main_volume,
                                     music_changes: Lowering::Sound.changes_of(program), samples: lowering.sample_settings)
-          refuse_too_much_code!(asm.here) unless flat
+          # Code past one segment stays refused in a flat build too: the routines that read a table in the code (the
+          # sines, the palette fades) address it with 16 bits.
+          refuse_too_much_code!(asm.here)
           art_segment = (asm.here + 15) / 16
           art = lowering.art.ljust((lowering.art.bytesize + 15) / 16 * 16, "\0")
           DOS.refuse_too_much_art!(art.bytesize) unless flat
@@ -214,6 +216,7 @@ module VBlank
           data_segment = sounds_segment + (lowering.sound_region.bytesize / 16)
           shown = DOS.picture_shown_after_data(memory.screen, second: second)
           after_pictures = shown + Runtime::Rows.picture_paragraphs(memory.screen)
+          refuse_too_much_memory!((art_segment * 16) + art.bytesize + lowering.sound_region.bytesize, after_pictures) if flat
           assembled = asm.assemble(art: art_segment, sounds: sounds_segment, data: data_segment, back: data_segment + PICTURE_AFTER_DATA,
                                    shown: data_segment + shown, save: data_segment + after_pictures)
           places = Places.new(variables: lowering.variables, lists: lowering.lists,
@@ -263,6 +266,20 @@ module VBlank
         end
 
         private
+
+# A flat build keeps the whole program, its tables past 64K included, in the memory below the first megabyte that
+        # DOS leaves a program, which is about 600K once DOS, the drivers and the display's memory are taken out. The
+        # image, then the 64K of numbers and the pictures after it, must fit, or the loader refuses to start it.
+        MOST_CONVENTIONAL_BYTES = 600 * 1024
+
+        def refuse_too_much_memory!(image_bytes, paragraphs_after_image)
+          total = image_bytes + (paragraphs_after_image * 16)
+          return if total <= MOST_CONVENTIONAL_BYTES
+
+          raise Lowering::NotMadeYet.new("This game needs #{total / 1024}K of memory, and the DOS build keeps it all below the first " \
+                                         "megabyte, where #{MOST_CONVENTIONAL_BYTES / 1024}K is free. To fix this, make the game's " \
+                                         "pictures and tables smaller.", part: "a program of more than #{MOST_CONVENTIONAL_BYTES / 1024}K")
+        end
 
         def refuse_too_much_code!(bytes)
           return if bytes <= MOST_CODE_BYTES

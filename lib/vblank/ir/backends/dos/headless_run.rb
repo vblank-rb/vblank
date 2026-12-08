@@ -133,13 +133,25 @@ module VBlank
             until @core.gate_closed?
               run_setup_frame
               frames += 1
-              refuse_stuck_game! if frames > LONGEST_PASS_FRAMES
+              refuse_stuck_game!(1) if frames > LONGEST_PASS_FRAMES
             end
             press_before_first_pass
             write32(runtime_place(Runtime::Frame::READER_HOLDS), 1) # each pass waits to be read (Frame::READER_HOLDS)
             @core.release_gate
             set_buttons(buttons_sent(1))
             @decided = 1
+          end
+
+          # A flat program that faulted is said to have faulted, and at which vector, not to be stuck in a pass
+          # (Runtime::Flat::FAULT_MARK_AT).
+          def refuse_stuck_game!(pass)
+            mark, vector = @core.peek(Runtime::Flat::FAULT_MARK_AT, 2).bytes
+            if mark == Runtime::Flat::FAULT_MARK
+              raise RunComparison::StuckPass, "The DOS program stopped on a processor fault (vector #{vector}) " \
+                                              "in 32-bit protected mode, in or before pass #{pass}."
+            end
+
+            super
           end
 
           # A KEY PRESSED BEFORE A FRAME IS PLAYED IS READ AT THE RETRACE AFTER THAT FRAME'S. A frame ends as

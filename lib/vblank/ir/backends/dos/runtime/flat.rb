@@ -82,8 +82,13 @@ module VBlank
             # The selectors, each descriptor's number times 8 (bits 0 to 2 of a selector say its table and ring,
             # both nought here). The names are the segments of the plain build, and +video+ and +flat0+ are the card's
             # memory and the first megabyte whole.
-            NAMES = %i[code data art sounds back shown save video flat0].freeze
+            NAMES = %i[code data art sounds back shown shown_scratch save video flat0].freeze
             SELECTORS = Ractor.make_shareable(NAMES.each_with_index.to_h { |name, number| [name, (number + 1) * 8] })
+
+            # +shown_scratch+ is the picture shown moved on by two rows, the second of the two places a scenery routine keeps
+            # its scratch rows (Runtime::Scenery#emit_scratch_selector). A selector cannot be moved on by paragraphs as a
+            # real-mode segment is, so each place has a descriptor of its own.
+            SCRATCH_ROWS = 2
 
             # What each descriptor is made from while the program starts: the name of a segment of the program, whose
             # number the loader fixes (the base is that number times 16), or a place of its own. +code+ is where
@@ -103,14 +108,27 @@ module VBlank
             IRQS = Ractor.make_shareable({ timer: 0, keyboard: 1, sound_blaster: 5 })
             VECTORS_KEPT = 0x30
 
+            # The IRQs that the controller raises with nothing behind them when a line glitches: the last of each controller.
+            # They get no end-of-interrupt (the controller never set the request), and the others the program does not handle
+            # get one and no more (the interrupt mask keeps them out, this is for a line that fires before it is set).
+            SPURIOUS_IRQS = [7, 15].freeze
+            MASTER_COMMAND_PORT = 0x20
+            SLAVE_COMMAND_PORT = 0xA0
+            END_OF_INTERRUPT = 0x20
+
             # Where a fault leaves its mark for a reader: 0040:00F4.
             FAULT_MARK_AT = 0x4F4
             FAULT_MARK = 0xEE
+            # The vector of the fault, a byte beside the mark.
+            FAULT_VECTOR_AT = FAULT_MARK_AT + 1
 
             # The control register's bit 0, that turns protected mode on; and the port that turns A20 on (the
             # "fast gate" every machine since the PS/2 has), its bit 1.
             PROTECTION_ENABLE = 1
             FAST_A20_PORT = 0x92
+            # The port whose top bit switches the non-maskable interrupt off (and the CMOS clock's register select).
+            CMOS_INDEX_PORT = 0x70
+            NMI_OFF = 0x80
             A20_BIT = 2
 
             module_function
@@ -133,10 +151,9 @@ module VBlank
 
               asm.label("rt_idt")
               VECTORS_KEPT.times do |vector|
-                handler = handlers.fetch(vector - INTERRUPT_BASE, nil) if vector >= INTERRUPT_BASE
-                if vector < INTERRUPT_BASE then asm.interrupt_gate(SELECTORS.fetch(:code), "rt_exception")
-                elsif handler then asm.interrupt_gate(SELECTORS.fetch(:code), handler)
-                else asm.bytes("\0" * 8)
+                irq = vector - INTERRUPT_BASE
+                if irq.negative? then asm.interrupt_gate(SELECTORS.fetch(:code), "rt_exception_#{vector}")
+                else asm.interrupt_gate(SELECTORS.fetch(:code), handlers.fetch(irq) { SPURIOUS_IRQS.include?(irq) ? "rt_irq_spurious" : "rt_irq_unused" })
                 end
               end
               asm.label("rt_idtr")
@@ -169,6 +186,11 @@ module VBlank
               asm.jb("rt_no_tail")
               asm.mov(:bl, X86.mem(nil, PSP_TAIL_LENGTH + 2, seg: :es))
               asm.label("rt_no_tail")
+              # A memory manager (EMM386) or Windows has the machine in protected mode already, and the switch below would
+              # fault. Say so in words and leave, before anything is changed.
+              asm.smsw(:ax)
+              asm.test(:al, 1)
+              asm.jne("rt_already_protected")
               asm.push(:bx) # the BIOS may change BX
               asm.mov(:ax, Console::DOSHardware::MODE_13H)
               asm.int(0x10)
@@ -177,6 +199,7 @@ module VBlank
               # Each descriptor's base is where the loader put its segment, times 16.
               emit_base_of_code(asm)
               %i[data art sounds back shown save].each { |name| emit_base_from_segment(asm, name) }
+              emit_base_from_segment(asm, :shown_scratch, from: :shown, paragraphs_on: SCRATCH_ROWS * memory.screen.width / 16)
               # The program tells a reader where its numbers are, as the plain build does.
               asm.mov_segment(:ax, :data)
               asm.xor(:cx, :cx)
@@ -188,6 +211,9 @@ module VBlank
               asm.or(:al, A20_BIT)
               asm.and(:al, 0xFE) # bit 0 of this port resets the machine
               asm.out_byte(FAST_A20_PORT)
+              emit_a20_check(asm)
+              asm.mov(:al, NMI_OFF) # no non-maskable interrupt while the tables are changed: it has no handler yet
+              asm.out_byte(CMOS_INDEX_PORT)
               asm.mov_offset(:si, "rt_gdtr")
               asm.lgdt(X86.mem(:si, 0, seg: :cs))
               asm.mov_offset(:si, "rt_idtr")
@@ -196,7 +222,46 @@ module VBlank
               asm.or(:eax, PROTECTION_ENABLE)
               asm.mov_to_cr0(:eax)
               asm.jmp_far_to_code32(SELECTORS.fetch(:code), "rt_protected")
+              emit_refusals_in_words(asm)
               asm.bits(32)
+            end
+
+            # Address line 20 must be on, or memory past 1 MB wraps to the start of it. Written to be seen from a segment
+            # at FFFFh: a word at 0000:0000 changed must not show at FFFF:0010, which it does with the line off.
+            def emit_a20_check(asm)
+              asm.xor(:ax, :ax)
+              asm.mov(:es, :ax)
+              asm.mov(:ax, 0xFFFF)
+              asm.mov(:ds, :ax)
+              asm.mov(:ax, X86.mem(nil, 0, seg: :es))
+              asm.mov(:dx, :ax)
+              asm.not(:ax)
+              asm.mov(X86.mem(nil, 0, seg: :es), :ax)
+              asm.cmp(:ax, X86.mem(nil, 0x10, seg: :ds))
+              asm.mov(X86.mem(nil, 0, seg: :es), :dx) # the word put back
+              asm.je("rt_no_a20")
+            end
+
+            # The two ways the switch can be refused, each a line through DOS and then out with an error level.
+            def emit_refusals_in_words(asm)
+              asm.label("rt_already_protected")
+              asm.mov_offset(:dx, "rt_already_protected_text")
+              asm.jmp("rt_say_and_leave")
+              asm.label("rt_no_a20")
+              asm.mov(:ax, 3) # text mode, so the words show
+              asm.int(0x10)
+              asm.mov_offset(:dx, "rt_no_a20_text")
+              asm.label("rt_say_and_leave")
+              asm.mov(:ax, :cs)
+              asm.mov(:ds, :ax)
+              asm.mov(:ah, 9)
+              asm.int(0x21)
+              asm.mov(:ax, 0x4C01)
+              asm.int(0x21)
+              asm.label("rt_already_protected_text")
+              asm.bytes("This game needs the computer to run DOS by itself. Memory managers such as EMM386, and Windows, stop it.\r\n$")
+              asm.label("rt_no_a20_text")
+              asm.bytes("This computer would not turn on its memory above 1 MB, which this game needs.\r\n$")
             end
 
             # The base of the code's descriptor: the segment CS says, times 16.
@@ -206,8 +271,9 @@ module VBlank
             end
 
             # The base of the descriptor +name+: the segment the loader fixed for it, times 16.
-            def emit_base_from_segment(asm, name)
-              asm.mov_segment(:ax, name)
+            def emit_base_from_segment(asm, name, from: name, paragraphs_on: 0)
+              asm.mov_segment(:ax, from)
+              asm.add(:ax, paragraphs_on) unless paragraphs_on.zero?
               emit_base_into_descriptor(asm, name)
             end
 
@@ -230,10 +296,24 @@ module VBlank
             # a reader can see (FAULT_MARK_AT) and waits, so a program that went wrong in protected mode is found
             # stopped and not restarted by the machine.
             def emit_exception_handler(asm)
+              INTERRUPT_BASE.times do |vector|
+                asm.label("rt_exception_#{vector}")
+                asm.mov(:bl, vector)
+                asm.jmp("rt_exception")
+              end
+              asm.label("rt_irq_unused")
+              asm.push(:eax)
+              asm.mov(:al, END_OF_INTERRUPT)
+              asm.out_byte(SLAVE_COMMAND_PORT) # the second controller too, which only an IRQ of its own reached
+              asm.out_byte(MASTER_COMMAND_PORT)
+              asm.pop(:eax)
+              asm.label("rt_irq_spurious")
+              asm.iret
               asm.label("rt_exception")
               asm.cli
               asm.mov_segment(:ax, :flat0)
               asm.mov(:fs, :ax)
+              asm.mov(X86.mem(nil, FAULT_VECTOR_AT, seg: :fs, size: 8), :bl)
               asm.mov(X86.mem(nil, FAULT_MARK_AT, seg: :fs, size: 8), FAULT_MARK)
               asm.label("rt_exception_wait")
               asm.hlt

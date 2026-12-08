@@ -1215,15 +1215,18 @@ module VBlank
             bytes, signed = @plan.table_keeping(table)
             emit_value(LoweringPlan.index_kept_in_range(node.index, table.values.length))
             # A flat build reads the entry with one 32-bit address: [index * entry size + the table's place], where the
-            # index (in range, so not negative) and the place need more than 16 bits.
-            entry = if flat?
-                      X86.mem(nil, @art_places.fetch(table_key(table.name)), index: :eax, scale: bytes, size: bytes * 8)
-                    else
-                      @asm.mov(:bx, :ax)
-                      @asm.shl(:bx, bytes.bit_length - 1) if bytes > 1
-                      @asm.add(:bx, @art_places.fetch(table_key(table.name)))
-                      X86.mem(:bx, 0, size: bytes * 8)
-                    end
+            # index (in range, so not negative) and the place need more than 16 bits. GS names the art for the whole
+            # run there (Runtime#emit_start_in_protected_mode), so the read loads no segment register: a load costs
+            # several clocks in protected mode (it reads a descriptor), and a read here is the hot path.
+            if flat?
+              emit_table_entry_read(X86.mem(nil, @art_places.fetch(table_key(table.name)), index: :eax, seg: :gs, scale: bytes, size: bytes * 8),
+                                    bytes, signed)
+              return
+            end
+            @asm.mov(:bx, :ax)
+            @asm.shl(:bx, bytes.bit_length - 1) if bytes > 1
+            @asm.add(:bx, @art_places.fetch(table_key(table.name)))
+            entry = X86.mem(:bx, 0, size: bytes * 8)
             @asm.mov_segment(:cx, :art)
             @asm.push(:ds)
             @asm.mov(:ds, :cx)

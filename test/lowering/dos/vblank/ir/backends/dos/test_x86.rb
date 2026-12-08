@@ -187,6 +187,8 @@ class TestX86 < Minitest::Test
     [-> { mov(mem(nil, 0x100, size: 16, wide: true), 0x1234) }, "66 c7 05 00 01 00 00 34 12"],
     [-> { mov(mem(:bx, 0, size: 32), 0x12345678) }, "67 c7 07 78 56 34 12"],
     [-> { mov_from_cr0(:eax) }, "0f 20 c0"],
+    [-> { smsw(:ax) }, "0f 01 e0"],
+    [-> { smsw(:dx) }, "0f 01 e2"],
     [-> { mov_to_cr0(:eax) }, "0f 22 c0"],
     [-> { mov(:ds, :ax) }, "66 8e d8"],
     [-> { iret }, "cf"]

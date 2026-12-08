@@ -1050,8 +1050,7 @@ module VBlank
               asm.jae("rt_scenery_spread_scratch_kept")
               asm.mov(at(memory, LAY_SCRATCH), screen.width * 2 / 16)
               asm.label("rt_scenery_spread_scratch_kept")
-              asm.mov_segment(:ax, :shown)
-              asm.add(:ax, at(memory, LAY_SCRATCH, 16))
+              emit_scratch_selector(asm, memory, "rt_scenery_scratch_1")
               asm.mov(:es, :ax)
               asm.mov(:di, screen.width)
               asm.xor(:eax, :eax)
@@ -1117,6 +1116,21 @@ module VBlank
               asm.ret
             end
 
+            # AX the segment the two scratch rows are read and written through: the picture shown, moved on by LAY_SCRATCH
+            # paragraphs. A flat build cannot add to a selector, so it picks the descriptor of the one place or the other.
+            def emit_scratch_selector(asm, memory, tag)
+              asm.mov_segment(:ax, :shown)
+              unless memory.screen.flat?
+                asm.add(:ax, at(memory, LAY_SCRATCH, 16))
+                return
+              end
+
+              asm.cmp(at(memory, LAY_SCRATCH), 0)
+              asm.je("#{tag}_scratch_first")
+              asm.mov_segment(:ax, :shown_scratch)
+              asm.label("#{tag}_scratch_first")
+            end
+
             # AX the segment and SI the offset of row +row+ (a place in the data segment) of the picture shown.
             # Changes EDX.
             def emit_shown_row(asm, screen, row)
@@ -1172,8 +1186,7 @@ module VBlank
               asm.mov(:si, :ax)
               asm.mov(:bx, :ax)
               asm.add(:bx, screen.width) # DS:BX the mask
-              asm.mov_segment(:ax, :shown)
-              asm.add(:ax, at(memory, LAY_SCRATCH, 16))
+              emit_scratch_selector(asm, memory, "rt_scenery_scratch_2")
               asm.mov(:ds, :ax)
               asm.test(:dl, :dl)
               asm.jne("rt_scenery_lay_masked")

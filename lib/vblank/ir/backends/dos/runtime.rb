@@ -346,13 +346,17 @@ module VBlank
             ica = Diagnostics::DOSMemory
             h = Console::DOSHardware
             asm.label("rt_protected")
+            asm.xor(:al, :al)
+            asm.out_byte(Flat::CMOS_INDEX_PORT) # the non-maskable interrupt back on, now it has a table
             asm.mov_segment(:ax, :data)
             asm.mov(:ds, :ax)
             asm.mov(:ss, :ax)
-            asm.mov(:esp, 0xFFFE)
+            asm.mov(:esp, 0xFFFC) # a dword-aligned top: a push is four bytes here
             asm.mov(:es, :ax)
             asm.mov_segment(:ax, :flat0)
             asm.mov(:fs, :ax)
+            asm.mov_segment(:ax, :art)
+            asm.mov(:gs, :ax) # a real selector, so a stray read through GS cannot fault
             asm.cld
             asm.xor(:di, :di)
             asm.mov(:cx, memory.cleared_bytes / 4)
@@ -363,7 +367,11 @@ module VBlank
               asm.xor(:eax, :eax)
               Rows.emit_fill_picture(asm, memory.screen, "rt_start_#{picture}")
             end
-            asm.call("rt_clock_start") if clock
+            if clock
+              asm.push(:ebx) # BL holds the held-run flag DOS gave at entry, which the clock's start clobbers
+              asm.call("rt_clock_start")
+              asm.pop(:ebx)
+            end
             asm.mov(:dx, h::DAC_WRITE_INDEX)
             asm.xor(:al, :al)
             asm.out_to_dx(:al)
@@ -406,8 +414,6 @@ module VBlank
           def emit_interrupts_start(asm, memory)
             h = Console::DOSHardware
             asm.cli
-            asm.in_byte(0x21)
-            asm.mov(:dh, :al) # the mask the BIOS set
             asm.mov(:al, 0x11) # initialise, and a fourth control word follows
             asm.out_byte(h::INTERRUPT_CONTROLLER)
             asm.mov(:al, Flat::INTERRUPT_BASE)
@@ -416,7 +422,9 @@ module VBlank
             asm.out_byte(0x21)
             asm.mov(:al, 1) # 8086 mode
             asm.out_byte(0x21)
-            asm.mov(:al, :dh)
+            # Every line is masked but the timer's and the keyboard's, the two this build handles. The BIOS's mask
+            # let others through (the floppy's, a printer's), which would have no handler here.
+            asm.mov(:al, 0xFC)
             asm.out_byte(0x21)
             asm.mov(:al, 0xFF)
             asm.out_byte(0xA1)
@@ -805,14 +813,25 @@ module VBlank
               asm.mov(bottom, 0)
             end
             asm.label("#{label}_row")
-            asm.mov_segment(:ax, to)
-            asm.add(:ax, :bx)
-            asm.mov(:es, :ax)
-            asm.mov_segment(:ax, from)
-            asm.add(:ax, :bx)
-            asm.mov(:ds, :ax)
-            asm.xor(:si, :si)
-            asm.xor(:di, :di)
+            if screen.flat?
+              # A selector cannot be moved on by paragraphs, so the row is reached by its offset in the two pictures.
+              asm.mov_segment(:ax, to)
+              asm.mov(:es, :ax)
+              asm.mov_segment(:ax, from)
+              asm.mov(:ds, :ax)
+              asm.movzx(:esi, :bx)
+              asm.shl(:esi, 4)
+              asm.mov(:edi, :esi)
+            else
+              asm.mov_segment(:ax, to)
+              asm.add(:ax, :bx)
+              asm.mov(:es, :ax)
+              asm.mov_segment(:ax, from)
+              asm.add(:ax, :bx)
+              asm.mov(:ds, :ax)
+              asm.xor(:si, :si)
+              asm.xor(:di, :di)
+            end
             asm.mov(:cx, screen.width / 4)
             asm.movs(32, rep: true)
             asm.add(:bx, Rows.row_paragraphs(screen))

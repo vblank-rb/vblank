@@ -199,18 +199,21 @@ module VBlank
               @asm.add(source, @art_places.fetch(table_key(table.name)))
               @asm.mov(:cx, node.count)
               @asm.xor(:di, :di)
-              @asm.mov_segment(:ax, :art)
-              @asm.push(:ds)
-              @asm.mov(:ds, :ax)
+              # GS names the art for the whole run of a flat build, so that one reads through it and loads no register.
+              unless flat?
+                @asm.mov_segment(:ax, :art)
+                @asm.push(:ds)
+                @asm.mov(:ds, :ax)
+              end
               again = fresh_label("copy_entry")
               @asm.label(again)
-              emit_table_entry_read(X86.mem(source, 0, size: entry_bytes * 8), entry_bytes, signed)
+              emit_table_entry_read(X86.mem(source, 0, seg: flat? ? :gs : nil, size: entry_bytes * 8), entry_bytes, signed)
               @asm.mov(X86.mem(:bx, Runtime::Lists::HEADER, index: :di, seg: :ss, size: list.slot_bytes * 8), list.slot_register)
               @asm.add(source, entry_bytes)
               @asm.add(:di, list.slot_bytes)
               @asm.dec(:cx)
               @asm.jne(again)
-              @asm.pop(:ds)
+              @asm.pop(:ds) unless flat?
             end
 
             # A run longer than its table, or than the list, can never be copied, whatever place the game asks

@@ -76,7 +76,7 @@ class TestDOSTableGroups < Minitest::Test
         read.store!(second[3])
       end
     end
-    error = assert_raises(DOS::Lowering::NotMadeYet) { DOS.new.build(game.program(console: :dos)) }
+    error = assert_raises(DOS::Lowering::NotMadeYet) { DOS.new.build(game.program(console: :dos, variant: VBlank::Console::NO_VARIANT)) }
 
     assert_match(/segment/, error.message)
   end
