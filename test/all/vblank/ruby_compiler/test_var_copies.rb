@@ -57,6 +57,16 @@ class TestVarCopies < Minitest::Test
     end
   end
 
+  # A `var` line's number made on the line that gives it to a part, and held by that field alone, is the field's own.
+  def test_a_field_that_alone_holds_a_number_changes_it
+    player = played_game(3, :compiled) do
+      balls = [VarCopyStruct.new(var(:hp, 5))]
+      game_loop { balls.each { |ball| ball.n += 2 } }
+    end
+
+    assert_equal 11, player[:hp]
+  end
+
   def test_the_variable_itself_is_changed
     player = played_game(2, :compiled) do
       h = var(:hp, 5)
