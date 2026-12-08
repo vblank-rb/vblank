@@ -287,7 +287,6 @@ module VBlank
       PART_PULL = "how far a trigger is pulled"
       PART_RUMBLE = "rumble"
       PART_TILE_BLOCKS = "a block of tiles set at once"
-      PART_STOPS = "a game stopping on an error"
 
       # The steps of each part (Backends::DOS::Lowering::NOT_LOWERED_YET lists the ones still not lowered).
       KINDS_OF_PARTS = Ractor.make_shareable({
@@ -300,16 +299,15 @@ module VBlank
         PART_SAMPLES => %i[play_sample stop_sample],
         PART_PULL => %i[pulled],
         PART_RUMBLE => %i[rumble],
-        PART_TILE_BLOCKS => %i[set_tile_block],
-        PART_STOPS => %i[stop stop_full]
+        PART_TILE_BLOCKS => %i[set_tile_block]
       })
 
       # The part a step is in that no part names, so a kind added later is refused and counted as it is.
       PART_UNNAMED = "steps no part names yet"
 
       # The verbs a game can reach each part with. A verb is listed for the use that is refused, and the same
-      # verb in another use builds (`pool` is refused when it stops the game on a full pool, `save_data` when
-      # it keeps a list); the DOS kind coverage test plays a game of each and holds this list to the build.
+      # verb in another use builds (`save_data` is refused when it keeps a list); the DOS kind coverage test
+      # plays a game of each and holds this list to the build.
       VERBS_NOT_MADE_YET = Ractor.make_shareable({
         PART_PLACES => %i[draw_place],
         PART_LIGHTS => %i[spotlight iris_in iris_out iris_shut?],
@@ -320,8 +318,7 @@ module VBlank
         PART_SAMPLES => %i[sample],
         PART_PULL => %i[pulled],
         PART_RUMBLE => %i[rumble],
-        PART_TILE_BLOCKS => %i[background],
-        PART_STOPS => %i[pool]
+        PART_TILE_BLOCKS => %i[background]
       })
 
       # The parts of a verb that works which the build does not make yet, each in the words its refusal

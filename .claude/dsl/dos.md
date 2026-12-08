@@ -190,7 +190,6 @@ and a game that reaches one of these parts is refused, naming the part, until it
 - how far a trigger is pulled: reached with `pulled`; the steps `pulled`
 - rumble: reached with `rumble`; the steps `rumble`
 - a block of tiles set at once: reached with `background`; the steps `set_tile_block`
-- a game stopping on an error: reached with `pool`; the steps `stop`, `stop_full`
 - the 640 × 480 screen (variants: { dos: :vesa_640x480 }): a game that uses one is refused.
 - sprites put in order by a list: a game that uses one is refused.
 - a screen of tiles with other colours, or a sprite turning in blocks; sprites painted from a list: a game that uses one is refused.

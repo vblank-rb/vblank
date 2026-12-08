@@ -106,6 +106,20 @@ class TestDOSLists < Minitest::Test
     assert_equal 7, said.uniq.size, "seven different things said"
   end
 
+  # A `stop` with its message and a `stop_full` of a pool stop the game in the interpreter's words, and a
+  # game that never reaches either plays on.
+  def test_a_stop_and_a_full_pool_stop_the_game_in_the_interpreters_words
+    said = [[stop("game.rb:12: undefined method `step' for nil (NoMethodError)")],
+            [stop_full(:spark, 4)],
+            [stop_full(:spark, 4, in_walk: true)]].map { |steps| assert_stops_alike(*steps) }
+
+    assert_includes said.first, "undefined method `step'"
+    assert_equal 3, said.uniq.size
+    run = checked(if_(binop(:==, var_ref(:never), int(1)), stop("never")), set(:reached, int(1)))
+
+    assert_equal 1, run[:reached]
+  end
+
   # A fill of no items asks nothing else, so a place it could not have read stops nothing; and what it would
   # have been set to is worked out only when something is set.
   def test_a_fill_of_no_items_does_not_work_out_where_or_what
