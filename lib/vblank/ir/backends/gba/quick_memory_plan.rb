@@ -35,7 +35,8 @@ module VBlank
           # +insisted+ is what the author wrote to insist on it ("`save_data :file, fast: true`"),
           # or nil for a routine the build is free to leave out.
           #
-          # +every_frame+ marks what every frame runs or reads — the game loop, the routine the
+          # +every_frame+ marks what every frame runs or reads, and goes first in a split only where its work in each
+          # scene was measured (+scene_work+) — the game loop, the routine the
           # console interrupts into, the routines placed with the game loop, a collection a frame
           # touches where nothing measured how often. A set per scene is not used where it would
           # leave one of those out that one set for the whole game kept, unless that one set left

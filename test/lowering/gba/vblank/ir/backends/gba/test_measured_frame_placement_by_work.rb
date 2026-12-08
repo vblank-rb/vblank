@@ -6,7 +6,7 @@ require "stringio"
 # Which code gets the quick memory in a build that measured the game, when the loop's body is big and a frame runs
 # little of it, and a routine the loop calls runs a counted loop every frame. The measurement rates the loop by
 # what the passes it saw spent in it, and a loop that is mostly code a frame never reaches is worth little for
-# its bytes however busy it looked; with room for one, the routine must win (Placement#frame_first).
+# its bytes however busy it looked; with room for one, the routine must win (Placement#ranked_by_measured_density).
 class TestMeasuredFramePlacementByWork < Minitest::Test
   include EmulatorSupport
 

@@ -169,7 +169,7 @@ class TestQuickMemoryPlan < Minitest::Test
   end
 
   # ...but a split is used where one set keeps a small routine every frame runs and leaves out the
-  # game loop itself, which the split keeps: the game loop is ranked first, so it decides. Here a
+  # game loop itself, which the split keeps: where the work was measured, the game loop decides. Here a
   # busy routine, measured, ranked ahead of the loop leaves one set no room for it, and the light's rows go in
   # instead; the split keeps the loop and has no room left for the light's rows.
   def test_a_split_that_keeps_the_game_loop_one_set_left_out_is_used
