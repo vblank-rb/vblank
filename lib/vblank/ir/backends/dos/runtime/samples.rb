@@ -109,7 +109,7 @@ module VBlank
 
             # What the build holds for the program: +per_frame+, the samples a frame of the interpreter holds,
             # +time_constant+, the card's own number for the rate, and +main_volume+ (or nil).
-            Settings = Data.define(:per_frame, :time_constant, :main_volume)
+            Settings = Data.define(:per_frame, :time_constant, :main_volume, :rate)
 
             def self.emit(asm, memory, settings)
               at = ->(name) { X86.mem(nil, memory[name], size: 32) }
@@ -118,6 +118,7 @@ module VBlank
               emit_irq(asm, memory, settings, at)
               emit_play(asm, memory)
               emit_wave_and_noise(asm, memory)
+              emit_noise_commands(asm, memory, settings)
               emit_stop(asm, memory)
               emit_frames(asm, memory, settings)
             end
@@ -519,6 +520,74 @@ module VBlank
               asm.label("rt_noise_play_done")
               asm.pop(:edi)
               asm.popf
+              asm.ret
+            end
+
+            # What a song's noise part tells the hiss (ChipWrites::NoiseCommand, run by Runtime::Music's groups). Every
+            # register but EAX and EBX, which the group loads each command into, comes back as it was.
+            #
+            # rt_noise_strike: AX = how many ticks one step of the hiss lasts (Audio::Sound.noise_note_step_ticks), BX = the
+            # hit: its bit 0 is a metallic rattle, bits 1 to 3 how many 64ths of a second each step of volume lasts, bit 4
+            # keeps the volume the music volume has just set, and bits 8 to 11 are the volume. The steps the hiss takes for
+            # each sample are the clock over the ticks, worked out here as a division of the clock (in 65536ths of a step
+            # for each sample) by the ticks.
+            # rt_noise_level: AX = a volume of 0 to 15, which the voice is at from here and no longer fades from (a note that
+            # swells climbs by this command, so a fade must not pull it back down; a hit's own level is set before it is
+            # struck, and the strike gives it its fade). The voice sounds or not as it did.
+            # rt_noise_stop: the hiss lets go.
+            def self.emit_noise_commands(asm, memory, settings)
+              noise_at = memory[VOICE_TABLE] + (NOISE_VOICE * VOICE_BYTES)
+              field = ->(name) { X86.mem(nil, noise_at + name, size: 16) }
+              scale = (VBlank::Audio::Sound::NOISE_CLOCK_HZ * 65_536) / settings.rate
+              asm.label("rt_noise_strike")
+              asm.push(:edx)
+              asm.push(:ecx)
+              asm.push(:esi)
+              asm.push(:ebp)
+              asm.movzx(:esi, :bx)
+              asm.movzx(:ecx, :ax)
+              asm.mov(:eax, scale)
+              asm.xor(:edx, :edx)
+              asm.div(:ecx)
+              asm.mov(:edx, :esi)
+              asm.shr(:edx, 8)
+              asm.test(:si, 16)
+              asm.je("rt_noise_strike_volume")
+              asm.movzx(:edx, field.call(N_VOLUME))
+              asm.label("rt_noise_strike_volume")
+              asm.mov(:ebp, :esi)
+              asm.shr(:ebp, 1)
+              asm.and(:ebp, 7)
+              asm.mov(:ecx, settings.rate / 64)
+              asm.imul(:ebp, :ecx)
+              asm.mov(:ecx, 32_767)
+              asm.mov(:ebx, 3 << 13)
+              asm.test(:si, 1)
+              asm.je("rt_noise_strike_row")
+              asm.mov(:ecx, 127)
+              asm.mov(:ebx, 3 << 5)
+              asm.label("rt_noise_strike_row")
+              asm.mov(:esi, :ebp)
+              asm.call("rt_noise_play")
+              asm.pop(:ebp)
+              asm.pop(:esi)
+              asm.pop(:ecx)
+              asm.pop(:edx)
+              asm.ret
+
+              asm.label("rt_noise_level")
+              asm.mov(field.call(N_VOLUME), :ax)
+              asm.push(:dx)
+              asm.mov(:dx, :ax)
+              asm.shl(:ax, 3)
+              asm.sub(:ax, :dx) # seven for each step of volume
+              asm.mov(field.call(N_AMPLITUDE), :ax)
+              asm.pop(:dx)
+              asm.mov(field.call(N_FADE_SAMPLES), 0)
+              asm.ret
+
+              asm.label("rt_noise_stop")
+              asm.mov(field.call(AON), 0)
               asm.ret
             end
 

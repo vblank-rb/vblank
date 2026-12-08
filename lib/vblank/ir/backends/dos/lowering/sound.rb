@@ -29,7 +29,10 @@ module VBlank
             def self.used_by?(program) = program.walk.any? { |node| STATEMENT_KINDS.include?(node.kind) }
 
             # Whether +program+ plays a recording, a wave or a noise, and so carries the Sound Blaster's mix (Runtime::Samples).
-            def self.samples?(program) = program.walk.any? { |node| %i[play_sample wave noise].include?(node.kind) }
+            def self.samples?(program) = program.walk.any? { |node| %i[play_sample wave noise].include?(node.kind) } || noise_part?(program)
+
+            # Whether a song or sound effect of +program+ has a part on the noise voice, which the hiss in the mix plays.
+            def self.noise_part?(program) = IR::Tunes.declared_songs(program).any? { |song| IR::Tunes.parts_on(song, :noise).positive? }
 
             # Whether +program+ plays songs, and so carries their table and their player (Runtime::Music).
             def self.songs?(program) = program.walk.any? { |node| %i[play_song stop_music play_from_list hold_music play_sound_effect].include?(node.kind) }
@@ -86,7 +89,8 @@ module VBlank
               main = @program.main_volume
               Runtime::Samples::Settings.new(per_frame: clock.samples_a_frame,
                                              time_constant: 256 - (1_000_000.0 / clock.rate).round,
-                                             main_volume: main == VBlank::Audio::Sound::MAIN_VOLUME_LOUDEST ? nil : main)
+                                             main_volume: main == VBlank::Audio::Sound::MAIN_VOLUME_LOUDEST ? nil : main,
+                                             rate: clock.rate)
             end
 
             # Every entry of the sound log the program can write, by the number it writes.
@@ -300,9 +304,7 @@ module VBlank
             # +entry+'s writes, anything the block adds, then its number into the sound log.
             def emit_sound_entry(entry)
               ChipWrites.for_entry(entry, sound_voicing).each do |write|
-                @asm.mov(:al, write.register)
-                @asm.mov(:bl, write.value)
-                @asm.call("rt_opl_write")
+                write.emit_into(@asm)
               end
               yield if block_given?
               @asm.mov(:eax, sound_entry_number(entry))

@@ -22,7 +22,38 @@ module VBlank
         #
         # Writes are Write values: a register of the chip and what goes in it.
         module ChipWrites
-          Write = Data.define(:register, :value)
+          Write = Data.define(:register, :value) do
+            # The write as a command of a song table's group (DOS::Music): 1, the register and the value.
+            def command_words = [1, register, value]
+
+            # The instructions that make the write, in a routine of the program.
+            def emit_into(asm)
+              asm.mov(:al, register)
+              asm.mov(:bl, value)
+              asm.call("rt_opl_write")
+            end
+          end
+
+          # The kinds of NoiseCommand: struck by a hit's step and its volume and fade, its volume moved (and its fade
+          # held where a note swells, which climbs by the player's own count), and let go.
+          NOISE_STRIKE = 2
+          NOISE_LEVEL = 3
+          NOISE_STOP = 5
+
+          # What a song's noise part does to the Sound Blaster's hiss (Runtime::Samples) instead of to the AdLib, which has
+          # no noise voice of its own: a command of a song table's group as its kind and two numbers (DOS::Music).
+          NoiseCommand = Data.define(:kind, :first, :second) do
+            def command_words = [kind, first, second]
+
+            ROUTINES = { NOISE_STRIKE => "rt_noise_strike", NOISE_LEVEL => "rt_noise_level", NOISE_STOP => "rt_noise_stop" }.freeze
+
+            def emit_into(asm)
+              asm.mov(:ax, first)
+              asm.mov(:bx, second)
+              asm.call(ROUTINES.fetch(kind))
+            end
+          end
+
 
           # Channel 0's operators: the registers of one operator are spaced through the chip, and the
           # channel's two are three cells apart (Audio::OPL2Track::CELLS). MODULATOR and CARRIER are channel
@@ -46,14 +77,18 @@ module VBlank
 
           BEEP_CHANNEL = 0
 
+          # The song channel of the noise part (Reference::Player::NOISE_CHANNEL).
+          NOISE_CHANNEL = 4
+
           # The chip channel each of the interpreter's song channels plays on: the two square parts and the
-          # wave part, after the beep's. The noise part has none: it is not made yet (Music::PART).
+          # wave part, after the beep's. The noise part's is a place in the player's tables only: it writes no register,
+          # the hiss is the Sound Blaster's (NoiseCommand).
           #
           # Each song channel is the chip channel of the same number. #difference holds the writes of each chip channel
           # to the log entries of the song channel with that number (#stream_channel), the runtime keeps a voice's state
           # at its channel's place, and the beep (channel 0) is the first voice, so a map that moved a channel must change
           # those too: the check below stops the load if it ever does.
-          CHANNEL_VOICES = { 1 => 1, 2 => 2, 3 => 3 }.freeze
+          CHANNEL_VOICES = { 1 => 1, 2 => 2, 3 => 3, 4 => 4 }.freeze
           raise "ChipWrites::CHANNEL_VOICES must map each song channel to the chip channel of the same number" unless CHANNEL_VOICES.all? { |channel, voice| channel == voice }
 
           # The song parts the game has, for the writes that depend on them: +parts+, each song's parts
@@ -73,7 +108,7 @@ module VBlank
             end
 
             # The chip channels any song part plays on, to be set up as the sound is switched on.
-            def channels = parts.keys.map { |_, channel| CHANNEL_VOICES.fetch(channel) }.uniq.sort
+            def channels = parts.keys.map { |_, channel| CHANNEL_VOICES.fetch(channel) }.uniq.sort.reject { |voice| voice == NOISE_CHANNEL }
           end
 
           NO_VOICING = Voicing.new
@@ -95,13 +130,21 @@ module VBlank
             when :beep then beep(entry.last, voicing.main_volume)
             when :note, :sound_effect, :duty, :wave, :stop_wave then [] # a song's note is its [:voice ...] entry's to write
             when :sample, :stop_sample, :noise then [] # a recording is the Sound Blaster's (Runtime::Samples), not the AdLib's
-            when :voice then song_note(*entry[1, 4], fade: entry[FADE_OF_VOICE_ENTRY], level_follows: voicing.level_follows?(entry[2]),
-                                                                  main_volume: voicing.main_volume)
+            when :voice then song_voice(entry, voicing)
             when :stop_music then song_stop(voicing.song_voices(entry.fetch(1)) & ~effect_voices)
-            when :loudness then loudness_at(entry[1], entry[2], voicing.main_volume)
+            when :loudness then entry[1] == NOISE_CHANNEL ? [] : loudness_at(entry[1], entry[2], voicing.main_volume)
             when :wobble then wobble(entry[1], frequency, entry[2], voicing.main_volume, silent)
             else raise ArgumentError, "the DOS build does not play #{entry.first.inspect} yet"
             end
+          end
+
+          # A song's [:voice ...] entry: the AdLib's note, or nothing for the noise part, whose hit is its [:noise ...]
+          # entry's to strike (#noise_hit).
+          def song_voice(entry, voicing)
+            return [] if entry[1] == NOISE_CHANNEL
+
+            song_note(*entry[1, 4], fade: entry[FADE_OF_VOICE_ENTRY], level_follows: voicing.level_follows?(entry[2]),
+                                    main_volume: voicing.main_volume)
           end
 
           # Where a [:voice ...] entry holds its fade (IR::Tunes.voice_entry).
@@ -192,6 +235,8 @@ module VBlank
           # volume scaled by the level): the carrier's level alone, as the AdLib has no volume for a whole voice
           # (the AdLib programming guide's total level, registers 40h to 55h). The pitch and the envelope stay.
           def loudness_at(channel, volume, main_volume = nil)
+            return [NoiseCommand.new(NOISE_LEVEL, volume, 0)] if channel == NOISE_CHANNEL
+
             voice = CHANNEL_VOICES.fetch(channel)
             volume = loudness_of_wave_voice(volume) if channel == WAVE_CHANNEL
             [Write.new(LEVEL + cell(voice, CARRIER), VBlank::Audio::OPL2.level_for(volume, main_volume: main_volume))]
@@ -228,7 +273,15 @@ module VBlank
 
           # Whether a song's note makes a sound, as every backend answers it (IR::Tunes.note_sounds?).
           def sounds?(channel, frequency, volume, fade = nil)
-            VBlank::IR::Tunes.note_sounds?(channel == WAVE_CHANNEL ? :wave : :square, frequency, volume, fade)
+            VBlank::IR::Tunes.note_sounds?(kind_of_channel(channel), frequency, volume, fade)
+          end
+
+          def kind_of_channel(channel)
+            case channel
+            when WAVE_CHANNEL then :wave
+            when NOISE_CHANNEL then :noise
+            else :square
+            end
           end
 
           # A wave part's volume as the nearest of its loudness steps, in the 0 to 15 range of the others, so the
@@ -248,8 +301,32 @@ module VBlank
           def each_entry_writes(entries, voicing = NO_VOICING, song: nil)
             return enum_for(:each_entry_writes, entries, voicing, song: song) unless block_given?
 
-            entries.each { |entry| yield entry, for_entry(entry, voicing) }
+            entries.each { |entry| yield entry, noise_writes(entry, voicing, song) || for_entry(entry, voicing) }
           end
+
+          # What a song's entry on the noise voice does to the hiss, or nil for any other entry.
+          def noise_writes(entry, voicing, song)
+            if entry.first == :noise
+              noise_hit(entry.last, voicing, song)
+            elsif entry.first == :loudness && entry[1] == NOISE_CHANNEL
+              loudness_at(entry[1], entry[2])
+            end
+          end
+
+          # A song part's hit on the noise voice, as its [:noise, hit] entry logs it (SongTable#wave_or_noise_entries): the
+          # hiss struck at the pitch's step and the hit's fade, or let go for a rest. Where the music volume sets the level
+          # it was written right before, the strike keeps it (as #song_note does for the AdLib).
+          def noise_hit(hit, voicing, song)
+            return [NoiseCommand.new(NOISE_STOP, 0, 0)] unless hit
+
+            sound = VBlank::Audio::Sound
+            bits = (sound.noise_register_bits(hit.fetch(:metallic)) == 7 ? 1 : 0) | (fade_sixty_fourths(hit.fetch(:decay)) << 1)
+            bits |= 1 << 4 if voicing.level_follows?(song)
+            [NoiseCommand.new(NOISE_STRIKE, sound.noise_note_step_ticks(hit.fetch(:pitch)), bits | (hit.fetch(:volume) << 8))]
+          end
+
+          # How many 64ths of a second a hit's fade takes for each step of its volume, as a word or the number itself.
+          def fade_sixty_fourths(decay) = decay.is_a?(Integer) ? decay : VBlank::Audio::Sound::FADE_STEP_SIXTY_FOURTHS.fetch(decay)
 
           # A note wobbling: the voice on +channel+ playing a +frequency+ Hz note +steps+ of the Advance's pitch number
           # from it (Audio::Vibrato, whose steps are counted in the pitch number the Advance's voices are tuned by:

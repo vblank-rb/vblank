@@ -13,7 +13,7 @@ module VBlank
         # the chip's own decay rate to silence where the note fades. The beep has a voice of its own, so it
         # does not cut the song's second square part.
         #
-        # What this build refuses, naming the song, is what it does not make yet (PART): a noise part, a part
+        # What this build refuses, naming the song, is what it does not make yet (PART): a part
         # that plays a recording (the Sound Blaster will play both), and a note that glides.
         #
         # A note from one speaker plays from the card's one speaker (ChipWrites.heard_from_one_side), and a note's
@@ -35,9 +35,15 @@ module VBlank
           # One write to a register of the AdLib: the register, then what goes in it.
           COMMAND_OPL_WRITE = 1
 
+          # A song's noise part's hit, its volume moved and its letting go, which are the Sound Blaster's hiss's to do
+          # (ChipWrites::NoiseCommand, Runtime::Samples).
+          COMMAND_NOISE_STRIKE = ChipWrites::NOISE_STRIKE
+          COMMAND_NOISE_LEVEL = ChipWrites::NOISE_LEVEL
+          COMMAND_NOISE_STOP = ChipWrites::NOISE_STOP
+
           # The part of the build a game with a song it does not make yet waits for, for a test run to count
           # skips by.
-          PART = "songs with a noise part or a recording part, sound effects that keep their voices through " \
+          PART = "songs with a part that plays a recording, sound effects that keep their voices through " \
                  "rests, sound effects on a timer that follows the music, starts an effect on a tick, stops with silent music or has its count set by a song's start, songs and sound effects sent after rows, and notes that glide"
 
           RECORDED_PARTS = 0
@@ -83,7 +89,10 @@ module VBlank
 
             super
           end
-          def sound_command(write) = [COMMAND_OPL_WRITE, write.register, write.value]
+          def sound_command(write) = write.command_words
+
+          # A note that swells on the noise voice starts at its volume.
+          def swell_start_commands(channel, volume) = channel == ChipWrites::NOISE_CHANNEL ? [ChipWrites::NoiseCommand.new(ChipWrites::NOISE_LEVEL, volume, 0).command_words] : []
           def music_assembler = raise(ArgumentError, "the DOS table is kept as bytes (#section)")
           def not_made_yet_error = Lowering::NotMadeYet
           def console_title = "DOS"
@@ -99,7 +108,6 @@ module VBlank
           def refuse_unmade_note_voices!(_song) = nil
 
           def refuse_unmade_voices!(song)
-            refuse!(song, "a noise part") if song.voices.any? { |part| IR::Tunes.part_kind(part) == :noise }
             refuse!(song, "a part that plays a recording") if song.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded }
             refuse!(song, "a sound effect that keeps its voices through its rests") if song.keeps_voices
             refuse!(song, "a timer that follows the music, starts effects on a tick, stops with silent music or has its count set by a song's start") if follows_music_timer?(song)

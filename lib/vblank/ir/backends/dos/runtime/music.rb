@@ -122,7 +122,7 @@ module VBlank
               emit_switch(asm, at, table, table_at)
               emit_quiet(asm, memory, at, word, table, table_at, effects)
               emit_song_frame(asm, memory, at, word, table, table_at, effects)
-              emit_group(asm, table)
+              emit_group(asm, table, memory.reserved?(Samples::VOICE_TABLE))
               emit_level(asm, memory, at, table, table_at) if level
               emit_changes(asm, memory, at, table, table_at, effects, changes, level) if changes.any?
             end
@@ -374,6 +374,11 @@ module VBlank
               asm.add(:al, ChipWrites::KEY_REGISTER)
               asm.mov(:bl, 0)
               asm.call("rt_opl_write")
+              if memory.reserved?(Samples::VOICE_TABLE)
+                asm.cmp(:cl, ChipWrites::NOISE_CHANNEL)
+                asm.jne("rt_music_quiet_next")
+                asm.call("rt_noise_stop")
+              end
               asm.label("rt_music_quiet_next")
               asm.shr(:dx, 1)
               asm.inc(:cx)
@@ -493,17 +498,18 @@ module VBlank
             # words: the command, then its two numbers. 1 writes the chip's register named by the first the
             # value of the second; 4 logs the sound-log entry the first names (SongTable::GROUP_LOG); 0 ends
             # the group. Changes EAX, EBX and ESI.
-            def self.emit_group(asm, table)
+            def self.emit_group(asm, table, noise)
               asm.label("rt_music_group")
               asm.mov(:ax, table.call(:si, 0))
               asm.test(:ax, :ax)
               asm.je("rt_music_group_done")
               asm.cmp(:ax, DOS::Music::COMMAND_OPL_WRITE)
-              asm.jne("rt_music_group_log")
+              asm.jne(noise ? "rt_music_group_noise" : "rt_music_group_log")
               asm.mov(:bx, table.call(:si, SongTable::COMMAND_SECOND))
               asm.mov(:ax, table.call(:si, SongTable::COMMAND_FIRST))
               asm.call("rt_opl_write")
               asm.jmp("rt_music_group_next")
+              emit_noise_commands(asm, table) if noise
               asm.label("rt_music_group_log")
               asm.mov(:ax, table.call(:si, SongTable::COMMAND_FIRST))
               asm.call("rt_sound_log")
@@ -513,6 +519,31 @@ module VBlank
               asm.label("rt_music_group_done")
               asm.ret
             end
+            # The commands of a song's noise part, which are the Sound Blaster's hiss's to do and not the AdLib's
+            # (ChipWrites::NoiseCommand): the second and the third word of the command are the routine's AX and BX.
+            def self.emit_noise_commands(asm, table)
+              asm.label("rt_music_group_noise")
+              asm.cmp(:ax, DOS::Music::COMMAND_NOISE_STRIKE)
+              asm.jne("rt_music_group_noise_level")
+              asm.mov(:bx, table.call(:si, SongTable::COMMAND_SECOND))
+              asm.mov(:ax, table.call(:si, SongTable::COMMAND_FIRST))
+              asm.call("rt_noise_strike")
+              asm.jmp("rt_music_group_next")
+              asm.label("rt_music_group_noise_level")
+              asm.cmp(:ax, DOS::Music::COMMAND_NOISE_LEVEL)
+              asm.jne("rt_music_group_noise_stop")
+              asm.mov(:bx, table.call(:si, SongTable::COMMAND_SECOND))
+              asm.mov(:ax, table.call(:si, SongTable::COMMAND_FIRST))
+              asm.call("rt_noise_level")
+              asm.jmp("rt_music_group_next")
+              asm.label("rt_music_group_noise_stop")
+              asm.cmp(:ax, DOS::Music::COMMAND_NOISE_STOP)
+              asm.jne("rt_music_group_log")
+              asm.call("rt_noise_stop")
+              asm.jmp("rt_music_group_next")
+            end
+
+
             # The routines of what a note does while it holds. ES is the art segment, as everywhere in the player.
             #
             # rt_music_note_changes: DI = the part's entry, BX = the note just played: the voice of the part wobbling

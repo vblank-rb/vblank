@@ -95,7 +95,9 @@ class TestDOSMusic < Minitest::Test
     assert_includes voices, ChipWrites::Write.new(0x20 + 3 + 1, ChipWrites::HELD_TONE)
   end
 
-  def test_a_noise_part_is_refused_in_plain_words
+  # The AdLib has no noise voice, so a noise part's hit is a command of its own in the table, for the Sound Blaster's
+  # hiss to play (Runtime::Samples), and the part writes no register.
+  def test_a_noise_part_makes_a_table_that_strikes_the_hiss_and_writes_no_register
     program = program_of do
       screen :bitmap
       enable_sound
@@ -105,9 +107,10 @@ class TestDOSMusic < Minitest::Test
       end
       game_loop { play_song :drums }
     end
-    error = assert_raises(VBlank::BuildError) { table_for(program) }
+    _, entries = table_for(program)
 
-    assert_match(/noise/, error.message)
+    assert_includes entries.map(&:first), :noise
+    assert_empty ChipWrites.for_entry(entries.find { |entry| entry.first == :voice })
   end
 end
 

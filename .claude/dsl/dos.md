@@ -192,4 +192,4 @@ and a game that reaches one of these parts is refused, naming the part, until it
 - a fade of part of the screen (`inside:`, `outside:`, `under:`): a game that uses one is refused.
 - recordings with a loudness shape (`envelope:`): a game that uses one is refused.
 - recordings of more than 60000 samples, or 256K in all: a game that uses one is refused.
-- songs with a noise part or a recording part, sound effects that keep their voices through rests, sound effects on a timer that follows the music, starts an effect on a tick, stops with silent music or has its count set by a song's start, songs and sound effects sent after rows, and notes that glide: a game that uses one is refused.
+- songs with a part that plays a recording, sound effects that keep their voices through rests, sound effects on a timer that follows the music, starts an effect on a tick, stops with silent music or has its count set by a song's start, songs and sound effects sent after rows, and notes that glide: a game that uses one is refused.
