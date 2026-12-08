@@ -48,7 +48,7 @@ module VBlank
       ARRAY_OF_NUMBERS = %i[max min sum size length first last include? count index].freeze
 
       # The pure methods of an Array made of words (#words?): its items' own `==`, `hash` and `<=>` are Ruby's.
-      ARRAY_OF_WORDS = %i[== != eql? include? index count first last dig join].freeze
+      ARRAY_OF_WORDS = %i[== != eql? include? index count first last dig join & | - difference intersection union intersect? uniq].freeze
 
       # The questions of an Array that a class may be given in place of a block (`steps.all?(Integer)`): each item is
       # asked only the class's `===`, which is Ruby's own where the class is one of Ruby's.

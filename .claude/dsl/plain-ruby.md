@@ -538,6 +538,9 @@ end
   **`a <=> b` written in game code is a game number**, -1, 0 or 1 (`Steps.compare`,
   `Value#sign_against`: `(a > b) - (a < b)`, two compares, no divide), and `[a, b] <=> [c, d]` the
   sign of the pairs' signs weighed 2 and 1, so the first decides and the next breaks ties.
+- **The set questions of Arrays known while building** (`&`, `|`, `-`, `uniq`, `difference`, `intersection`, `union`,
+  `intersect?`, with items that are numbers, words or symbols all the way down) are Ruby's, and their answers known
+  too (`CoreEffects::ARRAY_OF_WORDS`).
 - **An Array the game keeps is an Array to `is_a?`, `kind_of?`, `instance_of?`, `case ... when
   Array`, `Array === trail` and `trail.class`** (`Steps.kind_question`, `Steps.when_test`,
   `Steps.case_equality`, `Steps.class_of`), though the build holds it as a List, Pool or
