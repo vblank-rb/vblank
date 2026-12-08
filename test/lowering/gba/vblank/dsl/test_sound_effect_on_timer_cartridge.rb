@@ -123,6 +123,19 @@ class TestSoundEffectOnTimerCartridge < Minitest::Test
     end
   end
 
+  # An effect that ticks on every one of the driver's interrupts (its tick rate is the interrupt's): one
+  # tick on each, the beats as many frames apart as on the interpreter.
+  def test_an_effect_ticking_on_every_interrupt_is_as_many_frames_apart_as_on_the_interpreter
+    interrupts = Rational(8000, 0x60)
+    [5, 6, 7, 8].each do |asked_on|
+      game = program(asked_on: asked_on, interrupts: interrupts, tempo: interrupts * 60, ticks_per_beat: 1)
+      heard = changes(interpreter_volumes(game))
+
+      assert_equal 4, heard.size, "asked on #{asked_on}"
+      assert_equal heard, changes(cartridge_volumes(game)), "asked on #{asked_on}"
+    end
+  end
+
   # Where a tune's start sets the tempo count, or the tune's own tempo counting it, moves the beats;
   # the cartridge's follow the interpreter's.
   COUNTED_ASKS = [5, 6].freeze # Passes the effect is asked on, a frame apart

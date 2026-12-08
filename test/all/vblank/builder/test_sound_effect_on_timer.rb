@@ -269,6 +269,26 @@ class TestSoundEffectOnTimer < Minitest::Test
     end
   end
 
+  # A driver that ticks an effect on every one of its interrupts: the effect's tick rate is the interrupt's.
+  # Each interrupt is a tick, so a note at tick t sounds on the frame of the t-th interrupt after the one
+  # the effect started on, which is the same key as above with the tempo's step a whole count.
+  def test_an_effect_that_ticks_on_every_interrupt_plays_one_tick_on_each
+    score = effect(interrupts: INTERRUPTS, tempo: INTERRUPTS * 60, ticks_per_beat: 1)
+    [0, 7, 13].each do |asked_on|
+      program, started, notes = played(score, asked_on: asked_on)
+      ticks = ticks_on_interrupts(program, console_played(program), through: FRAMES)
+      runs = (asked_on...FRAMES).step(ASKED_EVERY).map do |count|
+        start = first_frame_after(count)
+        own = [start] + ticks.reject { |frame, index| frame < start || (frame == start && index.zero?) }.map(&:first)
+        [start, NOTE_TICKS.zip(PITCHES).filter_map { |tick, pitch| [own[tick], pitch] if own[tick] }]
+      end
+
+      assert_equal 1 << 16, VBlank::IR::Tunes.effect_tempo_step(program), "a whole count a tick"
+      assert_equal runs.map(&:first), started, "asked on #{asked_on}"
+      assert_equal runs.flat_map(&:last), notes, "asked on #{asked_on}"
+    end
+  end
+
   # Two tunes on the noise voice, which the effect does not play: 60 ticks a second and 30.
   TUNES = [Score.new(tempo: 150, length: 96, parts: [Part.new(plays: :noise, notes: [Note.new(at: 0, key: :C4)])]),
            Score.new(tempo: 75, length: 96, parts: [Part.new(plays: :noise, notes: [Note.new(at: 0, key: :C4)])])].freeze
@@ -306,6 +326,18 @@ class TestSoundEffectOnTimer < Minitest::Test
     unset = notes_on_beats(effect(interrupts: INTERRUPTS), songs_on: songs_on)
 
     refute_equal unset, reset, "the song's start moves the beats"
+  end
+
+  # ...and the same where the effects tick on every interrupt: the count the start sets comes round on
+  # the first interrupt, then each interrupt is a tick again.
+  def test_a_songs_start_sets_the_tempo_count_where_the_effects_tick_on_every_interrupt
+    songs_on = { SONG_ON => 0 }
+    every = { interrupts: INTERRUPTS, tempo: INTERRUPTS * 60, ticks_per_beat: 1 }
+    reset = notes_on_beats(effect(tick_count_at_song_start: 255/256r, **every), songs_on: songs_on,
+                           reset: [first_frame_after(SONG_ON), 0xFF00])
+    unset = notes_on_beats(effect(**every), songs_on: songs_on)
+
+    assert_equal unset, reset, "every interrupt ticks, whatever the song start set"
   end
 
   # On the tune's tempo the effects count at the tempo of the song playing, and not at all before one
@@ -382,7 +414,7 @@ class TestSoundEffectOnTimer < Minitest::Test
   def test_an_interrupt_slower_than_the_ticks_is_refused
     error = assert_raises(ArgumentError) { effect(interrupts: 30).to_song }
 
-    assert_match(/cannot tick as often/, error.message)
+    assert_match(/cannot tick more often/, error.message)
   end
 
   def test_every_effect_names_the_same_interrupt

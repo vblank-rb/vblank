@@ -996,7 +996,12 @@ module VBlank
             # its number, nought for none (IR::Tunes.tune_tempo_steps); and where a song's start set what it
             # adds until it comes round (TEMPO_NOW), that, put back to nought as it does. Uses X.
             def emit_step_effect_tempo(asm, at, step, memory = nil)
+              # A step of a whole count (the effects tick as often as the interrupt comes) leaves the count
+              # where it was and sets the carry: a tick on every interrupt.
+              whole_count = step.is_a?(Integer) && step >= IR::Tunes::CLOCK_MODULUS
               unless memory&.reserved?(TEMPO_NOW)
+                return asm.sec if whole_count
+
                 asm.lda(at.call(EFFECT_TEMPO))
                 asm.clc
                 asm.adc(step)
@@ -1006,7 +1011,11 @@ module VBlank
 
               asm.lda(at.call(TEMPO_NOW))
               asm.bne(stepped = "rt_sfx_tempo_stepped_#{asm.here}")
-              if step == :tune
+              kept = "rt_sfx_tempo_kept_#{asm.here}"
+              if whole_count
+                asm.sec
+                asm.bra(kept)
+              elsif step == :tune
                 asm.lda(at.call(PLAYING))
                 asm.asl
                 asm.tax
@@ -1018,7 +1027,7 @@ module VBlank
               asm.clc
               asm.adc(at.call(EFFECT_TEMPO))
               asm.sta(at.call(EFFECT_TEMPO))
-              asm.bcc(kept = "rt_sfx_tempo_kept_#{asm.here}")
+              asm.bcc(kept)
               asm.stz(at.call(TEMPO_NOW)) # STZ leaves the carry
               asm.label(kept)
             end

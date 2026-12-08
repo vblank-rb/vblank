@@ -114,8 +114,8 @@ module VBlank
     # comes, a number a port reads from its driver (a timer's rate, or its divider worked out): the
     # effect's ticks then fall only on that grid, its first note on the first interrupt of the frame it
     # starts on, and its next note on a tick at a later interrupt, never the one it started on. It is
-    # above the tick rate, since the tempo is counted on it, and every effect of a game names the same
-    # one or none (IR::Tunes.effect_tempo_step).
+    # no lower than the tick rate, since the tempo is counted on it: at the same rate every interrupt
+    # is a tick. Every effect of a game names the same one or none (IR::Tunes.effect_tempo_step).
     #
     # A song whose length is in the player's data pack. A port reading its original's songs as the
     # game starts gives `length:` and `loop_from:` as numbers of the pack (`pack[:song].number(0)`,
@@ -531,12 +531,12 @@ module VBlank
           unless rate.is_a?(Numeric) && rate.positive?
             raise ArgumentError, "A Score has `interrupts_per_second: #{rate.inspect}`. It must be a number above nought."
           end
-          return if Rational(rate) > score.timer_rate
+          return if Rational(rate) >= score.timer_rate
 
-          raise ArgumentError, "A Score ticks #{IR::Tunes.timer_rate_words(score.timer_rate)} on an interrupt that comes " \
-                               "#{IR::Tunes.timer_rate_words(Rational(rate))}. The tempo is counted on the interrupt, so it " \
-                               "cannot tick as often. Give `interrupts_per_second:` a rate above the tick rate, or " \
-                               "remove it for a timer that ticks on every interrupt."
+          raise ArgumentError, "A Score ticks #{IR::Tunes.timer_rate_words(score.timer_rate)}, and its interrupt comes " \
+                               "#{IR::Tunes.timer_rate_words(Rational(rate))}. The Score counts its tempo on the interrupt, so " \
+                               "it cannot tick more often than the interrupt comes. Give `interrupts_per_second:` a rate that " \
+                               "is not lower than the tick rate. Or remove it, for a timer that ticks on every interrupt."
         end
 
         # A song either comes round or ends, so one that plays once has no place to come round to.

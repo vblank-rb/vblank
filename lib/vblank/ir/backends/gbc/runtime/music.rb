@@ -926,6 +926,10 @@ module VBlank
                 asm.load(:a, [:hli])
                 asm.load(:e, :a)
                 asm.load(:d, [:hl])
+              elsif step >= IR::Tunes::CLOCK_MODULUS
+                # A tick on every interrupt: the count comes back to where it was, with the carry set.
+                asm.scf
+                asm.ret
               else
                 asm.load(:de, step)
               end
@@ -939,8 +943,11 @@ module VBlank
               asm.ret
             end
 
-            # ...the add itself: +step+ into the count, or DE where +step+ is nil.
+            # ...the add itself: +step+ into the count, or DE where +step+ is nil. A step of a whole count (the
+            # effects tick as often as the interrupt comes) leaves the count as it is, and sets the carry.
             def emit_add_effect_tempo(asm, memory, step)
+              return asm.scf if step && step >= IR::Tunes::CLOCK_MODULUS # a whole count: a tick on every interrupt
+
               asm.load(:a, [memory[EFFECT_TEMPO]])
               asm.load(:l, :a)
               asm.load(:a, [memory[EFFECT_TEMPO] + 1])

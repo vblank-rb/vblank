@@ -427,6 +427,8 @@ module VBlank
                 asm.add(:w, asm.d(1), asm.d(1))
                 asm.lea(asm.abs_l("rt_tune_tempo_steps"), asm.a(0))
                 asm.move(:w, asm.idx(0, 0, 1, :w), asm.d(1))
+              elsif step >= IR::Tunes::CLOCK_MODULUS
+                asm.move(:l, asm.imm(step), asm.d(1)) # a whole count: the add below comes round every time
               else
                 asm.move(:w, asm.imm(step), asm.d(1))
               end

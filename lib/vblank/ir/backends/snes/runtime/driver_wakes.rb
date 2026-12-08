@@ -342,7 +342,10 @@ module VBlank
             # A wake's step of the count, inline, the carry set where it comes round: a tick
             # (Music#emit_step_effect_tempo, the song's tempo read for TUNE_COUNTED). Uses X.
             def emit_step(asm, at, memory, tempo, step)
+              whole_count = tempo.is_a?(Integer) && tempo >= IR::Tunes::CLOCK_MODULUS # a tick on every wake: the count stays, the carry is set
               unless memory.reserved?(Music::TEMPO_NOW)
+                return asm.sec if whole_count
+
                 asm.lda(at.call(Music::EFFECT_TEMPO))
                 asm.clc
                 asm.adc(tempo)
@@ -352,7 +355,10 @@ module VBlank
 
               asm.lda(at.call(Music::TEMPO_NOW))
               asm.bne("rt_sfx_wake_stepped")
-              if tempo == :tune
+              if whole_count
+                asm.sec
+                asm.bra("rt_sfx_wake_kept")
+              elsif tempo == :tune
                 asm.lda(at.call(TUNE_COUNTED))
                 asm.asl
                 asm.tax
