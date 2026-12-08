@@ -824,6 +824,10 @@ Each is a friendly error naming the line.
 | `instance_variable_get`, `instance_variable_set`, `method(:name)` | call the method by its name |
 | game code in a file loaded with `require_relative` | `VBlank.require_game_file` |
 
+## Random, Time and Date on the plain Ruby compiler
+
+`Random.new(seed)` and its `rand` (a whole number, a range, or nothing, which gives a fraction below 1) draw the game's own random numbers, as `seed` then `rand` do. The numbers are the game's, so a seed gives the same numbers on every console, not the numbers Ruby gives. A game has one stream, so it can use one `Random`; a `Random` made above the game verbs starts the stream at its seed, and one made in the code that runs each pass starts it again on each pass, as a new `Random` does in Ruby. `Random.new` with no seed, `Random.rand`, `bytes` and the other methods are refused. `Time.now`, `Time.new` with no argument, `Date.today` and `DateTime.now` read the console's clock, and answer `year`, `month` (`mon`), `day` (`mday`), `wday`, and, for a Time or a DateTime, `hour`, `min` and `sec` (a DateTime also `minute` and `second`), as Ruby does. Any other method of them is refused. They build only on a console whose clock keeps the date. Where the cartridge has no clock, or the clock was never set, the game stops and says so on the pass that reads it.
+
 ## What builds without a word and means something else
 
 - `if hp` or `seen += 1 if flags & 4`: always true, since 0 is truthy. Compare: `!= 0`. (A loop on

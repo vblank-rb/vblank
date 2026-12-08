@@ -164,6 +164,13 @@ module VBlank
         DSL::Condition.new(self, Build.chance(Build.var_ref(draw), percent))
       end
 
+      # Starts the stream at +seed+ as the game powers on, which is where a `Random` made in setup starts (the plain
+      # Ruby compiler's stand-in for it). It is `seed` written before the game runs, with nothing drawn before it.
+      def start_random_numbers_at(seed)  # :nodoc:
+        mark_rng_used
+        @rng_start_seed = seed
+      end
+
       private
 
       # Note that the program draws random numbers, and make sure the stream's state
@@ -242,7 +249,7 @@ module VBlank
       # RAM isn't zero at boot) starts the stream from the same place. An explicit
       # `seed` later just overwrites it.
       def initialize_rng_stream
-        at_boot(Build.set(RNG_STATE, Build.int(DEFAULT_SEED))) if @prng_used
+        at_boot(Build.set(RNG_STATE, Build.int(@rng_start_seed || DEFAULT_SEED))) if @prng_used
       end
     end
   end

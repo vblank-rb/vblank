@@ -21,7 +21,8 @@ module VBlank
     #
     # Anything else makes the once played: changing an object it did not make, a constant, a global or a
     # class variable, reading what may change (an object setup made and has not frozen), `yield` or a
-    # block given, `send`, `define_method`, `rescue`, Enumerators, Random, Set, and every method this
+    # block given, `send`, `define_method`, `rescue`, Enumerators, Random (the list does not follow its numbers; a `Random` in per-frame code
+    # is the game's own random numbers, see StandIns), Set, and every method this
     # cannot follow to one `def` of the game's or one entry of CORE. It can refuse too much; it cannot let
     # through what changes or reads a place another line can see.
     class OnceAllowList

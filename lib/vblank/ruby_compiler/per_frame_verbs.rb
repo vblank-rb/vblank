@@ -400,6 +400,7 @@ module VBlank
         @ruby_compiler_asking_open = false
         @ruby_compiler_verb_error = nil
         @ruby_compiler_kept_errors = []
+        @ruby_compiler_random_source = nil
         @ruby_compiler_whole_walks = 0
         @ruby_compiler_hoisted = {} # the routines #hoist_into_routine made, by name, each the variables it writes
         @ruby_compiler_hoisted_shapes = {} # the same, by what each holds
@@ -1340,6 +1341,11 @@ module VBlank
         record_stop(message)
         raise Stopped
       end
+
+      # The one source of random numbers a `Random` stands for so far, as [key, place], or nil (StandIns).
+      def random_source = @ruby_compiler_random_source
+
+      def note_random_source(key, place) = @ruby_compiler_random_source = [key, place]
 
       private
 

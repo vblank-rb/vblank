@@ -9,23 +9,18 @@ module VBlank
     # constant is safe here. There is no list of what is refused, so a constant nobody thought of is
     # refused with a reason.
     #
-    # A few constants are refused in words of their own, since a plain hint helps there. Until the
-    # stand-ins for Random, Time and Date are built, they are refused wherever they are named.
+    # A few constants are refused in words of their own, since a plain hint helps there. Random, Time, Date and
+    # DateTime are not here: per-frame code reaches them as stand-ins (StandIns), which refuse what the console cannot do.
     module Constants
       NO_FILES = ["The console has no files.",
                   "To fix this, read it above the game block and keep the result in a constant."].freeze
       ONE_THING_AT_A_TIME = ["A game runs one thing at a time.",
                              "To fix this, use `every`, `after` or `each_pass` to spread work over frames."].freeze
-      NO_DATE = ["The console has no clock that gives a date to Ruby.",
-                 "To fix this, read the console's clock with `clock`, where the console has one."].freeze
 
       # The constants with words of their own: why, and the fix.
       OWN_WORDS = {
         File: NO_FILES, Dir: NO_FILES, IO: NO_FILES,
-        Thread: ONE_THING_AT_A_TIME, Ractor: ONE_THING_AT_A_TIME, Fiber: ONE_THING_AT_A_TIME,
-        Time: NO_DATE, Date: NO_DATE, DateTime: NO_DATE,
-        Random: ["Ruby's Random takes its seed from the computer, and the console cannot.",
-                 "To fix this, use `rand`, `roll` or `chance`."].freeze
+        Thread: ONE_THING_AT_A_TIME, Ractor: ONE_THING_AT_A_TIME, Fiber: ONE_THING_AT_A_TIME
       }.freeze
 
       # The classes of nil, true and false, which a test of a value may name (`when NilClass`) and which

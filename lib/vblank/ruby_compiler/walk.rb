@@ -44,6 +44,7 @@ module VBlank
       include NilCalls
       include NilOperators
       include ChoiceCalls
+      include StandIns::Walking
       include KeptPlaces
 
       # Calls with no receiver that per-frame code cannot make, each with why and the fix.
@@ -677,6 +678,9 @@ module VBlank
 
       def constant(name, node)
         missing_constant_stop(node, Constants.missing_words(name, @found.nesting)) unless Constants.found?(name, @found.nesting)
+        stand_in = StandIns.class_named(name, @found.nesting)
+        return stand_in if stand_in
+
         found = Constants.read(name, place: place(node), nesting: @found.nesting, allow: @settings.allow,
                                      folders: [File.dirname(File.expand_path(@found.file)), @builder.game_folder].map { |folder| "#{folder}/" })
         @builder.made_arrays.note_constant(found, name) if found.instance_of?(Array)
@@ -927,6 +931,7 @@ end
       # method on known inputs, or a core operator with a played side. Nothing else runs while
       # building.
       def apply(node, receiver, name, arguments, keywords)
+        return stand_in_call(node, receiver, name, arguments, keywords) if StandIns.answers?(receiver)
         return scene_update(node, receiver, arguments, keywords) if name == :update && @builder.scene_object_name(receiver)
 
         receiver = scene_or_game(node, receiver, name) if receiver.is_a?(DSL::Scene)
