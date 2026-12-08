@@ -23,7 +23,8 @@ module VBlank
           # card's clock is its own, so a mix made once a frame would run dry or pile up. The interrupt is the
           # card saying "I am out", at the moment it is. A buffer of one block would stop between blocks, and
           # one of many would delay the sound by all of them, so two halves is the least that never stops
-          # (the period's usual habit). A half is HALF samples, about 20 to 30 milliseconds.
+          # (the period's usual habit). A half is HALF samples: 256 of them last 32 milliseconds at 8000 samples a second,
+          # and 11.5 milliseconds at 22,222 a second.
           #
           # The buffer must not cross a 64K boundary of the machine's memory, which the DMA's address counter
           # cannot carry over, so the program works out where its data segment is and moves the buffer up to
@@ -83,16 +84,32 @@ module VBlank
             N_PHASE = AFRAC # the part of a step of the hiss the samples so far have made
             N_AMPLITUDE = 26 # how far from 0 a sample goes, up or down
 
-            # The samples in one half of the buffer: the interrupt comes this often.
+            # How far a voice's sample (the recording's byte times its loudness out of 512) is shifted down to be a byte's
+            # worth (RECORDING_SHIFT), or into the units of the mix a computer plays, where the loudest recording is 127 times
+            # MIX_STEP (rg_sound.c): NATIVE_SHIFT is that, 512 over 128.
+            RECORDING_SHIFT = 9
+            MAIN_VOLUME_BITS = 12
+            NATIVE_SHIFT = 2
+            NATIVE_STEP_BITS = 7
+
+            # How much one step of the noise voice's volume moves the speaker, half of rg_sound.c's STEP_SIZE of 1092, as the
+            # hiss swings that far either way (noise_sample).
+            NOISE_STEP = 546
+
+            # The samples in one half of the buffer: the interrupt comes this often. A mix must be done within a half's
+            # time, which is 32 milliseconds at 8000 samples a second and 11.5 at 22,222.
             HALF = 256
 
             VOICE_TABLE = "rt samples voices"
-            FILL = "rt samples fill" # which half the interrupt mixes into next, 0 or 1
+            BUSY = "rt samples busy" # 1 while an interrupt is mixing, so one that comes meanwhile only leaves
             BUFFER_AT = "rt samples buffer" # where the buffer's first half is in the data segment
-            SUMS = "rt samples sums" # a double word for each sample of a half
+            # The recordings' sums, a double word for each sample of a half, and then as many again for the wave and the
+            # hiss, which are added to the recordings' sum once that is held to a byte (EXTRA_AT).
+            SUMS = "rt samples sums"
+            EXTRA_AT = HALF * 4
             OUT = "rt samples out" # room for the buffer, and as much more to move it up to a 64K boundary
 
-            WORDS = [FILL, BUFFER_AT].freeze
+            WORDS = [BUSY, BUFFER_AT].freeze
             PLACES = [VOICE_TABLE].freeze
 
             # What a reader of the running program needs to say which recordings sound.
@@ -101,7 +118,7 @@ module VBlank
             def self.reserve(memory)
               WORDS.each { |name| memory.reserve(name, 4) }
               memory.reserve(VOICE_TABLE, VOICES_IN_ALL * VOICE_BYTES)
-              memory.reserve(SUMS, HALF * 4)
+              memory.reserve(SUMS, HALF * 8)
               memory.reserve(OUT, HALF * 2 * 3)
             end
 
@@ -287,8 +304,16 @@ module VBlank
               asm.in_from_dx(:al)
               asm.mov(:al, H::END_OF_INTERRUPT)
               asm.out_byte(H::INTERRUPT_CONTROLLER)
+              # The card can interrupt again while a mix is still being made, if the processor was busy for longer than
+              # a half lasts. That one only acknowledges and leaves: mixing twice at once would spoil the sums.
+              asm.cmp(at.call(BUSY), 0)
+              asm.jne("rt_sample_irq_leave")
+              asm.mov(at.call(BUSY), 1)
               asm.sti # the timer and the keyboard are let through while the mix is made
               asm.call("rt_sample_mix")
+              asm.cli
+              asm.mov(at.call(BUSY), 0)
+              asm.label("rt_sample_irq_leave")
               asm.pop(:es)
               asm.pop(:ds)
               %i[ebp edi esi edx ecx ebx eax].each { |register| asm.pop(register) }
@@ -302,13 +327,22 @@ module VBlank
               asm.label("rt_sample_mix")
               asm.mov(:ax, :ds)
               asm.mov(:es, :ax)
-              # Which half, and where it is.
+              # Which half, and where it is: the one the card is not reading. The DMA controller counts the bytes it
+              # has still to read down from the buffer's size, so a count of a half or more means it is in the first
+              # half, and the second is the one to fill. Asking the controller, and not turning over a flag each time,
+              # keeps the mix on the right half after an interrupt that was lost. The flip-flop makes the controller
+              # give the count's low byte and then its high one.
+              asm.xor(:al, :al)
+              asm.out_byte(H::DMA_CLEAR_FLIPFLOP)
+              asm.in_byte(H::DMA_COUNT)
+              asm.mov(:bl, :al)
+              asm.in_byte(H::DMA_COUNT)
+              asm.mov(:bh, :al)
               asm.mov(:di, X86.mem(nil, memory[BUFFER_AT], size: 16))
-              asm.cmp(at.call(FILL), 0)
-              asm.je("rt_sample_half_chosen")
+              asm.cmp(:bx, HALF)
+              asm.jb("rt_sample_half_chosen")
               asm.add(:di, HALF)
               asm.label("rt_sample_half_chosen")
-              asm.xor(at.call(FILL), 1)
               asm.push(:di)
               # Is any voice sounding? None is silence, 80h each.
               asm.mov(:bx, memory[VOICE_TABLE])
@@ -331,11 +365,11 @@ module VBlank
               asm.ret
               asm.label("rt_sample_mix_voices")
               asm.mov(:di, memory[SUMS])
-              asm.mov(:cx, HALF)
+              asm.mov(:cx, HALF * 2) # the sums, then EXTRA beside them
               asm.xor(:eax, :eax)
               asm.stos(32, rep: true)
               asm.mov(:bx, memory[VOICE_TABLE])
-              asm.mov(:dx, VOICES + 1)
+              asm.mov(:dx, VOICES)
               asm.label("rt_sample_next_voice")
               asm.cmp(voice(AON), 0)
               asm.je("rt_sample_voice_done")
@@ -346,6 +380,11 @@ module VBlank
               asm.add(:bx, VOICE_BYTES)
               asm.dec(:dx)
               asm.jne("rt_sample_next_voice")
+              asm.mov(:bx, memory[VOICE_TABLE] + (WAVE_VOICE * VOICE_BYTES))
+              asm.cmp(voice(AON), 0)
+              asm.je("rt_sample_wave_left")
+              emit_mix_voice(asm, memory, into: EXTRA_AT, shift: NATIVE_SHIFT, suffix: "_wave")
+              asm.label("rt_sample_wave_left")
               emit_mix_noise(asm, memory)
               emit_make_bytes(asm, memory, settings)
               asm.ret
@@ -353,60 +392,75 @@ module VBlank
 
             # One voice's half added into the sums: BX = the voice. A sample is the recording's byte times
             # the voice's loudness over 512, and the voice moves on by its step.
-            def self.emit_mix_voice(asm, memory)
+            def self.emit_mix_voice(asm, memory, into: 0, shift: RECORDING_SHIFT, suffix: "")
               asm.mov_segment(:ax, :sounds)
               asm.add(:ax, voice(PARA))
               asm.mov(:es, :ax)
               asm.movzx(:ebp, voice(LOUDNESS))
               asm.mov(:si, voice(APOS))
               asm.mov(:dx, voice(AFRAC))
-              asm.mov(:di, memory[SUMS])
+              asm.mov(:di, memory[SUMS] + into)
               asm.mov(:cx, HALF)
-              asm.label("rt_sample_mix_sample")
+              asm.label("rt_sample_mix_sample#{suffix}")
               asm.movsx(:eax, X86.mem(:si, 0, seg: :es, size: 8))
               asm.imul(:eax, :ebp)
-              asm.sar(:eax, 9)
+              asm.sar(:eax, shift)
               asm.add(X86.mem(:di, 0, size: 32), :eax)
               asm.add(:di, 4)
               asm.add(:dx, voice(STEP_FRAC))
               asm.adc(:si, voice(STEP_WHOLE))
               asm.cmp(:si, voice(LENGTH))
-              asm.jb("rt_sample_mix_next")
+              asm.jb("rt_sample_mix_next#{suffix}")
               asm.mov(:ax, voice(BACK))
               asm.test(:ax, :ax)
-              asm.je("rt_sample_mix_ended")
-              asm.label("rt_sample_mix_wrap")
+              asm.je("rt_sample_mix_ended#{suffix}")
+              asm.label("rt_sample_mix_wrap#{suffix}")
               asm.sub(:si, :ax)
               asm.cmp(:si, voice(LENGTH))
-              asm.jae("rt_sample_mix_wrap")
-              asm.label("rt_sample_mix_next")
+              asm.jae("rt_sample_mix_wrap#{suffix}")
+              asm.label("rt_sample_mix_next#{suffix}")
               asm.dec(:cx)
-              asm.jne("rt_sample_mix_sample")
+              asm.jne("rt_sample_mix_sample#{suffix}")
               asm.mov(voice(APOS), :si)
               asm.mov(voice(AFRAC), :dx)
-              asm.jmp("rt_sample_mix_voice_left")
-              asm.label("rt_sample_mix_ended")
+              asm.jmp("rt_sample_mix_voice_left#{suffix}")
+              asm.label("rt_sample_mix_ended#{suffix}")
               asm.mov(voice(AON), 0)
-              asm.label("rt_sample_mix_voice_left")
+              asm.label("rt_sample_mix_voice_left#{suffix}")
               asm.mov(:ax, :ds)
               asm.mov(:es, :ax)
             end
 
-            # The sums as the card's bytes: scaled by the main volume where the game set one, held to what a
-            # byte holds, and made unsigned. The half's place is on the stack.
+            # The sums as the card's bytes, made as a computer's mix is (rg_sound.c, rg_sound_render_frame): the recordings
+            # are held to a byte first (the mixer's slice), then the wave and the hiss are added in the units the speaker
+            # has, 16 bits, where a recording at its loudest is about half of what a sample holds and the wave and the
+            # hiss are a quarter, so all of them at once keep room. The sum is scaled by the main volume (at_main_volume),
+            # held to 16 bits, and given the card as the top byte. The half's place is on the stack.
+            #
+            # The main volume is worked out as a multiplication and a shift, with the volume over 127 held to 12 bits:
+            # a division for every sample would cost most of a mix.
             def self.emit_make_bytes(asm, memory, settings)
               asm.pop(:di)
               asm.mov(:si, memory[SUMS])
               asm.mov(:cx, HALF)
-              asm.mov(:ebx, 127) if settings.main_volume
-              asm.mov(:ebp, settings.main_volume) if settings.main_volume
+              asm.mov(:ebp, ((settings.main_volume << MAIN_VOLUME_BITS) + 126) / 127) if settings.main_volume
               asm.label("rt_sample_make_byte")
               asm.mov(:eax, X86.mem(:si, 0, size: 32))
+              asm.cmp(:eax, 127)
+              asm.jle("rt_sample_recordings_not_over")
+              asm.mov(:eax, 127)
+              asm.label("rt_sample_recordings_not_over")
+              asm.cmp(:eax, -128)
+              asm.jge("rt_sample_recordings_not_under")
+              asm.mov(:eax, -128)
+              asm.label("rt_sample_recordings_not_under")
+              asm.shl(:eax, NATIVE_STEP_BITS)
+              asm.add(:eax, X86.mem(:si, EXTRA_AT, size: 32))
               if settings.main_volume
                 asm.imul(:eax, :ebp)
-                asm.cdq
-                asm.idiv(:ebx)
+                asm.sar(:eax, MAIN_VOLUME_BITS)
               end
+              asm.sar(:eax, 8)
               asm.cmp(:eax, 127)
               asm.jle("rt_sample_not_over")
               asm.mov(:eax, 127)
@@ -435,13 +489,26 @@ module VBlank
               asm.push(:ebx)
               asm.push(:ebp)
               asm.mov(:ebp, :ebx)
+              # A place the frames count as free and the mix has done with is the first choice. A place only the frames
+              # count as free (its recording ended a frame ago but the mix is still reading its last samples) is taken
+              # when there is no other, as the interpreter has it free there: it cuts a few samples of a tail.
               asm.mov(:bx, memory[VOICE_TABLE])
               asm.label("rt_sample_play_find")
+              asm.cmp(voice(ON), 0)
+              asm.jne("rt_sample_play_next")
+              asm.cmp(voice(AON), 0)
+              asm.je("rt_sample_play_found")
+              asm.label("rt_sample_play_next")
+              asm.add(:bx, VOICE_BYTES)
+              asm.cmp(:bx, memory[VOICE_TABLE] + (VOICES * VOICE_BYTES))
+              asm.jb("rt_sample_play_find")
+              asm.mov(:bx, memory[VOICE_TABLE])
+              asm.label("rt_sample_play_find_tail")
               asm.cmp(voice(ON), 0)
               asm.je("rt_sample_play_found")
               asm.add(:bx, VOICE_BYTES)
               asm.cmp(:bx, memory[VOICE_TABLE] + (VOICES * VOICE_BYTES))
-              asm.jb("rt_sample_play_find")
+              asm.jb("rt_sample_play_find_tail")
               asm.jmp("rt_sample_play_done")
               asm.label("rt_sample_play_found")
               asm.call("rt_sample_set_voice")
@@ -506,8 +573,7 @@ module VBlank
               asm.mov(X86.mem(:di, N_MASK, size: 16), :bx)
               asm.mov(X86.mem(:di, N_VOLUME, size: 16), :dx)
               asm.mov(:ax, :dx)
-              asm.shl(:ax, 3)
-              asm.sub(:ax, :dx) # seven for each step of volume
+              asm.call("rt_noise_amplitude")
               asm.mov(X86.mem(:di, N_AMPLITUDE, size: 16), :ax)
               asm.mov(X86.mem(:di, N_FADE_SAMPLES, size: 16), :si)
               asm.mov(X86.mem(:di, N_FADE_COUNT, size: 16), :si)
@@ -577,13 +643,17 @@ module VBlank
 
               asm.label("rt_noise_level")
               asm.mov(field.call(N_VOLUME), :ax)
-              asm.push(:dx)
-              asm.mov(:dx, :ax)
-              asm.shl(:ax, 3)
-              asm.sub(:ax, :dx) # seven for each step of volume
+              asm.call("rt_noise_amplitude")
               asm.mov(field.call(N_AMPLITUDE), :ax)
-              asm.pop(:dx)
               asm.mov(field.call(N_FADE_SAMPLES), 0)
+              asm.ret
+
+              # rt_noise_amplitude: AX = a volume of 0 to 15, made how far the hiss swings from nought for it.
+              asm.label("rt_noise_amplitude")
+              asm.push(:cx)
+              asm.mov(:cx, NOISE_STEP)
+              asm.imul(:ax, :cx)
+              asm.pop(:cx)
               asm.ret
 
               asm.label("rt_noise_stop")
@@ -602,7 +672,7 @@ module VBlank
               asm.je("rt_noise_left")
               asm.mov(:si, noise.call(N_ROW))
               asm.mov(:dx, noise.call(N_PHASE))
-              asm.mov(:di, memory[SUMS])
+              asm.mov(:di, memory[SUMS] + EXTRA_AT)
               asm.mov(:cx, HALF)
               asm.label("rt_noise_sample")
               asm.add(:dx, noise.call(STEP_FRAC))
@@ -633,9 +703,8 @@ module VBlank
               asm.mov(:ax, noise.call(N_FADE_SAMPLES))
               asm.mov(noise.call(N_FADE_COUNT), :ax)
               asm.dec(noise.call(N_VOLUME))
-              asm.mov(:ax, noise.call(N_VOLUME))
-              asm.shl(:ax, 3)
-              asm.sub(:ax, noise.call(N_VOLUME))
+              asm.mov(:ax, noise.call(N_AMPLITUDE))
+              asm.sub(:ax, NOISE_STEP)
               asm.mov(noise.call(N_AMPLITUDE), :ax)
               asm.cmp(noise.call(N_VOLUME), 0)
               asm.jne("rt_noise_next")

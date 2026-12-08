@@ -87,11 +87,11 @@ class TestDOSRecordings < Minitest::Test
         second.play if pass == 3
       end
     end
-    both = played(program, 40)
-    alone = played(playing, 40)
+    both = played(program, 12) # both are sounding on the twelfth frame: each is 2000 samples, a quarter of a second
+    alone = played(playing, 12)
 
-    assert_operator loudest(both, 8..16), :>, loudest(alone, 8..16), "the mix adds the two"
-    assert_equal %w[first second], both.active_samples.map(&:to_s).sort if both.active_samples.size == 2
+    assert_operator loudest(both, 6..11), :>, loudest(alone, 6..11), "the mix adds the two"
+    assert_equal %w[first second], both.active_samples.map(&:to_s).sort
   end
 
   def test_a_quieter_volume_is_quieter
@@ -196,5 +196,44 @@ class TestDOSRecordings < Minitest::Test
     end
 
     assert_includes played(program, 5).audio, [:stop_sample]
+  end
+
+  # The levels of what a computer's build plays (rg_sound.c): a recording at its loudest swings 127 steps of MIX_STEP
+  # either way (16256), the noise voice at its loudest half of STEP_SIZE for each of 15 steps (8190). So the noise is
+  # about half a recording's height, and the two together (24446) sit inside what a sample holds with room to spare,
+  # which a mix of bytes only does if the recordings are held to a byte first and the rest added at a lower height.
+  NATIVE_RECORDING_PEAK = 127 * 128
+  NATIVE_NOISE_PEAK = 1092 * 15 / 2
+
+  private def hissing_and_playing(recording:, noise:)
+    pcm = clip(100, level: 127)
+    program_of do
+      screen :bitmap
+      enable_sound
+      beat = sample :beat, pcm: pcm, rate: 8000
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        if pass == 3
+          beat.play(loop: true) if recording
+          noise(decay: :none, volume: 15) if noise
+        end
+      end
+    end
+  end
+
+  def test_a_noise_at_its_loudest_is_half_a_recording_as_a_computers_build_has_it
+    recording = loudest(played(hissing_and_playing(recording: true, noise: false), 20), 8..18)
+    hiss = loudest(played(hissing_and_playing(recording: false, noise: true), 20), 8..18)
+
+    assert_in_delta NATIVE_NOISE_PEAK.to_f / NATIVE_RECORDING_PEAK, hiss.to_f / recording, 0.06
+  end
+
+  def test_a_loud_recording_and_a_loud_noise_together_add_without_clipping
+    recording = loudest(played(hissing_and_playing(recording: true, noise: false), 20), 8..18)
+    hiss = loudest(played(hissing_and_playing(recording: false, noise: true), 20), 8..18)
+    both = loudest(played(hissing_and_playing(recording: true, noise: true), 20), 8..18)
+
+    assert_in_delta recording + hiss, both, (recording + hiss) * 0.08
   end
 end

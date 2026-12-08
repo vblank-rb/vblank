@@ -79,26 +79,28 @@ module VBlank
       SOUND_BLASTER_BASE = 0x220
       SOUND_BLASTER_IRQ = 5
       SOUND_BLASTER_DMA = 1
-BLASTER_SETTING = "A220 I5 D1"
-# The card's own ports, from its base: the DSP's reset, what it reads, what it is written, and what says
-# whether it is ready (reading it also tells the card the processor has heard its interrupt).
-SOUND_BLASTER_RESET = SOUND_BLASTER_BASE + 0x6
-SOUND_BLASTER_READ = SOUND_BLASTER_BASE + 0xA
-SOUND_BLASTER_WRITE = SOUND_BLASTER_BASE + 0xC
-SOUND_BLASTER_STATUS = SOUND_BLASTER_BASE + 0xE
-# The DSP plays at 1,000,000 / (256 - a time constant) samples a second, the constant a byte. A card of
-# the first kind plays up to 23,000 a second without a high-speed command, and every game is held under that.
-SOUND_BLASTER_RATES = (131..211).map { |constant| 1_000_000 / (256 - constant) }.freeze
-# The interrupt controller's mask for the card's IRQ (the 8259 at 21h), and the DMA controller's ports for
-# channel 1 (its address, count and page registers, mask, mode and flip-flop reset).
-PIC_MASK = 0x21
-DMA_ADDRESS = 0x02
-DMA_COUNT = 0x03
-DMA_PAGE = 0x83
-DMA_MASK = 0x0A
-DMA_MODE = 0x0B
-DMA_CLEAR_FLIPFLOP = 0x0C
-SOUND_BLASTER_VECTOR = (8 + SOUND_BLASTER_IRQ) * 4
+      BLASTER_SETTING = "A220 I5 D1"
+      # The card's own ports, from its base: the DSP's reset, what it reads, what it is written, and what says
+      # whether it is ready (reading it also tells the card the processor has heard its interrupt).
+      SOUND_BLASTER_RESET = SOUND_BLASTER_BASE + 0x6
+      SOUND_BLASTER_READ = SOUND_BLASTER_BASE + 0xA
+      SOUND_BLASTER_WRITE = SOUND_BLASTER_BASE + 0xC
+      SOUND_BLASTER_STATUS = SOUND_BLASTER_BASE + 0xE
+      # The DSP plays at 1,000,000 / (256 - a time constant) samples a second, the constant a byte. A card of
+      # the first kind plays up to 23,000 a second without a high-speed command, and every game is held under that. The
+      # card's auto-init command (1Ch) needs a DSP of version 2.00, which the Sound Blaster 2.0 and every card after it
+      # has, and which DOSBox plays: the first Sound Blaster has only the single-block command.
+      SOUND_BLASTER_RATES = (131..211).map { |constant| 1_000_000 / (256 - constant) }.freeze
+      # The interrupt controller's mask for the card's IRQ (the 8259 at 21h), and the DMA controller's ports for
+      # channel 1 (its address, count and page registers, mask, mode and flip-flop reset).
+      PIC_MASK = 0x21
+      DMA_ADDRESS = 0x02
+      DMA_COUNT = 0x03
+      DMA_PAGE = 0x83
+      DMA_MASK = 0x0A
+      DMA_MODE = 0x0B
+      DMA_CLEAR_FLIPFLOP = 0x0C
+      SOUND_BLASTER_VECTOR = (8 + SOUND_BLASTER_IRQ) * 4
 
       # --- keyboard: the scan codes the keyboard port (60h) says, from IBM's set 1 ---
       KEYBOARD_PORT = 0x60

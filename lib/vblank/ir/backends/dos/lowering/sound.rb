@@ -194,12 +194,17 @@ module VBlank
             # Each waveform a `wave` names, at each loudness it is played at, as the bytes the mix reads as a recording
             # of one wave: a step (0 to 15) is that far either side of the middle, scaled by the loudness's quarters
             # (Audio::Sound.wave_level_quarters) to reach about the height a recording of the same level does.
+            # rg_sound.c's STEP_SIZE: how far one step of loudness moves the speaker. A wave step is a step above or below the
+            # middle of its 15 steps, at the quarters the level allows, in the byte a recording of the same height has (the speaker
+            # moves 128 for each of its steps): 15 steps of the full level reach 8190 either way, as wave_sample does.
+            STEP_SIZE = 1092
+
             def make_wave_tables
               @wave_paragraphs = {}
               @program.walk.select { |node| node.kind == :wave }.each do |node|
                 @wave_paragraphs[[node.shape, node.volume]] ||= begin
                   quarters = wave_quarters(node.volume)
-                  bytes = VBlank::Audio::Sound.wavetable(node.shape).map { |step| ((2 * step) - 15) * quarters * 7 / 4 }.pack("c*")
+                  bytes = VBlank::Audio::Sound.wavetable(node.shape).map { |step| ((2 * step) - 15) * quarters * STEP_SIZE / 1024 }.pack("c*")
                   at = @sound_region.bytesize / 16
                   @sound_region << bytes << ("\0" * ((-bytes.bytesize) % 16))
                   at
@@ -249,20 +254,23 @@ module VBlank
             def refuse_unmade_recording!(node)
               info = Assets::Sample.of(node)
               if info.envelope && !info.envelope.plain?
-                raise NotMadeYet.new("The recording #{node.name.inspect} has a loudness shape. The DOS build does not make that yet. " \
-                                     "To fix this, take the `envelope:` out for now.", part: PART_RECORDING_SHAPES)
+                raise NotMadeYet.new("The recording #{node.name.inspect} has a loudness shape. The DOS build does not play that yet. " \
+                                     "To fix this, take out the `envelope:` for now.", part: PART_RECORDING_SHAPES)
               end
               return if info.length <= MOST_SAMPLES
 
-              raise NotMadeYet.new("The recording #{node.name.inspect} has #{info.length} samples. The DOS build plays up to #{MOST_SAMPLES} " \
-                                   "of one recording. To fix this, cut it in two.", part: PART_LONG_RECORDINGS)
+              raise NotMadeYet.new("The recording #{node.name.inspect} has #{info.length} samples. The DOS build does not play a recording " \
+                                   "of more than #{MOST_SAMPLES} samples yet. To fix this, use a shorter recording. Or cut it into " \
+                                   "recordings of #{MOST_SAMPLES} samples or less, and play them one after the other.",
+                                   part: PART_LONG_RECORDINGS)
             end
 
             def refuse_too_many_recording_bytes!
               return if @sound_region.bytesize <= MOST_RECORDING_BYTES
 
-              raise NotMadeYet.new("The game's recordings are #{@sound_region.bytesize} bytes. The DOS build keeps up to #{MOST_RECORDING_BYTES} " \
-                                   "of them in memory. To fix this, use fewer or shorter recordings.", part: PART_LONG_RECORDINGS)
+              raise NotMadeYet.new("The game's recordings are #{@sound_region.bytesize} bytes. The DOS build does not keep more than " \
+                                   "#{MOST_RECORDING_BYTES} bytes of recordings in memory yet. To fix this, use fewer or shorter recordings.",
+                                   part: PART_LONG_RECORDINGS)
             end
 
             # Reference::Mixer#start: the recording started on a voice, at its pitch, loudness and loop; the
