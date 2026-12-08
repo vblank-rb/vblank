@@ -50,6 +50,7 @@ module RubySNESEmulator
     VOICES_SILENT = 0x8009
     SOUND_WRITES = 0x800A
     PORT_READS = 0x800B
+    TIMER_TICKS = 0x800C
 
     # The S-DSP's eight voices, numbered as its registers are ($x0 to $xF for voice x).
     VOICES = (0..7)
@@ -258,6 +259,26 @@ module RubySNESEmulator
         PortRead.new(port: port, value: value, dsp_clocks: dsp, master_clocks: master)
       end
       [dropped, reads]
+    end
+
+    # One time the sound unit's program saw a timer come round (#take_timer_ticks): a read of T0OUT ($FD) that
+    # returned +count+, never nought. +timer+ is 0, the only timer logged. +dsp_clocks+ and +master_clocks+ are
+    # as for a PortRead. The moment is the program's read, so a program that polls the timer in a loop of a few
+    # cycles sees each tick that many cycles after the timer made it, and a wake that starts on this read starts
+    # exactly here.
+    TimerTick = Data.define(:timer, :count, :dsp_clocks, :master_clocks)
+
+    # EVERY TIME THE SOUND UNIT'S PROGRAM FOUND TIMER 0 HAD COUNTED since this was last asked, oldest first:
+    # [dropped, ticks], ticks an Array of TimerTicks. The first ask starts the log and answers nothing.
+    def take_timer_ticks
+      bytes = memory(TIMER_TICKS)
+      return [0, []] if bytes.empty?
+
+      dropped = bytes.unpack1("L<")
+      ticks = bytes.byteslice(4..).unpack("CCxxL<Q<" * ((bytes.bytesize - 4) / 16)).each_slice(4).map do |timer, count, dsp, master|
+        TimerTick.new(timer: timer, count: count, dsp_clocks: dsp, master_clocks: master)
+      end
+      [dropped, ticks]
     end
 
     # THE CONSOLE'S WHOLE STATE, as bsnes saves it: every chip's memory and registers, in bsnes's

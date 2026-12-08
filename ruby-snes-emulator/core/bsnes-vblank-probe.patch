@@ -592,3 +592,112 @@ diff --git a/bsnes/target-libretro/libretro.cpp b/bsnes/target-libretro/libretro
  	vblank_memory(id, size);
  	return size;
  }
+diff --git a/bsnes/sfc/dsp/dsp.cpp b/bsnes/sfc/dsp/dsp.cpp
+--- a/bsnes/sfc/dsp/dsp.cpp
++++ b/bsnes/sfc/dsp/dsp.cpp
+@@ -71,6 +71,45 @@
+   for(uint byte : range(8)) entry[8 + byte] = vblankClocks >> (byte * 8);
+ }
+ 
++//VBLANK PROBE: when the sound unit's program sees timer 0 count: each read of T0OUT ($FD) that returns
++//a count other than nought, which is the program learning the timer has come round (a read of nought
++//leaves nothing). Sixteen bytes an entry, kept from the first time the log is taken
++//(vblankTimerTicksTake): the timer (0), the count read, two bytes unused, the S-DSP's clocks since
++//power-on as a little-endian word of 32 bits (the sound unit's own cycles), and the 65816's master clocks
++//as one of 64. The take is the count of ticks not kept (past a million) as a word of 32 bits, then the
++//entries.
++static uint8* vblankTickLog = nullptr;
++static uint vblankTickCount = 0;
++static uint32 vblankTickDropped = 0;
++static uint8* vblankTickTaken = nullptr;
++
++auto vblankTimerTick(uint8 timer, uint8 count) -> void {
++  if(!vblankTickLog) return;
++  if(vblankTickCount >= vblankSoundEntries) { vblankTickDropped++; return; }
++  uint8* entry = vblankTickLog + vblankTickCount++ * 16;
++  entry[0] = timer;
++  entry[1] = count;
++  entry[2] = 0;
++  entry[3] = 0;
++  for(uint byte : range(4)) entry[4 + byte] = vblankDspClocks >> (byte * 8);
++  for(uint byte : range(8)) entry[8 + byte] = vblankClocks >> (byte * 8);
++}
++
++auto vblankTimerTicksTake(uint& size) -> uint8* {
++  size = 0;
++  if(!vblankTickLog) {
++    vblankTickLog = (uint8*)malloc(vblankSoundEntries * 16);
++    return nullptr;
++  }
++  size = 4 + vblankTickCount * 16;
++  vblankTickTaken = (uint8*)realloc(vblankTickTaken, size);
++  for(uint byte : range(4)) vblankTickTaken[byte] = vblankTickDropped >> (byte * 8);
++  memcpy(vblankTickTaken + 4, vblankTickLog, vblankTickCount * 16);
++  vblankTickCount = 0;
++  vblankTickDropped = 0;
++  return vblankTickTaken;
++}
++
+ auto vblankPortReadsTake(uint& size) -> uint8* {
+   size = 0;
+   if(!vblankReadLog) {
+diff --git a/bsnes/sfc/smp/io.cpp b/bsnes/sfc/smp/io.cpp
+--- a/bsnes/sfc/smp/io.cpp
++++ b/bsnes/sfc/smp/io.cpp
+@@ -1,4 +1,5 @@
+ auto vblankPortRead(uint8 port, uint8 value) -> void;  //VBLANK PROBE: sfc/dsp/dsp.cpp
++auto vblankTimerTick(uint8 timer, uint8 count) -> void;  //VBLANK PROBE: sfc/dsp/dsp.cpp
+ 
+ auto SMP::portRead(uint2 port) const -> uint8 {
+   if(port == 0) return io.cpu0;
+@@ -66,6 +67,7 @@
+   case 0xfd:  //T0OUT (4-bit counter value)
+     data = timer0.stage3;
+     timer0.stage3 = 0;
++    if(data) vblankTimerTick(0, data);  //VBLANK PROBE: the sound unit sees the timer come round
+     return data;
+ 
+   case 0xfe:  //T1OUT (4-bit counter value)
+diff --git a/bsnes/target-libretro/libretro.cpp b/bsnes/target-libretro/libretro.cpp
+--- a/bsnes/target-libretro/libretro.cpp
++++ b/bsnes/target-libretro/libretro.cpp
+@@ -803,12 +803,15 @@
+ #define RETRO_MEMORY_VBLANK_SOUND_WRITES 0x800A
+ // When the sound unit's program first read each word the 65816 wrote to an APU port (SuperFamicom::vblankPortReadsTake in sfc/dsp/dsp.cpp).
+ #define RETRO_MEMORY_VBLANK_PORT_READS 0x800B
++// When the sound unit's program saw timer 0 count (SuperFamicom::vblankTimerTicksTake in sfc/dsp/dsp.cpp).
++#define RETRO_MEMORY_VBLANK_TIMER_TICKS 0x800C
+ 
+ namespace SuperFamicom {
+ auto vblankProbe(uint id, uint8* out, uint& size) -> uint8*;
+ auto vblankProfileTake(uint& size) -> uint8*;
+ auto vblankSoundWritesTake(uint& size) -> uint8*;
+ auto vblankPortReadsTake(uint& size) -> uint8*;
++auto vblankTimerTicksTake(uint& size) -> uint8*;
+ extern uint8 vblankVoicesSilent;
+ }
+ 
+@@ -816,6 +819,7 @@
+ static uint8 *vblank_profile = nullptr;
+ static uint8 *vblank_sound_writes = nullptr;
+ static uint8 *vblank_port_reads = nullptr;
++static uint8 *vblank_timer_ticks = nullptr;
+ 
+ static uint8 *vblank_memory(unsigned id, uint &size)
+ {
+@@ -847,6 +851,7 @@
+ 	if (id == RETRO_MEMORY_VBLANK_PROFILE) return vblank_profile;
+ 	if (id == RETRO_MEMORY_VBLANK_SOUND_WRITES) return vblank_sound_writes;
+ 	if (id == RETRO_MEMORY_VBLANK_PORT_READS) return vblank_port_reads;
++	if (id == RETRO_MEMORY_VBLANK_TIMER_TICKS) return vblank_timer_ticks;
+ 	return vblank_memory(id, size);
+ }
+ 
+@@ -856,6 +861,7 @@
+ 	if (id == RETRO_MEMORY_VBLANK_PROFILE) { vblank_profile = SuperFamicom::vblankProfileTake(size); return size; }
+ 	if (id == RETRO_MEMORY_VBLANK_SOUND_WRITES) { vblank_sound_writes = SuperFamicom::vblankSoundWritesTake(size); return size; }
+ 	if (id == RETRO_MEMORY_VBLANK_PORT_READS) { vblank_port_reads = SuperFamicom::vblankPortReadsTake(size); return size; }
++	if (id == RETRO_MEMORY_VBLANK_TIMER_TICKS) { vblank_timer_ticks = SuperFamicom::vblankTimerTicksTake(size); return size; }
+ 	vblank_memory(id, size);
+ 	return size;
+ }

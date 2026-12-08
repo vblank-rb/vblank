@@ -116,6 +116,58 @@ class TestCore < Minitest::Test
     end
   end
 
+  # The sound unit's program that starts timer 0 with a divider of 4 (512 of the sound unit's cycles: the timer
+  # counts every 128, fullsnes "SNES APU Timers") and polls T0OUT ($FD) for ever, at $0200.
+  POLLS_TIMER_0 = [
+    0x8F, 0x04, 0xFA, # mov $FA,#4     T0TARGET
+    0x8F, 0x01, 0xF1, # mov $F1,#1     CONTROL: timer 0 on
+    0xE4, 0xFD,       # L: mov a,$FD   T0OUT, read and cleared
+    0xF0, 0xFC,       #    beq L       nothing yet
+    0x2F, 0xFA        #    bra L       and again
+  ].freeze
+
+  # Native mode, then the sound unit's boot program is handed POLLS_TIMER_0 at $0200 and told to run it (the
+  # transfer is the boot program's, fullsnes "SNES APU Bootrom"): wait for $AA on $2140, send the address and a
+  # $CC, then each byte with a count the boot program answers, then the address to run with a count two on.
+  def uploads_to_the_sound_unit(program)
+    code = [0x78, 0x18, 0xFB]                                    # SEI, CLC, XCE
+    code += [0xAD, 0x40, 0x21, 0xC9, 0xAA, 0xD0, 0xF9]           # wait: LDA $2140, CMP #$AA, BNE wait
+    code += [0xA9, 0x00, 0x8D, 0x42, 0x21, 0xA9, 0x02, 0x8D, 0x43, 0x21] # $2142-3: the address $0200
+    code += [0xA9, 0x01, 0x8D, 0x41, 0x21, 0xA9, 0xCC, 0x8D, 0x40, 0x21] # $2141 nonzero, $2140 $CC
+    code += [0xAD, 0x40, 0x21, 0xC9, 0xCC, 0xD0, 0xF9]           # wait for $CC back
+    program.each_with_index do |byte, count|
+      code += [0xA9, byte, 0x8D, 0x41, 0x21, 0xA9, count & 0xFF, 0x8D, 0x40, 0x21] # the byte, then its count
+      code += [0xAD, 0x40, 0x21, 0xC9, count & 0xFF, 0xD0, 0xF9]                     # wait for the count back
+    end
+    code += [0xA9, 0x00, 0x8D, 0x42, 0x21, 0xA9, 0x02, 0x8D, 0x43, 0x21]           # run $0200
+    code += [0xA9, 0x00, 0x8D, 0x41, 0x21, 0xA9, (program.size + 2) & 0xFF, 0x8D, 0x40, 0x21]
+    code + [0x80, 0xFE]                                                             # BRA -2
+  end
+
+  # Each time the sound unit's program finds timer 0 has come round (a read of $FD that returns a count) is
+  # listed, oldest first, with the S-DSP's clocks (its own cycles) and the 65816's master clocks. A read that
+  # finds nothing is not. With a divider of 4 and the timer counting every 128 cycles, two ticks are 512 cycles
+  # apart, give or take the few cycles the program takes to see each.
+  def test_the_timer_ticks_the_sound_unit_sees_are_listed_a_period_apart
+    Dir.mktmpdir do |dir|
+      core = RubySNESEmulator::Core.new(HandMadeCartridge.write(dir, uploads_to_the_sound_unit(POLLS_TIMER_0)))
+      assert_equal [0, []], core.take_timer_ticks, "the first ask starts the log"
+
+      10.times { core.run_frame }
+      dropped, ticks = core.take_timer_ticks
+      gaps = ticks.each_cons(2).map { |before, after| after.dsp_clocks - before.dsp_clocks }
+
+      assert_equal 0, dropped
+      assert_operator ticks.size, :>, 100, "a frame is 17000 cycles, so about thirty ticks a frame"
+      assert(ticks.all? { |tick| tick.timer.zero? && tick.count.positive? }, "a read that found nothing is no tick")
+      assert_equal ticks.map(&:dsp_clocks).sort, ticks.map(&:dsp_clocks), "oldest first"
+      assert(gaps.all? { |gap| (gap - 512).abs <= 16 }, "each tick a period after the one before: #{gaps.tally}")
+      assert_equal ticks.map(&:master_clocks).sort, ticks.map(&:master_clocks)
+    ensure
+      core&.destroy
+    end
+  end
+
   def setup
     @dir = Dir.mktmpdir
     @core = RubySNESEmulator::Core.new(HandMadeCartridge.write(@dir, RED_BACKDROP))
