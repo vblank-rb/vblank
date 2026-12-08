@@ -1548,6 +1548,10 @@ module PackGames
       game(:recordings_of_pack_samples, passes: 10, presses: { 1 => [:a], 5 => [:b] }) do |folder, options|
         built(sound_game(folder, options: options), sound_pack_file)
       end,
+      # An AdLib log is not filled from the file as the game starts yet.
+      game(:adlib_log_from_a_pack_slot, passes: 10, presses: { 1 => [:a] }, refused: refused_by_builder("leaves the pack out")) do |folder, options|
+        built(adlib_log_game(folder, options: options), sound_pack_file)
+      end,
       game(:recording_of_the_pack_in_a_song_and_an_effect, passes: 50, presses: { 1 => [:a], 20 => [:b] }) do |folder, options|
         built(scored_sound_game(folder, options: options), sound_pack_file)
       end,

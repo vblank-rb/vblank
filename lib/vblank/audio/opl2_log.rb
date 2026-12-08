@@ -17,14 +17,14 @@ module VBlank
     # Each write is `[register, value, wait]`: a register of the chip (0 to 255), what goes in it
     # (0 to 255), and how many ticks go by before the next write (0 to 65535). A game gives the ticks a
     # second (`ticks_per_second`), since a log made for a driver that waits at one rate plays at the wrong
-    # speed at another. It must divide the 44,100 steps a second OPL2Track plays at.
+    # speed at another. Any whole rate works: OPL2Track carries the part of a step a tick leaves over.
     #
     # ### An effect
     #
     # A one-voice effect is the same log made from less: the settings of one voice's two operators once,
     # then one byte of pitch for each tick (see .effect). It takes channel 0 of the chip, so the song's
     # writes to that channel wait while it plays (#takes_voice).
-    class OPL2Log
+    class OPL2Log < Data.define(:writes, :ticks_per_second, :takes_voice)
       MOST_WAIT = 0xffff
 
       # The registers of one operator, each in the chip's own form (OPL2Track::CELLS): its cell (0 for a
@@ -49,8 +49,6 @@ module VBlank
       # cells and its three channel registers).
       EFFECT_CHANNEL = 0
 
-      attr_reader :writes, :ticks_per_second
-
       # The writes of an IMF file's body: four bytes each, the register, the value and a wait of two
       # bytes, low byte first. A file's own first two bytes (its length) are not part of it; the caller
       # takes them off.
@@ -58,9 +56,9 @@ module VBlank
         bytes = bytes.b
         unless (bytes.bytesize % 4).zero?
           raise ArgumentError, "The AdLib log has #{bytes.bytesize} bytes. Each write is 4 bytes: the register, the value, and a " \
-                               "wait of 2 bytes. To fix this, give a whole number of writes."
+                               "wait of 2 bytes. An IMF file starts with 2 bytes of its length: take those off first. To fix this, give a whole number of writes."
         end
-        new(bytes.unpack("CCv" * (bytes.bytesize / 4)).each_slice(3).to_a, ticks_per_second: ticks_per_second)
+        new(writes: bytes.unpack("CCv" * (bytes.bytesize / 4)).each_slice(3).to_a, ticks_per_second: ticks_per_second)
       end
 
       # A one-voice effect: +instrument+ is `{ modulator: {character:, level:, attack:, sustain:, wave:},
@@ -86,7 +84,7 @@ module VBlank
           end
         end
         writes << [KEY, key_up, 0] if held
-        new(writes, ticks_per_second: ticks_per_second, takes_voice: EFFECT_CHANNEL)
+        new(writes: writes, ticks_per_second: ticks_per_second, takes_voice: EFFECT_CHANNEL)
       end
 
       # The settings of the two operators of channel 0, as the writes before the first tick.
@@ -110,32 +108,29 @@ module VBlank
       end
       private_class_method :refuse_bad_block!
 
-      # The channel whose registers this log takes from a song that plays beside it, or nil for a log
-      # that is a song.
-      attr_reader :takes_voice
-
-      def initialize(writes, ticks_per_second:, takes_voice: nil)
-        unless ticks_per_second.is_a?(Integer) && ticks_per_second.positive? && (OPL2Track::STEP_RATE % ticks_per_second).zero?
-          raise ArgumentError, "The AdLib log has ticks_per_second #{ticks_per_second.inspect}. It must be a whole number that divides " \
-                               "#{OPL2Track::STEP_RATE}, such as 140, 700 or 350."
+      # +takes_voice+ is the channel whose registers this log takes from a song that plays beside it, or nil for a
+      # log that is a song.
+      def initialize(writes:, ticks_per_second:, takes_voice: nil)
+        unless ticks_per_second.is_a?(Integer) && ticks_per_second.positive?
+          raise ArgumentError, "The AdLib log has ticks_per_second #{ticks_per_second.inspect}. It must be a whole number above 0, such as 140, 560 or 700."
         end
 
-        @writes = writes.map { |register, value, wait| checked_write(register, value, wait) }.freeze
-        @ticks_per_second = ticks_per_second
-        @takes_voice = takes_voice
-        raise ArgumentError, "The AdLib log has no writes." if @writes.empty?
+        checked = writes.map { |register, value, wait| checked_write(register, value, wait) }.freeze
+        raise ArgumentError, "The AdLib log has no writes." if checked.empty?
+
+        super(writes: checked, ticks_per_second: ticks_per_second, takes_voice: takes_voice)
       end
 
       # How many ticks the whole log waits.
-      def total_ticks = @writes.sum { |_, _, wait| wait }
+      def total_ticks = writes.sum { |_, _, wait| wait }
 
       # The log as the bytes a player keeps: each write four bytes (register, value, wait low, wait high).
-      def to_bytes = @writes.flat_map { |register, value, wait| [register, value, wait & 0xff, wait >> 8] }.pack("C*")
+      def to_bytes = writes.flat_map { |register, value, wait| [register, value, wait & 0xff, wait >> 8] }.pack("C*")
 
       # The recording of the log, signed bytes at +rate+ samples a second (OPL2Track.render).
       def render(rate:)
-        loudest = OPL2Track.loudest(@writes, ticks_per_second: @ticks_per_second)
-        OPL2Track.render(@writes, rate: rate, loudest: loudest, ticks_per_second: @ticks_per_second).pack("c*")
+        loudest = OPL2Track.loudest(writes, ticks_per_second: ticks_per_second)
+        OPL2Track.render(writes, rate: rate, loudest: loudest, ticks_per_second: ticks_per_second).pack("c*")
       end
 
       private

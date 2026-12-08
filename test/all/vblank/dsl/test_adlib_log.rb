@@ -48,6 +48,7 @@ class TestAdlibLog < Minitest::Test
     i = game_player.run(b.program, frames: 1)
 
     assert_equal [[:sample, :tune], [:sample, :ping]], i.audio.first(2)
+    assert_includes i.active_samples, :tune # the Color has one recording voice, so what else sounds varies
   end
 
   def test_a_log_from_imf_bytes_is_the_same_song

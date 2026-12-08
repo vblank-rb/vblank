@@ -199,20 +199,20 @@ module VBlank
       # * `writes:` - the log: a list of `[register, value, wait]`, each a register of the chip, what goes
       #   in it and how many ticks go by before the next write.
       # * `imf:` - the log as bytes in the IMF form, four bytes a write (register, value, and a wait of
-      #   two bytes, low byte first), in place of `writes:`.
-      # * `ticks_per_second:` - how many ticks a second the waits count. A whole number that divides
-      #   44100, such as 350, 700 or 140.
+      #   two bytes, low byte first), in place of `writes:`. A file's own two bytes of length come off first. It may be a
+      #   slot of the data pack.
+      # * `ticks_per_second:` - how many ticks a second the waits count. A whole number, such as 140, 560 or 700.
       # * `rate:` - the samples a second of the recording other consoles play. A number that divides
       #   44100. The default is 22050.
       #
       # On DOS the song plays from the card, so `play(pitch:)` and a `volume:` other than `:full` are
       # refused there: a log has no pitch to shift and no way to be made quieter than its own levels.
       def adlib_song(name, ticks_per_second:, writes: nil, imf: nil, rate: DEFAULT_ADLIB_RATE)
-        refuse_both_adlib_sources!(name, writes, imf)
+        refuse_missing_or_double_adlib_source!(name, writes, imf)
         log = if imf
-                Audio::OPL2Log.from_imf(imf, ticks_per_second: ticks_per_second)
+                Audio::OPL2Log.from_imf(adlib_imf_bytes(name, imf), ticks_per_second: ticks_per_second)
               else
-                Audio::OPL2Log.new(writes, ticks_per_second: ticks_per_second)
+                Audio::OPL2Log.new(writes: writes, ticks_per_second: ticks_per_second)
               end
         declare_adlib_log(name, log, rate)
       end
@@ -248,11 +248,31 @@ module VBlank
 
       private
 
-      def refuse_both_adlib_sources!(name, writes, imf)
+      def refuse_missing_or_double_adlib_source!(name, writes, imf)
         return if writes.nil? ^ imf.nil?
 
         raise ArgumentError, "adlib_song :#{name} needs its log once. To fix this, give `writes:` (a list of [register, value, wait]) " \
                              "or `imf:` (the bytes), not both and not neither."
+      end
+
+      # The bytes of an `imf:` given as a string or as a slot of the data pack. A slot's bytes are read here, where the pack is
+      # built in; with the pack left out they are not in the build, and an AdLib log cannot be filled as the game starts yet.
+      def adlib_imf_bytes(name, imf)
+        return imf if imf.is_a?(String)
+
+        unless imf.is_a?(DSL::PackSlot)
+          raise ArgumentError, "adlib_song :#{name} has imf: #{imf.inspect}. imf: is the log's bytes, as a string or as a slot of the data pack. " \
+                               "To fix this, give a string or `pack[:slot]`."
+        end
+
+        refuse_slot_from_elsewhere!(imf, "adlib_song :#{name}'s imf:")
+        refuse_slot_read_wrongly!(imf, :samples, "adlib_song :#{name}'s imf:")
+        if pack_left_out?
+          raise ArgumentError, "adlib_song :#{name} takes its log from the data pack, and this build leaves the pack out. The build does not " \
+                               "fill an AdLib log as the game starts yet. To fix this, build the game all-in-one, with the pack in."
+        end
+
+        @data_pack_contents.bytes_of(imf.layout.name).byteslice(imf.first_pixel, imf.count)
       end
 
       def declare_adlib_log(name, log, rate)

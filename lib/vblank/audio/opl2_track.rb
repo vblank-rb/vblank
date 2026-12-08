@@ -23,8 +23,8 @@ module VBlank
     # Not here: the rhythm section of register 0xBD. A song made of notes never turns it on.
     class OPL2Track
       # The operators are stepped this many times a second, a little under the chip's own rate. A
-      # sample rate given to #render must divide it, and so must the ticks a second, so a tick is a whole
-      # number of steps.
+      # sample rate given to #render must divide it. A tick is not always a whole number of steps, so the part
+      # left over is carried to the next tick.
       STEP_RATE = 44_100
       CLOCK = Ractor.make_shareable(OPL2.clock(STEP_RATE))
 
@@ -161,12 +161,13 @@ module VBlank
       end
 
       def initialize(writes, ticks_per_second:)
-        unless (STEP_RATE % ticks_per_second).zero?
-          raise ArgumentError, "OPL2Track cannot count #{ticks_per_second} ticks a second. Give a rate that divides #{STEP_RATE}."
+        unless ticks_per_second.is_a?(Integer) && ticks_per_second.positive?
+          raise ArgumentError, "OPL2Track cannot count #{ticks_per_second.inspect} ticks a second. Give a whole number above 0."
         end
 
         @writes = writes
-        @steps_per_tick = STEP_RATE / ticks_per_second
+        @ticks_per_second = ticks_per_second
+        @step_remainder = 0
         @channels = Array.new(CHANNELS) { Channel.new }
         @tremolo_shift = OPL2::TREMOLO_SHIFT
         @vibrato_shift = VIBRATO_SHIFT
@@ -200,7 +201,11 @@ module VBlank
           write(register, value)
           wait.times do
             start_tick
-            @steps_per_tick.times do
+            # A tick is STEP_RATE / ticks_per_second steps, a whole number and a part: the part is carried to the next tick.
+            @step_remainder += STEP_RATE
+            steps_in_tick = @step_remainder / @ticks_per_second
+            @step_remainder %= @ticks_per_second
+            steps_in_tick.times do
               sum = 0
               @channels.each { |channel| sum += channel.step(@tremor) unless channel.silent? }
               @steps += 1

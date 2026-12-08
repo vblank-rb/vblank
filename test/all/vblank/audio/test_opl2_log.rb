@@ -14,7 +14,7 @@ class TestOPL2Log < Minitest::Test
   }.freeze
 
   def test_a_log_counts_the_ticks_it_waits
-    log = Log.new([[0x20, 0x21, 0], [0xb0, 0x32, 7], [0xb0, 0x12, 3]], ticks_per_second: 700)
+    log = Log.new(writes: [[0x20, 0x21, 0], [0xb0, 0x32, 7], [0xb0, 0x12, 3]], ticks_per_second: 700)
 
     assert_equal 10, log.total_ticks
   end
@@ -26,14 +26,14 @@ class TestOPL2Log < Minitest::Test
   end
 
   def test_a_write_that_is_not_a_register_value_wait_is_refused
-    error = assert_raises(ArgumentError) { Log.new([[0x20, 256, 0]], ticks_per_second: 700) }
+    error = assert_raises(ArgumentError) { Log.new(writes: [[0x20, 256, 0]], ticks_per_second: 700) }
     assert_match(/register/, error.message)
-    assert_raises(ArgumentError) { Log.new([[0x20, 1, 70_000]], ticks_per_second: 700) }
+    assert_raises(ArgumentError) { Log.new(writes: [[0x20, 1, 70_000]], ticks_per_second: 700) }
     assert_raises(ArgumentError) { Log.from_imf("abc", ticks_per_second: 700) }
   end
 
   def test_a_tick_rate_that_does_not_divide_the_chips_steps_is_refused
-    error = assert_raises(ArgumentError) { Log.new([[0x20, 1, 1]], ticks_per_second: 560) }
+    error = assert_raises(ArgumentError) { Log.new(writes: [[0x20, 1, 1]], ticks_per_second: 0) }
     assert_match(/ticks_per_second/, error.message)
   end
 
@@ -59,8 +59,33 @@ class TestOPL2Log < Minitest::Test
   end
 
   def test_the_recording_lasts_as_long_as_the_waits
-    log = Log.new([[0xa0, 0x41, 0], [0xb0, 0x32, 700]], ticks_per_second: 700)
+    log = Log.new(writes: [[0xa0, 0x41, 0], [0xb0, 0x32, 700]], ticks_per_second: 700)
 
     assert_in_delta 22_050, log.render(rate: 22_050).bytesize, 2
+  end
+
+  def test_a_rate_that_does_not_divide_the_chips_steps_renders_as_long_as_its_waits
+    [560, 280].each do |rate|
+      log = Log.new(writes: [[0xa0, 0x41, 0], [0xb0, 0x32, rate]], ticks_per_second: rate)
+
+      assert_in_delta 22_050, log.render(rate: 22_050).bytesize, 2, "#{rate} ticks a second"
+    end
+  end
+
+  def test_an_imf_file_with_its_length_header_is_refused_with_a_word_about_it
+    error = assert_raises(ArgumentError) { Log.from_imf("\x08\x00".b + ([0x20, 0x21, 0, 0].pack("C*")), ticks_per_second: 700) }
+    assert_match(/length/, error.message)
+  end
+
+  def test_the_source_of_a_log_is_the_same_every_time
+    build = lambda do
+      VBlank.game("D", consoles: %i[gba]) do
+        screen :bitmap
+        adlib_song(:t, writes: [[0xa0, 1, 0], [0xb0, 0x32, 7]], ticks_per_second: 700).play
+        game_loop { wait_vblank }
+      end.program(console: :gba)
+    end
+
+    assert_equal VBlank::IR::Dump.source(build.call), VBlank::IR::Dump.source(build.call)
   end
 end
