@@ -305,4 +305,24 @@ class TestCalledRoutines < Minitest::Test
       end
     end
   end
+
+  # A walk the build takes back and does again (a known loop that turns out to be one the game runs) leaves
+  # no routine behind that its calls made: a routine nothing calls would sit in the cartridge, and in the
+  # console's quick memory, never run.
+  def test_a_long_method_in_a_walk_taken_back_leaves_no_routine_nothing_calls
+    program = built_program(:compiled) do
+      parts = [CalledRoutinePart.new(1), CalledRoutinePart.new(2)]
+      m = 0
+      game_loop do
+        parts.each do |part|
+          part.update(m + 1)
+          break if m > 300
+        end
+        m = parts.sum(&:total) & 0xFFFF
+      end
+    end
+    found = VBlank::IR::Guardrails::Checks::RoutineNeverCalled.new.detect(program)
+
+    assert_empty found.map(&:message), "a routine the build made and nothing calls"
+  end
 end

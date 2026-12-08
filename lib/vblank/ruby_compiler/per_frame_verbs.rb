@@ -1182,10 +1182,10 @@ module VBlank
 
       # Where the build stands, for #undo_to: what is recorded, the expressions and tests made, what
       # is known not to be nil, and how many errors of lines left out are kept.
-      UndoMark = Data.define(:statements, :expressions, :conditions, :present, :kept_errors)
+      UndoMark = Data.define(:statements, :expressions, :conditions, :present, :kept_errors, :hoisted)
 
       def undo_mark = UndoMark.new(statement_mark, @expressions.dup, @pending_conditions.dup, @ruby_compiler_present.dup,
-                                   @ruby_compiler_kept_errors.size)
+                                   @ruby_compiler_kept_errors.size, @ruby_compiler_hoisted.size)
 
       # Takes back what was recorded and made since +mark+: a known loop the walk went round that
       # turned out to be one the game runs (Loops#known_loop), or a test worked out again.
@@ -1200,9 +1200,22 @@ module VBlank
       def undo_to(mark)
         @ruby_compiler_kept_errors.slice!(mark.kept_errors..)
         take_round_since(mark.statements)
+        forget_routines_hoisted_since(mark.hoisted)
         @expressions.replace(mark.expressions)
         @pending_conditions.replace(mark.conditions)
         @ruby_compiler_present = mark.present.dup
+      end
+
+      # Drops the routines #hoist_into_routine made after the first +kept+: the calls to them were taken back
+      # with the statements (#undo_to), and a routine nothing calls would stay in the cartridge and take a
+      # place in the console's quick memory. Walking what was taken back again makes the routines it needs.
+      def forget_routines_hoisted_since(kept)
+        gone = @ruby_compiler_hoisted.keys.drop(kept)
+        return if gone.empty?
+
+        gone.each { |name| @ruby_compiler_hoisted.delete(name) }
+        @ruby_compiler_hoisted_shapes.delete_if { |_, name| gone.include?(name) }
+        @container_stack.first.children.delete_if { |statement| statement.kind == :func && gone.include?(statement.name) }
       end
 
       # The statements recorded since +mark+ (Builder#statement_mark), those still open around the
