@@ -370,7 +370,11 @@ class TestMakeOnce < Minitest::Test
         m += @f.steps
       end
     end
-    refused("an Array two ways", /cannot hold an Array\. To fix this, make the Array above the game loop/, on: :compiled) do
+  end
+
+  # Arrays of Symbols are kept as Arrays of numbers are, so two lines that make one are one Array as the game plays.
+  def test_two_lines_that_make_an_array_of_symbols
+    agrees("a Symbol Array two ways", reads: %i[m], passes: 5, on: COMPILER) do
       k = 0
       m = 0
       game_loop do

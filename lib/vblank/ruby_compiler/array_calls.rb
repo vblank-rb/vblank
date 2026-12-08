@@ -168,7 +168,8 @@ module VBlank
       end
 
       def refuse_unequal_kinds!(node, room, other)
-        refuse_not_built!(node, "`==` of #{room.is_a?(ArrayRoom) ? 'an Array the game changes' : 'an Array'} with #{other.is_a?(ArrayRoom) ? 'one of another kind of item' : 'this Array'},")
+        refuse_array_call!(node, :==, room) unless room.instance_of?(ArrayRoom)
+        refuse_not_built!(node, "`==` of Arrays whose items are of different kinds, or that may hold nil,")
       end
 
       def equal_arrays(node, room, other)
@@ -1034,7 +1035,7 @@ module VBlank
         # `count(nil)` of an Array that may hold nil is the count of its nils (#nil_count_or_index).
         return false if name == :count && arguments.one? && arguments.first.nil?
 
-        ArrayWalks.walk?(name, arguments.size, block: block)
+        ArrayWalks.walk?(name, arguments.size, block: block) && (!ArrayWalks::INDEXES.include?(name) || arguments.empty? || scalar?(arguments.first))
       end
 
       # Is +receiver+ a Range of numbers, one the build knows or one the game works out the ends of?

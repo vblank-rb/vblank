@@ -171,11 +171,11 @@ class TestCompilerPlaces < Minitest::Test
       game_loop do
         lo += 1
         r = (lo..9)
-        m = 1 if r.include?(4)
+        m = r.sum
       end
     end
 
     error = assert_raises(Refused) { game.program }
-    assert_match(/`include\?` on Range cannot/, error.message)
+    assert_match(/`sum` on Range cannot/, error.message)
   end
 end
