@@ -126,7 +126,7 @@ class TestStartOverSceneHelpers < Minitest::Test
 
   # The objects a part of the game block makes in its initialize go back with the part, held by it alone.
   def test_start_over_a_part_puts_back_what_its_initialize_made
-    player = played_game(8, :compiled) do
+    agrees("part's helper and Array", reads: %i[kept n mark k], passes: 8, on: COMPILER) do
       k = kept = n = mark = 0
       before = SceneHelperPart.new
       part :play
@@ -141,8 +141,6 @@ class TestStartOverSceneHelpers < Minitest::Test
         mark = play.marks[0]
       end
     end
-
-    assert_equal [8, 8, 8], %i[kept n mark].map { |read| player[read] }
   end
 
   def test_a_helper_two_parts_reach_is_refused

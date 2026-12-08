@@ -50,11 +50,21 @@ module RubyAnswers
       @passes = passes
       @at_pass_end = at_pass_end
       @funcs = {}
+      # Each object made while a scene or a part is made, found by its `initialize` running.
+      @created_into = nil
+      @trace = TracePoint.new(:call, :c_call) do |point|
+        @created_into << point.self if @created_into && point.method_id == :initialize && !point.self.is_a?(Module)
+      end
+      @trace.enable
     end
 
     # Keeps the loop's body, played once the case's block has run (#play): a `func` or a `scene` declared below the
     # loop is there to call, and a game may write nothing else below it.
-    def game_loop(&body) = @body = body
+    def game_loop(&body)
+      @trace.disable
+      keep_starts
+      @body = body
+    end
 
     def play
       @passes.times do
@@ -82,43 +92,72 @@ module RubyAnswers
     # A table read inside its ends answers as a frozen Array of its numbers does.
     def table(_name, items, **) = items.dup.freeze
     def func(name, &body) = @funcs[name] = body
+    # A scene class is made as Ruby makes it: the game calls its `update`. The objects its `initialize` made (each one
+    # whose `initialize` ran while it was made) are its own, as are the Arrays only they hold. What they held as
+    # `initialize` left them is kept for `start_over`.
     def scene(name, *given, **settings, &body)
       return @funcs[name] = body unless name.is_a?(Class)
 
-      # A scene class, made as Ruby makes it: the game calls its `update`. What its numbers were as `initialize` left
-      # them is kept for `start_over`.
+      created = []
+      outer = @created_into
+      @created_into = created
       made = name.new_in_game(self, *given, **settings)
-      # Saving whatever the scene holds, which `start_over` puts back: the point is to reach every instance variable.
-      # So are the instance variables of every object the scene's `initialize` made, which the game did not hand it.
-      handed = objects_reached(given + settings.values)
-      starts = (@scene_starts ||= {}.compare_by_identity)
-      objects_reached([made]).each do |object|
-        next if handed.any? { |each| each.equal?(object) }
-
-        starts[object] = object.instance_variables.to_h { |each| [each, object.instance_variable_get(each)] } # rubocop:disable VBlank/ReachAround -- saving whatever the scene holds
-      end
-      (@scene_owned ||= {}.compare_by_identity)[made] = starts.keys.select { |object| objects_reached([made]).any? { |each| each.equal?(object) } }
+      @created_into = outer
+      (@scene_roots ||= {}.compare_by_identity)[made] = Root.new(created: created, handed: given + settings.values)
       (@part_scenes ||= Hash.new { |parts, part| parts[part] = [] })[@part_open] << made if @part_open
       made
     end
 
-    # VBlank's `part` line: the scenes made from here on are in the part.
-    def part(name) = @part_open = name
+    # VBlank's `part` line: what is made from here on, the scenes and the objects of the game block, is in the part.
+    def part(name)
+      @part_open = name
+      @created_into = (@part_created ||= Hash.new { |parts, part| parts[part] = [] })[name]
+    end
 
-    # VBlank's `start_over` of a scene object, or of a part, which puts back the scenes made in it: each scene's
-    # instance variables back as its `initialize` left them.
+    # VBlank's `start_over` of a scene object, or of a part, which puts back what it made: the instance variables of
+    # each object its `initialize` made, and the Arrays only those hold, as they were when setup ended. An object that
+    # something else reaches, or that the game handed in, is left alone.
     def start_over(*names)
-      scenes = names.flat_map { |name| name.is_a?(Symbol) ? @part_scenes.fetch(name) : [name] }
-      scenes.each do |scene|
-        # Putting back whatever the scene and the objects it made held, as saved above.
-        @scene_owned.fetch(scene).each do |object|
-          @scene_starts.fetch(object).each { |name, value| object.instance_variable_set(name, value) } # rubocop:disable VBlank/ReachAround -- putting back whatever the scene held
-        end
+      owned = names.flat_map { |name| name.is_a?(Symbol) ? owned_by_part(name) : owned_by_scene(name) }
+      owned.each do |object|
+        state = @starts.fetch(object)
+        state.fetch(:ivars).each { |ivar, value| object.instance_variable_set(ivar, value) } # rubocop:disable VBlank/ReachAround -- putting back whatever the object held
+        object.replace(state.fetch(:items)) if state.key?(:items)
       end
     end
 
+    # What a scene made (+created+: the objects whose `initialize` ran while it was made) and what the game handed it.
+    Root = Data.define(:created, :handed)
+
+    # The end of setup: what every object a root made holds is kept, for the roots to be put back to.
+    private def keep_starts
+      roots = [*(@scene_roots || {}).values.map(&:created), *(@part_created || {}).values]
+      @owned = {}.compare_by_identity
+      @starts = {}.compare_by_identity
+      roots.each do |created|
+        others = reached(roots.reject { |each| each.equal?(created) }.flatten)
+        handed = reached((@scene_roots || {}).values.select { |root| root.created.equal?(created) }.flat_map(&:handed))
+        mine = reached(created).reject { |object| object.frozen? || others.any? { |each| each.equal?(object) } || handed.any? { |each| each.equal?(object) } }
+        mine = mine.select { |object| created.any? { |each| each.equal?(object) } || object.is_a?(Array) }
+        @owned[created] = mine
+        mine.each { |object| @starts[object] = state_of(object) }
+      end
+    end
+
+    private def state_of(object)
+      state = { ivars: object.instance_variables.to_h { |ivar| [ivar, object.instance_variable_get(ivar)] } } # rubocop:disable VBlank/ReachAround -- keeping whatever the object held
+      state[:items] = object.dup if object.is_a?(Array)
+      state
+    end
+
+    private def owned_by_scene(scene) = @owned.fetch(@scene_roots.fetch(scene).created)
+
+    private def owned_by_part(name)
+      [*(@part_created&.key?(name) ? @owned.fetch(@part_created.fetch(name)) : []), *(@part_scenes&.key?(name) ? @part_scenes.fetch(name).flat_map { |scene| owned_by_scene(scene) } : [])]
+    end
+
     # Every object of the game's own that +roots+ reach through instance variables and Arrays, each once.
-    private def objects_reached(roots)
+    private def reached(roots)
       found = []
       queue = roots.dup
       until queue.empty?
@@ -126,8 +165,10 @@ module RubyAnswers
         next if found.any? { |each| each.equal?(object) }
 
         case object
-        when Array then queue.concat(object)
         when Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Module, Proc, Range, Hash then nil
+        when Array
+          found << object
+          queue.concat(object)
         else
           found << object
           queue.concat(object.instance_variables.map { |each| object.instance_variable_get(each) }) # rubocop:disable VBlank/ReachAround -- following whatever the scene holds

@@ -292,7 +292,7 @@ class TestSceneClasses < Minitest::Test
 
   # An Array the scene made in its initialize, and only it reaches, goes back with the scene.
   def test_start_over_a_scene_puts_back_an_array_it_made
-    player = played_game(8, :compiled) do
+    agrees("start_over counting", reads: %i[m k], passes: 8, on: COMPILER) do
       k = m = 0
       counting = scene SceneClassChangesAnArray
       game_loop do
@@ -302,8 +302,6 @@ class TestSceneClasses < Minitest::Test
         m = counting.counts[0]
       end
     end
-
-    assert_equal 5, player[:m]
   end
 
   # A save that keeps a scene whole keeps its own numbers: a load puts back what the save held.
