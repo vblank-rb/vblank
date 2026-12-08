@@ -246,9 +246,16 @@ module VBlank
       # 256ths of a frame (IR::Tunes::PLACE_STEPS), by the event's frame: only an event with a fraction is in it. A time round puts such an
       # event a frame later where that and the round's own fraction add up past a whole frame
       # (IR::Tunes.due_frame). Nil for every other part.
+      #
+      # +own_loop+ is, for a part of a song whose parts loop each on its own (Audio::Score::Part's `length:`), the
+      # frames it comes round at and to (a PartLoop): the part plays on a clock of its own, from the song's first
+      # frame, and goes back to +from_frame+ each time it reaches +end_frame+. Nil for every other part, which
+      # follows the song's own loop.
+      PartLoop = Data.define(:end_frame, :from_frame)
+
       Part = Data.define(:events, :duty, :volume, :instrument, :wave, :noise, :decay, :metallic,
                          :name, :envelope, :fade, :slide, :vibrato, :pan, :duties, :chip_envelope, :from_file,
-                         :wave_from_file, :fm, :places)
+                         :wave_from_file, :fm, :places, :own_loop)
 
       class Part
         # What a part carries when it sets nothing — every optional field's answer, in one place,
@@ -258,7 +265,7 @@ module VBlank
         DEFAULTS = { duty: :half, volume: 12, instrument: nil, wave: nil,
                      noise: false, decay: :fast, metallic: false, name: nil, envelope: nil,
                      fade: nil, slide: nil, vibrato: nil, pan: nil, duties: nil, chip_envelope: nil,
-                     from_file: nil, wave_from_file: nil, fm: nil, places: nil }.freeze
+                     from_file: nil, wave_from_file: nil, fm: nil, places: nil, own_loop: nil }.freeze
 
         # What a part's voice cannot do is refused here, where both ways a song reaches the IR meet:
         # a fade on a voice that cannot count one (NoteFade.refuse_without_counting!), a slide off

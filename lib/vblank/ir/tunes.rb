@@ -759,8 +759,12 @@ module VBlank
           raise ArgumentError, "song #{song.name.inspect} loops from frame #{from}, and is #{song.total_frames} frames long"
         end
 
-        song.voices.map { |part| part_loop_pass(part.events, from) }
+        song.voices.map { |part| part_loop_pass(part.events, part.own_loop ? part.own_loop.from_frame : from) }
       end
+
+      # Whether the song's parts come round each on its own (Audio::Music::PartLoop), and so the song as a whole
+      # neither comes round nor ends. Every part of a song does or none does (Audio::Score::Checks.part_loops!).
+      def part_loops?(song) = song.voices.any?(&:own_loop)
 
       def part_loop_pass(events, from)
         split = events.index { |event| event.first >= from } || events.size

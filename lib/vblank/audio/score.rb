@@ -213,7 +213,7 @@ module VBlank
       def to_song(frame_rate: FRAME_RATE)
         Checks.score!(self)
         frames = Timing.new(frame_timing(frame_rate))
-        ticks = length || last_tick
+        ticks = length || (parts_loop_on_their_own? ? parts.map(&:length).max : last_tick)
         total = [frames.at(ticks), 1].max
         loop_start = exact_loop && !plays_once ? frames.exactly_at(loop_from || 0) : nil
         song = { voices: parts_without_release.each_with_index.map { |part, n| part.to_voice(frames, total, "Part #{n} of a Score", loop_start: loop_start) },
@@ -229,11 +229,14 @@ module VBlank
         song[:effects_take_voices] = true if effects_take_voices
         song[:tick_rate] = tick_rate if tick_rate
         song.merge!(exact_loop_of(frames, ticks)) if exact_loop && !plays_once
-        return song unless loop_from
+        return song if parts_loop_on_their_own? || !loop_from
 
         Checks.loop_from!(loop_from, ticks) { frames.at(loop_from) < total }
         song.merge(loop_frame: frames.at(loop_from))
       end
+
+      # Whether the parts come round each on its own (Part's `length:`), and so the song does not as a whole.
+      def parts_loop_on_their_own? = parts.any?(&:loops_on_its_own?)
 
       # Where the loop starts and how long it is, as exact frames (not rounded), for a Score with
       # `exact_loop: true`: what a player needs to put each later time round on the start of the loop plus
@@ -257,7 +260,7 @@ module VBlank
       end
 
       Part = Data.define(:notes, :plays, :volume, :duty, :decay, :swell, :metallic, :envelope, :slide_up,
-                         :slide_down, :vibrato, :pan, :transpose, :pitch_offset)
+                         :slide_down, :vibrato, :pan, :transpose, :pitch_offset, :length, :loop_from)
 
       class Part
         # +decay+ is how fast each note fades out, and +swell+ how fast it swells in, as a `song`
@@ -283,11 +286,25 @@ module VBlank
         # an Envelope, or the Super Nintendo sound chip's own bytes (an SNESEnvelope): that
         # console's build writes the bytes to the note's voice, and every other build plays the
         # nearest Envelope, so one instrument serves every shape a game plays it with.
+        #
+        # A part that loops on its own. A cartridge's sound driver often loops each part of a tune by
+        # itself, every part at its own length, where a Score's parts all come round together at the
+        # song's length. `length: 3072` is the tick this part comes round at, and `loop_from: 384` the
+        # tick it comes round to (0 when left out). The part then plays on its own clock from the first
+        # frame of the song, whatever the other parts do, and a tune of parts of different lengths is not
+        # played out until their loops line up, which can be thousands of ticks. A song's parts all loop on
+        # their own or none does, and then the Score itself has no `length:`, `loop_from:` or
+        # `plays_once:`, since nothing of it comes round as a whole. Only the interpreter and the Sega
+        # Genesis (as a cartridge, or built as C, JavaScript or Ruby) play it; any other console refuses a
+        # game that sets it (IR::Guardrails, PartLoopNotMadeYet).
         def initialize(notes:, plays: nil, volume: 12, duty: :half, decay: nil, swell: nil, metallic: false,
                        envelope: nil, slide_up: nil, slide_down: nil, vibrato: nil, pan: nil, transpose: nil,
-                       pitch_offset: nil)
+                       pitch_offset: nil, length: nil, loop_from: nil)
           super
         end
+
+        # Whether this part comes round on its own (`length:`).
+        def loops_on_its_own? = !length.nil?
 
         # This part as the resolved data the IR carries. Which of the console's voices it plays on
         # is worked out by the same reader a `song` block's parts use, so the two ways a song
@@ -298,7 +315,8 @@ module VBlank
         def to_voice(frames, total, who, loop_start: nil)
           drum = plays == :noise
           one, duties = Duty.of_part(duty, where: who)
-          events, places = Events.for_part_placed(self, frames, total, who, loop_start)
+          own_loop = own_loop_in(frames)
+          events, places = Events.for_part_placed(self, frames, own_loop ? own_loop.end_frame : total, who, loop_start)
           Music::Part.playing(plays, who: who, events: events, places: places, duty: one, duties: duties,
                                      shift: PitchShift.said(transpose: transpose, pitch_offset: pitch_offset, where: who),
                                      volume: volume, decay: (drum && decay) || :fast, metallic: metallic,
@@ -307,7 +325,15 @@ module VBlank
                                      fade: NoteFade.for_part(NoteFade.said(decay: decay, swell: swell, where: who),
                                                              drum: drum),
                                      slide: PitchSlide.said(up: slide_up, down: slide_down, where: who),
-                                     vibrato: Vibrato.said(vibrato, where: who), pan: Pan.said(pan, where: who))
+                                     vibrato: Vibrato.said(vibrato, where: who), pan: Pan.said(pan, where: who),
+                                     own_loop: own_loop)
+        end
+
+        # The frames this part comes round at and to (Music::PartLoop), or nil for a part with no loop of its own.
+        def own_loop_in(frames)
+          return unless loops_on_its_own?
+
+          Music::PartLoop.new(end_frame: frames.at(length), from_frame: frames.at(loop_from || 0))
         end
       end
 
@@ -558,9 +584,52 @@ module VBlank
           true_or_false!(:cuts_own_notes, score.cuts_own_notes)
           true_or_false!(:exact_loop, score.exact_loop)
           true_or_false!(:effects_take_voices, score.effects_take_voices)
+          part_loops!(score)
           note_fade_out!(score)
           tick_counts!(score)
           score.parts.each_with_index { |part, number| part!(part, number) }
+        end
+
+        # Parts that loop on their own: every part does or none does, each comes round to a tick before its end
+        # that falls on an earlier frame, and the Score has no loop of its own to compete with them.
+        def part_loops!(score)
+          looping, plain = score.parts.each_index.partition { |number| score.parts[number].is_a?(Part) && score.parts[number].loops_on_its_own? }
+          misplaced = score.parts.each_with_index.select { |part, _| part.is_a?(Part) && !part.loops_on_its_own? && part.loop_from }
+          unless misplaced.empty?
+            raise ArgumentError, "Part #{misplaced.first.last} gives `loop_from:` and not `length:`. A part comes round at " \
+                                 "its `length:`. Add `length:` to the part, or remove `loop_from:`."
+          end
+          return if looping.empty?
+
+          unless plain.empty?
+            raise ArgumentError, "Part #{looping.first} gives `length:`, which loops it on its own, and part #{plain.first} does " \
+                                 "not. Every part of a song loops on its own or none does. Give part #{plain.first} a `length:`, " \
+                                 "or take `length:` off part #{looping.first}."
+          end
+          if score.length || score.loop_from || score.plays_once || score.exact_loop
+            raise ArgumentError, "A Score has parts that loop on their own (`length:` on a part), and `length:`, `loop_from:`, " \
+                                 "`plays_once:` or `exact_loop:` of its own. The song as a whole does not come round, so each " \
+                                 "part sets its own loop. To fix this, remove those from the Score."
+          end
+          score.parts.each_with_index { |part, number| part_loop!(score, part, number) }
+        end
+
+        # One part's loop: its length is a whole number of ticks more than 0, and it comes round to an earlier frame.
+        def part_loop!(score, part, number)
+          unless part.length.is_a?(Integer) && part.length.positive?
+            raise ArgumentError, "Part #{number} has `length: #{part.length.inspect}`. It is the tick the part comes round " \
+                                 "at, a whole number more than 0."
+          end
+          from = part.loop_from || 0
+          unless from.is_a?(Integer) && from >= 0
+            raise ArgumentError, "Part #{number} has `loop_from: #{part.loop_from.inspect}`. It is the tick the part comes " \
+                                 "round to, a whole number 0 or more."
+          end
+          frames = Timing.new(score.frame_timing)
+          return if from < part.length && frames.at(from) < [frames.at(part.length), 1].max
+
+          raise ArgumentError, "Part #{number} loops from tick #{from}, and it is #{part.length} ticks long. The loop must " \
+                               "start before the end. Give `loop_from:` a tick less than #{part.length}."
         end
 
         # A timer ticks at one rate, so a Score on one keeps one tempo.

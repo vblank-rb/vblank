@@ -55,6 +55,7 @@ module VBlank
             @phase = 0          # ...and where it stood as this time round started (IR::Tunes.due_frame)
             @events = []        # the events each of its parts is walking now
             @cursors = []       # each of its parts' next event
+            @part_frames = []   # for a song whose parts loop on their own (IR::Tunes.part_loops?): how far into its own loop each part is
             @sounding = {}      # a voice the song holds a note on -> its written volume (see #record_note_volume)
             @level = IR::Tunes::FULL_LEVEL # the music volume the notes sounding were set at
             @effect_lists = {}  # name -> the effects a sound effect list holds, in order
@@ -482,7 +483,7 @@ module VBlank
               channel = kind == :fm ? IR::Tunes::FM_CHANNEL + (fms += 1) - 1 : console_channel(kind) { squares += 1 }
               event = @events[number][@cursors[number]]
               offset, frequency, instrument, volume, envelope = event
-              next unless due_frame(song, part, offset) == @frame
+              next unless due_frame(song, part, offset) == (part.own_loop ? @part_frames[number] : @frame)
 
               # A voice a sound effect holds with a higher rank, or a mixer with no voice this note
               # can have: the part carries on in time, silent here, and is heard again from its
@@ -780,6 +781,7 @@ module VBlank
             @phase = IR::Tunes.exact_loop(@songs[@playing])&.start_fraction || 0 if @playing
             @events = @playing ? passes(@playing).map(&:first) : []
             @cursors = Array.new(@events.size, 0)
+            @part_frames = Array.new(@events.size, 0)
             true
           end
 
@@ -799,6 +801,8 @@ module VBlank
           # list it uses for the passes after the first — or, for a song that ends, no further:
           # the next frame is the one its parts go quiet on.
           def advance_song_frame(song)
+            return advance_part_frames(song) if IR::Tunes.part_loops?(song)
+
             @frame += 1
             return if @frame < @song_end
             return @ended = @playing if IR::Tunes.plays_once?(song)
@@ -814,6 +818,24 @@ module VBlank
             @events = passes(@playing).map(&:again)
             @cursors.fill(0)
             @fm_patches.clear
+          end
+
+          # A song whose parts loop each on its own (Audio::Music::PartLoop) has no song-wide frame to come round
+          # on. Each part moves on its own frame, and at its own end goes back to the frame it loops from, with the
+          # list it uses for the passes after the first. An FM part forgets the instrument its voice loaded, as a
+          # song coming round does (#log_fm_instrument), but only on its own voice.
+          def advance_part_frames(song)
+            fms = 0
+            song.voices.each_with_index do |part, number|
+              channel = IR::Tunes::FM_CHANNEL + (fms += 1) - 1 if IR::Tunes.part_kind(part) == :fm
+              @part_frames[number] += 1
+              next if @part_frames[number] < part.own_loop.end_frame
+
+              @part_frames[number] = part.own_loop.from_frame
+              @events[number] = passes(@playing)[number].again
+              @cursors[number] = 0
+              @fm_patches.delete(channel)
+            end
           end
 
           # The fall of a note struck in this time round: its first drop moved by where the loop's count stands now
