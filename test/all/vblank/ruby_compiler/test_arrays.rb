@@ -754,8 +754,6 @@ class TestCompiledArrays < Minitest::Test
   # --- what is refused for now ---
 
   REFUSED = {
-    "flags" => [/then is given true or false/, proc { q = []; game_loop { q << true } }],
-    "Symbols" => [/An Array that holds a Symbol/, proc { q = [:a]; game_loop { q[0] = :b } }],
     "whole numbers and fractions" => [/holds whole numbers and fractions/, proc { q = [1, 2.5]; game_loop { q[0] = 1 } }],
     "a fraction into whole numbers" => [/holds whole numbers, then is given a fraction/, proc { q = [1]; game_loop { q[0] = 1.5 } }],
     "a number and then a Symbol into nil" => [/then is given a Symbol/, proc { q = [nil]; game_loop { q[0] = 1; q << :a } }],

@@ -483,7 +483,9 @@ module VBlank
         elsif other then value.store!(other.zero? ? 1 : 0)
         else value.store!(room.nil_number)
         end
-        room.names.each { |name| @builder.state_names.note(value.name, name) } if room.kind == :state
+        if room.kind == :state
+          room.names ? room.names.each { |name| @builder.state_names.note(value.name, name) } : @builder.state_names.note_any(value.name)
+        end
         test.open_branch
         yield value, absent
         @builder.close_branch
@@ -560,9 +562,19 @@ module VBlank
           "To fix this, test the answer for nil before you use it, or compare the place with `size` before this line."
       end
 
+      # `sum`, `min` or `max` (+name+) of an Array of flags or Symbols: Ruby stops the game there (a TypeError, or an
+      # ArgumentError), which the console cannot say as Ruby does, so it is refused.
+      def refuse_arithmetic_on_named!(node, room, name)
+        return unless ArrayRoom::NAMED_KINDS.include?(room.kind)
+
+        refuse_not_built!(node, "`#{name}` of an Array of #{ArrayRoom::KINDS.fetch(room.kind)},")
+      end
+
       # The biggest or smallest item of +room+'s Array: nil where it holds none.
       def array_extreme(node, room, name)
         return nil if room.empty_for_good?
+
+        refuse_arithmetic_on_named!(node, room, name)
         return extreme_beside_nil(node, room, name) if room.or_nil?
         return room.extreme(name) if room.known_size
 
@@ -593,6 +605,8 @@ module VBlank
       # The items of +room+'s Array added up. Ruby adds no nil.
       def array_sum(node, room)
         return 0 if room.empty_for_good?
+
+        refuse_arithmetic_on_named!(node, room, :sum)
 
         stop_where(room.any_nil?) { "#{place(node)}: nil can't be coerced into #{room.kind == :fraction ? 'Float' : 'Integer'} (TypeError)" } if room.or_nil?
         room.sum
@@ -644,6 +658,7 @@ module VBlank
         end
         return false if past_items?(node, room, value)
         return room.include?(value) if kind == room.kind
+        return false if value.is_a?(Numeric) && ArrayRoom::NAMED_KINDS.include?(room.kind)
         return includes_number(room, value) if value.is_a?(Numeric)
         return false if value.nil? || (!played?(value) && (kind || value.is_a?(String)))
 
@@ -781,7 +796,7 @@ module VBlank
         end
 
         site = nil_answer_site(node, name)
-        if @builder.nil_answer_site?(site) || room.or_nil?
+        if @builder.nil_answer_site?(site) || room.or_nil? || room.nil_in_item?
           return item_where(node, room, !array_empty(room)) do |value, absent|
             store_item(room, from == :back ? room.size - 1 : 0, value, absent)
             room.drop(from)

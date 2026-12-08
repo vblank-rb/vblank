@@ -26,6 +26,10 @@ module VBlank
         @sources[variable] << (value.handle.handle? ? value.handle.name : nil)
       end
 
+      # The variable named +variable+ is given a Symbol the build cannot name, one read from an Array the game
+      # changes: it may hold any the game names.
+      def note_any(variable) = @sources[variable] << nil
+
       # The Symbols the variable named +variable+ may hold, or nil where it may hold any.
       def held_by(variable, seen = Set.new)
         return Set.new unless seen.add?(variable)

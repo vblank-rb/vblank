@@ -273,6 +273,8 @@ module VBlank
 
       # An item may be nil.
       def note_or_nil!
+        raise Refused.not_built_yet(place, "An Array of #{ArrayRoom::KINDS.fetch(@kind)} that is given nil, in a place that holds several,") if ArrayRoom::NAMED_KINDS.include?(@kind)
+
         @builder.note_or_nil(item_site(@members.first)) if @members.any?
         @or_nil = true
         @kind ||= :number
@@ -481,13 +483,13 @@ module VBlank
         raise Refused.not_built_yet(place, "The Array `#{written}`, with `width: :#{settings.width}`, in a place that holds several,") unless settings.width == :word
         return if kinds.empty? || (kinds.one? && kinds.first && [nil, kinds.first].include?(@kind))
 
-        raise Refused.not_built_yet(place, "The Array `#{written}`, in a place that holds several Arrays that are not all of whole numbers or all of fractions,")
+        raise Refused.not_built_yet(place, "The Array `#{written}`, in a place that holds several Arrays that are not all of one kind of item (whole numbers, fractions, true or false, or Symbols),")
       end
 
       def write_start(base, array)
         @list[size_place(base)] = array.size
         array.each_with_index do |item, at|
-          items[item_place(base, at)] = item unless item.nil?
+          items[item_place(base, at)] = ArrayRoom.number_of(@builder, item, place) unless item.nil?
           @list[absent_place(base, at)] = item.nil? ? 1 : 0 if @or_nil
         end
       end
@@ -552,7 +554,7 @@ module VBlank
       def size = known_size || size_kept
 
       def read(at)
-        return read_number(at).tap { |item| @builder.nil_answers.note_array_read(item, array) } unless or_nil?
+        return item_of(read_number(at).tap { |item| @builder.nil_answers.note_array_read(item, array) }) unless or_nil?
 
         absent = absent_at(at).tap(&:discard!)
         Kinds::OrNil.new(kind, read_number(at).tap(&:discard!), absent: absent)
@@ -612,7 +614,7 @@ module VBlank
       def any_number? = any? { |at| !nil_at(at) }
 
       def any_equal(value)
-        wanted = stepped(value)
+        wanted = stepped(number_of(value))
         any? { |at| or_nil? ? (absent_at(at) == 0) & (read_number(at) == wanted) : read_number(at) == wanted } # rubocop:disable Style/NumericPredicate -- the game's test
       end
 

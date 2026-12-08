@@ -208,9 +208,16 @@ module VBlank
         def claim_kept_places!
           (@ruby_compiler_kept_places || []).each do |kept, target|
             variable = target && @ruby_compiler_places.kept_variable(target)
+            refuse_kept_array!(target) if kept.value.is_a?(Array) && kept_handle(variable).nil?
             saves.replace_kept_place(kept, kept_handle(variable))
           end
           @ruby_compiler_kept_places = nil
+        end
+
+        # An Array handed to `keep` is refused in plain words, whatever it holds: the list an Array becomes on the console
+        # is made once per-frame code reads it, after the record is laid out, so a record cannot keep it yet.
+        def refuse_kept_array!(target)
+          raise Refused.not_built_yet(target&.place || "A `keep` line", "An Array kept in a save record,")
         end
 
         # The handle of +variable+'s number, for a record to keep; nil where the place holds an object, or may hold nil.

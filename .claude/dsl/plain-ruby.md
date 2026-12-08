@@ -799,7 +799,7 @@ Each is a friendly error naming the line.
 | a whole number the game works out put into an Array that another line puts a fraction into | `.to_f` on the whole number |
 | a `true`/`false` name given a number | a comparison: `ok = count > 0` |
 | a number name given `nil` later | start it with `n = nil` |
-| `nil`, `true`, `false` or a test's answer put into a list (`answers[i] = pass == 1`) | a number: `answers[i] = pass == 1 ? 1 : 0` |
+| `nil`, `true`, `false` or a test's answer put into a list (`answers[i] = pass == 1`), on the default front end | a number: `answers[i] = pass == 1 ? 1 : 0`; on `plain_ruby: :compiled` an Array holds `true`/`false` or Symbols (a byte an item), one kind to an Array, no `nil`, and writes it plain |
 | a loop on a game number alone (`x while left`, `until left`) | a comparison: `left != 0`, `(flags & 4) != 0` |
 | a loop Ruby runs while building that goes round a million times | a test that can fail: `n != 0` |
 | `x = if …` with no `else`; a pick of something other than a number or `true`/`false` (a symbol picks only into a variable that already holds names) | an `else`; a number to pick with |

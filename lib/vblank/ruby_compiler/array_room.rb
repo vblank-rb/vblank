@@ -29,6 +29,12 @@ module VBlank
     # learns the kind is run again knowing it (Places::ArrayKindKey). An Array nothing is ever added to
     # stays empty, which is Ruby's answer too.
     #
+    # ### Flags and Symbols
+    #
+    # An Array of true and false, or of Symbols, keeps a byte an item, as a flag or a state place of its own does:
+    # 0 or 1, or the number the game gave the name. A read gives the test or the Symbol back, and `==` against one
+    # asks the number. Items of two kinds, or nil beside them, are refused: a byte cannot say which kind it is.
+    #
     # ### Items that may be nil
     #
     # An Array that setup left a nil in, or that the game gives one, holds nil beside numbers of its kind
@@ -41,7 +47,11 @@ module VBlank
       DEFAULT_ROOM = 16
 
       # The kinds of item an Array can hold, and how a refusal names each.
-      KINDS = { number: "whole numbers", fraction: "fractions" }.freeze
+      KINDS = { number: "whole numbers", fraction: "fractions", flag: "true or false", state: "Symbols" }.freeze
+
+      # The kinds kept as a number the build gives the item, a byte each: 0 or 1 for a flag, and the number the game
+      # gave the Symbol's name (PerFrameVerbs#state_number) for a state.
+      NAMED_KINDS = %i[flag state].freeze
 
       # Ruby's own Array, as setup left it.
       attr_reader :array
@@ -50,7 +60,7 @@ module VBlank
       # `@xs`, `rows[0]`).
       attr_reader :written
 
-      # The kind of every item, :number or :fraction, or nil where the Array is empty and nothing met
+      # The kind of every item, :number, :fraction, :flag or :state, or nil where the Array is empty and nothing met
       # so far adds to it.
       attr_reader :kind
 
@@ -87,6 +97,8 @@ def self.kind_of_item(item)
   case item
   when Integer then :number
   when Float then :fraction
+  when true, false then :flag
+  when Symbol then :state
   else :number if fixed_table_entry?(item)
   end
 end
@@ -107,9 +119,6 @@ end
 
       # May an item be nil?
       def or_nil? = @builder.or_nil?(@site)
-
-      # A number's nil is kept beside it.
-      def nil_in_item? = false
 
       # Does the Array hold nothing on every pass, as far as this build has seen?
       def empty_for_good? = @kind.nil?
@@ -142,7 +151,7 @@ end
       def guessed? = @added_to && @settings.capacity.nil?
 
       # The bytes of memory its items take.
-      def memory_bytes = capacity * (IR::KeptWidths::BYTES.fetch(@settings.width, 4) + (@absent ? 1 : 0))
+      def memory_bytes = capacity * (IR::KeptWidths::BYTES.fetch(item_width, 4) + (@absent ? 1 : 0))
 
       # The names of its lists on the console, none for one that holds nothing on every pass.
       def list_names = [@list, @absent].compact.map(&:name)
@@ -153,7 +162,7 @@ end
 
       # The item at +at+, a place in the Array now: a known one, or one the game works out.
       def read(at)
-        return read_number(at).tap { |item| @builder.nil_answers.note_array_read(item, @array) } unless or_nil?
+        return item_of(read_number(at).tap { |item| @builder.nil_answers.note_array_read(item, @array) }) unless or_nil?
 
         absent = @absent[at].tap(&:discard!)
         Kinds::OrNil.new(@kind, read_number(at).tap(&:discard!), absent: absent)
@@ -161,6 +170,16 @@ end
 
       # The number of the item at +at+, whatever says it is nil.
       def read_number(at) = @list[at]
+
+      # Does a read past either end give nil as a number of its own, as a table's does (ArrayTable#nil_in_item?)? Ruby's
+      # test of a flag or a Symbol takes nil as any other, so no such read stops the game. No item holds nil itself.
+      def nil_in_item? = NAMED_KINDS.include?(kind)
+
+      # The Symbols an item may be: none are named, since a write may give any (StateNames#note_any).
+      def names = nil
+
+      # What stands for nil in the number of an item, where the kind keeps it there.
+      def nil_number = kind == :flag ? Kinds::OrNil::NIL_FLAG : @builder.nil_state_number
 
       # A test of whether the item at +at+ is nil.
       def nil_at(at) = absent_at(at) != 0
@@ -185,6 +204,7 @@ end
 
       # The Array is given nil, or what may be.
       def note_or_nil!
+        refuse!("An Array of #{KINDS.fetch(@kind)} that is given nil, and that the game changes,") if NAMED_KINDS.include?(@kind)
         @builder.note_or_nil(@site)
         @kind ||= :number
         declare if @list.nil?
@@ -213,7 +233,7 @@ end
 
       # Every item dropped.
       def clear
-        clear_list(@list, @settings.width)
+        clear_list(@list, item_width)
         clear_list(@absent, :byte) if @absent
       end
 
@@ -261,7 +281,7 @@ end
       def extreme(name) = name == :max ? @list.max : @list.min
 
       # A test of whether any item is +value+, of the Array's kind.
-      def include?(value) = or_nil? ? any_equal(value) : @list.include?(value)
+      def include?(value) = or_nil? ? any_equal(value) : @list.include?(number_of(value))
 
       # --- moving items, for ArrayReorders: no item is let go of or held here ---
 
@@ -292,7 +312,31 @@ end
       # What the list beside the items holds for +value+: 1 for nil.
       def absent_number(value) = value.is_a?(Kinds::OrNil) ? value.absent : (value.nil? ? 1 : 0)
 
-      def number_of(value) = value.is_a?(Kinds::OrNil) ? value.handle : value
+      # The number kept for +value+: a flag or a Symbol as the byte that stands for it. +place+ is the line that needed the Array.
+      def self.number_of(builder, value, place)
+        case value
+        when Kinds::OrNil then value.handle
+        when true then 1
+        when false then 0
+        when Symbol then builder.state_number(value, place)
+        when Kinds::State then value.handle
+        when DSL::Condition
+          builder.consume_condition(value)
+          DSL::Value.new(builder, value.node)
+        else value
+        end
+      end
+
+      def number_of(value) = ArrayRoom.number_of(@builder, value, place)
+
+      # What a read of the number +item+ gives: the test of a flag, the Symbol of a state, or the number.
+      def item_of(item)
+        case kind
+        when :flag then DSL::Condition.new(@builder, IR::Build.binop(:!=, item.tap(&:discard!).node, IR::Build.int(0)))
+        when :state then Kinds::State.new(handle: item)
+        else item
+        end
+      end
 
       # +number+, read more than once or after a step that may change what it is worked out from.
       def stepped(number)
@@ -313,7 +357,8 @@ end
         @array.each { |item| Fractions.refuse_unkept_place!(item, @place) }
         kinds = @array.compact.map { |item| ArrayRoom.kind_of_item(item) }.uniq
         refuse!("An Array that holds #{item_words(@array.compact.find { |item| ArrayRoom.kind_of_item(item).nil? })}, and that the game changes,") if kinds.include?(nil)
-        refuse!("An Array that holds whole numbers and fractions, and that the game changes,") if kinds.size > 1
+        refuse!("An Array that holds #{kinds.map { |each| KINDS.fetch(each) }.join(' and ')}, and that the game changes,") if kinds.size > 1
+        refuse!("An Array of #{KINDS.fetch(kinds.first)} that also holds nil, and that the game changes,") if NAMED_KINDS.include?(kinds.first) && @array.any?(&:nil?)
         kinds.first
       end
 
@@ -338,6 +383,9 @@ end
 
       def refuse!(what) = raise(Refused.not_built_yet(@place, what))
 
+      # The width an item is kept in: a byte for a flag or a Symbol, as the `width:` the Array was given for a number.
+      def item_width = NAMED_KINDS.include?(@kind) ? :byte : @settings.width
+
       # The list set aside, holding what setup left in the Array before the game starts.
       def declare
         refuse_start_past_capacity!
@@ -345,7 +393,7 @@ end
         name = @builder.compiled_array_name(@label, @array, @place)
         items = start_numbers
         filled = items.size == capacity && !@sized && items.uniq.one? ? items.first : nil
-        @list = declare_with_items(name, items, filled, width: @settings.width, holds: @kind == :fraction ? 0.0 : nil)
+        @list = declare_with_items(name, items, filled, width: item_width, holds: @kind == :fraction ? 0.0 : nil)
         declare_absent if or_nil?
       end
 
@@ -366,7 +414,7 @@ end
       end
 
       # The numbers the list starts with: setup's items, nil a number of no meaning.
-      def start_numbers = @array.map { |item| item.nil? ? zero : item }
+      def start_numbers = @array.map { |item| item.nil? ? zero : (NAMED_KINDS.include?(@kind) ? number_of(item) : item) }
 
       # The list beside the items that says which are nil.
       def declare_absent

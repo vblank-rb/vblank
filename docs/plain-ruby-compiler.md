@@ -691,6 +691,13 @@ another Array, is a list in memory. Decisions, each the one easiest to undo:
 - **The kind** is what setup's items are. An Array setup left empty takes the kind of the first item
   the game gives it (Places::ArrayKindKey): until a build has met that line the Array is walked as the
   empty one it is, and one nothing is ever added to stays so.
+- **Flags and Symbols** are a kind of item as well (ArrayRoom::NAMED_KINDS): `true` and `false` are 0 and 1, and a
+  Symbol is the number the game gave its name, a byte each. A read gives back the test or the Symbol
+  (a State, whose names are any the game gives, since a later write may add one), and a read past the
+  end is nil as it is for a table (ArrayRoom#nil_in_item?). One Array holds one kind, and nil beside
+  them is refused, as is `sum`, `min` and `max` of them, where Ruby stops with an error the console
+  cannot say. An Array of them in a place that holds several Arrays (ArrayPool) keeps a word each, the
+  pool's own width. A save record cannot keep an Array on this front end yet, of any kind.
 - **The room** is `capacity:`, else what setup left in the Array where nothing adds to it, else 16
   (ArrayRoom::DEFAULT_ROOM, which has no source yet) with a warning naming it
   (IR::Guardrails::Checks::ArrayRoomGuessed). A setting by line (`rooms:`) is not built. An item past
