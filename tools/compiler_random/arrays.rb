@@ -34,7 +34,7 @@ module CompilerRandom
   # Arrays that setup makes: changed in every way the compiler builds, at places known and worked out, shared by two
   # names and a part, and walked; others only read. Reads past an end are drawn where the program tells nil from a number.
   class Arrays < Program
-    READS = %i[a b c sx sq sk sf sr sm st].freeze
+    READS = %i[a b c sx sq sk sf sr sm st sd].freeze
     PASSES = 4
 
     NAMES = %w[a b c].freeze
@@ -63,6 +63,10 @@ module CompilerRandom
       line("@gq = q")
       line("fixed_keeper = GeneratedArrayKeeper.new(#{pick(['xs', "[#{rand(1..9)}, #{rand(1..9)}]"])})")
       line("keeper = GeneratedArrayKeeper.new(#{pick(['q', 'Array.new(1, 4, capacity: 8)'])})")
+      line("ds = Array.new(4, 1, capacity: 8)")
+      line("ds[1] = 2")
+      line("ds[3] = 3")
+      line("sd = 0")
       line("fs = [0.5, 1.25, -0.75]")
       line("rows = [[1, 2, 3], [4, 5, 6]]")
       line("ns = #{pick(['Array.new(4)', '[nil, 3, nil, -1]', '[2, 1, 0, 5]'])}")
@@ -120,6 +124,10 @@ module CompilerRandom
       line("fs[0] = 0.5 if fs[0] > 4.0 || fs[0] < -4.0")
       line("sx = xs.sum + (xs[0] * 3) + (xs[-1] * 5) + (xs.max * 7) + (xs.min * 11)")
       line("xs.each_with_index { |x, at| sx = ((sx * 7) + (x * (at + 1))) % 1_000_003 }")
+      line("ds.each_with_index { |x, at| ds[at] = x.clamp(-5, 5) }")
+      line("ds << 2 if ds.size < 2")
+      line("sd = ds.size * 1000")
+      line("ds.each_with_index { |x, at| sd += x * (at + 1) }")
       line("sq = q.size * 1000")
       line("q.each_with_index { |x, at| sq += x * (at + 1) }")
       line("sk = keeper.items.size + keeper.total + (fixed_keeper.total * 3)")
@@ -231,6 +239,14 @@ module CompilerRandom
                  "#{name} = case #{at} when xs[0], xs[#{place(@fixed, loops)}] then 5 else 6 end",
                  "#{condition(loops)} and xs[#{place(@fixed, loops)}] = #{small}", "#{condition(loops)} && q.shift",
                  "#{name} = q[-1] + q[q.size - 1] - q.first unless q.empty?",
+                 "#{name} = xs.find_index { |x| x > #{small} } || 3", "#{name} = q.find_index { |x| x > #{small} } || 4", "#{name} = ts.index(#{small}) || 5",
+                 "#{name} = q.index(#{small}) || 2", "#{name} += 1 if xs.none? { |x| x > #{small} }", "#{name} += 2 if q.one? { |x| x < #{small} }", "#{name} += 3 if q.none?",
+                 "#{name} = xs.max_by { |x| (x - #{small}).abs }", "#{name} = (q.min_by { |x| (x - #{small}).abs } || 6)", "#{name} = (ts.max_by { |x| x % 4 } || 1) - (ts.min_by { |x| x % 3 } || 2)",
+                 "#{name} += 1 if ds == xs", "#{name} += 2 if xs != ds", "#{name} += 4 if ds == [#{small}, #{small}]", "#{name} += 1 if xs == ys && xs != [#{small}]", "#{name} = ds.delete(#{small}) || 7",
+                 "#{name} = ds.find_index { |x| x == #{small} } || 3", "#{name} += 1 if ds.one? { |x| x > #{small} }", "ds << #{small} if ds.size < 7",
+                 "#{name} = (0...#{pick(NAMES)}.clamp(0, 5)).find { |i| i * i > #{small} } || 1", "#{name} += 1 if (0..#{pick(NAMES)}.clamp(0, 6)).include?(#{small})",
+                 "#{name} = (#{rand(0..3)}...#{rand(4..7)}).max_by { |i| (i - #{small}).abs }", "#{name} += (0...#{pick(NAMES)}.clamp(0, 4)).count { |i| i > #{small} }",
+                 "#{name} = (1..#{pick(NAMES)}.clamp(0, 5)).find_index { |i| i * 2 > #{small} } || 8", "#{name} += 1 if (0...3).none? { |i| xs[i] > #{small} }",
                  "z = [xs[0], #{at}]; z << q.size; z[0] += 1; #{name} = z.sum", "z = []; q.each { |x| z << x if x > #{small} }; #{name} = z.size + (z.max || 2)", "z = Array.new(3) { |i| xs[i % #{@fixed}] }; z[#{place(3, loops)}] = #{small}; #{name} = z.sum",
                  "z = #{condition(loops)} ? xs : [#{small}, 1]; z[0] = #{small}; #{name} = z.sum", "z = [0] * (#{at} & 3); z << 1; #{name} = z.size", "z = (#{condition(loops)} ? q : keeper.items); #{name} = z.size + (z[0] || 7)"]))
       line("#{name} = #{name}.clamp(-1000, 1000)")
