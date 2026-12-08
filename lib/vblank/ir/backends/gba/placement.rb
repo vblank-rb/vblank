@@ -1161,7 +1161,7 @@ module VBlank
           # one scene alone runs may go in that scene's set (see {SceneQuickMemory}); a save
           # record's routines go with the one scene that asks for its saves, though every pass of
           # the game loop can reach them, since a save is written a piece a pass and finishes
-          # wherever it is. What every frame runs is marked, for the plan puts it first in a split where its work was measured:
+          # wherever it is. What every frame runs is marked, for a split of the scenes is not used where it would leave it out:
           # the game loop, the routine the console interrupts into, and the routine that brings a
           # big map's view along — which goes into its scene's set where its background is a scene's.
           def quick_memory_claims(program, wanted, insisted, sizes, owners, scenes)

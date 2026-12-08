@@ -35,8 +35,7 @@ module VBlank
           # +insisted+ is what the author wrote to insist on it ("`save_data :file, fast: true`"),
           # or nil for a routine the build is free to leave out.
           #
-          # +every_frame+ marks what every frame runs or reads, and goes first in a split only where its work in each
-          # scene was measured (+scene_work+) — the game loop, the routine the
+          # +every_frame+ marks what every frame runs or reads — the game loop, the routine the
           # console interrupts into, the routines placed with the game loop, a collection a frame
           # touches where nothing measured how often. A set per scene is not used where it would
           # leave one of those out that one set for the whole game kept, unless that one set left
@@ -123,28 +122,16 @@ module VBlank
             def split_better_than(one, insisted, optional)
               orders = [optional]
               orders << by_busiest_scene(optional) if optional.any? { |claim| claim.scene_work&.any? }
-              orders.uniq.filter_map { |order| split_in_order(one, insisted, every_frame_first(order)) }
+              orders.uniq.filter_map { |order| split_in_order(one, insisted, order) }
                     .max_by { |split| scene_work_kept(split.plan) }
             end
 
-            # What every frame runs goes first in a split, whichever order it is taken in. A routine
-            # kept for the whole game needs its room in every scene: taken in the order of what was
-            # measured, a menu's own big routine came before the game loop, its set left no room in
-            # that scene, and the game loop ran from the cartridge everywhere, play included. And
-            # measured per scene the game loop reads cheap, since each scene's frame spends most of
-            # its time somewhere else, though it is the one routine every scene runs.
-            #
-            # Only for what was measured. That reading, a scene's frame spending most of its time elsewhere, is
-            # what makes the loop look cheap, and a claim nothing measured has no such reading: the order the
-            # build ranked it in (Placement#frame_among, by work for each byte) is all there is, and a routine
-            # ranked ahead of the loop keeps its place.
-            def every_frame_first(claims) = claims.partition { |claim| claim.every_frame && claim.scene_work }.flatten
-
-            # +claims+ by the most a frame of any one scene was measured to spend in each, dearest
-            # first; those never measured last, in the order given.
+            # +claims+ by the most a frame of any one scene was measured to spend in each for each byte, most first;
+            # those never measured last, in the order given. What every frame runs gets no place of its own: the build
+            # ranks the claims by work for each byte (Placement#ranked_by_measured_density), and the game loop is one.
             def by_busiest_scene(claims)
               measured, unmeasured = claims.partition(&:scene_work)
-              measured.sort_by { |claim| [-(claim.scene_work.values.max || 0), claim.name.to_s] } + unmeasured
+              measured.sort_by { |claim| [-(claim.scene_work.values.max || 0).fdiv(claim.bytes || 1), claim.name.to_s] } + unmeasured
             end
 
             # For each scene with a set, what a frame of it spends in the routines kept for the whole

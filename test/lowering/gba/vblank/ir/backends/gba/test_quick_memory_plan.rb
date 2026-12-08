@@ -117,12 +117,11 @@ class TestQuickMemoryPlan < Minitest::Test
     assert_equal({ _scene_title: [:title_work], _scene_play: %i[play_view play_work] }, plan.sets)
   end
 
-  # ...BUT what every frame runs still goes first, in either order. Measured per scene the game
-  # loop reads cheap, since each scene's frame spends most of its time somewhere else; it is still
-  # the one routine every scene runs. Here what the two scenes insist on fits only in a set each,
-  # and play's own busy routine, taken first, would leave the game loop no room.
-  def test_what_every_frame_runs_goes_first_whichever_order_fills_the_scenes
-    claims = [claim(:__frame, 300, every_frame: true, scene_work: { _scene_files: 10, _scene_play: 10 }),
+  # ...and the game loop is weighed by what it does for each byte like the rest. A loop that does more work a byte
+  # than play's own busy routine keeps its room in either order the scenes are filled in, though each scene's frame
+  # spends most of its time somewhere else. Here what the two scenes insist on fits only in a set each.
+  def test_the_game_loop_that_does_more_work_a_byte_keeps_its_room_in_either_order
+    claims = [claim(:__frame, 300, every_frame: true, scene_work: { _scene_files: 2000, _scene_play: 2000 }),
               claim(:play_extra, 400, scene: :_scene_play, scene_work: { _scene_play: 1500 }),
               claim(:save_step, 650, scene: :_scene_files, insisted: "`save_data :file, fast: true`"),
               claim(:play_work, 650, scene: :_scene_play, insisted: "`func :play_work, fast: true`")]
@@ -131,15 +130,15 @@ class TestQuickMemoryPlan < Minitest::Test
     assert_includes plan.resident, :__frame
   end
 
-  # ...AND a save the game did not insist on comes after it. The file screen is measured with a
+  # ...and a save the game did not insist on comes after what does more work a byte. The file screen is measured with a
   # save running (Diagnostics::SaveStarts), and a save is written in a few passes and then stops,
   # so what a frame of that screen spends on it is its cost spread over every frame measured. Here
   # it is still more than the routine answering the display spends on that screen, and taken first
   # it fits, but that routine runs on every frame of every screen: where the two do not fit
   # together, the save is the one left out.
   def test_a_save_measured_on_one_screen_comes_after_what_every_frame_runs
-    claims = [claim(:save_step, 600, scene_work: { _scene_files: 400 }),
-              claim(:__interrupt, 600, every_frame: true, scene_work: { _scene_files: 300, _scene_play: 300 }),
+    claims = [claim(:__interrupt, 600, every_frame: true, scene_work: { _scene_files: 300, _scene_play: 300 }),
+              claim(:save_step, 600, scene_work: { _scene_files: 400 }),
               claim(:play_work, 500, scene: :_scene_play, scene_work: { _scene_play: 400 }),
               claim(:files_work, 500, scene: :_scene_files, scene_work: { _scene_files: 400 })]
     plan = Plan.choose(claims, room: 1200, dispatch: FILES_AND_PLAY)
