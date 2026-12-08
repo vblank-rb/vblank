@@ -65,13 +65,47 @@ module VBlank
             # How many sound effects the program declares, or 0 for a program with no songs.
             def self.effect_count(program) = songs?(program) ? IR::Tunes.effects(program).uniq.size : 0
 
-            # The timer the game's sound effects tick on, or nil for effects that count frames
-            # (IR::Tunes.effect_clock_step and IR::Tunes.effect_tempo_step).
-            def self.effect_timer(program)
-              return unless effect_count(program).positive?
+            # The timer a game's sound driver wakes the songs and effects on (`sound_driver interrupts_per_second:`),
+            # or nil for a game that sounds at every frame. The wake clock is IR::SoundTimeline's, in whole units
+            # (Runtime::Music::Timer), so a wake falls where the interpreter's does.
+            def self.driver_timer(program)
+              return unless songs?(program)
 
-              clock_step = IR::Tunes.effect_clock_step(program, program.described_console) or return nil
-              Runtime::Effects::Timer.new(clock_step: clock_step, tempo_step: IR::Tunes.effect_tempo_step(program))
+              timeline = IR::SoundTimeline.of(program)
+              return unless timeline.timer?
+
+              if follows_level?(program)
+                raise NotMadeYet.new("A music volume on a sound driver's timer is something the DOS build does not make yet.", part: Music::PART)
+              end
+
+              clock = timeline.wake_clock
+              refuse_clock_too_big!(clock)
+              Runtime::Music::Timer.new(wake_units: clock.wake, frame_units: clock.frame, first_units: clock.first,
+                                        effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
+                                        song_steps: song_steps(program, timeline.wakes_a_second))
+            end
+
+            # What each song's count adds a wake, by song number from 1 (IR::Tunes.song_wake_steps). A song that
+            # changes its tempo has more than one, which the DOS build does not make yet.
+            def self.song_steps(program, wakes_a_second)
+              effects = IR::Tunes.effects(program)
+              IR::Tunes.declared_songs(program).map do |song|
+                stretches = IR::Tunes.song_wake_steps(song, wakes_a_second)
+                if stretches.size > 1 && !effects.include?(song.name)
+                  raise NotMadeYet.new("A song that changes its tempo on a sound driver's timer is something the DOS build does not make yet.",
+                                       part: Music::PART)
+                end
+
+                stretches.first.last
+              end
+            end
+
+            # The wake clock's lengths are counted in 32 bits, as a signed number the player compares.
+            def self.refuse_clock_too_big!(clock)
+              return if [clock.wake, clock.frame, clock.first].all? { |units| units < (1 << 30) }
+
+              raise NotMadeYet.new("The sound driver's timer is a rate the DOS build cannot count exactly. To fix this, give `interrupts_per_second:` a rate that is a whole number or has a short fraction.",
+                                   part: Music::PART)
             end
 
             # What a game's songs make of the chip writes (ChipWrites::Voicing), for any program.
@@ -163,6 +197,7 @@ module VBlank
             def emit_play_song(node)
               raise NotMadeYet.new("A song that is sent after rows is something the DOS build does not make yet.", part: Music::PART) if node.sent_after_rows
 
+              refuse_this_frame_on_timer!(node, "A song")
               emit_runtime_call(node.this_frame ? "rt_music_play_now" : "rt_music_play", Build.int(@music.number(node.name)))
             end
 
@@ -170,6 +205,7 @@ module VBlank
             def emit_play_from_list(node)
               raise NotMadeYet.new("A song that is sent after rows is something the DOS build does not make yet.", part: Music::PART) if node.sent_after_rows
 
+              refuse_this_frame_on_timer!(node, "A song")
               emit_runtime_call(node.this_frame ? "rt_music_play_from_list_now" : "rt_music_play_from_list", node.which, Build.int(@music.list_number(node.name)))
             end
 
@@ -177,7 +213,16 @@ module VBlank
             def emit_play_sound_effect(node)
               raise NotMadeYet.new("A sound effect that is sent after rows is something the DOS build does not make yet.", part: Music::PART) if node.sent_after_rows
 
+              refuse_this_frame_on_timer!(node, "A sound effect")
               emit_runtime_call(node.this_frame ? "rt_sfx_play_now" : "rt_sfx_play", node.which, Build.int(@music.effect_list_number(node.name)))
+            end
+
+            # A request played where it is asked for (`this_frame: true`) has no wake to wait for on a driver's timer.
+            def refuse_this_frame_on_timer!(node, what)
+              return unless node.this_frame && Sound.driver_timer(@program)
+
+              raise NotMadeYet.new("#{what} that starts this frame (`this_frame: true`) on a sound driver's timer is something the DOS build does not make yet.",
+                                   part: Music::PART)
             end
 
             def sample_clock = @sample_clock ||= @program.described_console.sample_clock(IR::Mixing.requested_rate(@program))

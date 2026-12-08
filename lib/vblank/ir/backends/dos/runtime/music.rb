@@ -89,7 +89,43 @@ module VBlank
             end
             NO_CHANGES = Changes.new(wobbles: false, slides: false, shapes: false, swells: false)
 
-            def self.reserve(memory, effects: 0, level: false, changes: NO_CHANGES)
+            # ### The sound driver's timer
+            #
+            # A game whose driver names a timer (`sound_driver interrupts_per_second:`) has its songs and effects
+            # wake on it, each wake at its own moment (IR::SoundTimeline), not once a frame. The player counts that
+            # clock in whole units (Timer): +wake_units+ apart, the next one NEXT_WAKE units past the frame being
+            # played (it starts at +first_units+, and a frame is +frame_units+ long). A pass that took some frames
+            # plays the wakes of each (rt_music_pass_end), and each wake is one run of rt_music_frame: the song's
+            # count and the effects' each add a step (65536ths of a tick, +song_steps+ by song number from 1 and
+            # +effect_step+), and one that comes round is a tick (Reference::Player#timer_wake).
+            #
+            # What the game asks for (a song, a stop, a sound effect) is picked up by the first wake after the pass
+            # that asked ends, as the interpreter has it (Reference::SoundProgram), so a request is kept in a queue
+            # as it is asked, and played into the player at the end of the pass-end step that follows, after
+            # that step's wakes. QUEUE holds QUEUE_MOST of them, a kind and the two registers each.
+            Timer = Data.define(:wake_units, :frame_units, :first_units, :effect_step, :song_steps)
+            SONG_COUNT = "rt music song count"
+            SONG_TICK = "rt music song tick"
+            NEXT_WAKE = "rt music next wake"
+            WAKES_COUNTED = "rt music wakes counted"
+            QUEUE_COUNT = "rt music queue count"
+            QUEUE_AT = "rt music queue at"
+            QUEUE = "rt music queue"
+            TIMER_WORDS = [SONG_COUNT, SONG_TICK, NEXT_WAKE, WAKES_COUNTED, QUEUE_COUNT, QUEUE_AT].freeze
+            QUEUE_MOST = 32
+            QUEUE_ENTRY_BYTES = 16
+            QUEUE_PLAY = 1
+            QUEUE_STOP = 2
+            QUEUE_HOLD = 3
+            QUEUE_RELEASE = 4
+            QUEUE_PLAY_FROM_LIST = 5
+            QUEUE_PLAY_EFFECT = 6
+
+            def self.reserve(memory, effects: 0, level: false, changes: NO_CHANGES, timer: nil)
+              if timer
+                TIMER_WORDS.each { |name| memory.reserve(name, 4) }
+                memory.reserve(QUEUE, QUEUE_MOST * QUEUE_ENTRY_BYTES)
+              end
               if changes.any?
                 memory.reserve(CHANGES_WALK, 4)
                 WOBBLE_WORDS.each { |name| memory.reserve(name, SOUNDING_CHANNELS * 4) } if changes.wobbles
@@ -110,15 +146,17 @@ module VBlank
             end
 
             # Where the table's own words are, read from the table at +table_at+ in the art segment.
-            def self.emit(asm, memory, table_at:, effects: false, effect_timer: nil, level: false, changes: NO_CHANGES)
+            def self.emit(asm, memory, table_at:, effects: false, timer: nil, level: false, changes: NO_CHANGES)
               at = ->(name, disp = 0) { X86.mem(nil, memory[name] + disp, size: 32) }
               word = ->(name) { X86.mem(nil, memory[name], size: 16) }
               table = ->(base, disp) { X86.mem(base, disp, seg: :es, size: 16) }
-              Effects.emit(asm, memory, table_at: table_at, timer: effect_timer, level: level) if effects
-              emit_requests(asm, at)
-              emit_list_request(asm, at, table_at)
-              emit_pass_end(asm, at)
-              emit_frame(asm, at, effects, effect_timer, changes)
+              Effects.emit(asm, memory, table_at: table_at, timer: timer, level: level) if effects
+              emit_requests(asm, at, timer)
+              emit_list_request(asm, at, table_at, timer)
+              emit_queue(asm, memory, at) if timer
+              emit_pass_end(asm, at, timer)
+              emit_frame(asm, at, effects, timer, changes)
+              emit_song_step(asm, timer) if timer
               emit_switch(asm, at, table, table_at)
               emit_quiet(asm, memory, at, word, table, table_at, effects)
               emit_song_frame(asm, memory, at, word, table, table_at, effects)
@@ -130,18 +168,18 @@ module VBlank
             # rt_music_play: EAX = the song's number from 1, named. rt_music_stop: no song named, and a stop
             # counted. rt_music_play_now: the same as rt_music_play, and the song's first frame played here
             # (`this_frame: true`), the way the interpreter takes it up (Reference::Player#start_song_here). Both routines keep every register.
-            def self.emit_requests(asm, at)
-              asm.label("rt_music_play")
+            def self.emit_requests(asm, at, timer = nil)
+              emit_request_entry(asm, "rt_music_play", QUEUE_PLAY, timer)
               asm.mov(at.call(WANTED), :eax)
               asm.ret
-              asm.label("rt_music_stop")
+              emit_request_entry(asm, "rt_music_stop", QUEUE_STOP, timer)
               asm.mov(at.call(WANTED), 0)
               asm.inc(at.call(STOPS))
               asm.ret
-              asm.label("rt_music_hold")
+              emit_request_entry(asm, "rt_music_hold", QUEUE_HOLD, timer)
               asm.mov(at.call(HELD), 1)
               asm.ret
-              asm.label("rt_music_release")
+              emit_request_entry(asm, "rt_music_release", QUEUE_RELEASE, timer)
               asm.mov(at.call(HELD), 0)
               asm.ret
               asm.label("rt_music_play_now")
@@ -173,11 +211,24 @@ module VBlank
               asm.ret
             end
 
+            # The routine a game calls for a request: on a driver's timer it keeps the request in the queue
+            # (rt_sound_enqueue) and the routine that plays it into the player is the same name and _apply; without
+            # one, the routine is that one.
+            def self.emit_request_entry(asm, name, kind, timer)
+              return asm.label(name) unless timer
+
+              asm.label(name)
+              asm.push(:edx)
+              asm.mov(:edx, kind)
+              asm.jmp("rt_sound_enqueue")
+              asm.label("#{name}_apply")
+            end
+
             # rt_music_play_from_list: EAX = the place in song list ECX, named from the next frame; a place outside
             # the list leaves the music as it is. rt_music_play_from_list_now: the same, and here. A place below
             # nought is past the end of any list, so one test guards both ends.
-            def self.emit_list_request(asm, at, table_at)
-              asm.label("rt_music_play_from_list")
+            def self.emit_list_request(asm, at, table_at, timer = nil)
+              emit_request_entry(asm, "rt_music_play_from_list", QUEUE_PLAY_FROM_LIST, timer)
               asm.call("rt_music_name_from_list")
               asm.ret
               asm.label("rt_music_play_from_list_now")
@@ -223,10 +274,40 @@ module VBlank
             # gone by since the last wait ended, and the one the wait is for. A reader of the running program is
             # told the pass has ended while the wait goes on, so the steps are made before it, where the
             # interpreter makes them (Reference#advance_frame, as the pass ends). Changes nothing.
-            def self.emit_pass_end(asm, at)
+            #
+            # On a driver's timer (Timer) a frame is the wakes that fall in it, each one rt_music_frame
+            # (Reference::SoundProgram#run_wakes_before): NEXT_WAKE is how far the next is past the frame's
+            # start, and a frame takes the length of a frame off it. The wakes hear only what earlier passes asked
+            # for, so what this pass asked for is played into the player after them (rt_sound_deliver).
+            def self.emit_pass_end(asm, at, timer = nil)
               asm.label("rt_music_pass_end")
               asm.push(:ecx)
               asm.mov(:ecx, at.call(Frame::FRAMES_TAKEN))
+              if timer
+                asm.cmp(at.call(WAKES_COUNTED), 0)
+                asm.jne("rt_music_pass_end_counting")
+                asm.mov(at.call(WAKES_COUNTED), 1)
+                asm.mov(at.call(NEXT_WAKE), timer.first_units)
+                asm.label("rt_music_pass_end_counting")
+                asm.label("rt_music_pass_end_frame")
+                asm.label("rt_music_pass_end_wake")
+                asm.mov(:eax, at.call(NEXT_WAKE))
+                asm.cmp(:eax, timer.frame_units)
+                asm.jae("rt_music_pass_end_frame_over")
+                asm.add(:eax, timer.wake_units)
+                asm.mov(at.call(NEXT_WAKE), :eax)
+                asm.call("rt_music_frame")
+                asm.jmp("rt_music_pass_end_wake")
+                asm.label("rt_music_pass_end_frame_over")
+                asm.sub(:eax, timer.frame_units)
+                asm.mov(at.call(NEXT_WAKE), :eax)
+                asm.dec(:ecx)
+                asm.jne("rt_music_pass_end_frame")
+                asm.pop(:ecx)
+                asm.call("rt_sound_deliver")
+                asm.ret
+                return
+              end
               asm.label("rt_music_pass_end_frame")
               asm.call("rt_music_frame")
               asm.dec(:ecx)
@@ -235,10 +316,79 @@ module VBlank
               asm.ret
             end
 
+            # rt_sound_enqueue: the request a routine kept, its kind in EDX (on the stack, as the routine
+            # pushed it, over the caller's) with EAX and ECX as the game left them. Keeps every register.
+            # rt_sound_deliver: each request kept, plays into the player in the order they were asked, by calling
+            # the routine of the same name and _apply with the registers it was asked with. Keeps every register.
+            def self.emit_queue(asm, memory, at)
+              asm.label("rt_sound_enqueue")
+              asm.push(:ebx)
+              asm.mov(:ebx, at.call(QUEUE_COUNT))
+              asm.cmp(:ebx, QUEUE_MOST)
+              asm.jae("rt_sound_enqueue_full")
+              asm.inc(at.call(QUEUE_COUNT))
+              asm.shl(:ebx, 4)
+              asm.mov(X86.mem(:bx, memory[QUEUE], size: 32), :edx)
+              asm.mov(X86.mem(:bx, memory[QUEUE] + 4, size: 32), :eax)
+              asm.mov(X86.mem(:bx, memory[QUEUE] + 8, size: 32), :ecx)
+              asm.label("rt_sound_enqueue_full")
+              asm.pop(:ebx)
+              asm.pop(:edx)
+              asm.ret
+
+              asm.label("rt_sound_deliver")
+              asm.push(:eax)
+              asm.push(:ebx)
+              asm.push(:ecx)
+              asm.push(:edx)
+              asm.mov(at.call(QUEUE_AT), 0)
+              asm.label("rt_sound_deliver_next")
+              asm.mov(:ebx, at.call(QUEUE_AT))
+              asm.cmp(:ebx, at.call(QUEUE_COUNT))
+              asm.jae("rt_sound_deliver_done")
+              asm.inc(at.call(QUEUE_AT))
+              asm.shl(:ebx, 4)
+              asm.mov(:edx, X86.mem(:bx, memory[QUEUE], size: 32))
+              asm.mov(:eax, X86.mem(:bx, memory[QUEUE] + 4, size: 32))
+              asm.mov(:ecx, X86.mem(:bx, memory[QUEUE] + 8, size: 32))
+              [[QUEUE_PLAY, "rt_music_play"], [QUEUE_STOP, "rt_music_stop"], [QUEUE_HOLD, "rt_music_hold"],
+               [QUEUE_RELEASE, "rt_music_release"], [QUEUE_PLAY_FROM_LIST, "rt_music_play_from_list"],
+               [QUEUE_PLAY_EFFECT, "rt_sfx_play"]].each do |kind, name|
+                asm.cmp(:edx, kind)
+                asm.jne("#{name}_not_next")
+                asm.call("#{name}_apply")
+                asm.jmp("rt_sound_deliver_next")
+                asm.label("#{name}_not_next")
+              end
+              asm.jmp("rt_sound_deliver_next")
+              asm.label("rt_sound_deliver_done")
+              asm.mov(at.call(QUEUE_COUNT), 0)
+              asm.pop(:edx)
+              asm.pop(:ecx)
+              asm.pop(:ebx)
+              asm.pop(:eax)
+              asm.ret
+            end
+
+            # rt_music_song_step: EAX = the number of the song playing from 1, and then what its count adds a
+            # wake, in 65536ths of a tick (Timer's +song_steps+).
+            def self.emit_song_step(asm, timer)
+              asm.label("rt_music_song_step")
+              timer.song_steps.each_with_index do |step, index|
+                asm.cmp(:eax, index + 1)
+                asm.jne("rt_music_song_step_#{index}")
+                asm.mov(:eax, step)
+                asm.ret
+                asm.label("rt_music_song_step_#{index}")
+              end
+              asm.xor(:eax, :eax)
+              asm.ret
+            end
+
             # rt_music_frame: one frame of the player, changing no register the caller keeps
             # (Reference::Player#advance, without sound effects): the song the game named is taken up, then
             # each part's note whose frame has come is played, and the frame moves on.
-            def self.emit_frame(asm, at, effects, effect_timer, changes = NO_CHANGES)
+            def self.emit_frame(asm, at, effects, timer, changes = NO_CHANGES)
               asm.label("rt_music_frame")
               asm.push(:eax)
               asm.push(:ebx)
@@ -250,9 +400,26 @@ module VBlank
               asm.mov_segment(:ax, :art)
               asm.mov(:es, :ax)
               asm.call("rt_music_switch")
-              if effect_timer
-                asm.inc(at.call(Effects::SERIAL))
-                asm.call("rt_sfx_clock")
+              if timer
+                # The song's count adds its step while a song plays, and a count that comes round is a tick
+                # (Reference::Player#step_tempo_counts).
+                asm.mov(at.call(SONG_TICK), 0)
+                asm.cmp(at.call(PLAYING), 0)
+                asm.je("rt_music_frame_counted")
+                asm.mov(:eax, at.call(PLAYING))
+                asm.call("rt_music_song_step")
+                asm.add(:eax, at.call(SONG_COUNT))
+                asm.cmp(:eax, 0x10000)
+                asm.jb("rt_music_frame_count_held")
+                asm.sub(:eax, 0x10000)
+                asm.mov(at.call(SONG_TICK), 1)
+                asm.label("rt_music_frame_count_held")
+                asm.mov(at.call(SONG_COUNT), :eax)
+                asm.label("rt_music_frame_counted")
+                if effects
+                  asm.inc(at.call(Effects::SERIAL))
+                  asm.call("rt_sfx_clock")
+                end
               end
               if effects
                 asm.mov(:eax, at.call(Effects::ACTIVE))
@@ -264,13 +431,16 @@ module VBlank
               end
               asm.cmp(at.call(PLAYING), 0)
               asm.je("rt_music_frame_played")
+              if timer
+                asm.cmp(at.call(SONG_TICK), 0)
+                asm.je("rt_music_frame_played")
+              end
               asm.call("rt_music_song_frame")
               asm.label("rt_music_frame_played")
               if effects
                 asm.cmp(at.call(Effects::WALKING), 0)
                 asm.je("rt_music_frame_done")
                 asm.call("rt_sfx_below")
-                asm.call("rt_sfx_later") if effect_timer
                 asm.label("rt_music_frame_done")
               end
               # Every frame ends with the notes that wobble moved on (Reference::Player#finish_frame).

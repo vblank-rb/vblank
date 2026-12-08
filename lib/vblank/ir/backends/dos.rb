@@ -197,7 +197,7 @@ module VBlank
                                   stacked: Lowering::Scenery.stacks_sprites?(program),
                                   overlaps: Lowering.overlaps_in?(program), sound: Lowering::Sound.used_by?(program),
                                   music: Lowering::Sound.songs?(program), effects: Lowering::Sound.effect_count(program),
-                                  music_level: Lowering::Sound.follows_level?(program),
+                                  music_level: Lowering::Sound.follows_level?(program), driver_timer: Lowering::Sound.driver_timer(program),
                                   music_changes: Lowering::Sound.changes_of(program),
                                   samples: Lowering::Sound.samples?(program), chip_logs: Lowering::Sound.chip_logs?(program),
                                   real_call: real_call, extended_art: !extended_art.nil?)
@@ -228,7 +228,7 @@ module VBlank
                                     overlaps: Lowering.overlaps_in?(program), scenery: lowering.scenery_plan,
                                     sound: Lowering::Sound.used_by?(program), music_table_at: lowering.music_table_at,
                                     effects: Lowering::Sound.effect_count(program),
-                                    effect_timer: Lowering::Sound.effect_timer(program),
+                                    driver_timer: Lowering::Sound.driver_timer(program),
                                     music_level: Lowering::Sound.follows_level?(program), main_volume: program.main_volume,
                                     music_changes: Lowering::Sound.changes_of(program), samples: lowering.sample_settings,
                                     extended_art: extended_art, real_call: real_call)
