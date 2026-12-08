@@ -550,6 +550,21 @@ class TestPackTilePictures < Minitest::Test
     assert_empty errors.map(&:message)
   end
 
+  # The Color keeps a group's pictures in the cartridge and copies a picture straight from there in
+  # the blank (GBC::Lowering::TileRuns), so a group holds no work memory there, however it is
+  # built. The memory check counts the lists the build makes, so it counts none for a group's runs:
+  # not the shell's one list shared by every run, and not the all-in-one build's list for each.
+  def test_a_group_of_the_pack_costs_the_color_no_work_memory_for_its_pictures
+    [VBlank::Cartridge::Options.new(console: :gbc, consoles: %i[gbc], for_computer: true, pack_at_start: true),
+     VBlank::Cartridge::Options.new(console: :gbc, consoles: %i[gbc], for_computer: true)].each do |options|
+      program = Dir.mktmpdir { |folder| rooms_belt_game_and_file(folder, options: options).first }
+      counted = VBlank::IR::Guardrails::Checks::IwramBudget.new.count(program)
+      groups = counted.users.select { |user| user.label.start_with?("tile_pictures") }
+
+      assert_empty groups.map { |user| [user.label, user.bytes] }, "pack_at_start: #{options.pack_at_start.inspect}"
+    end
+  end
+
   private def refusal(&declares)
     Dir.mktmpdir do |folder|
       from = original(folder, :gba, [*PLACES, *BELT].map(&LOW_HALF_FIRST).join, WORDS)

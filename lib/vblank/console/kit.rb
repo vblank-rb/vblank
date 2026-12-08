@@ -253,6 +253,10 @@ module VBlank
       # The lists +program+ shifts from, whose build may lay them out as a ring: none counted apart here.
       def ring_lists(_program) = Set.new
 
+      # The names of lists +program+ declares that this console's build never lays out in work memory, so
+      # the check counts no bytes for them. None here.
+      def lists_not_laid_out(_program) = Set.new
+
       # +size+, when this console's build draws pieces that size; a plain refusal when it does not.
       def refuse_unusable_sprite_piece_size!(size)
         sizes = sprite_piece_sizes
@@ -393,6 +397,12 @@ module VBlank
       def work_memory_reserved(program) = IR::Backends::GBC::WorkReservations.reserved_for(program)
 
       def narrows_variables? = true
+
+      # The lists of a group of `tile_pictures`, which the Color's build never makes: it copies each picture
+      # straight from the cartridge (GBC::Lowering::TileRuns).
+      def lists_not_laid_out(program)
+        program.walk.filter_map { |node| node.list if node.kind == :tile_run && node.held_in }.to_set
+      end
 
       # A variable the game declared narrow, or that the build shows only ever holds a byte or two
       # (IR::Backends::GBC::NarrowVariables), is kept in that many bytes; any other in four. The shown ones are

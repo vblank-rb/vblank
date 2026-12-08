@@ -313,9 +313,10 @@ module VBlank
           # lays it out (Console::Kit#list_bytes): a list the game shifts from can take more.
           def list_declarations(program, kit)
             rings = kit.ring_lists(program)
+            not_made = kit.lists_not_laid_out(program)
             declarations = {}
             program.walk do |node|
-              next unless node.kind == :list_new
+              next unless node.kind == :list_new && !not_made.include?(node.name)
 
               bytes = kit.list_bytes(node.capacity, node.width || :word, ring: rings.include?(node.name))
               declarations[node.name] = [bytes, node]
