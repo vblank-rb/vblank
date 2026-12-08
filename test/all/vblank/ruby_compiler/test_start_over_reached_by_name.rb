@@ -47,6 +47,39 @@ class ReachedByNameArrayScene < VBlank::Scene
   def update = @counts[0] += 1
 end
 
+# A part of the game block that keeps a counter its class holds, which its `initialize` did not make.
+class ReachedByNamePart
+  @shared = ReachedByNameCounter.new
+
+  class << self
+    attr_reader :shared
+  end
+
+  def initialize = @helper = self.class.shared
+
+  def step = @helper.n += 1
+end
+
+# A helper whose class holds the counter it keeps.
+class ReachedByNameInner
+  @shared = ReachedByNameCounter.new
+
+  class << self
+    attr_reader :shared
+  end
+
+  def initialize = @counter = self.class.shared
+
+  def step = @counter.n += 1
+end
+
+# A part of the game block that makes a helper, whose class holds what it keeps.
+class ReachedByNameOuterPart
+  def initialize = @inner = ReachedByNameInner.new
+
+  def step = @inner.step
+end
+
 # What a scene reaches by a name, and did not make in its `initialize`, is not its own to put back: the game or another
 # scene may reach it too, so the build refuses `start_over` and names the field.
 class TestStartOverReachedByName < Minitest::Test
@@ -54,6 +87,32 @@ class TestStartOverReachedByName < Minitest::Test
 
   # A constant, a class's fields and a class variable are state of the whole process.
   runs_on_the_main_ractor!
+
+  def test_a_helper_a_part_reaches_through_its_class_is_refused
+    refused("part through its class", /`start_over` or `keep part:` in a game where setup makes a field the game changes \(`@n`\)/, on: :compiled) do
+      k = 0
+      part :play
+      play = ReachedByNamePart.new
+      game_loop do
+        k += 1
+        play.step
+        start_over :play if k == 3
+      end
+    end
+  end
+
+  def test_a_helper_of_a_part_reaches_through_its_class_is_refused
+    refused("helper of a part through its class", /`start_over` or `keep part:` in a game where setup makes a field the game changes \(`@n`\)/, on: :compiled) do
+      k = 0
+      part :play
+      play = ReachedByNameOuterPart.new
+      game_loop do
+        k += 1
+        play.step
+        start_over :play if k == 3
+      end
+    end
+  end
 
   def test_an_array_a_class_holds_is_refused
     refused("array of the class", /`start_over` or `keep part:` in a game where setup makes a field the game changes|Array the game changes is not held/, on: :compiled) do

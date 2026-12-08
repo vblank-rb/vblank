@@ -808,12 +808,12 @@ module VBlank
 
       # Did +root+'s `initialize` make +object+? A scene's does when the object's own `initialize` ran meanwhile, or when
       # it is an Array, Hash or String, which have none to see and which only class state (#class_state_objects) can
-      # share. The game block's locals hold what the line that made them made, told by what reaches it.
+      # share. A local of the game block's is judged by what ran during the whole block.
       def made_by?(root, object)
-        return true unless root.scene
         return true if object.is_a?(Array) || object.is_a?(Hash) || object.is_a?(String)
 
-        @builder.scene_object_made.fetch(root.scene, []).any? { |each| each.equal?(object) }
+        made = root.scene ? @builder.scene_object_made.fetch(root.scene, []) : @builder.setup_initialized
+        made.any? { |each| each.equal?(object) }
       end
 
       # What the classes of the roots (and of what they reach) hold in their own fields and class variables, which every

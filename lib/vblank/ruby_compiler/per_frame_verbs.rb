@@ -105,6 +105,10 @@ module VBlank
       # to put back (Places#index_owning_roots).
       def scene_object_made = @ruby_compiler_scene_object_made ||= {}.compare_by_identity
 
+      # Every object whose `initialize` ran while the game's block did, scenes' included: what a line of the game block
+      # made, as against what a class's field or a constant held before the block ran (Places#made_by?).
+      def setup_initialized = @ruby_compiler_setup_initialized ||= []
+
       # Runs the block, adding to +initialized+ each object whose `initialize` runs meanwhile, the block's own included.
       def recording_initialized(initialized)
         trace = TracePoint.new(:call, :c_call) do |point|
@@ -437,7 +441,9 @@ module VBlank
         @ruby_compiler_setup_parts = SetupParts.new(Source.tree_of(setup))
         @ruby_compiler_shown_arguments = []
         begin
-          TracePoint.new(:b_call) { |point| @ruby_compiler_setup_binding ||= point.binding }.enable(target: setup) { yield }
+          TracePoint.new(:b_call) { |point| @ruby_compiler_setup_binding ||= point.binding }.enable(target: setup) do
+            recording_initialized(setup_initialized) { yield }
+          end
         rescue BelowLoop::Reached => e
           raise BelowLoop.refusal(e)
         ensure
