@@ -89,7 +89,7 @@ class TestSNESTimerWakes < Minitest::Test
 
   # A song on the driver's timer walks one of its ticks each time its own tempo count comes round, between the
   # effects that outrank it and the rest, as the interpreter does (Reference::Player#timer_wake).
-  private def song_game
+  private def song_game(volume: false)
     tune = Score.new(tempo: 120, ticks_per_beat: 24, length: 96, priority: 5,
                      parts: [Score::Part.new(notes: %i[C4 E4 G4 C5 G4 E4].each_with_index.map { |key, i| Score::Note.new(at: i * 16, key: key, length: 12) }),
                              Score::Part.new(notes: %i[C3 G3].each_with_index.map { |key, i| Score::Note.new(at: i * 48, key: key, length: 40) })])
@@ -107,6 +107,7 @@ class TestSNESTimerWakes < Minitest::Test
       game_loop do
         music.play 1 if count == 300
         music.play 0 if count == 700
+        (music_volume 50 if count == 200; music_volume 100 if count == 450) if volume
         list.play :low if count % 37 == 3
         list.play :high if count % 53 == 5
         count.store! count + 1
@@ -233,5 +234,16 @@ end
 
     assert_in_delta expected, run.wakes_finished, 1
     refute_in_delta 60, run.wakes_finished, 4, "not one a blank"
+  end
+
+  # The music volume a pass leaves is picked up by the wake after the pass (Reference::SoundProgram, :level), so the
+  # notes of a song on the timer sound at it, as the interpreter's do.
+  def test_a_song_on_the_timer_follows_the_music_volume_as_the_interpreter_does
+    program = song_game(volume: true).program(console: :snes)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 1000)
+
+    assert_operator run.audio.count { |entry| entry.first == :note }, :>=, 100
   end
 end

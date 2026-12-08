@@ -221,7 +221,6 @@ module VBlank
                 (IR::Tunes.effect_count_at_song_start(program).nil? || SNES::Runtime::SoundProgram.timer_clock(program).effect_step < IR::Tunes::CLOCK_MODULUS) &&
                 !IR::Tunes.effects_on_tune_tempo?(program) &&
                 !IR::Tunes.silent_music_stops_ticks?(program) && !IR::Tunes.keeps_last_request?(program) &&
-                !SNES::Music.follows_level?(program) &&
                 songs_in_one_tempo?(program) &&
                 nodes.none? { |node| node.kind == :song && node.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded } }
             end
