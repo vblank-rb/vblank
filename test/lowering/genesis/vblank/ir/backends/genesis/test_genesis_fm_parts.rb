@@ -105,6 +105,41 @@ class TestGenesisFMParts < Minitest::Test
     assert_operator run.audio.count { |entry| entry.first == :wobble }, :>, 0
   end
 
+  def test_vibrato_moves_the_voices_pitch_registers_while_the_note_holds
+    bell = bell_instrument
+    pitches = lambda do |vibrato|
+      run = checked(frames: 40) do
+        voice(:lead, plays: bell) do |v|
+          v.vibrato(**vibrato) if vibrato
+          v.note :C4, :half
+        end
+      end
+      run.chip_reads.map do |(_, (_, fm))|
+        [ChipWrites::FREQUENCY_HIGH, ChipWrites::FREQUENCY_LOW].map { |register| fm.getbyte(ChipWrites.fm_register(register, 0)) }
+      end.uniq.reject { |pitch| pitch == [0, 0] }
+    end
+
+    assert_equal 1, pitches.call(nil).size, "a note with no vibrato holds one pitch"
+    assert_operator pitches.call(depth: :wide, speed: :fast, after: 2).size, :>, 2, "the pitch registers swing to both sides of the note"
+  end
+
+  def test_a_sound_effect_with_an_fm_part_is_refused_in_plain_words
+    organ = organ_instrument
+    b = VBlank::Builder.new
+    b.instance_eval do
+      enable_sound
+      part = VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :A5, length: 24)], plays: organ)
+      blip = VBlank::Audio::Score.new(tempo: 150, priority: 1, parts: [part])
+      list = sound_effects :sfx, { blip: blip }
+      game_loop { list.play :blip }
+    end
+    b.finalize_program
+    error = assert_raises(Genesis::LoweringError, VBlank::IR::Guardrails::ValidationError) { Genesis.new.build(genesis(b.program)) }
+
+    assert_includes error.message, "FM"
+    assert_includes error.message, "song"
+  end
+
   def test_a_part_stops_with_its_song
     bell = bell_instrument
     run = checked(frames: 20) do
