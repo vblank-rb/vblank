@@ -829,7 +829,8 @@ module VBlank
       # loop was the one left in the cartridge.
       #
       # An average would come out in the same order and read as a smaller number than any
-      # routine really runs, so it is a sum.
+      # routine really runs, so it is a sum. Each scene's part of it is scaled by how short of frame
+      # the scene is (#sum_work_across_scenes), so a screen waiting on a button adds little.
       #
       # A game with no scenes at all is measured as it boots, which is the whole of it.
       #
@@ -946,11 +947,24 @@ module VBlank
         end
       end
 
+      # The scenes' work added up, each scene's counted as much as the scene needs the quick memory.
+      #
+      # Code in the quick memory runs faster, and that is worth something only where a frame is short of
+      # time: a screen that waits on a button runs the same routine in a frame with plenty to spare either
+      # way. So each scene's counts are scaled by its frame pressure, the share of the frame it spent
+      # awake (the rest is the wait for the next frame), against the most pressed scene's. The most pressed
+      # scene counts in full, so a game of one scene, or of scenes alike in pressure, is weighed as before.
       def self.sum_work_across_scenes(results)
-        results.map { |r| work_in(r) }.reduce({}) do |total, scene|
-          total.merge(scene) { |_, a, b| a + b }
-        end
+        pressures = results.map { |r| frame_pressure(r) }
+        busiest = pressures.max.to_f
+        results.each_with_index.map do |r, at|
+          scale = busiest.zero? ? 1.0 : pressures[at] / busiest
+          work_in(r).transform_values { |count| (count * scale).ceil }
+        end.reduce({}) { |total, scene| total.merge(scene) { |_, a, b| a + b } }
       end
+
+      # How much of its frame a scene spent running rather than waiting for the next one, 0 to 1.
+      def self.frame_pressure(result) = result.frames.zero? ? 0.0 : 1.0 - result.idle_share
 
       # ...and how many times a frame read or wrote each list, added up over the scenes the same
       # way: a list every scene walks is worth the quick memory to each of them.

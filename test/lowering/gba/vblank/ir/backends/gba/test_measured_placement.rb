@@ -101,7 +101,8 @@ class TestMeasuredPlacement < Minitest::Test
   # and a file-select screen seen once took the quick memory from the game loop.
   #
   # Here :everywhere does 300 steps on each of four screens and :one_screen 800 on one: less
-  # than it on the one screen, and far more than it across the game.
+  # than it on the one screen, and far more than it across the game. Every screen has as much else to
+  # do as the others, so none of them is pressed more for time than another.
   private def game_with_a_routine_on_every_screen
     VBlank.game("MPL3", consoles: %i[gba], maker: "01") do
       screen :bitmap
@@ -110,10 +111,13 @@ class TestMeasuredPlacement < Minitest::Test
       x = 0
       func(:everywhere) { repeat(300) { x += 1 } }
       func(:one_screen) { repeat(800) { x += 1 } }
-      scene(:logos) { x += 1 }
-      scene(:title) { x += 1 }
-      scene(:files) { call :one_screen }
-      scene(:playing) { x += 1 }
+      scene(:logos) { repeat(1500) { x += 1 } }
+      scene(:title) { repeat(1500) { x += 1 } }
+      scene(:files) do
+        call :one_screen
+        repeat(700) { x += 1 }
+      end
+      scene(:playing) { repeat(1500) { x += 1 } }
       game_loop do
         call :everywhere
         call({ 0 => :logos, 1 => :title, 2 => :files, 3 => :playing }, number: :state)
@@ -127,6 +131,40 @@ class TestMeasuredPlacement < Minitest::Test
     ranked = VBlank::Diagnostics::RoutineProfile.from_work(work).order_by_work(%i[one_screen everywhere])
 
     assert_equal %i[everywhere one_screen], ranked, "measured: #{work.slice(:everywhere, :one_screen)}"
+  end
+
+  # A routine in a scene that is close to running out of frame outranks a bigger one in a scene with
+  # plenty of frame to spare. The quick memory only buys time, and time matters where a frame is short
+  # of it: a screen waiting on a button runs the same work in a frame that has room for it either way.
+  #
+  # Here :light_hot does 800 steps on a screen that is otherwise idle, and :heavy_hot does 300 on a
+  # screen whose other work takes most of the frame. Added up as they were, :light_hot ranked first.
+  private def game_with_a_big_routine_on_a_screen_with_room
+    VBlank.game("MPL4", consoles: %i[gba], maker: "01") do
+      screen :bitmap
+      clear_screen :black
+      var :state, 0
+      x = 0
+      func(:light_hot) { repeat(800) { x += 1 } }
+      func(:heavy_hot) { repeat(300) { x += 1 } }
+      func(:filler) { repeat(14_000) { x += 1 } }
+      scene(:files) { call :light_hot }
+      scene(:playing) do
+        call :heavy_hot
+        call :filler
+      end
+      game_loop do
+        call({ 0 => :files, 1 => :playing }, number: :state)
+      end
+    end
+  end
+
+  def test_a_routine_on_a_screen_close_to_running_out_of_frame_outranks_a_bigger_one_on_a_screen_with_room
+    rom = game_with_a_big_routine_on_a_screen_with_room.build_rom(out: StringIO.new, err: StringIO.new, profile: false)
+    work = VBlank::Diagnostics::Profiler.survey_scenes(rom, frames: 10).work
+    ranked = VBlank::Diagnostics::RoutineProfile.from_work(work).order_by_work(%i[light_hot heavy_hot])
+
+    assert_equal %i[heavy_hot light_hot], ranked, "measured: #{work.slice(:light_hot, :heavy_hot)}"
   end
 
   # --- a measurement saved and read back ---
