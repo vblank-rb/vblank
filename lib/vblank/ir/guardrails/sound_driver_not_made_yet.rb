@@ -23,9 +23,15 @@ module VBlank
           NAME = :sound_driver_not_made_yet
           PLAIN_NAME = "a sound driver's habit that the console's build does not make yet"
 
+          TIMER = "a timer (`interrupts_per_second:`)"
+
+          # The habits a console's cartridge makes, by the console's name.
+          MADE = { dos: [TIMER].freeze }.freeze
+
           def detect(program)
             console = program.described_console
-            habits(program).map do |what, node|
+            made = MADE.fetch(console.name, [])
+            habits(program).except(*made).map do |what, node|
               Finding.new(check: NAME, severity: :error, node: node, message: message(what, console))
             end
           end
@@ -37,7 +43,7 @@ module VBlank
             found = {}
             program.walk.each do |node|
               if node.kind == :song
-                found["a timer (`interrupts_per_second:`)"] ||= node if node.interrupt_rate
+                found[TIMER] ||= node if node.interrupt_rate
                 found["`effects_start: :on_next_tick`"] ||= node if node.starts_on_tick
                 found["`silent_music_stops_ticks: true`"] ||= node if node.silent_music_stops_ticks
               elsif Tunes::ROW_REQUESTS.include?(node.kind) && node.sent_after_rows

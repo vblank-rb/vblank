@@ -161,7 +161,7 @@ module VBlank
           # clock, and +area+ whether it holds drawing to an area: a game that does none has none of them.
           def reserve(memory, saves:, clock:, area:, sprites:, walks:, view: false, turned: false, stacked: false, overlaps: false,
                       sound: false, music: false, effects: 0, music_level: false, music_changes: Music::NO_CHANGES, samples: false, chip_logs: false,
-                      real_call: false, extended_art: false)
+                      real_call: false, extended_art: false, driver_timer: nil)
             Flat.reserve(memory, extended_art: extended_art) if real_call
             Overlap.reserve(memory) if overlaps
             Fades.reserve(memory) if walks
@@ -176,7 +176,7 @@ module VBlank
             Clock.reserve(memory) if clock
             Sound.reserve(memory) if sound
             Samples.reserve(memory, chip_logs: chip_logs) if samples
-            Music.reserve(memory, effects: effects, level: music_level, changes: music_changes) if music
+            Music.reserve(memory, effects: effects, level: music_level, changes: music_changes, timer: driver_timer) if music
           end
 
           # Where each of the runtime's names is, for a reader.
@@ -198,7 +198,7 @@ module VBlank
           # +sprites+ and +view+ are whether the game has sprites over its picture and whether it moves the
           # view over it or shows it in blocks: with either, the player is shown a second picture made from the game's.
           def emit(asm, memory, palette:, starts:, pictures:, saves:, clock:, area:, sprites:, regions:, walks:, view: false,
-                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, packs: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, effects: 0, effect_timer: nil, music_level: false, main_volume: nil, music_changes: Music::NO_CHANGES, samples: nil, extended_art: nil, real_call: !extended_art.nil?)
+                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, packs: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, effects: 0, driver_timer: nil, music_level: false, main_volume: nil, music_changes: Music::NO_CHANGES, samples: nil, extended_art: nil, real_call: !extended_art.nil?)
             second = sprites || view
             starts += whole_screen_area(memory) if area
             starts += [[memory[Frame::CHANGED_TOP], memory.screen.height]]
@@ -211,7 +211,7 @@ module VBlank
             Clock.emit(asm, memory) if clock
             Sound.emit(asm, memory) if sound
             Samples.emit(asm, memory, samples) if samples
-            Music.emit(asm, memory, table_at: music_table_at, effects: effects.positive?, effect_timer: effect_timer, level: music_level, changes: music_changes) if music_table_at
+            Music.emit(asm, memory, table_at: music_table_at, effects: effects.positive?, timer: driver_timer, level: music_level, changes: music_changes) if music_table_at
             emit_frame(asm, memory, saves, second, walks, frame_begins, scenery: !scenery.nil?, bends: bends, sound: sound,
                                                                         music: !music_table_at.nil?, samples: !samples.nil?)
             Fades.emit(asm, memory, palette) if walks

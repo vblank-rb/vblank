@@ -215,7 +215,6 @@ class TestDOSSoundEffects < Minitest::Test
   end
 
   def test_an_effect_on_a_timer_ends_when_its_ticks_do_whatever_the_rate
-    skip_on_cartridge_builds("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
     slow = frame_the_effect_ends_on(50)
     fast = frame_the_effect_ends_on(240)
 
@@ -224,7 +223,6 @@ class TestDOSSoundEffects < Minitest::Test
   end
 
   def test_an_effect_on_a_drivers_interrupt_ends_when_its_ticks_do
-    skip_on_cartridge_builds("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
     plain = frame_the_effect_ends_on(50)
     interrupt = frame_the_effect_ends_on(50, interrupts: 200)
 
@@ -235,7 +233,6 @@ class TestDOSSoundEffects < Minitest::Test
   # after the first. Same budget and measure as above: 64 effects on a timer of 240 ticks a second, one sounding,
   # still fit the 22000 passes of work a frame holds.
   def test_a_frame_with_sixty_four_effects_on_a_timer_fits_the_same_work
-    skip_on_cartridge_builds("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
     timed = lambda do |notes, priority|
       Score.new(tempo: 600, ticks_per_beat: 24, length: 400, plays_once: true, priority: priority,
                 parts: [Score::Part.new(notes: notes)])
@@ -272,5 +269,45 @@ class TestDOSSoundEffects < Minitest::Test
 
     error = assert_raises(VBlank::BuildError) { VBlank::IR::Backends::DOS.new.build(program) }
     assert_match(/set by a song's start/, error.message)
+  end
+
+  # A song on a sound driver's timer counts its ticks on the driver's wakes, and what the game asks of it
+  # (a stop, another song, an effect) is heard by the first wake after the pass that asked.
+  def test_a_song_and_its_requests_on_a_timer_play_as_the_interpreter_does
+    other = score([note(0, 67, 12)], priority: 3)
+    effect = score([note(0, 72, 6)], priority: 1)
+    tune = long_song
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: 150
+      music = songs :music, [tune, other]
+      sfx = sound_effects :sfx, [effect]
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        music.play 0 if pass == 1
+        sfx.play 0 if pass == 14
+        music.play 1 if pass == 20
+        stop_music if pass == 26
+        music.play 0 if pass == 28
+      end
+    end
+
+    played(program, 60)
+  end
+
+  def test_a_request_played_where_it_is_asked_on_a_timer_is_refused_naming_it
+    tune = long_song
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: 150
+      music = songs :music, [tune]
+      game_loop { music.play 0, this_frame: true }
+    end
+
+    error = assert_raises(VBlank::BuildError) { VBlank::IR::Backends::DOS.new.build(program) }
+    assert_match(/this_frame/, error.message)
   end
 end

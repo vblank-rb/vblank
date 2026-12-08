@@ -22,7 +22,7 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
 
   private def messages(program) = Check.new.detect(program).map(&:message)
 
-  def test_sound_on_the_drivers_timer_is_refused_on_every_console
+  def test_sound_on_the_drivers_timer_is_refused_where_the_cartridge_does_not_make_it
     %i[gba gbc snes genesis ps1].each do |console|
       findings = Check.new.detect(game(console))
 
@@ -30,6 +30,13 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
       assert findings.first.error?
       assert_match(/a timer \(`interrupts_per_second:`\)/, findings.first.message)
     end
+  end
+
+  # The DOS cartridge plays the timer's wakes, and only that: its other habits are still refused there.
+  def test_dos_makes_the_timer_and_not_the_other_habits
+    assert_empty Check.new.detect(game(:dos))
+    assert_match(/on_next_tick/, messages(game(:dos, starts_on_tick: true)).join("\n"))
+    assert_match(/sent_after_rows/, messages(game(:dos, rows: 30)).join("\n"))
   end
 
   def test_each_habit_is_refused_by_name
