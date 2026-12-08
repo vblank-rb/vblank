@@ -155,7 +155,7 @@ module VBlank
       def debug_halted? = @builder.debug_halted?
 
       # The checks a build makes of this game, told what the run learned: the default ones, the game's packs' own, and
-      # those that ask what is not in the tree. VBlank.build runs them, and this library's own tests of game code.
+      # those that ask what is not in the tree, and the cartridge's own where +cartridge+ is true. VBlank.build runs them, and this library's own tests of game code.
       def checks(cartridge: false)
         facts = IR::Guardrails::BuildFacts.new(variables_with_no_var_line: variables_with_no_var_line,
                                                hidden_variable_notes: hidden_variable_notes,

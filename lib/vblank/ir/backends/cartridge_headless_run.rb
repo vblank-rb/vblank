@@ -277,8 +277,9 @@ module VBlank
               held_picture = picture_of_pass(*pending[5, 2])
             elsif pending && (pass_on_screen?(pending.first) || held_picture) && moment_ready?(pending.first, frames)
               pass, variables, lists, @sprites, sounds, camera, drawn = pending
-              picture = shown_pass == pass ? picture_of_pass(camera, drawn) : held_picture
-              record_moment_read_late(pass) unless shown_pass == pass
+              on_screen = pass_on_screen?(pass)
+              picture = on_screen ? picture_of_pass(camera, drawn) : held_picture
+              record_moment_read_late(pass) unless on_screen
               pending = held_picture = nil
               @music_playing = @song_at_pass_end
               return record_moment(:end, variables, lists, picture, sounds) if pass > frames
@@ -317,6 +318,10 @@ module VBlank
 
         # Whether the picture of +pass+, taken at its end, is on the screen now.
         def pass_on_screen?(pass) = shown_pass == pass
+
+        # The pass numbered +pass+ has been read: a console whose program holds each pass for the reader
+        # lets it go on.
+        def pass_taken(_pass) = nil
 
         # Whether the moment of +pass+, shown now, can be read yet: a console whose runtime counts
         # a pass's sounds after its wait waits for the count.
