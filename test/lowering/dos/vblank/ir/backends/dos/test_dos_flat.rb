@@ -190,7 +190,7 @@ class TestDOSFlat < Minitest::Test
     end
 
     [saves, sounds].each do |program|
-      error = assert_raises(DOS::Lowering::NotMadeYet) { DOS.new.build(program) }
+      error = DOSFlatRefusalsAreSkips.refused_as_errors { assert_raises(DOS::Lowering::NotMadeYet) { DOS.new.build(program) } }
 
       assert_includes error.message, "32-bit flat memory"
     end
