@@ -216,10 +216,12 @@ module VBlank
               emit_buffer_address(asm, memory)
               emit_dma(asm)
               # The interrupt's routine, and the interrupt controller let it through.
-              asm.cli
-              unless asm.flat? # a flat program's interrupt table already names rt_sample_irq (Flat.emit_tables)
+              if asm.flat? # a flat program's interrupt table already names rt_sample_irq (Flat.emit_tables)
+                asm.cli
+              else
                 asm.xor(:cx, :cx)
                 asm.mov(:es, :cx)
+                asm.cli
                 asm.mov_offset(:ax, "rt_sample_irq")
                 asm.mov(X86.mem(nil, H::SOUND_BLASTER_VECTOR, seg: :es), :ax)
                 asm.mov(X86.mem(nil, H::SOUND_BLASTER_VECTOR + 2, seg: :es), :cs)
