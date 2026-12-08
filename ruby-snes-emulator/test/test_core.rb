@@ -77,6 +77,45 @@ class TestCore < Minitest::Test
     end
   end
 
+  # Native mode, then $77 written once to the first port to the sound unit ($2140), and round for ever.
+  ASKS_ONCE = [
+    0x78,             # SEI
+    0x18,             # CLC
+    0xFB,             # XCE          native mode
+    0xA9, 0x77,       # LDA #$77
+    0x8D, 0x40, 0x21, # STA $2140    APUIO0
+    0x80, 0xFE        # BRA -2
+  ].freeze
+
+  # The sound unit's own program sees a word the 65816 wrote to a port a few of its cycles after the
+  # write, and the two moments are listed: the write by #take_sound_writes and the read by
+  # #take_port_reads, each with the S-DSP's clocks (the sound unit's own cycles) and the 65816's master
+  # clocks. Its boot program polls the port in a loop of a few cycles, so the word is seen within one
+  # sample of its being written.
+  def test_the_sound_unit_reading_a_port_is_listed_after_the_write_that_it_saw
+    Dir.mktmpdir do |dir|
+      core = RubySNESEmulator::Core.new(HandMadeCartridge.write(dir, ASKS_ONCE))
+      assert_equal [0, []], core.take_sound_writes, "the first ask starts the log"
+      assert_equal [0, []], core.take_port_reads, "the first ask starts the log"
+
+      core.run_frame
+      _, writes = core.take_sound_writes
+      dropped, reads = core.take_port_reads
+      write = writes.find { |entry| entry.to == :port && entry.address.zero? }
+      seen = reads.find { |entry| entry.port.zero? && entry.value == 0x77 }
+
+      assert_equal 0, dropped
+      assert_equal 0x77, write.value
+      refute_nil seen, "the sound unit read the word"
+      assert_operator seen.dsp_clocks, :>=, write.dsp_clocks
+      assert_operator seen.master_clocks, :>=, write.master_clocks
+      assert_operator seen.dsp_clocks - write.dsp_clocks, :<, 32, "within one sample of the write"
+      assert_equal reads.map(&:dsp_clocks).sort, reads.map(&:dsp_clocks), "oldest first"
+    ensure
+      core&.destroy
+    end
+  end
+
   def setup
     @dir = Dir.mktmpdir
     @core = RubySNESEmulator::Core.new(HandMadeCartridge.write(@dir, RED_BACKDROP))

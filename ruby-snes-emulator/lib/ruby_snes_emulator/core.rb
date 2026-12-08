@@ -49,6 +49,7 @@ module RubySNESEmulator
     OBSEL = 0x8008
     VOICES_SILENT = 0x8009
     SOUND_WRITES = 0x800A
+    PORT_READS = 0x800B
 
     # The S-DSP's eight voices, numbered as its registers are ($x0 to $xF for voice x).
     VOICES = (0..7)
@@ -234,6 +235,29 @@ module RubySNESEmulator
         SoundWrite.new(to: to.zero? ? :port : :dsp, address: address, value: value, dsp_clocks: dsp, master_clocks: master)
       end
       [dropped, writes]
+    end
+
+    # One word the 65816 wrote to an APU port as the sound unit's program first saw it (#take_port_reads):
+    # +port+ is 0 to 3 ($2140 to $2143, the sound unit's $F4 to $F7). +dsp_clocks+ is the S-DSP's clocks since
+    # the core was switched on, which are also the sound unit's own cycles (32 a sample, a sample 1/32000
+    # of a second), and +master_clocks+ the 65816's, which bsnes has brought up to the sound unit for the
+    # read, so the pair says how long after a write (SoundWrite) the program saw it.
+    PortRead = Data.define(:port, :value, :dsp_clocks, :master_clocks)
+
+    # EVERY NEW WORD THE SOUND UNIT'S PROGRAM READ FROM A PORT since this was last asked, oldest first:
+    # [dropped, reads], reads an Array of PortReads. A read that finds the value the port gave last time
+    # leaves no entry, so a program polling a port in a loop shows one entry for each word it saw (the
+    # first read of a port counts), and a word written twice running with the same value is seen once.
+    # The first ask starts the log and answers nothing.
+    def take_port_reads
+      bytes = memory(PORT_READS)
+      return [0, []] if bytes.empty?
+
+      dropped = bytes.unpack1("L<")
+      reads = bytes.byteslice(4..).unpack("CCxxL<Q<" * ((bytes.bytesize - 4) / 16)).each_slice(4).map do |port, value, dsp, master|
+        PortRead.new(port: port, value: value, dsp_clocks: dsp, master_clocks: master)
+      end
+      [dropped, reads]
     end
 
     # THE CONSOLE'S WHOLE STATE, as bsnes saves it: every chip's memory and registers, in bsnes's
