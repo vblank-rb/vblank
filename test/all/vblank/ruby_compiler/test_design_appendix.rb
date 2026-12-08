@@ -954,4 +954,21 @@ class TestDesignAppendix < Minitest::Test
       end
     end
   end
+  # A number set above the game block and changed inside it: each play starts from the number Ruby's own play found.
+  def test_a_number_set_above_the_game_and_changed_inside
+    score = 0
+    game = proc do
+      shown = 0
+      game_loop do
+        score += 1
+        shown = score
+      end
+    end
+    ruby = ruby_answers(4, %i[shown], &game)
+    score = 0
+    program = built_program(:compiled, &game)
+    score = 0
+
+    assert_equal ruby[:shown], game_player.run(program, frames: 4)[:shown]
+  end
 end
