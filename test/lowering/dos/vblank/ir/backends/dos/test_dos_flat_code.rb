@@ -52,6 +52,28 @@ class TestDOSFlatCode < Minitest::Test
     assert_equal 8, on_its_side.size
   end
 
+  # The keyboard's and the timer's handlers sit after the game's code, so past 64K here: their gates in the interrupt
+  # table hold a 32-bit offset, and a button held is seen (a gate cut to 16 bits would fault on the first key).
+  def test_the_keyboard_and_timer_handlers_past_64k_serve_their_interrupts
+    program = VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: :flat }) do
+      screen :bitmap
+      clear_screen :gray
+      sum = var :sum, 0
+      moved = var :moved, 0
+      game_loop do
+        PADDING_STATEMENTS.times { |i| sum += i }
+        moved += 1 if held(:right)
+      end
+    end.program(console: :dos)
+    exe = DOS.new.build(program)
+    labels = exe.built.labels
+    %w[rt_keyboard rt_timer].each { |name| assert_operator labels.fetch(name), :>, 64 * 1024, "#{name} is laid past 64K" }
+
+    run = DOS::CheckedRun.new.hold(:right).run(program, frames: 5)
+
+    assert_operator run[:moved], :>=, 3, "the held button was seen through the keyboard's handler"
+  end
+
   def test_a_fade_reads_its_colours_past_64k
     run = DOS::CheckedRun.new.run(program_of(variant: :flat, padded: true, fading: true), frames: 4)
 
