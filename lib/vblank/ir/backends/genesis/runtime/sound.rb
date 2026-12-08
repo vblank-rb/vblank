@@ -335,7 +335,7 @@ module VBlank
                 asm.jsr(asm.abs_l("rt_sound_loud"))
                 asm.label(kept)
               end
-asm.btst(ChipWrites::WAVE_VOICE, asm.d(5))
+              asm.btst(ChipWrites::WAVE_VOICE, asm.d(5))
               asm.branch(:eq, fm ? "rt_sound_silence_fm" : "rt_sound_silence_done")
               asm.move(:w, asm.imm(ChipWrites::KEY), asm.d(0))
               asm.moveq(ChipWrites::KEY_OFF, asm.d(1))

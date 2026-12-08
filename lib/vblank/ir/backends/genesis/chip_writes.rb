@@ -136,6 +136,10 @@ module VBlank
                 name == song && !Genesis::Music.recorded?(channel) ? 1 << CHANNEL_VOICES.fetch(channel) : 0
               end
             end
+
+            # Whether any song of the game has a part that plays an FM instrument. The game then plays no wave
+            # (Genesis::Music#refuse_fm_beside_wave!), so the wave voice, the first voice of the FM chip, is an FM part's.
+            def fm_parts? = parts.keys.any? { |_, channel| IR::Tunes.fm_channel?(channel) }
           end
 
           NO_VOICING = Voicing.new
@@ -151,7 +155,7 @@ module VBlank
             when :beep then beep(entry.last)
             when :noise then entry.last ? noise(entry.last) : [[:silence, 1 << NOISE_VOICE]]
             when :wave then wave(entry.last)
-            when :stop_wave then [[:silence, 1 << WAVE_VOICE]]
+            when :stop_wave then voicing.fm_parts? ? [] : [[:silence, 1 << WAVE_VOICE]] # nothing plays on the wave voice to stop
             when :note, :sound_effect, :sample, :stop_sample, :wobble, :duty then [] # a recording is Runtime::Recordings', and a wobble's or a shape's note #each_entry_writes's to know
             when :instrument then fm_instrument(entry[1], entry[2])
             when :voice then song_note(*entry[1, 4], fade: entry[FADE_OF_VOICE_ENTRY], patches: patches)
@@ -597,7 +601,7 @@ module VBlank
 
           def hold_silence(held, moving, voices)
             [0, 1, NOISE_VOICE].each { |voice| hold_loudness(held, moving, voice, 0, false) if voices[voice] == 1 }
-            held[[:fm, KEY]] = KEY_OFF if voices[WAVE_VOICE] == 1 || (FM_FIRST_VOICE...(FM_FIRST_VOICE + FM_VOICES)).any? { |voice| voices[voice] == 1 }
+            held[[:fm, KEY]] = KEY_OFF if voices[WAVE_VOICE] == 1
           end
 
           # What the log cannot answer for. A slide logs nothing as it moves, so while the last note of a

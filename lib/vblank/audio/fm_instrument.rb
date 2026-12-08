@@ -84,18 +84,18 @@ module VBlank
     #
     # The algorithm (0 to 7) says which operators bend which and which are heard. The operators
     # that are heard are the carriers (#carriers); the volume of a note and the music volume act on
-# those alone. Operators are numbered 1 to 4, as the chip's data sheet numbers them.
-#
-# The chip has one slow wave, its LFO, that can swell and dip the loudness of the operators that say
-# `amplitude_modulation: true` and wobble the pitch of the voice:
-#
-# - +lfo_speed+ (0 to 7, or nil for none) how fast the wave runs: 0 is about 4 times a second, 7 about 72.
-# - +amplitude_depth+ (0 to 3) how far it moves the loudness of those operators: 0 is not at all.
-# - +pitch_depth+ (0 to 7) how far it moves the voice's pitch: 0 is not at all.
-#
-# The wave is the chip's, one for all six voices: loading an instrument that names an +lfo_speed+ sets
-# it, and an instrument that names none leaves it as it is.
-FMInstrument = Data.define(:algorithm, :feedback, :operators, :lfo_speed, :amplitude_depth, :pitch_depth)
+    # those alone. Operators are numbered 1 to 4, as the chip's data sheet numbers them.
+    #
+    # The chip has one slow wave, its LFO, that can swell and dip the loudness of the operators that say
+    # `amplitude_modulation: true` and wobble the pitch of the voice:
+    #
+    # - +lfo_speed+ (0 to 7, or nil for none) how fast the wave runs: 0 is about 4 times a second, 7 about 72.
+    # - +amplitude_depth+ (0 to 3) how far it moves the loudness of those operators: 0 is not at all.
+    # - +pitch_depth+ (0 to 7) how far it moves the voice's pitch: 0 is not at all.
+    #
+    # The wave is the chip's, one for all six voices: loading an instrument that names an +lfo_speed+ sets
+    # it, and an instrument that names none leaves it as it is.
+    FMInstrument = Data.define(:algorithm, :feedback, :operators, :lfo_speed, :amplitude_depth, :pitch_depth)
 
     class FMInstrument
       OPERATORS = 4

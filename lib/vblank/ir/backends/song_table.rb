@@ -464,7 +464,7 @@ module VBlank
           lists = [passes.first, passes.again].map do |events|
             # An FM voice is not known to hold anything as a tune starts or comes round, so the first sounding note
             # of a list loads its instrument, and a later one when it names another (Reference::Player#log_fm_instrument).
-held = nil
+            held = nil
             speakers_held = nil # What the voice's speakers register holds, since the list started: it is written once, and again where it changes
             events.map do |event|
               patch = fm_patch_of(part, event)

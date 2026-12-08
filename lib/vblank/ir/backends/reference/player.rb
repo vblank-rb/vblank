@@ -525,17 +525,17 @@ module VBlank
             advance_song_frame(song)
           end
 
-# An FM part's sounding note, whose instrument the voice has not loaded yet: [:instrument,
-# channel, instrument], before the note's own [:voice ...]. The instrument is the note's own
-# or the part's. What the voice holds is forgotten as the tune starts and as it comes round,
-# so a note there loads its instrument whatever came before.
-def log_fm_instrument(channel, part, event)
-  instrument = event[2] || part.fm
-  return if @fm_patches[channel] == instrument
+          # An FM part's sounding note, whose instrument the voice has not loaded yet: [:instrument,
+          # channel, instrument], before the note's own [:voice ...]. The instrument is the note's own
+          # or the part's. What the voice holds is forgotten as the tune starts and as it comes round,
+          # so a note there loads its instrument whatever came before.
+          def log_fm_instrument(channel, part, event)
+            instrument = event[2] || part.fm
+            return if @fm_patches[channel] == instrument
 
-  @fm_patches[channel] = instrument
-  @log << [:instrument, channel, instrument]
-end
+            @fm_patches[channel] = instrument
+            @log << [:instrument, channel, instrument]
+          end
 
 # A note setting its voice, written in the log (IR::Tunes.voice_entry), and the voice wobbling it
           # from here when it asks for it — a note that does not, and a rest, leave the voice still.

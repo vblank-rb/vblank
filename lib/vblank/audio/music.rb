@@ -308,20 +308,20 @@ module VBlank
           Vibrato.refuse_with_slide!(who, frame: both.first) if both
         end
 
-# A note can name an FM instrument of its own only on a part that plays one, and a part that plays
-# one names nothing else.
-def refuse_own_instruments_off_fm!(who)
-  named = events.filter_map { |event| event[2] }
-  return if named.empty? && !fm
-  return if fm && named.all?(FMInstrument)
-  return if !fm && named.none?(FMInstrument)
+        # A note can name an FM instrument of its own only on a part that plays one, and a part that plays
+        # one names nothing else.
+        def refuse_own_instruments_off_fm!(who)
+          named = events.filter_map { |event| event[2] }
+          return if named.empty? && !fm
+          return if fm && named.all?(FMInstrument)
+          return if !fm && named.none?(FMInstrument)
 
-  raise ArgumentError, "#{who} has a note that names an FM instrument, but the part does not play one. " \
-                       "A note can name an FM instrument only in a part that plays one. To fix this, " \
-                       "give the part `plays:` an FM instrument, or take `instrument:` from the note."
-end
+          raise ArgumentError, "#{who} has a note that names an FM instrument, but the part does not play one. " \
+                               "A note can name an FM instrument only in a part that plays one. To fix this, " \
+                               "give the part `plays:` an FM instrument, or take `instrument:` from the note."
+        end
 
-def wobbles? = Vibrato.moves?(vibrato) || events.any? { |event| Vibrato.moves?(event[VIBRATO_SLOT]) }
+        def wobbles? = Vibrato.moves?(vibrato) || events.any? { |event| Vibrato.moves?(event[VIBRATO_SLOT]) }
 
         # A part built from what its author wrote it PLAYS — an instrument's name, a wave shape,
         # :noise, or nothing for the square wave. One reader for that word (Music.resolve_plays),

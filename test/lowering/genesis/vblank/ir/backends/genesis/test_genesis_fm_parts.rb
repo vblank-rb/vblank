@@ -136,6 +136,69 @@ class TestGenesisFMParts < Minitest::Test
     assert_equal ChipWrites::RIGHT_SPEAKER, speakers_of(run, 0)
   end
 
+  # `stop_wave` silences the wave voice, which the Genesis plays on the first voice of the FM chip: in a game
+  # with no wave there is nothing for it to stop, and the first FM part goes on sounding.
+  def test_a_stop_wave_in_a_game_with_fm_parts_and_no_wave_leaves_the_fm_voice_sounding
+    sine = sine_instrument
+    b = VBlank::Builder.new
+    b.instance_eval do
+      enable_sound
+      song(:tune) { tempo 150; voice(:lead, plays: sine) { |v| v.note :A4, :whole } }
+      play_song :tune
+      pass = 0
+      game_loop do
+        pass += 1
+        stop_wave if pass == 5
+      end
+    end
+    b.finalize_program
+
+    assert_in_delta 440, pitch_of_game(b.program, frames: 40), 12
+  end
+
+  # Where the YM2612 keeps each voice's registers, written out from plutiedev.com/ym2612-registers and not worked out
+  # by ChipWrites: voices 1 to 3 are the first half of the chip, 4 to 6 the second, $100 higher, and in each
+  # half the voice is the register's low two bits. An operator's registers are $30 (operator 1), $34 (3), $38
+  # (2) and $3C (4) above the voice's.
+  FIRST_OPERATOR_REGISTERS = { multiple: 0x30, level: 0x40 }.freeze
+  VOICE_OFFSETS = [0x000, 0x001, 0x002, 0x100, 0x101, 0x102].freeze
+  ALGORITHM_REGISTERS = [0xB0, 0xB1, 0xB2, 0x1B0, 0x1B1, 0x1B2].freeze
+  SPEAKER_REGISTERS = [0xB4, 0xB5, 0xB6, 0x1B4, 0x1B5, 0x1B6].freeze
+  OPERATOR_OFFSETS = [0x00, 0x08, 0x04, 0x0C].freeze # operators 1, 2, 3, 4
+  OPERATOR_LEVELS = [0, 10, 20, 30].freeze
+
+  def test_each_of_the_six_voices_holds_its_instrument_at_the_registers_the_chip_documents
+    instruments = (1..6).map do |n|
+      FMInstrument.new(algorithm: 7, feedback: n % 8,
+                       operators: [{ multiple: n }, { multiple: 2, total_level: 10 }, { multiple: 3, total_level: 20 }, { multiple: 4, total_level: 30 }])
+    end
+    run = checked(frames: 10) do
+      instruments.each_with_index { |instrument, n| voice(:"fm#{n}", plays: instrument) { |v| v.volume 15; v.note :C4, :quarter } }
+    end
+    registers = fm_registers(run)
+
+    6.times do |voice|
+      assert_equal (((voice + 1) % 8) << 3) | 7, registers.getbyte(ALGORITHM_REGISTERS[voice]), "voice #{voice + 1}'s algorithm and feedback"
+      assert_equal 0xC0, registers.getbyte(SPEAKER_REGISTERS[voice]), "voice #{voice + 1} plays from both speakers"
+      [voice + 1, 2, 3, 4].each_with_index do |multiple, operator|
+        assert_equal multiple, registers.getbyte(FIRST_OPERATOR_REGISTERS[:multiple] + OPERATOR_OFFSETS[operator] + VOICE_OFFSETS[voice]),
+                     "voice #{voice + 1}'s operator #{operator + 1} multiple"
+        assert_equal OPERATOR_LEVELS[operator], registers.getbyte(FIRST_OPERATOR_REGISTERS[:level] + OPERATOR_OFFSETS[operator] + VOICE_OFFSETS[voice]),
+                     "voice #{voice + 1}'s operator #{operator + 1} level"
+      end
+    end
+  end
+
+  def test_a_part_on_the_fourth_voice_is_heard_at_its_pitch_from_the_second_half_of_the_chip
+    sine = sine_instrument
+    heard = pitch_heard do
+      3.times { |n| voice(:"rest#{n}", plays: sine) { |v| v.rest :whole } }
+      voice(:fourth, plays: sine) { |v| v.note :A4, :whole }
+    end
+
+    assert_in_delta 440, heard, 12
+  end
+
   def test_a_part_is_heard_at_its_pitch
     sine = sine_instrument
     assert_in_delta 440, pitch_heard { voice(:lead, plays: sine) { |v| v.note :A4, :whole } }, 12
@@ -188,13 +251,37 @@ class TestGenesisFMParts < Minitest::Test
     assert_includes error.message, "song"
   end
 
-  def test_a_part_stops_with_its_song
-    bell = bell_instrument
-    run = checked(frames: 20) do
-      voice(:lead, plays: bell) { |v| v.note :C4, :whole }
+  # `stop_music` keys every FM voice of the song off: the sound of its parts dies away, and the log says the stop.
+  def test_fm_parts_are_keyed_off_when_the_music_stops
+    sine = sine_instrument
+    b = VBlank::Builder.new
+    b.instance_eval do
+      enable_sound
+      song(:tune) do
+        tempo 150
+        voice(:one, plays: sine) { |v| v.note :A4, :whole }
+        voice(:two, plays: sine) { |v| v.note :E5, :whole }
+      end
+      play_song :tune
+      pass = 0
+      game_loop do
+        pass += 1
+        stop_music if pass == 20
+      end
     end
+    b.finalize_program
+    program = genesis(b.program)
+    run = Genesis::CheckedRun.new.run(program, frames: 40)
 
-    assert_includes run.audio.map(&:first), :note
+    assert_includes run.audio, [:stop_music]
+    assert_equal 0, loudest_after_the_music_stops(program), "no FM voice goes on sounding"
+  end
+
+  # The largest sample of the last tenth of a second of 60 frames, with the music stopped on pass 20.
+  private def loudest_after_the_music_stops(program)
+    run = Genesis::HeadlessRun.new(keep_sound: true)
+    run.run(program, frames: 60)
+    run.sound_made.last(SAMPLE_RATE / 10 * 2).map(&:abs).max
   end
 
   def test_a_game_that_plays_a_wave_beside_an_fm_part_is_refused_in_plain_words
@@ -225,8 +312,7 @@ class TestGenesisFMParts < Minitest::Test
       song(:tune) do
         tempo 150
         voice(:lead) { |v| v.note :E5, :whole }
-        voice(:pad, plays: organ) { |v| v.note :C4, :whole }
-        voice(:bass, plays: organ) { |v| v.note :G3, :whole }
+        6.times { |n| voice(:"fm#{n}", plays: organ) { |v| v.note %i[C4 D4 E4 F4 G4 A4][n], :whole } }
       end
       blip = VBlank::Audio::Score.new(tempo: 150, priority: 1, parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :A5, length: 12)])])
       list = sound_effects :sfx, { blip: blip }
@@ -245,9 +331,8 @@ class TestGenesisFMParts < Minitest::Test
     run = Genesis::CheckedRun.new.run(effect_beside_fm_game, frames: 40)
     struck = run.audio.filter_map { |entry| entry[1] if entry.first == :voice && entry[3].to_i.positive? }
 
-    assert_includes struck, 5, "the first FM part sounds"
-    assert_includes struck, 6, "the second FM part sounds"
-    assert_operator run.audio.count { |entry| entry.first == :note }, :>=, 4, "the song's notes and the effect's"
+    assert_equal (5..10).to_a, struck.select { |channel| channel >= 5 }.uniq.sort, "all six FM parts sound, voices 4 to 6 of the chip's second half too"
+    assert_operator run.audio.count { |entry| entry.first == :note }, :>=, 8, "the song's notes and the effect's"
   end
 
   # One operator heard, the others taken right down: a sine at the note's pitch.
@@ -256,9 +341,11 @@ class TestGenesisFMParts < Minitest::Test
   end
 
   # The strongest pitch of the sound a game makes after its first few frames, in Hz.
-  private def pitch_heard(&parts)
+  private def pitch_heard(&parts) = pitch_of_game(song_game(&parts), frames: 20)
+
+  private def pitch_of_game(program, frames:)
     run = Genesis::HeadlessRun.new(keep_sound: true)
-    run.run(genesis(song_game(&parts)), frames: 20)
+    run.run(genesis(program), frames: frames)
     left = run.sound_made.each_slice(2).map(&:first).last(SAMPLE_RATE / 6)
     middle = left.sum.fdiv(left.size)
     rises = left.each_cons(2).count { |before, after| before < middle && after >= middle }
