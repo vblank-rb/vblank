@@ -94,14 +94,9 @@ module VBlank
                                              "song #{FM_PARTS - 1} FM parts at most, or take the recording out of the game."
           end
 
-          # What the build does not make yet for an FM part: a note that slides its pitch, and a game that sets its
-          # music volume with a part that changes instrument.
+          # What the build does not make yet for an FM part: a game that sets its music volume with a part that changes
+          # instrument.
           def refuse_unmade_fm_notes!(song, fms)
-            if fms.any?(&:slides?)
-              raise not_made_yet_error.new("The song #{song.name.inspect} has a part that plays an FM instrument and slides its notes. The Genesis " \
-                                           "build does not make that yet. To fix this, take `slide_up` and `slide_down` from the part.",
-                                           part: "a slide on an FM part")
-            end
             return unless follows_level? && fms.any? { |part| part.events.any? { |event| event[2] && event[2] != part.fm } }
 
             raise not_made_yet_error.new("The song #{song.name.inspect} has a part that plays an FM instrument and names another for some of its " \

@@ -100,6 +100,9 @@ module VBlank
             VOICE_AT = "rt music voice at" # The voice being stepped, VOICE_BYTES a voice
             SWELL_CEILING = "rt music swell ceiling"
             SLIDE_CURSOR = "rt music slide cursor" # Where the sliding note's next frame is; nought when none slides
+            # A game whose FM parts slide keeps a cursor for each voice that can: the first square, then the six FM voices.
+            FM_SLIDE_MARK = "rt music fm slides"
+            SLIDE_CURSORS_WITH_FM = 1 + Genesis::Music::FM_PARTS
 
             PARTS = Genesis::Music::PARTS
             # A game whose songs have FM parts keeps a mark here, and the player then keeps the changes of the
@@ -111,7 +114,7 @@ module VBlank
 
             # +follows_level+ for a game that sets the music volume; +effects+ how many sound effects it has.
             def reserve(memory, follows_level: false, effects: 0, holds: false, wobbles: false, steps_shapes: false, swells: false,
-                        slides: false, sides: false, effect_clock_step: nil, effect_tempo_step: nil, tempo_now: false, fm: false, exact_loop: false,
+                        slides: false, fm_slides: false, sides: false, effect_clock_step: nil, effect_tempo_step: nil, tempo_now: false, fm: false, exact_loop: false,
                         takes_voices: false)
               memory.reserve(FM_MARK, 2) if fm
               memory.reserve(TAKEN, 2) if takes_voices && effects.positive?
@@ -123,7 +126,8 @@ module VBlank
               memory.reserve(TEMPO_NOW, 2) if effect_clock_step && effect_tempo_step && tempo_now
               memory.reserve(TUNE_HELD, 2) if holds
               memory.reserve(LOUDNESS_LIST, 2) if sides
-              memory.reserve(SLIDE_CURSOR, 4) if slides
+              memory.reserve(SLIDE_CURSOR, fm_slides ? 4 * SLIDE_CURSORS_WITH_FM : 4) if slides
+              memory.reserve(FM_SLIDE_MARK, 2) if slides && fm_slides
               memory.reserve(WOBBLES, voices * VOICE_BYTES) if wobbles
               memory.reserve(SHAPES, voices * VOICE_BYTES) if steps_shapes
               memory.reserve(SWELLS, voices * VOICE_BYTES) if swells
@@ -178,6 +182,7 @@ module VBlank
             def steps_shapes?(memory) = memory.reserved?(SHAPES)
             def swells?(memory) = memory.reserved?(SWELLS)
             def slides?(memory) = memory.reserved?(SLIDE_CURSOR)
+            def fm_slides?(memory) = memory.reserved?(FM_SLIDE_MARK)
             def shares_voices?(memory) = memory.reserved?(Effects::HOLDERS)
             def sides?(memory) = memory.reserved?(LOUDNESS_LIST)
 
@@ -248,6 +253,7 @@ module VBlank
                 end
                 blocks.each { |name| asm.clr(:w, at.call(name, voice * VOICE_BYTES)) }
                 asm.clr(:l, at.call(SLIDE_CURSOR)) if slides?(memory) && voice.zero?
+                asm.clr(:l, at.call(SLIDE_CURSOR, 4 * (voice - CONSOLE_PARTS + 1))) if fm_slides?(memory) && voice >= CONSOLE_PARTS
                 asm.label(kept)
               end
             end
@@ -510,7 +516,7 @@ module VBlank
               emit_wobbles(asm, at, memory) if wobbles?(memory)
               emit_shapes(asm, at, memory) if steps_shapes?(memory)
               emit_swells(asm, at, memory) if swells?(memory)
-              emit_slides(asm, at) if slides?(memory)
+              emit_slides(asm, at, memory) if slides?(memory)
             end
 
             # A1 = the state in block +name+ of the voice of the part at ENTRY, A0 = the note at NOTE.
@@ -772,41 +778,91 @@ module VBlank
             # rt_music_slides: the sliding note's frame played from its record, every frame the player runs,
             # since on the Advance the voice moves by itself even under `hold_music`.
             # rt_music_note_slide: the record of the note at NOTE taken up, or nothing, when the part at ENTRY
-            # plays on the one voice that slides.
-            def emit_slides(asm, at)
+            # plays on a voice that slides: the first square, and where FM parts slide (fm_slides?) each FM voice,
+            # which has a cursor of its own.
+            def emit_slides(asm, at, memory)
               m = Genesis::Music
               asm.label("rt_music_slides")
-              asm.tst(:l, at.call(SLIDE_CURSOR))
-              asm.branch(:eq, "rt_music_slides_done")
-              asm.movea(:l, at.call(SLIDE_CURSOR), asm.a(1))
-              asm.move(:w, asm.post(1), asm.d(0))
-              asm.move(:l, asm.a(1), at.call(SLIDE_CURSOR))
-              asm.cmp(:w, asm.imm(m::SLIDE_END), asm.d(0))
-              asm.branch(:eq, "rt_music_slides_over")
-              asm.tst(:w, asm.d(0))
-              asm.branch(:eq, "rt_music_slides_done")
-              asm.jmp(asm.abs_l("rt_sound_group"))
-              asm.label("rt_music_slides_over")
-              asm.clr(:l, at.call(SLIDE_CURSOR))
-              asm.label("rt_music_slides_done")
-              asm.rts
+              if fm_slides?(memory)
+                SLIDE_CURSORS_WITH_FM.times { |cursor| emit_slide_frame(asm, at, 4 * cursor, "rt_music_slides_#{cursor}") }
+                asm.rts
+              else
+                asm.tst(:l, at.call(SLIDE_CURSOR))
+                asm.branch(:eq, "rt_music_slides_done")
+                asm.movea(:l, at.call(SLIDE_CURSOR), asm.a(1))
+                asm.move(:w, asm.post(1), asm.d(0))
+                asm.move(:l, asm.a(1), at.call(SLIDE_CURSOR))
+                asm.cmp(:w, asm.imm(m::SLIDE_END), asm.d(0))
+                asm.branch(:eq, "rt_music_slides_over")
+                asm.tst(:w, asm.d(0))
+                asm.branch(:eq, "rt_music_slides_done")
+                asm.jmp(asm.abs_l("rt_sound_group"))
+                asm.label("rt_music_slides_over")
+                asm.clr(:l, at.call(SLIDE_CURSOR))
+                asm.label("rt_music_slides_done")
+                asm.rts
+              end
 
               asm.label("rt_music_note_slide")
               asm.movea(:l, at.call(ENTRY), asm.a(0))
-              asm.cmp(:w, asm.imm(m::SLIDING_CHANNEL), asm.disp(0, m::CHANNEL))
-              asm.branch(:ne, "rt_music_note_slide_done")
+              if fm_slides?(memory)
+                emit_cursor_of_channel(asm, at)
+              else
+                asm.cmp(:w, asm.imm(m::SLIDING_CHANNEL), asm.disp(0, m::CHANNEL))
+                asm.branch(:ne, "rt_music_note_slide_done")
+              end
               asm.movea(:l, at.call(NOTE), asm.a(1))
               asm.move(:w, asm.disp(1, m::NOTE_VOLUME), asm.d(0))
               asm.btst(m::SLIDES.bit_length - 1, asm.d(0))
               asm.branch(:ne, "rt_music_note_slides")
-              asm.clr(:l, at.call(SLIDE_CURSOR))
+              fm_slides?(memory) ? asm.clr(:l, asm.idx(2, 0, 1, :w)) : asm.clr(:l, at.call(SLIDE_CURSOR))
               asm.rts
               asm.label("rt_music_note_slides")
               asm.move(:w, asm.disp(1, m::NOTE_WOBBLE), asm.d(0))
               emit_table_place(asm, 1)
-              asm.move(:l, asm.a(1), at.call(SLIDE_CURSOR))
+              fm_slides?(memory) ? asm.move(:l, asm.a(1), asm.idx(2, 0, 1, :w)) : asm.move(:l, asm.a(1), at.call(SLIDE_CURSOR))
               asm.label("rt_music_note_slide_done")
               asm.rts
+            end
+
+            # One cursor's frame, walked inline: the group at the cursor played, as the one cursor of a game with no FM slide is. The cursor
+            # is +offset+ bytes into SLIDE_CURSOR.
+            def emit_slide_frame(asm, at, offset, label)
+              asm.tst(:l, at.call(SLIDE_CURSOR, offset))
+              asm.branch(:eq, "#{label}_done")
+              asm.movea(:l, at.call(SLIDE_CURSOR, offset), asm.a(1))
+              asm.move(:w, asm.post(1), asm.d(0))
+              asm.move(:l, asm.a(1), at.call(SLIDE_CURSOR, offset))
+              asm.cmp(:w, asm.imm(Genesis::Music::SLIDE_END), asm.d(0))
+              asm.branch(:eq, "#{label}_over")
+              asm.tst(:w, asm.d(0))
+              asm.branch(:eq, "#{label}_done")
+              asm.jsr(asm.abs_l("rt_sound_group"))
+              asm.bra("#{label}_done")
+              asm.label("#{label}_over")
+              asm.clr(:l, at.call(SLIDE_CURSOR, offset))
+              asm.label("#{label}_done")
+            end
+
+            # A2 and D1 = the cursor of the voice the part at ENTRY (A0) plays on (D1 its offset), or on to rt_music_note_slide_done for a voice that
+            # cannot slide: channel 1, the first square, has the first cursor, and the FM channels (IR::Tunes::FM_CHANNEL on) the
+            # ones after it.
+            def emit_cursor_of_channel(asm, at)
+              m = Genesis::Music
+              asm.move(:w, asm.disp(0, m::CHANNEL), asm.d(1))
+              asm.cmp(:w, asm.imm(m::SLIDING_CHANNEL), asm.d(1))
+              asm.branch(:ne, "rt_music_note_slide_fm")
+              asm.moveq(0, asm.d(1))
+              asm.bra("rt_music_note_slide_cursor")
+              asm.label("rt_music_note_slide_fm")
+              asm.cmp(:w, asm.imm(IR::Tunes::FM_CHANNEL), asm.d(1))
+              asm.branch(:lo, "rt_music_note_slide_done")
+              asm.cmp(:w, asm.imm(IR::Tunes::FM_CHANNEL + Genesis::Music::FM_PARTS - 1), asm.d(1))
+              asm.branch(:hi, "rt_music_note_slide_done")
+              asm.sub(:w, asm.imm(IR::Tunes::FM_CHANNEL - 1), asm.d(1))
+              asm.label("rt_music_note_slide_cursor")
+              asm.lsl(:w, 2, asm.d(1))
+              asm.lea(at.call(SLIDE_CURSOR), asm.a(2))
             end
 
             # rt_music_switch: caught up with the tune the game names (Reference::Player#switch_to_wanted_song).

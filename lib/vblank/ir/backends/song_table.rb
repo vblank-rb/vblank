@@ -208,6 +208,15 @@ module VBlank
         # Whether any note of +program+'s songs slides its pitch, and so the player walks its pitches.
         def self.slides?(program) = any_note?(program) { |part, event| Audio::PitchSlide.moves?(IR::Tunes.said_slide(part, event)) }
 
+        # Whether a note of an FM part slides its pitch, which gives each FM voice a cursor through its slide's record.
+        def self.fm_slides?(program)
+          program.walk.select { |node| node.kind == :song }.any? do |song|
+            song.voices.any? do |part|
+              IR::Tunes.part_kind(part) == :fm && part.events.any? { |event| event[1].positive? && Audio::PitchSlide.moves?(IR::Tunes.said_slide(part, event)) }
+            end
+          end
+        end
+
         # Whether a note from one speaker must stay there as the music volume moves, and so a part
         # keeps its loudness groups for each side.
         def self.sides_under_level?(program)

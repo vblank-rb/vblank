@@ -40,7 +40,7 @@ module VBlank
           # +second_pad+ for a game that reads the second pad (Frame.reads_second_pad?), and +tap_plugs+ how
           # many of a Team Player's plugs there it reads (Frame.tap_plugs).
           def reserve(memory, picture: :none, colors: false, sound: false, songs: false, music_follows_level: false, effects: 0,
-                      holds_music: false, wobbles: false, steps_shapes: false, swells: false, slides: false, sides: false, samples: false,
+                      holds_music: false, wobbles: false, steps_shapes: false, swells: false, slides: false, fm_slides: false, sides: false, samples: false,
                       sprites_over_picture: false, scene_tiles: false, counted: false, glides: false, recorded_sides: false,
                       second_pad: false, tap_plugs: 0, bends: false, effect_clock_step: nil, effect_tempo_step: nil,
                       effect_tempo_now: false, fm: false, exact_loop: false, takes_voices: false, falls: false)
@@ -51,7 +51,7 @@ module VBlank
             return unless songs
           
             Music.reserve(memory, follows_level: music_follows_level, effects: effects, holds: holds_music, wobbles: wobbles,
-                                  steps_shapes: steps_shapes, swells: swells, slides: slides, sides: sides,
+                                  steps_shapes: steps_shapes, swells: swells, slides: slides, fm_slides: fm_slides, sides: sides,
                                   effect_clock_step: effect_clock_step, effect_tempo_step: effect_tempo_step,
                                   tempo_now: effect_tempo_now, fm: fm, exact_loop: exact_loop, takes_voices: takes_voices)
             Strikes.reserve(memory) if effects.positive? && effect_clock_step
