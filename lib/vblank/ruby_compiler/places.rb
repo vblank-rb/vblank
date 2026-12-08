@@ -794,15 +794,36 @@ module VBlank
           reach_uncached([[root.object, [:root]]], &own_stop).each_key do |object|
             next if object.equal?(root.object)
 
-            index[object] = index.key?(object) ? :shared : root
+            index[object] = index.key?(object) || !made_by?(root, object) ? :shared : root
           end
         end
         rivals = [*@builder.scene_object_given.values.flatten.map { |each| [each, [:given]] },
                   *rival_locals(roots).map { |each| [each, [:local]] },
+                  *class_state_objects(roots).map { |each| [each, [:class]] },
                   *builder_parts.map { |name, part| [part, [:self, name]] }, *@made,
                   *@block_selves.map { |each| [each, [:self]] }]
         reach_uncached(rivals, &stop).each_key { |object| index[object] = :shared if index.key?(object) }
         index
+      end
+
+      # Did +root+'s `initialize` make +object+? A scene's does when the object's own `initialize` ran meanwhile, or when
+      # it is an Array, Hash or String, which have none to see and which only class state (#class_state_objects) can
+      # share. The game block's locals hold what the line that made them made, told by what reaches it.
+      def made_by?(root, object)
+        return true unless root.scene
+        return true if object.is_a?(Array) || object.is_a?(Hash) || object.is_a?(String)
+
+        @builder.scene_object_made.fetch(root.scene, []).any? { |each| each.equal?(object) }
+      end
+
+      # What the classes of the roots (and of what they reach) hold in their own fields and class variables, which every
+      # object of the class shares. Only the roots' own classes are looked at.
+      def class_state_objects(roots)
+        roots.map { |root| root.object.class }.uniq.flat_map do |kind|
+          fields = kind.instance_variables.map { |name| kind.instance_variable_get(name) } # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
+          shared = kind.class_variables.map { |name| kind.class_variable_get(name) } # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
+          [*fields, *shared]
+        end
       end
 
       # What every local holds that is not an owning root: the locals of every binding but the game block's own, and the
@@ -833,7 +854,7 @@ module VBlank
         end
         roots
       end
-      private :owning_root, :index_owning_roots, :owning_roots, :rival_locals
+      private :owning_root, :index_owning_roots, :owning_roots, :rival_locals, :class_state_objects, :made_by?
 
       # The parts +root+ (an OwningRoot) belongs to: its scene's, or those of the line of the game block that makes it.
       def root_part_owners(root, place, array:)

@@ -68,7 +68,9 @@ module VBlank
         @ruby_compiler_scene_up ||= hidden_variable(:scene_up)
         @ruby_compiler_scene_ran ||= hidden_variable(:scene_ran)
         owners = [name, *part_owners_here].uniq
-        made = in_scene_of_class(scene_class, name) { scene_class.new_in_game(self, *given, **given_keywords) }
+        initialized = []
+        made = in_scene_of_class(scene_class, name) { recording_initialized(initialized) { scene_class.new_in_game(self, *given, **given_keywords) } }
+        scene_object_made[made] = initialized
         @ruby_compiler_places.note_block_self(made)
         scene_objects[made] = name
         scene_object_owners[made] = owners
@@ -97,6 +99,19 @@ module VBlank
 
       # What the game handed each scene object's `initialize`, by the scene object: what the scene did not make itself.
       def scene_object_given = @ruby_compiler_scene_object_given ||= {}.compare_by_identity
+
+      # What each scene object's `initialize` made: the objects whose own `initialize` ran while it did. An object it
+      # reaches that is not among them was made elsewhere (a class's field, a default argument), so it is not the scene's
+      # to put back (Places#index_owning_roots).
+      def scene_object_made = @ruby_compiler_scene_object_made ||= {}.compare_by_identity
+
+      # Runs the block, adding to +initialized+ each object whose `initialize` runs meanwhile, the block's own included.
+      def recording_initialized(initialized)
+        trace = TracePoint.new(:call, :c_call) do |point|
+          initialized << point.self if point.method_id == :initialize && !point.self.is_a?(Module)
+        end
+        trace.enable { yield }
+      end
 
       # A name for the next scene of the class +scene_class+: the class's own last name in snake case (`Title` is
       # `:title`), with a number after it for a second scene of one class. It is never the game's to write, and a
