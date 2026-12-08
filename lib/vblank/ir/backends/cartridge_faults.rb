@@ -30,6 +30,7 @@ module VBlank
         TILE_LOADS_FULL = 14 # More loads of sprite tiles in one pass than the queue for the blank holds
         DRAW_ORDER_NAMES_NONE = 15 # A run's draw order names none of its sprites: the place, the run's length
         STOPPED = 17 # The game stopped with a message (Nodes::Stop): the message's number (Stop.numbers)
+        SOUND_QUEUE_FULL = 18 # More sound requests in one pass than the player's queue holds: how many it holds
       end
     end
   end

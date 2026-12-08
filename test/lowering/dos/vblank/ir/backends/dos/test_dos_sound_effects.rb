@@ -297,17 +297,87 @@ class TestDOSSoundEffects < Minitest::Test
     played(program, 60)
   end
 
-  def test_a_request_played_where_it_is_asked_on_a_timer_is_refused_naming_it
+  # A song played where it is asked (`this_frame: true`) hears what the pass asked before it, and plays now,
+  # between the wakes: the interpreter's SoundProgram#play_here. (The builder refuses an effect asked so.)
+  def test_songs_played_this_frame_on_a_timer_play_as_the_interpreter_does
+    other = score([note(0, 67, 12)], priority: 3)
+    effect = score([note(0, 72, 6)], priority: 1)
     tune = long_song
     program = program_of do
       screen :bitmap
       enable_sound
       sound_driver interrupts_per_second: 150
-      music = songs :music, [tune]
-      game_loop { music.play 0, this_frame: true }
+      music = songs :music, [tune, other]
+      sfx = sound_effects :sfx, [effect]
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        music.play 0, this_frame: true if pass == 2
+        sfx.play 0 if pass == 9
+        music.play 1 if pass == 14
+        music.play 0, this_frame: true if pass == 14
+        sfx.play 0 if pass == 20
+      end
     end
 
-    error = assert_raises(VBlank::BuildError) { VBlank::IR::Backends::DOS.new.build(program) }
-    assert_match(/this_frame/, error.message)
+    played(program, 40)
+  end
+
+  # The music volume the game left at the end of a pass reaches the notes sounding from the first wake after it,
+  # also on a wake that is not a song's tick.
+  def test_the_music_volume_on_a_timer_plays_as_the_interpreter_does
+    tune = score([note(0, 60, 400), note(0, 64, 400)])
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: 150
+      music = songs :music, [tune]
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        music.play 0 if pass == 1
+        music_volume 40 if pass == 12
+        music_volume 100 if pass == 24
+      end
+    end
+
+    played(program, 40)
+  end
+
+  # A song whose tempo changes counts its ticks at each stretch's rate: the interpreter's Player#song_step.
+  def test_a_song_whose_tempo_changes_on_a_timer_plays_as_the_interpreter_does
+    tune = Score.new(parts: [Score::Part.new(plays: nil, notes: (0..40).map { |at| note(at * 4, 60 + (at % 5), 3) })],
+                     tempo: [[0, 90], [40, 150], [90, 100]], ticks_per_beat: 4)
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: 150
+      music = songs :music, [tune]
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        music.play 0 if pass == 1
+      end
+    end
+
+    played(program, 80)
+  end
+
+  # The queue holds a pass's requests; one more than it holds stops the game in plain words, never a request
+  # silently dropped.
+  def test_more_requests_in_a_pass_than_the_queue_holds_stops_the_game_saying_so
+    effect = score([note(0, 72, 6)], priority: 1)
+    count = VBlank::IR::Backends::DOS::Runtime::Music::QUEUE_MOST + 1
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: 150
+      sfx = sound_effects :sfx, [effect]
+      game_loop { count.times { sfx.play 0 } }
+    end
+
+    error = assert_raises(VBlank::IR::ProgramError) { DOS::HeadlessRun.new.run(program, frames: 3) }
+    assert_match(/sound/, error.message)
+    assert_match(/#{VBlank::IR::Backends::DOS::Runtime::Music::QUEUE_MOST}/, error.message)
   end
 end

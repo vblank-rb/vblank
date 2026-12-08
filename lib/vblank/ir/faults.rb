@@ -60,6 +60,12 @@ module VBlank
           "at most #{most} loads. To fix this, load more tiles at a time, or spread the loads over more passes."
       end
 
+      # A pass that asked the sound player for more than its queue of requests holds (DOS::Runtime::Music).
+      def too_many_sound_requests(most)
+        "the game asked for more than #{most} sounds, songs and stops in one pass, and the sound player keeps at most " \
+          "#{most} a pass. To fix this, ask for fewer sounds in one pass, or spread them over more passes."
+      end
+
       def picture_missing(pose, count)
         "a sprite is showing picture #{pose} of its #{count}"
       end
