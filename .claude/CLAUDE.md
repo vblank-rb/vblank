@@ -109,7 +109,14 @@ needs a C compiler and a system libmgba (`brew install mgba` / `apt install libm
 
 **Day to day, run the nearby test files only**: the ones the change touches and those beside them,
 plus `rake emitted:check` where a cartridge's contents change. That is the check before a commit
-and before a close. **Never run `rake test:golden` unless the operator asks, and `rake test:all`
+and before a close. **And only on the lowerings the change is about** (the operator, 2026-12-08):
+the interpreter, `rake test:lowering:gba TEST=<file>`, plus the run of the console or build the
+work is for, such as `rake test:lowering:genesis TEST=<file>` for a Genesis fix, or
+`rake test:lowering:ruby:gbc TEST=<file>` where a Color game's shell check is touched. A plain
+`rake test TEST=<file>` plays the file on every lowering, about two dozen runs, and is for a change
+to what every lowering reads (the DSL, the IR, the interpreter). `rake test:compiler`,
+`rake emitted:check` and `tools/compiler_faults.rb` run only where the change reaches them. The
+other lowerings wait for the operator's full run. A run you stop leaves no child process behind. **Never run `rake test:golden` unless the operator asks, and `rake test:all`
 at most once a day and only after asking.** `rake test:all` takes the machine for about four and three-quarter hours (measured
 2026-11-17: twenty runs of 3 to 21 minutes, the computer builds playing once per console) and stops work while
 it does, so never start it, or a whole lowering's run, without the operator's say-so. The golden
@@ -141,7 +148,8 @@ with a line for each and fails if any did. It needs zig 0.17 (`mise use zig@0.17
 ```bash
 rake test:golden                                                # the golden path, on every lowering: only when the operator asks
 rake test:all                                                   # the suite, on every lowering: ask the operator first
-rake test TEST=test/all/vblank/dsl/test_thing.rb                    # one file, on every lowering that plays it
+rake test TEST=test/all/vblank/dsl/test_thing.rb                    # one file, on every lowering that plays it: only for a change every lowering reads
+rake test:lowering:genesis TEST=test/all/vblank/dsl/test_thing.rb   # one file, on the one console the work is for (beside test:lowering:gba)
 rake test TEST=test/all/vblank/dsl/test_thing.rb TESTOPTS="--name=/pattern/"  # one test
 rake test:lowering:gba                                          # the GBA lowering's run alone (takes TEST= too)
 rake test:lowering:native                                       # the native lowering's runs alone, once per console (takes TEST= too)
