@@ -256,7 +256,7 @@ module VBlank
           PSP_TAIL_LENGTH = 0x80
 
           def emit_start(asm, memory, palette, starts, saves, clock, second, samples: false, extended_art: nil)
-            return emit_start_in_protected_mode(asm, memory, palette, starts, clock, second, extended_art) if memory.screen.flat?
+            return emit_start_in_protected_mode(asm, memory, palette, starts, clock, second, extended_art, samples) if memory.screen.flat?
 
             ica = Diagnostics::DOSMemory
             asm.label("start")
@@ -352,7 +352,7 @@ module VBlank
           # plain start does after setting DS and the mode, and then the interrupts the way protected mode has
           # them (Flat): the interrupt controller's IRQs moved off the vectors the processor keeps for faults, the
           # timer set, and the interrupts let in. BL is still the byte the command tail asked for the gate with.
-          def emit_start_in_protected_mode(asm, memory, palette, starts, clock, second, extended_art = nil)
+          def emit_start_in_protected_mode(asm, memory, palette, starts, clock, second, extended_art = nil, samples = false)
             ica = Diagnostics::DOSMemory
             h = Console::DOSHardware
             asm.label("rt_protected")
@@ -398,6 +398,7 @@ module VBlank
             end
             starts.each { |offset, number| asm.mov(X86.mem(nil, offset, size: 32), number & 0xFFFF_FFFF) }
             emit_interrupts_start(asm, memory)
+            asm.call("rt_sample_start") if samples # after the controller is moved and masked: it lets the card's line through
             # THE GATE, as the plain start has it, in the 16 bytes at 0040:00F0 that a reader looks in.
             asm.mov_segment(:ax, :flat0)
             asm.mov(:es, :ax)

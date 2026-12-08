@@ -213,9 +213,7 @@ module VBlank
           def refuse_unmade_flat!
             return unless flat?
 
-            what = if saves? then "saves in a file"
-                   elsif Sound.used_by?(@program) then "sound"
-                   end
+            what = "saves in a file" if saves?
             return unless what
 
             raise NotMadeYet.new("This game has #{what}. The #{CONSOLE.title} build for 32-bit flat memory cannot make that yet. " \

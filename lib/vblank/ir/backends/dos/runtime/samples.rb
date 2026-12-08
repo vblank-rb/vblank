@@ -216,12 +216,14 @@ module VBlank
               emit_buffer_address(asm, memory)
               emit_dma(asm)
               # The interrupt's routine, and the interrupt controller let it through.
-              asm.xor(:cx, :cx)
-              asm.mov(:es, :cx)
               asm.cli
-              asm.mov_offset(:ax, "rt_sample_irq")
-              asm.mov(X86.mem(nil, H::SOUND_BLASTER_VECTOR, seg: :es), :ax)
-              asm.mov(X86.mem(nil, H::SOUND_BLASTER_VECTOR + 2, seg: :es), :cs)
+              unless asm.flat? # a flat program's interrupt table already names rt_sample_irq (Flat.emit_tables)
+                asm.xor(:cx, :cx)
+                asm.mov(:es, :cx)
+                asm.mov_offset(:ax, "rt_sample_irq")
+                asm.mov(X86.mem(nil, H::SOUND_BLASTER_VECTOR, seg: :es), :ax)
+                asm.mov(X86.mem(nil, H::SOUND_BLASTER_VECTOR + 2, seg: :es), :cs)
+              end
               asm.in_byte(H::PIC_MASK)
               asm.and(:al, 0xFF ^ (1 << H::SOUND_BLASTER_IRQ))
               asm.out_byte(H::PIC_MASK)
@@ -245,6 +247,8 @@ module VBlank
             # low 16 bits of its address and DL = the rest (the DMA's page). The buffer's two halves must not
             # cross a 64K boundary, so where they would the buffer starts at the boundary, in the room OUT keeps.
             def self.emit_buffer_address(asm, memory)
+              return emit_buffer_address_flat(asm, memory) if asm.flat?
+
               asm.mov(:ax, :ds)
               asm.mov(:dx, :ax)
               asm.shl(:ax, 4)
@@ -271,6 +275,42 @@ module VBlank
               asm.stos(16, rep: true)
               asm.pop(:dx)
               asm.pop(:ax)
+            end
+
+            # The same in a flat program, where DS holds a selector and not the data segment's number. The number is where the
+            # program kept it as it started (Diagnostics::DOSMemory::DATA_SEGMENT_AT, read through the selector of the first
+            # megabyte), so the buffer's machine address is that number times 16 plus the buffer's place, which the DMA chip
+            # is given and which is below 1 MB. The buffer's two halves still must not cross a 64K boundary.
+            def self.emit_buffer_address_flat(asm, memory)
+              asm.mov_segment(:ax, :flat0)
+              asm.mov(:es, :ax)
+              asm.movzx(:eax, X86.mem(nil, Diagnostics::DOSMemory::DATA_SEGMENT_AT, seg: :es, size: 16, wide: true))
+              asm.shl(:eax, 4)
+              asm.add(:eax, memory[OUT])
+              asm.mov(:ecx, memory[OUT])
+              asm.mov(:ebx, :eax)
+              asm.and(:ebx, 0xFFFF)
+              asm.add(:ebx, HALF * 2)
+              asm.cmp(:ebx, 0x1_0000)
+              asm.jb("rt_sample_buffer_fits")
+              asm.neg(:ebx)
+              asm.add(:ebx, 0x1_0000 + (HALF * 2)) # how far the boundary is
+              asm.add(:ecx, :ebx)
+              asm.add(:eax, :ebx)
+              asm.label("rt_sample_buffer_fits")
+              asm.mov(X86.mem(nil, memory[BUFFER_AT], size: 16), :cx)
+              asm.mov(:edx, :eax)
+              asm.shr(:edx, 16)
+              asm.push(:eax)
+              asm.push(:edx)
+              asm.mov(:ax, :ds)
+              asm.mov(:es, :ax)
+              asm.movzx(:edi, :cx)
+              asm.mov(:cx, HALF)
+              asm.mov(:ax, 0x8080)
+              asm.stos(16, rep: true)
+              asm.pop(:edx)
+              asm.pop(:eax)
             end
 
             # The DMA controller told to read the buffer for channel 1 over and over: channel masked, then
@@ -402,6 +442,8 @@ module VBlank
             # One voice's half added into the sums: BX = the voice. A sample is the recording's byte times
             # the voice's loudness over 512, and the voice moves on by its step.
             def self.emit_mix_voice(asm, memory, into: 0, shift: RECORDING_SHIFT, suffix: "")
+              return emit_mix_voice_flat(asm, memory, into: into, shift: shift, suffix: suffix) if asm.flat?
+
               asm.mov_segment(:ax, :sounds)
               asm.add(:ax, voice(PARA))
               asm.mov(:es, :ax)
@@ -429,6 +471,48 @@ module VBlank
               asm.jae("rt_sample_mix_wrap#{suffix}")
               asm.label("rt_sample_mix_next#{suffix}")
               asm.dec(:cx)
+              asm.jne("rt_sample_mix_sample#{suffix}")
+              asm.mov(voice(APOS), :si)
+              asm.mov(voice(AFRAC), :dx)
+              asm.jmp("rt_sample_mix_voice_left#{suffix}")
+              asm.label("rt_sample_mix_ended#{suffix}")
+              asm.mov(voice(AON), 0)
+              asm.label("rt_sample_mix_voice_left#{suffix}")
+              asm.mov(:ax, :ds)
+              asm.mov(:es, :ax)
+            end
+
+            # The same in a flat program, where ES takes the selector of the sounds and a recording's place in them is an
+            # offset, its paragraph number times 16, kept in ECX and added to the position in the recording by the address
+            # ([ecx + esi]). That frees CX of its count: the half ends where DI reaches the end of the sums.
+            def self.emit_mix_voice_flat(asm, memory, into:, shift:, suffix:)
+              asm.mov_segment(:ax, :sounds)
+              asm.mov(:es, :ax)
+              asm.movzx(:ebp, voice(LOUDNESS))
+              asm.movzx(:ecx, voice(PARA))
+              asm.shl(:ecx, 4)
+              asm.movzx(:esi, voice(APOS))
+              asm.mov(:dx, voice(AFRAC))
+              asm.mov(:di, memory[SUMS] + into)
+              asm.label("rt_sample_mix_sample#{suffix}")
+              asm.movsx(:eax, X86.mem(:ecx, 0, index: :esi, seg: :es, size: 8))
+              asm.imul(:eax, :ebp)
+              asm.sar(:eax, shift)
+              asm.add(X86.mem(:di, 0, size: 32), :eax)
+              asm.add(:di, 4)
+              asm.add(:dx, voice(STEP_FRAC))
+              asm.adc(:si, voice(STEP_WHOLE))
+              asm.cmp(:si, voice(LENGTH))
+              asm.jb("rt_sample_mix_next#{suffix}")
+              asm.mov(:ax, voice(BACK))
+              asm.test(:ax, :ax)
+              asm.je("rt_sample_mix_ended#{suffix}")
+              asm.label("rt_sample_mix_wrap#{suffix}")
+              asm.sub(:si, :ax)
+              asm.cmp(:si, voice(LENGTH))
+              asm.jae("rt_sample_mix_wrap#{suffix}")
+              asm.label("rt_sample_mix_next#{suffix}")
+              asm.cmp(:di, memory[SUMS] + into + (HALF * 4))
               asm.jne("rt_sample_mix_sample#{suffix}")
               asm.mov(voice(APOS), :si)
               asm.mov(voice(AFRAC), :dx)

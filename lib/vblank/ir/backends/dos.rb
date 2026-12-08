@@ -210,7 +210,8 @@ module VBlank
             # (Runtime::Flat); the game's code and the runtime's after them are 32-bit.
             asm.selectors = Runtime::Flat::SELECTORS
             Runtime::Flat.emit_real_mode_start(asm, memory, extended_art: extended_art)
-            Runtime::Flat.emit_tables(asm, Runtime::Flat.handlers_by_irq(timer: "rt_timer", keyboard: "rt_keyboard"),
+            Runtime::Flat.emit_tables(asm, Runtime::Flat.handlers_by_irq(timer: "rt_timer", keyboard: "rt_keyboard",
+                                                                                    sound_blaster: (Lowering::Sound.samples?(program) ? "rt_sample_irq" : nil)),
                                       real_call: !extended_art.nil?)
           else
             asm.jmp("start")

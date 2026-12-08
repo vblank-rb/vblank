@@ -151,12 +151,22 @@ module VBlank
               asm.mov(voice(TICK_ACC), 0)
               asm.mov(voice(KIND), :di)
               asm.mov(voice(PARA), :si)
-              asm.mov_segment(:ax, :sounds)
-              asm.add(:ax, :si)
-              asm.mov(:es, :ax)
-              asm.mov(:eax, X86.mem(nil, 0, seg: :es, size: 32))
-              asm.mov(voice(TICKS, size: 32), :eax)
-              asm.mov(:ax, X86.mem(nil, 4, seg: :es, size: 16))
+              if asm.flat?
+                asm.mov_segment(:ax, :sounds)
+                asm.mov(:es, :ax)
+                asm.movzx(:edx, :si)
+                asm.shl(:edx, 4)
+                asm.mov(:eax, X86.mem(:edx, 0, seg: :es, size: 32))
+                asm.mov(voice(TICKS, size: 32), :eax)
+                asm.mov(:ax, X86.mem(:edx, 4, seg: :es, size: 16))
+              else
+                asm.mov_segment(:ax, :sounds)
+                asm.add(:ax, :si)
+                asm.mov(:es, :ax)
+                asm.mov(:eax, X86.mem(nil, 0, seg: :es, size: 32))
+                asm.mov(voice(TICKS, size: 32), :eax)
+                asm.mov(:ax, X86.mem(nil, 4, seg: :es, size: 16))
+              end
               asm.mov(voice(ENDS), :ax)
               asm.mov(voice(START), HEADER_BYTES)
               asm.mov(voice(CURSOR), HEADER_BYTES)
@@ -262,6 +272,14 @@ module VBlank
               asm.ret
             end
 
+            # ES = the log of the voice BX: its segment in a real-mode program, and in a flat one the selector of the sounds, with
+            # the log's place in them added where it is read (rt_chiplog_due).
+            def self.emit_log_into_es(asm)
+              asm.mov_segment(:ax, :sounds)
+              asm.add(:ax, voice(PARA)) unless asm.flat?
+              asm.mov(:es, :ax)
+            end
+
             # rt_chiplog_due: BX = a voice, ES = its log's segment. Sends the writes whose ticks have come, the first and then each
             # that follows a wait of none. Changes EAX, EDX, ESI and EDI.
             def self.emit_due(asm)
@@ -271,9 +289,20 @@ module VBlank
               asm.mov(:di, voice(CURSOR))
               asm.cmp(:di, voice(ENDS))
               asm.jae("rt_chiplog_due_done")
-              asm.mov(:al, X86.mem(:di, 0, seg: :es, size: 8))
-              asm.mov(:dl, X86.mem(:di, 1, seg: :es, size: 8))
-              asm.mov(:si, X86.mem(:di, 2, seg: :es, size: 16))
+              if asm.flat?
+                # ES holds the selector of the sounds, so the log's place in them (its paragraph, times 16) is added to the cursor.
+                asm.movzx(:esi, voice(PARA))
+                asm.shl(:esi, 4)
+                asm.movzx(:edx, :di)
+                asm.add(:esi, :edx)
+                asm.mov(:al, X86.mem(:esi, 0, seg: :es, size: 8))
+                asm.mov(:dl, X86.mem(:esi, 1, seg: :es, size: 8))
+                asm.movzx(:esi, X86.mem(:esi, 2, seg: :es, size: 16))
+              else
+                asm.mov(:al, X86.mem(:di, 0, seg: :es, size: 8))
+                asm.mov(:dl, X86.mem(:di, 1, seg: :es, size: 8))
+                asm.mov(:si, X86.mem(:di, 2, seg: :es, size: 16))
+              end
               asm.mov(voice(WAIT), :si)
               asm.add(:di, WRITE_BYTES)
               asm.mov(voice(CURSOR), :di)
@@ -352,9 +381,7 @@ module VBlank
               asm.label("rt_chiplog_timer_voice")
               asm.cmp(voice(ON), 0)
               asm.je("rt_chiplog_timer_skip")
-              asm.mov_segment(:ax, :sounds)
-              asm.add(:ax, voice(PARA))
-              asm.mov(:es, :ax)
+              emit_log_into_es(asm)
               asm.call("rt_chiplog_ticks")
               asm.label("rt_chiplog_timer_skip")
               asm.add(:bx, VOICE_BYTES)
@@ -379,9 +406,7 @@ module VBlank
               asm.label("rt_chiplog_frame_voice")
               asm.cmp(voice(ON), 0)
               asm.je("rt_chiplog_frame_skip")
-              asm.mov_segment(:ax, :sounds)
-              asm.add(:ax, voice(PARA))
-              asm.mov(:es, :ax)
+              emit_log_into_es(asm)
               asm.pushf
               asm.cli
               asm.call("rt_chiplog_step")
