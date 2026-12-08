@@ -781,23 +781,40 @@ module VBlank
         found.is_a?(OwningRoot) ? found : nil
       end
 
-      # Each object the walks from the roots reach, by its OwningRoot, or :shared where it is reached more than once.
+      # Each object the walks from the roots reach, by its OwningRoot, or :shared where it is reached more than once, or
+      # by anything that is no root: what the game handed a scene, the builder's parts, the self of a game block, and every
+      # other local that holds objects (the locals of an `each` block or a routine's block, and a Hash, Set or Proc of the
+      # game block). Whichever of those is met first, the object is shared.
       def index_owning_roots
         roots = owning_roots
         index = {}.compare_by_identity
+        stop = ->(each) { each.is_a?(Module) || roots.any? { |other| other.object.equal?(each) } }
         roots.each do |root|
-          stop = ->(each) { each.is_a?(Module) || (!each.equal?(root.object) && roots.any? { |other| other.object.equal?(each) }) }
-          reach_uncached([[root.object, [:root]]], &stop).each_key do |object|
+          own_stop = ->(each) { each.is_a?(Module) || (!each.equal?(root.object) && roots.any? { |other| other.object.equal?(each) }) }
+          reach_uncached([[root.object, [:root]]], &own_stop).each_key do |object|
             next if object.equal?(root.object)
 
             index[object] = index.key?(object) ? :shared : root
           end
-          given = root.scene ? @builder.scene_object_given.fetch(root.scene, []) : []
-          reach_uncached(given.map { |each| [each, [:given]] }, &stop).each_key { |object| index[object] = :shared if index.key?(object) }
         end
-        stop = ->(each) { each.is_a?(Module) || roots.any? { |other| other.object.equal?(each) } }
-        reach_uncached([*builder_parts.map { |name, part| [part, [:self, name]] }, *@made], &stop).each_key { |object| index[object] = :shared if index.key?(object) }
+        rivals = [*@builder.scene_object_given.values.flatten.map { |each| [each, [:given]] },
+                  *rival_locals(roots).map { |each| [each, [:local]] },
+                  *builder_parts.map { |name, part| [part, [:self, name]] }, *@made,
+                  *@block_selves.map { |each| [each, [:self]] }]
+        reach_uncached(rivals, &stop).each_key { |object| index[object] = :shared if index.key?(object) }
         index
+      end
+
+      # What every local holds that is not an owning root: the locals of every binding but the game block's own, and the
+      # game block's own locals that are not roots (a Hash, a Set, a Proc, a Struct).
+      def rival_locals(roots)
+        setup = @builder.setup_binding
+        bindings = @roots.reject { |each| each.equal?(setup) }
+        held = bindings.flat_map { |binding| binding.local_variables.map { |name| binding.local_variable_get(name) } }
+        held.concat(setup.local_variables.select { |name| @builder.game_block_own_local?(name) }.map { |name| setup.local_variable_get(name) }) if setup
+        # A Set keeps its members where no walk of fields finds them, so they are named here.
+        held = held.flat_map { |each| each.is_a?(Set) ? [each, *each] : [each] }
+        held.reject { |each| each.nil? || each.is_a?(Module) || roots.any? { |root| root.object.equal?(each) } }
       end
 
       # Every scene object and every local of the game block itself that holds an object or an Array, each once: the code
@@ -816,7 +833,7 @@ module VBlank
         end
         roots
       end
-      private :owning_root, :index_owning_roots, :owning_roots
+      private :owning_root, :index_owning_roots, :owning_roots, :rival_locals
 
       # The parts +root+ (an OwningRoot) belongs to: its scene's, or those of the line of the game block that makes it.
       def root_part_owners(root, place, array:)

@@ -62,6 +62,13 @@ class SceneHelperChain < VBlank::Scene
   def update = @outer.step
 end
 
+# A part that holds the counter it is given and changes it from a routine.
+class SceneHelperHolder
+  def initialize(held) = @held = held
+
+  def bump = @held.n += 100
+end
+
 # A scene given a helper by the game, which changes it in a line of its own.
 class SceneHelperGivenTwice < VBlank::Scene
   def initialize(helper) = @helper = helper
@@ -154,6 +161,84 @@ class TestStartOverSceneHelpers < Minitest::Test
         k += 1
         one.step(1)
         other.step(1)
+        start_over :play if k == 3
+      end
+    end
+  end
+
+  # Another holder that is not a scene or a local of the game block still reaches the helper: a Struct, a Hash, a Set, a
+  # block of the game's own (an `each` block or a routine), or a part held in one of those.
+  REFUSED_FIELD = /`start_over` or `keep part:` in a game where setup makes a field the game changes \(`@n`\)/
+
+  def test_a_helper_a_struct_of_the_game_block_also_holds_is_refused
+    refused("struct local", REFUSED_FIELD, on: :compiled) do
+      k = 0
+      owner = scene SceneHelperOwner, 1
+      box = Struct.new(:h).new(owner.helper)
+      game_loop do
+        k += 1
+        owner.update
+        box.h.n += 100
+        start_over owner if k == 3
+      end
+    end
+  end
+
+  def test_a_helper_a_hash_of_the_game_block_also_holds_is_refused
+    refused("hash local", REFUSED_FIELD, on: :compiled) do
+      k = 0
+      owner = scene SceneHelperOwner, 1
+      table = { counter: owner.helper }
+      game_loop do
+        k += 1
+        owner.update
+        table[:counter].n += 100
+        start_over owner if k == 3
+      end
+    end
+  end
+
+  def test_a_helper_a_set_of_the_game_block_also_holds_is_refused
+    refused("set local", REFUSED_FIELD, on: :compiled) do
+      k = 0
+      owner = scene SceneHelperOwner, 1
+      group = Set[owner.helper]
+      game_loop do
+        k += 1
+        owner.update
+        start_over owner if k == 3
+      end
+    end
+  end
+
+  def test_a_helper_a_local_of_an_each_block_also_holds_is_refused
+    refused("each block local", REFUSED_FIELD, on: :compiled) do
+      k = 0
+      owner = scene SceneHelperOwner, 1
+      [1].each do
+        held = SceneHelperHolder.new(owner.helper)
+        func(:bump) { held.bump }
+      end
+      game_loop do
+        k += 1
+        owner.update
+        call :bump
+        start_over owner if k == 3
+      end
+    end
+  end
+
+  # The order of the game's roots does not matter: what the game hands a scene is shared whichever root is met first.
+  def test_a_helper_a_part_made_and_a_scene_was_handed_is_refused
+    refused("handed after the part", REFUSED_FIELD, on: :compiled) do
+      k = 0
+      part :play
+      owner = SceneHelperPart.new
+      sharing = scene SceneHelperGiven, owner.helper
+      game_loop do
+        k += 1
+        owner.step(1)
+        sharing.update
         start_over :play if k == 3
       end
     end
