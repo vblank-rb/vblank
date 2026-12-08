@@ -39,7 +39,8 @@ module VBlank
       #                 its first time round's notes are and how many, and the same for every time
       #                 after (IR::Tunes.loop_passes), where its loudness groups are, whether its
       #                 voice holds a note, its channel (#part_layout), and where its own loop's
-      #                 two words are, nought for a part that has none (PART_LOOP)
+      #                 two words are, nought for a part that has none (PART_LOOP); in a table where a part keeps the
+      #                 fraction of a frame its loop has, three words more
       #   a note        its frame, where its two groups are, its volume as written, and whether it
       #                 makes a sound (Reference::Player#sounds?)
       #   the effects   a word for each, numbered in the order declared: where its record is;
@@ -186,6 +187,10 @@ module VBlank
         # Whether any song of +program+ keeps the fraction of a frame its loop has (IR::Tunes.exact_loop).
         def self.exact_loops?(program) = IR::Tunes.declared_songs(program).any? { |song| IR::Tunes.exact_loop(song) }
 
+        # Whether any part of +program+'s songs loops on its own and keeps the fraction of a frame its loop has (PART_LOOP's
+        # three words more, and the part's notes' places).
+        def self.part_exact_loops?(program) = IR::Tunes.declared_songs(program).any? { |song| IR::Tunes.part_exact_loops?(song) }
+
         # Whether any song of +program+ has parts that loop each on its own (IR::Tunes.part_loops?).
         def self.part_loops?(program) = IR::Tunes.declared_songs(program).any? { |song| IR::Tunes.part_loops?(song) }
 
@@ -316,6 +321,7 @@ module VBlank
           @recordings = recordings
           @apart_notes = notes_apart ? [] : nil
           @songs.each { |song| refuse_parts!(song) }
+          @part_exact = @songs.any? { |song| IR::Tunes.part_exact_loops?(song) }
           @groups = [] # every group's commands, each once, in the order first met
           @wobble_records = [] # every wobble's record, each once
           @shape_records = [] # every note's shapes' record, each once
@@ -469,6 +475,7 @@ module VBlank
               if part[:own_loop] # its record, after the notes: where it comes round at and to
                 entries[entry + (PART_LOOP / 2)] = (at + tail.size) * 2
                 tail.concat([part[:own_loop].end_frame, part[:own_loop].from_frame])
+                tail.concat(part_exact_words(part[:own_loop].exact)) if @part_exact
               end
               entries[entry + (HOLDS / 2)] = part[:holds] ? 1 : 0
               entries[entry + (CHANNEL / 2)] = part[:channel]
@@ -476,6 +483,11 @@ module VBlank
             head + entries + tail
           end
         end
+
+        # What a part's loop record holds past where it comes round at and to, in a table where any part keeps the fraction of
+        # a frame its loop has: the loop's whole frames, its fraction in 65536ths, and where that count stands as the first time
+        # round ends (IR::Tunes::ExactLoop), all nought for a part whose loop is a whole number of frames.
+        def part_exact_words(exact) = exact ? [exact.whole, exact.fraction, exact.first_fraction] : [0, 0, 0]
 
         # An effect's record and what follows it, as a function of the word it starts at.
         def effect_words(effect, places)

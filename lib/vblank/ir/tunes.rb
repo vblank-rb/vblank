@@ -420,7 +420,7 @@ module VBlank
       # is struck on when the count of the fraction stands as the first time round starts, and its place (see
       # due_frame). An event with no place, or in any other song, is as it is with place 0.
       def exact_frame_and_place(song, part, frame)
-        exact = exact_loop(song)
+        exact = part.own_loop ? part.own_loop.exact : exact_loop(song)
         place = exact && part.places ? part.places.fetch(frame, 0) : 0
         return [frame, 0] if place.zero?
 

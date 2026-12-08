@@ -221,7 +221,7 @@ module VBlank
                                   effect_tempo_now: !tempo_step.nil? && IR::Tunes.effect_tempo_varies?(program),
                                   fm: songs && Music.fm_parts?(program),
                                   exact_loop: songs && Music.exact_loops?(program),
-                                  part_loops: songs && Music.part_loops?(program),
+                                  part_loops: songs && Music.part_loops?(program), part_exact: songs && Music.part_exact_loops?(program),
                                   short_notes: songs && Music.short_notes?(program),
                                   takes_voices: songs && Music.effects_take_voices?(program),
                                   falls: sound && songs && Music.falls?(program))

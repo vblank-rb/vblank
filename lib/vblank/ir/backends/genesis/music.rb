@@ -35,6 +35,12 @@ module VBlank
           EXACT_FIRST = RECORD_BYTES + 4
           EXACT_BYTES = 6
 
+          # A part's loop record (PART_LOOP) is, in a table where a part keeps the fraction of a frame its loop has, three words
+          # longer: its whole frames, its fraction in 65536ths, and where that count stands as the first time round ends.
+          PART_LOOP_WHOLE = 4
+          PART_LOOP_FRACTION = 6
+          PART_LOOP_FIRST = 8
+
           def initialize(program)
             super
             @exact_loops = self.class.exact_loops?(program)
