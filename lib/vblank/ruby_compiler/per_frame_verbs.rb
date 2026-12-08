@@ -116,16 +116,19 @@ module VBlank
       #
       # A trace of every Ruby call, let alone every C call, runs this block for each Integer#+ and method call a setup
       # makes, which costs a game that unpacks a data pack several times its build. So a trace is set on each
-      # `initialize` written in Ruby that a class has now, and nothing else is watched: the cost follows the
+      # `initialize` written in Ruby that a class has, and nothing else is watched: the cost follows the
       # initializes that run. An object whose class has no `initialize` of Ruby's (a Struct's, a Set's), or whose class
       # the block defines as it runs, is not recorded, and Places#made_by? does not take it as made.
+      #
+      # ### Why each watch is set once
+      #
+      # Setting a trace on a method costs far more than the calls it then sees, and a build runs setup again each time
+      # it learns more and makes each scene on its own. So a method is traced the first time a build meets it, and the
+      # trace stays for the life of the Ractor, adding to whichever recordings are open (InitializeWatch).
       def recording_initialized(initialized)
-        traces = initializes_in_ruby.map do |method|
-          TracePoint.new(:call) { |point| initialized << point.self unless Module === point.self }.tap { |trace| trace.enable(target: method) }
-        end
-        yield
-      ensure
-        traces&.each(&:disable)
+        watch = InitializeWatch.current
+        watch.trace_all(initializes_in_ruby)
+        watch.recording(initialized) { yield }
       end
 
       # Each `initialize` written in Ruby that a class has, once: a class that inherits one shares it with the class

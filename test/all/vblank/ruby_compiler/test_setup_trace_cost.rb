@@ -59,3 +59,65 @@ class TestSetupTraceCost < Minitest::Test
     Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
   end
 end
+
+# A scene a game makes, for the cost of watching each scene's setup.
+class SetupTraceScene < VBlank::Scene
+  def initialize(by) = @by = by
+
+  def update = nil
+end
+
+# What a game that makes many scenes costs to build: the watch on each `initialize` is set once for the
+# process and not again for each scene or each run of setup, since setting one costs far more than the
+# call it watches.
+class TestSetupTraceWatchCost < Minitest::Test
+  # Setting watches for six scenes may take this many times what one scene's takes: after the first build
+  # of a process none is set again, so the two are about alike.
+  WATCHES_FOR_SIX_SCENES_AT_MOST = 2
+  SLACK_WATCHES = 10
+
+  def test_the_watches_on_initializes_are_set_once_however_many_scenes_a_game_makes
+    build_one_scene # sets the watches, once
+    one = watches_set { build_one_scene }
+    six = watches_set { build_six_scenes }
+    assert_operator six, :<=, one * WATCHES_FOR_SIX_SCENES_AT_MOST + SLACK_WATCHES,
+                    "six scenes set #{six} watches to build against #{one} for one"
+  end
+
+  private
+
+  def build_one_scene
+    VBlank.game("WATCHES", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :bitmap
+      a = scene SetupTraceScene, 1
+      game_loop { a.update }
+    end.program
+  end
+
+  def build_six_scenes
+    VBlank.game("WATCHES", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :bitmap
+      a = scene SetupTraceScene, 1
+      b = scene SetupTraceScene, 2
+      c = scene SetupTraceScene, 3
+      d = scene SetupTraceScene, 4
+      e = scene SetupTraceScene, 5
+      f = scene SetupTraceScene, 6
+      game_loop do
+        a.update
+        b.update
+        c.update
+        d.update
+        e.update
+        f.update
+      end
+    end.program
+  end
+
+  def watches_set
+    set = 0
+    trace = TracePoint.new(:call, :c_call) { |point| set += 1 if point.method_id == :enable && point.defined_class == TracePoint }
+    trace.enable { yield }
+    set
+  end
+end
