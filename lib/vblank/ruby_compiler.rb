@@ -5,6 +5,7 @@ require "monitor"
 require_relative "ruby_compiler/refused"          # The one compiler error
 require_relative "ruby_compiler/node_table"       # What each kind of Prism node is in per-frame code and in setup
 require_relative "ruby_compiler/source"           # A block's tree, found from where Ruby says it was written
+require_relative "ruby_compiler/setup_notice"      # Where a setup that runs for long is, said every ten seconds
 require_relative "ruby_compiler/below_loop"       # The lines of setup below `game_loop`, which Ruby never runs
 require_relative "ruby_compiler/constants"        # The rule for a constant named in per-frame code
 require_relative "ruby_compiler/core_effects"     # Which core methods are pure
@@ -280,7 +281,7 @@ module VBlank
     def serializing_build(block, &)
       return yield unless block.is_a?(GameBlock)
 
-      building_alone { Source.checking_files_once(&) }
+      building_alone { Source.checking_files_once { SetupNotice.watching(&) } }
     end
 
     # Runs the block while no other thread of this Ractor builds a game on the compiler: a test that plays a game as

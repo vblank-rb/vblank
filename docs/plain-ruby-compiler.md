@@ -1081,3 +1081,24 @@ choices and tagged values: 17 rows rest on one of them. If every one of those 17
 | Copy a game number into a field far from where you read it | Ruby | 3 | | A profile line |
 | Fill an Array in a kept part's `initialize` | Ruby | 3 | O | |
 | A big list in full words if its numbers are small | Ruby | 4 | | A profile line |
+
+### Where the compiler differs from this table (gba-0fzvl.20)
+
+Every row for numbers, tests, loops, methods, Structs and parts is a case in
+`test/all/vblank/ruby_compiler/test_design_appendix.rb` or in a file beside it. The rows below are
+refused in plain words, naming the line, not built as the table says. The epic's list of what
+per-frame code may use (2026-12-02) came after this table and leaves each of them out:
+
+- `hp.fdiv(2)`, `hp.gcd(4)`, `speed.round(1)`, `2**level` with a number the game works out as the
+  power, and `0.step(10, by)` with a step the game works out: refused, no prelude builds them.
+- `case hp in Integer => n`, `break 5` out of a loop the game runs, `.freeze` of an object made as
+  the game plays, `instance_variable_get(:@hp)`, and `sort!`, `sort` or `clamp` of Structs by their
+  own `<=>`: refused.
+- `hp + 1` on its own line: refused by the check that finds a number worked out and kept nowhere,
+  as on the old front end, not warned.
+- `lives.nonzero? || 1` and `alive = hp` where `alive` started as `true`: a place that is a number
+  on one line and true or false on another is the tagged value, which stays refused.
+- `call :"level#{level}"`: waits on played text (gba-0fzvl.42).
+- A loop on a plain number in setup that never ends is Ruby's: it hangs, and `SetupNotice` says
+  where every ten seconds. `while left` in per-frame code with no `break` in it is refused at the
+  first round.

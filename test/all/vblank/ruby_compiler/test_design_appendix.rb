@@ -861,4 +861,33 @@ class TestDesignAppendix < Minitest::Test
       end
     end
   end
+  # Setup is real Ruby, so a setup loop that never ends hangs the build as Ruby would. A thread says where it is, with
+  # the teaching line where the test is a bare number, and the build goes on until the person stops it.
+  def test_a_setup_loop_that_never_ends_says_where
+    said = StringIO.new
+    logger = VBlank.logger
+    VBlank.logger = VBlank::Logger.new(said, level: :warn)
+    worker = nil
+    VBlank::RubyCompiler::SetupNotice.every(0.1) do
+      worker = Thread.new do
+        built_program(:compiled) do
+          n = 5
+          n -= 1 while n
+          game_loop { n += 1 }
+        end
+      end
+      200.times do
+        break if said.string.include?("Still building")
+
+        sleep 0.05
+      end
+    end
+    worker.kill
+    worker.join
+
+    assert_match(/Still building after \d+ s, at test_design_appendix\.rb:\d+ \(n -= 1 while n\)/, said.string)
+    assert_match(/every number is true/, said.string)
+  ensure
+    VBlank.logger = logger
+  end
 end
