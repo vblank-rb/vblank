@@ -109,6 +109,7 @@ module VBlank
           # asks decided, the voices worked out, and every voice written.
           KEY_MARK = 100             # From the blank's first word to the wake
           KEY_TURN = 115             # ...each turn of asks taken in before the mark, two words of eight effects
+          KEY_TURN_REPLACED = 35     # ...and, where the driver keeps the last request, the ask still undecided taken out of the way (nine instructions, counted)
           KEY_DECIDE = 35            # Deciding the asks taken in begun and ended, with nothing in them
           KEY_DECIDE_WORD = 80       # ...each word taken in, marked for the voices' work and forgotten
           KEY_FREE_WORD = 50         # ...and each holding effects of no group, the voices their first steps play on
@@ -301,16 +302,17 @@ module VBlank
             envelopes = CompactSongs.recorded_envelopes(program)
             new(songs, lists, levels: Music.follows_level?(program), enveloped: !envelopes.empty?, shaped: envelopes.any?(&:shape),
                               walked: envelopes.filter_map { |envelope| envelope.walk&.first }.max, chip: envelopes.any?(&:chip),
-                              recording_voices: Music.recording_voices(program).size)
+                              recording_voices: Music.recording_voices(program).size, keeps_last: IR::Tunes.keeps_last_request?(program))
           end
 
           # +levels+ for a game that sets the music volume (Music.follows_level?), +enveloped+ for one
           # whose recorded notes have envelopes, +shaped+ for one where one has a shape and +walked+ for
           # the longest recording one walks to its end, in samples, nil where none does (CompactSongs,
           # "Recorded parts"), +chip+ for one where the chip shapes a note itself, and
-          # +recording_voices+ how many voices recordings play on.
+          # +recording_voices+ how many voices recordings play on, and +keeps_last+ for a driver that keeps the last request
+          # (one turn of asks a mark, replacing the one before it).
           def initialize(songs, lists, levels: false, enveloped: false, shaped: false, walked: nil, chip: false,
-                         recording_voices: DSPWrites::RECORDING_VOICES.size)
+                         recording_voices: DSPWrites::RECORDING_VOICES.size, keeps_last: false)
             @enveloped = enveloped
             @shaped = shaped
             @walked = walked
@@ -324,6 +326,10 @@ module VBlank
             effect_songs = plan.effects.map { |effect| songs.fetch(effect.song_number - 1) }
             words = (plan.effects.size + 7) / 8
             turns = (plan.effects.size + 15) / 16 # two words a turn of the mailboxes (Runtime::SoundProgram#emit_asks_sent)
+            # A driver that keeps the last request is sent one ask a pass, and each turn drops the one before it
+            # that is not decided yet (Runtime::SoundProgram#emit_effect_bits_taken), so one turn is taken in
+            # at most before a mark.
+            turn_cycles = keeps_last ? KEY_TURN + KEY_TURN_REPLACED : turns * KEY_TURN
             numbered = plan.effects.each_with_index
             group_words = numbered.select { |effect, _| effect.group.positive? }.map { |_, number| number / 8 }.uniq.size
             # One ask a group at a mark: the console sends a pass's chain as its last ask, and two
@@ -355,7 +361,7 @@ module VBlank
             alone = levels && CompactSongs.squares_change_alone?(tunes)
             # An effect's event in a game whose effects have recorded parts (### Recorded parts)
             @event_shared = effect_songs.any? { |song| IR::Tunes.recorded_parts(song).positive? } ? EVENT_SHARED : 0
-            @key_on_parts = key_on_parts_for(plan.effects.zip(effect_songs), tunes.zip(tune_places), [words, free_words, mixed_words, group_words, turns], groups,
+            @key_on_parts = key_on_parts_for(plan.effects.zip(effect_songs), tunes.zip(tune_places), [words, free_words, mixed_words, group_words, turn_cycles], groups,
                                              [song_parts, levels, steps || swelling.positive?, slides, swelling.positive?, ends], voices, effect_voices)
             sides = CompactSongs.voice_parts_pan?(songs) # (CompactSongs, "Sides and volumes of the console's voices")
             @key_on_parts[-1] += fade_write_cycles(songs, sides: sides) if fades
@@ -567,7 +573,7 @@ module VBlank
           # +effects+ are [EffectPlan::Effect, its song] pairs in rank order, +tunes+ [a song, its
           # rank place] for each song the game can play, +voices+ those the game plays on, and
           # +effect_voices+ those its effects play on.
-          def key_on_parts_for(effects, tunes, (words, free_words, mixed_words, group_words, turns), groups, (song_parts, levels, steps, slides, swells, ends), voices, effect_voices)
+          def key_on_parts_for(effects, tunes, (words, free_words, mixed_words, group_words, turn_cycles), groups, (song_parts, levels, steps, slides, swells, ends), voices, effect_voices)
             effect_songs = effects.map(&:last)
             song_write = KEY_WRITE_SONG + (levels ? KEY_WRITE_LEVEL : 0)
             # A word looked through one by one weighs an effect of it, and an effect is weighed only
@@ -577,7 +583,7 @@ module VBlank
             passable = effect_songs.count { |song| !opens_every_voice?(song, played) }
             passed = [passable, 8 * [words, effect_voices + looks_at_most(effect_songs, effect_voices)].min].min
             looked = (tunes.empty? ? [[nil, 0]] : tunes).map { |song, place| walk_looks(effects, song, place) }.max
-            [KEY_MARK + (turns * KEY_TURN),
+            [KEY_MARK + turn_cycles,
              KEY_DECIDE + (words * KEY_DECIDE_WORD) + (free_words * KEY_FREE_WORD) + (mixed_words * KEY_FREE_WORD_MIXED) +
                (group_words * KEY_GROUP_WORD) + groups,
              switch_cycles(song_parts, levels, steps, slides, swells) + (ends ? KEY_SWITCH_ENDS : 0),

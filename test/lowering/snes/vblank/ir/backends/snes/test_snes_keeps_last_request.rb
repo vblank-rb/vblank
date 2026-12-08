@@ -1,0 +1,91 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# A sound driver that keeps the last request (`sound_driver keeps_last_request: true`) hears, of the requests that
+# reach it before one wake, only the last effect and the last song or stop, as a driver reading one port that each
+# request writes over does (Audio::SoundDriver). On the Super Nintendo the sound unit's program (SNES::Runtime::SoundProgram)
+# decides that at its wake, as the console's own drivers did on the sound CPU's beat, and the console only hands over
+# each pass's last ask. Played in bsnes through SNES::CheckedRun, it agrees with the interpreter's sound program
+# (Reference::SoundProgram, REQUEST_SLOT_BY_KIND).
+class TestSNESKeepsLastRequest < Minitest::Test
+  SNES = VBlank::IR::Backends::SNES
+  Score = VBlank::Audio::Score
+
+  # A wake every 250 counts of timer 0 (the most its divider holds), which counts 8000 a second: one every two frames, so a wake hears the
+  # asks of one pass or two.
+  SLOW = Rational(8000, 250)
+
+  private def one(key, **settings) = Score.new(tempo: 30, ticks_per_beat: 24, **settings, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: key)])])
+
+  private def effects_game(driver)
+    effects = { low: one(:C4, group: :pair, priority: 1, length: 12), high: one(:G5, group: :pair, priority: 2, length: 12),
+                free: one(:E5, length: 12), other: one(:A5, length: 12) }
+    VBlank.game("KEEPS LAST", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver(**driver)
+      list = sound_effects :sfx, effects
+      count = var(:count, 0)
+      game_loop do
+        list.play :low if count % 29 == 3
+        list.play :high if count % 29 == 4
+        list.play :free if count % 31 == 7
+        list.play :other if count % 31 == 7
+        list.play :low if count % 37 == 11
+        list.play :free if count % 37 == 12
+        list.play :other if count % 41 == 20
+        count.store! count + 1
+        wait_vblank
+      end
+    end
+  end
+
+  # Of two effects asked in passes before one wake, only the later one sounds, and so only it goes through the
+  # group's rule against the one sounding.
+  def test_only_the_last_effect_asked_before_a_wake_sounds_as_the_interpreter_has_it
+    program = effects_game(interrupts_per_second: SLOW, keeps_last_request: true).program(console: :snes)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 1200)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 20
+  end
+
+  # The same on a driver that wakes more often than the frames come, where a wake hears one pass at most at most: the last ask of the pass.
+  def test_only_the_last_effect_asked_in_one_pass_sounds_on_a_driver_that_wakes_at_the_blank
+    program = effects_game(interrupts_per_second: Rational(8000, 125), keeps_last_request: true).program(console: :snes)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 800)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 20
+  end
+
+  # A stop followed by a song before a wake is only the song: the stop never silences the one playing.
+  def test_a_stop_before_a_song_in_one_wake_is_never_heard
+    tunes = [Score.new(tempo: 120, ticks_per_beat: 24, length: 96, parts: [Score::Part.new(notes: %i[C4 E4 G4].each_with_index.map { |key, i| Score::Note.new(at: i * 24, key: key, length: 20) })]),
+             Score.new(tempo: 150, ticks_per_beat: 24, length: 96, parts: [Score::Part.new(notes: %i[A4 C5].each_with_index.map { |key, i| Score::Note.new(at: i * 36, key: key, length: 30) })])]
+    program = VBlank.game("KEEPS SONG", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: SLOW, keeps_last_request: true
+      music = songs(:music, tunes)
+      count = var(:count, 0)
+      game_loop do
+        music.play 0 if count == 2
+        (stop_music; music.play 0) if count == 130
+        music.play 1 if count == 200
+        (music.play 0; stop_music) if count == 300
+        music.play 1 if count == 305
+        count.store! count + 1
+        wait_vblank
+      end
+    end.program(console: :snes)
+    assert SNES::Lowering::Sound.sound_program?(program), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 600)
+
+    assert_operator run.audio.count { |entry| entry.first == :note }, :>=, 10
+  end
+end

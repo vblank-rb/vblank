@@ -172,6 +172,12 @@ module VBlank
             SENT_PLACES = "rt spc sent places"
             SENT_COUNT = "rt spc sent count"
 
+            # Reserved only in a game whose driver keeps the last request (Audio::SoundDriver's +keeps_last_request+):
+            # the pass's last ask, its effect's number in the order declared, doubled and two more, nought for none.
+            # A later ask in the pass takes the earlier one's bit out of its word (rt_spc_effect), so a pass
+            # publishes one ask at most.
+            LAST_ASK = "rt spc last ask"
+
             # Marks the sound unit did not answer in time for, each sent at a later blank, counted: none
             # in a game that keeps up, and a checked run fails on any (CheckedRun#late_marks_difference).
             MARKS_LATE = "rt spc marks late"
@@ -511,11 +517,12 @@ module VBlank
             module_function
 
             # +effects+ is how many sound effects the game has.
-            def reserve(memory, follows_level: false, effects: 0, timer: false)
+            def reserve(memory, follows_level: false, effects: 0, timer: false, keeps_last: false)
               [WANTED, STOPS, STOPS_PUBLISHED, HELD_WANTED, HOLDS, HOLDS_PUBLISHED, PUBLISHING, PUBLISHED, MARKS, BUSY,
                OWED, MARKS_LATE].each { |name| memory.reserve(name, 2) }
               memory.reserve(PUBLISHED_LEVEL, 2) if follows_level
               memory.reserve(ON_TIMER, 2) if timer
+              memory.reserve(LAST_ASK, 2) if keeps_last && effects.positive?
               if effects.positive?
                 [TOUCHED_COUNT, GROUPS_TOUCHED_COUNT, SENT_COUNT].each { |name| memory.reserve(name, 2) }
                 [PASS_BITS, PASS_PUBLISHED, PASS_LISTED, TOUCHED, SENT_PLACES].each { |name| memory.reserve_table(name, pass_bytes(effects)) }
@@ -565,6 +572,7 @@ module VBlank
               emit_publish(asm, memory, level_at)
               emit_frame_mark(asm, memory)
               emit_asks_sent(asm, memory) if asks
+              emit_asks_dropped(asm, memory) if memory.reserved?(LAST_ASK)
             end
 
             # rt_spc_play_from_list(which, first, length): the song at place +which+ (32 bits) of a list whose
@@ -744,46 +752,56 @@ module VBlank
               asm.asl
               asm.sta(asm.direct(this))
               asm.tax
-              asm.lda(asm.long_x("rt_spc_effect_groups"))
-              asm.beq("rt_spc_effect_ask")
-              asm.sta(asm.direct(this + 2))
-              asm.tax
-              asm.lda(memory.indexed(asm, CHAIN_LAST))
-              asm.beq("rt_spc_effect_first")
-              asm.dec
-              asm.dec
-              asm.sta(asm.direct(last))
-              asm.tax
-              asm.lda(asm.long_x("rt_spc_effect_priorities"))
-              asm.sta(asm.direct(last + 2))
-              asm.ldx(asm.direct(this))
-              asm.lda(asm.long_x("rt_spc_effect_priorities"))
-              asm.cmp(asm.direct(last + 2))
-              asm.bcc("rt_spc_effect_out") # below the last one's priority: refused
-              asm.ldx(asm.direct(last)) # the last one chained: no longer asked (its word is listed)
-              asm.lda(asm.long_x("rt_spc_effect_asked_bits"))
-              asm.eor(0xFFFF)
-              asm.sta(asm.direct(last + 2))
-              asm.lda(asm.long_x("rt_spc_effect_places"))
-              asm.tax
-              asm.lda(memory.indexed(asm, PASS_BITS))
-              asm.and_a(asm.direct(last + 2))
-              asm.sta(memory.indexed(asm, PASS_BITS))
-              asm.bra("rt_spc_effect_last")
-              asm.label("rt_spc_effect_first") # the group listed
-              asm.ldx(at.call(GROUPS_TOUCHED_COUNT))
-              asm.lda(asm.direct(this + 2))
-              asm.sta(memory.indexed(asm, GROUPS_TOUCHED))
-              asm.inx
-              asm.inx
-              asm.stx(at.call(GROUPS_TOUCHED_COUNT))
-              asm.label("rt_spc_effect_last")
-              asm.ldx(asm.direct(this + 2))
-              asm.lda(asm.direct(this))
-              asm.inc
-              asm.inc
-              asm.sta(memory.indexed(asm, CHAIN_LAST))
+              if memory.reserved?(LAST_ASK)
+                emit_last_ask_replaced(asm, memory, last)
+              else
+                asm.lda(asm.long_x("rt_spc_effect_groups"))
+                asm.beq("rt_spc_effect_ask")
+                asm.sta(asm.direct(this + 2))
+                asm.tax
+                asm.lda(memory.indexed(asm, CHAIN_LAST))
+                asm.beq("rt_spc_effect_first")
+                asm.dec
+                asm.dec
+                asm.sta(asm.direct(last))
+                asm.tax
+                asm.lda(asm.long_x("rt_spc_effect_priorities"))
+                asm.sta(asm.direct(last + 2))
+                asm.ldx(asm.direct(this))
+                asm.lda(asm.long_x("rt_spc_effect_priorities"))
+                asm.cmp(asm.direct(last + 2))
+                asm.bcc("rt_spc_effect_out") # below the last one's priority: refused
+                asm.ldx(asm.direct(last)) # the last one chained: no longer asked (its word is listed)
+                asm.lda(asm.long_x("rt_spc_effect_asked_bits"))
+                asm.eor(0xFFFF)
+                asm.sta(asm.direct(last + 2))
+                asm.lda(asm.long_x("rt_spc_effect_places"))
+                asm.tax
+                asm.lda(memory.indexed(asm, PASS_BITS))
+                asm.and_a(asm.direct(last + 2))
+                asm.sta(memory.indexed(asm, PASS_BITS))
+                asm.bra("rt_spc_effect_last")
+                asm.label("rt_spc_effect_first") # the group listed
+                asm.ldx(at.call(GROUPS_TOUCHED_COUNT))
+                asm.lda(asm.direct(this + 2))
+                asm.sta(memory.indexed(asm, GROUPS_TOUCHED))
+                asm.inx
+                asm.inx
+                asm.stx(at.call(GROUPS_TOUCHED_COUNT))
+                asm.label("rt_spc_effect_last")
+                asm.ldx(asm.direct(this + 2))
+                asm.lda(asm.direct(this))
+                asm.inc
+                asm.inc
+                asm.sta(memory.indexed(asm, CHAIN_LAST))
+              end
               asm.label("rt_spc_effect_ask")
+              if memory.reserved?(LAST_ASK)
+                asm.lda(asm.direct(this))
+                asm.inc
+                asm.inc
+                asm.sta(at.call(LAST_ASK))
+              end
               asm.ldx(asm.direct(this))
               asm.lda(asm.long_x("rt_spc_effect_places"))
               asm.sta(asm.direct(last))
@@ -807,6 +825,52 @@ module VBlank
               asm.sta(memory.indexed(asm, PASS_BITS))
               asm.rtl
               emit_effect_ask_tables(asm, plan)
+            end
+
+            # In rt_spc_effect of a game whose driver keeps the last request: the pass's earlier ask, if any
+            # (LAST_ASK), taken out of its word, so what the pass publishes is this ask alone. A driver that
+            # keeps the last request never weighs a group at the ask: the sound unit does it at its wake, for
+            # the last ask alone (Runtime::SoundProgram, "keeps the last request"). X is lost.
+            def emit_last_ask_replaced(asm, memory, last)
+              asm.lda(asm.abs(memory[LAST_ASK]))
+              asm.beq("rt_spc_effect_ask")
+              asm.dec
+              asm.dec
+              asm.tax
+              asm.lda(asm.long_x("rt_spc_effect_asked_bits"))
+              asm.eor(0xFFFF)
+              asm.sta(asm.direct(last + 2))
+              asm.lda(asm.long_x("rt_spc_effect_places"))
+              asm.tax
+              asm.lda(memory.indexed(asm, PASS_BITS))
+              asm.and_a(asm.direct(last + 2))
+              asm.sta(memory.indexed(asm, PASS_BITS))
+            end
+
+            # rt_spc_asks_dropped (a subroutine, A 16 bits wide, X kept): the asks a mark left unsent
+            # (SENT_COUNT of them, in SENT_PLACES) forgotten, for a driver that keeps the last request: the
+            # pass that ends is a later ask, and it replaces them as it would have replaced them on the sound
+            # unit.
+            def emit_asks_dropped(asm, memory)
+              at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+              asm.label("rt_spc_asks_dropped")
+              asm.phx
+              asm.ldx(at.call(SENT_COUNT))
+              asm.label("rt_spc_asks_dropped_next")
+              asm.beq("rt_spc_asks_dropped_done")
+              asm.dex
+              asm.dex
+              asm.lda(memory.indexed(asm, SENT_PLACES))
+              asm.phx
+              asm.tax
+              asm.lda(0)
+              asm.sta(memory.indexed(asm, PASS_PUBLISHED))
+              asm.plx
+              asm.bra("rt_spc_asks_dropped_next")
+              asm.label("rt_spc_asks_dropped_done")
+              asm.stz(at.call(SENT_COUNT))
+              asm.plx
+              asm.rts
             end
 
             # rt_spc_effect's tables, a word for each effect in the order declared: its group doubled
@@ -843,6 +907,7 @@ module VBlank
               asm.sta(memory.indexed(asm, PASS_LISTED))
               asm.lda(memory.indexed(asm, PASS_BITS)) # a word whose asks were all chained after has nothing to send
               asm.beq("rt_spc_publish_asks_next")
+              asm.jsr(asm.abs("rt_spc_asks_dropped")) if memory.reserved?(LAST_ASK)
               asm.lda(memory.indexed(asm, PASS_PUBLISHED))
               asm.bne("rt_spc_publish_asks_merged")
               asm.txa # the word's first asks to send: its place listed
@@ -865,6 +930,7 @@ module VBlank
               asm.bra("rt_spc_publish_asks")
               asm.label("rt_spc_publish_asks_done")
               asm.stz(at.call(TOUCHED_COUNT))
+              asm.stz(at.call(LAST_ASK)) if memory.reserved?(LAST_ASK)
               asm.ldx(0)
               asm.label("rt_spc_publish_groups")
               asm.cpx(at.call(GROUPS_TOUCHED_COUNT))
@@ -994,11 +1060,11 @@ module VBlank
             # voice stepped at the end of every wake.
             def emit_player(spc, rows_at:, plan:, levels: false, scripts: [], first_voices: [], started: [], wobbles_at: nil, shapes_at: nil, openings: [],
                             fades: false, slides_at: nil, alone: false, swells_at: nil, drum_swells: false, lanes: nil, ends: nil, sides_at: nil,
-                            timer: nil)
+                            timer: nil, keeps_last: false)
               ports = Sound::PORTS
               effected = !plan.effects.empty?
               steps = !(wobbles_at.nil? && shapes_at.nil? && slides_at.nil? && swells_at.nil?)
-              emit_wake(spc, ports, levels, effected, timer: timer)
+              emit_wake(spc, ports, levels, effected, timer: timer, keeps_last: keeps_last)
               opened = opening_bytes(openings, levels)
               emit_switch(spc, opened, steps, lanes&.songs?, ends: !ends.nil?, lane_levels: lanes&.levels?, timer: !timer.nil?)
               emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: drum_swells, lanes: lanes, ends: !ends.nil?, sides_at: sides_at,
@@ -1008,7 +1074,7 @@ module VBlank
               emit_level_routines(spc) if levels
               emit_voice_steps(spc, wobbles_at, shapes_at, slides_at, swells_at) if steps
               if effected
-                emit_effect_bits_taken(spc, ports, plan, first_voices)
+                emit_effect_bits_taken(spc, ports, plan, first_voices, keeps_last: keeps_last)
                 emit_effect_bits_decided(spc, plan, first_voices, timer: timer)
                 emit_effect_frame(spc, steps, effect_lanes: lanes&.effects?)
               end
@@ -1035,7 +1101,7 @@ module VBlank
               end
             end
 
-            def emit_wake(spc, ports, levels, effected, timer: nil)
+            def emit_wake(spc, ports, levels, effected, timer: nil, keeps_last: false)
               spc.instance_eval do
                 label "frame_command"
                 if levels
@@ -1088,6 +1154,14 @@ module VBlank
                 and_ :a, imm(HELD_BIT >> 8)
                 mov direct(HELD), :a
                 label "frame_held_seen"
+                if keeps_last # a song asked for after a stop is the last song request: the stop is never heard
+                  mov :a, direct(ASKED_SONG)
+                  beq "frame_stop_last"
+                  mov :a, direct(ASKED_STOPS)
+                  and_ :a, imm(STOPS_FIELD >> 8)
+                  mov direct(STOPS_SEEN), :a
+                  label "frame_stop_last"
+                end
                 mov :a, direct(ASKED_STOPS)
                 and_ :a, imm(STOPS_FIELD >> 8)
                 cmp :a, direct(STOPS_SEEN)
@@ -4699,7 +4773,7 @@ module VBlank
             # console has already weighed each ask of a group against the one before it in the pass,
             # so a group's asks reach the program as one, the end of its chain, and the work is a few
             # instructions a group asked, never a word of chains walked a bit at a time.
-            def emit_effect_bits_taken(spc, ports, plan, first_voices)
+            def emit_effect_bits_taken(spc, ports, plan, first_voices, keeps_last: false)
               words = effect_words(plan.effects.size)
               mixed_free = SoundProgram.free_voices_by_word(plan, first_voices).include?(FREE_VOICES_MIXED)
               spc.instance_eval do
@@ -4709,6 +4783,18 @@ module VBlank
                 mov direct(ASK_PRIORITY), direct(ports[3])
                 mov :a, direct(Sound::LAST_ANSWERED) # answered: the console sets out its next
                 mov direct(ports[0]), :a
+                if keeps_last # the ask that is not decided yet is not the last: this one replaces it
+                  mov :a, abs("asks_in_count")
+                  beq "effect_bits_replaced"
+                  mov :a, imm(0)
+                  mov :y, :a
+                  mov :a, abs_y("asks_in_places")
+                  mov :y, :a
+                  mov :a, imm(0)
+                  mov abs_y("asks_in_asked"), :a
+                  mov abs("asks_in_count"), :a
+                  label "effect_bits_replaced"
+                end
                 mov :a, :x # the first word's place: two words a turn
                 and_ :a, imm(EFFECT_BITS_PLACE)
                 asl :a
