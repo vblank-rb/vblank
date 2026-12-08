@@ -781,6 +781,10 @@ module VBlank
         found.is_a?(OwningRoot) ? found : nil
       end
 
+      # A local that holds an object one root alone reaches is not another holder of it: a constructor's parameter only
+      # carried the object in, and what the part keeps of it is a field the walk from the part finds. A local holding
+      # something the roots do not reach, or reaching an object through one that is not owned, is still a rival.
+      #
       # Each object the walks from the roots reach, by its OwningRoot, or :shared where it is reached more than once, or
       # by anything that is no root: what the game handed a scene, the builder's parts, the self of a game block, and every
       # other local that holds objects (the locals of an `each` block or a routine's block, and a Hash, Set or Proc of the
@@ -799,7 +803,7 @@ module VBlank
           end
         end
         rivals = [*@builder.scene_object_given.values.flatten.map { |each| [each, [:given]] },
-                  *rival_locals(roots).map { |each| [each, [:local]] },
+                  *rival_locals(roots, index).map { |each| [each, [:local]] },
                   *class_state_objects(roots).map { |each| [each, [:class]] },
                   *builder_parts.map { |name, part| [part, [:self, name]] }, *@made,
                   *@block_selves.map { |each| [each, [:self]] }]
@@ -834,10 +838,14 @@ module VBlank
 
       # What every local holds that is not an owning root: the locals of every binding but the game block's own, and the
       # game block's own locals that are not roots (a Hash, a Set, a Proc, a Struct).
-      def rival_locals(roots)
+      #
+      # +index+ is what the walks from the roots found (#index_owning_roots): a local of another binding that holds one
+      # object a single root owns is left out, as it only carried the object in.
+      def rival_locals(roots, index)
         setup = @builder.setup_binding
         bindings = @roots.reject { |each| each.equal?(setup) }
         held = bindings.flat_map { |binding| binding.local_variables.map { |name| binding.local_variable_get(name) } }
+        held.reject! { |each| index[each].is_a?(OwningRoot) }
         held.concat(setup.local_variables.select { |name| @builder.game_block_own_local?(name) }.map { |name| setup.local_variable_get(name) }) if setup
         # A Set keeps its members where no walk of fields finds them, so they are named here.
         held = held.flat_map { |each| each.is_a?(Set) ? [each, *each] : [each] }

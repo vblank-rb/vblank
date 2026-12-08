@@ -83,6 +83,25 @@ class SceneHelperGiven < VBlank::Scene
   def update = @helper.n += 1
 end
 
+# A part that is given a counter and reads it in a routine it declares, without keeping it in a field: the
+# parameter only carried the counter in.
+class SceneHelperReader
+  def initialize(game, counter)
+    @frames = 0
+    game.func(:read_counter) { @frames = counter.n }
+  end
+
+  attr_reader :frames
+end
+
+# A part that is given a counter and keeps it in a field as well as reading it in a routine.
+class SceneHelperKeeper
+  def initialize(game, counter)
+    @counter = counter
+    game.func(:keep_counter) { @frames = counter.n }
+  end
+end
+
 # An object a scene makes in its initialize and keeps in an instance variable alone is that scene's: `start_over`
 # puts its fields back as initialize left them, as it does the scene's own instance variables. Where another
 # holder can reach the object, or the game gave it to the scene, the build cannot tell whose it is and refuses.
@@ -281,6 +300,38 @@ class TestStartOverSceneHelpers < Minitest::Test
         k += 1
         owner.update
         sharing.update
+        start_over owner if k == 3
+      end
+    end
+  end
+
+  # A constructor's parameter that only carried a scene's helper in is not a second holder of it: the helper is
+  # still the scene's and goes back with it.
+  def test_a_helper_a_part_is_handed_and_only_reads_in_a_routine_goes_back_with_its_scene
+    agrees("param read in a routine", reads: %i[m k], passes: 8, on: COMPILER) do
+      k = m = 0
+      owner = scene SceneHelperOwner, 3
+      reader = SceneHelperReader.new(self, owner.helper)
+      game_loop do
+        k += 1
+        owner.update
+        call :read_counter
+        start_over owner if k == 4
+        m = owner.helper.n + reader.frames
+      end
+    end
+  end
+
+  # ...but a part that also keeps the helper in a field is a second holder, as before.
+  def test_a_helper_a_part_is_handed_and_keeps_is_refused
+    refused("part keeps the helper", REFUSED_FIELD, on: :compiled) do
+      k = 0
+      owner = scene SceneHelperOwner, 1
+      keeper = SceneHelperKeeper.new(self, owner.helper)
+      game_loop do
+        k += 1
+        owner.update
+        call :keep_counter
         start_over owner if k == 3
       end
     end
