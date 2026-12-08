@@ -346,8 +346,11 @@ chip. That is what VBlank does now.
   a few registers from note to note, so a note is a few entries, not thirty. The key
   register and the pitch registers are always sent: a key write is a key going down or up, and the
   chip takes a pitch's high byte only as its low byte is written.
-- **A sample with an entry takes longer than a tick.** The tick it runs over is one the second
-  timer finds missing, so the recording is held one sample longer and then passes over one.
+- **A sample with an entry takes longer than a tick.** The tick it runs over is lost, so the entry
+  moves the reader on one step and counts a sample itself, as that tick would have. Left to the
+  second timer, which finds a lost tick only at the end of its round and pays it on a later tick
+  that itself runs over, a song of five FM parts striking a note every two frames held a recording
+  2 to 3 percent slow; `test_genesis_recording_rate_in_a_busy_scene.rb` holds it to its rate.
 - **The 68000 still stops the Z80 for each entry**, for a few writes into its memory and no chip
   waits ("The pad read" says why not one stop for a frame).
 - **PAL.** The chip's clock is a little slower there (53203424 / 7 Hz, `MCLOCK_PAL`), so a timer's

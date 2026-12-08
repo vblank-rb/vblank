@@ -782,8 +782,12 @@ module VBlank
             # each tick. There is a NOP where it would (:entry_looked_for), and the 68000 writes a call over
             # it as it puts an entry in the queue (ENTRY_CALL, the one-byte call to address 8, which is where
             # an entry is taken). The call puts the NOP back once the queue is empty, and leaves itself in
-            # while another entry waits. A sample that writes an entry takes longer than a tick, and the
-            # tick it runs over is one the second timer finds missing.
+            # while another entry waits. A sample that writes an entry takes longer than a tick, so the
+            # tick it runs over is lost. The entry pays for that tick itself: it moves the reader on one
+            # step and counts a sample, as the lost tick would have. Left to the second timer, which finds
+            # a lost tick only at the end of its round and pays it on a later tick, a song that writes an
+            # entry every few ticks held a recording a few percent slow, since a tick that pays runs over
+            # as well.
             #
             # ### Registers
             #
@@ -849,8 +853,9 @@ module VBlank
 
             # :entry, which ENTRY_CALL calls: the queue's next entry, if there is one, made. An FM write is
             # written once the chip has taken the last value written to it, and the DAC's register named
-            # again; a new play starts it, afresh. Every register is kept, and the flags. DE must be the
-            # chip's first port.
+            # again; a new play starts it, afresh. Every register is kept, and the flags, except that an
+            # FM write moves the reader on one step and counts a sample (see "The FM chip is the Z80's"
+            # above). DE must be the chip's first port.
             def emit_entry_taken(z, glides:)
               z.label(:entry)
               z.bytes(0xF5, 0xE5) # PUSH AF ; PUSH HL
@@ -872,6 +877,9 @@ module VBlank
               z.bytes(0x24, 0x7E, 0x1C, 0x12) # INC H ; LD A,(HL) ; INC E ; LD (DE),A: its value
               z.bytes(0x1E, 0x00, 0x3E, ChipWrites::DAC_SAMPLE, 0x12) # LD E,0 ; LD A,$2A ; LD (DE),A
               emit_queue_moved_on(z, :entry_written)
+              z.bytes(0xE1) # POP HL
+              emit_reader_moved(z)
+              z.bytes(0x04, 0xF1, 0xC9) # INC B ; POP AF ; RET
               z.label(:entry_done)
               z.bytes(0xE1, 0xF1, 0xC9) # POP HL ; POP AF ; RET
               z.label(:entry_play)
