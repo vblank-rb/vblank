@@ -196,6 +196,8 @@ sea = scene Sea
 game_loop { sea.update }
 ```
 
+`super` in a method of a part reaches the method above it in the part's class, written with arguments or with none (its own are handed on, keywords too). It is refused when it is given a block, or when the method above it is Ruby's own.
+
 A scene block's settings go on the `scene` line, after what `initialize` is handed: `scene Sea, fast: false, loads_first: true`. They are the scene's, and `initialize` is not given them.
 
 Limits: see [Refused › Parts and instance variables](#parts-and-instance-variables), [Builds, but surprises you](#builds-but-surprises-you) and [What costs more](#what-costs-more).

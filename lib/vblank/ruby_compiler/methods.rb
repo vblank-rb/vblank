@@ -168,6 +168,35 @@ module VBlank
         settled(given, node)
       end
 
+      # `super` at +node+, in a method of the game's own: the method above the one being walked, in the receiver's
+      # ancestors, walked on the same receiver. `super` with no arguments hands on this method's own.
+      def super_call(node)
+        definition = @found.node
+        refuse_not_built!(node, "`super` outside a method") unless definition.is_a?(Prism::DefNode)
+        refuse_not_built!(node, "`super` given a block") if node.block
+        parent = method_above(definition) or refuse_not_built!(node, "`super` with no method above it")
+        refuse_not_built!(node, "`super` reaching Ruby's own `#{parent.name}`") unless game_source?(parent)
+
+        arguments, keywords = node.is_a?(Prism::ForwardingSuperNode) ? own_arguments(node, definition) : arguments(node)
+        walk_method(node, @self, parent, arguments, keywords)
+      end
+
+      # The method `super` reaches from +definition+, a method of the receiver's: the one above it in the ancestors.
+      def method_above(definition)
+        at = [File.expand_path(@found.file), definition.location.start_line]
+        reached = method_of(@self, definition.name)
+        reached = reached.super_method until reached.nil? || [File.expand_path(reached.source_location&.first.to_s), reached.source_location&.last] == at
+        reached&.super_method
+      end
+
+      # The arguments of the method being walked, as `super` with none written hands them on.
+      def own_arguments(node, definition)
+        parameters = definition.parameters
+        given = [*parameters&.requireds, *parameters&.optionals].map { |parameter| pass_local(0, parameter.name, node) }
+        keywords = [*parameters&.keywords].to_h { |parameter| [parameter.name, pass_local(0, parameter.name, node)] }
+        [given, keywords]
+      end
+
       # A call of +name+ on +receiver+, a game object or a Proc, or NOT_A_PART.
       def part_call(node, receiver, name, arguments, keywords)
         return walk_proc(node, receiver, arguments, keywords) if proc_call?(receiver, name)

@@ -249,6 +249,8 @@ instance variables.
   a changing verb on (`@place.increase!(1)`, `InstanceVariables.mark_changed_by_verb`), which Ruby's verb
   changes for every place holding the object. A named instance variable always has its own.
 - A subclass has its parent's names and can name more; a module the class includes can name its own.
+  **`super` in a method of a part reaches the method above it**, written with arguments or with none (its own are
+  handed on, keywords too); `super` given a block, or reaching a method of Ruby's own, is refused.
   `attr_reader`, `attr_writer` and `attr_accessor`, with names written out or from a list
   (`attr_accessor(*LEVELS)`), reach the same variable, so another part can test `tilt.busy` and write
   `tilt.busy = 1` in its game code.

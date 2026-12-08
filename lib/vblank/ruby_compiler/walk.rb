@@ -267,6 +267,7 @@ module VBlank
         when Prism::ConstantPathNode then constant_path(node)
         when Prism::AndNode, Prism::OrNode then joined_value(node)
         when Prism::CallNode then call(node)
+        when Prism::SuperNode, Prism::ForwardingSuperNode then super_call(node)
         when Prism::IfNode then branch(node, node.predicate, node.statements, node.subsequent, wanted: true)
         when Prism::UnlessNode then branch(node, node.predicate, node.else_clause, node.statements, wanted: true)
         when Prism::ElseNode then node.statements && value(node.statements)
