@@ -558,7 +558,7 @@ class TestMakeOnce < Minitest::Test
         m = (m * 3 + @q + @r) % 100_003
       end
     end
-    refused("super in a right side", /`super`/, on: :compiled) do
+    agrees("super in a right side", reads: %i[m], passes: 6, on: COMPILER) do
       asker = LazyAsker.new
       k = 0
       m = 0
