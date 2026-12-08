@@ -191,9 +191,12 @@ module VBlank
               @asm.mov(X86.mem(:bx, Runtime::Lists::LENGTH, size: 16), node.count)
               return if node.count.zero?
 
-              @asm.mov(:si, :ax)
-              @asm.shl(:si, entry_bytes.bit_length - 1) if entry_bytes > 1
-              @asm.add(:si, @art_places.fetch(table_key(table.name)))
+              # A flat build holds the run's place in the whole of ESI, since a table may be past 64K.
+              source = flat? ? :esi : :si
+              @asm.mov(:esi, :eax) if flat?
+              @asm.mov(:si, :ax) unless flat?
+              @asm.shl(source, entry_bytes.bit_length - 1) if entry_bytes > 1
+              @asm.add(source, @art_places.fetch(table_key(table.name)))
               @asm.mov(:cx, node.count)
               @asm.xor(:di, :di)
               @asm.mov_segment(:ax, :art)
@@ -201,9 +204,9 @@ module VBlank
               @asm.mov(:ds, :ax)
               again = fresh_label("copy_entry")
               @asm.label(again)
-              emit_table_entry_read(X86.mem(:si, 0, size: entry_bytes * 8), entry_bytes, signed)
+              emit_table_entry_read(X86.mem(source, 0, size: entry_bytes * 8), entry_bytes, signed)
               @asm.mov(X86.mem(:bx, Runtime::Lists::HEADER, index: :di, seg: :ss, size: list.slot_bytes * 8), list.slot_register)
-              @asm.add(:si, entry_bytes)
+              @asm.add(source, entry_bytes)
               @asm.add(:di, list.slot_bytes)
               @asm.dec(:cx)
               @asm.jne(again)

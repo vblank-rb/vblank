@@ -249,9 +249,11 @@ class TestDOSCheckedRun < Minitest::Test
   def test_a_step_the_build_does_not_make_yet_is_refused_by_name
     error = assert_raises(DOS::Lowering::NotMadeYet) do
       checked(frames: 2) do
-        enable_sound
-        noise :hit
-        game_loop { wait_vblank }
+        screen :tiled
+        image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
+        tiles :ground, "#" => :stripe
+        background :field, tiles: :ground, map: ["#" * 32] * 20
+        game_loop { spotlight at: [120, 80], radius: 40, dark: 75 }
       end
     end
 

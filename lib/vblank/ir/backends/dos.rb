@@ -20,6 +20,7 @@ require_relative "dos/chip_writes"
 require_relative "dos/music"
 require_relative "dos/runtime"
 require_relative "dos/runtime/rows"
+require_relative "dos/runtime/flat"
 require_relative "dos/runtime/mode_x"
 require_relative "dos/runtime/saving"
 require_relative "dos/runtime/clock"
@@ -181,8 +182,17 @@ module VBlank
           Lowering::Sprites.reserve(memory, program)
           Lowering::Scenery.reserve(memory, program)
           lowering = Lowering.new(program, memory: memory, cache: cache)
-          asm = X86.new
-          asm.jmp("start")
+          flat = memory.screen.flat?
+          asm = X86.new(flat: flat)
+          if flat
+            # The start is 16-bit code at the top of the image, and the tables of the switch follow it
+            # (Runtime::Flat); the game's code and the runtime's after them are 32-bit.
+            asm.selectors = Runtime::Flat::SELECTORS
+            Runtime::Flat.emit_real_mode_start(asm, memory)
+            Runtime::Flat.emit_tables(asm, Runtime::Flat.handlers_by_irq(timer: "rt_timer", keyboard: "rt_keyboard"))
+          else
+            asm.jmp("start")
+          end
           lowering.emit(asm)
           Runtime.emit(asm, memory, palette: lowering.palette, starts: lowering.starts, pictures: lowering.pictures?,
                                     saves: lowering.saves?, clock: lowering.clock?, area: lowering.area?,
@@ -196,10 +206,10 @@ module VBlank
                                     effect_timer: Lowering::Sound.effect_timer(program),
                                     music_level: Lowering::Sound.follows_level?(program), main_volume: program.main_volume,
                                     music_changes: Lowering::Sound.changes_of(program), samples: lowering.sample_settings)
-          refuse_too_much_code!(asm.here)
+          refuse_too_much_code!(asm.here) unless flat
           art_segment = (asm.here + 15) / 16
           art = lowering.art.ljust((lowering.art.bytesize + 15) / 16 * 16, "\0")
-          DOS.refuse_too_much_art!(art.bytesize)
+          DOS.refuse_too_much_art!(art.bytesize) unless flat
           sounds_segment = art_segment + (art.bytesize / 16)
           data_segment = sounds_segment + (lowering.sound_region.bytesize / 16)
           shown = DOS.picture_shown_after_data(memory.screen, second: second)

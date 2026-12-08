@@ -73,6 +73,10 @@ module VBlank
       def read16(offset) = DOSMemory.read16(@core, offset)
       def read32(offset) = DOSMemory.read32(@core, offset)
 
+      # +count+ bytes of the machine's first megabyte at the linear address +address+ (segment * 16 + offset), for
+      # what a program keeps outside its own segments: the flat build's fault mark (Runtime::Flat::FAULT_MARK_AT).
+      def peek_linear(address, count) = @core.peek(address, count)
+
       # A keyboard has no motor.
       def motor_on? = false
 

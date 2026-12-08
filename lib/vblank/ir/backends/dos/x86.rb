@@ -51,7 +51,11 @@ module VBlank
           # processor is told which by the opcode and the 66h prefix. Where a register is the other operand its
           # size says; where a number is, or nothing (`inc [bx]`), the place must say it, and an instruction
           # with a place of no size and no register is refused rather than guessed.
-          Mem = Data.define(:base, :index, :disp, :seg, :size)
+          #
+          # A place is NARROW (16-bit addressing, [bx + si + disp], what real mode has) or WIDE (32-bit
+          # addressing, [ebx + esi * 4 + disp], which only 32-bit protected mode can use to reach past 64K):
+          # +wide+ says which, +scale+ is a wide place's multiplier of its index.
+          Mem = Data.define(:base, :index, :disp, :seg, :size, :scale, :wide)
 
           REGISTERS_32 = %i[eax ecx edx ebx esp ebp esi edi].freeze
           REGISTERS_16 = %i[ax cx dx bx sp bp si di].freeze
@@ -74,21 +78,59 @@ module VBlank
           # What an assembled run holds: its bytes, and where its words that name a segment are.
           Assembled = Data.define(:bytes, :segment_words)
 
-          def self.mem(base = nil, disp = 0, index: nil, seg: nil, size: nil)
+          def self.mem(base = nil, disp = 0, index: nil, seg: nil, size: nil, scale: 1, wide: false)
+            wide ||= [base, index].compact.any? { |register| REGISTERS_32.include?(register) }
+            raise Error, "#{size} bits is not a size memory can be read in" unless [nil, 8, 16, 32].include?(size)
+            return wide_mem(base, disp, index, seg, size, scale) if wide
+
             raise Error, "[#{index}] is not an address: an index needs a base (bx or bp)" if base.nil? && index
             unless base.nil? || ADDRESSING.key?([base, index])
               raise Error, "[#{[base, index].compact.join('+')}] is not an address 16-bit code can name"
             end
-            raise Error, "#{size} bits is not a size memory can be read in" unless [nil, 8, 16, 32].include?(size)
+            raise Error, "a scale needs a wide place (32-bit registers, or wide: true)" unless scale == 1
 
-            Mem.new(base: base, index: index, disp: disp, seg: seg, size: size)
+            Mem.new(base: base, index: index, disp: disp, seg: seg, size: size, scale: 1, wide: false)
           end
 
-          def initialize
+          # A wide place: [base + index * scale + disp] named by 32-bit registers, or a plain 32-bit address.
+          def self.wide_mem(base, disp, index, seg, size, scale)
+            [base, index].compact.each do |register|
+              raise Error, "#{register} is not a 32-bit register, so it cannot make a wide address" unless REGISTERS_32.include?(register)
+            end
+            raise Error, "esp cannot be an index" if index == :esp
+            raise Error, "a scale is 1, 2, 4 or 8, not #{scale}" unless [1, 2, 4, 8].include?(scale)
+            raise Error, "a scale needs an index" if index.nil? && scale != 1
+
+            Mem.new(base: base, index: index, disp: disp, seg: seg, size: size, scale: scale, wide: true)
+          end
+
+          # +flat+ is a build for 32-bit protected mode (see Flat): its code starts as 16-bit real mode (the
+          # start, which switches) and is 32-bit from #bits on.
+          def initialize(flat: false)
             @bytes = "".b
             @labels = {}
             @fixups = [] # [at, kind, name]
+            @flat = flat
+            @bits = 16
+            @selectors = {}
           end
+
+          # The selectors 32-bit code loads into a segment register for each named segment (#mov_segment).
+          attr_writer :selectors
+
+          def flat? = @flat
+
+          # The kind of code the next instructions are: 16 (real mode) or, for a flat build, 32 (protected
+          # mode). The same names mean different bytes in each: in 32-bit code the prefix 66h makes an
+          # instruction 16-bit and 67h makes its address 16-bit, where in 16-bit code they make it 32-bit.
+          def bits(count)
+            raise Error, "only a flat build has 32-bit code" if count == 32 && !@flat
+            raise Error, "code is 16 or 32 bits, not #{count}" unless [16, 32].include?(count)
+
+            @bits = count
+          end
+
+          def code32? = @bits == 32
 
           def mem(...) = self.class.mem(...)
 
@@ -138,14 +180,33 @@ module VBlank
           # mov register, SEGMENT name: a 16-bit register loaded with a segment number that is not known until
           # DOS loads the program (the header relocates the word).
           def mov_segment(register, name)
+            return mov_selector(register, name) if code32?
+
             emit([0xB8 + REGISTERS_16.index(register)].pack("C"))
             fixup(:segment, name)
             word(0)
           end
 
+          # In 32-bit code a segment register holds a SELECTOR, which picks a descriptor of the GDT, and not a
+          # number of paragraphs: the register named is loaded with the selector of the segment +name+ (#selectors).
+          def mov_selector(register, name)
+            selector = @selectors.fetch(name) { raise Error, "no selector is named #{name.inspect}" }
+            operand_size_prefix(16)
+            emit([0xB8 + REGISTERS_16.index(register)].pack("C"))
+            word(selector)
+          end
+          private :mov_selector
+
           # mov register, OFFSET label: a 16-bit register loaded with where +label+ is in the code segment,
           # for a routine handed over by its address (an interrupt's).
           def mov_offset(register, label)
+            if code32?
+              # The whole 32-bit register, so a place past 64K is whole in it and nothing stale is above it.
+              emit([0xB8 + REGISTERS_16.index(register)].pack("C"))
+              fixup(:offset32, label)
+              return dword(0)
+            end
+
             emit([0xB8 + REGISTERS_16.index(register)].pack("C"))
             fixup(:offset, label)
             word(0)
@@ -165,7 +226,7 @@ module VBlank
           def xchg(first, second)
             first, second = second, first if second == :ax || second == :eax
             if (first == :ax && REGISTERS_16.include?(second)) || (first == :eax && REGISTERS_32.include?(second))
-              emit([0x66].pack("C")) if first == :eax
+              operand_size_prefix(size_of(first))
               return emit([0x90 + field_of(second)].pack("C"))
             end
 
@@ -173,8 +234,10 @@ module VBlank
           end
 
           def push(register)
-            return emit([0x50 + REGISTERS_16.index(register)].pack("C")) if REGISTERS_16.include?(register)
-            return emit([0x66, 0x50 + REGISTERS_32.index(register)].pack("C*")) if REGISTERS_32.include?(register)
+            if REGISTERS_16.include?(register) || REGISTERS_32.include?(register)
+              operand_size_prefix(size_of(register))
+              return emit([0x50 + field_of(register)].pack("C"))
+            end
 
             return emit([0x0F, 0xA0].pack("C*")) if register == :fs # the 386's own, two bytes
             return emit([0x0F, 0xA8].pack("C*")) if register == :gs
@@ -183,8 +246,10 @@ module VBlank
           end
 
           def pop(register)
-            return emit([0x58 + REGISTERS_16.index(register)].pack("C")) if REGISTERS_16.include?(register)
-            return emit([0x66, 0x58 + REGISTERS_32.index(register)].pack("C*")) if REGISTERS_32.include?(register)
+            if REGISTERS_16.include?(register) || REGISTERS_32.include?(register)
+              operand_size_prefix(size_of(register))
+              return emit([0x58 + field_of(register)].pack("C"))
+            end
 
             return emit([0x0F, 0xA1].pack("C*")) if register == :fs
             return emit([0x0F, 0xA9].pack("C*")) if register == :gs
@@ -240,8 +305,8 @@ module VBlank
           end
 
           # Sign-extends: CDQ fills EDX with EAX's sign (66 99), CWD does the same from AX into DX.
-          def cdq = emit([0x66, 0x99].pack("C*"))
-          def cwd = emit([0x99].pack("C"))
+          def cdq = emit_with_operand_size(32, [0x99])
+          def cwd = emit_with_operand_size(16, [0x99])
 
           # shl, shr, sar, rol, ror by a count in CL, or a number.
           SHIFTS.each do |name, digit|
@@ -266,11 +331,48 @@ module VBlank
           def jmp(label) = jump_near([0xE9], label)
           def call(label) = jump_near([0xE8], label)
           # call far [memory]: the routine whose offset and segment are the two words at +memory+.
-          def call_far(memory) = emit_modrm(0xFF, nil, 3, memory, size: 16)
+          def call_far(memory)
+            raise Error, "a flat build has no far calls: its code is one segment" if code32?
+
+            emit_modrm(0xFF, nil, 3, memory, size: 16)
+          end
           def ret = emit([0xC3].pack("C"))
           def iret = emit([0xCF].pack("C"))
-          def int(number) = emit([0xCD, number].pack("C*"))
+          def int(number)
+            raise Error, "32-bit code cannot call int #{number}: DOS and the BIOS are reached by a call back in real mode" if code32?
+
+            emit([0xCD, number].pack("C*"))
+          end
           def hlt = emit([0xF4].pack("C"))
+
+          # --- protected mode ---
+
+          # lgdt and lidt: the table of segments, and the table of interrupts, from the six bytes at +memory+ (a
+          # limit, then where the table is). Neither takes an operand-size prefix, so the size says 8.
+          def lgdt(memory) = emit_modrm([0x0F, 0x01], nil, 2, memory, size: 8)
+          def lidt(memory) = emit_modrm([0x0F, 0x01], nil, 3, memory, size: 8)
+
+          # mov eax, cr0 and mov cr0, eax: the control register whose bit 0 is protected mode.
+          def mov_from_cr0(register) = emit([0x0F, 0x20, 0xC0 | field_of(register)].pack("C*"))
+          def mov_to_cr0(register) = emit([0x0F, 0x22, 0xC0 | field_of(register)].pack("C*"))
+
+          # A far jump from 16-bit code to +label+ in the 32-bit code segment +selector+: how the processor
+          # starts running protected-mode code (66h EAh, a 32-bit offset, a 16-bit selector).
+          def jmp_far_to_code32(selector, label)
+            raise Error, "the jump into 32-bit code is made from 16-bit code" if code32?
+
+            emit([0x66, 0xEA].pack("C*"))
+            fixup(:offset32, label)
+            dword(0)
+            word(selector)
+          end
+
+          # A gate of the interrupt table for the routine +label+: its offset's low word, +selector+, an
+          # interrupt gate of a 32-bit routine that is present, and the offset's high word. Eight bytes of data.
+          def interrupt_gate(selector, label)
+            fixup(:gate, label)
+            emit([0, selector, 0, 0x8E, 0].pack("vvCCv"))
+          end
           def nop = emit([0x90].pack("C"))
           def cli = emit([0xFA].pack("C"))
           def sti = emit([0xFB].pack("C"))
@@ -284,18 +386,21 @@ module VBlank
           def in_from_dx(register) = emit([register == :al ? 0xEC : 0xED].pack("C"))
           def out_to_dx(register) = emit([register == :al ? 0xEE : 0xEF].pack("C"))
           # rep outsb: CX bytes from DS:SI sent to the port in DX, one after another.
-          def outs_bytes = emit([0xF3, 0x6E].pack("C*"))
+          def outs_bytes
+            address_size_prefix(false)
+            emit([0xF3, 0x6E].pack("C*"))
+          end
           def in_byte(port) = emit([0xE4, port].pack("C*"))
           def out_byte(port) = emit([0xE6, port].pack("C*"))
 
           # The string instructions, each repeated by CX with +rep+: stos stores AL, AX or EAX at ES:DI, movs
           # copies from DS:SI to ES:DI, lods loads from DS:SI. +size+ is 8, 16 or 32.
-          def stos(size, rep: false) = string_instruction(0xAA, size, rep)
-          def movs(size, rep: false) = string_instruction(0xA4, size, rep)
-          def lods(size, rep: false) = string_instruction(0xAC, size, rep)
+          def stos(size, rep: false, wide: false) = string_instruction(0xAA, size, rep, wide)
+          def movs(size, rep: false, wide: false) = string_instruction(0xA4, size, rep, wide)
+          def lods(size, rep: false, wide: false) = string_instruction(0xAC, size, rep, wide)
           # cmps compares DS:SI with ES:DI, and repeated goes on while they are the same (the flags say whether
           # it reached the end).
-          def cmps(size, rep: false) = string_instruction(0xA6, size, rep)
+          def cmps(size, rep: false, wide: false) = string_instruction(0xA6, size, rep, wide)
 
           # The finished run: every jump's distance filled, and where each word that names a segment is.
           # +segments+ is the segment numbers to put in those words (the header adds the load place to each),
@@ -307,6 +412,14 @@ module VBlank
               case kind
               when :near
                 bytes[at, 2] = [offset_of(name) - (at + 2)].pack("s<")
+              when :near32
+                bytes[at, 4] = [offset_of(name) - (at + 4)].pack("l<")
+              when :offset32
+                bytes[at, 4] = [offset_of(name)].pack("V")
+              when :gate
+                # An interrupt gate's two halves of its routine's offset: the low word at +at+, the high at +at+ + 6.
+                bytes[at, 2] = [offset_of(name) & 0xFFFF].pack("v")
+                bytes[at + 6, 2] = [offset_of(name) >> 16].pack("v")
               when :offset
                 bytes[at, 2] = [offset_of(name)].pack("v")
               when :segment
@@ -329,8 +442,8 @@ module VBlank
 
           def jump_near(opcode, label)
             emit(opcode.pack("C*"))
-            fixup(:near, label)
-            word(0)
+            fixup(code32? ? :near32 : :near, label)
+            code32? ? dword(0) : word(0)
           end
 
           def segment?(operand) = SEGMENTS.include?(operand)
@@ -369,7 +482,7 @@ module VBlank
             if destination.is_a?(Mem)
               emit_modrm(size == 8 ? 0xC6 : 0xC7, nil, 0, destination, size: size)
             else
-              emit([0x66].pack("C")) if size == 32
+              operand_size_prefix(size)
               emit([size == 8 ? 0xB0 + REGISTERS_8.index(destination) : 0xB8 + field_of(destination)].pack("C"))
             end
             emit_number(number, size)
@@ -403,14 +516,14 @@ module VBlank
           # add, sub and the rest on AL, AX or EAX with a number the short form can't hold: one opcode (digit * 8
           # + 4 for a byte, + 5 for the others) then the number.
           def arithmetic_with_accumulator(digit, register, number, size)
-            emit([0x66].pack("C")) if size == 32
+            operand_size_prefix(size)
             emit([(digit * 8) + (size == 8 ? 4 : 5)].pack("C"))
             emit_number(number, size)
           end
 
           def count_by_one(operand, short_base, digit)
             if operand.is_a?(Symbol) && !byte_size?(operand)
-              emit([0x66].pack("C")) if size_of(operand) == 32
+              operand_size_prefix(size_of(operand))
               return emit([short_base + field_of(operand)].pack("C"))
             end
 
@@ -423,7 +536,7 @@ module VBlank
             (ACCUMULATORS.include?(destination) && direct?(source)) || (ACCUMULATORS.include?(source) && direct?(destination))
           end
 
-          def direct?(operand) = operand.is_a?(Mem) && operand.base.nil? && operand.seg.nil?
+          def direct?(operand) = operand.is_a?(Mem) && operand.base.nil? && operand.index.nil? && operand.seg.nil?
 
           # mov al/ax/eax from or to a plain address: the opcode carries the register, and the address follows.
           def move_accumulator(destination, source)
@@ -431,15 +544,34 @@ module VBlank
             register = into ? destination : source
             memory = into ? source : destination
             refuse_size_mismatch!(register, memory)
-            emit([0x66].pack("C")) if register == :eax
+            address_size_prefix(memory.wide)
+            operand_size_prefix(size_of(register))
             emit([(into ? 0xA0 : 0xA2) + (register == :al ? 0 : 1)].pack("C"))
-            word(memory.disp)
+            memory.wide ? dword(memory.disp) : word(memory.disp)
           end
 
-          def string_instruction(base, size, rep)
-            emit([0x66].pack("C")) if size == 32
+          def string_instruction(base, size, rep, wide)
+            address_size_prefix(wide)
+            operand_size_prefix(size)
             emit([0xF3].pack("C")) if rep
             emit([size == 8 ? base : base + 1].pack("C"))
+          end
+
+          # The prefixes that make an instruction the other size than its code is: 66h for the size of what it
+          # works on, 67h for the size of the address it reaches. In 16-bit code the other size is 32 bits, in
+          # 32-bit code it is 16.
+          def operand_size_prefix(size)
+            emit([0x66].pack("C")) if size != 8 && (size == 32) == !code32?
+          end
+
+          def address_size_prefix(wide)
+            emit([0x67].pack("C")) if wide != code32?
+          end
+
+          # An instruction that is only an opcode but has a size, written in the size 32 or 16 whichever the code.
+          def emit_with_operand_size(size, bytes)
+            operand_size_prefix(size)
+            emit(bytes.pack("C*"))
           end
 
           # One instruction with a modrm byte. +opcode+ is a byte or bytes; +register+ the register field (a
@@ -449,11 +581,12 @@ module VBlank
             refuse_size_mismatch!(register, operand) unless size
             size ||= size_of(register || operand)
             emit([SEGMENT_PREFIX.fetch(operand.seg)].pack("C")) if operand.is_a?(Mem) && operand.seg
-            emit([0x66].pack("C")) if size == 32
+            address_size_prefix(operand.wide) if operand.is_a?(Mem)
+            operand_size_prefix(size)
             emit(Array(opcode).pack("C*"))
             field = digit || field_of(register)
             if operand.is_a?(Mem)
-              emit_memory(field, operand)
+              operand.wide ? emit_wide_memory(field, operand) : emit_memory(field, operand)
             else
               emit([0xC0 | (field << 3) | field_of(operand)].pack("C"))
             end
@@ -471,6 +604,29 @@ module VBlank
           # The rm values of 16-bit addressing, by [base, index].
           ADDRESSING = Ractor.make_shareable({ %i[bx si] => 0, %i[bx di] => 1, %i[bp si] => 2, %i[bp di] => 3,
                                                [:si, nil] => 4, [:di, nil] => 5, [:bp, nil] => 6, [:bx, nil] => 7 })
+
+          # A wide place: mod and rm, then a SIB byte (scale, index, base) where it has an index or esp is the base,
+          # then its distance (8 bits where that holds it, else 32).
+          def emit_wide_memory(field, memory)
+            base, index, disp = memory.base, memory.index, memory.disp
+            return emit([(field << 3) | 5].pack("C")) && dword(disp) if base.nil? && index.nil?
+
+            scale = { 1 => 0, 2 => 1, 4 => 2, 8 => 3 }.fetch(memory.scale)
+            if base.nil?
+              emit([(field << 3) | 4, (scale << 6) | (field_of(index) << 3) | 5].pack("C*"))
+              return dword(disp)
+            end
+
+            mod = if disp.zero? && base != :ebp then 0 elsif disp.between?(-128, 127) then 1 else 2 end
+            if index || base == :esp
+              emit([(mod << 6) | (field << 3) | 4, (scale << 6) | ((index ? field_of(index) : 4) << 3) | field_of(base)].pack("C*"))
+            else
+              emit([(mod << 6) | (field << 3) | field_of(base)].pack("C"))
+            end
+            return if mod.zero?
+
+            mod == 1 ? emit([disp & 0xFF].pack("C")) : dword(disp)
+          end
 
           def emit_memory(field, memory)
             return emit([(field << 3) | 6].pack("C")) && word(memory.disp) if memory.base.nil?

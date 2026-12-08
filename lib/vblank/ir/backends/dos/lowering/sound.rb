@@ -23,7 +23,7 @@ module VBlank
             MOST_RECORDING_BYTES = 256 * 1024
 
             PART_RECORDING_SHAPES = "recordings with a loudness shape (`envelope:`)"
-            PART_LONG_RECORDINGS = "recordings of more than #{MOST_SAMPLES} samples, or #{MOST_RECORDING_BYTES / 1024}K in all"
+            PART_LONG_RECORDINGS = "recordings of more than #{MOST_SAMPLES} samples, or #{MOST_RECORDING_BYTES / 1024}K in all".freeze
 
             # Whether +program+ makes any sound this build plays.
             def self.used_by?(program) = program.walk.any? { |node| STATEMENT_KINDS.include?(node.kind) }

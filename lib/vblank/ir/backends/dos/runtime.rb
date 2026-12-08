@@ -212,6 +212,7 @@ module VBlank
             emit_picture_shown(asm, memory, sprites: sprites, view: view) if second
             emit_keyboard(asm, memory)
             emit_timer(asm, memory)
+            Flat.emit_exception_handler(asm) if memory.screen.flat?
             emit_number_routines(asm)
             emit_fraction_divide(asm) if fractions
             Lists.emit(asm, memory, sorts: sorts, packs: packs) if lists
@@ -245,6 +246,8 @@ module VBlank
           PSP_TAIL_LENGTH = 0x80
 
           def emit_start(asm, memory, palette, starts, saves, clock, second, samples: false)
+            return emit_start_in_protected_mode(asm, memory, palette, starts, clock, second) if memory.screen.flat?
+
             ica = Diagnostics::DOSMemory
             asm.label("start")
             # ES is the program's PSP, whose command tail says whether a reader asked for the gate: " HOLD", its
@@ -332,6 +335,93 @@ module VBlank
             Rows.emit_picture_segment(asm, memory.screen, :back)
             asm.call("main")
             asm.jmp("rt_halt")
+          end
+
+          # THE START OF A FLAT BUILD, from where its real-mode start (Flat.emit_real_mode_start) jumped in with the
+          # processor in 32-bit protected mode: the segment registers set to the program's descriptors, then what the
+          # plain start does after setting DS and the mode, and then the interrupts the way protected mode has
+          # them (Flat): the interrupt controller's IRQs moved off the vectors the processor keeps for faults, the
+          # timer set, and the interrupts let in. BL is still the byte the command tail asked for the gate with.
+          def emit_start_in_protected_mode(asm, memory, palette, starts, clock, second)
+            ica = Diagnostics::DOSMemory
+            h = Console::DOSHardware
+            asm.label("rt_protected")
+            asm.mov_segment(:ax, :data)
+            asm.mov(:ds, :ax)
+            asm.mov(:ss, :ax)
+            asm.mov(:esp, 0xFFFE)
+            asm.mov(:es, :ax)
+            asm.mov_segment(:ax, :flat0)
+            asm.mov(:fs, :ax)
+            asm.cld
+            asm.xor(:di, :di)
+            asm.mov(:cx, memory.cleared_bytes / 4)
+            asm.xor(:eax, :eax)
+            asm.stos(32, rep: true)
+            ([:back] + (second ? [:shown] : [])).each do |picture|
+              Rows.emit_picture_segment(asm, memory.screen, picture)
+              asm.xor(:eax, :eax)
+              Rows.emit_fill_picture(asm, memory.screen, "rt_start_#{picture}")
+            end
+            asm.call("rt_clock_start") if clock
+            asm.mov(:dx, h::DAC_WRITE_INDEX)
+            asm.xor(:al, :al)
+            asm.out_to_dx(:al)
+            asm.inc(:dx)
+            palette.each do |color|
+              dac_of(color).each do |channel|
+                asm.mov(:al, channel)
+                asm.out_to_dx(:al)
+              end
+            end
+            starts.each { |offset, number| asm.mov(X86.mem(nil, offset, size: 32), number & 0xFFFF_FFFF) }
+            emit_interrupts_start(asm, memory)
+            # THE GATE, as the plain start has it, in the 16 bytes at 0040:00F0 that a reader looks in.
+            asm.mov_segment(:ax, :flat0)
+            asm.mov(:es, :ax)
+            asm.cmp(:bl, "H".ord)
+            asm.jne("rt_gate_open")
+            asm.mov(X86.mem(nil, ica::START_GATE_AT, seg: :es, size: 8), 1)
+            asm.label("rt_start_gate")
+            asm.mov(:al, X86.mem(nil, ica::START_GATE_AT, seg: :es))
+            asm.test(:al, :al)
+            asm.jne("rt_start_gate")
+            asm.label("rt_gate_open")
+            asm.cli
+            asm.mov(:eax, X86.mem(nil, memory[Frame::KEY_HELD], size: 32))
+            asm.mov(X86.mem(nil, memory[Frame::HELD], size: 32), :eax)
+            asm.mov(X86.mem(nil, memory[Frame::KEY_PRESSED], size: 32), 0)
+            asm.sti
+            asm.call("rt_sleep_until_retrace")
+            asm.mov(:eax, X86.mem(nil, memory[Frame::TIMER_TICKS], size: 32))
+            asm.mov(X86.mem(nil, memory[Frame::TICKS_MARK], size: 32), :eax)
+            Rows.emit_picture_segment(asm, memory.screen, :back)
+            asm.call("main")
+            asm.jmp("rt_halt")
+          end
+
+          # The interrupt controller's IRQs moved to the vectors the interrupt table has handlers at
+          # (Flat::INTERRUPT_BASE) with the same ones masked as were, the second controller's all masked (none of its IRQs is
+          # used), then the timer chip set and the interrupts let in.
+          def emit_interrupts_start(asm, memory)
+            h = Console::DOSHardware
+            asm.cli
+            asm.in_byte(0x21)
+            asm.mov(:dh, :al) # the mask the BIOS set
+            asm.mov(:al, 0x11) # initialise, and a fourth control word follows
+            asm.out_byte(h::INTERRUPT_CONTROLLER)
+            asm.mov(:al, Flat::INTERRUPT_BASE)
+            asm.out_byte(0x21)
+            asm.mov(:al, 4) # the second controller is on IRQ 2
+            asm.out_byte(0x21)
+            asm.mov(:al, 1) # 8086 mode
+            asm.out_byte(0x21)
+            asm.mov(:al, :dh)
+            asm.out_byte(0x21)
+            asm.mov(:al, 0xFF)
+            asm.out_byte(0xA1)
+            emit_timer_start(asm, memory)
+            asm.sti
           end
 
           # The end of a pass, stopping, and the wait for a retrace they share.
@@ -543,14 +633,16 @@ module VBlank
           # the BIOS's routine kept to be called. ES is nought (the interrupt table's segment) and interrupts are off.
           def emit_timer_start(asm, memory)
             h = Console::DOSHardware
-            bios = memory[Frame::BIOS_TIMER]
-            asm.mov(:ax, X86.mem(nil, h::TIMER_VECTOR, seg: :es))
-            asm.mov(X86.mem(nil, bios), :ax)
-            asm.mov(:ax, X86.mem(nil, h::TIMER_VECTOR + 2, seg: :es))
-            asm.mov(X86.mem(nil, bios + 2), :ax)
-            asm.mov_offset(:ax, "rt_timer")
-            asm.mov(X86.mem(nil, h::TIMER_VECTOR, seg: :es), :ax)
-            asm.mov(X86.mem(nil, h::TIMER_VECTOR + 2, seg: :es), :cs)
+            unless memory.screen.flat? # a flat program's interrupt table already names its routines (Flat)
+              bios = memory[Frame::BIOS_TIMER]
+              asm.mov(:ax, X86.mem(nil, h::TIMER_VECTOR, seg: :es))
+              asm.mov(X86.mem(nil, bios), :ax)
+              asm.mov(:ax, X86.mem(nil, h::TIMER_VECTOR + 2, seg: :es))
+              asm.mov(X86.mem(nil, bios + 2), :ax)
+              asm.mov_offset(:ax, "rt_timer")
+              asm.mov(X86.mem(nil, h::TIMER_VECTOR, seg: :es), :ax)
+              asm.mov(X86.mem(nil, h::TIMER_VECTOR + 2, seg: :es), :cs)
+            end
             asm.mov(:al, h::PIT_SET_COUNTER_0)
             asm.out_byte(h::PIT_COMMAND)
             asm.mov(:al, timer_count(memory.screen) & 0xFF)
@@ -571,6 +663,13 @@ module VBlank
             asm.mov_segment(:ax, :data)
             asm.mov(:ds, :ax)
             asm.inc(X86.mem(nil, memory[Frame::TIMER_TICKS], size: 32))
+            if memory.screen.flat? # the BIOS's routine is not there to be called: see Flat, "Interrupts"
+              asm.mov(:al, h::END_OF_INTERRUPT)
+              asm.out_byte(h::INTERRUPT_CONTROLLER)
+              asm.pop(:ds)
+              asm.pop(:ax)
+              return asm.iret
+            end
             asm.add(X86.mem(nil, memory[Frame::BIOS_TIME], size: 16), timer_count(memory.screen))
             asm.jb("rt_timer_bios")
             asm.mov(:al, h::END_OF_INTERRUPT)
@@ -730,7 +829,10 @@ module VBlank
 
           # A segment register pointed at +segment+: a segment of the program's by its name, or a number.
           def emit_segment_into(asm, register, segment)
-            segment.is_a?(Symbol) ? asm.mov_segment(:ax, segment) : asm.mov(:ax, segment)
+            if segment.is_a?(Symbol) then asm.mov_segment(:ax, segment)
+            elsif asm.code32? && segment == VIDEO then asm.mov_segment(:ax, :video) # the card's memory has a descriptor
+            else asm.mov(:ax, segment)
+            end
             asm.mov(register, :ax)
           end
 

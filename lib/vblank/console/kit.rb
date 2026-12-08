@@ -547,12 +547,21 @@ module VBlank
                                  build: { video_mode: :vesa_640x480 },
                                  note: "VESA mode 101h, 640 × 480 pixels of 256 colours, which the card's " \
                                        "memory shows in banks of 64K")
-      DOS_VARIANTS = Ractor.make_shareable({ mode_x: MODE_X, vesa_640x480: VESA_640X480 })
+      # 32-bit protected mode with flat memory, for a game too big for real mode's 64K segments: code, numbers,
+      # pictures and tables past 64K each. The screen is the plain one's; only the program's way of reaching
+      # memory changes (IR::Backends::DOS::Flat), so the card, the keys and the frame are the plain console's.
+      FLAT = Variant.new(name: :flat, title: "32-bit flat memory",
+                         changes: {},
+                         build: { video_mode: :mode_13h, memory: :flat },
+                         note: "the processor in 32-bit protected mode, which reaches every byte of memory with " \
+                               "an address of 32 bits, where real mode reaches 64K at a time")
+      DOS_VARIANTS = Ractor.make_shareable({ mode_x: MODE_X, vesa_640x480: VESA_640X480, flat: FLAT })
 
       def variants = DOS_VARIANTS
       def answers = DOSAnswers
       def answers_page = answers.reference(not_yet: IR::Backends::DOS::Lowering::NOT_LOWERED_YET,
                                            parts_not_made: [IR::Backends::DOS::Lowering::VARIANT_PART,
+                                                            IR::Backends::DOS::Lowering::FLAT_PART,
                                                             IR::Backends::DOS::Lowering::Sprites::PART,
                                                             IR::Backends::DOS::Lowering::Scenery::PART,
                                                             IR::Backends::DOS::Lowering::PART_FADE,

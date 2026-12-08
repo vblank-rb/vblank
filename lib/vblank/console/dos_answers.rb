@@ -29,7 +29,8 @@ module VBlank
         # --- building, the screen and settings ---
         screen: works("`screen :bitmap` and `screen :tiled` work: the processor draws both into a picture in " \
                       "memory that the VGA card shows. The game's screen is the card's whole picture, 320 × 200 " \
-                      "in mode 13h (the variants :mode_x and :vesa_640x480 are 320 × 240 and 640 × 480), so a " \
+                      "in mode 13h (the variants :mode_x and :vesa_640x480 are 320 × 240 and 640 × 480, and :flat is this screen in " \
+                      "32-bit protected mode, for a game with code, pictures or tables past 64K), so a " \
                       "game laid out from `screen_width` and `screen_height` fills it. A painted picture has a " \
                       "colour of fifteen bits in each pixel, kept as one of 256 colours in the card's palette. " \
                       "`tear_free: true` changes nothing: every painted screen is drawn in memory and sent to the card " \

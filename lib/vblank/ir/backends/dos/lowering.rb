@@ -148,7 +148,7 @@ module VBlank
             make_art
             make_music_table
             make_sound_region
-            DOS.refuse_too_much_art!(@art.bytesize)
+            DOS.refuse_too_much_art!(@art.bytesize) unless flat? # made as far as 64K; flat holds tables past it
             @scene = keep_local(:scene, start: -1) unless @plan.scenes.empty?
             reserve_lists
             keep_timer_numbers
@@ -177,6 +177,7 @@ module VBlank
             @plan.refuse_routines_that_call_themselves!
             @plan.refuse_what_console_lacks!
             refuse_unmade_variant!
+            refuse_unmade_flat!
             refuse_unmade_screens!
             refuse_unmade_sprites!
             refuse_unmade_fades!
@@ -202,6 +203,23 @@ module VBlank
 
           # The screens the runtime sets and sends a picture to (Runtime::ModeX is the 320 × 240 one's).
           MODES_MADE = %i[mode_13h mode_x].freeze
+
+          # What the flat build (variants: { dos: :flat }, Runtime::Flat) does not make yet.
+          FLAT_PART = "32-bit flat memory with saves in a file or sound"
+
+          # A flat program is in protected mode, where DOS is not there to call: a file (saves) and the Sound
+          # Blaster's buffer and interrupt are made for real mode alone so far.
+          def refuse_unmade_flat!
+            return unless flat?
+
+            what = if saves? then "saves in a file"
+                   elsif Sound.used_by?(@program) then "sound"
+                   end
+            return unless what
+
+            raise NotMadeYet.new("This game has #{what}. The #{CONSOLE.title} build for 32-bit flat memory cannot make that yet. " \
+                                 "To fix this, remove dos: from variants: or from --variant.", part: FLAT_PART)
+          end
 
           # A variant whose screen is not made yet (Console::DOSKit::DOS_VARIANTS): the program would set
           # another mode and draw its rows while the game is told it has the variant's. So a game that names
@@ -379,10 +397,20 @@ module VBlank
             make_pose_tables
             make_sprite_tables
             make_sprite_block_table
-            make_tables
+            make_tables unless flat?
             make_sprite_tile_art
             make_scenery_art
+            return unless flat?
+
+            # What is reached by a place of 16 bits (a picture's, a poses' table's) is held to the first 64K; a table is
+            # read through a place of 32 bits, so the tables come after all of it and may run as far as memory does.
+            DOS.refuse_too_much_art!(@art.bytesize)
+            make_tables
           end
+
+          # Whether the program is built for 32-bit protected mode (Runtime::Flat), where a table or a picture
+          # may be past 64K.
+          def flat? = @memory.screen.flat?
 
           # For each `blit` of several pictures, a table of their places (a word each) that the number picks from.
           # The same for each side of a `pixels_overlap`.
@@ -1169,6 +1197,8 @@ module VBlank
           # keeps it at (LoweringPlan#table_keeping), the low byte first.
           def make_tables
             @plan.tables_read.each do |table|
+              next if @art_places.key?(table_key(table.name)) # laid with the sprite tiles' art
+
               bytes, = @plan.table_keeping(table)
               @art_places[table_key(table.name)] = @art.bytesize
               @art << table.values.flat_map { |entry| Array.new(bytes) { |i| (Int32.wrap(entry) >> (8 * i)) & 0xFF } }.pack("C*")
@@ -1184,13 +1214,20 @@ module VBlank
             table = @plan.tables.fetch(node.name) { raise LoweringError, "the table #{node.name.inspect} is read and never declared" }
             bytes, signed = @plan.table_keeping(table)
             emit_value(LoweringPlan.index_kept_in_range(node.index, table.values.length))
-            @asm.mov(:bx, :ax)
-            @asm.shl(:bx, bytes.bit_length - 1) if bytes > 1
-            @asm.add(:bx, @art_places.fetch(table_key(table.name)))
+            # A flat build reads the entry with one 32-bit address: [index * entry size + the table's place], where the
+            # index (in range, so not negative) and the place need more than 16 bits.
+            entry = if flat?
+                      X86.mem(nil, @art_places.fetch(table_key(table.name)), index: :eax, scale: bytes, size: bytes * 8)
+                    else
+                      @asm.mov(:bx, :ax)
+                      @asm.shl(:bx, bytes.bit_length - 1) if bytes > 1
+                      @asm.add(:bx, @art_places.fetch(table_key(table.name)))
+                      X86.mem(:bx, 0, size: bytes * 8)
+                    end
             @asm.mov_segment(:cx, :art)
             @asm.push(:ds)
             @asm.mov(:ds, :cx)
-            emit_table_entry_read(X86.mem(:bx, 0, size: bytes * 8), bytes, signed)
+            emit_table_entry_read(entry, bytes, signed)
             @asm.pop(:ds)
           end
 

@@ -140,6 +140,139 @@ class TestX86 < Minitest::Test
     assert_equal "90 b8 05 00 90", hex(asm.assemble.bytes)
   end
 
+  # THE SAME INSTRUCTIONS IN 32-BIT CODE (a flat build's, `bits(32)`), where the prefixes mean the other way
+  # about: no 66h for a 32-bit number, 66h for a 16-bit one, and 67h for an address of 16 bits. Made by
+  # LLVM's assembler as the table above was (`.code32`), except where a line says otherwise.
+  ENCODINGS_32 = [
+    [-> { mov(:ax, 0x13) }, "66 b8 13 00"],
+    [-> { mov(:eax, 0x12345678) }, "b8 78 56 34 12"],
+    [-> { mov(:bx, :ax) }, "66 89 c3"],
+    [-> { add(:eax, :ebx) }, "01 d8"],
+    [-> { add(:eax, 5) }, "83 c0 05"],
+    [-> { add(:ax, 0x1234) }, "66 05 34 12"],
+    [-> { mov(:eax, mem(:bx, 4)) }, "67 8b 47 04"],
+    [-> { mov(:ax, mem(:bx, 0, index: :si)) }, "67 66 8b 00"],
+    [-> { mov(:eax, mem(nil, 0x100, size: 32, wide: true)) }, "a1 00 01 00 00"],
+    [-> { mov(mem(nil, 0x100, size: 32, wide: true), :eax) }, "a3 00 01 00 00"],
+    [-> { mov(:ax, mem(nil, 0x100, size: 16, wide: true)) }, "66 a1 00 01 00 00"],
+    [-> { mov(:eax, mem(:ebx, 4)) }, "8b 43 04"],
+    [-> { mov(:eax, mem(:ebx, 0, index: :esi, scale: 4)) }, "8b 04 b3"],
+    [-> { mov(:eax, mem(:ebx, 300, index: :esi, scale: 4)) }, "8b 84 b3 2c 01 00 00"],
+    [-> { mov(:eax, mem(nil, 0x12345, index: :esi, scale: 2)) }, "8b 04 75 45 23 01 00"],
+    [-> { mov(:eax, mem(:ebp, 0)) }, "8b 45 00"],
+    [-> { mov(:eax, mem(:esp, 8)) }, "8b 44 24 08"],
+    [-> { mov(:eax, mem(:edi, -4)) }, "8b 47 fc"],
+    [-> { mov(:ax, mem(:bx, 300, index: :si)) }, "67 66 8b 80 2c 01"],
+    [-> { mov(:ax, mem(:bx, 0, seg: :es)) }, "26 67 66 8b 07"],
+    [-> { push(:ax) }, "66 50"],
+    [-> { push(:eax) }, "50"],
+    [-> { pop(:ebx) }, "5b"],
+    [-> { inc(:ax) }, "66 40"],
+    [-> { inc(:eax) }, "40"],
+    [-> { dec(:ecx) }, "49"],
+    [-> { xchg(:ax, :bx) }, "66 93"],
+    [-> { xchg(:eax, :ebx) }, "93"],
+    [-> { cdq }, "99"],
+    [-> { cwd }, "66 99"],
+    [-> { stos(32, rep: true, wide: true) }, "f3 ab"],
+    [-> { stos(16, rep: true, wide: true) }, "66 f3 ab"],
+    [-> { movs(8, rep: true, wide: true) }, "f3 a4"],
+    [-> { test(:eax, :eax) }, "85 c0"],
+    [-> { imul(:eax, :ebx) }, "0f af c3"],
+    [-> { movzx(:eax, :al) }, "0f b6 c0"],
+    [-> { movsx(:eax, :bx) }, "0f bf c3"],
+    [-> { shl(:eax, :cl) }, "d3 e0"],
+    [-> { sar(:eax, 3) }, "c1 f8 03"],
+    [-> { mov(mem(:bx, 5, size: 8), 1) }, "67 c6 47 05 01"],
+    [-> { mov(mem(nil, 0x100, size: 16, wide: true), 0x1234) }, "66 c7 05 00 01 00 00 34 12"],
+    [-> { mov(mem(:bx, 0, size: 32), 0x12345678) }, "67 c7 07 78 56 34 12"],
+    [-> { mov_from_cr0(:eax) }, "0f 20 c0"],
+    [-> { mov_to_cr0(:eax) }, "0f 22 c0"],
+    [-> { mov(:ds, :ax) }, "66 8e d8"],
+    [-> { iret }, "cf"]
+  ].freeze
+
+  # A string instruction of 16-bit code's habits (DI and CX count) is the one with 67h in 32-bit code.
+  def test_each_instruction_in_32_bit_code_is_the_bytes_an_independent_assembler_makes
+    ENCODINGS_32.each do |written, expected|
+      asm = X86.new(flat: true)
+      asm.bits(32)
+      asm.instance_exec(&written)
+
+      assert_equal expected, hex(asm.assemble.bytes), expected
+    end
+  end
+
+  def test_a_string_instruction_of_32_bit_code_with_16_bit_addresses_counts_in_cx_and_di
+    asm = X86.new(flat: true)
+    asm.bits(32)
+    asm.stos(32, rep: true)
+
+    assert_equal "67 f3 ab", hex(asm.assemble.bytes)
+  end
+
+  def test_a_jump_in_32_bit_code_has_a_32_bit_distance
+    asm = X86.new(flat: true)
+    asm.bits(32)
+    asm.label("top")
+    asm.nop
+    asm.jmp("end")
+    asm.nop
+    asm.label("end")
+    asm.je("top")
+
+    assert_equal "90 e9 01 00 00 00 90 0f 84 f3 ff ff ff", hex(asm.assemble.bytes)
+  end
+
+  def test_32_bit_code_loads_a_selector_and_a_whole_offset
+    asm = X86.new(flat: true)
+    asm.selectors = { art: 0x18 }
+    asm.bits(32)
+    asm.mov_segment(:ax, :art)
+    asm.mov_offset(:bx, "there")
+    asm.label("there")
+
+    assert_equal "66 b8 18 00 bb 09 00 00 00", hex(asm.assemble.bytes)
+  end
+
+  def test_16_bit_code_of_a_flat_build_still_has_its_segments_relocated
+    asm = X86.new(flat: true)
+    asm.mov_segment(:ax, :data)
+
+    assert_equal [1], asm.assemble(data: 0x123).segment_words
+  end
+
+  def test_the_jump_from_16_bit_code_into_the_32_bit_code_names_a_selector_and_an_offset
+    asm = X86.new(flat: true)
+    asm.jmp_far_to_code32(0x08, "here")
+    asm.label("here")
+
+    assert_equal "66 ea 08 00 00 00 08 00", hex(asm.assemble.bytes)
+  end
+
+  def test_an_interrupt_gate_holds_its_routine_s_offset_in_two_halves
+    asm = X86.new(flat: true)
+    asm.nop
+    asm.interrupt_gate(0x08, "routine")
+    asm.label("routine")
+
+    assert_equal "90 09 00 08 00 00 8e 00 00", hex(asm.assemble.bytes)
+  end
+
+  def test_only_a_flat_build_has_32_bit_code_and_32_bit_code_has_no_int
+    assert_raises(X86::Error) { X86.new.bits(32) }
+    asm = X86.new(flat: true)
+    asm.bits(32)
+
+    assert_raises(X86::Error) { asm.int(0x10) }
+  end
+
+  def test_a_wide_place_needs_32_bit_registers
+    assert_raises(X86::Error) { X86.mem(:bx, 0, wide: true) }
+    assert_raises(X86::Error) { X86.mem(:ebx, 0, index: :esp) }
+    assert_raises(X86::Error) { X86.mem(:bx, 0, scale: 4) }
+  end
+
   def test_a_label_that_is_never_placed_is_refused
     asm = X86.new
     asm.jmp("nowhere")
