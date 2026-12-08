@@ -350,6 +350,24 @@ class TestArrayWalks < Minitest::Test
     end
   end
 
+  # A walk written where a `while` goes round: the build walks the body more than once, and a walk's own locals (its answer)
+  # start new each time.
+  def test_a_walk_in_a_loop_the_build_walks_twice
+    agrees("find in a while that changes an Array", reads: %i[b c], passes: 4, on: COMPILER) do
+      xs = [7, 4, 3, 0]
+      b = c = 0
+      game_loop do
+        i = 0
+        while i < xs.size && xs[i] > 2
+          i += 1
+          xs[0] += 1
+          b = WALK_NUMBERS.find { |each| each == i } || 3
+          c = WALK_NUMBERS.any? { |each| each > i + 2 } ? i : -1
+        end
+      end
+    end
+  end
+
   def test_a_block_that_changes_the_game_is_refused
     refused("count that adds", /test_array_walks.rb:\d+: A block given to `count` that changes the game cannot run on the console\./, on: :compiled) do
       xs = [1, 2]

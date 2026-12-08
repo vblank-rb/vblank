@@ -1044,6 +1044,7 @@ module VBlank
       def walk_written_out(node, receiver, arguments)
         refuse_walk_block!(ArrayWalks.refusal(node))
         written = ArrayWalks.written(node, leaves_by_break?(receiver) ? :break : :flag, given: !arguments.empty?)
+        forget_walk_locals(written)
         write_local(node, written.given.to_sym, 0, arguments.first) if written.given
         written.starts.each { |line| statement(line) }
         # What the `each` gives is never read, so a `break` out of it keeps no value (Loops#walk_answer).
@@ -1056,6 +1057,17 @@ module VBlank
           @unused_calls.delete(written.walk)
         end
         value(written.answer)
+      end
+
+      # The locals a walk keeps its answer in start new at every call. A loop the game runs is walked more than once while
+      # building, and a local left by an earlier walk of its body, at a shallower depth, would be written as the game's own
+      # local is, where it was never made a variable first.
+      def forget_walk_locals(written)
+        scope = pass_scope(0)
+        [*written.starts, written.walk, written.answer].flat_map { |line| local_writes(line) }.each do |depth, name|
+          scope.delete(name) if depth.zero? && name.start_with?("__walk_")
+        end
+        scope.delete(written.given.to_sym) if written.given
       end
 
       def refuse_walk_block!(refused)
