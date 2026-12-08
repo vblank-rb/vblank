@@ -78,14 +78,55 @@ module VBlank
           # address, [gs:index * scale + place], and no segment register is loaded for the read: a load takes several
           # clocks in protected mode, where the processor reads the descriptor, and a read is the hot path.
           #
-          # The other design is one selector for the whole image, with DS and SS on it, so that no routine loads a
-          # register at all. It would turn every place the narrow routines name (a variable, a list, a picture) into
-          # an offset from the start of the image, which means a wide address in each of them. GS on the art gets the
-          # saving where it is measured, and leaves the narrow routines as the plain build has them.
+          # The other design, one selector for the whole image with DS and SS on it, would turn every place the
+          # narrow routines name (a variable, a list, a picture) into an offset from the start of the image, a wide
+          # address in each of them. GS on the art gets the saving where it is measured and leaves the narrow
+          # routines as the plain build has them.
           #
-          # We move to the image selector when something other than the art must be reached with a wide address
-          # by many routines: memory past 1 MB (a place beyond the image has no segment of its own to name) is the
-          # first such, and the work that adds it should look at this again.
+          # ### Art above 1 MB (the design that was chosen for memory past the first megabyte)
+          #
+          # The image selector was to be moved to when a place beyond the image had no segment of its own. It has
+          # one here, and a better one: a selector whose BASE is fixed. DOS loads the image wherever it finds room,
+          # so a place in the image is a number only the loader knows, and a selector over the image needs the
+          # load address added to every place; memory above 1 MB is at 100000h whatever the loader did. So the art
+          # selector's base is a choice made when the game is built: where the game's pictures and tables fit what
+          # DOS leaves in the first megabyte (about 600K, MOST_CONVENTIONAL_BYTES) the base is the art's place in
+          # the image, as before; where they do not, the whole art lives at EXTENDED_BASE (100000h), and the same
+          # selector, held in GS for the whole run, names it. Every place in the art, picture or table or tile, is
+          # an offset from the start of the art that the build knows, and no routine is widened or loads a register
+          # for it: the routines that read the art already read it through GS or load the art's selector.
+          #
+          # What DOS loads is then the image without the art: the header of the MZ file counts only the code, and the art
+          # follows it in the file as an overlay DOS never reads. The start reads it from the program's own file
+          # into extended memory (rt_load_art): it finds the file's name where DOS leaves it (the environment's
+          # tail, the word at 2Ch in the PSP), opens it and reads it a bounce buffer at a time through DOS
+          # (Flat.emit_real_mode_call), copying each piece up with a 32-bit move. The art is the last bytes of the file, so
+          # the program seeks to its size from the end and needs no number that depends on the header.
+          #
+          # Extended memory is the machine's own memory past 1 MB, which the BIOS reports in kilobytes (INT 15h,
+          # AH=88h) from the real-mode start, before the switch. A game that needs more than the machine has
+          # says so in words and leaves. The limit a build holds a game to is MOST_EXTENDED_BYTES, the 15 MB that
+          # call can report on every machine: past it a game is refused at build time. A memory manager that takes
+          # extended memory (HIMEM.SYS reports none through that call) leaves a game none, and the message says so.
+          #
+          # ### Calling DOS from protected mode (Flat.emit_real_mode_call)
+          #
+          # DOS runs in real mode, so a call to it is made by going back there and returning. That is a routine of 16-bit
+          # code, in the first 64K of the code where a 16-bit offset reaches it (a 16-bit code descriptor, CODE16, has a
+          # limit of 64K): it saves the stack pointer, loads every data segment register with a descriptor of 64K
+          # limit (REAL_DATA; the processor keeps a segment's limit through the switch, and real mode needs 64K),
+          # clears bit 0 of CR0, jumps far to real-mode code, restores the interrupt table of real mode, puts the
+          # interrupt controller back to the BIOS's vectors (08h) and its mask as the BIOS had it, and lets
+          # interrupts in (the BIOS's disk routines wait on them). It then does `int 21h` with the registers a block of
+          # numbers in the data segment holds (REAL_REGISTERS), writes them back, and returns the way it came:
+          # interrupts off, the controller moved again, the program's tables, PE, a far jump to rt_protected_again.
+          # The one place saves in a file (gba-xstu1.59) and the sound's buffer will call DOS through is this routine,
+          # so it is general: any interrupt of DOS or the BIOS, with the registers set by the caller. The bounce buffer
+          # for a file's bytes is a place of the data segment, since real mode's DS is the data segment.
+          #
+          # The picture of the run is the same: the game's pictures and numbers stay in the first megabyte
+          # (DMA and the card need that), only the art moves. Variables past 64K are a separate step ("not
+          # made yet").
           #
           # ### What is not made yet
           #
