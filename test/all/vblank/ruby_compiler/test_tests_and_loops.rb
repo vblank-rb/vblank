@@ -6,6 +6,8 @@ require "ruby_answers"
 # Tests, loops and the locals of a pass on the plain Ruby compiler, held to Ruby's own answers
 # (RubyAnswers): each case runs as plain Ruby and as the game built by the compiler, and by the
 # rewrite where the rewrite answers it too, on every lowering.
+NextBall = Struct.new(:x, :speed)
+
 class TestTestsAndLoops < Minitest::Test
   include RubyAnswers
 
@@ -1435,6 +1437,214 @@ class TestTestsAndLoops < Minitest::Test
         case a when 2, (a > 3 && next) then b += 1 else b += 5 end
         case when a == 2, (a > 2 && next) then b += 1 else b += 5 end
         b += 10
+      end
+    end
+  end
+
+  # --- next in a block a game verb is given ---
+
+  def test_next_in_a_repeat_under_a_known_test
+    agrees("repeat(5) { |i| next if i.odd?; m += i }", reads: %i[m], passes: 2, on: COMPILER) do
+      m = 0
+      game_loop do
+        repeat(5) do |i|
+          next if i.odd?
+
+          m += i
+        end
+      end
+    end
+  end
+
+  def test_next_in_a_repeat_under_a_played_test
+    agrees("repeat(4) { |i| next if i == n; m += i }", reads: %i[m], passes: 5, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        repeat(4) do |i|
+          next if i == n
+
+          m += i
+        end
+      end
+    end
+  end
+
+  def test_next_in_a_repeat_whose_count_is_played
+    agrees("repeat(n) { |i| next if i == 1; m += 10 + i }", reads: %i[m], passes: 5, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        repeat(n) do |i|
+          next if i == 1
+
+          m += 10 + i
+        end
+      end
+    end
+  end
+
+  def test_next_in_every_under_a_known_and_a_played_test
+    agrees("every(2) { next if n > 3; m += 1 }", reads: %i[m], passes: 12, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        every(2) do
+          next if n > 8
+
+          m += 1
+          next unless n.odd?
+
+          m += 10
+        end
+      end
+    end
+  end
+
+  def test_next_in_an_each_over_a_list
+    agrees("xs.each { |x| next if x == n; m += x }", reads: %i[m], passes: 5, on: COMPILER) do
+      xs = [1, 2, 3, 4]
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        xs.each do |x|
+          next if x == n
+          next if x == 4 && n == 3
+
+          m += x
+        end
+      end
+    end
+  end
+
+  def test_next_in_each_with_index_over_a_list
+    agrees("xs.each_with_index { |x, i| next if i == n; m += x * i }", reads: %i[m], passes: 5, on: COMPILER) do
+      xs = [5, 6, 7, 8]
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        xs.each_with_index do |x, i|
+          next if i == n
+
+          m += x * i
+        end
+      end
+    end
+  end
+
+  def test_next_in_a_played_list_walk_with_a_value
+    agrees("list.each { |x| next (m += 1) if x.odd?; m += x }", reads: %i[m], passes: 4, on: COMPILER) do
+      xs = [0, 0, 0]
+      m = 0
+      game_loop do
+        xs[m % 3] += 1
+        xs.each do |x|
+          next (m += 1) if x.odd?
+
+          m += x
+        end
+      end
+    end
+  end
+
+  def test_next_in_a_func_body
+    agrees("func(:bump) { next if k > 2; m += 1 }", reads: %i[m], passes: 6, on: COMPILER) do
+      k = 0
+      m = 0
+      func(:bump) do
+        next if k > 2
+
+        m += 1
+      end
+      game_loop do
+        k += 1
+        call :bump
+      end
+    end
+  end
+
+  def test_next_in_a_walk_of_structs_the_game_changes
+    agrees("balls.each { |ball| next if ball.speed > n; ball.x += ball.speed }", reads: %i[m], passes: 5, on: COMPILER) do
+      balls = [NextBall.new(10, 1), NextBall.new(20, 3), NextBall.new(30, 2)]
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        balls.each do |ball|
+          next if ball.speed > n
+
+          ball.x += ball.speed
+        end
+        m = balls.sum { |ball| ball.x }
+      end
+    end
+  end
+
+  def test_next_with_a_value_and_inside_a_test_in_a_repeat
+    agrees("repeat(4) { |i| a > 1 && next; next (m += 1) if i == 2; m += 10 }", reads: %i[m a], passes: 4, on: COMPILER) do
+      a = 0
+      m = 0
+      game_loop do
+        a += 1
+        repeat(4) do |i|
+          a > 2 && next
+          next (m += 1) if i == 2
+
+          m += 10
+        end
+      end
+    end
+  end
+
+  def test_a_local_set_before_and_after_a_next_in_a_repeat
+    agrees("repeat(3) { t = i; next if t == n; u = t * 2; m += u }", reads: %i[m], passes: 4, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        repeat(3) do |i|
+          t = i
+          next if t == n
+
+          u = t * 2
+          m += u
+        end
+      end
+    end
+  end
+
+  def test_next_in_a_block_inside_a_repeat_belongs_to_that_block
+    agrees("repeat(2) { 3.times { |j| next if j == 1; m += j }; m += 100 }", reads: %i[m], passes: 2, on: COMPILER) do
+      m = 0
+      game_loop do
+        repeat(2) do
+          3.times do |j|
+            next if j == 1
+
+            m += j
+          end
+          m += 100
+        end
+      end
+    end
+  end
+
+  def test_break_in_a_repeat_that_also_has_a_next_is_still_refused
+    refused("break and next in repeat", /`break` out of a verb's block/, on: :compiled) do
+      m = 0
+      game_loop do
+        m += 1
+        repeat(3) do |i|
+          next if i == 1
+          break if m > 2
+
+          m += 1
+        end
       end
     end
   end

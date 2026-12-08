@@ -57,6 +57,10 @@ module VBlank
         # Is the loop a counted walk, which gives what it walked where it ends on its own?
         attr_accessor :walks
 
+        # Is the "loop" the one round a verb's block is walked in, so that `next` has a place to jump to? A
+        # `break` there goes out of the verb, which the game cannot do.
+        attr_accessor :block_round
+
         # Is the loop's test being walked, where a jump is not built?
         attr_accessor :in_test
 
@@ -103,6 +107,9 @@ module VBlank
         return leave!(node, word) if frame.nil? && word == :next && @exit.kind == :block
         refuse_not_built!(node, "`#{word}` out of a game block") unless frame
         refuse_not_built!(node, "`#{word}` out of a verb's block") if frame.played == :verb
+        refuse_not_built!(node, "`break` out of a verb's block") if word == :break && frame.answer.block_round
+        return leave_block_round!(node, frame) if word == :next && frame.answer.block_round
+
         refuse_not_built!(node, "`#{word}` in a walk of an Array drawn as sprites") if frame.played == :drawn_walk
         if frame.played && word == :break
           frame.answer.plain = true
@@ -183,6 +190,14 @@ module VBlank
           keep_left(node, answer, given)
         end
         leave_round!(node, frame, :break)
+      end
+
+      # `next` at +node+ in a verb's block ends that run of the block: the one round it is walked in
+      # (#walk_block_played) is left, so no line after the jump is walked as one that runs.
+      def leave_block_round!(node, frame)
+        note_jump(frame)
+        @builder.record_loop_jump(:break)
+        raise Stopped
       end
 
       # Leaves a round of +frame+, a loop the game runs, by +word+ at +node+: the path ends here, so no
@@ -589,10 +604,36 @@ module VBlank
 
       # Walks +block+ given +given+, as code the game runs on some passes or rounds alone.
       def walk_block_played(block, given)
-        in_played_loop_or_branch { in_scope(block_locals(block, given)) { block.body && statement(block.body) } }
+        in_played_loop_or_branch do
+          in_scope(block_locals(block, given)) do
+            if block.body && next_of_block?(block.body)
+              in_one_round_loop { statement(block.body) }
+            else
+              block.body && statement(block.body)
+            end
+          end
+        end
       end
 
       private
+
+      # Does +node+ hold a `next` that leaves the block it is the body of: not one of a block, a loop or a
+      # method inside it, which each have a `next` of their own?
+      def next_of_block?(node)
+        return true if node.is_a?(Prism::NextNode)
+        return false if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode) || node.is_a?(Prism::DefNode)
+        return false if node.is_a?(Prism::WhileNode) || node.is_a?(Prism::UntilNode) || node.is_a?(Prism::ForNode)
+
+        node.compact_child_nodes.any? { |child| next_of_block?(child) }
+      end
+
+      # Runs +body+ in a loop of one round that the game runs, which a `next` of the verb's block jumps out
+      # of: the block's code ends there, and the game goes on after the verb's block.
+      def in_one_round_loop(&body)
+        answer = Answer.new(refusal: NO_LOOP_VALUE)
+        answer.block_round = true
+        @builder.repeat(1) { in_played_loop(answer, runs_once: true, &body) }
+      end
 
       # A played region that is no loop of Ruby's: a `break` in it is refused, as Ruby's `break`
       # out of a verb's block goes out of the verb, which the game cannot. A local unset before it
