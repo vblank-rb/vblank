@@ -668,6 +668,15 @@ module VBlank
         def steps_in(bytes) = Audio::Sound.wave_steps_of_bytes(bytes.byteslice(at, Audio::Sound::WAVE_BYTES).bytes)
       end
 
+      # An FM patch in the file (Audio::Music::Part#fm, until the file is read), given as a Score part's
+      # `plays:` in place of an Audio::FMInstrument: DSL::PackFMInstrument::BYTES bytes from +at+ on, as the
+      # pack keeps them. Until the file is read the part holds the patch itself, and the file turns it into
+      # the instrument it names (.fill_song), as the all-in-one build reads it as the game is built.
+      FMPatch = Data.define(:at) do
+        # The Audio::FMInstrument the patch's bytes in +bytes+, the file, come to.
+        def instrument_in(bytes) = DSL::PackFMInstrument.instrument_of(bytes.byteslice(at, DSL::PackFMInstrument::BYTES).bytes)
+      end
+
       # Must stay a method, not a constant: a shell's one-Ruby-file script carries this file but
       # not Audio, so nothing here may name Audio as the file loads.
       def self.wave_stand_in = Array.new(Audio::Sound::WAVE_SAMPLES, 0).freeze
@@ -766,7 +775,7 @@ module VBlank
         case node.kind
         when :screen then node.backdrop_from_file
         when :sample then node.from_file || node.settings_from_file
-        when :song then node.length_from_file || node.voices.filter_map { |part| part.from_file || part.wave_from_file }.first
+        when :song then node.length_from_file || node.voices.filter_map { |part| part.from_file || part.wave_from_file || (part.fm if part.fm.is_a?(FMPatch)) }.first
         when :table then node.from_file || node.painted_from_file
         else node.from_file
         end
@@ -999,6 +1008,7 @@ module VBlank
         node.voices = node.voices.map do |part|
           where = part.from_file
           part = where.voice_playing(notes_in(bytes, where), node.total_frames) if where
+          part = part.with(fm: part.fm.instrument_in(bytes)) if part.fm.is_a?(FMPatch)
           wave = part.wave_from_file
           wave ? part.with(wave: wave.steps_in(bytes), wave_from_file: nil) : part
         end

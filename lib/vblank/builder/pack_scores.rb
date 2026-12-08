@@ -102,10 +102,21 @@ module VBlank
         raise ArgumentError, "#{subject}, patch #{patch.index}: #{e.message}"
       end
 
-      # No console that reads its pack as the game starts has an FM chip, so such a build refuses a patch of the pack in plain words.
-      def refuse_fm_patch_read_at_start!(patch, verb)
-        raise ArgumentError, "#{verb} reading an FM patch from slot :#{patch.slot.layout.name}. A build that reads its pack as the game " \
-                             "starts does not make FM instruments. To fix this, build the game all-in-one, for the Sega Genesis."
+      # Where the patch +patch+ (a DSL::PackFMInstrument) names is in the start file, with the pack left out: the part holds
+      # where it is until the file is read (IR::StartFile::FMPatch).
+      def pack_fm_patch_in_start_file(patch, verb)
+        refuse_slot_from_elsewhere!(patch.slot, "#{verb} reading an FM patch from slot :#{patch.slot.layout.name}")
+        IR::StartFile::FMPatch.new(at: @pack_slot_starts.fetch(patch.slot.layout.name) + patch.first_byte)
+      end
+
+      # The notes of a part that plays FM name no instrument of the pack, as a build that reads its pack as the game starts has no
+      # place to keep them: an FM note's own instrument is a number the build cannot yet play from the file.
+      def refuse_pack_patches_in_notes!(handle, verb)
+        return unless handle.instruments.any?(DSL::PackFMInstrument)
+
+        raise ArgumentError, "#{verb} reading notes from slot :#{handle.slot.layout.name} that name an FM patch of the pack. A build " \
+                             "that reads its pack as the game starts plays an FM patch only as a whole part's. To fix this, give " \
+                             "each part one patch with `plays:`, or build the game all-in-one."
       end
 
       # Where the wave +wave+ (a DSL::PackWave) names is in the start file, with the pack left out:
@@ -134,11 +145,12 @@ module VBlank
         end
         parts = score.parts.map do |part|
           part = part.with(plays: pack_wave_in_start_file(part.plays, verb)) if part.plays.is_a?(DSL::PackWave)
-          refuse_fm_patch_read_at_start!(part.plays, verb) if part.plays.is_a?(DSL::PackFMInstrument)
+          part = part.with(plays: pack_fm_patch_in_start_file(part.plays, verb)) if part.plays.is_a?(DSL::PackFMInstrument)
           next part unless pack_notes?(part.notes)
 
           handle = part.notes.is_a?(DSL::PackSlot) ? part.notes.notes : part.notes
           refuse_slot_from_elsewhere!(handle.slot, "#{verb} reading notes from slot :#{handle.slot.layout.name}")
+          refuse_pack_patches_in_notes!(handle, verb)
           part.with(notes: handle)
         end
         score.with(parts: parts)

@@ -79,6 +79,28 @@ module PackScoresAtStartTests
   WAVES = [(0...16).map { |at| at * 17 }, (0...16).map { |at| ((15 - at) << 4) | (at % 7) }].freeze
   WAVES_AT = 2096
 
+  # Two FM patches of 46 bytes, as a sound driver's copy keeps them: for each operator its multiple, detune, total level,
+  # attack, rate scaling, decay, amplitude modulation, sustain rate, release, sustain level and SSG-EG, then the algorithm
+  # and the feedback. A part plays one with `plays: pack[:patches].fm_instrument(1)`, and a note names one in its part's
+  # `notes(instruments: [...])`.
+  FM_PATCHES = [
+    [[1, 0, 0, 31, 0, 8, 0, 0, 7, 6, 0], [14, 0, 30, 31, 1, 12, 0, 2, 15, 0, 0], [1, 0, 0, 31, 0, 6, 0, 0, 7, 0, 0],
+     [2, 3, 25, 31, 2, 10, 0, 1, 9, 4, 0]].flatten + [4, 3],
+    [[1, 0, 0, 31, 0, 0, 0, 0, 15, 0, 0], [2, 1, 10, 31, 0, 0, 0, 0, 15, 0, 0], [4, 5, 20, 31, 0, 0, 0, 0, 15, 0, 8],
+     [8, 7, 30, 20, 3, 31, 0, 0, 15, 0, 0]].flatten + [7, 0]
+  ].freeze
+  FM_PATCHES_AT = 2200
+  FM_SETTINGS = %i[multiple detune total_level attack rate_scaling decay amplitude_modulation sustain_rate release sustain_level ssg_eg].freeze
+
+  # The FM instrument patch +index+ of FM_PATCHES comes to, written out by hand. Called back from the game's block, so it is public.
+  def fm_patch_by_hand(index)
+    bytes = FM_PATCHES.fetch(index)
+    operators = bytes.first(44).each_slice(FM_SETTINGS.length).map do |numbers|
+      FM_SETTINGS.zip(numbers).to_h.merge(amplitude_modulation: numbers[6] == 1)
+    end
+    VBlank::Audio::FMInstrument.new(algorithm: bytes[44], feedback: bytes[45], operators: operators)
+  end
+
   # Wave +index+ of WAVES as the 32 steps a part written by hand plays.
   private def wave_steps(index) = WAVES.fetch(index).flat_map { |byte| [byte >> 4, byte & 0xF] }
 
@@ -86,10 +108,11 @@ module PackScoresAtStartTests
   # +timing+ is what its song's length and loop hold, and with +waves+ it holds WAVES.
   # +timing_packing+ is how the timing slot's numbers are written: two bytes, low byte first, unless
   # the game names another shape for the slot (+timing_slot+ of #scored_game).
-  private def pack_file(parts, timing: TIMING, waves: false, timing_packing: "v*")
+  private def pack_file(parts, timing: TIMING, waves: false, patches: false, timing_packing: "v*")
     slots = parts.transform_values { |notes| records(notes) }.merge(settings: [*SHAPE, HOLDS_FROM].pack("C*"),
                                                                     timing: timing.pack(timing_packing))
     slots[:waves] = WAVES.flatten.pack("C*") if waves
+    slots[:patches] = FM_PATCHES.flatten.pack("C*") if patches
     VBlank::Original::Pack.holding(slots, sha1: Digest::SHA1.hexdigest("made up"), build_version: "1").to_bytes
   end
 
@@ -100,8 +123,8 @@ module PackScoresAtStartTests
   # handed a way to get one of them for a part's `plays:`, the same way.
   # +timing_slot+ is the timing slot's shape: its width and whether it goes below zero, and its
   # byte order where it names one. +driver+ is the game's `sound_driver` settings, or nil for none.
-  private def scored_game(parts, folder: nil, instruments: {}, plays: true, waves: false, timing_slot: { width: :half, signed: false },
-                          driver: nil, &scores)
+  private def scored_game(parts, folder: nil, instruments: {}, plays: true, waves: false, patches: false,
+                          timing_slot: { width: :half, signed: false }, driver: nil, &scores)
     test = self
     b = VBlank::Builder.new(options: folder ? PACK_AT_START : VBlank::Cartridge::Options.new)
     from = folder && original_nowhere(folder)
@@ -114,10 +137,12 @@ module PackScoresAtStartTests
         slots.numbers :settings, at: SETTINGS_AT, count: SHAPE.length + 1, width: :byte, signed: false
         slots.numbers :timing, at: TIMING_AT, count: TIMING.length, **timing_slot
         slots.numbers :waves, at: WAVES_AT, count: WAVES.flatten.length, width: :byte, signed: false if waves
+        slots.numbers :patches, at: FM_PATCHES_AT, count: FM_PATCHES.flatten.length, width: :byte, signed: false if patches
       end
       wave_of = ->(index) { pack ? pack[:waves].wave(index) : test.wave_steps_by_hand(index) }
-      notes_of = lambda do |name, recorded: false|
-        named = instruments.fetch(name, [])
+      patch_of = ->(index) { pack ? pack[:patches].fm_instrument(index) : test.fm_patch_by_hand(index) }
+      notes_of = lambda do |name, recorded: false, patch_names: nil|
+        named = patch_names || instruments.fetch(name, [])
         pack ? pack[name].notes(instruments: named) : test.written_notes(parts.fetch(name), named, recorded)
       end
       # An instrument's settings from the pack too, or the same numbers written by hand.
@@ -129,7 +154,7 @@ module PackScoresAtStartTests
       # A song's length and loop from the pack, or the same numbers written by hand.
       timing = pack ? { length: pack[:timing].number(0), loop_from: pack[:timing].number(1) } : { length: TIMING[0], loop_from: TIMING[1] }
       # A block may be a lambda, which takes only the arguments it names.
-      made = instance_exec(notes_of, settings, timing, *(wave_of if waves), &scores)
+      made = instance_exec(notes_of, settings, timing, *(wave_of if waves), *(patch_of if patches), &scores)
       music = songs :music, made.fetch(:songs)
       effects = (sound_effects :sfx, made[:effects] if made[:effects])
       game_loop do
@@ -155,14 +180,14 @@ module PackScoresAtStartTests
   # out of sound memory), which the sound log and the recordings' mix do not show.
   private def speakers_kept(player) = player.respond_to?(:recording_sound) ? player.recording_sound : player
 
-  private def assert_plays_as_written(parts, frames:, buttons: %i[a], instruments: {}, waves: false, driver: nil, &scores)
+  private def assert_plays_as_written(parts, frames:, buttons: %i[a], instruments: {}, waves: false, patches: false, driver: nil, &scores)
     Dir.mktmpdir do |folder|
-      by_hand = scored_game(parts, instruments: instruments, waves: waves, driver: driver, &scores)
-      left_out = scored_game(parts, folder: folder, instruments: instruments, waves: waves, driver: driver, &scores)
+      by_hand = scored_game(parts, instruments: instruments, waves: waves, patches: patches, driver: driver, &scores)
+      left_out = scored_game(parts, folder: folder, instruments: instruments, waves: waves, patches: patches, driver: driver, &scores)
       buttons.each do |button|
         once = ->(frame) { frame == 1 ? [button] : [] }
         wanted = speakers_kept(game_player).input_each_frame(&once).run(by_hand, frames: frames)
-        played = speakers_kept(game_player.hand_file(pack_file(parts, waves: waves))).input_each_frame(&once).run(left_out, frames: frames)
+        played = speakers_kept(game_player.hand_file(pack_file(parts, waves: waves, patches: patches))).input_each_frame(&once).run(left_out, frames: frames)
 
         refute_empty wanted.audio.select { |entry| entry.first == :note }, "the song written by hand plays notes on #{button}"
         assert_equal wanted.audio, played.audio, "the sound log on #{button}"
@@ -258,6 +283,26 @@ module PackScoresAtStartTests
                             tempo: 150, length: 24)] }
     end
     assert_plays_as_written(parts, frames: 120, buttons: %i[a b], waves: true, &scores)
+  end
+
+  # A part that plays an FM instrument from the pack's patches, read as the game starts. Only a console with an FM chip plays it
+  # (test_song_fm_parts_refused.rb holds the refusal of every other); its second part plays the other patch.
+  FM_MELODY = [[0, 24, 60, OWN, 15], [24, 24, 62, OWN, 15], [48, 24, 64, OWN, 9], [72, 24, 65, OWN, 15]].freeze
+
+  def test_fm_parts_playing_patches_from_the_pack_read_as_the_game_starts_play_as_written_by_hand
+    return unless VBlank::Console.described(game_console).fm_voices.positive?
+
+    parts = { melody: FM_MELODY, bass: FM_MELODY.map { |at, length, key, *rest| [at, length, key - 12, *rest] } }
+    scores = lambda do |notes_of, _settings, _timing, patch_of|
+      { songs: [Score.new(parts: [Part.new(plays: patch_of.(0), notes: notes_of.(:melody)), Part.new(plays: patch_of.(1), notes: notes_of.(:bass))],
+                          tempo: 150, length: 96, plays_once: true)] }
+    end
+    assert_plays_as_written(parts, frames: 120, patches: true, &scores)
+    Dir.mktmpdir do |folder|
+      log = game_player.hand_file(pack_file(parts, patches: true)).input_each_frame { |frame| frame == 1 ? [:a] : [] }
+                       .run(scored_game(parts, folder: folder, patches: true, &scores), frames: 120).audio
+      assert_equal [fm_patch_by_hand(0), fm_patch_by_hand(1)], log.filter_map { |kind, _, patch| patch if kind == :instrument }.first(2)
+    end
   end
 
   # A sound effect on a timer of 50 ticks a second (Audio::Score's `on_timer:`), its notes read from the

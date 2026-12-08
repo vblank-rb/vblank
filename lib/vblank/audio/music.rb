@@ -133,6 +133,8 @@ module VBlank
         when IR::StartFile::Wave then { wave: IR::StartFile.wave_stand_in, wave_from_file: plays }
         # An FM chip's instrument: the part plays that console's FM voices, one voice a part.
         when FMInstrument then { fm: plays }
+        # ...or a patch read from the file the game is handed as it starts, which the part holds until then.
+        when IR::StartFile::FMPatch then { fm: plays }
         when :square then raise ArgumentError, SQUARE_PLAYS_MESSAGE
         when Symbol then { instrument: plays }
         else
@@ -235,6 +237,9 @@ module VBlank
       # +wave_from_file+ is where the part's wave is in that file (an IR::StartFile::Wave), for a
       # part on the wave voice that reads it from there: +wave+ is then a stand-in until the file
       # is read. Nil for every other part.
+      #
+      # +fm+ is the FM instrument the part plays (an Audio::FMInstrument), or where it is in that file (an
+      # IR::StartFile::FMPatch) until the file is read. Nil for every part on another voice.
       #
       # +places+ is, for a part of a song whose loop keeps its fraction of a frame (`exact_loop: true`, see
       # IR::Tunes.exact_loop), how far past the frame an event is struck on the loop's exact time falls, in

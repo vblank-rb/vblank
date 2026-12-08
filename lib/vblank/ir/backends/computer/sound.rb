@@ -945,6 +945,8 @@ module VBlank
             heard = [*(0..StartFile::MOST_VOLUME), part.volume].map { |volume| recorded ? Tunes.mix_loudness(volume) : volume }
             lasts = if recorded
                       [nil, *where.instruments].map { |name| events.map { |event| note_sound_row([0, event[1], name, nil, nil], part) } }
+                    elsif kind == :fm
+                      [events.map { |event| fm_note_instrument_number([0, event[1], nil], part) }] # a note's fourth number is its instrument
                     else
                       [events.map { |event| note_ticks(kind, event[1]) }]
                     end
