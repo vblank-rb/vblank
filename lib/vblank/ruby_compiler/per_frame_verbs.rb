@@ -1414,6 +1414,12 @@ module VBlank
         note_routine_call(call.from, scenes, call.live, call.place)
       end
 
+      # The first step of the builder's end: the game block has run, so setup's objects change only where a once runs.
+      def resolve_hash_dispatches!
+        @ruby_compiler_places&.setup_finished!
+        super
+      end
+
       # Refuses a `call` of no routine, or of a scene by its name: the verb's own check, made once every routine is
       # recorded. A build that does not know the number a `case` picks scenes by is played yet records one.
       def verify_targets_defined!

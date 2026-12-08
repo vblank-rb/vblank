@@ -5,7 +5,7 @@ require "ruby_answers"
 
 # A part that holds a few objects, which a search through setup's objects looks at one by one.
 class PlacesSearchShelf
-  def initialize = @boxes = Array.new(20) { |at| [at, at * 2] }
+  def initialize = @boxes = Array.new(40) { |at| [at, at * 2] }
   attr_reader :boxes
 end
 
@@ -17,6 +17,16 @@ class PlacesChain
   end
   attr_accessor :value
   attr_reader :next
+end
+
+# A scene that holds a chain of its own parts and is given a total shared with every other scene.
+class PlacesSceneRoom < VBlank::Scene
+  def initialize(total)
+    @total = total
+    @chain = PlacesChain.new(4)
+  end
+
+  def update = @total.value += @chain.next.value
 end
 
 # What finding where setup's objects are costs the build (RubyCompiler::Places). A question about the locals of
@@ -69,6 +79,23 @@ class TestPlacesSearchCost < Minitest::Test
     end
 
     assert_operator large, :<, small * 3, "twice the objects took #{large} identity tests against #{small}"
+  end
+
+  # The search for what each scene owns asks about every object once for each walk, and a walk stops at a scene by one
+  # lookup, so four times the scenes cost about four times the identity tests and not sixteen times.
+  def test_the_search_for_what_each_scene_owns_does_not_grow_with_the_square_of_the_scenes
+    small = identity_tests_for do
+      total = PlacesChain.new(1)
+      rooms = Array.new(10) { scene PlacesSceneRoom, total }
+      game_loop { rooms.each { |room| room.update } }
+    end
+    large = identity_tests_for do
+      total = PlacesChain.new(1)
+      rooms = Array.new(40) { scene PlacesSceneRoom, total }
+      game_loop { rooms.each { |room| room.update } }
+    end
+
+    assert_operator large, :<, small * 6, "four times the scenes took #{large} identity tests against #{small}"
   end
 
   private

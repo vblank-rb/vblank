@@ -128,6 +128,9 @@ module VBlank
         @made = []
         @paths = {}.compare_by_identity
         @walking = 0
+        @setup_finished = false
+        @owned_stale = true
+        @rivals_stale = true
         @unreached = {}.compare_by_identity
         @once_fields = []
         @field_uses = {}
@@ -188,8 +191,9 @@ module VBlank
       # Forgets what a walk learnt of where objects are, since a root, a part or a local changed.
       def forget_unreached
         @unreached.clear
-        @owning_root_index = nil
+        @rivals_stale = true
         @array_key_index = nil
+        @path_search = nil
       end
       private :forget_unreached
 
@@ -509,6 +513,7 @@ module VBlank
         @roots << binding
         @root_names[binding] = binding.local_variables.to_set
         @objects_by_local_name && add_objects_by_local_name(@objects_by_local_name, binding)
+        @owned_stale = true
         forget_unreached
       end
 
@@ -520,15 +525,23 @@ module VBlank
         yield
       ensure
         @walking -= 1
-        locals_changed! if @walking.zero?
+        locals_changed! if @walking.zero? && !@setup_finished
       end
 
       def walking? = @walking.positive?
+
+      # The game block has run to its end, so no setup code runs between one walk and the next: a once that runs while
+      # building still says so (#locals_changed!), and what a walk learnt of where setup's objects are stays for the next.
+      def setup_finished!
+        @setup_finished = true
+        locals_changed!
+      end
 
       # Setup's locals may hold other objects than #objects_by_local_name last listed: a once is about to run, or has
       # run, as setup code that sets locals.
       def locals_changed!
         @objects_by_local_name = nil
+        @owned_index = nil
         forget_unreached
       end
 
@@ -538,6 +551,7 @@ module VBlank
         return unless game_part?(part) && @block_selves.none? { |each| Places.same?(each, part) }
 
         @block_selves << part
+        @owned_stale = true
         forget_unreached
         @block_self_objects_cache = nil
         @block_selves_by_step = nil
@@ -623,8 +637,9 @@ module VBlank
       def write_field(object, name, place)
         needs_no_copy!(object, place, @value_starts.fetch(object)) if @value_starts.key?(object)
         key = field_key(object, name, place)
-        # A field the game sets may hold a part that no local reached until now.
-        forget_unreached
+        # A field the game sets may hold a part that no local reached until now. The walk changes none of setup's objects, so
+        # the search for what each root owns and the search for paths stay as they are.
+        @unreached.clear
         note_field_use(object, name, place)
         @written << key
         field_variable(key, object, name, place)
@@ -776,39 +791,115 @@ module VBlank
       # the walk from that one, stopping at any other scene or local, meets it, and nothing else does: no other root, no
       # part of the builder, and, for a scene, nothing the game handed its `initialize`, which the game made.
       def owning_root(object)
-        @owning_root_index ||= index_owning_roots
-        found = @owning_root_index[object]
-        found.is_a?(OwningRoot) ? found : nil
+        found = owned_index.index[object]
+        found.is_a?(OwningRoot) && !rival_reached.key?(object) ? found : nil
       end
 
+      # What the walks from the roots found (#index_owned_roots), as of the roots in +roots+ and +root_objects+ (told by
+      # identity). +signature+ names what the roots were made of, to see that the roots are still the same.
+      OwnedIndex = Data.define(:signature, :roots, :root_objects, :index)
+
+      # The OwnedIndex of the roots now. It is made again where setup ran (#locals_changed!) and where the roots are not
+      # the ones it was made for (a scene added): a part found under a new local, or a field the walk set, leaves it as it
+      # is, since no setup object changed.
+      def owned_index
+        return @owned_index if @owned_index && !@owned_stale
+
+        roots = owning_roots
+        signature = [roots.map { |root| [root.object.__id__, root.local] }, @builder.setup_initialized.size,
+                     @builder.scene_object_made.values.sum(&:size)]
+        @owned_stale = false
+        return @owned_index if @owned_index && @owned_index.signature == signature
+
+        @rival_reached = nil
+        @rivals_started = nil
+        @owned_index = OwnedIndex.new(signature, roots, roots.to_h { |root| [root.object, true] }.compare_by_identity, index_owned_roots(roots))
+      end
+
+      # Each object the walks from +roots+ reach, by its OwningRoot, or :shared where it is reached more than once or
+      # where it is not made by the root that reaches it.
+      def index_owned_roots(roots)
+        index = {}.compare_by_identity
+        made_sets = {}.compare_by_identity
+        # Told by identity, so a walk asks of each object it meets in one lookup and not once for every root.
+        root_objects_told = roots.to_h { |root| [root.object, true] }.compare_by_identity
+        reached_twice = {}.compare_by_identity
+        roots.each do |root|
+          own_stop = ->(each) { each.is_a?(Module) || (root_objects_told.key?(each) && !each.equal?(root.object)) }
+          index_owned_by(root, index, reached_twice, made_sets) { |each| own_stop.call(each) }
+        end
+        index
+      end
+
+      # The objects that anything that is no root reaches, as a set told by identity: what the game handed a scene, the
+      # builder's parts, the self of a game block, and every other local that holds objects (the locals of an `each` block
+      # or a routine's block, and a Hash, Set or Proc of the game block). Whichever of those is met first, the object is
+      # shared.
+      #
       # A local that holds an object one root alone reaches is not another holder of it: a constructor's parameter only
       # carried the object in, and what the part keeps of it is a field the walk from the part finds. A local holding
       # something the roots do not reach, or reaching an object through one that is not owned, is still a rival.
       #
-      # Each object the walks from the roots reach, by its OwningRoot, or :shared where it is reached more than once, or
-      # by anything that is no root: what the game handed a scene, the builder's parts, the self of a game block, and every
-      # other local that holds objects (the locals of an `each` block or a routine's block, and a Hash, Set or Proc of the
-      # game block). Whichever of those is met first, the object is shared.
-      def index_owning_roots
-        roots = owning_roots
-        index = {}.compare_by_identity
-        made_sets = {}.compare_by_identity
-        stop = ->(each) { each.is_a?(Module) || roots.any? { |other| other.object.equal?(each) } }
-        roots.each do |root|
-          own_stop = ->(each) { each.is_a?(Module) || (!each.equal?(root.object) && roots.any? { |other| other.object.equal?(each) }) }
-          reach_uncached([[root.object, [:root]]], &own_stop).each_key do |object|
-            next if object.equal?(root.object)
+      # Each new rival adds what it reaches to the set, and the walk from one met before is not made again: what the
+      # rivals are only grows while the OwnedIndex stays.
+      def rival_reached
+        return @rival_reached if @rival_reached && !@rivals_stale
 
-            index[object] = index.key?(object) || !made_by?(root, object, made_sets) ? :shared : root
-          end
+        owned = @owned_index
+        @rival_reached ||= {}.compare_by_identity
+        @rivals_started ||= {}.compare_by_identity
+        rivals = [*@builder.scene_object_given.values.flatten,
+                  *rival_locals(owned.roots, owned.index),
+                  *class_state_objects(owned.roots),
+                  *builder_parts.map { |_name, part| part }, *@made.map(&:first),
+                  *@block_selves]
+        rivals.reject! { |each| @rivals_started.key?(each) }
+        rivals.each { |each| @rivals_started[each] = true }
+        reach_from_rivals(rivals, owned.root_objects)
+        @rivals_stale = false
+        @rival_reached
+      end
+
+      # Adds to @rival_reached each object the walk from +starts+ reaches, stopping at a root and at a class.
+      def reach_from_rivals(starts, root_objects)
+        queue = starts
+        until queue.empty?
+          object = queue.shift
+          next if @rival_reached.key?(object) || unchanging?(object) || object.equal?(@builder) || object.is_a?(Module) || root_objects.key?(object)
+          raise Refused.not_built_yet("setup", "An object of a class with no Kernel (a BasicObject)") unless Kernel === object # rubocop:disable Style/CaseEquality -- any object, a BasicObject too
+
+          @rival_reached[object] = true
+          each_part(object, held_copy(object, copy: false)) { |_step, part| queue << part unless unchanging?(part) }
         end
-        rivals = [*@builder.scene_object_given.values.flatten.map { |each| [each, [:given]] },
-                  *rival_locals(roots, index).map { |each| [each, [:local]] },
-                  *class_state_objects(roots).map { |each| [each, [:class]] },
-                  *builder_parts.map { |name, part| [part, [:self, name]] }, *@made,
-                  *@block_selves.map { |each| [each, [:self]] }]
-        reach_uncached(rivals, &stop).each_key { |object| index[object] = :shared if index.key?(object) }
-        index
+      end
+
+      # Notes in +index+ each object the walk from +root+ reaches, stopping where the block says: +root+ where it made the
+      # object and nothing else reached it, and :shared otherwise.
+      #
+      # An object met that an earlier walk reached too is shared, and so is every object below it, which that earlier
+      # walk reached as well. +reached_twice+ holds the objects whose parts were all noted shared by a walk already, so a
+      # later walk stops at one: a part many roots hold is walked twice and not once for each root.
+      def index_owned_by(root, index, reached_twice, made_sets)
+        seen = {}.compare_by_identity
+        queue = [root.object]
+        until queue.empty?
+          object = queue.shift
+          next if seen.key?(object) || unchanging?(object) || object.equal?(@builder) || yield(object)
+          raise Refused.not_built_yet("setup", "An object of a class with no Kernel (a BasicObject)") unless Kernel === object # rubocop:disable Style/CaseEquality -- any object, a BasicObject too
+
+          seen[object] = true
+          unless object.equal?(root.object)
+            if index.key?(object)
+              index[object] = :shared
+              next if reached_twice.key?(object)
+
+              reached_twice[object] = true
+            else
+              index[object] = made_by?(root, object, made_sets) ? root : :shared
+            end
+          end
+          each_part(object, held_copy(object, copy: false)) { |_step, part| queue << part unless unchanging?(part) }
+        end
       end
 
       # Did +root+'s `initialize` make +object+? A scene's does when the object's own `initialize` ran meanwhile, or when
@@ -868,7 +959,8 @@ module VBlank
         end
         roots
       end
-      private :owning_root, :index_owning_roots, :owning_roots, :rival_locals, :class_state_objects, :made_by?
+      private :owning_root, :owned_index, :index_owned_roots, :rival_reached, :reach_from_rivals, :index_owned_by, :owning_roots,
+              :rival_locals, :class_state_objects, :made_by?
 
       # The parts +root+ (an OwningRoot) belongs to: its scene's, or those of the line of the game block that makes it.
       def root_part_owners(root, place, array:)
@@ -1241,8 +1333,9 @@ module VBlank
         @reached[key] = reach_uncached(roots)
       end
 
-      # #reach made again, kept for none: every object +roots+ reach walked and copied now.
-      def reach_uncached(roots, &stop)
+      # #reach made again, kept for none: every object +roots+ reach walked and copied now. Where only which objects are
+      # reached matters, +copy+ is false: each object's parts are read from the object itself and nothing is copied.
+      def reach_uncached(roots, copy: true, &stop)
         objects = {}.compare_by_identity
         queue = roots.map { |object, path| [object, nil, path] }
         until queue.empty?
@@ -1253,8 +1346,8 @@ module VBlank
           # The compiler asks every object it reaches what it is and holds, by Kernel's methods.
           raise Refused.not_built_yet("setup", "An object of a class with no Kernel (a BasicObject)") unless Kernel === object # rubocop:disable Style/CaseEquality -- any object, a BasicObject too
 
-          held = held_copy(object)
-          objects[object] = Reached.new(parent, step, held)
+          held = held_copy(object, copy: copy)
+          objects[object] = Reached.new(parent, step, copy ? held : nil)
           each_part(object, held) { |part_step, part| queue << [part, object, part_step] unless unchanging?(part) }
         end
         objects
@@ -1356,9 +1449,16 @@ module VBlank
         return @paths[object] if @paths.key?(object)
         return nil if walking? && @unreached.key?(object)
 
-        found = path_to(object)
+        found = walking? && !Places.same?(object, @builder) ? path_search.path_to(object) : path_to(object)
         found ? @paths[object] = found : @unreached[object] = true
         found
+      end
+
+      # The one search for paths that serves every target asked while a walk runs, where setup does not run and the graph
+      # stays as it is (#forget_unreached starts another once it changes). It makes the same answers as #path_to.
+      def path_search
+        @path_search ||= PathSearch.new(self, [*root_objects, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made],
+                                        block_self_objects)
       end
 
       private
@@ -1456,9 +1556,9 @@ module VBlank
 
       # A copy of what +object+ holds, to compare with and put back: a String's text, an Array's and
       # a Hash's own copy, a Struct's values, and for anything else its parts as [step, part].
-      def held_copy(object)
+      def held_copy(object, copy: true)
         case object
-        when String, Array, Hash then object.dup
+        when String, Array, Hash then copy ? object.dup : object
         when Struct then object.to_a
         when Module
           # The compiler reading the class-level parts setup made.

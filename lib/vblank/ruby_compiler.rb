@@ -22,6 +22,7 @@ require_relative "ruby_compiler/made_arrays"      # The Arrays that per-frame co
 require_relative "ruby_compiler/array_pools"      # The places that hold one of several Arrays
 require_relative "ruby_compiler/row_liveness"     # Which rows of a pool hold Arrays the game can still reach
 require_relative "ruby_compiler/array_table"      # What an Array per-frame code never changes is on the console
+require_relative "ruby_compiler/path_search"      # One search for where setup's objects are, asked of many
 require_relative "ruby_compiler/places"           # The places per-frame code writes
 require_relative "ruby_compiler/arithmetic"       # Ruby's division, and what a played number answers
 # Must load before calls: its verbs are among the builder's.
