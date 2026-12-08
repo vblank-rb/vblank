@@ -113,6 +113,7 @@ from that copy. The game's code says each piece's shape and size; it never depen
     (worked examples: `test_notes_with_their_voices_settings_from_the_pack_play_as_written_by_hand` in
     `test/all/vblank/builder/test_pack_scores.rb`, and its twin read as the game starts in
     `test/pack_scores_at_start_tests.rb`).
+  - `pack[:patches].fm_instrument(2)` — **an FM patch**: 46 bytes of a slot of bytes from patch 2 on, as the copy keeps a sound driver's patch: each of the four operators' multiple, detune, total level, attack, rate scaling, decay, amplitude modulation (0 or 1), sustain rate, release, sustain level and SSG-EG, one byte each, then the algorithm and the feedback. A Score part's `plays:` takes it, and so does `notes(instruments: [pack[:patches].fm_instrument(2), ...])` for the notes that change instrument. It is read where the game is built and plays as the same `Audio::FMInstrument` written in the game, on the Sega Genesis; a setting out of its range is a friendly error naming the patch, and a build that reads its pack as the game starts refuses it, since no such console has an FM chip (`test/lowering/genesis/vblank/ir/backends/genesis/test_genesis_fm_patches_from_the_pack.rb`).
   - `pack[:waves].wave(1)` — **a wave of the wave voice**: sixteen bytes of a slot of bytes from wave 1 on,
     two steps a byte, the earlier in the high four bits (as the Game Boy's wave memory keeps them), for a
     Score part's `plays:` in place of its 32 steps. Read where the game is built; a build that reads its

@@ -472,6 +472,43 @@ module VBlank
       def first_byte = index * BYTES # :nodoc:
     end
 
+    # An FM patch of the pack
+    #
+    # PackSlot#fm_instrument hands one back: one patch of a slot of bytes, 46 bytes, as the player's own copy keeps
+    # a sound driver's patch, for the FM instrument a part of a song plays, or a note names. A song part on the
+    # Sega Genesis plays it as the same Audio::FMInstrument written in the game.
+    #
+    # ```ruby
+    # plays: pack[:patches].fm_instrument(3)
+    # notes: pack[:theme].notes(instruments: [pack[:patches].fm_instrument(3), pack[:patches].fm_instrument(7)])
+    # ```
+    #--
+    # Each operator's eleven settings come in the order of OPERATOR_SETTINGS, the four operators one after another, then
+    # the algorithm and the feedback. Builder::PackScores#pack_fm_instrument reads them where the game is built.
+    #++
+    PackFMInstrument = Data.define(:slot, :index)
+
+    class PackFMInstrument
+      # The settings of each operator, in the order a patch holds them (Audio::FMOperator's names).
+      OPERATOR_SETTINGS = %i[multiple detune total_level attack rate_scaling decay amplitude_modulation sustain_rate release
+                             sustain_level ssg_eg].freeze
+      BYTES = (Audio::FMInstrument::OPERATORS * OPERATOR_SETTINGS.length) + 2 # :nodoc:
+
+      # The Audio::FMInstrument a patch's +bytes+ (a list of 46 numbers) make. A number outside a setting's range is
+      # the friendly error of the instrument.
+      def self.instrument_of(bytes) # :nodoc:
+        operators = bytes.first(BYTES - 2).each_slice(OPERATOR_SETTINGS.length).map do |numbers|
+          settings = OPERATOR_SETTINGS.zip(numbers).to_h
+          settings[:amplitude_modulation] = !settings[:amplitude_modulation].zero?
+          settings
+        end
+        Audio::FMInstrument.new(algorithm: bytes[BYTES - 2], feedback: bytes[BYTES - 1], operators: operators)
+      end
+
+      # Where the patch's first byte is in its slot.
+      def first_byte = index * BYTES # :nodoc:
+    end
+
     # A table's entries in the start file
     #
     # A game built with its pack left out is handed a file as it starts, and a `table` can read its
@@ -729,6 +766,25 @@ module VBlank
         end
 
         DSL::PackWave.new(slot: self, index: index)
+      end
+
+      # A handle on one FM patch of a slot of bytes, 46 bytes a patch (PackFMInstrument says how a patch is kept), for the
+      # instrument a part of a song plays or a note names.
+      #
+      # ```ruby
+      # plays: pack[:patches].fm_instrument(0)
+      # ```
+      #
+      # * `index` - which patch, 0 first.
+      def fm_instrument(index)
+        refuse_run_counted_from_slot_start!("fm_instrument")
+        unless shape == :numbers && layout.width == :byte && index.is_a?(Integer) && !index.negative? &&
+               (index + 1) * PackFMInstrument::BYTES <= layout.count
+          raise ArgumentError, "Slot :#{layout.name} holds #{layout.count} #{shape}. `fm_instrument` picks #{PackFMInstrument::BYTES} " \
+                               "bytes of a slot of bytes, one patch. Got #{Messages::PlainWords.words_for_given(index)}."
+        end
+
+        DSL::PackFMInstrument.new(slot: self, index: index)
       end
 
       # A handle on one number of a slot of numbers, for a setting read as the game is built: an

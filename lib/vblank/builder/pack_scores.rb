@@ -49,11 +49,12 @@ module VBlank
       end
 
       def score_with_pack_notes(score, verb, frame_rate)
-        return score unless score.parts.any? { |part| pack_notes?(part.notes) || part.plays.is_a?(DSL::PackWave) } || pack_timing?(score)
+        return score unless score.parts.any? { |part| pack_notes?(part.notes) || part.plays.is_a?(DSL::PackWave) || part.plays.is_a?(DSL::PackFMInstrument) } || pack_timing?(score)
         return score_reading_notes_at_start(score, verb) if pack_left_out?
 
         parts = score.parts.map do |part|
           part = part.with(plays: pack_wave_steps(part.plays, verb)) if part.plays.is_a?(DSL::PackWave)
+          part = part.with(plays: pack_fm_instrument(part.plays, verb)) if part.plays.is_a?(DSL::PackFMInstrument)
           pack_notes?(part.notes) ? part.with(notes: notes_read_from_pack(part, verb)) : part
         end
         read = score.with(parts: parts, length: pack_setting_value(score.length, "#{verb} reading a song's length", nil))
@@ -89,6 +90,24 @@ module VBlank
         DSL::PackWave.steps_of(pack_slot_values(wave.slot, :numbers, subject).slice(wave.first_byte, DSL::PackWave::BYTES))
       end
 
+      # The Audio::FMInstrument the patch +patch+ (a DSL::PackFMInstrument) names holds, read here as the game is built, as an
+      # instrument written in the game is.
+      def pack_fm_instrument(patch, verb)
+        subject = "#{verb} reading an FM patch from slot :#{patch.slot.layout.name}"
+        refuse_slot_from_elsewhere!(patch.slot, subject)
+        DSL::PackFMInstrument.instrument_of(pack_slot_values(patch.slot, :numbers, subject).slice(patch.first_byte, DSL::PackFMInstrument::BYTES))
+      rescue ArgumentError => e
+        raise e if e.message.start_with?(subject)
+
+        raise ArgumentError, "#{subject}, patch #{patch.index}: #{e.message}"
+      end
+
+      # No console that reads its pack as the game starts has an FM chip, so such a build refuses a patch of the pack in plain words.
+      def refuse_fm_patch_read_at_start!(patch, verb)
+        raise ArgumentError, "#{verb} reading an FM patch from slot :#{patch.slot.layout.name}. A build that reads its pack as the game " \
+                             "starts does not make FM instruments. To fix this, build the game all-in-one, for the Sega Genesis."
+      end
+
       # Where the wave +wave+ (a DSL::PackWave) names is in the start file, with the pack left out:
       # the part plays a stand-in until the file is read (IR::StartFile::Wave).
       def pack_wave_in_start_file(wave, verb)
@@ -115,6 +134,7 @@ module VBlank
         end
         parts = score.parts.map do |part|
           part = part.with(plays: pack_wave_in_start_file(part.plays, verb)) if part.plays.is_a?(DSL::PackWave)
+          refuse_fm_patch_read_at_start!(part.plays, verb) if part.plays.is_a?(DSL::PackFMInstrument)
           next part unless pack_notes?(part.notes)
 
           handle = part.notes.is_a?(DSL::PackSlot) ? part.notes.notes : part.notes
@@ -296,11 +316,12 @@ module VBlank
       def pack_note_instrument(note, instruments, subject)
         return nil if note.instrument == Original::PackNote::PART_OWN
 
-        instruments.fetch(note.instrument) do
+        named = instruments.fetch(note.instrument) do
           raise ArgumentError, "#{subject}: the note at tick #{note.at} plays instrument #{note.instrument}. The part names " \
                                "#{instruments.length} instruments. To fix this, name every instrument its notes play, " \
                                "like `notes(instruments: %i[horn bass])`."
         end
+        named.is_a?(DSL::PackFMInstrument) ? pack_fm_instrument(named, subject) : named
       end
 
       # +value+ for an instrument's setting, a number of the pack read here (DSL::PackNumber) or the
