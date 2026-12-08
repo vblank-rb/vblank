@@ -55,11 +55,32 @@ class TestDOSFlatScenery < Minitest::Test
       image(:checker, "#" => :yellow, "." => :transparent) { CHECKER }
       tiles :over, "C" => :checker
       background :field, tiles: :many, map: map
-      top = background :top, tiles: :over, map: Array.new(16) { |r| (r.even? ? "C" : "C") * 16 }
+      top = background :top, tiles: :over, map: Array.new(16) { "C" * 16 }
       angle = var :angle, 0
       game_loop do
         angle += 9
         top.rotate! angle
+      end
+    end
+  end
+
+  # Tiles whose pixels are not a whole number of the units a cell counts in (3 by 3 is 9 bytes, 6 by 6 is 36) each start
+  # on a unit all the same, and so do their masks. A tile 2 by 2 is turned by its own routine.
+  def test_tiles_that_are_not_a_whole_number_of_units_are_drawn_whole
+    [[2, :rotozoom], [3, :tiled], [6, :tiled]].each do |side, kind|
+      checked(frames: 4) do
+        screen kind, backdrop: :black
+        rows = ->(pattern) { Array.new(side) { |r| pattern.chars.rotate(r).first(side).join }.join("\n") }
+        image(:a, "#" => :red, "." => :blue) { rows.call("#." * side) }
+        image(:b, "#" => :green, "." => :white) { rows.call("##." * side) }
+        image(:c, "#" => :yellow, "." => :transparent) { rows.call("#.." * side) }
+        tiles :t, "a" => :a, "b" => :b, "c" => :c
+        field = background :field, tiles: :t, map: Array.new(40) { "abc" * 14 }
+        step = var :step, 0
+        game_loop do
+          step += 1
+          kind == :tiled ? field.scroll_to(step, step) : field.rotate!(step * 5)
+        end
       end
     end
   end
