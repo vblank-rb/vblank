@@ -87,6 +87,11 @@ module VBlank
         RINGS_ALONE = 0x100 # In a note's volume word: it fades by itself, and is not held for a new level
         SLIDES = 0x200 # It slides, so its NOTE_WOBBLE word is where its slide's record is
         PLAIN_VOLUME = RINGS_ALONE - 1 # What of the word is the volume
+        # ...and which instrument of its part an FM note plays, 0 for the part's own and 1 on for the others in the order they
+        # are named, so a held note strikes again with the operators of its own instrument (#fm_variants_of).
+        FM_VARIANT_SHIFT = 12
+        FM_VARIANT_BITS = 0x7000
+        MOST_FM_VARIANTS = (FM_VARIANT_BITS >> FM_VARIANT_SHIFT) + 1
         # ...and which of the part's lists of loudness groups a note from one speaker takes, kept
         # with its volume, so a held note strikes again on its own side.
         LEFT_ONLY = 0x400
@@ -217,6 +222,14 @@ module VBlank
           end
         end
 
+        # Whether an FM part of a song of +program+ names another instrument for some notes in a game that follows the music
+        # volume, so a note's loudness must be worked out for the operators of the instrument it plays (#fm_variants_of).
+        def self.fm_variants?(program)
+          follows_level?(program) && program.walk.select { |node| node.kind == :song }.any? do |song|
+            song.voices.any? { |part| IR::Tunes.part_kind(part) == :fm && part.events.any? { |event| event[2] && event[2] != part.fm } }
+          end
+        end
+
         # Whether a note from one speaker must stay there as the music volume moves, and so a part
         # keeps its loudness groups for each side.
         def self.sides_under_level?(program)
@@ -235,6 +248,7 @@ module VBlank
           @effect_lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
           @effect_names = IR::Tunes.effects(program).uniq
           @follows_level = self.class.follows_level?(program)
+          @fm_variants = self.class.fm_variants?(program)
         end
 
         # The number list +name+ is picked from by, counted from nought.
@@ -513,16 +527,28 @@ module VBlank
           return layout if !follows_level? || self.class.recorded?(channel) # a recorded note's are its own (#recorded_level_record)
 
           sides = part.events.any? { |event| event[1].positive? && IR::Tunes.note_side(part, event) } ? [nil, :left, :right] : [nil]
-          layout.merge(loudness: sides.flat_map do |side|
-            VOLUMES.map { |volume| loudness_group(song, channel, volume, side, voicing, &number_of) }
+          return layout.merge(loudness: loudness_lists(song, part, channel, sides, voicing, &number_of)) unless @fm_variants
+
+          # A game with FM parts that change instrument keeps a list for each side of each instrument, four sides to each, so a note's
+          # list is its instrument's number and its side's added (Runtime::Music's rt_music_loudness).
+          layout.merge(loudness: fm_variants_of(part).flat_map do |instrument|
+            lists = loudness_lists(song, part, channel, sides, voicing, instrument: instrument, &number_of)
+            lists + (lists.first(VOLUMES.size) * (4 - sides.size))
           end)
+        end
+
+        # The loudness groups of a part for each of +sides+ and each volume, as a flat list.
+        def loudness_lists(song, _part, channel, sides, voicing, instrument: nil, &number_of)
+          sides.flat_map do |side|
+            VOLUMES.map { |volume| loudness_group(song, channel, volume, side, voicing, instrument: instrument, &number_of) }
+          end
         end
 
         # What writes and logs a loudness of +channel+'s part: on both sides, or on +side+ alone
         # for a note from one speaker, which is why a part with one keeps a list of these for each.
-        def loudness_group(song, channel, volume, side, voicing)
+        def loudness_group(song, channel, volume, side, voicing, instrument: nil)
           entry = [:loudness, channel, volume]
-          patches = IR::Tunes.fm_channel?(channel) ? { channel => fm_part_instrument(song, channel) } : {}
+          patches = IR::Tunes.fm_channel?(channel) ? { channel => instrument || fm_part_instrument(song, channel) } : {}
           return keep_group(entry_commands([entry], voicing, song.name, patches: patches) { |said| yield said }.flatten(1)) unless side
 
           writes = song_writes.heard_from_one_side(song_writes.loudness_at(channel, volume, voicing, song.name, *(patches.empty? ? [] : [patches])), side)
@@ -554,6 +580,7 @@ module VBlank
           written = frequency.zero? ? 0 : volume
           written |= RINGS_ALONE if follows_level? && IR::Tunes.changes_by_itself?(part, event)
           written |= side == :left ? LEFT_ONLY : RIGHT_ONLY if side && between.any? && frequency.positive? && volume.positive?
+          written |= fm_variants_of(part).index(patch) << FM_VARIANT_SHIFT if patch && @fm_variants && frequency.positive?
           swell = swell_record(song, channel, fade.step, side, voicing, &number_of) if (between.any? || counts_swells_without_level?) && self.class.swells_on_console_voice?(part, event)
           if Audio::PitchSlide.moves?(slide)
             written |= SLIDES
@@ -826,6 +853,18 @@ module VBlank
         # Whether +event+ of +part+ sounds (IR::Tunes.note_sounds?).
         def event_sounds?(part, event)
           IR::Tunes.note_sounds?(IR::Tunes.part_kind(part), event[1], event[3] || part.volume, IR::Tunes.said_fade(part, event))
+        end
+
+        # The instruments an FM +part+ plays: its own, then each other its notes name, in the order they first appear. A note's
+        # place in the list is its variant (FM_VARIANT_BITS).
+        def fm_variants_of(part)
+          variants = [part.fm, *part.events.filter_map { |event| event[2] }].uniq
+          return variants if variants.size <= MOST_FM_VARIANTS
+
+          raise not_made_yet_error.new("A song part that plays an FM instrument names #{variants.size} instruments for its notes, and the game sets " \
+                                       "its music volume. The #{console_title} build makes at most #{MOST_FM_VARIANTS} instruments to a part there. " \
+                                       "To fix this, give the instruments a part each, or take `music_volume` out of the game.",
+                                       part: "many instruments in one FM part under the music volume")
         end
 
         # The instrument the FM part of +song+ on +channel+ plays, when it plays one only.

@@ -58,7 +58,6 @@ module VBlank
             refuse_fm_part_of_sound_effect!(song)
             refuse_fm_beside_wave!(song)
             refuse_six_fm_parts_beside_recordings!(song, fms)
-            refuse_unmade_fm_notes!(song, fms)
           end
 
           # A note that falls is counted by the runtime from the volume it was struck at, and a music volume that
@@ -92,17 +91,6 @@ module VBlank
             raise self.class::LoweringError, "The song #{song.name.inspect} has #{FM_PARTS} parts that play an FM instrument, and this game plays a " \
                                              "recording. The Genesis plays a recording on the sixth voice of its FM chip. To fix this, give the " \
                                              "song #{FM_PARTS - 1} FM parts at most, or take the recording out of the game."
-          end
-
-          # What the build does not make yet for an FM part: a game that sets its music volume with a part that changes
-          # instrument.
-          def refuse_unmade_fm_notes!(song, fms)
-            return unless follows_level? && fms.any? { |part| part.events.any? { |event| event[2] && event[2] != part.fm } }
-
-            raise not_made_yet_error.new("The song #{song.name.inspect} has a part that plays an FM instrument and names another for some of its " \
-                                         "notes, and the game sets its music volume. The Genesis build does not make that yet. To fix this, " \
-                                         "give each instrument a part of its own, or take `music_volume` out of the game.",
-                                         part: "the music volume on an FM part that changes instrument")
           end
 
           # Nought for a song that comes round on whole frames, in a game where another does not.

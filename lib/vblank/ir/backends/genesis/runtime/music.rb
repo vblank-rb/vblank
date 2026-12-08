@@ -78,6 +78,9 @@ module VBlank
             HELD_WALK = "rt music held walk"
             CHANNEL_FOUND = "rt music channel found"
             LOUDNESS_LIST = "rt music loudness list" # Which of a part's lists of loudness groups a strike reads
+            # A game whose FM parts change instrument under the music volume keeps a mark here: the note's instrument is in its volume
+            # word (SongTable::FM_VARIANT_BITS) and chooses among the lists as its side does.
+            FM_VARIANTS_MARK = "rt music fm variants"
             # Each console voice's note that changes as it plays, VOICE_BYTES a voice, in a game with one: a
             # wobble's record (Genesis::Music#wobble_record), nought for a voice holding still, the frames still
             # to wait, the frames its swing has left, and whether it is above the note's pitch.
@@ -114,7 +117,7 @@ module VBlank
 
             # +follows_level+ for a game that sets the music volume; +effects+ how many sound effects it has.
             def reserve(memory, follows_level: false, effects: 0, holds: false, wobbles: false, steps_shapes: false, swells: false,
-                        slides: false, fm_slides: false, sides: false, effect_clock_step: nil, effect_tempo_step: nil, tempo_now: false, fm: false, exact_loop: false,
+                        slides: false, fm_slides: false, sides: false, fm_variants: false, effect_clock_step: nil, effect_tempo_step: nil, tempo_now: false, fm: false, exact_loop: false,
                         takes_voices: false)
               memory.reserve(FM_MARK, 2) if fm
               memory.reserve(TAKEN, 2) if takes_voices && effects.positive?
@@ -125,7 +128,8 @@ module VBlank
               [EFFECT_TEMPO, STARTED_MOVE_ON].each { |name| memory.reserve(name, 2) } if effect_clock_step && effect_tempo_step
               memory.reserve(TEMPO_NOW, 2) if effect_clock_step && effect_tempo_step && tempo_now
               memory.reserve(TUNE_HELD, 2) if holds
-              memory.reserve(LOUDNESS_LIST, 2) if sides
+              memory.reserve(LOUDNESS_LIST, 2) if sides || fm_variants
+              memory.reserve(FM_VARIANTS_MARK, 2) if fm_variants
               memory.reserve(SLIDE_CURSOR, fm_slides ? 4 * SLIDE_CURSORS_WITH_FM : 4) if slides
               memory.reserve(FM_SLIDE_MARK, 2) if slides && fm_slides
               memory.reserve(WOBBLES, voices * VOICE_BYTES) if wobbles
@@ -185,6 +189,10 @@ module VBlank
             def fm_slides?(memory) = memory.reserved?(FM_SLIDE_MARK)
             def shares_voices?(memory) = memory.reserved?(Effects::HOLDERS)
             def sides?(memory) = memory.reserved?(LOUDNESS_LIST)
+            def fm_variants?(memory) = memory.reserved?(FM_VARIANTS_MARK)
+
+            # What of a note's volume word a held note keeps: its volume, its side, and in a game whose FM parts change instrument, its instrument.
+            def held_bits(memory) = Genesis::Music::PLAIN_VOLUME | Genesis::Music::LEFT_ONLY | Genesis::Music::RIGHT_ONLY | (fm_variants?(memory) ? Genesis::Music::FM_VARIANT_BITS : 0)
 
             # A0 = the song table, and A1 = the place in it D0's low word gives.
             def emit_table_place(asm, register = 1)
@@ -1202,7 +1210,7 @@ module VBlank
               asm.tst(:w, asm.disp(0, m::HOLDS))
               asm.branch(:eq, "rt_music_note_not_held")
               asm.move(:w, asm.d(3), asm.d(0))
-              asm.and(:w, asm.imm(m::PLAIN_VOLUME | m::LEFT_ONLY | m::RIGHT_ONLY), asm.d(0))
+              asm.and(:w, asm.imm(held_bits(memory)), asm.d(0))
               asm.move(:w, at.call(PART), asm.d(1))
               asm.add(:w, asm.d(1), asm.d(1))
               asm.lea(at.call(HELD), asm.a(1))
@@ -1211,7 +1219,7 @@ module VBlank
               asm.label("rt_music_note_not_held")
               asm.movea(:l, at.call(NOTE), asm.a(0))
               asm.move(:w, asm.disp(0, m::NOTE_VOLUME), asm.d(0))
-              asm.and(:w, asm.imm(m::PLAIN_VOLUME | m::LEFT_ONLY | m::RIGHT_ONLY), asm.d(0))
+              asm.and(:w, asm.imm(held_bits(memory)), asm.d(0))
               if swells?(memory)
                 # A note that swells logs where it starts, and climbs by itself from there.
                 asm.move(:w, asm.disp(0, m::NOTE_SWELL), asm.d(3))
@@ -1355,7 +1363,8 @@ module VBlank
                 # the sixteen volumes, 32 bytes.
                 asm.move(:w, asm.d(0), asm.d(2))
                 asm.lsr(:w, 5, asm.d(2))
-                asm.and(:w, asm.imm(0x60), asm.d(2))
+                # With FM instruments the instrument's number, above the side's bits, is which block of four lists.
+                asm.and(:w, asm.imm(fm_variants?(memory) ? 0x3E0 : 0x60), asm.d(2))
                 asm.move(:w, asm.d(2), at.call(LOUDNESS_LIST))
               end
               asm.and(:w, asm.imm(m::PLAIN_VOLUME), asm.d(0))
