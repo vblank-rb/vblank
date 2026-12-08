@@ -251,7 +251,12 @@ module VBlank
       # frames it comes round at and to (a PartLoop): the part plays on a clock of its own, from the song's first
       # frame, and goes back to +from_frame+ each time it reaches +end_frame+. Nil for every other part, which
       # follows the song's own loop.
-      PartLoop = Data.define(:end_frame, :from_frame)
+      #
+      # A PartLoop's +exact+ is, for a part of a Score with `exact_loop: true`, how it comes round keeping the fraction of a
+      # frame its loop has (IR::Tunes::ExactLoop), nil where the loop is a whole number of frames or the Score does not ask.
+      PartLoop = Data.define(:end_frame, :from_frame, :exact) do
+        def initialize(end_frame:, from_frame:, exact: nil) = super
+      end
 
       Part = Data.define(:events, :duty, :volume, :instrument, :wave, :noise, :decay, :metallic,
                          :name, :envelope, :fade, :slide, :vibrato, :pan, :duties, :chip_envelope, :from_file,

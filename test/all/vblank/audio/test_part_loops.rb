@@ -99,4 +99,17 @@ class TestPartLoops < Minitest::Test
     assert_equal [0], strikes[262].map { |frame| frame - first }
     assert_equal [6, 10, 14, 18], strikes[330].first(4).map { |frame| frame - first }
   end
+
+  # At 140 beats a minute a tick is 15/14 of a frame, so a loop of 7 ticks is 7.5 frames.
+  def test_a_part_keeps_the_fraction_of_a_frame_its_loop_has_where_the_score_asks
+    slow = Score::Part.new(notes: [Score::Note.new(at: 3, key: :C4, length: 1)], length: 7)
+    song = Score.new(tempo: 140, ticks_per_beat: 24, exact_loop: true, parts: [slow]).to_song
+    voice = song[:voices].first
+
+    exact = voice.own_loop.exact
+
+    assert_equal [7, 32768, 0], [exact.whole, exact.fraction, exact.first_fraction]
+    assert_nil song[:loop_length]
+    assert_equal 55, voice.places.fetch(3)
+  end
 end

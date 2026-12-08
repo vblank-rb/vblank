@@ -432,14 +432,25 @@ module VBlank
       # ask, or whose loop is a whole number of frames, which plays the same either way.
       def exact_loop(song)
         return unless song.loop_length && song.loop_start && !plays_once?(song)
-        return if song.loop_length.denominator == 1
 
-        length = (song.loop_length * FRACTION_STEPS).round
-        # The loop's start is within half a frame of the frame the song goes back to.
-        start = ((song.loop_start - loop_frame(song) + Rational(1, 2)) * FRACTION_STEPS).floor
+        exact_loop_between(song.loop_length, song.loop_start, loop_frame(song))
+      end
+
+      # The same for any loop: +loop_length+ frames long (exact, a Rational) starting at the exact frame +loop_start+ and
+      # going back to frame +back_to+, which a song's or a part's loop is (Audio::Music::PartLoop). Nil where it is a
+      # whole number of frames.
+      def exact_loop_between(loop_length, loop_start, back_to)
+        return if loop_length.denominator == 1
+
+        length = (loop_length * FRACTION_STEPS).round
+        # The loop's start is within half a frame of the frame it goes back to.
+        start = ((loop_start - back_to + Rational(1, 2)) * FRACTION_STEPS).floor
         ExactLoop.new(whole: length / FRACTION_STEPS, fraction: length % FRACTION_STEPS,
                       first_fraction: (start + length) % FRACTION_STEPS)
       end
+
+      # Whether any part of +song+ loops on its own and keeps the fraction of a frame its loop has.
+      def part_exact_loops?(song) = song.voices.any? { |part| part.own_loop&.exact }
 
       # Does the song play once, and end rather than come round? One that does lasts exactly its
       # length, and a song node that is marked so and names a loop frame as well still ends. On the

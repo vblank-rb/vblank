@@ -215,8 +215,8 @@ module VBlank
         frames = Timing.new(frame_timing(frame_rate))
         ticks = length || (parts_loop_on_their_own? ? parts.map(&:length).max : last_tick)
         total = [frames.at(ticks), 1].max
-        loop_start = exact_loop && !plays_once ? frames.exactly_at(loop_from || 0) : nil
-        song = { voices: parts_without_release.each_with_index.map { |part, n| part.to_voice(frames, total, "Part #{n} of a Score", loop_start: loop_start) },
+        loop_start = exact_loop && !plays_once && !parts_loop_on_their_own? ? frames.exactly_at(loop_from || 0) : nil
+        song = { voices: parts_without_release.each_with_index.map { |part, n| part.to_voice(frames, total, "Part #{n} of a Score", loop_start: loop_start, exact: exact_loop) },
                  total_frames: total,
                  priority: priority, group: group, low_notes_intended: low_notes_intended,
                  plays_once: plays_once, keeps_voices: keeps_voices }
@@ -228,7 +228,7 @@ module VBlank
         song[:on_tune_tempo] = true if on_tune_tempo
         song[:effects_take_voices] = true if effects_take_voices
         song[:tick_rate] = tick_rate if tick_rate
-        song.merge!(exact_loop_of(frames, ticks)) if exact_loop && !plays_once
+        song.merge!(exact_loop_of(frames, ticks)) if exact_loop && !plays_once && !parts_loop_on_their_own?
         return song if parts_loop_on_their_own? || !loop_from
 
         Checks.loop_from!(loop_from, ticks) { frames.at(loop_from) < total }
@@ -312,10 +312,11 @@ module VBlank
         # +decay+, as it always was; only a swell is a fade of its own there. +who+ names the part
         # in a friendly error, as the start of a sentence; what its voice cannot do is refused by
         # the part it makes (Music::Part#initialize).
-        def to_voice(frames, total, who, loop_start: nil)
+        def to_voice(frames, total, who, loop_start: nil, exact: false)
           drum = plays == :noise
           one, duties = Duty.of_part(duty, where: who)
-          own_loop = own_loop_in(frames)
+          own_loop = own_loop_in(frames, exact: exact)
+          loop_start = loop_start_in(frames) if own_loop&.exact
           events, places = Events.for_part_placed(self, frames, own_loop ? own_loop.end_frame : total, who, loop_start)
           Music::Part.playing(plays, who: who, events: events, places: places, duty: one, duties: duties,
                                      shift: PitchShift.said(transpose: transpose, pitch_offset: pitch_offset, where: who),
@@ -330,10 +331,18 @@ module VBlank
         end
 
         # The frames this part comes round at and to (Music::PartLoop), or nil for a part with no loop of its own.
-        def own_loop_in(frames)
+        def own_loop_in(frames, exact: false)
           return unless loops_on_its_own?
 
-          Music::PartLoop.new(end_frame: frames.at(length), from_frame: frames.at(loop_from || 0))
+          Music::PartLoop.new(end_frame: frames.at(length), from_frame: frames.at(loop_from || 0), exact: (exact_loop_in(frames) if exact))
+        end
+
+        # Where this part's loop starts, in exact frames.
+        def loop_start_in(frames) = frames.exactly_at(loop_from || 0)
+
+        private def exact_loop_in(frames)
+          start = loop_start_in(frames)
+          IR::Tunes.exact_loop_between(frames.exactly_at(length) - start, start, frames.at(loop_from || 0))
         end
       end
 
@@ -606,9 +615,9 @@ module VBlank
                                  "not. Every part of a song loops on its own or none does. Give part #{plain.first} a `length:`, " \
                                  "or take `length:` off part #{looping.first}."
           end
-          if score.length || score.loop_from || score.plays_once || score.exact_loop
-            raise ArgumentError, "A Score has parts that loop on their own (`length:` on a part), and `length:`, `loop_from:`, " \
-                                 "`plays_once:` or `exact_loop:` of its own. The song as a whole does not come round, so each " \
+          if score.length || score.loop_from || score.plays_once
+            raise ArgumentError, "A Score has parts that loop on their own (`length:` on a part), and `length:`, `loop_from:` or " \
+                                 "`plays_once:` of its own. The song as a whole does not come round, so each " \
                                  "part sets its own loop. To fix this, remove those from the Score."
           end
           score.parts.each_with_index { |part, number| part_loop!(score, part, number) }

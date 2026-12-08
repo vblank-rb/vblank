@@ -56,6 +56,9 @@ module VBlank
             @events = []        # the events each of its parts is walking now
             @cursors = []       # each of its parts' next event
             @part_frames = []   # for a song whose parts loop on their own (IR::Tunes.part_loops?): how far into its own loop each part is
+            @part_ends = []     # ...the frame each part's time round ends on (Audio::Music::PartLoop#exact moves it each time round)
+            @part_fractions = [] # ...where each part's count of its loop's fraction of a frame has got to
+            @part_phases = []   # ...and where it stood as each part's time round started
             @sounding = {}      # a voice the song holds a note on -> its written volume (see #record_note_volume)
             @level = IR::Tunes::FULL_LEVEL # the music volume the notes sounding were set at
             @effect_lists = {}  # name -> the effects a sound effect list holds, in order
@@ -782,7 +785,17 @@ module VBlank
             @events = @playing ? passes(@playing).map(&:first) : []
             @cursors = Array.new(@events.size, 0)
             @part_frames = Array.new(@events.size, 0)
+            start_part_loops if @playing
             true
+          end
+
+          # The parts of a song that loops on its own each end where their own loop says, and each that keeps the fraction of
+          # a frame its loop has starts its count where the first time round leaves it (IR::Tunes.exact_loop).
+          def start_part_loops
+            voices = @songs[@playing].voices
+            @part_ends = voices.map { |part| part.own_loop&.end_frame || 0 }
+            @part_fractions = voices.map { |part| part.own_loop&.exact&.first_fraction || 0 }
+            @part_phases = voices.map { |part| part.own_loop&.exact&.start_fraction || 0 }
           end
 
           # Every voice the tune holds goes quiet and is free. Harmless when it holds none.
@@ -829,9 +842,16 @@ module VBlank
             song.voices.each_with_index do |part, number|
               channel = IR::Tunes::FM_CHANNEL + (fms += 1) - 1 if IR::Tunes.part_kind(part) == :fm
               @part_frames[number] += 1
-              next if @part_frames[number] < part.own_loop.end_frame
+              next if @part_frames[number] < @part_ends[number]
 
               @part_frames[number] = part.own_loop.from_frame
+              @part_ends[number] = part.own_loop.end_frame
+              if (exact = part.own_loop.exact)
+                @part_phases[number] = @part_fractions[number]
+                @part_fractions[number] += exact.fraction
+                @part_ends[number] = part.own_loop.from_frame + exact.whole + @part_fractions[number] / IR::Tunes::FRACTION_STEPS
+                @part_fractions[number] %= IR::Tunes::FRACTION_STEPS
+              end
               @events[number] = passes(@playing)[number].again
               @cursors[number] = 0
               @fm_patches.delete(channel)
@@ -843,19 +863,28 @@ module VBlank
           # of their own ticks on every time round.
           def fall_this_round(part, event)
             fall = IR::Tunes.said_fall(event)
-            exact = IR::Tunes.exact_loop(@songs[@playing]) if @playing
+            exact, phase = exact_and_phase(part)
             return fall unless fall && fall.steps.positive? && exact && part.places
 
-            fall.with(after: fall.after + IR::Tunes.fall_shift(part.places.fetch(event.first, 0), exact, @phase))
+            fall.with(after: fall.after + IR::Tunes.fall_shift(part.places.fetch(event.first, 0), exact, phase))
           end
 
           # The frame an event of +part+ on frame +frame+ is struck on in this time round: that frame, or one more or
           # less where the song keeps the fraction of a frame its loop has (IR::Tunes.due_frame).
           def due_frame(song, part, frame)
-            exact = IR::Tunes.exact_loop(song)
+            exact, phase = exact_and_phase(part, song)
             return frame unless frame && exact && part.places
 
-            IR::Tunes.due_frame(frame, part.places.fetch(frame, 0), exact, @phase)
+            IR::Tunes.due_frame(frame, part.places.fetch(frame, 0), exact, phase)
+          end
+
+          # How +part+ keeps the fraction of a frame its loop has, and where its count stood as this time round started:
+          # the song's own, or the part's own where it loops on its own. Nil for neither.
+          def exact_and_phase(part, song = @songs[@playing])
+            return [nil, 0] unless song # a sound effect plays with no song
+            return [IR::Tunes.exact_loop(song), @phase] unless part.own_loop
+
+            [part.own_loop.exact, @part_phases[song.voices.index { |voice| voice.equal?(part) }]]
           end
 
           # The music volume has moved: every voice holding a note takes the new level — a square
