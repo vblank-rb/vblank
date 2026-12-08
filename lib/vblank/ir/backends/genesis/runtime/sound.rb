@@ -306,6 +306,12 @@ module VBlank
               asm.move(:w, asm.d(1), asm.idx(1, 0, 2, :w))
               asm.lea(at.call(COUNTS), asm.a(1))
               asm.clr(:w, asm.idx(1, 0, 2, :w))
+              # A fade's count starts a frame short, so this frame's pass of rt_sound_fades brings it to nought and the
+              # first step comes a frame after the note is struck, not on the frame it is struck on.
+              asm.tst(:w, asm.d(1))
+              asm.branch(:pl, "rt_sound_loud_counted")
+              asm.move(:w, asm.imm(0x10000 - IR::Tunes::COUNTED_A_FRAME), asm.idx(1, 0, 2, :w))
+              asm.label("rt_sound_loud_counted")
               if falls
                 asm.lea(at.call(FALL_STEPS), asm.a(1))
                 asm.clr(:w, asm.idx(1, 0, 2, :w)) # a note struck plain stops a fall
