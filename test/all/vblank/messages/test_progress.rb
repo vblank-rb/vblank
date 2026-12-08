@@ -518,4 +518,34 @@ class TestProgress < Minitest::Test
 
     assert_match(/Assembling cartridge/, out.string)
   end
+  # A phase made of phases that took long enough to wait on says where its time went: each inner phase
+  # under the line, with its time. A short one stays one line, as above.
+  def test_a_long_phase_made_of_phases_lists_each_inner_phase_with_its_time
+    out = StringIO.new
+    clock = FakeClock.new
+    progress = Progress::Printed.new(out, clock: clock)
+    inner = progress.as_one_line("Building once to measure")
+    { "Reading game" => 20.0, "Measuring routines" => 40.0, "Compiling" => 5.0 }.each do |name, seconds|
+      inner.step(name)
+      clock.pass(seconds)
+    end
+    inner.done
+    progress.done
+
+    assert_equal ["Building once to measure 65.0s Compiling", "Reading game 20.0s", "Measuring routines 40.0s", "Compiling 5.0s"],
+                 out.string.lines.map { |line| line.strip.squeeze(" ") }
+  end
+
+  def test_a_short_phase_made_of_phases_lists_nothing_under_its_line
+    out = StringIO.new
+    clock = FakeClock.new
+    progress = Progress::Printed.new(out, clock: clock)
+    inner = progress.as_one_line("Building once to measure")
+    inner.step("Reading game")
+    clock.pass(2.0)
+    inner.done
+    progress.done
+
+    assert_equal 1, out.string.lines.length
+  end
 end

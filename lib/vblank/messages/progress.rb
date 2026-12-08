@@ -52,6 +52,10 @@ module VBlank
       # What the phase that is open is doing now, said in place of a count.
       def show_detail(_text) = nil
 
+      # A phase inside the phase that is open begins (#as_one_line). A progress that writes keeps
+      # how long each took, to say where the time of a long phase went.
+      def begin_inner_phase(_name) = nil
+
       # The one that says nothing, shared — it has no state to keep apart. Frozen because a
       # game may build from a Ractor, and a Ractor may only reach a frozen object; this one
       # holds nothing at all, so freezing it costs nothing.
@@ -94,6 +98,7 @@ module VBlank
           @refresh = refresh
           @live = out.respond_to?(:tty?) && out.tty?
           @name = nil
+          @inner_phases = []
           @ticks = 0
           @lock = Mutex.new  # the line is drawn by two threads; see #start_refresher
           @idle = ConditionVariable.new
@@ -158,6 +163,15 @@ module VBlank
           Folded.new(self)
         end
 
+        # The phase before inside this one is over, and +name+ begins.
+        def begin_inner_phase(name)
+          @lock.synchronize do
+            close_inner_phase
+            @inner_phase = [name, now]
+          end
+          nil
+        end
+
         def show_detail(text)
           @lock.synchronize do
             @where = text
@@ -201,9 +215,30 @@ module VBlank
           @where = @counted if @counted
           @out.print("\r") if @live
           @out.puts(@live ? pad_over_last_line(line) : line)
+          close_inner_phase
+          list_inner_phases if now - @started >= LIST_INNER_PHASES_AFTER
+          @inner_phases.clear
           @name = nil
           @counted = nil
           @drawn = 0 # a new line starts at the left, with nothing of the old one to cover
+        end
+
+        # A phase made of phases that took this many seconds or more lists the time of each inner phase
+        # under its line. A shorter one is a single line, since its parts would only repeat the build's own.
+        LIST_INNER_PHASES_AFTER = 30.0
+
+        def close_inner_phase
+          return unless @inner_phase
+
+          name, began = @inner_phase
+          @inner_phases << [name, now - began]
+          @inner_phase = nil
+        end
+
+        # "    Measuring routines  40.0s", under the line of the phase that held it.
+        def list_inner_phases
+          @drawn = 0
+          @inner_phases.each { |name, seconds| @out.puts("    #{column(name, NAME_WIDTH - 2)}#{format('%5.1fs', seconds)}") }
         end
 
         def show_if_due
@@ -262,6 +297,7 @@ module VBlank
 
         def step(name)
           @phase = name
+          @around.begin_inner_phase(name)
           @around.show_detail(name)
         end
 
