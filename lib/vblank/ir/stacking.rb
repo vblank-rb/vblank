@@ -52,7 +52,9 @@ module VBlank
         end
       end
 
-      def picture(program)
+      def picture(program) = program.cached(:stacking_picture) { uncached_picture(program) }
+
+      def uncached_picture(program)
         declared = program.walk.find { |node| node.kind == :layers }
         stack = declared&.names || []
         shared = declared&.shared || []
@@ -72,7 +74,9 @@ module VBlank
       # written (Reference#collect_definitions), so the routines they call are reached
       # (Reach.routines). A bend of a background left out bends nothing (RowBends). A name that a
       # declaration a run reaches also puts up is counted once, for that declaration.
-      def scenery_reached(program)
+      def scenery_reached(program) = program.cached(:scenery_reached) { uncached_scenery_reached(program) }
+
+      def uncached_scenery_reached(program)
         declared = program.walk.select { |node| node.kind == :background }
         funcs = program.walk.select { |node| node.kind == :func }
         return declared if funcs.empty?
@@ -358,6 +362,8 @@ module VBlank
 
         objects.find { |node| levels_of(depths, node).min < frontmost }
       end
+
+      private_class_method :uncached_picture, :uncached_scenery_reached
     end
   end
 end

@@ -145,7 +145,7 @@ module VBlank
           # definitions pass so whichever mechanism answers them can be set up at boot, before any
           # of the program's own code runs.
           def register_row_bends(program)
-            @bends = RowBends.new(program)
+            @bends = RowBends.of(program)
             @bends.bends.each { |bend| @row_bends[bend.background] = bend.node }
             @lines_copy = InterruptCopies.lines_copy?(program)
             program.walk.each { |node| @light = node if node.kind == :shade_outside }

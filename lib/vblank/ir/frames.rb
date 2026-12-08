@@ -235,9 +235,9 @@ module VBlank
         case node.kind
         when :every
           reached = Build.binop(:>=, counter, Build.int(node.period))
-          [Build.add(node.counter, frames), Build.if_(reached, Build.sub(node.counter, node.period), *node.children)]
+          [Build.add(node.counter, frames), Build.if_(reached, Build.sub(node.counter, node.period), *node.children.map(&:copy))]
         when :after
-          fires = Build.if_(Build.binop(:>=, counter, Build.int(node.frames)), *node.children)
+          fires = Build.if_(Build.binop(:>=, counter, Build.int(node.frames)), *node.children.map(&:copy))
           [Build.if_(Build.binop(:<, counter, Build.int(node.frames)), Build.add(node.counter, frames), fires)]
         else
           raise ArgumentError, "#{node.kind.inspect} is not a beat"
