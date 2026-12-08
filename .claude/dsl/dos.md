@@ -108,7 +108,7 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 - `save_data` — works: kept in a file beside the program.
 - `part` — works: the same as on the Advance.
 - `start_over` — works: the same as on the Advance.
-- `clock` — works: the PC's clock chip keeps the date and the time, and `present?` is always 1. A test run told no time reads a clock set at 2000-01-01 (the interpreter and every build alike); `vblank run` reads the computer's own.
+- `clock` — works: the PC's clock chip keeps the date and the time.
 - `saves_keep_everything` — works: the same as on the Advance.
 - `list` — works: the same as on the Advance.
 - `func` — works: `fast:` means nothing on DOS, which runs all of its code alike.
