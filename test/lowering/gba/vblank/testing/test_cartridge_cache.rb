@@ -30,6 +30,23 @@ class TestCartridgeCache < Minitest::Test
     counted.first == 1 ? :hit : :miss
   end
 
+  # A list written in setup is worked out by NumberRanges into Hashes whose default is a block, which the
+  # built program's cache holds, and Marshal cannot dump those.
+  def test_a_cartridge_whose_program_worked_out_number_ranges_is_stored_and_read_back
+    Dir.mktmpdir do |folder|
+      game = VBlank.game("RANGES", consoles: %i[gba]) do
+        screen :bitmap
+        scores = [0] * 4
+        scores[1] = 7
+        pixel scores[1], 10, :red
+        halt
+      end
+
+      assert_equal :miss, ask(VBlank::Testing::CartridgeCache.new(folder), game)
+      assert_equal :hit, ask(VBlank::Testing::CartridgeCache.new(folder), game)
+    end
+  end
+
   def test_a_cartridge_is_built_once_and_read_back_by_a_later_run
     Dir.mktmpdir do |folder|
       game = dot_game(:red)
