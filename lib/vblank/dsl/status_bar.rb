@@ -97,6 +97,25 @@ module VBlank
         self
       end
 
+      # Draws the bar's tiles from a different list of colours, as Background#draw_with does the
+      # tiles of a background: the same word, and the same lists and `showing:`.
+      #
+      # The bar's tiles keep their pixels as places and only the colour each place shows changes,
+      # so no cell is drawn again. Given the same step as the field under it, the bar fades or
+      # shimmers with the field, frame for frame.
+      #
+      # ```ruby
+      # field.draw_with %i[s0 s1 s2 s3], showing: step
+      # bar.draw_with %i[s0 s1 s2 s3], showing: step
+      # ```
+      #
+      # * `showing:` - a number, written or worked out as the game plays, that picks one of
+      #   several lists.
+      def draw_with(which, showing: nil)
+        @background.draw_with(which, showing: showing)
+        self
+      end
+
       # Refuses, saying why: a status bar is not held to a box as a background is
       # (Background#show_only_inside).
       #
