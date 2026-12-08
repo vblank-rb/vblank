@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "ruby_answers"
 
 # A part that holds a few objects, which a search through setup's objects looks at one by one.
 class PlacesSearchShelf
@@ -8,9 +9,21 @@ class PlacesSearchShelf
   attr_reader :boxes
 end
 
+# A part that holds a chain of parts, each made by the one before it, as a room holds the things in it.
+class PlacesChain
+  def initialize(length)
+    @value = 0
+    @next = PlacesChain.new(length - 1) if length > 1
+  end
+  attr_accessor :value
+  attr_reader :next
+end
+
 # What finding where setup's objects are costs the build (RubyCompiler::Places). A question about the locals of
 # setup's blocks is answered in one pass over them, not one pass for each name.
 class TestPlacesSearchCost < Minitest::Test
+  include RubyAnswers
+
   def test_locals_are_asked_of_a_block_once_for_each_question_and_not_once_for_each_name
     asked = locals_asked do
       s1 = PlacesSearchShelf.new
@@ -31,7 +44,42 @@ class TestPlacesSearchCost < Minitest::Test
     assert_equal 0, asked, "the build asked a block whether it has a local #{asked} times, once for each name of every block"
   end
 
+  # Which root made each object of setup is told by a lookup for each object, so the work grows with their number and
+  # not with its square.
+  def test_the_question_of_who_made_each_object_does_not_grow_with_the_square_of_their_number
+    small = identity_tests_for do
+      part :play
+      chain = PlacesChain.new(100)
+      k = 0
+      game_loop do
+        k += 1
+        chain.next.value += 1
+        start_over :play if k == 3
+      end
+    end
+    large = identity_tests_for do
+      part :play
+      chain = PlacesChain.new(200)
+      k = 0
+      game_loop do
+        k += 1
+        chain.next.value += 1
+        start_over :play if k == 3
+      end
+    end
+
+    assert_operator large, :<, small * 3, "twice the objects took #{large} identity tests against #{small}"
+  end
+
   private
+
+  # The identity tests (`equal?`) the build of +game+ makes.
+  def identity_tests_for(&game)
+    Ractor.current[:places_identity_tests] = 0
+    trace = TracePoint.new(:c_call) { |point| Ractor.current[:places_identity_tests] += 1 if point.method_id == :equal? }
+    trace.enable(target_thread: Thread.current) { built_program(:compiled, &game) }
+    Ractor.current[:places_identity_tests]
+  end
 
   # The times a Binding is asked whether it has a local while +game+ is built.
   def locals_asked(&game)

@@ -788,13 +788,14 @@ module VBlank
       def index_owning_roots
         roots = owning_roots
         index = {}.compare_by_identity
+        made_sets = {}.compare_by_identity
         stop = ->(each) { each.is_a?(Module) || roots.any? { |other| other.object.equal?(each) } }
         roots.each do |root|
           own_stop = ->(each) { each.is_a?(Module) || (!each.equal?(root.object) && roots.any? { |other| other.object.equal?(each) }) }
           reach_uncached([[root.object, [:root]]], &own_stop).each_key do |object|
             next if object.equal?(root.object)
 
-            index[object] = index.key?(object) || !made_by?(root, object) ? :shared : root
+            index[object] = index.key?(object) || !made_by?(root, object, made_sets) ? :shared : root
           end
         end
         rivals = [*@builder.scene_object_given.values.flatten.map { |each| [each, [:given]] },
@@ -809,11 +810,16 @@ module VBlank
       # Did +root+'s `initialize` make +object+? A scene's does when the object's own `initialize` ran meanwhile, or when
       # it is an Array, Hash or String, which have none to see and which only class state (#class_state_objects) can
       # share. A local of the game block's is judged by what ran during the whole block.
-      def made_by?(root, object)
+      #
+      # +made_sets+ keeps, for each scene (and nil for the game block), what it made as a set told by identity, so asking
+      # of every object the walks reach is one lookup each and not a scan of everything made.
+      def made_by?(root, object, made_sets)
         return true if object.is_a?(Array) || object.is_a?(Hash) || object.is_a?(String)
 
-        made = root.scene ? @builder.scene_object_made.fetch(root.scene, []) : @builder.setup_initialized
-        made.any? { |each| each.equal?(object) }
+        made = made_sets[root.scene] ||= {}.compare_by_identity.tap do |told|
+          (root.scene ? @builder.scene_object_made.fetch(root.scene, []) : @builder.setup_initialized).each { |each| told[each] = true }
+        end
+        made.key?(object)
       end
 
       # What the classes of the roots (and of what they reach) hold in their own fields and class variables, which every
