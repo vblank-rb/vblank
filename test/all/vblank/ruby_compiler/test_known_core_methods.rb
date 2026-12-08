@@ -76,6 +76,23 @@ end
 class TestKnownCoreMethods < Minitest::Test
   include RubyAnswers
 
+  # Arrays of words known while building are Ruby's, and Ruby's set questions of two of them are answered as it
+  # answers them: which items are in both, in one, or in the first alone.
+  def test_the_set_questions_of_known_arrays
+    agrees("known & | - uniq", reads: %i[both either only], passes: 2, on: COMPILER) do
+      a = [1, 2, 3, 3]
+      b = [3, 4, 2]
+      both = 0
+      either = 0
+      only = 0
+      game_loop do
+        both += (a & b).sum
+        either += (a | b).size
+        only += (a - b).sum + a.uniq.size
+      end
+    end
+  end
+
   def test_a_range
     agrees("known Range", reads: %i[m n k], on: COMPILER) do
       layout = KnownCoreLayout.new(100)
