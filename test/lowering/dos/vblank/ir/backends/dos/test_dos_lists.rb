@@ -120,6 +120,25 @@ class TestDOSLists < Minitest::Test
     assert_equal 1, run[:reached]
   end
 
+  # A list packed into a list of bytes, of every width, with its items gone round the ring so the copy is
+  # two runs, then packed again part way into the stage; and a pack that does not fit stops the game in the
+  # interpreter's words, as the loop the step stands for does.
+  def test_a_list_packed_into_bytes_goes_round_its_ring
+    steps = WIDTHS.flat_map do |width|
+      name = :"items_#{width}"
+      stage = :"stage_#{width}"
+      pack = ->(at, counter) { list_pack(name, into: stage, at: int(at), width: width, index: counter) }
+      [list_new(name, 6, width: width), *TOO_BIG_FOR_SOME.map { |value| list_push(name, int(value)) },
+       list_drop(name, from: :front), list_drop(name, from: :front), list_push(name, int(-77)), list_push(name, int(300)),
+       list_new(stage, 40, width: :byte, full_of: 9), pack.call(0, :"n_#{width}"), pack.call(3, :"m_#{width}")]
+    end
+    run = checked(*steps)
+
+    refute_equal run.list(:stage_byte), run.list(:stage_word), "a byte slot packs fewer bytes than a word slot"
+    assert_stops_alike(list_new(:items, 6, width: :word, full_of: 1), list_new(:stage, 10, width: :byte),
+                       list_pack(:items, into: :stage, at: int(0), width: :word, index: :n))
+  end
+
   # A fill of no items asks nothing else, so a place it could not have read stops nothing; and what it would
   # have been set to is worked out only when something is set.
   def test_a_fill_of_no_items_does_not_work_out_where_or_what

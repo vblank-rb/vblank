@@ -15,7 +15,7 @@ module VBlank
           # is a copy from a table (`list.copy_from`), which reads the art segment and writes the data segment
           # at widths both known as the game is built.
           module Lists
-            STATEMENT_KINDS = %i[list_new list_push list_drop list_set list_fill list_copy list_sort].freeze
+            STATEMENT_KINDS = %i[list_new list_push list_drop list_set list_fill list_copy list_sort list_pack].freeze
             VALUE_KINDS = %i[list_get list_len].freeze
 
             # WHERE A LIST IS, and what a reader of the running program asks of it
@@ -35,6 +35,7 @@ module VBlank
             # puts one in order, which is a routine of its own.
             def self.used_in?(program) = program.walk.any? { |node| (STATEMENT_KINDS + VALUE_KINDS).include?(node.kind) }
             def self.sorted_in?(program) = program.walk.any? { |node| node.kind == :list_sort }
+            def self.packed_in?(program) = program.walk.any? { |node| node.kind == :list_pack }
 
             # Where each list is, as a reader takes it: [place, capacity, bytes a slot, name].
             def lists = @lists.transform_values(&:to_a)
@@ -83,6 +84,7 @@ module VBlank
               when :list_fill then emit_list_fill(node)
               when :list_copy then emit_list_copy(node)
               when :list_sort then emit_list_sort(node)
+              when :list_pack then emit_list_pack(node)
               else raise LoweringError, "no writer here for #{node.kind.inspect}"
               end
             end
@@ -99,6 +101,23 @@ module VBlank
             def emit_list_set(node) = emit_list_call("rt_list_set", node, eax: node.index, edx: node.value)
             def emit_list_get(node) = emit_list_call("rt_list_get", node, eax: node.index)
             def emit_list_len(node) = emit_list_call("rt_list_length", node)
+
+            # A list_pack's run copied by the runtime's rt_list_pack (ListPackBlocks): the slot the run starts
+            # on in EAX, the list read in BX and the list written into in DI.
+            def emit_list_pack_block(node)
+              emit_values_into([:eax], [value_node(node.at)])
+              @asm.mov(:bx, list_place(node.name))
+              @asm.mov(:di, list_place(node.into))
+              @asm.call("rt_list_pack")
+            end
+
+            # Whether the slots of a list_pack's two lists are a copy's (ListPackBlocks): the list read kept at
+            # the width it declares and the one written into kept in bytes, and the one written into never
+            # taken from its front, so its slot nought is the first after its header.
+            def list_pack_block?(node)
+              list_at(node.name).slot_bytes == ListPacking::WIDTH_BYTES.fetch(node.width) && list_at(node.into).slot_bytes == 1 &&
+                @plan.reachable.none? { |step| step.kind == :list_drop && step.from == :front && step.name == node.into }
+            end
 
             # Reference#exec_list_fill: a count of nought or less sets none and asks nothing else. Where it
             # starts or what with may be a sum that stops the game (a read outside another list), so with

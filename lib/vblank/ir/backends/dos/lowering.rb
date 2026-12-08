@@ -28,6 +28,7 @@ module VBlank
           include Clock
           include Sprites
           include Lists
+          include ListPackBlocks
           include Scenery
           include Sound
 

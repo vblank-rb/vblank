@@ -44,7 +44,12 @@ module VBlank
                           "in Memory\") and the stage wants lowest first, so the slots are not the stage's bytes. " \
                           "Runtime::Lists' rt_list_pack moves each item's bytes last to first with MOVE.B -(A2),(A1)+, " \
                           "one instruction a byte, where the loop is a list_get and a list_set a byte, each a call " \
-                          "into the runtime."
+                          "into the runtime.",
+            "DOS" => "The x86 keeps a number lowest byte first (Intel SDM, \"Byte Order\"), so a slot's bytes are the " \
+                     "stage's already, and Runtime::Lists#emit_pack copies each run, two at most where the ring " \
+                     "wraps, with one rep movsb. Measured in DOSBox cycles (test_dos_list_pack_cost.rb): a pack of 256 " \
+                     "bytes, a few hundred cycles, where the loop is a list_get and a list_set a byte, each a call " \
+                     "into the runtime, about fifty times that."
           }
         )
 

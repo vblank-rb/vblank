@@ -8,7 +8,7 @@ require "test_helper"
 class TestListPackBlocks < Minitest::Test
   Backends = VBlank::IR::Backends
   WRITERS = { "GBA" => Backends::GBA::Lists, "GBC" => Backends::GBC::Lowering, "SNES" => Backends::SNES::Lowering,
-              "Genesis" => Backends::Genesis::Lowering, "PS1" => Backends::PS1::Lowering }.freeze
+              "Genesis" => Backends::Genesis::Lowering, "PS1" => Backends::PS1::Lowering, "DOS" => Backends::DOS::Lowering }.freeze
 
   def test_each_lowering_takes_the_loop_or_is_listed_with_its_reason
     WRITERS.each do |name, writer|
