@@ -5,6 +5,7 @@ plugins:
 require:
   - ./tools/rubocop/reach_around
   - ./tools/rubocop/next_instead_of_wrapping
+  - ./tools/rubocop/flags_written_as_numbers
 
 AllCops:
   DisabledByDefault: true
@@ -26,6 +27,13 @@ Performance:
 # itself. The plain Ruby compiler builds `next` there. The pre-commit hook runs this cop too. A port that
 # copies its original's layout on purpose turns it off on that line, with the reason.
 VBlank/NextInsteadOfWrapping:
+  Enabled: true
+  Include:
+    - "examples/**/*.rb"
+
+# An Array of flags written as 0 and 1, which the plain Ruby compiler keeps as `true` and `false`. A port that
+# holds the original's own bytes turns it off on that line, with the reason.
+VBlank/FlagsWrittenAsNumbers:
   Enabled: true
   Include:
     - "examples/**/*.rb"

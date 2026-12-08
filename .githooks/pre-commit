@@ -17,7 +17,8 @@
 #    and the reason for each. Only that cop runs here, and only on the files committed,
 #    so the check costs a second, not a lint of the whole tree. The same run holds
 #    VBlank/NextInsteadOfWrapping (tools/rubocop/next_instead_of_wrapping.rb) to the files
-#    under examples/: a verb's block written as one `if` or a flag where `next` says it.
+#    under examples/: a verb's block written as one `if` or a flag where `next` says it. So does
+#    VBlank/FlagsWrittenAsNumbers (tools/rubocop/flags_written_as_numbers.rb): flags written as 0 and 1.
 
 set -e
 
@@ -33,7 +34,7 @@ fi
 staged=$(git diff --cached --name-only --diff-filter=ACM | grep -E '^(lib|test|examples)/.*\.rb$' || true)
 if [ -n "$staged" ]; then
   # --force-exclusion: a file named here that .rubocop.yml allows is still left alone.
-  echo "$staged" | xargs bundle exec rubocop --only VBlank/ReachAround,VBlank/NextInsteadOfWrapping --force-exclusion --format quiet || {
+  echo "$staged" | xargs bundle exec rubocop --only VBlank/ReachAround,VBlank/NextInsteadOfWrapping,VBlank/FlagsWrittenAsNumbers --force-exclusion --format quiet || {
     echo
     echo "Commit stopped: a call made around an object. See the lines above."
     exit 1
