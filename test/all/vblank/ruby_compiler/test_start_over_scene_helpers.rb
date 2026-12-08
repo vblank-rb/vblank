@@ -25,6 +25,22 @@ class SceneHelperOuter
   end
 end
 
+# A part of the game block that makes an Array and a helper in its initialize and changes both.
+class SceneHelperPart
+  attr_accessor :helper
+  attr_reader :marks
+
+  def initialize
+    @helper = SceneHelperCounter.new
+    @marks = [0, 0]
+  end
+
+  def step(by)
+    @helper.n += by
+    @marks[0] += by
+  end
+end
+
 # A scene whose initialize makes a helper and keeps it, and whose update changes the helper's field.
 class SceneHelperOwner < VBlank::Scene
   attr_reader :helper
@@ -104,6 +120,43 @@ class TestStartOverSceneHelpers < Minitest::Test
         chain.update
         start_over chain if k == 4
         m = chain.outer.inner.n
+      end
+    end
+  end
+
+  # The objects a part of the game block makes in its initialize go back with the part, held by it alone.
+  def test_start_over_a_part_puts_back_what_its_initialize_made
+    player = played_game(8, :compiled) do
+      k = kept = n = mark = 0
+      before = SceneHelperPart.new
+      part :play
+      play = SceneHelperPart.new
+      game_loop do
+        k += 1
+        before.step(1)
+        play.step(2)
+        start_over :play if k == 4
+        kept = before.helper.n
+        n = play.helper.n
+        mark = play.marks[0]
+      end
+    end
+
+    assert_equal [8, 8, 8], %i[kept n mark].map { |read| player[read] }
+  end
+
+  def test_a_helper_two_parts_reach_is_refused
+    refused("helper of two parts", /`start_over` or `keep part:` in a game where setup makes a field the game changes \(`@n`\)/, on: :compiled) do
+      k = 0
+      part :play
+      one = SceneHelperPart.new
+      other = SceneHelperPart.new
+      other.helper = one.helper
+      game_loop do
+        k += 1
+        one.step(1)
+        other.step(1)
+        start_over :play if k == 3
       end
     end
   end

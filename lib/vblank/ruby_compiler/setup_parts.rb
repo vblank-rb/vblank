@@ -38,6 +38,9 @@ module VBlank
       # Is +key+ (Places::Key) a local of the game block itself?
       def own_local?(key) = key.file == @file && key.scope_start == block_start
 
+      # Does the game block itself declare the local +name+ (and not the code around it)?
+      def declares?(name) = @block.locals.include?(name)
+
       # The Places::Key of the game block's own local +name+.
       def key(name) = Places::Key.new(file: @file, scope_start: block_start, name: name)
 

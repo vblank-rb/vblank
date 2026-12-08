@@ -1022,6 +1022,9 @@ module VBlank
       # The Places::Key of the game block's own local +name+.
       def game_block_key(name) = @ruby_compiler_setup_parts.key(name)
 
+      # Is +name+ a local of the game block itself, and no local of the code around it?
+      def game_block_own_local?(name) = !@ruby_compiler_setup_parts.nil? && @ruby_compiler_setup_parts.declares?(name)
+
       # The parts the object the game block's local +name+ holds belongs to (SetupParts#made_owners), as
       # #setup_part_owners has them.
       def setup_made_part_owners(name, place)

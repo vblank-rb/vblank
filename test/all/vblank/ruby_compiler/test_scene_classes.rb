@@ -132,6 +132,8 @@ end
 
 # A scene whose Array the game changes.
 class SceneClassChangesAnArray < VBlank::Scene
+  attr_reader :counts
+
   def initialize = @counts = [0, 0]
   def update = @counts[0] += 1
 end
@@ -288,16 +290,20 @@ class TestSceneClasses < Minitest::Test
     end
   end
 
-  def test_start_over_a_scene_whose_array_the_game_changes_is_refused
-    refused("start_over counting", /`start_over` or `keep part:` in a game where an Array the game changes is not held by one local/, on: :compiled) do
-      k = 0
+  # An Array the scene made in its initialize, and only it reaches, goes back with the scene.
+  def test_start_over_a_scene_puts_back_an_array_it_made
+    player = played_game(8, :compiled) do
+      k = m = 0
       counting = scene SceneClassChangesAnArray
       game_loop do
         k += 1
         counting.update
         start_over counting if k == 3
+        m = counting.counts[0]
       end
     end
+
+    assert_equal 5, player[:m]
   end
 
   # A save that keeps a scene whole keeps its own numbers: a load puts back what the save held.

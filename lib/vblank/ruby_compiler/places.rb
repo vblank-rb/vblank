@@ -188,7 +188,7 @@ module VBlank
       # Forgets what a walk learnt of where objects are, since a root, a part or a local changed.
       def forget_unreached
         @unreached.clear
-        @scene_making_index = nil
+        @owning_root_index = nil
         @array_key_index = nil
       end
       private :forget_unreached
@@ -747,58 +747,83 @@ module VBlank
       # The parts the field +name+ of +object+ (+key+, a FieldKey) belongs to: those of the line of setup that made the
       # object, where that is told (SetupParts#made_owners); otherwise none, noted at +place+. A field of a scene object
       # (DSL::Scene) itself is its scene's, and the parts' open at its `scene` line, however the scene is reached:
-      # `start_over scene` puts it back as the scene's `initialize` left it, and so is a field of an object its
-      # `initialize` made that nothing else reaches (#scene_making). A field of an object the game handed the scene is
-      # not: another scene or the game may hold it too.
+      # `start_over scene` puts it back as the scene's `initialize` left it.
+      #
+      # An object a local of the game block or a scene holds only through the object it made is that object's (#owning_root):
+      # told by which object each is, and never by the name a local or field gives it.
       def field_part_owners(key, object, name, place)
         owners = @builder.scene_object_owners[object] and return owners
 
-        # The object is told by identity: the local of the game block that holds it, whatever locals of other blocks (a
-        # constructor's parameters) hold it, or share a name with a local of the game block.
+        # The local of the game block that holds the object, whatever locals of other blocks (a constructor's parameters)
+        # hold it, or share a name with a local of the game block.
         holders = game_block_locals_holding(object)
         maker = holders.find { |each| @builder.made_part_owners_found(each).is_a?(Array) }
         return @builder.setup_made_part_owners(maker || holders.first, place) if maker || holders.size == 1
 
-        scene = scene_making(object)
-        return @builder.scene_object_owners.fetch(scene) if scene
+        root = owning_root(object)
+        return root_part_owners(root, place, array: false) if root
 
         @builder.note_unplaced_part(place, SetupParts::Unknown.new(words: "where setup makes a field the game changes (`#{name}`)",
                                                                    fix: "To fix this, keep the object in one local of the game block."))
         []
       end
 
-      # The scene object whose `initialize` made +object+ and that alone holds it, or nil. An object the scene's
-      # `initialize` made is one the scene reaches that the game did not hand it, and it is the scene's alone where no
-      # other scene, local of the game block or part of the game reaches it too. Told by which object each is, never by
-      # the name a local or field gives it.
-      def scene_making(object)
-        @scene_making_index ||= index_scene_making
-        found = @scene_making_index[object]
-        found.is_a?(DSL::Scene) ? found : nil
+      # The one thing that holds an object and made it: a scene object, or a local of the game block, which holds objects
+      # it reaches by their fields. Nil where none does or where more than one reaches the object.
+      OwningRoot = Data.define(:object, :scene, :local)
+
+      # The OwningRoot of +object+, or nil. An object belongs to the scene or local of the game block that reaches it, when
+      # the walk from that one, stopping at any other scene or local, meets it, and nothing else does: no other root, no
+      # part of the builder, and, for a scene, nothing the game handed its `initialize`, which the game made.
+      def owning_root(object)
+        @owning_root_index ||= index_owning_roots
+        found = @owning_root_index[object]
+        found.is_a?(OwningRoot) ? found : nil
       end
 
-      # Each object the scenes reach, by the scene that made it, or :shared where more than one holder reaches it.
-      def index_scene_making
+      # Each object the walks from the roots reach, by its OwningRoot, or :shared where it is reached more than once.
+      def index_owning_roots
+        roots = owning_roots
         index = {}.compare_by_identity
-        @builder.scene_objects.each_key do |scene|
-          reached = reach_uncached([[scene, [:scene]]])
-          given = reach_uncached(@builder.scene_object_given.fetch(scene, []).map { |each| [each, [:given]] })
-          reached.each_key { |object| index[object] = index.key?(object) ? :shared : (given.key?(object) ? :given : scene) }
+        roots.each do |root|
+          stop = ->(each) { each.is_a?(Module) || (!each.equal?(root.object) && roots.any? { |other| other.object.equal?(each) }) }
+          reach_uncached([[root.object, [:root]]], &stop).each_key do |object|
+            next if object.equal?(root.object)
+
+            index[object] = index.key?(object) ? :shared : root
+          end
+          given = root.scene ? @builder.scene_object_given.fetch(root.scene, []) : []
+          reach_uncached(given.map { |each| [each, [:given]] }, &stop).each_key { |object| index[object] = :shared if index.key?(object) }
         end
-        game = setup_locals_and_parts_reach
-        index.each_key { |object| index[object] = :shared if game.key?(object) }
+        stop = ->(each) { each.is_a?(Module) || roots.any? { |other| other.object.equal?(each) } }
+        reach_uncached([*builder_parts.map { |name, part| [part, [:self, name]] }, *@made], &stop).each_key { |object| index[object] = :shared if index.key?(object) }
         index
       end
 
-      # What the locals of the game block, the builder's parts and the parts made once reach, stopping at a scene object:
-      # a scene's own helpers are not the game's for being reached through the scene.
-      def setup_locals_and_parts_reach
+      # Every scene object and every local of the game block itself that holds an object or an Array, each once: the code
+      # around the game block (a test's own locals) is not the game's.
+      def owning_roots
+        roots = @builder.scene_objects.each_key.map { |scene| OwningRoot.new(object: scene, scene: scene, local: nil) }
         setup = @builder.setup_binding
-        locals = setup ? setup.local_variables.map { |name| [setup.local_variable_get(name), [name]] } : []
-        reach_uncached([*locals, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made]) { |object| @builder.scene_objects.key?(object) }
-      end
-      private :scene_making, :index_scene_making, :setup_locals_and_parts_reach
+        (setup ? setup.local_variables : []).each do |name|
+          next unless @builder.game_block_own_local?(name)
 
+          held = setup.local_variable_get(name)
+          next unless held.is_a?(Array) || game_part?(held)
+          next if unchanging?(held) || roots.any? { |root| root.object.equal?(held) }
+
+          roots << OwningRoot.new(object: held, scene: nil, local: name)
+        end
+        roots
+      end
+      private :owning_root, :index_owning_roots, :owning_roots
+
+      # The parts +root+ (an OwningRoot) belongs to: its scene's, or those of the line of the game block that makes it.
+      def root_part_owners(root, place, array:)
+        return @builder.scene_object_owners.fetch(root.scene) if root.scene
+
+        array ? @builder.setup_part_owners(@builder.game_block_key(root.local), place) : @builder.setup_made_part_owners(root.local, place)
+      end
 
       # The names of the game block's own locals that hold +object+: the one made on a line `name = Kind.new(...)`, and
       # any it is copied to.
@@ -808,11 +833,14 @@ module VBlank
       end
 
       # The parts the Array +array+ belongs to: those of the local of the game block that holds it, found by identity as
-      # a part's fields are (#field_part_owners), the first where several hold it (it is made on the first's line).
-      # Where no local of the game block holds it, none, noted at +place+.
+      # a part's fields are (#field_part_owners), the first where several hold it (it is made on the first's line), or of
+      # the root that alone reaches it (#owning_root). Where none does, none, noted at +place+.
       def array_part_owners(array, place)
         holder = game_block_locals_holding(array).first
         return @builder.setup_part_owners(@builder.game_block_key(holder), place) if holder
+
+        root = owning_root(array)
+        return root_part_owners(root, place, array: true) if root
 
         @builder.note_unplaced_part(place, SetupParts::Unknown.new(words: "where an Array the game changes is not held by one local of the game block",
                                                                    fix: "To fix this, keep the Array in one local of the game block."))
