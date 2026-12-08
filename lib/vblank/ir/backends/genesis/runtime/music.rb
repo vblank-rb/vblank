@@ -1001,7 +1001,7 @@ module VBlank
               asm.label("rt_music_round")
               asm.move(:w, asm.disp(0, m::LOOP_FRAME), at.call(FRAME))
               asm.move(:w, asm.imm(1), at.call(AGAIN))
-              emit_loop_end_for_next_time_round(asm, at) if exact_loops?(memory)
+              emit_next_loop_end(asm, at) if exact_loops?(memory)
               asm.jsr(asm.abs_l("rt_music_from_the_top"))
               asm.label("rt_music_song_frame_done")
               asm.rts
@@ -1011,7 +1011,7 @@ module VBlank
             # tune that keeps the fraction of its loop adds the loop's fraction to the count, and the time round
             # is its whole frames, and one more where the count comes round (IR::Tunes.exact_loop); any other
             # ends at its length. D0 to D2 are used.
-            def emit_loop_end_for_next_time_round(asm, at)
+            def emit_next_loop_end(asm, at)
               m = Genesis::Music
               asm.move(:w, asm.disp(0, m::LENGTH), at.call(LOOP_END))
               asm.move(:w, asm.disp(0, m::EXACT_WHOLE), asm.d(0))
