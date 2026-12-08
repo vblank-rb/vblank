@@ -44,6 +44,7 @@ module VBlank
       def make(kind, *given, **keywords, &)
         settings = kind.equal?(Array) ? keywords.slice(:capacity, :width, :fast) : {}
         rest = keywords.except(*settings.keys)
+        refuse_unknown_settings!(rest) if kind.equal?(Array) && Thread.current[TABLE]
         # Ruby's own `new`, which this stands in front of.
         made = Class.instance_method(:new).bind_call(kind, *given, **rest, &) # rubocop:disable VBlank/ReachAround -- Ruby's own Array.new
         table = Thread.current[TABLE]
@@ -54,6 +55,16 @@ module VBlank
         building = Builder::Session.builder
         building.note_array_made(made) if settings[:capacity] && building.respond_to?(:note_array_made)
         made
+      end
+
+      # Ruby's own error for a keyword `Array.new` does not have (`holds:`) is a TypeError about a Hash.
+      # A game's author is told which settings there are instead.
+      def refuse_unknown_settings!(keywords)
+        return if keywords.empty?
+
+        names = keywords.keys.map { |name| "`#{name}:`" }.join(", ")
+        raise ArgumentError, "`Array.new` is given #{names}, which it does not take. " \
+                             "It takes `capacity:`, `width:` and `fast:`. To fix this, remove it."
       end
 
       # +settings+ (a Hash) as a Given, refused where one is no setting an Array can have.

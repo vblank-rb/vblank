@@ -880,7 +880,7 @@ class TestDesignAppendix < Minitest::Test
         end
       end
       200.times do
-        break if said.string.include?("Still building")
+        break if said.string.include?("n -= 1 while n")
 
         sleep 0.05
       end
@@ -970,5 +970,12 @@ class TestDesignAppendix < Minitest::Test
     score = 0
 
     assert_equal ruby[:shown], game_player.run(program, frames: 4)[:shown]
+  end
+  # `holds:` is a setting of the old front end's Arrays; plain Ruby's Array.new has no such keyword.
+  def test_an_array_given_a_vblank_keyword_that_plain_ruby_does_not_have
+    refused("Array.new(capacity: 4, holds: :fraction)", /holds/, on: :compiled) do
+      list = Array.new(capacity: 4, holds: :fraction)
+      game_loop { list << 0.5 if list.size < 4 }
+    end
   end
 end
